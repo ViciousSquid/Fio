@@ -75,6 +75,8 @@ fn cylinder_edge(e: usize) -> (usize, usize) {
 /// Reusable buffers of the pair functions.
 #[derive(Debug, Default)]
 pub struct PairScratch {
+    /// Pairs of boxes the last [`body_pairs`] compared.
+    pub looked: usize,
     // body_pairs
     order: Vec<u32>,
     start: Vec<f64>,
@@ -201,8 +203,8 @@ pub fn body_pairs(
     a.clear();
     b.clear();
     s.order.clear();
-    s.order
-        .extend((0..lo.len() as u32).filter(|&r| others[r as usize]));
+    s.looked = 0;
+    within_reach(lo, hi, candidates, others, &mut s.order);
     if s.order.len() < 2 {
         return;
     }
@@ -296,6 +298,7 @@ pub fn body_pairs(
         }
     }
     let nn = n as u64;
+    s.looked += s.codes.len();
     for &code in &s.codes {
         let (i, j) = (
             s.order[(code / nn) as usize] as usize,
@@ -307,6 +310,34 @@ pub fn body_pairs(
             b.push(i.max(j) as u32);
         }
     }
+}
+
+/// The rows of `others` a pair can be made of, into `order` (Rust only):
+/// those whose box meets the one box round every candidate's. What rests far
+/// from all that moves is then not sorted, however much of it there is. All
+/// of `others` where some box is not finite: the sweep is as it was there.
+fn within_reach(
+    lo: &[[f64; 3]],
+    hi: &[[f64; 3]],
+    candidates: &[bool],
+    others: &[bool],
+    order: &mut Vec<u32>,
+) {
+    let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let mut finite = true;
+    for r in (0..lo.len()).filter(|&r| others[r]) {
+        for k in 0..3 {
+            finite &= lo[r][k].is_finite() && hi[r][k].is_finite();
+            if candidates[r] {
+                least[k] = least[k].min(lo[r][k]);
+                most[k] = most[k].max(hi[r][k]);
+            }
+        }
+    }
+    order.extend((0..lo.len() as u32).filter(|&r| {
+        let r = r as usize;
+        others[r] && (!finite || (0..3).all(|k| lo[r][k] <= most[k] && least[k] <= hi[r][k]))
+    }));
 }
 
 /// [`body_pairs`]' answer another way (Rust only): the sweep along x, but
@@ -404,6 +435,7 @@ fn columns(
         let end = s.end[p];
         s.codes.clear();
         let mut look = |q: usize| {
+            s.looked += 1;
             let j = s.order[q] as usize;
             if (mine || candidates[j])
                 && (0..3).all(|k| lo[i][k] <= hi[j][k] && lo[j][k] <= hi[i][k])

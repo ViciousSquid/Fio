@@ -28,7 +28,6 @@ pub use parse::{parse, parse_bytes, ParseError};
 pub use pyfloat::py_float_repr;
 pub use write::{dumps, dumps_compact, dumps_indent, try_dumps, DumpOptions};
 
-use fio_prof::tally;
 use std::fmt;
 
 /// A JSON value as Python's `json` module models it.
@@ -62,8 +61,7 @@ pub fn find_hinted(entries: &[(Key, Value)], key: &Key, hint: usize) -> Option<u
     entries.iter().position(|(k, _)| k == key)
 }
 
-/// An insertion-ordered JSON object. (Each read of one is counted, in debug
-/// builds: `fio_prof::tally`.)
+/// An insertion-ordered JSON object.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
     entries: Vec<(Key, Value)>,
@@ -71,14 +69,10 @@ pub struct Map {
 
 impl Map {
     pub fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+        Self { entries: Vec::new() }
     }
     pub fn with_capacity(n: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(n),
-        }
+        Self { entries: Vec::with_capacity(n) }
     }
     /// Room for `n` more keys and no more than that (`insert` alone doubles
     /// a full record).
@@ -94,30 +88,18 @@ impl Map {
         self.entries.is_empty()
     }
     pub fn get(&self, key: &str) -> Option<&Value> {
-        tally::record();
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        tally::record();
-        self.entries
-            .iter_mut()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        self.entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
     }
     pub fn contains_key(&self, key: &str) -> bool {
-        tally::record();
         self.entries.iter().any(|(k, _)| k == key)
     }
     /// Python `d[key] = value`: replaces in place, else appends.
     pub fn insert(&mut self, key: impl Into<Key>, value: Value) -> Option<Value> {
-        tally::record();
         let key = key.into();
-        if let Some(slot) = self
-            .entries
-            .iter_mut()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v)
-        {
+        if let Some(slot) = self.entries.iter_mut().find(|(k, _)| *k == key).map(|(_, v)| v) {
             return Some(std::mem::replace(slot, value));
         }
         self.entries.push((key, value));
@@ -132,12 +114,10 @@ impl Map {
     }
     /// Python `d.pop(key)`: removes preserving the order of the rest.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
-        tally::record();
         let i = self.entries.iter().position(|(k, _)| k == key)?;
         Some(self.entries.remove(i).1)
     }
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Key, &Value)> {
-        tally::record();
         self.entries.iter().map(|(k, v)| (k, v))
     }
     pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = (&Key, &mut Value)> {
@@ -145,7 +125,6 @@ impl Map {
     }
     /// The entries in order, for positional comparison of two maps.
     pub fn entries(&self) -> &[(Key, Value)] {
-        tally::record();
         &self.entries
     }
     /// The value at position `i` (the key stays).
@@ -155,33 +134,23 @@ impl Map {
     /// The position of `key`, looking at `hint` and its neighbours first
     /// (two records of one object keep most keys near the same place).
     pub fn find_hinted(&self, key: &Key, hint: usize) -> Option<usize> {
-        tally::record();
         find_hinted(&self.entries, key, hint)
     }
     /// A map of `entries` whose keys are already unique (not checked).
     pub fn from_unique_entries(entries: Vec<(Key, Value)>) -> Map {
-        debug_assert!(entries
-            .iter()
-            .enumerate()
-            .all(|(i, (k, _))| entries[..i].iter().all(|(o, _)| o != k)));
+        debug_assert!(entries.iter().enumerate().all(|(i, (k, _))| entries[..i].iter().all(|(o, _)| o != k)));
         Map { entries }
     }
     /// Whether both maps hold the same keys in the same order (shared keys
     /// compare by pointer).
     pub fn same_keys(&self, other: &Map) -> bool {
         self.entries.len() == other.entries.len()
-            && self
-                .entries
-                .iter()
-                .zip(&other.entries)
-                .all(|((a, _), (b, _))| a == b)
+            && self.entries.iter().zip(&other.entries).all(|((a, _), (b, _))| a == b)
     }
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &Key> {
-        tally::record();
         self.entries.iter().map(|(k, _)| k)
     }
     pub fn values(&self) -> impl ExactSizeIterator<Item = &Value> {
-        tally::record();
         self.entries.iter().map(|(_, v)| v)
     }
     pub fn entry_or_insert_with(&mut self, key: &str, f: impl FnOnce() -> Value) -> &mut Value {
@@ -225,10 +194,7 @@ impl IntoIterator for Map {
 
 impl<'a> IntoIterator for &'a Map {
     type Item = (&'a Key, &'a Value);
-    type IntoIter = std::iter::Map<
-        std::slice::Iter<'a, (Key, Value)>,
-        fn(&'a (Key, Value)) -> (&'a Key, &'a Value),
-    >;
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (Key, Value)>, fn(&'a (Key, Value)) -> (&'a Key, &'a Value)>;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.iter().map(|(k, v)| (k, v))
     }

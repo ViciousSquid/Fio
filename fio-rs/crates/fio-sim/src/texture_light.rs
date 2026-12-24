@@ -12,13 +12,12 @@
 //! picture is measured once for the whole process. The colours are written
 //! through the session's write log, which puts the authored ones back at Stop.
 
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fio_json::{Map, Value};
 use fio_math::det;
-use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -113,10 +112,7 @@ pub struct Frames {
 /// (its first alone when over the animation budget), a still as one.
 pub fn decode(bytes: &[u8]) -> Option<Frames> {
     let fits = |w: u32, h: u32| {
-        w > 0
-            && h > 0
-            && w.max(h) <= MAX_TEXTURE_DIMENSION
-            && u64::from(w) * u64::from(h) <= MAX_TEXTURE_PIXELS
+        w > 0 && h > 0 && w.max(h) <= MAX_TEXTURE_DIMENSION && u64::from(w) * u64::from(h) <= MAX_TEXTURE_PIXELS
     };
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -141,11 +137,7 @@ pub fn decode(bytes: &[u8]) -> Option<Frames> {
         let (num, den) = frame.delay().numer_denom_ms();
         let s = f64::from(num) / f64::from(den.max(1)) / 1000.0;
         rgba.push(frame.into_buffer().into_raw());
-        seconds.push(if s < 0.011 {
-            DEFAULT_FRAME_SECONDS
-        } else {
-            s.max(MIN_FRAME_SECONDS)
-        });
+        seconds.push(if s < 0.011 { DEFAULT_FRAME_SECONDS } else { s.max(MIN_FRAME_SECONDS) });
         let over = rgba.len() > MAX_GIF_FRAMES
             || rgba.len() as u64 * u64::from(w) * u64::from(h) > MAX_GIF_TOTAL_PIXELS;
         if !animates || over {
@@ -161,11 +153,7 @@ pub fn decode(bytes: &[u8]) -> Option<Frames> {
             Some(*t)
         })
         .collect();
-    (!rgba.is_empty()).then_some(Frames {
-        size: (w, h),
-        rgba,
-        ends,
-    })
+    (!rgba.is_empty()).then_some(Frames { size: (w, h), rgba, ends })
 }
 
 /// Display value (0..255) to linear light, as `np.power(x / 255, 2.2)`.
@@ -241,33 +229,18 @@ fn cache() -> &'static Mutex<Measured> {
 }
 
 fn key_of(root: &Path, name: &str, region: Option<Region>) -> Key {
-    (
-        root.to_path_buf(),
-        name.trim().to_string(),
-        region.map(|r| r.map(f64::to_bits)),
-    )
+    (root.to_path_buf(), name.trim().to_string(), region.map(|r| r.map(f64::to_bits)))
 }
 
 /// `frame_colours(name, region)` if it was measured already (the inner None:
 /// it cannot be read).
-pub fn measured(
-    root: &Path,
-    name: &str,
-    region: Option<Region>,
-) -> Option<Option<Arc<FrameColours>>> {
-    cache()
-        .lock()
-        .unwrap()
-        .get(&key_of(root, name, region))
-        .cloned()
+pub fn measured(root: &Path, name: &str, region: Option<Region>) -> Option<Option<Arc<FrameColours>>> {
+    cache().lock().unwrap().get(&key_of(root, name, region)).cloned()
 }
 
 /// `frame_colours(name, region)` for each of `wants`, measured once for the
 /// process; a picture several of them want parts of is decoded once.
-pub fn measure(
-    assets: &mut Assets,
-    wants: &[(String, Option<Region>)],
-) -> Vec<Option<Arc<FrameColours>>> {
+pub fn measure(assets: &mut Assets, wants: &[(String, Option<Region>)]) -> Vec<Option<Arc<FrameColours>>> {
     let root = assets.root().to_path_buf();
     let mut left: Vec<(String, Option<Region>)> = Vec::new();
     for w in wants {
@@ -284,18 +257,10 @@ pub fn measure(
         for (_, region) in same {
             let found = frames.as_ref().map(|f| {
                 let mut colours = vec![[0.0f32; 3]; f.rgba.len()];
-                fio_par::for_each_mut(&mut colours, 2, |i, c| {
-                    *c = mean_colour(&f.rgba[i], f.size, region)
-                });
-                Arc::new(FrameColours {
-                    colours,
-                    ends: f.ends.clone(),
-                })
+                fio_par::for_each_mut(&mut colours, 2, |i, c| *c = mean_colour(&f.rgba[i], f.size, region));
+                Arc::new(FrameColours { colours, ends: f.ends.clone() })
             });
-            cache()
-                .lock()
-                .unwrap()
-                .insert(key_of(&root, &name, region), found);
+            cache().lock().unwrap().insert(key_of(&root, &name, region), found);
         }
     }
     wants
@@ -309,10 +274,7 @@ fn followed(kind: &str, props: &Map) -> Option<(String, Option<Region>)> {
     if !matches!(kind, "light" | "lightvolume") {
         return None;
     }
-    let name = props
-        .get(PROPERTY)?
-        .as_str()
-        .filter(|n| !n.trim().is_empty())?;
+    let name = props.get(PROPERTY)?.as_str().filter(|n| !n.trim().is_empty())?;
     Some((name.to_string(), region_of(props.get(REGION))))
 }
 
@@ -320,19 +282,15 @@ fn followed(kind: &str, props: &Map) -> Option<(String, Option<Region>)> {
 /// Play finds them measured.
 pub fn warm(root: PathBuf, world: &World) {
     let t = &world.things;
-    let wants: Vec<_> = (0..t.len())
-        .filter_map(|r| followed(&t.kind[r], &t.props[r]))
-        .collect();
+    let wants: Vec<_> = (0..t.len()).filter_map(|r| followed(&t.kind[r], &t.props[r])).collect();
     if wants.is_empty() {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("fio-picture-warm".into())
-        .spawn(move || {
-            fio_par::background(|| {
-                measure(&mut Assets::new(&root), &wants);
-            })
-        });
+    let spawned = std::thread::Builder::new().name("fio-picture-warm".into()).spawn(move || {
+        fio_par::background(|| {
+            measure(&mut Assets::new(&root), &wants);
+        })
+    });
     if let Err(e) = spawned {
         eprintln!("[Light] pictures not measured ahead: {e}");
     }
@@ -379,34 +337,6 @@ struct Follower {
 pub struct TextureLights {
     pub clock: f64,
     lights: Vec<Follower>,
-    /// Where in `lights` the thing in each slot is.
-    places: FastMap<u32, u32>,
-    /// Those with another frame to come, by when.
-    due: BinaryHeap<Due>,
-    /// Those to look at whatever their pictures show.
-    told: Vec<u32>,
-}
-
-/// When the picture of the light at `place` may show another frame: the
-/// soonest is the greatest.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Due {
-    at: f64,
-    place: u32,
-}
-
-impl Eq for Due {}
-
-impl Ord for Due {
-    fn cmp(&self, o: &Due) -> std::cmp::Ordering {
-        o.at.total_cmp(&self.at).then(o.place.cmp(&self.place))
-    }
-}
-
-impl PartialOrd for Due {
-    fn partial_cmp(&self, o: &Due) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(o))
-    }
 }
 
 impl TextureLights {
@@ -439,14 +369,7 @@ impl TextureLights {
                 })
             })
             .collect();
-        let mut all = TextureLights {
-            lights,
-            ..Default::default()
-        };
-        let places = all.lights.iter().zip(0..).map(|(f, i)| (f.thing.slot, i));
-        all.places = places.collect();
-        all.look_at_all();
-        all
+        TextureLights { clock: 0.0, lights }
     }
 
     /// The things that follow a picture (`follows`): the sky cycle tints
@@ -457,31 +380,20 @@ impl TextureLights {
 
     /// `set_tint(thing, colour)`.
     pub fn set_tint(&mut self, thing: Handle, colour: [f64; 3]) {
-        if let Some(&place) = self.places.get(&thing.slot) {
-            let f = &mut self.lights[place as usize];
-            if f.thing == thing {
-                f.tint = colour.map(|c| c.clamp(0.0, 255.0));
-                self.told.push(place);
-            }
+        if let Some(f) = self.lights.iter_mut().find(|f| f.thing == thing) {
+            f.tint = colour.map(|c| c.clamp(0.0, 255.0));
         }
     }
 
-    /// `update(delta)`: one unpaused Play tick. Only the lights whose
-    /// pictures may show another frame now, or that were tinted, are looked
-    /// at.
+    /// `update(delta)`: one unpaused Play tick.
     pub fn update(&mut self, world: &mut World, writes: &mut WriteLog, delta: f64) {
         self.clock += delta.max(0.0);
-        let mut now = std::mem::take(&mut self.told);
-        while let Some(due) = self.due.peek().copied().filter(|d| d.at <= self.clock) {
-            self.due.pop();
-            now.push(due.place);
-            self.arm(due.place);
-        }
-        now.sort_unstable();
-        now.dedup();
-        fio_prof::tally::rows(now.len());
-        for place in now.drain(..) {
-            let f = &mut self.lights[place as usize];
+        self.refresh(world, writes);
+    }
+
+    /// `refresh()`: write the colours that changed.
+    pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
+        for f in &mut self.lights {
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
             if f.written == Some(colour) {
                 continue;
@@ -491,63 +403,18 @@ impl TextureLights {
                 m.insert("colour", list(colour));
             });
         }
-        self.told = now;
-        debug_assert!(
-            self.lights.iter().all(|f| {
-                f.written == Some(tinted(f.frames.colour_at(self.clock), f.tint, f.gain))
-            }),
-            "a light's picture went on and nobody looked"
-        );
-    }
-
-    /// `refresh()`: write the colours that changed.
-    pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
-        self.look_at_all();
-        self.update(world, writes, 0.0);
-    }
-
-    fn look_at_all(&mut self) {
-        self.told.clear();
-        self.told.extend(0..self.lights.len() as u32);
-        self.due.clear();
-        (0..self.lights.len() as u32).for_each(|place| self.arm(place));
-    }
-
-    /// Have the light at `place` looked at when its picture shows its next
-    /// frame: a hair before, which costs a look, and not after.
-    fn arm(&mut self, place: u32) {
-        let ends = &self.lights[place as usize].frames.ends;
-        let Some(&last) = ends.last().filter(|&&l| ends.len() > 1 && l > 0.0) else {
-            return; // a still
-        };
-        let clock = self.clock.max(0.0);
-        let left = ends[frame_at(ends, clock)] - clock % last;
-        let hair = 1e-6 + clock * 1e-12;
-        let at = clock + (left - hair).max(0.0);
-        // (Not in this very look again.)
-        let at = if at > self.clock {
-            at
-        } else {
-            self.clock.next_up()
-        };
-        self.due.push(Due { at, place });
     }
 
     /// `snapshot()`: the clock and the lights' own colours, by id.
     pub fn snapshot(&self, world: &World) -> Value {
         let mut lights = Map::new();
         for f in &self.lights {
-            let Some(r) = world.things.row(f.thing) else {
-                continue;
-            };
+            let Some(r) = world.things.row(f.thing) else { continue };
             let id = crate::savegame::id_of(&world.things.props[r]);
             if id.is_empty() {
                 continue;
             }
-            let own = f
-                .original
-                .clone()
-                .filter(|v| display_colour(Some(v)).is_some());
+            let own = f.original.clone().filter(|v| display_colour(Some(v)).is_some());
             let mut entry = Map::new();
             entry.insert("authored", own.unwrap_or_else(|| list(f.authored)));
             entry.insert("tint", list(f.tint));
@@ -561,25 +428,15 @@ impl TextureLights {
 
     /// `restore(saved)`: carry on from [`Self::snapshot`].
     pub fn restore(&mut self, world: &mut World, writes: &mut WriteLog, saved: Option<&Value>) {
-        let Some(saved) = saved.and_then(Value::as_object) else {
-            return;
-        };
-        if let Some(c) = saved
-            .get("clock")
-            .and_then(number)
-            .filter(|c| c.abs() <= crate::savegame::LARGEST)
-        {
+        let Some(saved) = saved.and_then(Value::as_object) else { return };
+        if let Some(c) = saved.get("clock").and_then(number).filter(|c| c.abs() <= crate::savegame::LARGEST) {
             self.clock = c.max(0.0);
         }
         if let Some(bases) = saved.get("lights").and_then(Value::as_object) {
             for f in &mut self.lights {
-                let Some(r) = world.things.row(f.thing) else {
-                    continue;
-                };
+                let Some(r) = world.things.row(f.thing) else { continue };
                 let id = crate::savegame::id_of(&world.things.props[r]);
-                let Some(entry) = bases.get(&id).and_then(Value::as_object) else {
-                    continue;
-                };
+                let Some(entry) = bases.get(&id).and_then(Value::as_object) else { continue };
                 if let Some(own) = display_colour(entry.get("authored")) {
                     f.authored = own;
                     f.original = entry.get("authored").cloned();

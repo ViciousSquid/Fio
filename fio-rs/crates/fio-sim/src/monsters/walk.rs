@@ -47,7 +47,9 @@ impl Monsters {
         if self.walked.who.contains(&h) {
             return true;
         }
-        self.refresh(world);
+        if self.things_changed(world) || self.place(h).is_none() {
+            self.refresh(world);
+        }
         if self.place(h).is_none() {
             return false;
         }

@@ -27,8 +27,6 @@ use fio_geometry::kinds::PASS_SHOTS;
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::num::{py_hypot, v3};
-use fio_world::fasthash::FastSet;
-use fio_world::journal::STATE;
 use fio_world::spatial::TIER_DISTANT;
 use fio_world::{Handle, ObjectRef, World};
 
@@ -40,7 +38,6 @@ use crate::io_host::Parts;
 use crate::obj_bounds::ModelBounds;
 use crate::props::Knock;
 use crate::sounds::{Owner, Play, SoundRequest};
-use crate::watch::{Heard, Watch};
 
 /// A burning barrel (`burning[id(prop)] = [prop, when it goes, fire]`).
 #[derive(Clone, Debug, PartialEq)]
@@ -99,11 +96,10 @@ pub struct Explosions {
     clock: Option<f64>,
     /// `_serial`: the debris', husks' and scorches' fixed sequence.
     pub serial: u64,
-    /// `_explosives`: the thing count it was read at, and the standing ones.
-    standing: Option<(usize, Vec<Handle>)>,
-    /// The slots of the things that changed since that list was read.
-    changed: FastSet<u32>,
-    watch: Watch,
+    /// `_explosives`: the `World::thing_epoch` and the thing count it was
+    /// read at, and the standing ones. (Python goes by the count alone: one
+    /// gone and another come in one step left it stale.)
+    standing: Option<(u64, usize, Vec<Handle>)>,
     /// `scans`, `sight_tests`.
     pub scans: u64,
     pub sight_tests: u64,
@@ -155,8 +151,6 @@ impl Default for Explosions {
             clock: None,
             serial: 0,
             standing: None,
-            changed: FastSet::default(),
-            watch: Watch::default(),
             scans: 0,
             sight_tests: 0,
             transient: Vec::new(),
@@ -318,7 +312,6 @@ impl Explosions {
     /// Effect's new type and the shakes;
     /// after each, what its chain of connections had still to do.
     pub fn run_requests(&mut self, cx: &mut Cx<'_>) {
-        self.hear_explosives(cx.parts.world);
         if !cx.gameplay.state.explosion_requests.is_empty() {
             self.take_requests(cx);
             cx.gameplay.io.end_chain();
@@ -401,78 +394,42 @@ impl Explosions {
 
     // -- which Props ------------------------------------------------------
 
-    /// `explosives()`: the explosive Props still standing, read again only
-    /// when the thing count changed.
+    /// `explosives()`: the explosive Props still standing. All things are
+    /// read once; when things have come or gone since, those that came.
     pub fn explosives(&mut self, world: &World) -> &[Handle] {
-        let key = world.things.len();
-        if self.standing.as_ref().is_none_or(|s| s.0 != key) {
-            self.scans += 1;
-            self.changed.clear();
-            let t = &world.things;
-            fio_prof::tally::rows(t.len());
-            let standing = (0..t.len())
-                .filter(|&r| is_explosive(&t.kind[r], &t.props[r]))
-                .map(|r| t.handle(r))
-                .filter(|h| !self.exploded.iter().any(|e| e.0 == *h))
-                .collect();
-            self.standing = Some((key, standing));
-        }
-        &self.standing.as_ref().unwrap().1
-    }
-
-    /// Things came or went: the standing list put right by those that changed
-    /// since it was read, before anybody asks for it.
-    fn hear_explosives(&mut self, world: &mut World) {
-        match self.watch.hear(world, STATE) {
-            Heard::Slots(slots) => self.changed.extend(slots.iter().map(|s| s.0)),
-            Heard::All => self.standing = None,
-        }
         let t = &world.things;
-        let Some((key, standing)) = self.standing.as_mut() else {
-            return;
+        let now = (world.thing_epoch, t.len());
+        let (from, mut standing) = match self.standing.take() {
+            Some((epoch, _, list)) if epoch == now.0 => (now.1, list),
+            Some((epoch, count, mut list)) => {
+                list.retain(|&h| t.row(h).is_some());
+                // Every one that comes and every one that goes is counted
+                // once, and what comes is put last.
+                let changes = now.0.wrapping_sub(epoch) as usize;
+                let came = (changes + now.1).saturating_sub(count) / 2;
+                (now.1 - came.min(now.1), list)
+            }
+            None => {
+                self.scans += 1;
+                (0, Vec::new())
+            }
         };
-        if *key == t.len() {
-            return;
-        }
-        *key = t.len();
-        fio_prof::tally::rows(self.changed.len());
-        standing.retain(|h| !self.changed.contains(&h.slot));
-        for slot in self.changed.drain() {
-            let Some(r) = t.slot_row(slot) else { continue };
+        let known = standing.len();
+        for r in from..now.1 {
             let h = t.handle(r);
-            if is_explosive(&t.kind[r], &t.props[r]) && !self.exploded.iter().any(|e| e.0 == h) {
-                let at = standing.partition_point(|&o| t.row(o) < Some(r));
-                standing.insert(at, h);
+            if is_explosive(&t.kind[r], &t.props[r])
+                && !standing[..known].contains(&h)
+                && !self.exploded.iter().any(|e| e.0 == h)
+            {
+                standing.push(h);
             }
         }
-        #[cfg(debug_assertions)]
-        fio_prof::tally::aside(|| {
-            let is = |&r: &usize| is_explosive(&t.kind[r], &t.props[r]);
-            let all = (0..t.len()).filter(is).map(|r| t.handle(r));
-            let all = all.filter(|h| !self.exploded.iter().any(|e| e.0 == *h));
-            assert!(all.eq(standing.iter().copied()), "the standing explosives");
-        });
-    }
-
-    /// Play stops: the World's journal is read no more.
-    pub(crate) fn detach(&mut self, world: &mut World) {
-        self.watch.detach(world);
-        self.effects.detach(world);
+        &self.standing.insert((now.0, now.1, standing)).2
     }
 
     /// Whether any explosive Prop stands (`bool(explosives())`).
     pub fn any_standing(&mut self, world: &World) -> bool {
         !self.explosives(world).is_empty()
-    }
-
-    /// `_after_membership(before, changed)`: the thing list changed by
-    /// things that are not explosive; the standing list carries over.
-    fn after_membership(&mut self, before: usize, now: usize) {
-        if let Some(s) = self.standing.as_mut() {
-            if s.0 == before {
-                s.0 = now;
-            }
-        }
     }
 
     /// Things left the world at the console's word: the standing explosives
@@ -484,8 +441,8 @@ impl Explosions {
     /// `_drop_explosive(prop)`.
     fn drop_explosive(&mut self, h: Handle) {
         if let Some(s) = self.standing.as_mut() {
-            if let Some(i) = s.1.iter().position(|x| *x == h) {
-                s.1.remove(i);
+            if let Some(i) = s.2.iter().position(|x| *x == h) {
+                s.2.remove(i);
             }
         }
     }
@@ -1029,9 +986,7 @@ impl Explosions {
         }
         let rec = self.build(cx, class, pos, props);
         let world = &mut *cx.parts.world;
-        let before = world.things.len();
         let h = world.add_thing_record(&rec);
-        self.after_membership(before, world.things.len());
         cx.gameplay.state.session_things.push(h);
         cx.gameplay.state.things_touched = true;
         // `world_runtime.add_things`: indexed, so an output may name it.
@@ -1068,16 +1023,11 @@ impl Explosions {
             return;
         }
         let world = &mut *cx.parts.world;
-        let before = world.things.len();
-        for &h in gone {
-            world.remove_thing(h);
-        }
+        cx.parts.index.remove_things(world, cx.parts.writes, gone);
         cx.gameplay
             .state
             .session_things
             .retain(|t| !gone.contains(t));
-        self.after_membership(before, world.things.len());
-        cx.parts.index.rebuild(cx.parts.world);
     }
 
     fn physics<'b>(&self, cx: &'b mut Cx<'_>) -> Option<&'b mut dyn BlastPush> {
@@ -1095,7 +1045,6 @@ impl Explosions {
     pub fn update(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         let last = self.clock.replace(now);
-        self.hear_explosives(cx.parts.world);
         if self.physics_enabled && self.any_standing(cx.parts.world) {
             self.listen_for_impacts(cx);
         }
@@ -1224,11 +1173,11 @@ impl Explosions {
                     );
                 }
             }
-            let monsters = cx.monsters.listed_now(cx.parts.world);
+            let monsters = cx.monsters.listed(cx.parts.world);
             let parts = cx.parts.reborrow();
             cx.monsters
                 .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                    for &m in monsters.iter() {
+                    for m in monsters {
                         let Some(r) = ax.world.things.row(m) else {
                             continue;
                         };
@@ -1805,11 +1754,11 @@ impl Explosions {
 
         // Monsters.
         let gibbed = &mut self.gibbed;
-        let monsters = cx.monsters.listed_now(cx.parts.world);
+        let monsters = cx.monsters.listed(cx.parts.world);
         let parts = cx.parts.reborrow();
         cx.monsters
             .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
-                for &m in monsters.iter() {
+                for m in monsters {
                     let Some(r) = ax.world.things.row(m) else {
                         continue;
                     };

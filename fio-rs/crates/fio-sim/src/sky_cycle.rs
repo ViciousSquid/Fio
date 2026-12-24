@@ -119,20 +119,12 @@ fn light_override(entry: &Value) -> Option<LightOverride> {
     }
     // `entry.get("colour", entry.get("color"))`: a `colour` key wins even
     // when it holds nothing readable.
-    let colour = display_colour(if m.contains_key("colour") {
-        m.get("colour")
-    } else {
-        m.get("color")
-    });
+    let colour = display_colour(if m.contains_key("colour") { m.get("colour") } else { m.get("color") });
     let intensity = finite(m.get("intensity")).map(|x| x.clamp(0.0, 100.0));
     if colour.is_none() && intensity.is_none() {
         return None;
     }
-    Some(LightOverride {
-        pattern,
-        colour,
-        intensity,
-    })
+    Some(LightOverride { pattern, colour, intensity })
 }
 
 /// `_classic(entry)`: a keyframe's `classic` as the frame multiplier it
@@ -207,11 +199,7 @@ pub fn parse(value: Option<&Value>) -> Option<Cycle> {
         keyframes,
         stage_seconds: seconds.max(MIN_STAGE_SECONDS),
         looping: hd_sky::truth(Some(m.get("loop").unwrap_or(&Value::Bool(false))), false),
-        ease: if ease == "linear" {
-            Ease::Linear
-        } else {
-            Ease::Smooth
-        },
+        ease: if ease == "linear" { Ease::Linear } else { Ease::Smooth },
     })
 }
 
@@ -221,10 +209,7 @@ pub fn parse(value: Option<&Value>) -> Option<Cycle> {
 fn iterate(v: Option<&Value>) -> Vec<Value> {
     match v {
         Some(Value::Array(a)) => a.clone(),
-        Some(Value::Object(m)) => m
-            .iter()
-            .map(|(k, _)| Value::Str(k.as_str().to_string()))
-            .collect(),
+        Some(Value::Object(m)) => m.iter().map(|(k, _)| Value::Str(k.as_str().to_string())).collect(),
         Some(Value::Str(s)) => s.chars().map(|c| Value::Str(c.to_string())).collect(),
         _ => Vec::new(),
     }
@@ -278,17 +263,13 @@ fn problems_of(value: &Value) -> Vec<String> {
             None | Some(Value::Null) => {}
             c @ Some(_) => {
                 if classic(c).is_none() {
-                    out.push(format!(
-                        "{label}: \"classic\" is {{\"tint\": [r, g, b], \"strength\": 0..1}}."
-                    ));
+                    out.push(format!("{label}: \"classic\" is {{\"tint\": [r, g, b], \"strength\": 0..1}}."));
                 }
             }
         }
         for light in iterate(e.get("lights")) {
             if light_override(&light).is_none() {
-                out.push(format!(
-                    "{label}: a light entry needs a \"match\" and a colour or an intensity."
-                ));
+                out.push(format!("{label}: a light entry needs a \"match\" and a colour or an intensity."));
             }
         }
     }
@@ -306,9 +287,7 @@ fn problems_of(value: &Value) -> Vec<String> {
 
 /// `transition_seconds(cycle, index)`.
 pub fn transition_seconds(cycle: &Cycle, index: usize) -> f64 {
-    cycle.keyframes[index]
-        .seconds
-        .unwrap_or(cycle.stage_seconds)
+    cycle.keyframes[index].seconds.unwrap_or(cycle.stage_seconds)
 }
 
 /// `transitions(cycle)`: one between each two keyframes, and one back to
@@ -462,26 +441,12 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 pub fn blend_hd(cycle: &Cycle, a: usize, b: usize, t: f64, base: &Map) -> Map {
     let (first, second) = (&cycle.keyframes[a].hd, &cycle.keyframes[b].hd);
     let mut out = Map::new();
-    let keys = first.iter().map(|(k, _)| k).chain(
-        second
-            .iter()
-            .map(|(k, _)| k)
-            .filter(|k| !first.contains_key(k.as_str())),
-    );
+    let keys = first.iter().map(|(k, _)| k).chain(second.iter().map(|(k, _)| k).filter(|k| !first.contains_key(k.as_str())));
     for key in keys {
         let field = hd_sky::field(key.as_str()).expect("parse keeps only hd keys");
-        let fallback = base
-            .get(key.as_str())
-            .cloned()
-            .unwrap_or_else(|| property_default(field));
-        let va = first
-            .get(key.as_str())
-            .cloned()
-            .unwrap_or_else(|| fallback.clone());
-        let vb = second
-            .get(key.as_str())
-            .cloned()
-            .unwrap_or_else(|| fallback.clone());
+        let fallback = base.get(key.as_str()).cloned().unwrap_or_else(|| property_default(field));
+        let va = first.get(key.as_str()).cloned().unwrap_or_else(|| fallback.clone());
+        let vb = second.get(key.as_str()).cloned().unwrap_or_else(|| fallback.clone());
         let pick = |va: Value, vb: Value| if t < 0.5 { va } else { vb };
         let value = match field.kind {
             Kind::Float => {
@@ -494,11 +459,9 @@ pub fn blend_hd(cycle: &Cycle, a: usize, b: usize, t: f64, base: &Map) -> Map {
                 Value::Float(lerp(na, nb, t))
             }
             Kind::Colour => match (display_colour(Some(&va)), display_colour(Some(&vb))) {
-                (Some(ca), Some(cb)) => Value::Array(
-                    (0..3)
-                        .map(|i| Value::Float(py_round(lerp(ca[i], cb[i], t), 3)))
-                        .collect(),
-                ),
+                (Some(ca), Some(cb)) => {
+                    Value::Array((0..3).map(|i| Value::Float(py_round(lerp(ca[i], cb[i], t), 3))).collect())
+                }
                 _ => pick(va, vb),
             },
             _ => pick(va, vb),
@@ -534,12 +497,7 @@ pub fn matches(cycle: &Cycle, names: &[String]) -> Vec<Vec<Option<usize>>> {
         .collect();
     patterns
         .iter()
-        .map(|row| {
-            names
-                .iter()
-                .map(|n| row.iter().position(|p| p.matches(n)))
-                .collect()
-        })
+        .map(|row| names.iter().map(|n| row.iter().position(|p| p.matches(n))).collect())
         .collect()
 }
 
@@ -556,10 +514,7 @@ pub fn light_at(
     let cb = second.and_then(|o| o.colour).unwrap_or(base_colour);
     let ma = first.and_then(|o| o.intensity).unwrap_or(1.0);
     let mb = second.and_then(|o| o.intensity).unwrap_or(1.0);
-    (
-        [0, 1, 2].map(|i| lerp(ca[i], cb[i], t)),
-        base_intensity * lerp(ma, mb, t),
-    )
+    ([0, 1, 2].map(|i| lerp(ca[i], cb[i], t)), base_intensity * lerp(ma, mb, t))
 }
 
 // ---------------------------------------------------------------------------
@@ -572,10 +527,7 @@ enum Tok {
     AnyChar,
     Never,
     Lit(char),
-    Set {
-        negate: bool,
-        items: Vec<(char, char)>,
-    },
+    Set { negate: bool, items: Vec<(char, char)> },
 }
 
 /// A compiled `fnmatch` pattern (`fnmatch.translate`, matched case
@@ -638,9 +590,7 @@ impl Pattern {
                     Tok::AnyChar => true,
                     Tok::Never | Tok::Star => false,
                     Tok::Lit(l) => *l == c,
-                    Tok::Set { negate, items } => {
-                        items.iter().any(|&(lo, hi)| lo <= c && c <= hi) != *negate
-                    }
+                    Tok::Set { negate, items } => items.iter().any(|&(lo, hi)| lo <= c && c <= hi) != *negate,
                 };
                 match &toks[ti] {
                     Tok::Star => {
@@ -699,8 +649,7 @@ fn set(p: &[char], i: usize, j: usize) -> Tok {
         // Remove empty ranges -- invalid in RE.
         let mut k = chunks.len().saturating_sub(1);
         while k > 0 {
-            let (prev_last, next_first) =
-                (chunks[k - 1].last().copied(), chunks[k].first().copied());
+            let (prev_last, next_first) = (chunks[k - 1].last().copied(), chunks[k].first().copied());
             if let (Some(a), Some(b)) = (prev_last, next_first) {
                 if a > b {
                     let tail: Vec<char> = chunks[k][1..].to_vec();
@@ -726,11 +675,7 @@ fn set(p: &[char], i: usize, j: usize) -> Tok {
     for (n, chunk) in chunks.iter().enumerate() {
         let body: &[char] = if n == 0 && negate { &chunk[1..] } else { chunk };
         let lo = usize::from(n > 0);
-        let hi = if n + 1 < chunks.len() {
-            body.len().saturating_sub(1)
-        } else {
-            body.len()
-        };
+        let hi = if n + 1 < chunks.len() { body.len().saturating_sub(1) } else { body.len() };
         for &c in body.iter().take(hi).skip(lo) {
             items.push((c, c));
         }
@@ -817,8 +762,6 @@ pub struct SkyCycleRuntime {
     frame: Option<Frame>,
     look_version: u64,
     since: f64,
-    /// The clock (its bits) of the moment last worked out.
-    worked_out: Option<u64>,
     lights: Vec<DrivenLight>,
     /// Per keyframe, per driven light: its entry in the keyframe's lights.
     matches: Vec<Vec<Option<usize>>>,
@@ -843,7 +786,6 @@ impl Default for SkyCycleRuntime {
             frame: None,
             look_version: 0,
             since: 0.0,
-            worked_out: None,
             lights: Vec::new(),
             matches: Vec::new(),
             written: Vec::new(),
@@ -881,19 +823,10 @@ impl SkyCycleRuntime {
     /// drives, and show its first moment. `primary` is the primary
     /// PlayerStart's row (`session._primary_start()`). Returns whether the
     /// map has a cycle.
-    pub fn start(
-        &mut self,
-        world: &mut World,
-        writes: &mut WriteLog,
-        primary: Option<usize>,
-    ) -> bool {
+    pub fn start(&mut self, world: &mut World, writes: &mut WriteLog, primary: Option<usize>) -> bool {
         let version = self.look_version;
         let tinting = std::mem::take(&mut self.tinting);
-        *self = SkyCycleRuntime {
-            look_version: version,
-            tinting,
-            ..Default::default()
-        };
+        *self = SkyCycleRuntime { look_version: version, tinting, ..Default::default() };
         let t = &world.things;
         let empty = Map::new();
         let primary_props = primary.map_or(&empty, |r| &t.props[r]);
@@ -901,9 +834,7 @@ impl SkyCycleRuntime {
             .filter(|&r| Some(r) != primary && &*t.kind[r] == "playerstart")
             .map(|r| &t.props[r])
             .collect();
-        let ordered: Vec<&Map> = std::iter::once(primary_props)
-            .chain(others.iter().copied())
-            .collect();
+        let ordered: Vec<&Map> = std::iter::once(primary_props).chain(others.iter().copied()).collect();
         let Some(cycle) = ordered.iter().find_map(|p| parse(p.get(PROPERTY))) else {
             return false;
         };
@@ -925,25 +856,15 @@ impl SkyCycleRuntime {
             }
             let (colour, intensity) = base_light(&t.props[r]);
             names.push(str_or_empty(t.props[r].get("name")));
-            lights.push(DrivenLight {
-                thing: t.handle(r),
-                colour,
-                intensity,
-            });
+            lights.push(DrivenLight { thing: t.handle(r), colour, intensity });
         }
         let all = matches(&cycle, &names);
         // Only the lights some keyframe names are the cycle's to drive.
-        let keep: Vec<usize> = (0..lights.len())
-            .filter(|&i| all.iter().any(|row| row[i].is_some()))
-            .collect();
+        let keep: Vec<usize> = (0..lights.len()).filter(|&i| all.iter().any(|row| row[i].is_some())).collect();
         self.lights = keep.iter().map(|&i| lights[i].clone()).collect();
-        self.matches = all
-            .iter()
-            .map(|row| keep.iter().map(|&i| row[i]).collect())
-            .collect();
+        self.matches = all.iter().map(|row| keep.iter().map(|&i| row[i]).collect()).collect();
         self.written = vec![None; self.lights.len()];
         self.cycle = Some(cycle);
-        self.worked_out = None;
         self.refresh(world, writes);
         true
     }
@@ -952,10 +873,7 @@ impl SkyCycleRuntime {
     /// put back (internal writes: every Stop policy restores them).
     pub fn stop(&mut self) {
         let version = self.look_version + u64::from(self.frame.is_some());
-        *self = SkyCycleRuntime {
-            look_version: version,
-            ..Default::default()
-        };
+        *self = SkyCycleRuntime { look_version: version, ..Default::default() };
     }
 
     /// `update(delta)`: one unpaused Play tick of `delta` real seconds.
@@ -968,11 +886,6 @@ impl SkyCycleRuntime {
         }
         self.since += delta.max(0.0);
         if self.since >= UPDATE_INTERVAL {
-            // (Held, or over: the moment is the one worked out last.)
-            if self.worked_out == Some(self.clock.to_bits()) {
-                self.since = 0.0;
-                return;
-            }
             self.refresh(world, writes);
         }
     }
@@ -988,9 +901,7 @@ impl SkyCycleRuntime {
 
     /// `seek_stage(stage)`.
     pub fn seek_stage(&mut self, world: &mut World, writes: &mut WriteLog, stage: f64) {
-        let Some(cycle) = self.cycle.as_ref() else {
-            return;
-        };
+        let Some(cycle) = self.cycle.as_ref() else { return };
         let clock = clock_at_stage(cycle, stage);
         self.seek(world, writes, clock);
     }
@@ -999,12 +910,8 @@ impl SkyCycleRuntime {
     /// changed and publish a new frame.
     pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
         self.since = 0.0;
-        let Some(cycle) = self.cycle.as_ref() else {
-            return;
-        };
-        self.worked_out = Some(self.clock.to_bits());
+        let Some(cycle) = self.cycle.as_ref() else { return };
         let (a, b, t) = position(cycle, self.clock);
-        fio_prof::tally::rows(self.lights.len());
         for (index, light) in self.lights.iter().enumerate() {
             let first = self.matches[a][index].map(|i| &cycle.keyframes[a].lights[i]);
             let second = self.matches[b][index].map(|i| &cycle.keyframes[b].lights[i]);
@@ -1018,17 +925,10 @@ impl SkyCycleRuntime {
             if tinted {
                 self.tints.push((light.thing, value.0));
             }
-            let keys: &[&str] = if tinted {
-                &["intensity"]
-            } else {
-                &["colour", "intensity"]
-            };
+            let keys: &[&str] = if tinted { &["intensity"] } else { &["colour", "intensity"] };
             writes.write_keys(world, ObjectRef::Thing(light.thing), keys, true, |m| {
                 if !tinted {
-                    m.insert(
-                        "colour",
-                        Value::Array(value.0.iter().map(|&c| Value::Float(c)).collect()),
-                    );
+                    m.insert("colour", Value::Array(value.0.iter().map(|&c| Value::Float(c)).collect()));
                 }
                 m.insert("intensity", Value::Float(value.1));
             });
@@ -1043,11 +943,7 @@ impl SkyCycleRuntime {
             (sky_b.clone(), stepped)
         };
         let count = cycle.keyframes.len();
-        let after = if cycle.looping || b + 1 < count {
-            (b + 1) % count
-        } else {
-            b
-        };
+        let after = if cycle.looping || b + 1 < count { (b + 1) % count } else { b };
         let mut preload: Vec<String> = Vec::new();
         for p in [sky_b, &self.skies[after]] {
             if !p.is_empty() && p != sky_a && !preload.contains(p) {
@@ -1101,18 +997,13 @@ impl SkyCycleRuntime {
         }
         let mut bases = Map::new();
         for light in &self.lights {
-            let Some(r) = world.things.row(light.thing) else {
-                continue;
-            };
+            let Some(r) = world.things.row(light.thing) else { continue };
             let id = str_or_empty(world.things.props[r].get("id"));
             if id.is_empty() {
                 continue;
             }
             let mut entry = Map::new();
-            entry.insert(
-                "colour",
-                Value::Array(light.colour.iter().map(|&c| Value::Float(c)).collect()),
-            );
+            entry.insert("colour", Value::Array(light.colour.iter().map(|&c| Value::Float(c)).collect()));
             entry.insert("intensity", Value::Float(light.intensity));
             bases.insert(id, Value::Object(entry));
         }
@@ -1136,17 +1027,11 @@ impl SkyCycleRuntime {
         };
         if let Some(Value::Object(bases)) = saved.get("lights") {
             for light in self.lights.iter_mut() {
-                let Some(r) = world.things.row(light.thing) else {
-                    continue;
-                };
+                let Some(r) = world.things.row(light.thing) else { continue };
                 let id = str_or_empty(world.things.props[r].get("id"));
-                let Some(entry) = bases.get(&id).and_then(Value::as_object) else {
-                    continue;
-                };
+                let Some(entry) = bases.get(&id).and_then(Value::as_object) else { continue };
                 light.colour = display_colour(entry.get("colour")).unwrap_or(light.colour);
-                light.intensity = finite(entry.get("intensity"))
-                    .unwrap_or(light.intensity)
-                    .max(0.0);
+                light.intensity = finite(entry.get("intensity")).unwrap_or(light.intensity).max(0.0);
             }
         }
         self.speed = finite(saved.get("speed")).unwrap_or(1.0).max(0.0);
@@ -1164,13 +1049,7 @@ impl SkyCycleRuntime {
             .keyframes
             .iter()
             .enumerate()
-            .map(|(i, k)| {
-                if k.name.is_empty() {
-                    (i + 1).to_string()
-                } else {
-                    k.name.clone()
-                }
-            })
+            .map(|(i, k)| if k.name.is_empty() { (i + 1).to_string() } else { k.name.clone() })
             .collect();
         format!(
             "Sky cycle: {} | clock {:.1} s of {:.1} s (stage {:.2}), speed x{}{}{} | keyframes: {}",
@@ -1190,20 +1069,10 @@ impl SkyCycleRuntime {
 /// exponent form below 1e-4 and from 1e6.
 pub fn py_g(x: f64) -> String {
     if x == 0.0 {
-        return if x.is_sign_negative() {
-            "-0".into()
-        } else {
-            "0".into()
-        };
+        return if x.is_sign_negative() { "-0".into() } else { "0".into() };
     }
     if !x.is_finite() {
-        return if x.is_nan() {
-            "nan".into()
-        } else if x > 0.0 {
-            "inf".into()
-        } else {
-            "-inf".into()
-        };
+        return if x.is_nan() { "nan".into() } else if x > 0.0 { "inf".into() } else { "-inf".into() };
     }
     let e = format!("{:.5e}", x);
     let (mantissa, exp) = e.split_once('e').expect("exponent form");
@@ -1263,17 +1132,10 @@ mod tests {
             let c = parse(Some(&v)).unwrap();
             let names: Vec<&str> = c.keyframes.iter().map(|k| k.name.as_str()).collect();
             assert_eq!(names, ["Day", "Dusk", "Night"]);
-            assert_eq!(
-                (c.stage_seconds, c.looping, c.ease),
-                (100.0, false, Ease::Smooth)
-            );
+            assert_eq!((c.stage_seconds, c.looping, c.ease), (100.0, false, Ease::Smooth));
             assert_eq!(
                 c.keyframes[0].lights[0],
-                LightOverride {
-                    pattern: "Sun_*".into(),
-                    colour: Some([200.0, 220.0, 255.0]),
-                    intensity: Some(1.0)
-                }
+                LightOverride { pattern: "Sun_*".into(), colour: Some([200.0, 220.0, 255.0]), intensity: Some(1.0) }
             );
         }
         assert!(parse(Some(&value(r#""enabled": false,"#))).is_none());
@@ -1304,18 +1166,9 @@ mod tests {
         let c = cycle("");
         let half = blend_hd(&c, 0, 1, 0.5, &Map::new());
         assert_eq!(half.get("hd_exposure"), Some(&Value::Float(-0.5)));
-        assert_eq!(
-            half.get("hd_tint"),
-            Some(&fio_json::parse("[255.0, 205.0, 155.0]").unwrap())
-        );
-        assert_eq!(
-            blend_hd(&c, 0, 2, 0.4, &Map::new()).get("hd_sky"),
-            Some(&Value::Str("panorama".into()))
-        );
-        assert_eq!(
-            blend_hd(&c, 0, 2, 0.6, &Map::new()).get("hd_sky"),
-            Some(&Value::Str("none".into()))
-        );
+        assert_eq!(half.get("hd_tint"), Some(&fio_json::parse("[255.0, 205.0, 155.0]").unwrap()));
+        assert_eq!(blend_hd(&c, 0, 2, 0.4, &Map::new()).get("hd_sky"), Some(&Value::Str("panorama".into())));
+        assert_eq!(blend_hd(&c, 0, 2, 0.6, &Map::new()).get("hd_sky"), Some(&Value::Str("none".into())));
     }
 
     #[test]
@@ -1324,38 +1177,15 @@ mod tests {
         let rows = matches(&c, &["Sun_1".into(), "Lamp".into(), "Other".into()]);
         assert_eq!(rows[0], [Some(0), Some(1), None]);
         assert_eq!(rows[1][1], None);
-        let (colour, intensity) = light_at(
-            [255.0; 3],
-            2.0,
-            Some(&c.keyframes[0].lights[0]),
-            Some(&c.keyframes[1].lights[0]),
-            0.5,
-        );
+        let (colour, intensity) = light_at([255.0; 3], 2.0, Some(&c.keyframes[0].lights[0]), Some(&c.keyframes[1].lights[0]), 0.5);
         assert_eq!((colour, intensity), ([227.5, 170.0, 167.5], 1.5));
-        let (colour, intensity) = light_at(
-            [10.0, 20.0, 30.0],
-            2.0,
-            None,
-            Some(&c.keyframes[2].lights[1]),
-            0.5,
-        );
+        let (colour, intensity) = light_at([10.0, 20.0, 30.0], 2.0, None, Some(&c.keyframes[2].lights[1]), 0.5);
         assert_eq!((colour, intensity), ([132.5, 110.0, 90.0], 3.0));
     }
 
     #[test]
     fn percent_g_formats_as_python() {
-        for (x, s) in [
-            (1.0, "1"),
-            (50.0, "50"),
-            (0.5, "0.5"),
-            (10000.0, "10000"),
-            (0.0001, "0.0001"),
-            (1e-5, "1e-05"),
-            (123456.0, "123456"),
-            (1234567.0, "1.23457e+06"),
-            (3.14159265, "3.14159"),
-            (100.0, "100"),
-        ] {
+        for (x, s) in [(1.0, "1"), (50.0, "50"), (0.5, "0.5"), (10000.0, "10000"), (0.0001, "0.0001"), (1e-5, "1e-05"), (123456.0, "123456"), (1234567.0, "1.23457e+06"), (3.14159265, "3.14159"), (100.0, "100")] {
             assert_eq!(py_g(x), s);
         }
     }

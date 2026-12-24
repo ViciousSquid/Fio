@@ -30,13 +30,13 @@ use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
 use fio_math::{DVec3, Vec3};
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::blow::{lands, Blow};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::facing::face_direction;
-use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
+use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
 use crate::nearest::{nearest_enemy_of, nearest_enemy_rows, Field};
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
@@ -251,10 +251,6 @@ pub struct MonsterAi {
     /// This tick's monsters: `world_runtime.monster_things` without the
     /// parked ones.
     pub(crate) tick_monsters: Vec<Handle>,
-    /// What is known to have happened to the monsters since the last step
-    /// (`None`: nobody says, and they are gone over to find out). Its places
-    /// are used up by the step.
-    pub news: Option<crate::pace::News>,
     /// Which of them step, and for how long (`crate::pace`).
     pub(crate) pace: crate::pace::Pace,
     /// Every monster that is not parked steps every time, whatever its tier:
@@ -300,8 +296,6 @@ pub struct MonsterAi {
     pub(crate) walked: HashSet<Handle>,
     /// The monsters looked at so far for the terrain (`crate::terrain`).
     pub(crate) settled: Vec<Handle>,
-    /// The number of that list, if it had one (`crate::pace::News`).
-    pub(crate) settled_list: Option<u64>,
     /// The map's navigation, if it has one (`crate::nav`).
     pub nav: Option<Box<crate::nav::Nav>>,
 }
@@ -439,18 +433,8 @@ impl MonsterAi {
         }
         let all = self.alerts.rebuild;
         self.pace.same = self.same_pace;
-        self.pace.choose(
-            cx.world,
-            monsters,
-            delta,
-            all,
-            self.news.as_ref(),
-            &mut self.tick_monsters,
-        );
-        if let Some(news) = self.news.as_mut() {
-            news.places.clear();
-            news.all = false;
-        }
+        self.pace
+            .choose(cx.world, monsters, delta, all, &mut self.tick_monsters);
         self.settle_new(cx, monsters);
         let stage = fio_prof::Scope::new("ai: alerts");
         if self.nav.is_some() {
@@ -1757,7 +1741,7 @@ impl MonsterAi {
         if let Some(named) = target_entity.filter(|&h| ally && h != thing) {
             let row = cx.world.things.row(named).expect("found");
             let p = &cx.world.things.props[row];
-            if &*cx.world.things.kind[row] == MONSTER_KIND && !cx.world.things.hidden(row) {
+            if cx.world.things.kinds[row] == Kind::Monster && !cx.world.things.hidden(row) {
                 if truthy(p, "dead") {
                     pop_prop(cx.world, thing, "target_name");
                     override_target = None;

@@ -21,8 +21,6 @@
 //! on the thread that handed it out ([`innermost`]), so a worker's spans
 //! read as the stage they belong to.
 
-pub mod tally;
-
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -104,23 +102,10 @@ fn with_local<R>(f: impl FnOnce(&mut Local) -> R) -> R {
         let local = slot.get_or_insert_with(|| {
             let order = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
             let current = std::thread::current();
-            let thread = current
-                .name()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("thread {order}"));
-            let buf = Arc::new(ThreadBuf {
-                thread,
-                order,
-                spans: Mutex::new(Vec::new()),
-            });
-            registry()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(buf.clone());
-            Local {
-                buf,
-                open: Vec::new(),
-            }
+            let thread = current.name().map(str::to_string).unwrap_or_else(|| format!("thread {order}"));
+            let buf = Arc::new(ThreadBuf { thread, order, spans: Mutex::new(Vec::new()) });
+            registry().lock().unwrap_or_else(|e| e.into_inner()).push(buf.clone());
+            Local { buf, open: Vec::new() }
         });
         f(local)
     })
@@ -146,18 +131,10 @@ impl Scope {
     #[inline]
     pub fn new(name: &'static str) -> Scope {
         if !enabled() {
-            return Scope {
-                name,
-                start_ns: 0,
-                live: false,
-            };
+            return Scope { name, start_ns: 0, live: false };
         }
         with_local(|l| l.open.push(name));
-        Scope {
-            name,
-            start_ns: now_ns(),
-            live: true,
-        }
+        Scope { name, start_ns: now_ns(), live: true }
     }
 }
 
@@ -170,12 +147,7 @@ impl Drop for Scope {
         let end_ns = now_ns();
         with_local(|l| {
             l.open.pop();
-            let span = Span {
-                name: self.name,
-                start_ns: self.start_ns,
-                end_ns,
-                depth: l.open.len().min(255) as u8,
-            };
+            let span = Span { name: self.name, start_ns: self.start_ns, end_ns, depth: l.open.len().min(255) as u8 };
             let mut spans = l.buf.spans.lock().unwrap_or_else(|e| e.into_inner());
             if spans.len() >= KEEP {
                 spans.drain(..KEEP / 2);
@@ -244,9 +216,7 @@ mod tests {
         let worker = all.iter().find(|t| t.thread == "prof-test-worker").unwrap();
         assert_eq!(worker.spans[0].name, "away");
         // Taken once: gone.
-        assert!(take()
-            .iter()
-            .all(|t| !t.spans.iter().any(|s| s.name == "outer")));
+        assert!(take().iter().all(|t| !t.spans.iter().any(|s| s.name == "outer")));
         set_enabled(false);
     }
 }

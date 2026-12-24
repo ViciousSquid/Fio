@@ -146,10 +146,13 @@ impl Soma {
             boxes_lo: _,
             boxes_hi: _,
             boxes_fresh,
+            moved: _,
+            moved_all,
             stash: _,
             row_map: _,
             rot: _,
             picked: _,
+            beneath: _,
             // -- the player (soma::player) --
             proxy,
             faces,
@@ -312,6 +315,7 @@ impl Soma {
             v.iter_mut().for_each(|x| *x = 0.0);
         }
         *boxes_fresh = false;
+        *moved_all = true;
         *settle_due = pending_settle.iter().any(|&p| p);
         self.keep.clear();
     }
@@ -373,10 +377,13 @@ impl Soma {
             boxes_lo: _,
             boxes_hi: _,
             boxes_fresh: _,
+            moved: _,
+            moved_all,
             stash: _,
             row_map: _,
             rot: _,
             picked: _,
+            beneath: _,
             // -- the player (soma::player) --
             proxy,
             faces,
@@ -523,25 +530,40 @@ impl Soma {
                     .map(|&(_, l)| (row as u32, l)),
             );
         }
+        *moved_all = true;
         let _ = (stepped, recovered);
     }
 
-    /// `_refresh_flags` for one row whose entity's `hidden` / `disabled`
-    /// or `_sim_tier` may have changed: shown again it is settled at the
-    /// next step, hidden what rests on it falls. Returns whether it is now
-    /// parked (the caller stows the parked rows with [`Soma::stow`] after
+    /// `_refresh_flags` for the rows whose entity's `hidden` / `disabled` or
+    /// `_sim_tier` may have changed (`(row, inactive, tier)` as they are
+    /// now): one shown again is settled at the next step, one hidden lets
+    /// what rests on it fall. Those now parked, in the order given, into
+    /// `parked_rows` (the caller stows them with [`Soma::stow`] after
     /// unstowing what came back, as Python does).
-    pub fn refresh_flag(&mut self, row: usize, inactive: bool, tier: i8) -> bool {
-        if self.inactive[row] && !inactive {
-            self.pending_settle[row] = true;
-            self.settle_due = true;
-        } else if inactive && !self.inactive[row] {
-            // Gone from under whatever rested on it.
-            self.wake_dependents(&[row]);
+    ///
+    /// Python wakes what rests on each hidden one by itself, looking through
+    /// every body each time. All at once is the same: a body falls when what
+    /// it rests on goes or falls, whichever is asked first.
+    pub fn refresh_flags(&mut self, changes: &[(usize, bool, i8)], parked_rows: &mut Vec<usize>) {
+        parked_rows.clear();
+        let mut hidden = std::mem::take(&mut self.picked);
+        hidden.clear();
+        for &(row, inactive, tier) in changes {
+            if self.inactive[row] && !inactive {
+                self.pending_settle[row] = true;
+                self.settle_due = true;
+            } else if inactive && !self.inactive[row] {
+                // Gone from under whatever rested on it.
+                hidden.push(row);
+            }
+            self.inactive[row] = inactive;
+            self.tier[row] = tier;
+            if parked(inactive, tier) {
+                parked_rows.push(row);
+            }
         }
-        self.inactive[row] = inactive;
-        self.tier[row] = tier;
-        parked(inactive, tier)
+        self.wake_dependents(&hidden);
+        self.picked = hidden;
     }
 
     /// `_stow(rows)`: parked bodies out of the arrays, each row kept as it
@@ -676,7 +698,9 @@ mod tests {
     fn a_parked_body_leaves_and_comes_back_last() {
         let mut s = three();
         s.rows.velocity[1] = [1.0, 2.0, 3.0];
-        assert!(s.refresh_flag(1, true, TIER_DORMANT));
+        let mut parked = Vec::new();
+        s.refresh_flags(&[(1, true, TIER_DORMANT)], &mut parked);
+        assert_eq!(parked, [1]);
         assert!(s.rows.awake[2], "what rested on it falls");
         s.stow(&[1]);
         assert_eq!(s.len(), 2);
@@ -730,6 +754,48 @@ mod tests {
         assert_eq!(state(&at_once), state(&in_turn));
         let sizes: Vec<f64> = at_once.rows.half[5..].iter().map(|h| h[0]).collect();
         assert_eq!(sizes, [15.0, 19.0, 17.0, 21.0], "in the order asked");
+    }
+
+    /// Hidden together, bodies let fall what they let fall one by one, in
+    /// whatever order: random stacks, some awake, some carried.
+    #[test]
+    fn hidden_together_is_hidden_one_by_one() {
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut roll = move |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 20) as usize % below
+        };
+        let mut fell = 0;
+        for _ in 0..300 {
+            let n = 2 + roll(40);
+            let mut made = Soma::new();
+            for k in 0..n {
+                made.register(&desc([40.0 * k as f64, 20.0, 0.0], [10.0; 3]));
+                made.rows.awake[k] = roll(6) == 0;
+                made.rows.still[k] = 0.25;
+                made.kinematic[k] = roll(9) == 0;
+                // (On any other: chains, forks and rings.)
+                made.support[k] = if roll(4) == 0 { -1 } else { roll(n) as i64 };
+            }
+            let hide: Vec<_> = (0..1 + roll(n)).map(|_| (roll(n), true, 0)).collect();
+            let run = |parts: usize| {
+                let mut s = Soma::new();
+                for k in 0..n {
+                    s.push_row(&made, k);
+                }
+                let mut parked = Vec::new();
+                for part in hide.chunks(parts) {
+                    s.refresh_flags(part, &mut parked);
+                }
+                (s.rows.awake, s.rows.still, s.support, s.inactive)
+            };
+            let one_by_one = run(1);
+            fell += one_by_one.0.iter().filter(|&&a| a).count();
+            assert_eq!(run(hide.len()), one_by_one);
+        }
+        assert!(fell > 500, "{fell}");
     }
 
     /// The audit reports a row whose flags were changed behind its back,

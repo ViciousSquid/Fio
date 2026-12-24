@@ -6,8 +6,6 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-# Counts the records a tick opens, in debug builds (std only).
-fio-prof = { path = "../fio-prof" }
 
 [dev-dependencies]
 # The shipped maps, those in packs too.

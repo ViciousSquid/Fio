@@ -30,13 +30,10 @@ use fio_geometry::placement::{authored_box, rotation_matrix, Rot3, Runtime};
 use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_world::fasthash::FastMap;
-use fio_world::journal::MOVED;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::movers::MoverTable;
 use crate::players::Players;
-use crate::watch::{Heard, Riders, Watch};
 use crate::writes::WriteLog;
 
 pub const GROUP_KEY: &str = "brush_group";
@@ -144,11 +141,9 @@ struct Link {
 }
 
 /// `LogicGroups`: the groups of one play session.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Groups {
     links: Vec<Link>,
-    /// Which of them follow a leader that moved.
-    led: Riders,
     /// `_leader_of`: each carried entity's leader.
     leader_of: Vec<(Handle, Handle)>,
     /// The collision proxies of the carried or turning solid models.
@@ -262,11 +257,8 @@ impl Groups {
             ));
             leader_of.push((th, world.brushes.handle(leader)));
         }
-        let mut led = Riders::default();
-        links.iter().for_each(|l| led.add(l.leader, None));
         Groups {
             links,
-            led,
             leader_of,
             models: CarriedModels::default(),
         }
@@ -367,9 +359,7 @@ impl Groups {
         players: &mut Players,
     ) {
         use fio_physics::MoverRuntime;
-        let due = self.led.due(world, table);
-        for &i in &due {
-            let link = &mut self.links[i as usize];
+        for link in &mut self.links {
             let Some(now) = table.position_of(link.leader) else {
                 continue;
             };
@@ -408,7 +398,6 @@ impl Groups {
                 writes.set_thing_pos(world, t, DVec3::new(p[0], p[1], p[2]), true);
             }
         }
-        self.led.done(due);
     }
 }
 
@@ -505,29 +494,16 @@ pub struct CarriedModel {
 
 /// `CarriedModels`: the runtime source for the carried or turning models'
 /// collision proxies.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CarriedModels {
     pub items: Vec<CarriedModel>,
-    /// Where in `items` the thing in each slot is, and how many items there
-    /// were when that was read.
-    places: FastMap<u32, u32>,
-    placed: usize,
-    watch: Watch,
-    /// Scratch: the items to place again.
-    due: Vec<u32>,
 }
 
 impl CarriedModels {
     /// The things that left the world are carried no more; the mesh proxies
     /// now are `meshes`, the first of them at `base` in the mesh world.
-    pub fn forget(
-        &mut self,
-        gone: impl Fn(Handle) -> bool,
-        meshes: &[fio_physics::MeshProxy],
-        base: usize,
-    ) {
+    pub fn forget(&mut self, gone: impl Fn(Handle) -> bool, meshes: &[fio_physics::MeshProxy], base: usize) {
         self.items.retain(|i| !gone(i.thing));
-        self.look_at_all();
         for item in &mut self.items {
             if let Some((at, _)) = &mut item.mesh {
                 if let Some(now) = meshes.iter().position(|m| m.source == item.handle) {
@@ -540,23 +516,17 @@ impl CarriedModels {
     /// `follow(players)`: place each proxy where its model is drawn
     /// now (its thing's position; its Rotate angle, `angle_of`); a player
     /// standing on one goes with the surface under them. Whether any moved.
-    /// Only those whose thing moved since the last call, or is among
-    /// `turned`, are looked at.
     pub fn follow(
         &mut self,
         table: &mut MoverTable,
-        world: &mut World,
+        world: &World,
         angle_of: impl Fn(Handle) -> Option<(f64, u8)>,
-        turned: &[Handle],
         meshes: &mut fio_physics::MeshWorld,
         grid: &mut fio_physics::SpatialGrid,
         players: &mut Players,
     ) -> bool {
         let mut changed = false;
-        self.find_due(world, turned);
-        fio_prof::tally::rows(self.due.len());
-        for &i in &self.due {
-            let item = &mut self.items[i as usize];
+        for item in &mut self.items {
             let Some(row) = world.things.row(item.thing) else {
                 continue;
             };
@@ -617,17 +587,8 @@ impl CarriedModels {
                     )
                 }
             };
-            for rider in players
-                .iter_mut()
-                .filter(|r| r.ground() == Some(item.handle))
-            {
-                carry_rider(
-                    &mut rider.body,
-                    was.0,
-                    item.was_turn.as_ref(),
-                    pos,
-                    turn.as_ref(),
-                );
+            for rider in players.iter_mut().filter(|r| r.ground() == Some(item.handle)) {
+                carry_rider(&mut rider.body, was.0, item.was_turn.as_ref(), pos, turn.as_ref());
             }
             item.was_turn = turn;
             changed = true;
@@ -670,54 +631,7 @@ impl CarriedModels {
                 }
             }
         }
-        #[cfg(debug_assertions)]
-        fio_prof::tally::aside(|| {
-            for item in &self.items {
-                let Some(row) = world.things.row(item.thing) else {
-                    continue;
-                };
-                let angle = item.basis.and_then(|_| angle_of(item.thing));
-                let angle = angle.map_or(0.0, |(a, _)| if a.is_finite() { a } else { 0.0 });
-                assert!(
-                    item.seen == (world.things.pos[row].to_array(), angle),
-                    "a carried model moved and nobody said so"
-                );
-            }
-        });
         changed
-    }
-
-    /// The items were changed, or have not been followed for a while.
-    pub(crate) fn look_at_all(&mut self) {
-        self.placed = usize::MAX;
-    }
-
-    /// `due` is the items whose thing moved, or is among `turned`, ascending.
-    fn find_due(&mut self, world: &mut World, turned: &[Handle]) {
-        let heard = self.watch.hear(world, MOVED);
-        self.due.clear();
-        let slots = match heard {
-            Heard::Slots(slots) if self.placed == self.items.len() => slots,
-            _ => {
-                self.placed = self.items.len();
-                self.places.clear();
-                let places = self.items.iter().zip(0..).map(|(i, at)| (i.thing.slot, at));
-                self.places.extend(places);
-                self.due.extend(0..self.items.len() as u32);
-                return;
-            }
-        };
-        let slots = slots.iter().map(|s| s.0);
-        let places = slots.chain(turned.iter().map(|h| h.slot));
-        self.due
-            .extend(places.filter_map(|slot| self.places.get(&slot)));
-        self.due.sort_unstable();
-        self.due.dedup();
-    }
-
-    /// Play stops.
-    pub(crate) fn detach(&mut self, world: &mut World) {
-        self.watch.detach(world);
     }
 }
 

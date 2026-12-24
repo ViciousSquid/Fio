@@ -127,13 +127,16 @@ Dependency direction is strictly downward in the table above; no cycles.
   look a key up by name, or go over rows that have not changed, to find out
   whether there is something to do. This holds in the simulation, the physics,
   the renderer and the editor.
-  * With nothing changed, what a stage looks at does not grow with the map.
-    That is tested by counting, not by timing (the tick:
-    `fio_prof::tally`, `fio-sim/tests/no_reaching_back.rs`, which lists the
-    stages still to be mended).
-  * Such a loop is a fault to be mended, whatever it costs on the maps at
-    hand. Measuring says which to mend first and proves the mending; it does
-    not excuse one.
+  * With nothing changed, what a stage looks at does not grow with the map,
+    but for the loops listed as below. That is tested by counting.
+  * A loop that breaks this is mended, or shown by measurement to be the
+    faster way (below). Measuring also says which to mend first.
+  * It covers the loops that were there before the rule as well as new ones.
+    One that remains is listed in DATA_LAYOUT.md by name: what it goes over,
+    what it was measured to cost, and why it stays. A plain loop over a dense
+    column can be the better way: for a small N, or where keeping a list costs
+    more than the loop. That is a good reason when both ways were measured;
+    say up to what N it holds. "It looks cheap" is not one.
   * The World stays the one authority: a derived table has one writer and a
     check against a rebuild.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
@@ -234,6 +237,12 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   active, distant, dormant) is a column too: no record is written, so a
   record says what the map says and Stop has nothing of it to put back. The
   journal is told `VISIBILITY` alone, when it hides or shows something.
+  What moves is filed again where it is (`streaming/play.rs`), told by who
+  knows: the mover table's list of what it moved (its rows give the box, no
+  record is read), the brush journal, and the thing journal's `WHILE_PARKED`
+  (what was written while it was parked). A resident thing that walked is
+  filed at the next crossing, as in Python. The cells follow the players, and
+  a cutscene's camera while it plays.
   Monsters go by the tier (`fio-ai::pace`): near ones
   step every AI step, active ones every second, distant ones every sixth,
   with the time they are owed; dormant ones are not read.

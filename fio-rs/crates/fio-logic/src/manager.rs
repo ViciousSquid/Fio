@@ -1179,7 +1179,6 @@ impl IoManager {
         let gen = self.pending_generation;
         self.updating = Some(gen);
         let mut still = Vec::new();
-        fio_prof::tally::rows(self.pending.len());
         let mut i = 0;
         loop {
             let event = {

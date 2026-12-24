@@ -86,6 +86,8 @@ pub struct WriteLog {
     pos_order: Vec<Handle>,
     /// Records handed out for in-place mutation, with their state before.
     pending: Vec<(ObjectRef, Map, bool)>,
+    /// Moves when an object's `name` is written.
+    pub(crate) renames: u64,
 }
 
 fn props_of(world: &World, o: ObjectRef) -> Option<&Map> {
@@ -136,12 +138,6 @@ impl WriteLog {
 
     pub fn has_pending(&self) -> bool {
         !self.pending.is_empty()
-    }
-
-    /// The objects written to and not yet committed: the World's journal has
-    /// nothing of that yet.
-    pub(crate) fn open(&self) -> impl Iterator<Item = ObjectRef> + '_ {
-        self.pending.iter().map(|p| p.0)
     }
 
     /// Record every pending mutation and commit it to the world (columns,
@@ -221,6 +217,7 @@ impl WriteLog {
                 }
             };
             let last = props.get(key.as_str());
+            self.renames += u64::from(key.as_str() == "name");
             match w.keys.iter_mut().find(|(n, _)| n == key) {
                 Some((_, kw)) => {
                     if kw.last.as_ref() != last {
@@ -263,6 +260,7 @@ impl WriteLog {
     }
 
     fn record_change(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) {
+        self.renames += u64::from(before.get("name") != after.get("name"));
         match self.objects.get_mut(&o) {
             Some(w) => diff_keys(&mut w.keys, before, after, internal),
             None => self.record_new(o, before.clone(), after, internal),
@@ -272,6 +270,7 @@ impl WriteLog {
     /// As `record_change`, taking the snapshot `begin` made: the first write
     /// of an object keeps it as its `before` instead of copying it again.
     fn record_change_owned(&mut self, o: ObjectRef, before: Map, after: &Map, internal: bool) {
+        self.renames += u64::from(before.get("name") != after.get("name"));
         match self.objects.get_mut(&o) {
             Some(w) => diff_keys(&mut w.keys, &before, after, internal),
             None => self.record_new(o, before, after, internal),
@@ -338,6 +337,7 @@ impl WriteLog {
                 continue;
             }
             changed = true;
+            self.renames += u64::from(*k == "name");
             flags |= key_flags(k);
             let a = a.cloned();
             if let Some(order) = &order {

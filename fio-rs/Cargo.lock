@@ -976,7 +976,6 @@ name = "fio-json"
 version = "0.1.0"
 dependencies = [
  "fio-format",
- "fio-prof",
 ]
 
 [[package]]
@@ -985,7 +984,6 @@ version = "0.1.0"
 dependencies = [
  "fio-json",
  "fio-math",
- "fio-prof",
 ]
 
 [[package]]
@@ -1087,7 +1085,6 @@ dependencies = [
  "fio-geometry",
  "fio-json",
  "fio-math",
- "fio-prof",
 ]
 
 [[package]]

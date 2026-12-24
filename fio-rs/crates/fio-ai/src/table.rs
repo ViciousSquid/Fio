@@ -257,7 +257,6 @@ impl MonsterTable {
             self.reconcile(world, monsters);
         }
         let n = self.count;
-        fio_prof::tally::rows(n);
         self.rows_read = n;
         if n == 0 {
             return;

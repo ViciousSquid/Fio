@@ -83,9 +83,6 @@ pub struct MonsterPhysics {
     /// Every monster of the map at the last pass; empty when there is no
     /// last pass to count from.
     known: Vec<Handle>,
-    /// The number of that list, which then need not be kept
-    /// (`fio_ai::pace::News`).
-    known_list: Option<u64>,
     /// What this pass is about ([`MonsterAi::about`]).
     about: Vec<Handle>,
     /// `_touching`: (body row, monster) pairs in contact at the last pass,
@@ -155,7 +152,6 @@ impl MonsterPhysics {
         self.idle = !any_monsters || !soma.has_bodies();
         if self.idle {
             self.known.clear();
-            self.known_list = None;
             self.touching.clear();
             // Sideways-shoved monsters still slide on.
             return !self.slides.is_empty();
@@ -204,12 +200,7 @@ impl MonsterPhysics {
         // Python's count, when a monster came or went. One parked or back
         // since is no such thing: the others' walking goes on.
         self.step.clear();
-        let list = ai.news.as_ref().map(|n| n.list);
-        let same = match list {
-            Some(_) => self.known_list == list,
-            None => self.known == monsters,
-        };
-        if same {
+        if self.known == monsters {
             // (Both lists are in the map's order.)
             let mut before = self.seen.iter();
             self.step.extend((0..n).map(|i| {
@@ -229,10 +220,7 @@ impl MonsterPhysics {
         } else {
             self.step.resize(n, [0.0; 3]);
             self.known.clear();
-            self.known_list = list;
-            if list.is_none() {
-                self.known.extend_from_slice(monsters);
-            }
+            self.known.extend_from_slice(monsters);
         }
         self.seen.clear();
         self.seen

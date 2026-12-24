@@ -27,11 +27,7 @@
 use fio_ai::rng::PyRandom;
 use fio_json::Map;
 use fio_logic::pystr::{py_float_of, py_str};
-use fio_world::fasthash::FastSet;
-use fio_world::journal::ALL;
-use fio_world::{Handle, World};
-
-use crate::watch::{Heard, Watch};
+use fio_world::{Handle, Kind, World};
 
 /// `FAMILY_FIRE` ... `FAMILY_PARTICLES`.
 pub const FAMILY_FIRE: u8 = 0;
@@ -101,10 +97,8 @@ pub struct EffectStore {
     pub generation: u64,
     /// The world epoch [`EffectStore::project`] last reconciled at.
     projected: Option<u64>,
-    watch: Watch,
-    /// The slots of the things that changed since then; `None`: all may
-    /// have.
-    changed: Option<FastSet<u32>>,
+    /// `World::thing_epoch` then.
+    thing_epoch: u64,
 }
 
 impl EffectStore {
@@ -149,10 +143,8 @@ impl EffectStore {
         self.returns.clear();
         self.rows.clear();
         let t = &world.things;
-        for r in 0..t.len() {
-            if &*t.kind[r] == EFFECT_KIND {
-                self.append(world, t.handle(r), rng);
-            }
+        for r in t.of_kind(Kind::Effect) {
+            self.append(world, t.handle(r), rng);
         }
         self.generation += 1;
     }
@@ -286,79 +278,54 @@ impl EffectStore {
     /// The frame's projection (the entity table's reconcile): rows of
     /// Effects gone from the world are dropped, an Effect with no row yet
     /// gets one (one draw each, in thing order), and every row re-reads its
-    /// authored position and lifetime (`refresh_authored`). Of the things,
-    /// only those that changed since the last one are looked at.
-    pub fn project(&mut self, world: &mut World, rng: &mut PyRandom) {
-        match self.watch.hear(world, ALL) {
-            Heard::All => self.changed = None,
-            Heard::Slots(slots) => {
-                if let Some(changed) = &mut self.changed {
-                    changed.extend(slots.iter().map(|s| s.0));
-                }
-            }
-        }
+    /// authored position and lifetime (`refresh_authored`).
+    pub fn project(&mut self, world: &World, rng: &mut PyRandom) {
         // Only when things came or went (the reconcile runs on a changed
         // row set); a fire that moves updates its row where it is moved.
         if self.projected == Some(world.epoch) {
             return;
         }
+        // Those that came, where things did not come by the hundred.
+        let passed = self
+            .projected
+            .and_then(|_| world.things_since(self.thing_epoch));
         self.projected = Some(world.epoch);
+        self.thing_epoch = world.thing_epoch;
         let t = &world.things;
-        let mut looked: Vec<usize> = match self.changed.take() {
-            Some(changed) => changed.iter().filter_map(|&s| t.slot_row(s)).collect(),
-            None => (0..t.len()).collect(),
-        };
-        self.changed = Some(FastSet::default());
-        looked.sort_unstable();
-        fio_prof::tally::rows(self.rows.len() + looked.len());
         let before = self.rows.len();
         self.rows.retain(|r| t.row(r.thing).is_some());
         if self.rows.len() != before {
             self.generation += 1;
         }
-        for r in looked {
-            if &*t.kind[r] != EFFECT_KIND {
-                continue;
-            }
-            let h = t.handle(r);
-            match self.index_of(h) {
-                None => {
-                    self.append(world, h, rng);
-                }
-                Some(i) => {
-                    let pos = Self::pos_of(world, h);
-                    let lifetime = lifetime_of(&t.props[r]);
-                    let row = &mut self.rows[i];
-                    if row.pos != pos || row.lifetime != lifetime {
-                        row.pos = pos;
-                        row.lifetime = lifetime;
-                        self.generation += 1;
-                    }
-                }
+        for row in &mut self.rows {
+            let r = t.row(row.thing).expect("kept above");
+            let pos = [t.pos[r].x as f32, t.pos[r].y as f32, t.pos[r].z as f32];
+            let lifetime = lifetime_of(&t.props[r]);
+            if row.pos != pos || row.lifetime != lifetime {
+                row.pos = pos;
+                row.lifetime = lifetime;
+                self.generation += 1;
             }
         }
-        #[cfg(debug_assertions)]
-        fio_prof::tally::aside(|| {
-            for r in (0..t.len()).filter(|&r| &*t.kind[r] == EFFECT_KIND) {
-                let row = self.row(t.handle(r)).expect("every Effect has a row");
-                assert_eq!(row.pos, Self::pos_of(world, t.handle(r)));
+        let came: Vec<usize> = match passed {
+            Some(passed) => {
+                let came = passed.iter().filter(|p| p.1);
+                came.filter_map(|p| t.row(p.0)).collect()
             }
-        });
-    }
-
-    /// Play stops.
-    pub(crate) fn detach(&mut self, world: &mut World) {
-        self.watch.detach(world);
-        self.changed = None;
+            None => (0..t.len()).collect(),
+        };
+        for r in came {
+            let h = t.handle(r);
+            if t.kinds[r] == Kind::Effect && self.index_of(h).is_none() {
+                self.append(world, h, rng);
+            }
+        }
     }
 
     /// A moved Effect's row (`set_position`: no new generation).
     pub fn set_position(&mut self, h: Handle, pos: [f64; 3]) {
         if let Some(i) = self.index_of(h) {
             self.rows[i].pos = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
-            if let Some(changed) = &mut self.changed {
-                changed.insert(h.slot);
-            }
         }
     }
 

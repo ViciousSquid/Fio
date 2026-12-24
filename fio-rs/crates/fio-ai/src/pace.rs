@@ -16,9 +16,7 @@
 //!
 //! A parked monster is not even read: it leaves the pass once it has been
 //! looked at as it now stands (its shot and its icon are taken down then),
-//! and is looked at again only when its record is written to. Who is parked
-//! is known from step to step: those the World's journal names are looked at
-//! again ([`News`]), and no others.
+//! and is looked at again only when its record is written to.
 //!
 //! Who steps when hangs on the count of steps and the monster's place in the
 //! map's order alone. A map that does not stream has no tiers: every monster
@@ -29,8 +27,7 @@
 
 use std::collections::HashMap;
 
-use fio_world::spatial::{NO_TIER, TIER_DORMANT, TIER_NEAR};
-use fio_world::store::thing_flags;
+use fio_world::spatial::{TIER_DORMANT, TIER_NEAR};
 use fio_world::{Handle, World};
 
 /// AI steps to each step of a monster: near, active, distant. (Six is
@@ -39,37 +36,20 @@ pub const EVERY: [u64; 3] = [1, 2, 6];
 
 type Seen = (u32, bool, u16, u8);
 
-/// What whoever keeps the list of monsters knows to have happened to them
-/// since the last step ([`MonsterAi::news`](crate::MonsterAi)): from the
-/// World's journal, so that nobody goes over them to find out.
-#[derive(Clone, Debug, Default)]
-pub struct News {
-    /// Names the list: another number is another list.
-    pub list: u64,
-    /// The places in the list of those written to, parked, brought back or
-    /// given another tier; one may come twice.
-    pub places: Vec<u32>,
-    /// More happened than was kept: look at them all.
-    pub all: bool,
-}
-
 fn seen(world: &World, h: Handle) -> Option<Seen> {
     let t = &world.things;
     let r = t.row(h)?;
-    let off = t.flags[r] & (thing_flags::HIDDEN | thing_flags::DISABLED);
-    Some((t.revision[r], t.is_away(r), off, t.tier[r]))
+    Some((t.revision[r], t.is_away(r), t.flags[r], t.tier[r]))
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 struct One {
-    /// Its record's revision, whether the record was away, whether it was
-    /// hidden or disabled and its tier column when `tier` was read.
+    /// Its record's revision, whether the record was away, its flags and its
+    /// tier column when `tier` was read.
     seen: Option<Seen>,
     tier: u8,
     /// Steps it has sat out.
     owed: u32,
-    /// It is among [`Pace::live`].
-    live: bool,
 }
 
 /// The pace of each monster, and this step's rows.
@@ -78,14 +58,6 @@ pub(crate) struct Pace {
     /// Every monster of the map, and what is known of it.
     monsters: Vec<Handle>,
     of: Vec<One>,
-    /// The number of that list ([`News::list`]).
-    list: Option<u64>,
-    /// The places of those not parked, ascending.
-    live: Vec<u32>,
-    /// Scratch: the places to look at again, and of them the parked ones,
-    /// which this step takes with it.
-    look: Vec<u32>,
-    once: Vec<u32>,
     /// By row of the pass: its monster's place in the map's order, which the
     /// others' being parked does not change.
     pub place: Vec<u32>,
@@ -111,11 +83,7 @@ impl crate::MonsterAi {
     /// last pass was about, and its table holds: not the parked ones. All of
     /// them, if they are not the monsters it was given.
     pub fn about<'a>(&'a self, monsters: &'a [Handle]) -> &'a [Handle] {
-        let same = match (&self.news, self.pace.list) {
-            (Some(news), Some(list)) => news.list == list,
-            _ => self.pace.monsters == monsters,
-        };
-        match same {
+        match self.pace.monsters == monsters {
             true => &self.tick_monsters,
             false => monsters,
         }
@@ -143,38 +111,18 @@ impl crate::MonsterAi {
 impl Pace {
     /// This step's monsters into `out`, of `monsters` (the map's order).
     /// `all`: the parked ones too, whatever is known of them. `delta`: the
-    /// time of one step. `news`: which of them changed (`None`: nobody says,
-    /// and all are looked at).
+    /// time of one step.
     pub fn choose(
         &mut self,
         world: &World,
         monsters: &[Handle],
         delta: f64,
         all: bool,
-        news: Option<&News>,
         out: &mut Vec<Handle>,
     ) {
-        let list = news.map(|n| n.list);
-        let same = match (list, self.list) {
-            (Some(now), Some(was)) => now == was,
-            _ => self.monsters == monsters,
-        };
-        if !same {
+        if self.monsters != monsters {
             self.follow(monsters);
         }
-        self.list = list;
-        self.look.clear();
-        match news {
-            Some(n) if same && !all && !n.all => {
-                self.look.extend_from_slice(&n.places);
-                self.look.sort_unstable();
-                self.look.dedup();
-                #[cfg(debug_assertions)]
-                fio_prof::tally::aside(|| self.check(world, monsters));
-            }
-            _ => self.look.extend(0..monsters.len() as u32),
-        }
-        self.look_again(world, all);
         out.clear();
         self.place.clear();
         self.turns.clear();
@@ -183,28 +131,29 @@ impl Pace {
         (self.any_sits, self.step) = (false, delta);
         let tick = self.tick;
         self.tick += 1;
-        fio_prof::tally::rows(self.live.len() + self.once.len());
-        // Both lists are in the map's order, and no place is in both.
-        let mut once = self.once.iter().copied().peekable();
-        let mut live = self.live.iter().copied().peekable();
-        loop {
-            let parked = match (once.peek(), live.peek()) {
-                (Some(o), Some(l)) => o < l,
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (None, None) => break,
-            };
-            let place = if parked { once.next() } else { live.next() };
-            let i = place.expect("peeked") as usize;
-            let (one, h) = (&mut self.of[i], monsters[i]);
-            let sits = if parked {
+        for (i, (one, &h)) in self.of.iter_mut().zip(monsters).enumerate() {
+            let row = world.things.row(h);
+            let t = &world.things;
+            let now = seen(world, h);
+            let known = one.seen == now && now.is_some();
+            if !known {
+                one.seen = now;
+                one.tier = match now {
+                    Some((_, true, ..)) => TIER_DORMANT,
+                    _ => row.map_or(TIER_NEAR, |r| t.tier_of(r)),
+                };
+            }
+            let sits = if one.tier >= TIER_DORMANT {
+                if known && !all {
+                    continue;
+                }
                 // Its last look: hidden, it is only tidied up.
-                let t = &world.things;
-                !t.row(h).is_some_and(|r| t.hidden(r))
+                !row.is_some_and(|r| t.hidden(r))
             } else {
                 !self.same && (tick + i as u64) % EVERY[usize::from(one.tier)] != 0
             };
             // (Nothing is owed for being parked.)
+            let parked = one.tier >= TIER_DORMANT;
             let turns = if parked { 1 } else { one.owed + 1 };
             one.owed = if sits && !parked { turns } else { 0 };
             out.push(h);
@@ -213,51 +162,6 @@ impl Pace {
             self.delta.push(f64::from(turns) * delta);
             self.sits.push(sits);
             self.any_sits |= sits;
-        }
-    }
-
-    /// The monsters of `look` as they are now: which are live, and which of
-    /// the parked ones this step has to take with it (`all`: every one).
-    fn look_again(&mut self, world: &World, all: bool) {
-        fio_prof::tally::rows(self.look.len());
-        self.once.clear();
-        for &i in &self.look {
-            let (one, h) = (&mut self.of[i as usize], self.monsters[i as usize]);
-            let now = seen(world, h);
-            let known = one.seen == now && now.is_some();
-            if !known {
-                one.seen = now;
-                one.tier = match now {
-                    Some((_, true, ..)) => TIER_DORMANT,
-                    Some((.., NO_TIER)) | None => TIER_NEAR,
-                    Some((.., tier)) => tier,
-                };
-            }
-            let live = one.tier < TIER_DORMANT;
-            if !live && (!known || all) {
-                self.once.push(i);
-            }
-            if live != one.live {
-                one.live = live;
-                match self.live.binary_search(&i) {
-                    Err(at) if live => self.live.insert(at, i),
-                    Ok(at) if !live => drop(self.live.remove(at)),
-                    _ => unreachable!("a monster's place among the live ones"),
-                }
-            }
-        }
-    }
-
-    /// Those the news does not name are as they were.
-    #[cfg(debug_assertions)]
-    fn check(&self, world: &World, monsters: &[Handle]) {
-        assert!(self.monsters == monsters, "another list by the same number");
-        for (i, one) in self.of.iter().enumerate() {
-            let told = self.look.binary_search(&(i as u32)).is_ok();
-            assert!(
-                told || one.seen == seen(world, monsters[i]),
-                "a monster changed and the journal did not say so"
-            );
         }
     }
 
@@ -287,9 +191,6 @@ impl Pace {
                 .map(|h| had.get(h).copied().unwrap_or_default()),
         );
         self.monsters.extend_from_slice(monsters);
-        self.live.clear();
-        let live = self.of.iter().zip(0..).filter(|(one, _)| one.live);
-        self.live.extend(live.map(|(_, i)| i));
     }
 }
 
@@ -297,6 +198,7 @@ impl Pace {
 mod tests {
     use super::*;
     use fio_json::Value;
+    use fio_world::spatial::NO_TIER;
     use fio_world::store::Parked;
 
     const STEP: f64 = 1.0 / 30.0;
@@ -332,7 +234,7 @@ mod tests {
         let mut out = Vec::new();
         let mut had = vec![(0, 0.0); monsters.len()];
         for tick in ticks {
-            pace.choose(world, monsters, STEP, tick == 0, None, &mut out);
+            pace.choose(world, monsters, STEP, tick == 0, &mut out);
             assert_eq!((out.len(), out.len()), (pace.delta.len(), pace.sits.len()));
             assert_eq!(pace.any_sits, pace.sits.contains(&true));
             for (row, h) in out.iter().enumerate().filter(|(row, _)| !pace.sits[*row]) {
@@ -361,7 +263,7 @@ mod tests {
         let (world, monsters) = world(&[None; 5]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
         for _ in 0..20 {
-            pace.choose(&world, &monsters, STEP, false, None, &mut out);
+            pace.choose(&world, &monsters, STEP, false, &mut out);
             assert_eq!(out, monsters);
             assert!(!pace.any_sits && pace.delta.iter().all(|&d| d == STEP));
         }
@@ -372,7 +274,7 @@ mod tests {
         let (mut world, monsters) = world(&[Some(3), Some(0)]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
         let mut rows = |world: &World| {
-            pace.choose(world, &monsters, STEP, false, None, &mut out);
+            pace.choose(world, &monsters, STEP, false, &mut out);
             (out.len(), pace.sits.contains(&true))
         };
         assert_eq!(rows(&world), (2, false), "a last look");
@@ -395,7 +297,7 @@ mod tests {
         let (mut world, monsters) = world(&[Some(2)]);
         let (mut pace, mut out) = (Pace::default(), Vec::new());
         for tick in 0..4 {
-            pace.choose(&world, &monsters, STEP, false, None, &mut out);
+            pace.choose(&world, &monsters, STEP, false, &mut out);
             assert_eq!(pace.sits[0], tick > 0);
         }
         stamp(&mut world, 0, Some(TIER_NEAR));
@@ -406,7 +308,7 @@ mod tests {
             monsters[0],
             world.add_thing_record(other.as_object().unwrap()),
         ];
-        pace.choose(&world, &more, STEP, false, None, &mut out);
+        pace.choose(&world, &more, STEP, false, &mut out);
         assert!(!pace.sits[0] && (pace.delta[0] - 4.0 * STEP).abs() < 1e-12);
     }
 
@@ -416,7 +318,7 @@ mod tests {
         let (mut pace, mut out) = (Pace::default(), Vec::new());
         // It steps at 0 and sits 1 to 5, walked by a game at 3, 4 and 5.
         for tick in 0..7 {
-            pace.choose(&world, &monsters, STEP, false, None, &mut out);
+            pace.choose(&world, &monsters, STEP, false, &mut out);
             assert_eq!(pace.sits[0], tick % 6 != 0);
             if (3..6).contains(&tick) {
                 pace.walked(0);
