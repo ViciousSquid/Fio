@@ -1051,6 +1051,12 @@ impl Portals {
             .filter_map(|i| self.pair_open(i).map(|t| (&self.rows[i], &self.rows[t])))
     }
 
+    /// Where each linked portal stands and where it leads, open or not.
+    pub(crate) fn ways(&self) -> impl Iterator<Item = (P3, P3)> + '_ {
+        let to = |r: &PortalRow| r.target.map(|t| self.rows[t as usize].pos);
+        self.rows.iter().filter_map(move |r| Some((r.pos, to(r)?)))
+    }
+
     /// `update(delta)`'s sight table: the open pairs as monsters see, shoot
     /// and walk through them, made again only when which pairs are open
     /// changes, or a carried portal among them may have moved.

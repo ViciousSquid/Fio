@@ -68,6 +68,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
 | `fio_app::light_table`, `pickup_lights` | the lit lights; those the lit pick-ups are lit by | rows in slot order; the same by cell | light packing, shadows, sprites | see "The renderer's rows" |
+| `Textures`, `Materials`, `tex_arrays::Arrays` | pictures, and where each is kept | an array a size class; `Places`, a bucket and a layer each | the renderer | **changed**: one budget; see "The textures' memory" |
 
 ### Why physics keeps its columns
 
@@ -170,9 +171,11 @@ on purpose.
     take the things their caller names instead: see "The renderer's rows".)
 16. **A brush hidden, shown or moved is put in its place in the grid**
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
-    which entries were made anew. More than sixteen, or anything but a solid
-    that never moves, and all are filed as before; so they are, once, for the
-    first brush after scenery was added on a Big World's approach (number 18).
+    which entries were made anew. Movers and doors too, also when one is only
+    written to (a speed), and from the first change of a session on. More than
+    sixteen, or water or a gravity volume, and all are filed as before; so they
+    are, once, for the first brush after scenery was added on a Big World's
+    approach (number 18).
 17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
     mover of the map.
 18. **What a Big World has yet to make waits in lists by cell**
@@ -421,6 +424,97 @@ were timed where there are two (us, median):
 * **The sun's map** is drawn whole when a caster in it changed: that is the
   graphics card's work, and Python's second map for what stands is not ported.
 
+## The textures' memory
+
+`fio-app/src/texture_budget.rs` (what they may take, and which gives way),
+`textures.rs` and `hd_material.rs` (the pictures), `tex_arrays.rs` (the arrays
+on the graphics card).
+
+**One budget for the machine**, worked out once at start and shared: the map's
+textures first, Advanced's material maps from what those leave. Classic makes no
+material maps, so there the map has all of it. Once Advanced draws, the map
+leaves them a quarter: with nothing left every surface would be flat. The
+decals' array keeps its own limit of 64 MB, as before, and the frame's targets
+and shadow maps are not counted.
+
+| Memory | Textures may take | of which the map (Classic; Advanced) |
+|---|---|---|
+| **shared** (integrated, or no card), under 22 GB found | a sixth of it, 256 MB at the least | all; three quarters |
+| &nbsp;&nbsp;4 GB | 683 MB | 683; 512 MB |
+| &nbsp;&nbsp;8 GB | 1.3 GB | 1.3; 1 GB |
+| &nbsp;&nbsp;16 GB | 2.7 GB | 2.7; 2 GB |
+| **shared**, 22 GB found or more (sold as 24) | 8 GB | 4; 4 GB, as it always was |
+| **a card's own** | two thirds of it, no more than half the computer's | |
+| &nbsp;&nbsp;2 GB | 1.3 GB | 1.3; 1 GB |
+| &nbsp;&nbsp;4 GB | 2.7 GB | 2.7; 2 GB |
+| &nbsp;&nbsp;6 GB | 4 GB | 4; 3 GB |
+| &nbsp;&nbsp;8 GB | 5.3 GB | 4; 4 GB |
+| &nbsp;&nbsp;12 GB or more | 8 GB | 4; 4 GB |
+| **a card's own, not known** | as a card with a quarter of the computer's memory, 1 to 6 GB | |
+| **it does not say what it is** | the less of that and of the shared table | |
+
+Low-power graphics (`machine.rs`: Intel's HD and UHD, an SQ3's) with shared
+memory have a sixth of it too, and 4 GB at the most however much there is.
+
+*Why a sixth:* the system, the browser, the map, its models and the frame itself
+live in the same memory, and a picture passes through it while it is decoded.
+What a system reports is less than what was sold (15.3 GB of 16), so the figures
+in use are a little lower. *Why a jump at 22 GB:* a budget is a limit, not a use;
+from there on 8 GB can be spared, and an Apple computer with 24 GB, which calls
+its graphics integrated, is to look as it did. *Why two thirds:* the card's own
+memory is for graphics, but the frame, the shadows and the desktop need theirs.
+*Why no more than half the computer's:* pictures are decoded there, whatever the
+card holds.
+
+**What is known, and what is guessed.** wgpu says what kind of card it is, not
+what memory it has.
+
+| | Computer's memory | A card's own memory |
+|---|---|---|
+| Linux | known (`/proc/meminfo`) | AMD's known (`mem_info_vram_total` of its PCI device); NVIDIA's and Intel's **estimated** |
+| Windows | known (`GlobalMemoryStatusEx`) | known where the driver wrote it in the registry (`HardwareInformation.qwMemorySize`), else **estimated** |
+| macOS | known (`hw.memsize`) | Apple's own share the computer's; a card of its own in an older Mac is **estimated** |
+
+The line in the console at start says which: "graphics card with 8 GB" was read,
+"taken for 4 GB" is a guess. wgpu's `memory_budget_thresholds` would have the
+driver refuse earlier than it must, on DX12 and some Vulkan drivers only; it is
+not used. A refusal is caught instead (`Fit::Refused`): the budget falls to three
+quarters of what was asked for, the textures go down for it, and it is asked
+again. (Not every driver refuses: some move textures to the computer's memory,
+which is slow, not fatal.)
+
+**What gives way.** Nothing within the budget. Over it, all of the largest size
+go down one step (2048, 1024, 512, 256) before any of the next; within a size
+those asked for last go first, for what is near is asked for first. None goes
+below 256 pixels (`texture_smallest`), even if the budget is passed; material
+maps may go down to 64, which is more to look at than none. `Places` works this
+out from the sizes and the order of asking, both known from the files' headers
+before any is decoded, so the order they are decoded in changes nothing. It is
+done when a texture is added or the budget falls, never a frame.
+
+**The same pixels.** A picture kept smaller is its own mip chain without the
+largest levels, whether it was cut as it was decoded, while it waited, or on the
+card, where the levels it keeps are copied to a smaller array and nothing is read
+again.
+
+**What is allocated.** An array has room for up to double what it holds, but the
+spare is no more than a 128th of its share for each size, and what is allocated
+stays within the budget with it. Before, 65 textures of 2048 pixels had room for
+128. While an array is made anew the old one is there too, for the length of the
+copy.
+
+**When.** The map's textures are asked for before the card is opened. Until then
+they may take half the computer's memory, which is no less than any card will be
+given, and are fitted once more when it is known, before the first is uploaded.
+
+**Settings.** `[Renderer] texture_memory` = `auto` or a number of MB, which has
+the last word, and `texture_smallest`; both on Settings > Advanced, with what the
+open map uses. A change is in force with OK, but detail that was given up comes
+back only at the next start.
+
+**Left:** textures stay until Fio closes, so opening one map after another adds
+up (as before); under a small budget the later ones are then less sharp.
+
 ## The stash of parked bodies
 
 Bodies in cells the player has left are parked: out of the arrays the solver
@@ -653,6 +747,37 @@ drawn elsewhere. That was once a tick for a moving brush or light, and is now
 once a frame: the same at 60 Hz, up to 2.4 times as often at 144 Hz, and for as
 long as it moves. It is not held back to the ticks, for a shadow that steps
 under a lift that glides is the fault this is there to mend.
+
+## Streaming's waits
+
+What a tick on a Big World map waited for or went over, and does not now
+(2026-12-24; figures in PERFORMANCE.md, "Streaming's waits"):
+
+* **The disk, for a place that is known of** (`Paging::know`). Read ahead:
+  where a player starts again, once they are dead or have fallen below all
+  there is; the far side of a portal and the node of a teleport trigger, from
+  512 units off. The list of triggers is made as disk streaming begins. One
+  changed later, a jump by a script or the console, and a respawn of a living
+  player are waited for; there, what is switched on at once is read first.
+  Results never depend on it: what is late is waited for, as before.
+* **The phrases of the map, for each name with a space or a slash**
+  (`Names::holds`). They are found by a sorted list of their breaks.
+* **Every string of the map in one tick after a load** (`gather_names`): 2,048
+  objects a tick, and nothing goes to the disk until it is done.
+* **Every changed thing, for the few with a body** (`PropPhysics::
+  refresh_flags`): the journal is drained of the slots that have one, and the
+  places are numbered once for those that come and go together.
+
+The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
+--ignored --nocapture ways_and_names`, microseconds, cloud container.
+
+| Loop | Goes over | Cost | The other way, and why it stays |
+|---|---|---|---|
+| `Paging::know` | each linked portal and teleport trigger, when a player has moved 128 units, with the far cells on the disk | 0.02 for 10, 0.17 for 100, 1.7 for 1,000, 17 for 10,000 | Filed by cell: 0.07, 0.13, 0.10, 0.10. The loop holds up to about 80; at 1,000 it loses 1.6 us each 128 units walked, and a list by cell would have to follow portals that are carried. |
+| `Names::list` | the phrases' breaks, sorted, once a gathering | 26 for 100 phrases, 276 for 1,000, 3,189 for 10,000 | Reading the phrases through for each name: 2.6, 29 and 315 a name, against 0.14, 0.19 and 0.24. The list pays from some ten names on; the office map asks for 19,125. |
+| `SpatialGrid::refile_some` | every row and cell (`renumber`), every mover (`filed_as_now`) | 0.2 to 0.3 ms a refiling on the office map | Filing all of it: 6 to 7 ms. Rows that keep their numbers would make it less; not built, not timed. |
+| `Journal::drain_of` for the body flags | what a cell switched, up to 8,300 things | 0.2 ms, in the ticks that switch cells | A journal of bodies alone would be told by who parks; not built, not timed. |
+| `Soma::stow`, `unstow` | every row that is live, every row that is parked | 0.1 to 0.3 ms each | See "The stash of parked bodies". |
 
 ## Left, in the order they look worth doing
 
