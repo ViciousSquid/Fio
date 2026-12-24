@@ -237,6 +237,7 @@ impl PlacedDecals {
         } else {
             changes
         };
+        self.read_images(world, &touched, textures);
         // The selection's tint, where that changed.
         let selected = |o: ObjectRef| selection.contains(&o);
         if self.selection_seen != Some((version, play)) {
@@ -488,6 +489,19 @@ impl PlacedDecals {
         while side > MIN_SIDE && keys.len() as u64 * (side as u64 * side as u64) * 16 / 3 > BUDGET {
             side /= 2;
         }
+        // The images' own layers first, on every core.
+        let new: Vec<(Layer, Arc<Image>)> = keys
+            .iter()
+            .filter(|k| !self.drawn.contains_key(&((*k).clone(), side)))
+            .filter_map(|k| match k {
+                Layer::Image(n) => Some((k.clone(), self.images.get(n)?.clone()?)),
+                Layer::Words(_) => None,
+            })
+            .collect();
+        let made = fio_par::map(&new, 2, |(_, i)| unstretched(i, side));
+        for ((k, _), px) in new.into_iter().zip(made) {
+            self.drawn.insert((k, side), px);
+        }
         let mut drawn = HashMap::new();
         self.layers = keys
             .iter()
@@ -526,6 +540,36 @@ impl PlacedDecals {
         }
     }
 
+    /// Decode the images `slots`' decals name that are not known yet, on
+    /// every core (what [`Self::image`] would do one by one).
+    fn read_images(&mut self, world: &World, slots: &[u32], textures: &mut Textures) {
+        let t = &world.things;
+        let decals = slots
+            .iter()
+            .filter_map(|&s| t.slot_row(s))
+            .filter(|&r| &*t.kind[r] == fio_editor::decal_edit::KIND && !t.hidden(r));
+        let mut names: Vec<String> = Vec::new();
+        for r in decals {
+            let props = &t.props[r];
+            let name = words_of(props).map_or_else(|| image_name(props), |w| w.image);
+            let known = self.images.contains_key(&name) || names.contains(&name);
+            if !known && !name.is_empty() && name != ".." {
+                names.push(name);
+            }
+        }
+        if names.len() < 2 {
+            return;
+        }
+        let read: Vec<Option<Vec<u8>>> = names
+            .iter()
+            .map(|n| textures.asset_bytes(&format!("{FOLDER}/{n}")))
+            .collect();
+        let made = fio_par::map_owned(read, 2, |b| decode_image(&b?));
+        for (name, image) in names.into_iter().zip(made) {
+            self.keep(name, image);
+        }
+    }
+
     /// An image in `textures/decals`, decoded once. An empty name, or one
     /// that is not a plain file name, is none.
     fn image(&mut self, name: &str, textures: &mut Textures) -> Option<Arc<Image>> {
@@ -538,11 +582,15 @@ impl PlacedDecals {
         let found = textures
             .asset_bytes(&format!("{FOLDER}/{name}"))
             .and_then(|b| decode_image(&b));
+        self.keep(name.to_string(), found)
+    }
+
+    fn keep(&mut self, name: String, found: Option<Image>) -> Option<Arc<Image>> {
         let found = found.and_then(|i| {
             self.held.push(fio_sim::pictures::hold(i.rgba.len())?);
             Some(Arc::new(i))
         });
-        self.images.insert(name.to_string(), found.clone());
+        self.images.insert(name, found.clone());
         found
     }
 
@@ -638,9 +686,7 @@ fn resized(img: &Image, w: u32, h: u32) -> Vec<u8> {
         return img.rgba.clone();
     }
     match image::RgbaImage::from_raw(img.size.0, img.size.1, img.rgba.clone()) {
-        Some(i) => {
-            image::imageops::resize(&i, w, h, image::imageops::FilterType::Lanczos3).into_raw()
-        }
+        Some(i) => crate::resample::resize(&i, w, h, crate::resample::Kernel::Lanczos3).into_raw(),
         None => vec![0; (w * h * 4) as usize],
     }
 }

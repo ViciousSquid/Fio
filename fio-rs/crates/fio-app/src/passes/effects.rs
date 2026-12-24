@@ -81,16 +81,16 @@ struct Anim {
 }
 
 struct Pipes {
-    fire: wgpu::RenderPipeline,
-    explosion: wgpu::RenderPipeline,
-    explosion_haze: wgpu::RenderPipeline,
-    heat_haze: wgpu::RenderPipeline,
-    particle: wgpu::RenderPipeline,
-    decal: wgpu::RenderPipeline,
+    fire: crate::later::RenderPipeline,
+    explosion: crate::later::RenderPipeline,
+    explosion_haze: crate::later::RenderPipeline,
+    heat_haze: crate::later::RenderPipeline,
+    particle: crate::later::RenderPipeline,
+    decal: crate::later::RenderPipeline,
     /// Additive wet reflection/specular response, rendered after the stain.
-    blood_gloss: wgpu::RenderPipeline,
+    blood_gloss: crate::later::RenderPipeline,
     /// Blood in the air.
-    drop: wgpu::RenderPipeline,
+    drop: crate::later::RenderPipeline,
 }
 
 pub struct Effects {
@@ -410,7 +410,7 @@ impl Effects {
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
         ];
         struct P<'a> {
-            module: &'a wgpu::ShaderModule,
+            module: &'a crate::later::ShaderModule,
             layout: &'a wgpu::PipelineLayout,
             vs: &'a str,
             fs: &'a str,
@@ -421,16 +421,16 @@ impl Effects {
             depth: Option<wgpu::CompareFunction>,
         }
         let pipe = |p: P<'_>, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("effects"),
                 layout: Some(p.layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: p.module,
                     entry_point: Some(p.vs),
                     compilation_options: Default::default(),
                     buffers: &p.buffers,
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: p.module,
                     entry_point: Some(p.fs),
                     compilation_options: Default::default(),
@@ -599,7 +599,7 @@ impl Effects {
         let storage = wgpu::BufferUsages::STORAGE;
         let vertex = wgpu::BufferUsages::VERTEX;
         Effects {
-            device: d.clone(),
+            device: wgpu::Device::clone(d),
             queue: b.queue.clone(),
             classic: pipes(false, b.scene_format),
             hd: pipes(true, b.hdr_format),
@@ -890,7 +890,12 @@ impl ScenePass for Effects {
     }
 
     fn stages(&self) -> &'static [Stage] {
-        &[Stage::Decals, Stage::Effects, Stage::Haze, Stage::Translucent]
+        &[
+            Stage::Decals,
+            Stage::Effects,
+            Stage::Haze,
+            Stage::Translucent,
+        ]
     }
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

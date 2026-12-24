@@ -57,6 +57,51 @@ fn a_tick_at_rest() {
     }
 }
 
+/// Ticks at rest and nothing else, for a profiler that counts instructions
+/// (`bench/loops_that_grow.sh`); `FIO_REST` names the map. With `FIO_COMES`
+/// a light comes or goes before each, and nothing else changes.
+#[inline(never)]
+#[no_mangle]
+fn fio_ticks_at_rest(s: &mut PlaySession, w: &mut World, comes: bool) {
+    let mut lit = None;
+    for _ in 0..60 {
+        if comes {
+            lit = come_or_go(w, lit);
+        }
+        s.tick_on(w);
+    }
+}
+
+/// A light beside the start, or the one there taken away.
+fn come_or_go(w: &mut World, lit: Option<fio_world::Handle>) -> Option<fio_world::Handle> {
+    if let Some(h) = lit {
+        w.remove_thing(h);
+        return None;
+    }
+    let rec = r#"{"type":"light","pos":[0,90,0],"properties":{"name":"flash","radius":64}}"#;
+    let rec = fio_json::parse(rec).unwrap();
+    Some(w.add_thing_record(rec.as_object().unwrap()))
+}
+
+#[test]
+#[ignore]
+fn counted_by_a_profiler() {
+    let mut w = match std::env::var("FIO_REST").as_deref() {
+        Ok("big") => big_world(5),
+        Ok("bigger") => big_world(10),
+        Ok("office") => office(0),
+        Ok("offices") => office(1),
+        _ => return,
+    };
+    fio_par::with_threads(1, || {
+        let mut s = PlaySession::start(&mut w).unwrap();
+        (0..600).for_each(|_| s.tick_on(&mut w));
+        let comes = std::env::var_os("FIO_COMES").is_some();
+        fio_ticks_at_rest(&mut s, &mut w, comes);
+        s.stop(&mut w);
+    });
+}
+
 /// Everything that is written while playing: places, properties, tiers.
 fn digest(w: &World) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;

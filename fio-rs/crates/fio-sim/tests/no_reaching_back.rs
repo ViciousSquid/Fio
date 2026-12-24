@@ -39,8 +39,8 @@ const STAYS: &[Stays] = &[
     },
     Stays {
         stage: "io, gravity volumes, timers, fades",
-        most: [4800, 3501],
-        why: "every logic timer's record (agent/sweep-world); every gravity volume, not counted yet",
+        most: [7200, 3501],
+        why: "every logic timer's record (agent/sweep-world); every gravity volume, a dense row: 19 ns for 40, no shipped map has over 1",
     },
     Stays {
         stage: "player",
@@ -49,8 +49,8 @@ const STAYS: &[Stays] = &[
     },
     Stays {
         stage: "gui aim, use key",
-        most: [2640, 16320],
-        why: "every GUI carrier's record (gui_runtime.rs)",
+        most: [4800, 11520],
+        why: "every GUI carrier, a dense row: 90 ns for 50 and the office has 48, but by cell it would be 9 (gui_runtime.rs, GuiRuntime::near)",
     },
     Stays {
         stage: "pickups",
@@ -65,12 +65,17 @@ const STAYS: &[Stays] = &[
     Stays {
         stage: "triggers",
         most: [160, 984],
-        why: "every trigger's time to its next poll, a dense row each, ten times a second (trigger_table.rs, Table::advance); not timed against a queue yet",
+        why: "every trigger's time to its next poll changes each poll: 0.5 us for 125, a queue 1.4, and the office has 123 (trigger_table.rs, Table::advance)",
     },
     Stays {
         stage: "monster ai",
         most: [96750, 0],
         why: "every monster's handle, flags and revision (fio-ai pace.rs, agent/sweep-ai)",
+    },
+    Stays {
+        stage: "portals",
+        most: [4800, 0],
+        why: "every portal, a dense row: 0.3 us a tick for 8 pairs, no shipped map has over 1 (portals.rs)",
     },
 ];
 

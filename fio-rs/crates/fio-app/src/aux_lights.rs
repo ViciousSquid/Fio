@@ -724,15 +724,17 @@ impl AuxLights {
             let spawned = std::thread::Builder::new()
                 .name("fio-screen-light".into())
                 .spawn(move || {
-                    fio_par::background(|| {
-                        let (mut baker, mut assets) =
-                            (Baker::new(&root), fio_sim::assets::Assets::new(&root));
-                        for job in jobs {
-                            if done.send(measure(&mut baker, &mut assets, job)).is_err() {
-                                break;
-                            }
+                    let (mut baker, mut assets) =
+                        (Baker::new(&root), fio_sim::assets::Assets::new(&root));
+                    // (Each by itself: a job that waited for the next would
+                    // keep one of the pool's few threads for good, and with
+                    // it whatever that thread was in the middle of.)
+                    for job in jobs {
+                        let found = fio_par::background(|| measure(&mut baker, &mut assets, job));
+                        if done.send(found).is_err() {
+                            break;
                         }
-                    })
+                    }
                 });
             if let Err(e) = spawned {
                 eprintln!("[Screen light] {e}");
@@ -909,5 +911,39 @@ impl AuxLights {
         self.version += 1;
         self.changes.note(at as u32);
         self.changes.trim(self.rows.len());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    /// Every thread of the background pool is free again once the lights
+    /// asked for are measured: all of them meet.
+    #[test]
+    fn measuring_keeps_no_thread_of_the_pool() {
+        let mut aux = AuxLights::default();
+        let name = "no_such_picture.gif".to_string();
+        aux.films_asked.insert(film_key(&name, None));
+        aux.ask(Job::Film(name, None));
+        let found = aux.worker.as_ref().expect("a worker").1.recv();
+        aux.take(found.expect("measured"));
+        assert!(!aux.measuring());
+        let (began, met) = (Instant::now(), AtomicUsize::new(0));
+        fio_par::background(|| {
+            let all = fio_par::threads();
+            fio_par::map_range(all, 1, |_| {
+                met.fetch_add(1, Ordering::SeqCst);
+                while met.load(Ordering::SeqCst) < all {
+                    assert!(
+                        began.elapsed() < Duration::from_secs(30),
+                        "a thread is kept"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+        });
     }
 }
