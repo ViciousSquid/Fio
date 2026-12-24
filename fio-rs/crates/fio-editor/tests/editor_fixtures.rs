@@ -87,6 +87,15 @@ fn normalised(ed: &Editor, source: &str) -> (String, Value) {
             }
         }
     }
+    // (A key of Rust's own, set on a map since it was recorded.)
+    if let Some(Value::Array(things)) = level.get_mut("things") {
+        for t in things {
+            let own = t.as_object_mut().and_then(|t| t.get_mut("properties"));
+            if let Some(Value::Object(p)) = own {
+                p.remove("radiosity");
+            }
+        }
+    }
     // Rust names a new one as the editor calls it (PARITY.md).
     let text = fio_json::dumps_compact(&Value::Object(level)).replace("\"WorldChanger_", "\"LevelChanger_");
     let text = rename_ids(&text, source);

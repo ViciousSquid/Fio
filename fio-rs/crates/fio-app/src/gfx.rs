@@ -1047,8 +1047,9 @@ fn grid_colour(k: f32) -> vec4<f32> {
     let ky = round(w.y / g);
     if (floor(to_px(vec2<f32>(0.0, ky * g)).y) == cell.y) { return grid_colour(ky); }
     let kx = round(w.x / g);
-    if (floor(to_px(vec2<f32>(kx * g, 0.0)).x) == cell.x) { return grid_colour(kx); }
-    discard;
+    // (Ends in a return: Direct3D's compiler does not take a `discard` for one.)
+    if (floor(to_px(vec2<f32>(kx * g, 0.0)).x) != cell.x) { discard; }
+    return grid_colour(kx);
 }
 "#;
 
