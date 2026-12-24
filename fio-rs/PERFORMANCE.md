@@ -540,6 +540,34 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### Triggers as rows, kinds as numbers (2026-12-24)
+
+What and why: [DATA_LAYOUT.md](DATA_LAYOUT.md), "What was changed", 11 to 13.
+Same container, release without LTO, one worker, old and new turn about, five
+runs each. The machine was shared and busy, so the medians and the counts are
+to be read, and not the means.
+
+| The trigger stage of a tick | Median, us | p99, us | Allocations, whole tick |
+|---|---|---|---|
+| office map, its own 123 triggers | 9.6–9.9 → 0.47–0.48 | 160–192 → 34–40 | 436 → 109 |
+| 400 triggers and 800 monsters on the old streaming map | 48–49 → 1.8 | 930–4,078 → 33–38 | 1,379 → 17 |
+
+Instructions a tick by callgrind (`monster_scale`, 800 monsters; the step, the
+AI and what is published), which no load disturbs:
+
+| Scene | Before | Triggers as rows | All three |
+|---|---|---|---|
+| office | 7.41 M | 7.15 M | 6.90 M |
+| asleep (all monsters far) | 439 k | 439 k | 424 k |
+
+Play is unchanged: 228 play digests on 1 and 4 workers and six with the far
+cells on the disk, and the hashes of `monster_scale` on 1, 2 and 4 workers in
+memory and on the disk, are those of before.
+
+Commands: `cargo test --release -p fio-diff --test trigger_scale -- --ignored
+--nocapture`; `whole_tick_cost` of `monster_scale`; for the shots' rows,
+`target_cost` in `fio-sim`, not timed yet.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against

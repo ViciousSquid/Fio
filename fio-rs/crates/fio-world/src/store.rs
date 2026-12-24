@@ -7,6 +7,7 @@
 //! step by [`BrushStore::set`] / [`ThingStore::set`], the only write paths.
 
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
+use crate::kind::Kind;
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{Handle, Slots};
 use crate::spatial::NO_TIER;
@@ -374,6 +375,12 @@ pub struct ThingStore {
     pub(crate) slots: Slots,
     /// Normalised type token (`replace('_','').lower()`).
     pub kind: Vec<Box<str>>,
+    /// The same as a number, for whoever goes over many of them.
+    pub kinds: Vec<Kind>,
+    /// Counts the things that have been made another kind where they stand
+    /// (the editor's Convert): with `World::thing_epoch`, whether a list of
+    /// the things of one kind is still right.
+    pub rekinded: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
@@ -499,6 +506,23 @@ impl ThingStore {
         };
         thing_parked(thing_flags_of(&self.props[row]), parked)
     }
+    /// The rows of the things of a kind the engine knows.
+    pub fn of_kind(&self, kind: Kind) -> impl Iterator<Item = usize> + '_ {
+        let rows = self.kinds.iter().enumerate();
+        rows.filter(move |(_, k)| **k == kind).map(|(r, _)| r)
+    }
+    /// Whether `h` is there, and of that kind.
+    pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
+        self.row(h).is_some_and(|r| self.kinds[r] == kind)
+    }
+    pub(crate) fn set_kind(&mut self, row: usize, kind: &str) {
+        let token = type_token(kind);
+        if *self.kind[row] != *token {
+            self.kinds[row] = Kind::of(&token);
+            self.kind[row] = token.into();
+            self.rekinded += 1;
+        }
+    }
     /// Whether the row's properties are away, a stand-in in their place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -532,7 +556,9 @@ impl ThingStore {
         let h = self.slots.alloc();
         self.shape.push(shape);
         self.away.push(false);
-        self.kind.push(type_token(kind).into());
+        let kind = type_token(kind);
+        self.kinds.push(Kind::of(&kind));
+        self.kind.push(kind.into());
         self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
             .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
@@ -557,6 +583,7 @@ impl ThingStore {
         self.shape.swap(a, b);
         self.away.swap(a, b);
         self.kind.swap(a, b);
+        self.kinds.swap(a, b);
         self.pos.swap(a, b);
         self.props.swap(a, b);
         self.io.swap(a, b);
@@ -591,6 +618,7 @@ impl ThingStore {
         self.shape.pop();
         self.away.pop();
         self.kind.pop();
+        self.kinds.pop();
         self.pos.pop();
         self.props.pop();
         self.io.pop();

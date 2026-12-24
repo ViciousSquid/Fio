@@ -43,11 +43,9 @@
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_math::det;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
-use crate::explosions::effects::{
-    EffectStore, EFFECT_KIND, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES,
-};
+use crate::explosions::effects::{EffectStore, FAMILY_EXPLOSION, FAMILY_FIRE, FAMILY_PARTICLES};
 
 /// `EXPLOSION_TIME_WRAP`, `PARTICLE_TIME_WRAP`.
 pub const EXPLOSION_TIME_WRAP: f64 = 4096.0;
@@ -618,7 +616,7 @@ impl EffectTable {
             full = slots.iter().any(|&s| {
                 let live = t
                     .slot_row(s)
-                    .filter(|&r| &*t.kind[r] == EFFECT_KIND)
+                    .filter(|&r| t.kinds[r] == Kind::Effect)
                     .map(|r| t.handle(r));
                 let known = self
                     .rows
@@ -633,10 +631,7 @@ impl EffectTable {
         if full {
             self.epoch = Some(world.epoch);
             let mut rows = Vec::new();
-            for r in 0..t.len() {
-                if &*t.kind[r] != EFFECT_KIND {
-                    continue;
-                }
+            for r in t.of_kind(Kind::Effect) {
                 let h = t.handle(r);
                 let p = t.pos[r];
                 let row = EffectRender {
@@ -681,7 +676,7 @@ impl EffectTable {
         } else if let Some(slots) = changed {
             for &s in slots {
                 let Some(r) = t.slot_row(s) else { continue };
-                if &*t.kind[r] != EFFECT_KIND {
+                if t.kinds[r] != Kind::Effect {
                     continue;
                 }
                 let h = t.handle(r);

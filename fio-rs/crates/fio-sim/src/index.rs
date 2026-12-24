@@ -17,7 +17,7 @@ use fio_logic::pystr::py_str;
 use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StateMap, StoreRegistry};
 use fio_world::fasthash::FastMap;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 /// Rows from which [`EntityIndex::rebuild`] reads the records on every core.
 const REBUILD_PARALLEL_MIN: usize = 512;
@@ -268,13 +268,13 @@ impl EntityIndex {
     /// The thing of row `r` in the lists of its kind; a LogicState made in
     /// Play has its values from then on, as in Python's constructor.
     fn list(&mut self, world: &World, r: usize, e: EntityRef) {
-        match &*world.things.kind[r] {
-            "logictimer" => self.timer_things.push(e),
-            "pathnode" => self.path_nodes.push(e),
-            "levelchanger" => self.levelchangers.push(e),
-            "monster" => self.monsters.push(e),
-            "playerstart" => self.player_starts.push(e),
-            "logicstate" if self.states_ready && !self.logic_data.contains_key(&e) => {
+        match world.things.kinds[r] {
+            Kind::LogicTimer => self.timer_things.push(e),
+            Kind::PathNode => self.path_nodes.push(e),
+            Kind::LevelChanger => self.levelchangers.push(e),
+            Kind::Monster => self.monsters.push(e),
+            Kind::PlayerStart => self.player_starts.push(e),
+            Kind::LogicState if self.states_ready && !self.logic_data.contains_key(&e) => {
                 self.open_store(&world.things.props[r], e, None);
             }
             _ => {}
@@ -337,10 +337,7 @@ impl EntityIndex {
     pub fn init_logic_states(&mut self, world: &World, kept: &KeptStores) {
         self.registry = kept.registry.clone();
         self.logic_data.clear();
-        for r in 0..world.things.len() {
-            if &*world.things.kind[r] != "logicstate" {
-                continue;
-            }
+        for r in world.things.of_kind(Kind::LogicState) {
             let e = self.thing(world.things.handle(r));
             let props = &world.things.props[r];
             let id = props.get("id").and_then(Value::as_str);
@@ -479,7 +476,7 @@ impl EntityIndex {
         }
         (0..world.things.len()).find_map(|r| {
             let p = &world.things.props[r];
-            (&*world.things.kind[r] == "pathnode"
+            (world.things.kinds[r] == Kind::PathNode
                 && p.get("name").and_then(Value::as_str).unwrap_or("") == name)
                 .then(|| world.things.handle(r))
         })
