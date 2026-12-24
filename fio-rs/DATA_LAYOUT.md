@@ -61,7 +61,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
-| `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
+| `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns; a row's record is read again when it was written to. Who is parked is known from the journal (`fio_ai::pace::News`), and nobody goes over the monsters to find out | the AI | keep |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
 
@@ -295,6 +295,95 @@ is **not built**, because after the batched repack the stash does not show in
 the ticks that matter. It is the thing to build if a map parks many thousands
 of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
 
+## The tick, stage by stage
+
+"No reaching back" (ARCHITECTURE.md) asked of every stage of
+`PlaySession::tick_on`, in its order: what it goes over with nothing
+changing, and what tells it that something did. "Flat" is: it looks at no
+more on a map with twice as much in it. That is counted, not timed
+(`fio_prof::tally`, in debug builds alone: rows gone over, records opened,
+handles and keys looked up), by `fio-sim/tests/no_reaching_back.rs`, on a Big
+World map with 800 monsters, 5,000 props and all else in proportion, and on
+`Office_1970s`, each against itself with twice as much. The stages that still
+grow are listed in that test with the reason, and one that is mended has to
+leave the list.
+
+| Stage (as the test names it) | Goes over, at rest | Opens records | Is told by | Now |
+|---|---|---|---|---|
+| game: begins, its turn | the events of the tick | no | the event list; what a game's own code asks is its own | flat |
+| explosions: finished | explosions playing | no | their list | flat |
+| movers, doors, groups | the movers that run, the doors not shut | no | the active and live lists; `MoverTable::take_coded` (door sounds); `moved_since` (groups) | **mended**, flat |
+| carried lights, paths, rotations | what rides a mover that moved; paths and Rotates that go on; models that moved or turned | the path node gone to | `moved_since`, the journal (`crate::watch`), each one's list | **mended**, flat |
+| game keys | keys pressed | no | the input latch | flat |
+| io, gravity volumes, timers, fades | outputs waiting, timers that run, fades; **every gravity volume** | no | the queues; the journal (timers) | timers **mended**; the volumes are the physics' |
+| sky cycle | the lights it drives, while its clock goes | no | its clock (held or over: nothing) | **mended**, flat |
+| texture lights | those whose picture is due its next frame, or tinted | no | when each is due, soonest first | **mended**, flat |
+| cutscene | the shot playing | no | its state | flat |
+| grid (three times) | brushes that changed | those brushes' | the journal; the movers' stamp (then every mover) | flat |
+| player | the cells about them | the brush underfoot | where they stand | flat |
+| gui boards | carriers with a split-flap board | theirs | the World's epoch | flat but for boards |
+| gui aim, use key | **every GUI carrier**; the doors and LevelChangers filed where the player stands | carriers' | the epoch; `MoverTable::door_in_reach` | doors **mended**; carriers are `gui_runtime.rs` |
+| pickups | **every Prop's handle**; pickups in the cells about; monsters up and about that take them | those near | the thing epoch; the journal (monsters) | the monsters' part **mended**; the rest is `pickups.rs` |
+| monsters: left behind | monsters written to since the last tick, if they drop things | theirs | the journal | **mended**, flat |
+| physics | **every body's thing** in the office, bodies awake | no | the journal, then a pass over the bodies | `props.rs`, fio-physics |
+| physics: after; crossed cells | impacts, bodies at rest, bodies that crossed | theirs | lists the step leaves | flat |
+| monsters meet bodies | monsters not parked, once a physics step | no | the step count; the AI's list | the list's copy and compare **mended**, flat |
+| triggers | **every trigger**, on its interval | every one's | nothing | `triggers.rs` |
+| tidy prompt; streaming | one cell compare | no | the player's cell, the epoch | flat |
+| portals | **every portal** | when written to | revisions | `portals.rs` |
+| player combat; marks, noise, projectiles | shots, marks, projectiles in flight | what is hit | their lists | flat |
+| explosions | barrels burning, husks, debris | theirs | their lists; the journal (which explosives stand) | **mended** for things that come and go, flat |
+| effects | Effects among the things that changed, when any came or went | theirs | the journal | **mended**, flat |
+| streaming: paged out | the queue, a few a tick | those that go | its queue | flat |
+| monster ai | monsters not parked | those written to, or in a fight | the journal (`fio_ai::pace::News`) | **mended**, flat |
+
+The drawn tables come after the ticks. `EntityTable::begin_frame_changes`
+reads the things the journal names; a thing that comes or goes still has the
+whole table gone over (`begin_frame`), and so has every Rotate of the map,
+still or not (`runtime_rows`). `BrushTable::sync` goes over every brush, and
+only the debug tables and the parity harness ask it.
+
+### What it looked at
+
+Rows / records / lookups in 60 ticks of a player standing still, before →
+after. Twice the map doubled the "before" of every stage
+here but for the office's timers; it changes the "after" of no stage that was
+mended, only of the six still listed (and there of what is still to be mended
+in them).
+
+| Stage | Big World map | Office_1970s |
+|---|---|---|
+| movers, doors, groups | 3,600/0/3,660 → 0/0/60 | 4,860/0/780 → 0/0/60 |
+| carried lights, paths, rotations | 6,000/9,600/9,660 → 0/0/60 | 660/1,440/1,440 → 92/0/120 |
+| io, gravity volumes, timers, fades | 2,400/1,200/1,200 → 1,200/0/0 | 830/1,932/649 → 862/1,092/1,070 |
+| texture lights | 1,200/0/0 → 0 | 0 |
+| gui aim, use key | 2,400/240/1,260 → 0/240/1,380 | 4,500/10,560/5,520 → 0/10,560/5,580 |
+| pickups | 0/1,080/313,200 → 0/1,020/303,600 | 0/1,500/570,480 → 16/1,500/570,496 |
+| monsters: left behind | 0/4,800/4,800 → 0 | 0 |
+| physics | 0 | 16/0/23,884, as it was |
+| triggers | 80/2,080/1,520, as it was | 492/29,056/10,854, as it was |
+| portals | 2,400/0/0, as it was | 0 |
+| monster ai | 24,150/600/72,150 → 300/600/150 | 0 |
+
+(The office's timers run and flicker its lamps, so their stage has work to do.
+The triggers' own rows were counted for the first figures only: their file is
+another session's. "Before" is of the counter's first run.)
+
+### How a stage is told
+
+* `fio_world::journal`: every write, move, parking and tier of a thing or
+  brush, by slot. A system in the simulation listens with a
+  `crate::watch::Watch` of its own, detached at Stop.
+* `WriteLog::open`: written in this phase and not committed, so not in the
+  journal yet. The timers ask it, because one that fires may switch the next.
+* `MoverTable::moved_since`: the brushes whose runtime place changed; what
+  rides a mover listens with `crate::watch::Riders`.
+* `crate::reach::Reach`: boxes filed by cell, for what is asked at a point.
+
+Each list kept that way has one writer, and in debug builds a check against
+going over everything; `fio-sim/tests/tick_at_rest.rs` plays a minute with
+all of it in use under those checks.
+
 ## Left, in the order they look worth doing
 
 1. **Colour, filter and transform out of the 3D vertices** and into a row per
@@ -322,6 +411,15 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
 10. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
     every core as on one, on the M5 as in the container; 2,048 gain. The
     threshold wants moving up. Maps that ship have at most 40.
+11. **The stages still listed** in `fio-sim/tests/no_reaching_back.rs`.
+12. **Whole-map passes when one thing comes or goes**: the entity index
+    (`index.rs`), the Props' list, GUI carriers, portal links, the AI's list
+    of PathNodes (`fio_ai::patrol`, when their number changes) and the drawn
+    table's reconcile.
+13. **Monsters asleep on a map that does not stream.** Each asks how far the
+    player is, every AI step. Filed by cell, only those near would.
+14. **The timer on the screen** (`Gameplay::screen_timer`) opens every
+    timer's record, once a frame, when the map has any.
 
 ## Looked at and turned down
 

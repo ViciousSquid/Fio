@@ -544,6 +544,10 @@ the monster's own properties say otherwise (`limited_ammo`, `ammo`,
   pickup tick (`Pickups::monsters_take`) has what is taken. A map with no
   taker pays one check a tick. A monster with `limited_ammo` or
   `seeks_pickups` goes the scalar way, not the dense one.
+* A monster given one of these properties during Play (by a script, the
+  console or an input) goes by it from the next tick: the session hears the
+  write in the World's journal. (Until 2026-12-24 it was noticed when some
+  monster next came or went. The same for `drops_items`.)
 * What it began with is the authored record's (`WriteLog::began_with`), so the
   ceiling is right after a save is loaded, and Stop puts the ammo back.
 * A pickup is found by its cells, nearest first, in a clear walking line; no

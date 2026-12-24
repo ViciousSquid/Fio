@@ -128,7 +128,9 @@ Dependency direction is strictly downward in the table above; no cycles.
   whether there is something to do. This holds in the simulation, the physics,
   the renderer and the editor.
   * With nothing changed, what a stage looks at does not grow with the map.
-    That is tested by counting, not by timing.
+    That is tested by counting, not by timing (the tick:
+    `fio_prof::tally`, `fio-sim/tests/no_reaching_back.rs`, which lists the
+    stages still to be mended).
   * Such a loop is a fault to be mended, whatever it costs on the maps at
     hand. Measuring says which to mend first and proves the mending; it does
     not excuse one.

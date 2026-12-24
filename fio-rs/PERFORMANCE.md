@@ -514,6 +514,27 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### The tick at rest (2026-12-24)
+
+A player standing still, all come to rest, the AI's steps with it
+(`cargo test --release -p fio-sim --test tick_at_rest -- --include-ignored
+--nocapture`), before and after the tick's stages stopped going over what had
+not changed (DATA_LAYOUT.md, "The tick, stage by stage"). Cloud container, 4
+cores shared with others and so noisy; old and new turn about, ten runs of
+each, each the middle of 15 x 240 ticks. Microseconds a tick: the median of
+the ten, and their spread.
+
+| Map | Before | After |
+|---|---|---|
+| Big World: 800 monsters, 5,000 props | 33.5 (31.8–56.9) | 18.4 (18.0–26.6) |
+| the same, twice as much in it | 70.5 (67.0–115.8) | 38.0 (36.6–65.9) |
+| Office_1970s | 91.3 (87.1–147.7) | 78.2 (77.0–118.2) |
+| the same, twice as much in it | 221.2 (206.4–364.4) | 185.8 (169.3–316.9) |
+
+It still doubles with the map. What is left of that is in the stages listed in
+`fio-sim/tests/no_reaching_back.rs`; the Props' list (`pickups.rs`) alone
+looks up 5,000 to 9,500 handles a tick.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against
