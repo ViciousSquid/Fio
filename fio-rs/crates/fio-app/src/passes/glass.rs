@@ -31,9 +31,10 @@ pub struct Glass {
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
-    /// `(see_through.version, filtered_version)` taken.
+    /// The glass's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     version: u64,
+    order: super::Order,
 }
 
 impl Glass {
@@ -82,6 +83,7 @@ impl Glass {
             panes: Vec::new(),
             seen: None,
             version: 0,
+            order: Default::default(),
         }
     }
 }
@@ -92,7 +94,7 @@ impl ScenePass for Glass {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let key = (s.scene.see_through.version, s.scene.filtered_version);
+        let key = (s.scene.see_through.versions[fio_app::see_through::Kind::Glass as usize], s.scene.filtered_version);
         if self.seen == Some(key) {
             return;
         }
@@ -149,26 +151,23 @@ impl ScenePass for Glass {
         }
     }
 
+    /// `_sort_slots_by_distance`: back to front across the ground, ties in
+    /// slot order.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (eye, panes) = (view.cam.pos, &self.panes);
+        self.order.make(eye, self.version, panes.len(), |i| super::across(panes[i].0, eye));
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(buf) = &self.buf else { return };
         if self.panes.is_empty() {
             return;
         }
-        // `_sort_slots_by_distance`: back to front across the ground, ties
-        // in slot order.
-        let cam = view.cam.pos.map(f64::from);
-        let mut order: Vec<(f64, bool, &Range<u32>)> = self
-            .panes
-            .iter()
-            .map(|(c, convex, r)| {
-                let (dx, dz) = (c[0] - cam[0], c[2] - cam[2]);
-                (dx * dx + dz * dz, *convex, r)
-            })
-            .collect();
-        order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
         let pipes = &self.pipes[view.hd as usize];
         let mut bound = None;
-        for (_, convex, r) in order {
+        for &i in self.order.of(view.cam.pos, self.version) {
+            let (_, convex, r) = &self.panes[i as usize];
+            let convex = *convex;
             if bound != Some(convex) {
                 pass.set_pipeline(&pipes[convex as usize]);
                 if bound.is_none() {

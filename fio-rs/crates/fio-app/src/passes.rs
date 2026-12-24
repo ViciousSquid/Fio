@@ -109,6 +109,49 @@ pub fn mark_blend(b: &Build<'_>, format: wgpu::TextureFormat) -> wgpu::BlendStat
     }
 }
 
+/// What a pass draws back to front, as each view sees it: put in order when a
+/// view is made ready, and kept while neither the eye nor the rows moved.
+#[derive(Default)]
+pub struct Order {
+    views: Vec<(OrderOf, Vec<u32>)>,
+}
+
+/// The eye, and the version of the rows.
+type OrderOf = ([u32; 3], u64);
+
+/// As many views as a frame draws, or thereabouts.
+const KEPT_VIEWS: usize = 8;
+
+impl Order {
+    /// Order `rows` rows of `version` for the eye at `eye`, the farthest first
+    /// (`depth`: how far each is), ties in row order.
+    pub fn make(&mut self, eye: [f32; 3], version: u64, rows: usize, depth: impl Fn(usize) -> f64) {
+        let of = (eye.map(f32::to_bits), version);
+        self.views.retain(|v| v.0 .1 == version);
+        if self.views.iter().any(|v| v.0 == of) {
+            return;
+        }
+        if self.views.len() == KEPT_VIEWS {
+            self.views.remove(0);
+        }
+        let mut order: Vec<(f64, u32)> = (0..rows).map(|i| (depth(i), i as u32)).collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.views.push((of, order.into_iter().map(|o| o.1).collect()));
+    }
+
+    /// The order made for `eye`.
+    pub fn of(&self, eye: [f32; 3], version: u64) -> &[u32] {
+        let of = (eye.map(f32::to_bits), version);
+        self.views.iter().find(|v| v.0 == of).map_or(&[], |v| &v.1)
+    }
+}
+
+/// How far `at` is from `eye` across the ground, squared.
+pub fn across(at: [f64; 3], eye: [f32; 3]) -> f64 {
+    let (dx, dz) = (at[0] - f64::from(eye[0]), at[2] - f64::from(eye[2]));
+    dx * dx + dz * dz
+}
+
 /// Where in the 3D view's pass a pass draws, in draw order (the order of
 /// the variants).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -540,7 +540,7 @@ pub struct Scene {
     probes_seen: Option<u64>,
     /// Moves when every object is made anew (a map came).
     pub epoch: u64,
-    /// `(see_through.version, filtered_version)` it was worked out at.
+    /// The water's version and `filtered_version` it was worked out at.
     caustics_seen: Option<(u64, u64)>,
     /// The trigger, gravity and clip volumes the editor shows.
     pub tools: crate::brush_shapes::Tools,
@@ -683,6 +683,7 @@ impl Scene {
         static SCENES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
+        self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
             &mut self.effects,
@@ -869,7 +870,8 @@ impl Scene {
     /// The lights of the water shown now; called before the lights are
     /// packed. Nothing where no water changed.
     pub fn sync_caustics(&mut self) {
-        let key = (self.see_through.version, self.filtered_version);
+        let water = self.see_through.versions[crate::see_through::Kind::Water as usize];
+        let key = (water, self.filtered_version);
         if self.caustics_seen == Some(key) {
             return;
         }

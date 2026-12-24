@@ -84,8 +84,11 @@ pub struct Water {
     probe_params: wgpu::Buffer,
     probes_seen: u64,
     waters: Vec<Body>,
+    /// Moves when `waters` are made again, and their order back to front.
+    made: u64,
+    order: super::Order,
     sky: std::sync::Arc<std::sync::Mutex<SkyShare>>,
-    /// `(see_through.version, filtered_version, sky version)` taken.
+    /// The water's version, `filtered_version` and the sky's version taken.
     seen: Option<(u64, u64, u64, bool)>,
     reflect_sky: bool,
     version: u64,
@@ -385,6 +388,8 @@ impl Water {
             mesh: None,
             mesh_index: None,
             waters: Vec::new(),
+            made: 0,
+            order: Default::default(),
             sky,
             seen: None,
             reflect_sky: false,
@@ -616,11 +621,13 @@ impl ScenePass for Water {
             let share = self.sky.lock().expect("sky share");
             (share.pano.clone(), share.version)
         };
-        let key = (s.scene.see_through.version, s.scene.filtered_version, sky_version, s.scene.water_cheap);
+        let version = s.scene.see_through.versions[fio_app::see_through::Kind::Water as usize];
+        let key = (version, s.scene.filtered_version, sky_version, s.scene.water_cheap);
         let fresh = self.seen != Some(key);
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.waters.clear();
+            self.made += 1;
             let mut data: Vec<f32> = Vec::new();
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
             let mut mesh: Vec<[f32; VERTEX]> = Vec::new();
@@ -768,28 +775,24 @@ impl ScenePass for Water {
         }
     }
 
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (eye, waters) = (view.cam.pos, &self.waters);
+        self.order.make(eye, self.made, waters.len(), |i| super::across(waters[i].centre, eye));
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(bind) = &self.bind else { return };
         if self.waters.is_empty() {
             return;
         }
-        let cam = view.cam.pos.map(f64::from);
-        let mut order: Vec<(f64, &Body)> = self
-            .waters
-            .iter()
-            .map(|b| {
-                let (dx, dz) = (b.centre[0] - cam[0], b.centre[2] - cam[2]);
-                (dx * dx + dz * dz, b)
-            })
-            .collect();
-        order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        let order = self.order.of(view.cam.pos, self.made);
         pass.set_pipeline(&self.pipes[view.hd as usize]);
         let grid: Range<u32> = 0..GRID * GRID * 6;
         // Which buffers are bound: the unit box's, or the mesh's.
         let mut own = None;
         // The sky, or which probe's picture. (A probe's own view: the sky.)
         let mut reflects: Option<Option<usize>> = None;
-        for (part, record, probe) in order.iter().flat_map(|(_, b)| b.parts.iter().map(|(p, r)| (p, r, b.probe))) {
+        for (part, record, probe) in order.iter().map(|&i| &self.waters[i as usize]).flat_map(|b| b.parts.iter().map(|(p, r)| (p, r, b.probe))) {
             let probe = probe.filter(|&i| !view.probe && i < self.probe_binds.len() && view.probes.held.get(i).is_some_and(|h| h.taken));
             if reflects != Some(probe) {
                 reflects = Some(probe);

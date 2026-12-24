@@ -75,10 +75,13 @@ pub struct FogVolumes {
     volumes: Vec<Volume>,
     lit: BTreeMap<u32, Lit>,
     lights_seen: (u64, u64, u64),
-    /// `(see_through.version, filtered_version)` taken.
+    /// The fog's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     started: std::time::Instant,
     version: u64,
+    /// Moves when `volumes` are made again, and their order back to front.
+    made: u64,
+    order: super::Order,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -238,6 +241,8 @@ impl FogVolumes {
             seen: None,
             started: std::time::Instant::now(),
             version: 0,
+            made: 0,
+            order: Default::default(),
         }
     }
 
@@ -328,10 +333,11 @@ impl ScenePass for FogVolumes {
 
     fn sync(&mut self, s: &mut Sync<'_>) {
         self.lights_seen = (s.scene.lights_version, s.scene.effects.lights_version, s.scene.effects.lamps_version);
-        let key = (s.scene.see_through.version, s.scene.filtered_version);
+        let key = (s.scene.see_through.versions[fio_app::see_through::Kind::Fog as usize], s.scene.filtered_version);
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.version += 1;
+            self.made += 1;
             self.rebuild(s);
         }
         if self.volumes.is_empty() {
@@ -366,6 +372,11 @@ impl ScenePass for FogVolumes {
     /// Bake the lamps into the volumes a light, their box or the renderer
     /// changed for: one slice a pass, the instance naming volume and slice.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        // Python draws them in row order; a volume seen through another
+        // blends right only behind it, so: back to front, ties in row order.
+        let (eye, volumes) = (view.cam.pos, &self.volumes);
+        let far = |i: usize| (0..3).map(|k| (volumes[i].centre[k] - f64::from(eye[k])).powi(2)).sum();
+        self.order.make(eye, self.made, volumes.len(), far);
         let (Some(bind), Some(table)) = (self.bake_bind.as_ref(), self.table.as_ref()) else { return };
         for (i, v) in self.volumes.iter().enumerate() {
             let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else { continue };
@@ -408,17 +419,8 @@ impl ScenePass for FogVolumes {
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(verts) = &self.verts else { return };
         pass.set_vertex_buffer(0, verts.slice(..));
-        // Python draws them in row order; a volume seen through another
-        // blends right only behind it, so: back to front, ties in row order.
-        let cam = view.cam.pos.map(f64::from);
-        let mut order: Vec<(f64, u32, &Volume)> = self
-            .volumes
-            .iter()
-            .enumerate()
-            .map(|(i, v)| ((0..3).map(|k| (v.centre[k] - cam[k]).powi(2)).sum(), i as u32, v))
-            .collect();
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, i, v) in order {
+        for &i in self.order.of(view.cam.pos, self.made) {
+            let v = &self.volumes[i as usize];
             pass.set_bind_group(3, &v.bind, &[]);
             let pipes = if v.volumetric { &self.volumetric } else { &self.standard };
             pass.set_pipeline(&pipes[view.hd as usize]);
