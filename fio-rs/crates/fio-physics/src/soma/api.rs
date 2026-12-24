@@ -74,7 +74,11 @@ impl Default for Controls {
 pub(crate) fn inv_inertia_np(r: &rigid::Mat3, inv_moments: [f64; 3], v: [f64; 3]) -> [f64; 3] {
     let col = |k: usize| [r[0][k], r[1][k], r[2][k]];
     let local = [dot_s(col(0), v), dot_s(col(1), v), dot_s(col(2), v)];
-    let l = [local[0] * inv_moments[0], local[1] * inv_moments[1], local[2] * inv_moments[2]];
+    let l = [
+        local[0] * inv_moments[0],
+        local[1] * inv_moments[1],
+        local[2] * inv_moments[2],
+    ];
     [dot_c(r[0], l), dot_c(r[1], l), dot_c(r[2], l)]
 }
 
@@ -99,7 +103,12 @@ impl Soma {
     /// `add_body(brush)`: one body added while the session runs: registered,
     /// lifted onto its floor if placed sunk into it (`writes`), woken if
     /// nothing holds it up. The others carry on as they are. Its row.
-    pub fn add_body(&mut self, desc: &super::BodyDesc, grid: &SpatialGrid, writes: &mut Vec<SyncWrite>) -> usize {
+    pub fn add_body(
+        &mut self,
+        desc: &super::BodyDesc,
+        grid: &SpatialGrid,
+        writes: &mut Vec<SyncWrite>,
+    ) -> usize {
         let row = self.register(desc);
         self.settle_among(grid, &[row], writes);
         self.wake_floating_among(grid, Some(&[row]));
@@ -247,7 +256,10 @@ impl Soma {
             return false;
         }
         let length = norm_ddot(&orientation);
-        if !(centre.iter().all(|v| v.is_finite()) && orientation.iter().all(|v| v.is_finite()) && length > 1e-9) {
+        if !(centre.iter().all(|v| v.is_finite())
+            && orientation.iter().all(|v| v.is_finite())
+            && length > 1e-9)
+        {
             return false;
         }
         self.wake_dependents(&[row]);
@@ -318,13 +330,23 @@ impl Soma {
     /// centre falling to nothing at the radius, where it is nearest the
     /// blast (so one off to one side turns too); a standing barrel thrown
     /// faster than a run goes over, away. The rows pushed, into `out`.
-    pub fn impulse_radial(&mut self, centre: [f64; 3], radius: f64, strength: f64, out: &mut Vec<usize>) {
+    pub fn impulse_radial(
+        &mut self,
+        centre: [f64; 3],
+        radius: f64,
+        strength: f64,
+        out: &mut Vec<usize>,
+    ) {
         out.clear();
         if !(radius > 0.0) || self.is_empty() || !centre.iter().all(|v| v.is_finite()) {
             return;
         }
         let mut found = std::mem::take(&mut self.picked);
-        self.rows_in_box(centre.map(|v| v - radius), centre.map(|v| v + radius), &mut found);
+        self.rows_in_box(
+            centre.map(|v| v - radius),
+            centre.map(|v| v + radius),
+            &mut found,
+        );
         found.retain(|&i| !self.kinematic[i] && self.physics_enabled[i]);
         let position = &self.rows.position;
         found.retain(|&i| {
@@ -350,7 +372,11 @@ impl Soma {
             let p = self.rows.position[i];
             let away = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
             let distance = norm_rows(away);
-            let (up, pull) = if own { self.own_up(i).unwrap_or(world_up) } else { (UP, 0.0) };
+            let (up, pull) = if own {
+                self.own_up(i).unwrap_or(world_up)
+            } else {
+                (UP, 0.0)
+            };
             let straight_up = if own && pull >= ZERO_G_PULL { up } else { UP };
             let direction = if distance > 1e-6 {
                 let d = np_maximum(distance, 1e-6);
@@ -360,7 +386,8 @@ impl Soma {
             };
             let push = strength * (1.0 - distance / radius);
             let (lo, hi) = (self.boxes_lo[i], self.boxes_hi[i]);
-            let mut near: [f64; 3] = std::array::from_fn(|k| np_minimum(np_maximum(centre[k], lo[k]), hi[k]));
+            let mut near: [f64; 3] =
+                std::array::from_fn(|k| np_minimum(np_maximum(centre[k], lo[k]), hi[k]));
             if own {
                 let along = dot_c([near[0] - p[0], near[1] - p[1], near[2] - p[2]], up);
                 near = std::array::from_fn(|k| near[k] - up[k] * along);
@@ -419,7 +446,8 @@ impl Soma {
         // A shove at the top: enough to carry it past its balance.
         let half_height = self.rows.half[row][1];
         let radius = self.rows.half[row][0];
-        let need = 2.5 * (pull * rules::py_max(radius, 1.0)).sqrt() / rules::py_max(half_height, 1.0);
+        let need =
+            2.5 * (pull * rules::py_max(radius, 1.0)).sqrt() / rules::py_max(half_height, 1.0);
         let k = rules::py_max(need, 3.0);
         let c = cross(up, d);
         let w = self.rows.spin[row];
@@ -433,12 +461,18 @@ impl Soma {
     /// `stand(entity)`: stand the row's body up again if it is lying, its
     /// foot where it was, and hand its pose back. Whether it was lying.
     /// (As in Python, the kept world boxes are not forgotten.)
-    pub fn stand(&mut self, row: usize, intact: impl FnMut(usize) -> (bool, bool), writes: &mut Vec<SyncWrite>) -> bool {
+    pub fn stand(
+        &mut self,
+        row: usize,
+        intact: impl FnMut(usize) -> (bool, bool),
+        writes: &mut Vec<SyncWrite>,
+    ) -> bool {
         if row >= self.len() || !self.tipped(row) {
             return false;
         }
         let (kind, half) = (self.rows.kind[row], self.rows.half[row]);
-        let reach = |q: rigid::Quat, up: [f64; 3]| rigid::pairs::extent_np(kind, half, &rigid::qmat(q), up);
+        let reach =
+            |q: rigid::Quat, up: [f64; 3]| rigid::pairs::extent_np(kind, half, &rigid::qmat(q), up);
         match self.own_up(row).filter(|(up, _)| up[1] < 0.999) {
             Some((up, _)) => {
                 // Stood up along its own gravity, its foot where it was.
@@ -472,7 +506,12 @@ impl Soma {
     /// `_settle_sunk_bodies(among)`: of the rows `among`, each placed sunk
     /// into a floor is lifted onto its surface and handed back (`writes`;
     /// a new row is always written).
-    pub fn settle_among(&mut self, grid: &SpatialGrid, among: &[usize], writes: &mut Vec<SyncWrite>) {
+    pub fn settle_among(
+        &mut self,
+        grid: &SpatialGrid,
+        among: &[usize],
+        writes: &mut Vec<SyncWrite>,
+    ) {
         let n = self.len();
         self.keep.clear();
         self.keep.resize(n, false);
@@ -483,7 +522,9 @@ impl Soma {
         }
         let mut found = std::mem::take(&mut self.found);
         found.clear();
-        found.extend((0..n).filter(|&i| self.keep[i] && self.physics_enabled[i] && self.solid[i] && !self.inactive[i]));
+        found.extend((0..n).filter(|&i| {
+            self.keep[i] && self.physics_enabled[i] && self.solid[i] && !self.inactive[i]
+        }));
         self.keep.clear();
         if found.iter().any(|&i| self.own_up(i).is_some()) {
             // Lifted along the world's y only where that is its up.
@@ -522,7 +563,8 @@ impl Soma {
         for k in 0..found.len() {
             let i = found[k];
             let rotation = rigid::qmat(self.rows.orientation[i]);
-            let bottom = self.sy[k] - rigid::pairs::extent_np(self.rows.kind[i], self.rows.half[i], &rotation, UP);
+            let bottom = self.sy[k]
+                - rigid::pairs::extent_np(self.rows.kind[i], self.rows.half[i], &rotation, UP);
             let floor = tops[k];
             if floor > bottom && floor <= self.sy[k] {
                 self.rows.position[i][1] += floor - bottom;
@@ -544,7 +586,11 @@ impl Soma {
     /// Under the gravity volumes (`field`), as `_wake_floating_near_bodies`
     /// asks `_gravity_live()`: a body resting on a floor in a chamber that
     /// pulls up is in the air ([`Soma::wake_floating`]).
-    pub fn prepare_play(&mut self, grid: &SpatialGrid, field: Option<&crate::gravity_volumes::GravityVolumes>) {
+    pub fn prepare_play(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&crate::gravity_volumes::GravityVolumes>,
+    ) {
         if self.is_empty() || !self.wake_floating_pending {
             return;
         }
@@ -591,11 +637,18 @@ impl Soma {
         for &i in &found {
             let rotation = rigid::qmat(self.rows.orientation[i]);
             self.local.clear();
-            rigid::world::points(self.rows.kind[i], self.rows.half[i], &rotation, UP, &mut self.local);
+            rigid::world::points(
+                self.rows.kind[i],
+                self.rows.half[i],
+                &rotation,
+                UP,
+                &mut self.local,
+            );
             let p = self.rows.position[i];
             for l in &self.local {
                 let w = rigid::world::mat_vec_np(&rotation, *l);
-                self.points.push([p[0] + w[0], p[1] + w[1] - 2.0, p[2] + w[2]]);
+                self.points
+                    .push([p[0] + w[0], p[1] + w[1] - 2.0, p[2] + w[2]]);
                 self.owner.push(i);
             }
         }
@@ -613,7 +666,11 @@ impl Soma {
         let mut beneath = std::mem::take(&mut self.beneath);
         beneath.asks.clear();
         let asks = found.iter().filter(|&&i| !self.floor_held[i]);
-        beneath.asks.extend(asks.map(|&row| Ask { row, axis: 1, up: true }));
+        beneath.asks.extend(asks.map(|&row| Ask {
+            row,
+            axis: 1,
+            up: true,
+        }));
         self.rest_or_wake(&mut beneath);
         self.beneath = beneath;
         self.found = found;

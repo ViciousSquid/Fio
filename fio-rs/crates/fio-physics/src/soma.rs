@@ -268,17 +268,17 @@ pub struct Soma {
     fixed_scratch: fixed::FixedScratch,
 }
 
+pub mod after;
+pub mod api;
 pub mod beneath;
 pub mod control;
-pub mod api;
-pub mod query;
-pub mod monsters;
-pub mod stow;
-pub mod after;
-pub mod gravity;
-pub mod player;
-pub mod fixed;
 pub mod debug_rows;
+pub mod fixed;
+pub mod gravity;
+pub mod monsters;
+pub mod player;
+pub mod query;
+pub mod stow;
 
 /// Whether any row's flag is set: the whole column, with no way out at the
 /// first found, so that it is read many flags at a time (5,000 of them in
@@ -394,7 +394,8 @@ impl Soma {
         self.rows.kind.push(kind);
         self.rows.half.push(half);
         self.rows.inv_mass.push(1.0 / mass);
-        self.rows.inv_moments
+        self.rows
+            .inv_moments
             .push([1.0 / moments[0], 1.0 / moments[1], 1.0 / moments[2]]);
         self.rows.restitution.push(if d.bounciness != 0.0 {
             rules::restitution(d.bounciness, mass)
@@ -403,7 +404,8 @@ impl Soma {
         });
         self.rows.falls.push(d.falls);
         self.rows.coarse.push(d.coarse);
-        self.rows.spin_damping
+        self.rows
+            .spin_damping
             .push(rigid::ANGULAR_DAMPING.max(d.angular_damping));
         // Set from Soma's own columns at each fixed step (`_fixed_step`);
         // `_allocate`'s defaults until then.
@@ -430,11 +432,13 @@ impl Soma {
         // Owner rule (Rust Fio): a drum meets other bodies as its cylinder
         // and a ball as its ball, never as its model's mesh.
         self.meshed.push(match &d.mesh {
-            Some(mesh) if kind != CYLINDER && kind != SPHERE => Some(std::sync::Arc::new(rigid::bodies::MeshModel {
-                mesh: mesh.clone(),
-                centre,
-                placed: rigid::qmat(q),
-            })),
+            Some(mesh) if kind != CYLINDER && kind != SPHERE => {
+                Some(std::sync::Arc::new(rigid::bodies::MeshModel {
+                    mesh: mesh.clone(),
+                    centre,
+                    placed: rigid::qmat(q),
+                }))
+            }
             _ => None,
         });
         self.brush.push(false);
@@ -483,11 +487,15 @@ impl Soma {
         }
         let mb = self.rows.meshes.get_or_insert_with(Default::default);
         let same = mb.model.len() == self.meshed.len()
-            && mb.model.iter().zip(&self.meshed).all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            });
+            && mb
+                .model
+                .iter()
+                .zip(&self.meshed)
+                .all(|(a, b)| match (a, b) {
+                    (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                });
         if !same {
             mb.model.clone_from(&self.meshed);
         }
@@ -734,7 +742,11 @@ impl Soma {
         let mut beneath = std::mem::take(&mut self.beneath);
         beneath.asks.clear();
         let asks = self.found.iter().filter(|&&i| !self.floor_held[i]);
-        beneath.asks.extend(asks.map(|&row| Ask { row, axis: 1, up: true }));
+        beneath.asks.extend(asks.map(|&row| Ask {
+            row,
+            axis: 1,
+            up: true,
+        }));
         // (By these boxes, not those kept for the queries.)
         let kept = (
             std::mem::replace(&mut self.boxes_lo, lo),
@@ -825,7 +837,10 @@ mod tests {
                 black_box(&list);
             });
             let mid = side as f64 * 16.0;
-            let (lo, hi) = ([mid - 80.0, 0.0, mid - 80.0], [mid + 80.0, 60.0, mid + 80.0]);
+            let (lo, hi) = (
+                [mid - 80.0, 0.0, mid - 80.0],
+                [mid + 80.0, 60.0, mid + 80.0],
+            );
             let mut found = Vec::new();
             s.rows_in_box(lo, hi, &mut found);
             let near = time(&mut || s.rows_in_box(lo, hi, &mut found));

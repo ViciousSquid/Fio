@@ -22,10 +22,10 @@
 //! strided `einsum('nji,...')` as [`dot_s`], `np.linalg.norm` of a 1-D
 //! vector as OpenBLAS's fused `ddot` ([`norm_ddot`]).
 
+use super::stow::TIER_DISTANT;
 use super::Soma;
 use crate::rigid::bodies::{dot_c, dot_s};
 use crate::rigid::{self, CYLINDER, SPHERE};
-use super::stow::TIER_DISTANT;
 
 /// NumPy's `np.maximum` (a NaN on either side is NaN).
 #[inline]
@@ -128,8 +128,10 @@ impl Soma {
                     }
                 };
                 let p = self.rows.position[i];
-                self.boxes_lo.push([p[0] - half[0], p[1] - half[1], p[2] - half[2]]);
-                self.boxes_hi.push([p[0] + half[0], p[1] + half[1], p[2] + half[2]]);
+                self.boxes_lo
+                    .push([p[0] - half[0], p[1] - half[1], p[2] - half[2]]);
+                self.boxes_hi
+                    .push([p[0] + half[0], p[1] + half[1], p[2] + half[2]]);
             }
             self.boxes_fresh = true;
         }
@@ -209,12 +211,20 @@ impl Soma {
 
     /// `raycast(origin, direction, reach)`: the first body a ray meets,
     /// `(row, distance)`. Each body is tested as its box, in its own frame.
-    pub fn raycast(&mut self, origin: [f64; 3], direction: [f64; 3], reach: f64) -> Option<(usize, f64)> {
+    pub fn raycast(
+        &mut self,
+        origin: [f64; 3],
+        direction: [f64; 3],
+        reach: f64,
+    ) -> Option<(usize, f64)> {
         if self.is_empty() {
             return None;
         }
         let length = norm_ddot(&direction);
-        if !(0.0 < length && length < f64::INFINITY) || !origin.iter().all(|v| v.is_finite()) || !(reach >= 0.0) {
+        if !(0.0 < length && length < f64::INFINITY)
+            || !origin.iter().all(|v| v.is_finite())
+            || !(reach >= 0.0)
+        {
             return None;
         }
         let d = direction.map(|v| v / length);
@@ -251,11 +261,23 @@ impl Soma {
                     (np_minimum(t1, t2), np_maximum(t1, t2))
                 };
                 // `near.max(axis=1)` / `far.min(axis=1)`: NaN propagates.
-                enter = if k == 0 { near } else { np_maximum(enter, near) };
-                leave = if k == 0 { farther } else { np_minimum(leave, farther) };
+                enter = if k == 0 {
+                    near
+                } else {
+                    np_maximum(enter, near)
+                };
+                leave = if k == 0 {
+                    farther
+                } else {
+                    np_minimum(leave, farther)
+                };
             }
             let met = enter <= leave && leave >= 0.0 && enter <= reach;
-            let distance = if met { np_maximum(enter, 0.0) } else { f64::INFINITY };
+            let distance = if met {
+                np_maximum(enter, 0.0)
+            } else {
+                f64::INFINITY
+            };
             // `argmin`: the first least (NaN would win; a met one is not NaN).
             match best {
                 Some((_, d)) if !(distance < d) => {}
@@ -348,7 +370,10 @@ impl Soma {
     /// `solid_rows()`: every solid, simulated body, moving or not.
     pub fn solid_rows(&self, out: &mut Vec<usize>) {
         out.clear();
-        out.extend((0..self.len()).filter(|&i| self.solid[i] && self.physics_enabled[i] && !self.inactive[i]));
+        out.extend(
+            (0..self.len())
+                .filter(|&i| self.solid[i] && self.physics_enabled[i] && !self.inactive[i]),
+        );
     }
 
     /// `row_boxes(rows)` for one row: its world box `(lo, hi)`.
@@ -360,7 +385,9 @@ impl Soma {
     /// `_heavy_to_player([row])`: what the player (or a monster) cannot
     /// move: heavy, carried or held far away.
     pub fn heavy_to_player(&self, row: usize) -> bool {
-        self.mass[row] >= crate::rules::HEAVY_MASS || self.kinematic[row] || self.tier[row] >= TIER_DISTANT
+        self.mass[row] >= crate::rules::HEAVY_MASS
+            || self.kinematic[row]
+            || self.tier[row] >= TIER_DISTANT
     }
 
     /// `row_state(rows)` for one row.
@@ -381,7 +408,12 @@ impl Soma {
     /// `portal_candidates(lo, hi)`: the free bodies (neither held nor
     /// carried) whose box overlaps `lo..hi`, with their centres and the half
     /// sizes of their boxes.
-    pub fn portal_candidates(&mut self, lo: [f64; 3], hi: [f64; 3], out: &mut Vec<PortalCandidate>) {
+    pub fn portal_candidates(
+        &mut self,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        out: &mut Vec<PortalCandidate>,
+    ) {
         out.clear();
         let mut found = std::mem::take(&mut self.picked);
         self.rows_in_box(lo, hi, &mut found);
@@ -476,9 +508,18 @@ mod tests {
     #[test]
     fn raycast_meets_the_nearest_box() {
         let mut s = world();
-        assert_eq!(s.raycast([-50.0, 10.0, 0.0], [2.0, 0.0, 0.0], 1000.0), Some((0, 40.0)));
-        assert_eq!(s.raycast([0.0, 10.0, 0.0], [1.0, 0.0, 0.0], 5.0), Some((0, 0.0)));
-        assert_eq!(s.raycast([-50.0, 10.0, 0.0], [-1.0, 0.0, 0.0], 1000.0), None);
+        assert_eq!(
+            s.raycast([-50.0, 10.0, 0.0], [2.0, 0.0, 0.0], 1000.0),
+            Some((0, 40.0))
+        );
+        assert_eq!(
+            s.raycast([0.0, 10.0, 0.0], [1.0, 0.0, 0.0], 5.0),
+            Some((0, 0.0))
+        );
+        assert_eq!(
+            s.raycast([-50.0, 10.0, 0.0], [-1.0, 0.0, 0.0], 1000.0),
+            None
+        );
         assert_eq!(s.raycast([-50.0, 10.0, 0.0], [0.0; 3], 1000.0), None);
         let mut near = Vec::new();
         s.bodies_near([95.0, 10.0, 0.0], 6.0, &mut near);

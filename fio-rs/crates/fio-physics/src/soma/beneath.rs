@@ -150,10 +150,17 @@ mod tests {
     }
 
     /// What was asked before: every body, for each.
-    fn one_by_one(asks: &[Ask], lo: &[[f64; 3]], hi: &[[f64; 3]], solid: &[bool]) -> Vec<Option<usize>> {
+    fn one_by_one(
+        asks: &[Ask],
+        lo: &[[f64; 3]],
+        hi: &[[f64; 3]],
+        solid: &[bool],
+    ) -> Vec<Option<usize>> {
         let ask = |a: &Ask| {
             (0..lo.len()).find(|&o| {
-                solid[o] && o != a.row && holds((lo[a.row], hi[a.row]), (lo[o], hi[o]), a.axis, a.up)
+                solid[o]
+                    && o != a.row
+                    && holds((lo[a.row], hi[a.row]), (lo[o], hi[o]), a.axis, a.up)
             })
         };
         asks.iter().map(ask).collect()
@@ -207,7 +214,11 @@ mod tests {
                 }
             }
             s.find(&lo, &hi, |o| solid[o]);
-            assert_eq!(s.on, one_by_one(&s.asks, &lo, &hi, &solid), "case {case}, {n} bodies");
+            assert_eq!(
+                s.on,
+                one_by_one(&s.asks, &lo, &hi, &solid),
+                "case {case}, {n} bodies"
+            );
             held += s.on.iter().flatten().count();
             free += s.on.iter().filter(|o| o.is_none()).count();
         }
@@ -224,12 +235,19 @@ mod tests {
             let lo: Vec<[f64; 3]> = (0..n).map(|r| at(r).map(|v| v - 9.5)).collect();
             let hi: Vec<[f64; 3]> = (0..n).map(|r| at(r).map(|v| v + 9.5)).collect();
             let mut s = Beneath::default();
-            s.asks.extend((0..n).map(|row| Ask { row, axis: 1, up: true }));
+            s.asks.extend((0..n).map(|row| Ask {
+                row,
+                axis: 1,
+                up: true,
+            }));
             s.find(&lo, &hi, |_| true);
             assert!(s.on.iter().all(Option::is_none));
             s.looked
         };
         let (few, many) = (looked(200), looked(5000));
-        assert!(many <= 6 * 5000 && many <= 30 * few, "{few} pairs, then {many}");
+        assert!(
+            many <= 6 * 5000 && many <= 30 * few,
+            "{few} pairs, then {many}"
+        );
     }
 }

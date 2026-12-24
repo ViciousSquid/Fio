@@ -18,10 +18,10 @@
 //! `_pack` has nothing to do here: rows are registered, removed and parked
 //! at once (`soma::stow`).
 
-use super::{any_set, after, stow, Soma, SyncWrite};
+use super::player::SteppedPlayer;
+use super::{after, any_set, stow, Soma, SyncWrite};
 use crate::gravity_volumes::GravityVolumes;
 use crate::grid::SpatialGrid;
-use super::player::SteppedPlayer;
 use crate::rigid::{self, bodies::Contacts, step::StepScratch};
 
 /// The fixed step's reused buffers.

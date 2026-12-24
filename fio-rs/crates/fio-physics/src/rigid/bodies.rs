@@ -146,7 +146,13 @@ pub fn gemm_row(a: [f64; 3], b: [f64; 3], transposed: bool, m: usize) -> f64 {
 /// ([`gemm_row`]).
 #[inline]
 pub fn matmul_row(a: [f64; 3], m: &Mat3, transposed: bool, rows: usize) -> [f64; 3] {
-    let col = |j: usize| if transposed { m[j] } else { [m[0][j], m[1][j], m[2][j]] };
+    let col = |j: usize| {
+        if transposed {
+            m[j]
+        } else {
+            [m[0][j], m[1][j], m[2][j]]
+        }
+    };
     [
         gemm_row(a, col(0), transposed, rows),
         gemm_row(a, col(1), transposed, rows),
