@@ -98,17 +98,32 @@ fn a_terrain_has_its_own_id_and_its_paint_may_have_the_terrains() {
     let mut level = read(&format!(
         r#"{{"brushes":[{{"id":"{a}","pos":[0,0,0],"size":[8,8,8]}}],"things":[],"terrain_data":{g},"additional_terrains":[{g},{g}]}}"#
     ));
-    assert_eq!(fio_world::ids::mend(&mut level).wrong, 3, "the three terrains");
-    let more = level.get("additional_terrains").unwrap().as_array().unwrap();
+    assert_eq!(
+        fio_world::ids::mend(&mut level).wrong,
+        3,
+        "the three terrains"
+    );
+    let more = level
+        .get("additional_terrains")
+        .unwrap()
+        .as_array()
+        .unwrap();
     let mut all = vec![a];
     for t in more.iter().chain(level.get("terrain_data")) {
         let id = t.get("id").unwrap().as_str().unwrap();
         assert!(!all.contains(&id), "{id} twice");
         all.push(id);
         let stamps = t.get("paint_stamps").unwrap().as_array().unwrap();
-        let stamps: Vec<_> = stamps.iter().map(|s| s.get("id").unwrap().as_str().unwrap()).collect();
+        let stamps: Vec<_> = stamps
+            .iter()
+            .map(|s| s.get("id").unwrap().as_str().unwrap())
+            .collect();
         assert_eq!(stamps, [id, other, other], "its paint goes with it");
     }
     let mut level = level.clone();
-    assert_eq!(fio_world::ids::mend(&mut level).wrong, 0, "and then all is well");
+    assert_eq!(
+        fio_world::ids::mend(&mut level).wrong,
+        0,
+        "and then all is well"
+    );
 }

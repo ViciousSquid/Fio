@@ -176,14 +176,22 @@ fn grounds(level: &mut Map, taken: &mut HashSet<String>) -> usize {
             None => Vec::new(),
         };
         for t in all.into_iter().filter_map(Value::as_object_mut) {
-            let id = t.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let id = t
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             if id.is_empty() || taken.insert(id.clone()) {
                 continue;
             }
             let new = Value::Str(free(&id, 1, |id| taken.contains(id)));
             taken.extend(new.as_str().map(String::from));
             let stamps = t.get_mut("paint_stamps").and_then(Value::as_array_mut);
-            for s in stamps.into_iter().flatten().filter_map(Value::as_object_mut) {
+            for s in stamps
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object_mut)
+            {
                 if s.get("id").and_then(Value::as_str) == Some(&id) {
                     s.insert("id", new.clone());
                 }

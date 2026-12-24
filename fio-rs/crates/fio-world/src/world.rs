@@ -365,15 +365,17 @@ impl World {
     fn own_id(&self, id: &str) -> Option<String> {
         let held = |id: &str| self.id_index.contains_key(id);
         let taken = !id.is_empty()
-            && (held(id)
-                || !is_official(id) && official(id).is_some_and(|other| held(&other)));
+            && (held(id) || !is_official(id) && official(id).is_some_and(|other| held(&other)));
         taken.then(|| crate::ids::free(id, 1, held))
     }
 
     /// [`World::own_id`] for a record about to join, or whose object has had
     /// no id until now.
     fn own_id_in(&self, rec: &mut Map) {
-        let own = rec.get("id").and_then(Value::as_str).and_then(|id| self.own_id(id));
+        let own = rec
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| self.own_id(id));
         if let Some(own) = own {
             rec.insert("id", Value::Str(own));
         }
@@ -535,7 +537,10 @@ impl World {
             return;
         }
         let other = self.id_index.insert(id.into(), o);
-        assert!(other.is_none_or(|h| h == o), "two objects share the id {id}");
+        assert!(
+            other.is_none_or(|h| h == o),
+            "two objects share the id {id}"
+        );
     }
 
     /// `o` is gone, and its id with it.
@@ -547,7 +552,10 @@ impl World {
     /// Set a brush field (the one write path for brushes).
     pub fn set_brush_field(&mut self, h: Handle, key: &str, mut value: Value) -> bool {
         if key == "id" {
-            let none = self.brushes.row(h).is_some_and(|r| self.brushes.ids[r].is_empty());
+            let none = self
+                .brushes
+                .row(h)
+                .is_some_and(|r| self.brushes.ids[r].is_empty());
             self.own_given(none, &mut value);
         }
         let ok = self.brushes.set(h, key, value, &mut self.brush_journal);
@@ -559,7 +567,11 @@ impl World {
 
     /// The id an object that had `none` is about to be given.
     fn own_given(&self, none: bool, value: &mut Value) {
-        if let Some(own) = value.as_str().filter(|_| none).and_then(|id| self.own_id(id)) {
+        if let Some(own) = value
+            .as_str()
+            .filter(|_| none)
+            .and_then(|id| self.own_id(id))
+        {
             *value = Value::Str(own);
         }
     }
@@ -586,7 +598,10 @@ impl World {
 
     pub fn set_thing_property(&mut self, h: Handle, key: &str, mut value: Value) -> bool {
         if key == "id" {
-            let none = self.things.row(h).is_some_and(|r| self.things.ids[r].is_empty());
+            let none = self
+                .things
+                .row(h)
+                .is_some_and(|r| self.things.ids[r].is_empty());
             self.own_given(none, &mut value);
         }
         let ok = self.things.set(h, key, value, &mut self.thing_journal);
@@ -886,7 +901,8 @@ mod tests {
     fn a_uuid_written_another_way_is_the_same_uuid() {
         let id = "0a1b2c3d-0000-4000-8000-00000000abcd";
         let thing = |id: &str| {
-            let rec = format!(r#"{{"type": "light", "pos": [0, 0, 0], "properties": {{"id": "{id}"}}}}"#);
+            let rec =
+                format!(r#"{{"type": "light", "pos": [0, 0, 0], "properties": {{"id": "{id}"}}}}"#);
             parse(&rec).unwrap().as_object().unwrap().clone()
         };
         let mut w = World::new();
@@ -904,9 +920,20 @@ mod tests {
     /// order, with a handful of ids to clash over.
     #[test]
     fn no_way_in_lets_two_objects_share_an_id() {
-        let ids = ["", "a", "b", "c", "0a1b2c3d-0000-4000-8000-00000000abcd", "0A1B2C3D-0000-4000-8000-00000000ABCD"];
+        let ids = [
+            "",
+            "a",
+            "b",
+            "c",
+            "0a1b2c3d-0000-4000-8000-00000000abcd",
+            "0A1B2C3D-0000-4000-8000-00000000ABCD",
+        ];
         let map = |id: &str, thing: bool| {
-            let id = if id.is_empty() { String::new() } else { format!(r#""id": "{id}""#) };
+            let id = if id.is_empty() {
+                String::new()
+            } else {
+                format!(r#""id": "{id}""#)
+            };
             let rec = if thing {
                 format!(r#"{{"type": "light", "pos": [0, 0, 0], "properties": {{{id}}}}}"#)
             } else {
@@ -926,7 +953,11 @@ mod tests {
         let mut gone: Vec<(bool, Map)> = Vec::new();
         for step in 0..4000 {
             let (id, thing) = (ids[roll(ids.len())], roll(2) == 0);
-            let len = if thing { w.things.len() } else { w.brushes.len() };
+            let len = if thing {
+                w.things.len()
+            } else {
+                w.brushes.len()
+            };
             let row = roll(len.max(1));
             let what = if len == 0 { 0 } else { roll(9) };
             let new = Value::Str(id.into());
