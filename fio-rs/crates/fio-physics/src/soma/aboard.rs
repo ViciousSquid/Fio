@@ -1,0 +1,626 @@
+//! What a mover that moved has on it and against it (Rust only: Python never
+//! wakes a body for a mover, which goes on through it).
+//!
+//! Before each step the host names the movers that moved since the last one
+//! ([`Moved`]: its own list, the rows of the mover table). For each, the
+//! bodies near its box are taken from the grid of the bodies' boxes
+//! (`soma::cells`), and of those
+//!
+//! * one that rests on it goes with it, and so does what rests on that one,
+//!   and so on up ([`Soma::board`]). As long as they sleep and nothing is in
+//!   their way they are put where the mover has taken them, as they lie, and
+//!   sleep on. Else they are awake, and the step moves them with the mover
+//!   ([`crate::rigid::carry`]): walls and other bodies are met on the way;
+//! * one it has come into is woken, and pushed by the step (one that a fast
+//!   mover would be past before that goes with it for the step);
+//! * one that is not simulated (parked by the streaming, or in a distant
+//!   cell) and rests on it is put where the mover has taken it.
+//!
+//! No other body is looked at, and with no mover moved nothing is.
+//!
+//! A brush made `prop_physics` is a body itself. What rests on one is woken
+//! as it starts to go ([`Soma::wake_on_brushes`]); friction does the rest.
+
+use fio_geometry::kinds::PASS_PROPS;
+use fio_geometry::placement::Runtime;
+use fio_world::fasthash::FastSet;
+
+use super::after::TIER_DISTANT;
+use super::{Soma, SyncWrite};
+use crate::gravity_volumes::GravityVolumes;
+use crate::grid::{kind as row_kind, SpatialGrid};
+use crate::rigid::bodies::norm_rows;
+use crate::rigid::carry::{Carry, Motion};
+use crate::rigid::rest::{REST_SPEED, REST_SPIN};
+use crate::rigid::roll::{up_of, ZERO_G_PULL};
+use crate::rigid::{self, world};
+
+/// How far under a body what holds it up is looked for, and how far into it
+/// the body may be (`SEAM`: as deep as a contact is still with the top).
+const REACH: f64 = 2.0;
+const SUNK: f64 = world::SEAM;
+/// How far a body and what it stands on must be over each other.
+const OVER: f64 = 0.1;
+/// Places a body's points are looked at on a fast mover's way.
+const MOST_PARTS: f64 = 16.0;
+
+/// A mover's grid row, and where it was at the last step (as a runtime
+/// transform; where it is now the grid has).
+#[derive(Clone, Copy, Debug)]
+pub struct Moved {
+    pub row: u32,
+    pub from: Runtime,
+}
+
+/// What a mover is to a body near it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meets {
+    Nothing,
+    /// It rests on it.
+    On,
+    /// The mover is in it now.
+    Into,
+    /// The mover was in it on its way, and is past it, or far into it.
+    Past,
+}
+
+/// A body: a row of the live ones, or of the parked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct Body {
+    parked: bool,
+    row: usize,
+}
+
+/// A body that goes with a mover.
+#[derive(Clone, Copy, Debug)]
+struct Goes {
+    body: Body,
+    /// Which of the movers that moved.
+    with: usize,
+    /// Where in the list the lowest of its stack is, which the mover has on
+    /// it.
+    lowest: usize,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Scratch {
+    near: Vec<usize>,
+    points: Vec<[f64; 3]>,
+    motions: Vec<Motion>,
+    /// Those that go.
+    taken: FastSet<Body>,
+    goes: Vec<Goes>,
+    /// Of those in `goes` that are the lowest of a stack: it cannot be left
+    /// asleep.
+    stirs: Vec<bool>,
+    placed: Vec<usize>,
+    parked: Vec<usize>,
+}
+
+type Box3 = ([f64; 3], [f64; 3]);
+
+/// Whether the body in box `own` stands on the one in box `other`.
+fn stands_on(own: Box3, other: Box3, up: [f64; 3]) -> bool {
+    let mut axis = 1;
+    for k in [0, 2] {
+        if up[k].abs() > up[axis].abs() {
+            axis = k;
+        }
+    }
+    let gap = if up[axis] >= 0.0 {
+        own.0[axis] - other.1[axis]
+    } else {
+        other.0[axis] - own.1[axis]
+    };
+    let over = |k: usize| own.0[k] + OVER < other.1[k] && own.1[k] - OVER > other.0[k];
+    (-REACH..=REACH).contains(&gap) && (0..3).all(|k| k == axis || over(k))
+}
+
+impl Soma {
+    /// Whether a mover may take the body with it at all.
+    fn may_go(&self, i: usize) -> bool {
+        self.solid[i]
+            && self.physics_enabled[i]
+            && !self.kinematic[i]
+            && !self.held[i]
+            && self.rows.position[i].iter().all(|v| v.is_finite())
+    }
+
+    /// Its up, if it stands on things: not in the air, nor weightless. (One
+    /// woken because what it rests on was parked has not moved yet.)
+    fn standing_up(&self, i: usize, gravity: f64) -> Option<[f64; 3]> {
+        let falling = self.rows.awake[i] && !self.grounded[i] && self.rows.velocity[i] != [0.0; 3];
+        if !self.rows.falls[i] || falling {
+            return None;
+        }
+        let own = self.rows.gravity[i];
+        let own = if own[0].is_nan() {
+            [0.0, gravity, 0.0]
+        } else {
+            own
+        };
+        let (up, pull) = up_of(own);
+        (pull >= ZERO_G_PULL).then_some(up)
+    }
+
+    /// What the mover on its way `m` is to row `i`.
+    fn meets(
+        &self,
+        grid: &SpatialGrid,
+        m: &Motion,
+        i: usize,
+        gravity: f64,
+        points: &mut Vec<[f64; 3]>,
+    ) -> Meets {
+        let (x, r) = (self.rows.position[i], rigid::qmat(self.rows.orientation[i]));
+        let stands = self.standing_up(i, gravity);
+        let up = stands.unwrap_or([0.0, 1.0, 0.0]);
+        points.clear();
+        world::points(self.rows.kind[i], self.rows.half[i], &r, up, points);
+        for p in points.iter_mut() {
+            let w = rigid::mat_vec(&r, *p);
+            *p = [x[0] + w[0], x[1] + w[1], x[2] + w[2]];
+        }
+        let along = |p: [f64; 3], by: f64| std::array::from_fn(|k| p[k] + up[k] * by);
+        // (As it was before the mover went: with it, where both are now.)
+        let on = |p: &[f64; 3]| {
+            grid.solid_at(m.row, m.after(along(*p, -REACH)))
+                && !grid.solid_at(m.row, m.after(along(*p, SUNK)))
+        };
+        if stands.is_some() && points.iter().any(on) {
+            return Meets::On;
+        }
+        // A little inside the body, so that what only touches is not met.
+        let inner = |p: &[f64; 3]| -> [f64; 3] {
+            let d: [f64; 3] = std::array::from_fn(|k| x[k] - p[k]);
+            let l = norm_rows(d).max(1e-9);
+            std::array::from_fn(|k| p[k] + d[k] / l * (2.0 * OVER).min(l))
+        };
+        // From where the point was, seen from the mover, to where it is.
+        let (h, y) = (self.rows.half[i], m.after(x));
+        let way = norm_rows([y[0] - x[0], y[1] - x[1], y[2] - x[2]]);
+        let least = h[0].min(h[1]).min(h[2]).max(1.0);
+        if points.iter().any(|p| grid.solid_at(m.row, inner(p))) {
+            // (Too far in for the step to part them.)
+            return if way > least {
+                Meets::Past
+            } else {
+                Meets::Into
+            };
+        }
+        let parts = (way / least).ceil();
+        let parts = parts.min(MOST_PARTS) as usize;
+        let past = |p: &[f64; 3]| {
+            let p = inner(p);
+            !grid.solid_at(m.row, m.after(p))
+                && (1..parts)
+                    .any(|k| grid.solid_at(m.row, m.after_part(p, k as f64 / parts as f64)))
+        };
+        if points.iter().any(past) {
+            return Meets::Past;
+        }
+        Meets::Nothing
+    }
+
+    /// Those of the bodies near the box `on` that stand on it, and are not
+    /// taken yet, to the end of the list, as `like` that one goes. (`&mut`:
+    /// the grid of the boxes.)
+    fn what_stands_on(
+        &mut self,
+        parked: bool,
+        on: Box3,
+        like: Goes,
+        gravity: f64,
+        may: &mut impl FnMut(usize) -> bool,
+        sc: &mut Scratch,
+    ) {
+        sc.near.clear();
+        self.rows_near(
+            on.0.map(|v| v - REACH),
+            on.1.map(|v| v + REACH),
+            &mut sc.near,
+        );
+        for &row in &sc.near {
+            let body = Body { parked, row };
+            let goes = self.may_go(row)
+                && (parked || !self.inactive[row])
+                && self
+                    .standing_up(row, gravity)
+                    .is_some_and(|up| stands_on(self.filed_box(row), on, up));
+            if goes && !sc.taken.contains(&body) && may(row) {
+                sc.taken.insert(body);
+                sc.goes.push(Goes { body, ..like });
+            }
+        }
+    }
+
+    /// Whether something keeps the sleeping row `i` from going the way of
+    /// `motions[with]` as it lies: what is in its way, or what it stands on
+    /// that stays behind.
+    fn kept_back(&mut self, grid: &SpatialGrid, with: usize, i: usize, sc: &mut Scratch) -> bool {
+        let m = &sc.motions[with];
+        let (x, q) = (self.rows.position[i], self.rows.orientation[i]);
+        // (What goes the same way is no more in it than the mover is.)
+        let along = |row: u32| {
+            let other = sc.motions.binary_search_by_key(&row, |o| o.row);
+            other.is_ok_and(|k| {
+                let (a, b) = (sc.motions[k].after(x), m.after(x));
+                (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6) && sc.motions[k].spin == m.spin
+            })
+        };
+        let up = self.standing_up(i, self.gravity).unwrap_or([0.0, 1.0, 0.0]);
+        let own = self.world_box(i);
+        let (to, turned) = m.carried(x, q);
+        let after = self.box_at(i, to, turned);
+        // All of its way, but for what a body at rest may be in another.
+        let lo: [f64; 3] = std::array::from_fn(|k| own.0[k].min(after.0[k]) + rigid::SLOP);
+        let hi: [f64; 3] = std::array::from_fn(|k| own.1[k].max(after.1[k]) - rigid::SLOP);
+        let r = rigid::qmat(q);
+        let points = &mut sc.points;
+        points.clear();
+        world::points(self.rows.kind[i], self.rows.half[i], &r, up, points);
+        for p in points.iter_mut() {
+            let w = rigid::mat_vec(&r, *p);
+            *p = [x[0] + w[0], x[1] + w[1], x[2] + w[2]];
+        }
+        let h = self.rows.half[i];
+        let way = norm_rows([to[0] - x[0], to[1] - x[1], to[2] - x[2]]);
+        let parts = (way / h[0].min(h[1]).min(h[2]).max(1.0)).ceil();
+        let parts = parts.clamp(1.0, MOST_PARTS) as usize;
+        let in_solid = |solid: &dyn Fn([f64; 3]) -> bool| {
+            points.iter().any(|p| {
+                let under = std::array::from_fn(|k| p[k] - up[k] * REACH);
+                let over = std::array::from_fn(|k| p[k] + up[k] * SUNK);
+                let l = norm_rows([x[0] - p[0], x[1] - p[1], x[2] - p[2]]).max(1e-9);
+                let inner = std::array::from_fn(|k| p[k] + (x[k] - p[k]) / l * rigid::SLOP);
+                solid(under) && !solid(over)
+                    || (1..=parts).any(|k| solid(m.after_part(inner, k as f64 / parts as f64)))
+            })
+        };
+        if let Some(terrain) = grid.terrain() {
+            if in_solid(&|p| {
+                let sides = terrain.has_sides();
+                terrain.height_in_batch(p[0], p[2]) > p[1]
+                    || sides && terrain.side_at(p[0], p[1], p[2], 0.0, 0.0).is_some()
+            }) {
+                return true;
+            }
+        }
+        let mut held = false;
+        let (from, till) = (lo.map(|v| v - SUNK), hi.map(|v| v + SUNK));
+        grid.visit_box_pairs(&[from], &[till], PASS_PROPS, |_, row| {
+            let b = grid.row_bounds(row);
+            if held || !(0..3).all(|k| b[k] <= till[k] && b[k + 3] >= from[k]) || along(row) {
+                return;
+            }
+            let plain = grid.row_kind(row) & row_kind::SHAPED == 0;
+            held = plain && (0..3).all(|k| b[k] < hi[k] && b[k + 3] > lo[k])
+                || in_solid(&|p| grid.solid_at(row, p));
+        });
+        if held {
+            return true;
+        }
+        // Another body, in its way or under it.
+        sc.near.clear();
+        self.rows_near(from, till, &mut sc.near);
+        sc.near.iter().any(|&o| {
+            let body = Body {
+                parked: false,
+                row: o,
+            };
+            if o == i || !self.solid[o] || self.inactive[o] || !self.physics_enabled[o] {
+                return false;
+            }
+            if sc.taken.contains(&body) {
+                return false;
+            }
+            let b = self.filed_box(o);
+            (0..3).all(|k| b.0[k] < hi[k] && b.1[k] > lo[k]) || stands_on(own, b, up)
+        })
+    }
+
+    /// The movers `moved` (by their rows, ascending) have moved since the
+    /// last step: what rests on them is made ready to go with them in the
+    /// step that is next ([`Soma::fixed_step`]), what they came into is
+    /// woken. The parked ones for which `parked_may` holds (by their place in
+    /// the stash) and those of distant cells are put where their mover has
+    /// taken them: the live ones' poses into `writes`, the parked ones' into
+    /// `parked_writes` (their rows being places in the stash).
+    ///
+    /// To be called before every step, with no mover too.
+    pub fn board(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        moved: &[Moved],
+        mut parked_may: impl FnMut(usize) -> bool,
+        writes: &mut Vec<SyncWrite>,
+        parked_writes: &mut Vec<SyncWrite>,
+    ) {
+        self.fixed_scratch.step.carry.clear();
+        if moved.is_empty() {
+            return;
+        }
+        fio_prof::scope!("soma movers");
+        let mut sc = std::mem::take(&mut self.aboard_scratch);
+        let mut stash = self.stash.take();
+        sc.taken.clear();
+        sc.goes.clear();
+        sc.motions.clear();
+        sc.motions.extend(moved.iter().filter_map(|mover| {
+            let row = mover.row;
+            let to = grid.mover_at(row).or_else(|| grid.mover_home(row))?;
+            let met = grid.row_passes(row) & PASS_PROPS == 0;
+            Motion::between(row, &mover.from, &to).filter(|_| met)
+        }));
+        debug_assert!(sc.motions.is_sorted_by_key(|m| m.row));
+        let mut carry = std::mem::take(&mut self.fixed_scratch.step.carry);
+        // Which of them have a simulated body near them, and where in
+        // `carry` those are.
+        let mut near: Vec<Option<usize>> = vec![None; sc.motions.len()];
+        for (with, near) in near.iter_mut().enumerate() {
+            let live = self.find_aboard(grid, field, with, &mut stash, &mut parked_may, &mut sc);
+            if live {
+                *near = Some(carry.motions.len());
+                carry.motions.push(sc.motions[with]);
+            }
+        }
+        self.send_off(grid, &near, &mut stash, &mut carry, &mut sc);
+        if let Some(s) = &mut stash {
+            if !sc.parked.is_empty() {
+                s.sync(&sc.parked, |_| (true, true), parked_writes);
+            }
+        }
+        self.stash = stash;
+        if !sc.placed.is_empty() {
+            let placed = std::mem::take(&mut sc.placed);
+            self.sync(&placed, |_| (true, true), writes);
+            for &i in &placed {
+                self.placed(i);
+            }
+            self.publish(&placed);
+            self.boxes_moved(&placed);
+            sc.placed = placed;
+        }
+        self.aboard_scratch = sc;
+        self.fixed_scratch.step.carry = carry;
+    }
+
+    /// What goes with the mover `motions[with]`, to the end of `goes`; what
+    /// it came into is woken. Whether a simulated body is near it.
+    fn find_aboard(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        with: usize,
+        stash: &mut Option<Box<Soma>>,
+        parked_may: &mut impl FnMut(usize) -> bool,
+        sc: &mut Scratch,
+    ) -> bool {
+        let gravity = self.gravity;
+        let m = sc.motions[with];
+        // A box round all of its way (a turn's own bulge is a fraction of
+        // the way).
+        let b = grid.row_bounds(m.row);
+        let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for corner in 0..8 {
+            let p = std::array::from_fn(|k| b[k + 3 * (corner >> k & 1)]);
+            for q in [p, m.before(p)] {
+                lo = std::array::from_fn(|k| lo[k].min(q[k]));
+                hi = std::array::from_fn(|k| hi[k].max(q[k]));
+            }
+        }
+        let round = REACH + if m.spin == [0.0; 3] { 0.0 } else { 8.0 };
+        let (lo, hi) = (lo.map(|v| v - round), hi.map(|v| v + round));
+
+        let first = sc.goes.len();
+        sc.near.clear();
+        self.rows_near(lo, hi, &mut sc.near);
+        sc.near.retain(|&i| self.may_go(i) && !self.inactive[i]);
+        if !sc.near.is_empty() {
+            self.gravity_ready(grid, field, &sc.near);
+        }
+        let mut any = false;
+        let take = |sc: &mut Scratch, body: Body| {
+            sc.taken.insert(body);
+            let lowest = sc.goes.len();
+            sc.goes.push(Goes { body, with, lowest });
+        };
+        for k in 0..sc.near.len() {
+            let row = sc.near[k];
+            let body = Body { parked: false, row };
+            let live = self.tier[row] < TIER_DISTANT;
+            any |= live;
+            if sc.taken.contains(&body) {
+                continue;
+            }
+            match self.meets(grid, &m, row, gravity, &mut sc.points) {
+                Meets::Nothing => {}
+                Meets::Into if live => self.stir(row),
+                Meets::Into => {}
+                Meets::Past => {
+                    if live {
+                        self.stir(row);
+                    }
+                    take(sc, body);
+                }
+                Meets::On => take(sc, body),
+            }
+        }
+        if let Some(stash) = stash {
+            sc.near.clear();
+            stash.rows_near(lo, hi, &mut sc.near);
+            for k in 0..sc.near.len() {
+                let row = sc.near[k];
+                let body = Body { parked: true, row };
+                if stash.may_go(row)
+                    && !sc.taken.contains(&body)
+                    && stash.meets(grid, &m, row, gravity, &mut sc.points) == Meets::On
+                    && parked_may(row)
+                {
+                    take(sc, body);
+                }
+            }
+        }
+        // And what rests on those, and on those, ...
+        let mut at = first;
+        while at < sc.goes.len() {
+            let like = sc.goes[at];
+            at += 1;
+            let on = match (&stash, like.body.parked) {
+                (Some(s), true) => s.world_box(like.body.row),
+                _ => self.world_box(like.body.row),
+            };
+            self.what_stands_on(false, on, like, gravity, &mut |_| true, sc);
+            if let Some(s) = stash {
+                s.what_stands_on(true, on, like, gravity, parked_may, sc);
+            }
+        }
+        any
+    }
+
+    /// Each of `goes` on its way: awake, asleep, or put there at once.
+    fn send_off(
+        &mut self,
+        grid: &SpatialGrid,
+        near: &[Option<usize>],
+        stash: &mut Option<Box<Soma>>,
+        carry: &mut Carry,
+        sc: &mut Scratch,
+    ) {
+        sc.placed.clear();
+        sc.parked.clear();
+        sc.stirs.clear();
+        sc.stirs.resize(sc.goes.len(), false);
+        let paused = !(self.time_scale > 0.0);
+        let steps =
+            |s: &Soma, g: &Goes| !g.body.parked && s.tier[g.body.row] < TIER_DISTANT && !paused;
+        for k in 0..sc.goes.len() {
+            let g = sc.goes[k];
+            if steps(self, &g) && !sc.stirs[g.lowest] {
+                let i = g.body.row;
+                sc.stirs[g.lowest] = self.rows.awake[i] || self.kept_back(grid, g.with, i, sc);
+            }
+        }
+        for k in 0..sc.goes.len() {
+            let g = sc.goes[k];
+            let (m, i) = (sc.motions[g.with], g.body.row);
+            if !steps(self, &g) {
+                match (g.body.parked, stash.as_mut()) {
+                    (true, Some(s)) => {
+                        s.take_along(&m, i);
+                        sc.parked.push(i);
+                    }
+                    _ => {
+                        self.take_along(&m, i);
+                        sc.placed.push(i);
+                    }
+                }
+            } else if !sc.stirs[g.lowest] {
+                carry.add_sleeper(&self.rows, i, &m);
+            } else if let Some(motion) = near[g.with] {
+                if !self.rows.awake[i] {
+                    self.stir(i);
+                }
+                self.grounded[i] = true;
+                carry.add(i, motion);
+            }
+        }
+        carry.rides.sort_unstable_by_key(|r| r.body);
+        carry.sleepers.sort_unstable_by_key(|r| r.body);
+    }
+
+    /// The sleepers of this step are where their movers have taken them, and
+    /// drawn on their way there. Whether there are any.
+    pub(crate) fn carry_sleepers(
+        &mut self,
+        intact: &mut impl FnMut(usize) -> (bool, bool),
+        writes: &mut Vec<SyncWrite>,
+    ) -> bool {
+        let carry = std::mem::take(&mut self.fixed_scratch.step.carry);
+        let rows: Vec<usize> = carry.sleepers.iter().map(|s| s.body as usize).collect();
+        if !rows.is_empty() {
+            self.note_moving(&rows);
+            for s in &carry.sleepers {
+                let i = s.body as usize;
+                (self.rows.position[i], self.rows.orientation[i]) = s.to;
+            }
+            self.sync(&rows, intact, writes);
+            self.publish(&rows);
+            self.boxes_moved(&rows);
+            self.stepped.extend_from_slice(&rows);
+        }
+        self.fixed_scratch.step.carry = carry;
+        !rows.is_empty()
+    }
+
+    /// Awake, and not on its way to rest.
+    fn stir(&mut self, i: usize) {
+        self.rows.awake[i] = true;
+        self.rows.still[i] = 0.0;
+        self.quiet[i] = false;
+    }
+
+    /// Put where the mover has taken it.
+    fn take_along(&mut self, m: &Motion, i: usize) {
+        let (x, q) = m.carried(self.rows.position[i], self.rows.orientation[i]);
+        self.rows.position[i] = x;
+        self.rows.orientation[i] = q;
+    }
+
+    /// Of the bodies `moving`, those that are brushes and go: what sleeps on
+    /// one is woken, and what sleeps on that. (What it rests on is known of
+    /// a body that came to rest in Play; of one that was at rest when Play
+    /// began, or came back from the stash, it is not.) Whether any was.
+    pub(crate) fn wake_on_brushes(&mut self, moving: &[usize]) -> bool {
+        let goes = |s: &Soma, i: usize| {
+            s.brush[i]
+                && s.solid[i]
+                && !(norm_rows(s.rows.velocity[i]) < REST_SPEED
+                    && norm_rows(s.rows.spin[i]) < REST_SPIN)
+        };
+        if !moving.iter().any(|&i| goes(self, i)) {
+            return false;
+        }
+        let mut sc = std::mem::take(&mut self.aboard_scratch);
+        sc.goes.clear();
+        sc.taken.clear();
+        for &row in moving.iter().filter(|&&i| goes(self, i)) {
+            let body = Body { parked: false, row };
+            sc.taken.insert(body);
+            let lowest = sc.goes.len();
+            sc.goes.push(Goes {
+                body,
+                with: 0,
+                lowest,
+            });
+        }
+        let brushes = sc.goes.len();
+        let gravity = self.gravity;
+        let mut at = 0;
+        while at < sc.goes.len() {
+            let like = sc.goes[at];
+            let on = self.world_box(like.body.row);
+            at += 1;
+            let from = sc.goes.len();
+            self.what_stands_on(false, on, like, gravity, &mut |_| true, &mut sc);
+            // (Those awake look after themselves.)
+            let mut k = from;
+            while k < sc.goes.len() {
+                if self.rows.awake[sc.goes[k].body.row] {
+                    sc.goes.remove(k);
+                } else {
+                    k += 1;
+                }
+            }
+        }
+        for k in brushes..sc.goes.len() {
+            let row = sc.goes[k].body.row;
+            self.stir(row);
+            self.support[row] = -1;
+        }
+        let any = sc.goes.len() > brushes;
+        self.aboard_scratch = sc;
+        any
+    }
+}

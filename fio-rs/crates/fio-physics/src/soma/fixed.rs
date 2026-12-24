@@ -12,7 +12,8 @@
 //!    `_refresh_flags` (the host's), [`Soma::player_push`],
 //!    [`Soma::player_clear`];
 //! 3. [`Soma::fixed_steps_due`] times: [`Soma::fixed_step_open`]; if it
-//!    goes on, `_refresh_flags` (the host's); then [`Soma::fixed_step`]
+//!    goes on, `_refresh_flags` (the host's); [`Soma::board`] (what the
+//!    movers have on them: Rust only); then [`Soma::fixed_step`]
 //!    and the host's `_audit_flags` of the rows it hands back.
 //!
 //! `_pack` has nothing to do here: rows are registered, removed and parked
@@ -27,7 +28,7 @@ use crate::rigid::{self, bodies::Contacts, step::StepScratch};
 /// The fixed step's reused buffers.
 #[derive(Debug, Default)]
 pub struct FixedScratch {
-    step: StepScratch,
+    pub(super) step: StepScratch,
     contacts: Contacts,
     moving: Vec<usize>,
     pending: Vec<usize>,
@@ -109,12 +110,14 @@ impl Soma {
         if self.is_empty() {
             return;
         }
+        // Drawing between steps blends only what moved in the last step.
+        self.begin_fixed_step();
+        let carried = self.carry_sleepers(&mut intact, writes);
+        // (After those: they are over their movers again.)
         if self.wake_floating_pending {
             self.wake_floating_pending = false;
             self.wake_floating(grid, field, None);
         }
-        // Drawing between steps blends only what moved in the last step.
-        self.begin_fixed_step();
         self.refresh_carried(placement);
         self.steer_held();
         if self.recover_due() {
@@ -126,6 +129,9 @@ impl Soma {
         if !any_set(&self.rows.awake) && !self.settle_due {
             // All asleep: nothing here is the size of the world.
             self.last_contact_pairs = 0;
+            if carried {
+                self.after_players(grid, players, &mut intact, writes);
+            }
             return;
         }
         self.settle_due = false;
@@ -157,12 +163,20 @@ impl Soma {
             self.rows.damping[i] = self.damping[i] * damping;
         }
         let dt = Self::FIXED_DT * self.time_scale.max(0.0);
-        sc.moving.clear();
-        sc.moving
-            .extend((0..n).filter(|&i| self.rows.moves[i] && self.rows.awake[i]));
+        let moving = |s: &Soma, out: &mut Vec<usize>| {
+            out.clear();
+            out.extend((0..n).filter(|&i| s.rows.moves[i] && s.rows.awake[i]));
+        };
+        moving(self, &mut sc.moving);
+        if self.wake_on_brushes(&sc.moving) {
+            moving(self, &mut sc.moving);
+        }
         if sc.moving.is_empty() || !(dt > 0.0) {
             self.last_contact_pairs = 0;
             self.fixed_scratch = sc;
+            if carried {
+                self.after_players(grid, players, &mut intact, writes);
+            }
             return;
         }
         self.stop_lost(&mut sc.moving);
@@ -214,6 +228,14 @@ impl Soma {
         self.last_contact_pairs = if stepped { sc.contacts.body.len() } else { 0 };
         self.forget_boxes();
         self.after_solve(&sc.moving, &sc.was_awake);
+        // (Gone with their movers, once.)
+        let slept = sc.step.carry.sleepers.iter().map(|s| s.body as usize);
+        self.stepped.extend(slept);
+        if carried {
+            self.stepped.sort_unstable();
+            self.stepped.dedup();
+        }
+        sc.step.carry.clear();
         let contacts = stepped.then_some(&sc.contacts);
         {
             fio_prof::scope!("soma after step");
@@ -228,6 +250,18 @@ impl Soma {
             );
         }
         self.publish(&sc.moving);
+        self.after_players(grid, players, &mut intact, writes);
+        self.fixed_scratch = sc;
+    }
+
+    /// `_player_after` for each player, in order.
+    fn after_players<I: FnMut(usize) -> (bool, bool)>(
+        &mut self,
+        grid: &SpatialGrid,
+        players: &mut [SteppedPlayer<'_>],
+        intact: &mut I,
+        writes: &mut Vec<SyncWrite>,
+    ) {
         if !players.is_empty() {
             let prev_position = std::mem::take(&mut self.prev_position);
             let prev_orientation = std::mem::take(&mut self.prev_orientation);
@@ -236,7 +270,7 @@ impl Soma {
                 .then_some((prev_position.as_slice(), prev_orientation.as_slice()));
             for p in players {
                 self.set_player_axes(p.body.gravity_frame.as_ref());
-                self.player_after(grid, p.body, p.ground, prev, &mut intact, writes);
+                self.player_after(grid, p.body, p.ground, prev, &mut *intact, writes);
                 if std::mem::take(&mut self.player_crushed) {
                     p.crushed = Some(self.player_crusher);
                 }
@@ -244,7 +278,6 @@ impl Soma {
             self.prev_position = prev_position;
             self.prev_orientation = prev_orientation;
         }
-        self.fixed_scratch = sc;
     }
 }
 

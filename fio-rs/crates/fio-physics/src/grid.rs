@@ -301,6 +301,8 @@ struct MoverRow {
     always_off: bool,
     /// How far its centre is from the authored one now.
     shift: [f64; 3],
+    /// Where it is now, as [`MoverRuntime::runtime`] had it.
+    at: Option<Runtime>,
 }
 
 /// How far `rt` has carried the box authored at `a`.
@@ -888,6 +890,7 @@ impl SpatialGrid {
             filed,
             always_off,
             shift,
+            at: rt,
         });
         self.file_row(row, &filed);
     }
@@ -1386,6 +1389,7 @@ impl SpatialGrid {
         let rt = movers.runtime(self.handles[r]);
         let a = m.authored;
         m.shift = shift_of(&a, rt.as_ref());
+        m.at = rt;
         let b: CentreHalf = match &rt {
             None => a,
             Some(t) => {
@@ -1547,6 +1551,26 @@ impl SpatialGrid {
     /// Every row that is a mover or door, in filing order.
     pub fn mover_rows(&self) -> impl Iterator<Item = u32> + '_ {
         self.movers.iter().map(|m| m.row)
+    }
+    /// Where the rows of movers are now: the generation of the runtimes
+    /// they were last derived from.
+    pub fn mover_generation(&self) -> Option<u64> {
+        self.mover_generation
+    }
+    /// Where a mover's row is now: `None` where it was authored
+    /// ([`mover_home`](Self::mover_home)), or for a row that is none.
+    pub fn mover_at(&self, row: u32) -> Option<Runtime> {
+        self.movers[*self.mover_of_row.get(&row)?].at
+    }
+    /// Where a mover's row was authored.
+    pub fn mover_home(&self, row: u32) -> Option<Runtime> {
+        let a = self.movers[*self.mover_of_row.get(&row)?].authored;
+        Some(Runtime::moved([a[0], a[1], a[2]]))
+    }
+    /// Whether `p` is in row `row`'s solid, or on its face.
+    pub fn solid_at(&self, row: u32, p: [f64; 3]) -> bool {
+        let (low, top) = self.column(row, p[0], p[2]);
+        low <= p[1] && p[1] <= top
     }
     /// Non-solid water volumes, for swim queries.
     pub fn water(&self) -> &[WaterRow] {

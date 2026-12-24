@@ -192,6 +192,8 @@ impl Soma {
             gravity_scratch: _,
             last_contact_pairs: _,
             fixed_scratch: _,
+            cells,
+            aboard_scratch: _,
             keep,
         } = self;
         let keep: &[bool] = keep;
@@ -316,6 +318,7 @@ impl Soma {
         }
         *boxes_fresh = false;
         *moved_all = true;
+        cells.renumbered();
         *settle_due = pending_settle.iter().any(|&p| p);
         self.keep.clear();
     }
@@ -423,6 +426,9 @@ impl Soma {
             gravity_scratch: _,
             last_contact_pairs: _,
             fixed_scratch: _,
+            // (It sees that there are more rows by itself.)
+            cells: _,
+            aboard_scratch: _,
             keep: _,
         } = self;
         let crate::rigid::bodies::Bodies {

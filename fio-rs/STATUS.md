@@ -3369,3 +3369,11 @@ the table's rows change whenever one is parked.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+## What rests on a mover goes with it (2026-12-24)
+
+A body asleep on a lift was not woken by it and the lift went up through it. `fio_physics::soma::aboard` now asks, before each step of the
+bodies, what the movers that moved have on them and against them, and nothing else; `rigid::carry` is their part of the step, `soma::cells`
+the grid of the bodies' boxes that finds them. `Soma::board` must be called before every `fixed_step` (`PropPhysics::board` does). What plays
+otherwise than in Python, and the two recordings that show it (`play_inputs`, `io_table`: those two tests fail until the owner says what is to
+become of them): `PARITY.md`, "What rests on a brush that moves goes with it". Figures and the loops it brought: `DATA_LAYOUT.md`.

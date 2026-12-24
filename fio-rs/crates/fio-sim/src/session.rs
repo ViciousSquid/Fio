@@ -863,6 +863,7 @@ impl PlaySession {
             &s.grid,
             Some(&s.gameplay.state.gravity),
         );
+        s.props.movers_put(&s.grid, &s.gameplay.state.movers);
         world.mode = Mode::Play;
         Some(s)
     }
@@ -1774,6 +1775,10 @@ impl PlaySession {
         self.gameplay.carried(parts!(self, world));
         self.follow_models(world);
         self.carry_portals(world);
+        if self.props.movers_loaded {
+            let movers = &self.gameplay.state.movers;
+            self.props.movers_put(&self.grid, movers);
+        }
         {
             let state = &mut self.gameplay.state;
             let (log, solver) = (&mut self.write_log, &self.solver);
@@ -1955,6 +1960,7 @@ impl PlaySession {
             world,
             &mut self.write_log,
             &self.grid,
+            &self.gameplay.state.movers,
             field,
             &mut self.players,
             TICK_DT,
