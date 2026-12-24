@@ -1,25 +1,27 @@
 //! `engine/monster_table.py`: the dense monster projection the AI computes
 //! over, as columns.
 //!
-//! Monsters stay authoritative (their `World` rows): positions and flags are
-//! gathered at the start of a tick, one column at a time, and results are
-//! scattered back. Rows are monsters in `monster_things` order (thing
-//! order), so "first in order" means the same monster everywhere.
+//! A standing table: a row a monster of the map, in thing order, so "first in
+//! order" means the same monster everywhere. Python reads it afresh every
+//! tick. Here a row is written when its monster changed
+//! ([`crate::roll`] says which did), at the tick's own time for it
+//! ([`crate::MonsterAi::gather`]), so the columns say what the monsters were as
+//! the tick's pass began, and what the pass itself has moved since. The
+//! columns that are a tick's own are put back for the rows that had one.
 //!
 //! Ported: every column (the gravity-volume ones, `g_*`, as one
 //! [`GRow`] per row, written by `crate::gravity`), `gather`,
 //! `gather_states`, `_reconcile` (which carries a monster's `g_*` row to its
-//! new row) and `crossfire` (both its scalar walk below
-//! [`MonsterTable::CROSSFIRE_NUMPY_MIN`] rows and the NumPy row query
-//! above, with the scalar walk's fall-backs to the NumPy arithmetic).
+//! new row) and `crossfire`, which asks [`crate::crowd`] who stands along the
+//! line and measures them as Python does.
 
 use fio_world::fasthash::FastMap as HashMap;
 
-use fio_json::{Map, Value};
 use fio_world::{Handle, World};
 
-use crate::constants::{monster_mass, MONSTER_BODY_RISE};
-use crate::props::{pace_of, py_float, truthy, Side, SPEED_SCALE, TEAM_PLAYER};
+use crate::constants::{FLYER_MASS, MONSTER_BODY_RISE, MONSTER_MASS};
+use crate::roll::{Fact, Queue, NO_SIDE};
+use crate::MonsterAi;
 
 pub const MODE_SKIPPED: u8 = 0;
 pub const MODE_DEAD: u8 = 1;
@@ -85,13 +87,8 @@ impl Default for GRow {
     }
 }
 
-/// The record's `revision` a reader may go by; `None` when the record is away
-/// and something else stands in for it.
-pub(crate) fn revision_of(world: &World, r: usize) -> Option<u32> {
-    let t = &world.things;
-    (!t.is_away(r)).then(|| t.revision[r])
-}
-
+/// A row's `team` before there was one to code.
+const UNCODED: i32 = i32::MIN;
 pub const TARGET_NONE: i32 = -2;
 pub const TARGET_PLAYER: i32 = -1;
 
@@ -102,27 +99,19 @@ pub struct MonsterTable {
     pub generation: u64,
     pub monsters: Vec<Handle>,
     pub row_of: HashMap<Handle, usize>,
-    /// `properties['id'] -> row`.
-    pub slot_of_id: HashMap<String, usize>,
     pub team_names: Vec<String>,
-    /// The code of the player's own team, if a monster is of it.
-    ally_code: Option<i32>,
     pub rows_read: usize,
     pub rays_cast: usize,
     pub python_rows: usize,
     /// `'dense'`, or why the per-monster path ran.
     pub path: String,
-    /// Who crossfire may hit this tick (read on the first shot of a tick).
-    live: Option<Vec<bool>>,
-
-    /// Each row's record as it was read into the columns below: its
-    /// revision, or `None` when it has to be read again.
-    /// (Whether it is hidden or disabled is the world's to say, record
-    /// written or not: read every tick.)
-    read: Vec<Option<u32>>,
 
     pub pos: Vec<[f64; 3]>,
     pub team: Vec<i32>,
+    /// Its side, by the roll's numbering.
+    pub(crate) side: Vec<u32>,
+    /// Out of the running world: nobody meets it.
+    pub(crate) parked: Vec<bool>,
     pub hidden: Vec<bool>,
     pub disabled: Vec<bool>,
     pub dead: Vec<bool>,
@@ -134,9 +123,6 @@ pub struct MonsterTable {
     /// Counts its shots or fetches pickups: ticked on its own, not in the
     /// batch (`crate::supplies`).
     pub supplied: Vec<bool>,
-    /// Nothing sets its tick apart: no `_kill`, `target_name`, `non_hostile`
-    /// or `_aggro_target`.
-    pub(crate) plain: Vec<bool>,
     /// What multiplies its speed ([`crate::props::pace`]).
     pub(crate) speed: Vec<f64>,
     pub flying: Vec<bool>,
@@ -154,14 +140,24 @@ pub struct MonsterTable {
     pub mode: Vec<u8>,
     pub ray_cast: Vec<bool>,
     pub fired: Vec<bool>,
+    /// Where an awake one stood, in `f32`, as the tick's pass began.
+    pub(crate) stood: Vec<[f32; 3]>,
     /// The `g_*` columns (see [`GRow`]).
     pub g: Vec<GRow>,
+
+    /// Rows whose own columns of a tick (`target` to `fired`) were written.
+    used: Vec<u32>,
+    /// Rows written since gravity volumes were last asked about.
+    pub(crate) gathered: Vec<u32>,
+    /// Rows moved since bodies last met them (`fio_sim::monster_physics`),
+    /// each once.
+    moved: Vec<u32>,
+    is_moved: Vec<bool>,
+    /// By row: it was parked until lately, and has not walked here.
+    is_back: Vec<bool>,
 }
 
 impl MonsterTable {
-    /// Below this population crossfire is a scalar walk.
-    pub const CROSSFIRE_NUMPY_MIN: usize = 32;
-
     pub fn new() -> Self {
         MonsterTable {
             path: "not run".into(),
@@ -176,6 +172,10 @@ impl MonsterTable {
         let cap = n.max(16).max(self.pos.len() * 2);
         self.pos.resize(cap, [0.0; 3]);
         self.team.resize(cap, -1);
+        self.side.resize(cap, NO_SIDE);
+        self.parked.resize(cap, false);
+        self.is_moved.resize(cap, false);
+        self.is_back.resize(cap, false);
         self.hidden.resize(cap, false);
         self.disabled.resize(cap, false);
         self.dead.resize(cap, false);
@@ -185,7 +185,6 @@ impl MonsterTable {
         self.can_hear.resize(cap, false);
         self.non_hostile.resize(cap, false);
         self.supplied.resize(cap, false);
-        self.plain.resize(cap, false);
         self.speed.resize(cap, 1.0);
         self.flying.resize(cap, false);
         self.sprite_height.resize(cap, 128.0);
@@ -202,71 +201,128 @@ impl MonsterTable {
         self.mode.resize(cap, MODE_SKIPPED);
         self.ray_cast.resize(cap, false);
         self.fired.resize(cap, false);
+        self.stood.resize(cap, [0.0; 3]);
         self.g.resize(cap, GRow::default());
     }
 
-    fn reconcile(&mut self, world: &World, monsters: &[Handle]) {
+    /// `_reconcile`: the list is `monsters` now; `from`: the row each had.
+    /// What a monster keeps across ticks (its `g_` row) follows it. The
+    /// others are written when it is gathered: every one of them has changed.
+    pub(crate) fn follow(&mut self, monsters: &[Handle], from: &[Option<usize>]) {
         let n = monsters.len();
-        let old_count = self.monsters.len();
+        self.reset_used();
         self.resize(n);
-        if old_count > 0 {
-            // The columns a monster keeps across ticks (the `g_` ones) follow
-            // it to its new row; every other row's are filled afresh.
-            let kept: Vec<Option<GRow>> = monsters
-                .iter()
-                .map(|h| {
-                    self.row_of
-                        .get(h)
-                        .filter(|&&old| old < old_count && self.monsters[old] == *h)
-                        .map(|&old| self.g[old])
-                })
-                .collect();
-            let end = n.max(old_count);
-            self.g[..end].fill(GRow::default());
-            for (row, g) in kept.into_iter().enumerate() {
-                if let Some(g) = g {
-                    self.g[row] = g;
-                }
-            }
-        }
+        let kept: Vec<GRow> = from
+            .iter()
+            .map(|was| was.map_or_else(GRow::default, |was| self.g[was]))
+            .collect();
+        let end = n.max(self.count);
+        self.g[..end].fill(GRow::default());
+        self.g[..n].copy_from_slice(&kept);
+        self.gathered.clear();
+        self.moved.clear();
+        self.is_moved.fill(false);
+        // (Taken for nobody's until it is, and of a team to be coded.)
+        self.parked.fill(true);
+        self.team[..n].fill(UNCODED);
         self.monsters = monsters.to_vec();
         self.row_of = monsters.iter().enumerate().map(|(r, h)| (*h, r)).collect();
-        self.slot_of_id.clear();
-        for (row, h) in monsters.iter().enumerate() {
-            if let Some(r) = world.things.row(*h) {
-                let p = &world.things.props[r];
-                self.mass[row] = monster_mass(p);
-                if let Some(Value::Str(id)) = p.get("id") {
-                    if !id.is_empty() {
-                        self.slot_of_id.insert(id.clone(), row);
-                    }
-                }
-            }
-        }
         self.count = n;
-        self.read.clear();
-        self.read.resize(n, None);
         self.generation += 1;
     }
 
-    /// Read this tick's positions and flags from the live monsters, and
-    /// reset the per-tick columns. A record not written since it was last
-    /// read is not read again.
-    pub fn gather(&mut self, world: &World, monsters: &[Handle]) {
-        if monsters.len() != self.count || monsters != &self.monsters[..] {
-            self.reconcile(world, monsters);
+    /// Whether the row's columns say this of its monster.
+    #[inline]
+    pub(crate) fn says(
+        &self,
+        row: usize,
+        pos: [f64; 3],
+        hidden: bool,
+        disabled: bool,
+        parked: bool,
+        (dead, awake): (bool, bool),
+    ) -> bool {
+        self.pos[row] == pos
+            && (self.dead[row], self.awake[row]) == (dead, awake)
+            && (self.hidden[row], self.disabled[row], self.parked[row])
+                == (hidden, disabled, parked)
+    }
+
+    /// The row's `pos` as Python's `float32`.
+    #[inline]
+    pub(crate) fn pos32(&self, row: usize) -> [f32; 3] {
+        self.pos[row].map(|v| v as f32)
+    }
+
+    /// The row's monster stands at `pos` now: whoever moves one says so here,
+    /// so that who asks for the moved ones finds it among them.
+    #[inline]
+    pub fn put(&mut self, row: usize, pos: [f64; 3]) {
+        if self.pos[row] != pos {
+            self.pos[row] = pos;
+            self.mark(row);
         }
-        let n = self.count;
-        self.rows_read = n;
-        if n == 0 {
-            return;
+    }
+
+    fn mark(&mut self, row: usize) {
+        if !std::mem::replace(&mut self.is_moved[row], true) {
+            self.moved.push(row as u32);
         }
-        // Team codes in order of first appearance: one monster in another
-        // team can change them all.
-        if !self.read_rows(world, false) {
-            self.read_rows(world, true);
+    }
+
+    /// Whether the row's monster was parked when it was last asked about.
+    pub fn take_back(&mut self, row: usize) -> bool {
+        std::mem::take(&mut self.is_back[row])
+    }
+
+    /// Out of the running world.
+    pub fn is_parked(&self, row: usize) -> bool {
+        self.parked[row]
+    }
+
+    /// Alive, there and switched on.
+    #[inline]
+    pub fn is_live(&self, row: usize) -> bool {
+        !(self.parked[row] || self.dead[row] || self.hidden[row] || self.disabled[row])
+    }
+
+    /// The rows put somewhere else since this was last asked, in order.
+    pub fn take_moved(&mut self, out: &mut Vec<u32>) {
+        out.clear();
+        out.append(&mut self.moved);
+        for &row in &*out {
+            self.is_moved[row as usize] = false;
         }
-        for row in 0..n {
+        out.sort_unstable();
+    }
+
+    /// The row's monster is `f`, there and so.
+    fn write(&mut self, row: usize, f: &Fact) {
+        self.dead[row] = f.dead;
+        self.awake[row] = f.awake;
+        self.triggered[row] = f.triggered;
+        self.wake_on_sight[row] = f.wake_on_sight;
+        self.can_hear[row] = f.can_hear;
+        self.non_hostile[row] = f.non_hostile;
+        self.supplied[row] = f.supplied;
+        self.speed[row] = f.speed;
+        self.flying[row] = f.flying;
+        self.mass[row] = if f.flying { FLYER_MASS } else { MONSTER_MASS };
+        self.sprite_height[row] = f.sprite_height;
+        self.side[row] = f.side;
+    }
+
+    /// The row has columns of its own this tick.
+    #[inline]
+    pub(crate) fn uses(&mut self, row: usize, mode: u8) {
+        self.mode[row] = mode;
+        self.used.push(row as u32);
+    }
+
+    /// The columns that are a tick's own, as they were before any had one.
+    fn reset_used(&mut self) {
+        for row in self.used.drain(..) {
+            let row = row as usize;
             self.target[row] = TARGET_NONE;
             self.dist_sq[row] = 0.0;
             self.ground_y[row] = f64::NAN;
@@ -276,99 +332,6 @@ impl MonsterTable {
         }
         self.rays_cast = 0;
         self.python_rows = 0;
-        self.live = None;
-    }
-
-    /// Read the rows whose records were written since, or `all` of them, with
-    /// new team codes. False when a team is not what its code says: then all
-    /// have to be.
-    fn read_rows(&mut self, world: &World, all: bool) -> bool {
-        // (A handful of teams, so a scan beats hashing, and allocates only a
-        // new team's name.)
-        let mut names: Vec<String> = Vec::new();
-        for row in 0..self.count {
-            let Some(r) = world.things.row(self.monsters[row]) else {
-                continue;
-            };
-            self.pos[row] = world.things.pos[r].to_array();
-            self.hidden[row] = world.things.hidden(r);
-            self.disabled[row] = world.things.disabled(r);
-            let revision = revision_of(world, r);
-            if !all && self.is_read(row, revision) {
-                #[cfg(debug_assertions)]
-                self.check_read(row, &world.things.props[r]);
-                continue;
-            }
-            self.read[row] = revision;
-            let f = Fields::of(&world.things.props[r]);
-            let t = |v: Option<&Value>| v.is_some_and(Value::truthy);
-            self.dead[row] = t(f.dead);
-            self.awake[row] = t(f.awake);
-            self.triggered[row] = t(f.triggered);
-            self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
-            self.can_hear[row] = t(f.can_hear);
-            self.non_hostile[row] = t(f.non_hostile);
-            self.supplied[row] = f.supplied;
-            self.plain[row] = !(f.set_apart || self.non_hostile[row]);
-            self.speed[row] = f.speed.map_or(1.0, pace_of);
-            // `monster_type(p) == "flying"`.
-            self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
-            self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
-            let team = match f.team {
-                Some(Value::Str(name)) if !name.is_empty() => Some(&**name),
-                _ => None,
-            };
-            if !all {
-                let code = usize::try_from(self.team[row]).ok();
-                if code.map(|c| self.team_names[c].as_str()) != team {
-                    return false;
-                }
-                continue;
-            }
-            self.team[row] = team.map_or(-1, |name| {
-                let known = names.iter().position(|x| x == name);
-                known.unwrap_or_else(|| {
-                    names.push(name.to_string());
-                    names.len() - 1
-                }) as i32
-            });
-        }
-        if all {
-            let ally = names.iter().position(|n| n == TEAM_PLAYER);
-            self.ally_code = ally.map(|i| i as i32);
-            self.team_names = names;
-        }
-        true
-    }
-
-    /// Whether the row's columns are its record's, whose revision this is.
-    pub(crate) fn is_read(&self, row: usize, revision: Option<u32>) -> bool {
-        revision.is_some() && self.read[row] == revision
-    }
-
-    /// A record whose revision has not moved says what it said.
-    #[cfg(debug_assertions)]
-    fn check_read(&self, row: usize, p: &Map) {
-        let flags = [
-            (self.dead[row], truthy(p, "dead")),
-            (self.awake[row], truthy(p, "awake")),
-            (self.speed[row] != 1.0, crate::props::pace(p) != 1.0),
-        ];
-        let team = usize::try_from(self.team[row]).ok();
-        assert!(
-            flags.iter().all(|(have, is)| have == is)
-                && team.map(|c| self.team_names[c].as_str()) == crate::props::team(p),
-            "a write to a monster that was not committed"
-        );
-    }
-
-    /// The side the row's monster is on.
-    pub fn side(&self, row: usize) -> Side<i32> {
-        match self.team[row] {
-            -1 => Side::None,
-            code if self.ally_code == Some(code) => Side::Player,
-            code => Side::Team(code),
-        }
     }
 
     /// `gather_states(rows, states)`: the numeric AI state of `rows`.
@@ -379,231 +342,6 @@ impl MonsterTable {
             self.in_sight[*row] = s.2;
             self.vel_y[*row] = s.3;
         }
-    }
-
-    fn live_of(world: &World, h: Handle) -> bool {
-        match world.things.row(h) {
-            Some(r) => !(world.things.hidden(r) || truthy(&world.things.props[r], "dead")),
-            None => false,
-        }
-    }
-
-    fn ensure_live(&mut self, world: &World) {
-        if self.live.is_none() {
-            self.live = Some(
-                self.monsters[..self.count]
-                    .iter()
-                    .map(|h| Self::live_of(world, *h))
-                    .collect(),
-            );
-        }
-    }
-
-    /// The first monster row a shot from row `shooter` at `ray_end` passes
-    /// through (radius 80 on the middle of the body), or `None`.
-    pub fn crossfire(
-        &mut self,
-        world: &World,
-        shooter: usize,
-        ray_start: [f64; 3],
-        ray_end: [f64; 3],
-    ) -> Option<usize> {
-        let radius = 80.0;
-        let n = self.count;
-        if n < Self::CROSSFIRE_NUMPY_MIN {
-            let (s, e) = (ray_start, ray_end);
-            let (dx, dy, dz) = (e[0] - s[0], e[1] - s[1], e[2] - s[2]);
-            let length = (dx * dx + dy * dy + dz * dz).sqrt();
-            if !length.is_finite() || (length - 1.0).abs() <= 1e-12 {
-                return self.crossfire_numpy_ray(world, shooter, s, e, radius);
-            }
-            if length < 1.0 || n == 0 {
-                return None;
-            }
-            let dir = [dx / length, dy / length, dz / length];
-            self.ensure_live(world);
-            return self.crossfire_scalar(world, shooter, s, dir, length, radius, e);
-        }
-        self.crossfire_numpy_ray(world, shooter, ray_start, ray_end, radius)
-    }
-
-    fn crossfire_numpy_ray(
-        &mut self,
-        world: &World,
-        shooter: usize,
-        start: [f64; 3],
-        end: [f64; 3],
-        radius: f64,
-    ) -> Option<usize> {
-        let n = self.count;
-        let mut d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
-        // `direction @ direction`: a three-term dot product.
-        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        if length < 1.0 || n == 0 {
-            return None;
-        }
-        for v in &mut d {
-            *v /= length;
-        }
-        self.ensure_live(world);
-        self.crossfire_numpy(world, shooter, start, d, length, radius)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn crossfire_scalar(
-        &mut self,
-        world: &World,
-        shooter: usize,
-        start: [f64; 3],
-        dir: [f64; 3],
-        length: f64,
-        radius: f64,
-        ray_end: [f64; 3],
-    ) -> Option<usize> {
-        let [sx, sy, sz] = start;
-        let [dx, dy, dz] = dir;
-        let shooter_team = self.team[shooter];
-        let radius_sq = radius * radius;
-        let mut best = length;
-        let mut best_edge = 0.0;
-        let mut victim: Option<usize> = None;
-        let mut best_offset: Option<(f64, f64, f64)> = None;
-        let mut hits: Vec<(f64, usize, f64)> = Vec::new();
-        for row in 0..self.count {
-            let live = self.live.as_ref().unwrap()[row];
-            if !live || row == shooter {
-                continue;
-            }
-            if shooter_team >= 0 && self.team[row] == shooter_team {
-                continue;
-            }
-            let [x, y, z] = self.pos[row];
-            let y = y + MONSTER_BODY_RISE * self.sprite_height[row];
-            let (x, y, z) = (sx - x, sy - y, sz - z);
-            let b = 2.0 * (x * dx + y * dy + z * dz);
-            let c = (x * x + y * y + z * z) - radius_sq;
-            let disc = b * b - 4.0 * c;
-            if disc.abs() <= 1e-12 * (b * b + (4.0 * c).abs()) {
-                return self.crossfire_numpy_ray(world, shooter, start, ray_end, radius);
-            }
-            if disc < 0.0 {
-                continue;
-            }
-            let t = (-b - disc.sqrt()) / 2.0;
-            let edge = 1e-12 * 1.0f64.max(length).max(b.abs());
-            if t.abs() <= edge || (t - length).abs() <= edge {
-                return self.crossfire_numpy_ray(world, shooter, start, ray_end, radius);
-            }
-            if !(0.0 < t && t < length) {
-                continue;
-            }
-            if victim.is_some()
-                && (t - best).abs() <= edge.max(best_edge)
-                && Some((x, y, z)) != best_offset
-            {
-                return self.crossfire_numpy_ray(world, shooter, start, ray_end, radius);
-            }
-            hits.push((t, row, edge));
-            if t < best {
-                best = t;
-                victim = Some(row);
-                best_edge = edge;
-                best_offset = Some((x, y, z));
-            }
-        }
-        let victim = victim?;
-        if Self::live_of(world, self.monsters[victim]) {
-            return Some(victim);
-        }
-        // Python sorts the (t, row, edge) tuples.
-        hits.sort_by(|a, b| {
-            a.0.total_cmp(&b.0)
-                .then(a.1.cmp(&b.1))
-                .then(a.2.total_cmp(&b.2))
-        });
-        for w in hits.windows(2) {
-            let ((ta, ra, ea), (tb, rb, eb)) = (w[0], w[1]);
-            if tb - ta <= ea.max(eb) && self.pos[ra] != self.pos[rb] {
-                return self.crossfire_numpy_ray(world, shooter, start, ray_end, radius);
-            }
-        }
-        for (_, row, _) in hits {
-            if !Self::live_of(world, self.monsters[row]) {
-                self.live.as_mut().unwrap()[row] = false;
-                continue;
-            }
-            return Some(row);
-        }
-        None
-    }
-
-    fn crossfire_numpy(
-        &mut self,
-        world: &World,
-        shooter: usize,
-        start: [f64; 3],
-        dir: [f64; 3],
-        length: f64,
-        radius: f64,
-    ) -> Option<usize> {
-        let n = self.count;
-        let live = self.live.as_ref().unwrap();
-        let shooter_team = self.team[shooter];
-        let rows: Vec<usize> = (0..n)
-            .filter(|&r| {
-                live[r] && r != shooter && !(shooter_team >= 0 && self.team[r] == shooter_team)
-            })
-            .collect();
-        if rows.is_empty() {
-            return None;
-        }
-        let mut t = vec![f64::INFINITY; rows.len()];
-        let mut valid = vec![false; rows.len()];
-        for (i, &r) in rows.iter().enumerate() {
-            let c = self.pos[r];
-            let oc = [
-                start[0] - c[0],
-                start[1] - (c[1] + MONSTER_BODY_RISE * self.sprite_height[r]),
-                start[2] - c[2],
-            ];
-            let b = 2.0 * (oc[0] * dir[0] + oc[1] * dir[1] + oc[2] * dir[2]);
-            let cc = (oc[0] * oc[0] + oc[1] * oc[1] + oc[2] * oc[2]) - radius * radius;
-            let disc = b * b - 4.0 * cc;
-            if disc >= 0.0 {
-                let ti = (-b - disc.sqrt()) * 0.5;
-                if ti > 0.0 && ti < length {
-                    valid[i] = true;
-                    t[i] = ti;
-                }
-            }
-        }
-        // argmin: the first smallest.
-        let mut nearest = 0;
-        for i in 1..t.len() {
-            if t[i] < t[nearest] {
-                nearest = i;
-            }
-        }
-        if !valid[nearest] {
-            return None;
-        }
-        let row = rows[nearest];
-        if Self::live_of(world, self.monsters[row]) {
-            return Some(row);
-        }
-        self.live.as_mut().unwrap()[row] = false;
-        valid[nearest] = false;
-        let mut entered: Vec<usize> = (0..rows.len()).filter(|&i| valid[i]).collect();
-        entered.sort_by(|&a, &b| t[a].total_cmp(&t[b]).then(rows[a].cmp(&rows[b])));
-        for i in entered {
-            let row = rows[i];
-            if !Self::live_of(world, self.monsters[row]) {
-                self.live.as_mut().unwrap()[row] = false;
-                continue;
-            }
-            return Some(row);
-        }
-        None
     }
 
     /// The per-tick columns of every row (for snapshots and fixtures).
@@ -673,46 +411,148 @@ impl PartialEq for TableRow {
     }
 }
 
-/// The fields `gather` reads from a monster's record, found in one pass.
-#[derive(Default)]
-struct Fields<'a> {
-    supplied: bool,
-    set_apart: bool,
-    speed: Option<&'a Value>,
-    dead: Option<&'a Value>,
-    awake: Option<&'a Value>,
-    triggered: Option<&'a Value>,
-    wake_on_sight: Option<&'a Value>,
-    can_hear: Option<&'a Value>,
-    non_hostile: Option<&'a Value>,
-    monster_type: Option<&'a Value>,
-    sprite_height: Option<&'a Value>,
-    team: Option<&'a Value>,
-}
+impl MonsterAi {
+    /// `gather(monsters)`: the rows whose monsters have changed since the last
+    /// one are written, and no row has columns of this tick yet.
+    pub fn gather(&mut self, world: &mut World) {
+        self.sync(world);
+        let mut teams_same = true;
+        while let Some(row) = self.roll.pop(Queue::Table) {
+            let things = &world.things;
+            let Some(r) = things.row(self.table.monsters[row]) else {
+                continue;
+            };
+            let t = &mut self.table;
+            t.put(row, things.pos[r].to_array());
+            t.gathered.push(row as u32);
+            t.hidden[row] = things.hidden(r);
+            t.disabled[row] = things.disabled(r);
+            if std::mem::replace(&mut t.parked[row], self.roll.parked[row]) && !t.parked[row] {
+                t.is_back[row] = true;
+                t.mark(row);
+            }
+            let side = t.side[row];
+            t.write(row, self.roll.fact(row));
+            teams_same &= t.side[row] == side && t.team[row] != UNCODED;
+        }
+        let t = &mut self.table;
+        t.rows_read = t.count;
+        t.reset_used();
+        if !teams_same {
+            self.code_teams();
+        }
+        #[cfg(debug_assertions)]
+        self.check_table(world);
+    }
 
-impl<'a> Fields<'a> {
-    /// One pass over the record: each key is matched once (keys are unique),
-    /// where a `get` per field would scan the record ten times.
-    fn of(p: &'a Map) -> Fields<'a> {
-        let mut f = Fields::default();
-        for (k, v) in p.entries() {
-            match k.as_str() {
-                "dead" => f.dead = Some(v),
-                "awake" => f.awake = Some(v),
-                "triggered" => f.triggered = Some(v),
-                "wake_on_sight" => f.wake_on_sight = Some(v),
-                "can_hear" => f.can_hear = Some(v),
-                "non_hostile" => f.non_hostile = Some(v),
-                "limited_ammo" | "seeks_pickups" | "uses_weapons" => f.supplied |= v.truthy(),
-                "_kill" => f.set_apart |= v.truthy(),
-                "target_name" | "_aggro_target" => f.set_apart |= !matches!(v, Value::Null),
-                SPEED_SCALE => f.speed = Some(v),
-                "monster_type" => f.monster_type = Some(v),
-                "sprite_height" => f.sprite_height = Some(v),
-                "team" => f.team = Some(v),
-                _ => {}
+    /// Team codes in order of first appearance: one monster in another team
+    /// can change them all.
+    fn code_teams(&mut self) {
+        let t = &mut self.table;
+        let mut codes: HashMap<u32, i32> = HashMap::default();
+        t.team_names.clear();
+        for row in 0..t.count {
+            let side = t.side[row];
+            let next = codes.len() as i32;
+            t.team[row] = match side {
+                NO_SIDE => -1,
+                side => *codes.entry(side).or_insert_with(|| {
+                    t.team_names.push(self.roll.name_of(side));
+                    next
+                }),
+            };
+        }
+    }
+
+    /// The table against the monsters, a few rows at a time.
+    #[cfg(debug_assertions)]
+    fn check_table(&mut self, world: &World) {
+        const AT_A_TIME: usize = 64;
+        let n = self.table.count;
+        let from = self.checked;
+        let rows = (0..n.min(AT_A_TIME)).map(move |i| (from + i) % n);
+        self.check_roll(world, rows.clone());
+        for row in rows {
+            let (t, things) = (&self.table, &world.things);
+            let r = things.row(t.monsters[row]).expect("listed");
+            let f = self.roll.fact(row);
+            let [pos, hidden, disabled, parked] = [
+                t.pos[row] == things.pos[r].to_array(),
+                t.hidden[row] == things.hidden(r),
+                t.disabled[row] == things.disabled(r),
+                t.parked[row] == self.roll.parked[row],
+            ];
+            assert!(pos && hidden && disabled && parked, "a row not gathered");
+            assert!(
+                (t.dead[row], t.awake[row], t.side[row]) == (f.dead, f.awake, f.side),
+                "a row not gathered"
+            );
+        }
+        self.checked = if n == 0 { 0 } else { (from + AT_A_TIME) % n };
+    }
+
+    /// The first monster row a shot from row `shooter` at `ray_end` passes
+    /// through (radius 80 on the middle of the body), or `None`. Where they
+    /// stand is the table's to say, and whether they are alive the World's.
+    pub(crate) fn crossfire(
+        &mut self,
+        world: &mut World,
+        shooter: usize,
+        start: [f64; 3],
+        end: [f64; 3],
+    ) -> Option<usize> {
+        const RADIUS: f64 = 80.0;
+        let mut d = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+        // `direction @ direction`: a three-term dot product.
+        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if length < 1.0 || self.table.count == 0 {
+            return None;
+        }
+        for v in &mut d {
+            *v /= length;
+        }
+        self.sync(world);
+        let (t, roll) = (&self.table, &self.roll);
+        let mut best: Option<(f64, usize)> = None;
+        let mut meet = |row: usize| {
+            let own = t.side[shooter] != NO_SIDE && t.side[row] == t.side[shooter];
+            if own || row == shooter || t.parked[row] {
+                return;
+            }
+            let c = t.pos[row];
+            let oc = [
+                start[0] - c[0],
+                start[1] - (c[1] + MONSTER_BODY_RISE * t.sprite_height[row]),
+                start[2] - c[2],
+            ];
+            let b = 2.0 * (oc[0] * d[0] + oc[1] * d[1] + oc[2] * d[2]);
+            let cc = (oc[0] * oc[0] + oc[1] * oc[1] + oc[2] * oc[2]) - RADIUS * RADIUS;
+            let disc = b * b - 4.0 * cc;
+            if !(disc >= 0.0) {
+                return;
+            }
+            let at = (-b - disc.sqrt()) * 0.5;
+            // (The first of those as near.)
+            let nearer = best.is_none_or(|best| (at, row) < best);
+            if at > 0.0 && at < length && nearer {
+                best = Some((at, row));
+            }
+        };
+        let pad = RADIUS + 1.0;
+        let lo = [0, 2].map(|a| start[a].min(end[a]) - pad);
+        let hi = [0, 2].map(|a| start[a].max(end[a]) + pad);
+        roll.living.each(lo, hi, |h| {
+            let row = h.row as usize;
+            if !h.hidden && !roll.is_queued(Queue::Table, row) {
+                meet(row);
+            }
+        });
+        // Those that are not where the table has them.
+        for &row in roll.waiting(Queue::Table) {
+            if roll.living.get(row as usize).is_some_and(|h| !h.hidden) {
+                meet(row as usize);
             }
         }
-        f
+        best.map(|(_, row)| row)
     }
 }

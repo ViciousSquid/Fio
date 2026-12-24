@@ -54,6 +54,7 @@ use fio_physics::soma::player::CRUSH_SPEED;
 use fio_physics::soma::query::{ddot, norm_ddot};
 use fio_physics::soma::Soma;
 use fio_physics::SpatialGrid;
+use fio_world::fasthash::FastMap;
 use fio_world::Handle;
 
 use crate::props::PropPhysics;
@@ -71,6 +72,9 @@ pub const WALK_MAX_SPEED: f64 = 2000.0;
 /// is behind it.
 pub const PIN_INSET: f64 = 8.0;
 
+/// The monsters that walked are filed in cells this wide.
+const WALKER_CELL: f64 = 256.0;
+
 /// Where physics bodies and monsters meet (`MonsterPhysics`).
 #[derive(Debug, Default)]
 pub struct MonsterPhysics {
@@ -78,13 +82,11 @@ pub struct MonsterPhysics {
     steps: Option<u64>,
     /// The time since the last pass (`elapsed`).
     elapsed: f64,
-    /// `_seen`: the monsters the last pass was about and where they were.
-    seen: Vec<(Handle, [f64; 3])>,
-    /// Every monster of the map at the last pass; empty when there is no
-    /// last pass to count from.
-    known: Vec<Handle>,
-    /// What this pass is about ([`MonsterAi::about`]).
-    about: Vec<Handle>,
+    /// The list of monsters the last pass was about ([`fio_ai::roll`]);
+    /// `None` when there is no last pass to count from.
+    known: Option<u64>,
+    /// `_seen`: by row, where each was then.
+    seen: Vec<[f64; 3]>,
     /// `_touching`: (body row, monster) pairs in contact at the last pass,
     /// sorted.
     touching: Vec<(usize, Handle)>,
@@ -97,16 +99,13 @@ pub struct MonsterPhysics {
     slides: Vec<(Handle, [f64; 3])>,
     /// This pass has no monsters or no bodies: only the slides go on.
     idle: bool,
-    /// Per row, its up as a [`SPRITE_UPS`] index while some row is under a
-    /// volume (`None`: every row along +y).
-    axis: Option<Vec<u8>>,
     // Scratch, kept between passes.
+    /// By row, how far it came since the last pass: nowhere, but for `moved`.
     step: Vec<[f64; 3]>,
-    live: Vec<bool>,
-    walked: Vec<bool>,
-    extent: Vec<[f64; 3]>,
-    mlo: Vec<[f64; 3]>,
-    mhi: Vec<[f64; 3]>,
+    moved: Vec<u32>,
+    /// The rows that walked, and those over each cell.
+    walked: Vec<usize>,
+    walkers: FastMap<(i64, i64), Vec<usize>>,
     rows: Vec<usize>,
     pairs: Vec<(usize, usize)>,
     now_touching: Vec<(usize, Handle)>,
@@ -123,22 +122,7 @@ impl MonsterPhysics {
         *self = Self::default();
     }
 
-    /// `after_step(soma)`: after Soma stepped, bodies and monsters meet.
-    /// `monsters` is `world_runtime.monster_things`; `ai` and `cx` are the
-    /// monster AI and its context ([`crate::monsters::Monsters::with_ai`]).
-    pub fn after_step(
-        &mut self,
-        ai: &mut MonsterAi,
-        cx: &mut Cx<'_>,
-        monsters: &[Handle],
-        physics: &mut PropPhysics,
-    ) {
-        if self.begin(&physics.soma, !monsters.is_empty()) {
-            self.pass(ai, cx, monsters, physics);
-        }
-    }
-
-    /// The head of [`MonsterPhysics::after_step`], which needs no monster
+    /// The head of `after_step(soma)`, which needs no monster
     /// AI: once a Soma step, and forgetting the contacts when there are no
     /// monsters or no bodies. True when the pass has work to do (call
     /// [`MonsterPhysics::pass`] then).
@@ -151,7 +135,7 @@ impl MonsterPhysics {
         self.elapsed = Soma::FIXED_DT * last.map_or(1, |l| steps.saturating_sub(l).max(1)) as f64;
         self.idle = !any_monsters || !soma.has_bodies();
         if self.idle {
-            self.known.clear();
+            self.known = None;
             self.touching.clear();
             // Sideways-shoved monsters still slide on.
             return !self.slides.is_empty();
@@ -159,15 +143,9 @@ impl MonsterPhysics {
         true
     }
 
-    /// The rest of [`MonsterPhysics::after_step`], after
+    /// The rest of `after_step(soma)`, after
     /// [`MonsterPhysics::begin`] said there is work.
-    pub fn pass(
-        &mut self,
-        ai: &mut MonsterAi,
-        cx: &mut Cx<'_>,
-        monsters: &[Handle],
-        physics: &mut PropPhysics,
-    ) {
+    pub fn pass(&mut self, ai: &mut MonsterAi, cx: &mut Cx<'_>, physics: &mut PropPhysics) {
         let elapsed = self.elapsed;
         if !self.slides.is_empty() {
             self.slide(ai, cx, elapsed);
@@ -175,75 +153,64 @@ impl MonsterPhysics {
         if self.idle {
             return;
         }
-        // Not the parked ones.
-        let mut about = std::mem::take(&mut self.about);
-        about.clear();
-        about.extend_from_slice(ai.about(monsters));
-        {
-            let monsters = &about[..];
-            let t = &mut ai.table;
-            if monsters.len() != t.count || monsters != &t.monsters[..] {
-                t.gather(cx.world, monsters);
-            } else if t.rows_read == 0 {
-                // The per-monster path ran last: the columns' positions are
-                // not this tick's.
-                for row in 0..t.count {
-                    if let Some(r) = cx.world.things.row(t.monsters[row]) {
-                        t.pos[row] = cx.world.things.pos[r].to_array();
-                    }
-                }
+        ai.place_moved(cx.world);
+        let n = ai.table.count;
+        for row in self.moved.drain(..) {
+            if let Some(step) = self.step.get_mut(row as usize) {
+                *step = [0.0; 3];
             }
         }
-        let n = ai.table.count;
-        let t = &ai.table;
         // How far each monster walked since the last pass: none did, by
         // Python's count, when a monster came or went. One parked or back
         // since is no such thing: the others' walking goes on.
-        self.step.clear();
-        if self.known == monsters {
-            // (Both lists are in the map's order.)
-            let mut before = self.seen.iter();
-            self.step.extend((0..n).map(|i| {
-                let same = before.as_slice().first().is_some_and(|b| b.0 == about[i]);
-                let from = match same {
-                    true => before.next(),
-                    false => {
-                        let at = before.as_slice().iter().position(|b| b.0 == about[i]);
-                        at.and_then(|at| before.nth(at))
-                    }
-                };
-                from.map_or([0.0; 3], |(_, b)| {
-                    let p = t.pos[i];
-                    [p[0] - b[0], p[1] - b[1], p[2] - b[2]]
-                })
-            }));
+        ai.table.take_moved(&mut self.moved);
+        if self.known == Some(ai.table.generation) {
+            for &row in &self.moved {
+                let row = row as usize;
+                let (p, b) = (ai.table.pos[row], self.seen[row]);
+                if !(ai.table.take_back(row) || ai.table.is_parked(row)) {
+                    self.step[row] = std::array::from_fn(|a| p[a] - b[a]);
+                }
+                self.seen[row] = p;
+            }
         } else {
+            self.known = Some(ai.table.generation);
+            self.moved.clear();
+            self.step.clear();
             self.step.resize(n, [0.0; 3]);
-            self.known.clear();
-            self.known.extend_from_slice(monsters);
+            self.seen.clear();
+            self.seen.extend_from_slice(&ai.table.pos[..n]);
+            for row in 0..n {
+                ai.table.take_back(row);
+            }
         }
-        self.seen.clear();
-        self.seen
-            .extend(about.iter().copied().zip(t.pos[..n].iter().copied()));
-        self.about = about;
-        self.live.clear();
-        self.live
-            .extend((0..n).map(|i| !(t.dead[i] || t.hidden[i] || t.disabled[i])));
+        let t = &ai.table;
         // Some rows stand along a volume's up: each one's up (0, the
-        // world's, for the rest).
-        let mut axis = self.axis.take().unwrap_or_default();
-        axis.clear();
+        // world's, for the rest), and its box, tall along that.
         let framed = ai.gravity.rows_active();
-        if framed {
-            axis.extend((0..n).map(|i| if t.g[i].active { t.g[i].axis } else { 0 }));
-        }
+        let axis = |row: usize| match framed && t.g[row].active {
+            true => t.g[row].axis as usize,
+            false => 0,
+        };
+        let extent = |row: usize| {
+            let mut e = [HALF_WIDTH; 3];
+            e[AXIS[axis(row)].0] = t.sprite_height[row] * 0.5;
+            e
+        };
+        let meets = |lo: [f64; 3], hi: [f64; 3], row: usize| {
+            let (p, e) = (t.pos[row], extent(row));
+            let mlo = [p[0] - e[0], p[1] - e[1], p[2] - e[2]];
+            let mhi = [p[0] + e[0], p[1] + e[1], p[2] + e[2]];
+            overlaps(lo, hi, mlo, mhi)
+        };
         self.walked.clear();
         let reach = WALK_MAX_SPEED * elapsed;
-        self.walked.extend((0..n).map(|i| {
-            let s = self.step[i];
+        for &row in &self.moved {
+            let row = row as usize;
+            let s = self.step[row];
             let by = if framed {
                 // `norm(step - (step . up) * up)`, in its floor plane.
-                let up = SPRITE_UPS[axis[i] as usize];
+                let up = SPRITE_UPS[axis(row)];
                 let along = (s[0] * up[0] + s[1] * up[1]) + s[2] * up[2];
                 let d: [f64; 3] = std::array::from_fn(|a| s[a] - along * up[a]);
                 ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]).sqrt()
@@ -251,51 +218,55 @@ impl MonsterPhysics {
                 det::hypot(s[0], s[2])
             };
             // (One far away takes a long step now and then.)
-            self.live[i] && by > WALK_MIN && by < reach * ai.strides(i)
-        }));
-        let any_walked = self.walked.iter().any(|&w| w);
+            if t.is_live(row) && by > WALK_MIN && by < reach * ai.strides(row) {
+                self.walked.push(row);
+            }
+        }
         let soma = &mut physics.soma;
         let mut moving = std::mem::take(&mut self.rows);
         soma.moving_rows(&mut moving);
-        if moving.is_empty() && !any_walked {
+        if moving.is_empty() && self.walked.is_empty() {
             self.touching.clear();
             self.rows = moving;
             return;
         }
         self.passes += 1;
-        self.extent.clear();
-        self.extent.extend((0..n).map(|i| {
-            // Tall along each row's up.
-            let mut e = [HALF_WIDTH; 3];
-            let k = if framed { AXIS[axis[i] as usize].0 } else { 1 };
-            e[k] = t.sprite_height[i] * 0.5;
-            e
-        }));
-        self.mlo.clear();
-        self.mhi.clear();
-        for i in 0..n {
-            let (p, e) = (t.pos[i], self.extent[i]);
-            self.mlo.push([p[0] - e[0], p[1] - e[1], p[2] - e[2]]);
-            self.mhi.push([p[0] + e[0], p[1] + e[1], p[2] + e[2]]);
-        }
         // `_overlapping` of the moving bodies against the live monsters,
         // then of every solid body against the monsters that walked.
         self.pairs.clear();
+        let wide = HALF_WIDTH.max(ai.half_tallest()) + 1.0;
         for &body in &moving {
             let (lo, hi) = soma.row_box(body);
-            for m in 0..n {
-                if self.live[m] && overlaps(lo, hi, self.mlo[m], self.mhi[m]) {
-                    self.pairs.push((body, m));
+            let (from, to) = ([lo[0] - wide, lo[2] - wide], [hi[0] + wide, hi[2] + wide]);
+            ai.standing_in(from, to, |row| {
+                if t.is_live(row) && meets(lo, hi, row) {
+                    self.pairs.push((body, row));
+                }
+            });
+        }
+        if !self.walked.is_empty() {
+            // Those that walked, by the cells their boxes are over: each body
+            // asks the cells it is over.
+            let cells = |lo: [f64; 2], hi: [f64; 2]| {
+                let [x0, z0, x1, z1] =
+                    [lo[0], lo[1], hi[0], hi[1]].map(|v| (v / WALKER_CELL).floor() as i64);
+                (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z)))
+            };
+            self.walkers.clear();
+            for &row in &self.walked {
+                let (p, e) = (t.pos[row], extent(row));
+                for cell in cells([p[0] - e[0], p[2] - e[2]], [p[0] + e[0], p[2] + e[2]]) {
+                    self.walkers.entry(cell).or_default().push(row);
                 }
             }
-        }
-        if any_walked {
             soma.solid_rows(&mut moving);
             for &body in &moving {
                 let (lo, hi) = soma.row_box(body);
-                for m in 0..n {
-                    if self.walked[m] && overlaps(lo, hi, self.mlo[m], self.mhi[m]) {
-                        self.pairs.push((body, m));
+                for cell in cells([lo[0], lo[2]], [hi[0], hi[2]]) {
+                    for &row in self.walkers.get(&cell).into_iter().flatten() {
+                        if meets(lo, hi, row) {
+                            self.pairs.push((body, row));
+                        }
                     }
                 }
             }
@@ -316,9 +287,13 @@ impl MonsterPhysics {
                 let s = self.step[row];
                 let time = elapsed * ai.strides(row);
                 let mvel = [s[0] / time, s[1] / time, s[2] / time];
-                let (mass, flying, extent) =
-                    (ai.table.mass[row], ai.table.flying[row], self.extent[row]);
-                let up = (framed && ai.table.g[row].active).then(|| SPRITE_UPS[axis[row] as usize]);
+                let (mass, flying, g) = (ai.table.mass[row], ai.table.flying[row], ai.table.g[row]);
+                // (As the pass began.)
+                let axis = framed && g.active;
+                let mut extent = [HALF_WIDTH; 3];
+                let k = if axis { AXIS[g.axis as usize].0 } else { 1 };
+                extent[k] = ai.table.sprite_height[row] * 0.5;
+                let up = axis.then(|| SPRITE_UPS[g.axis as usize]);
                 if self.meet(
                     ai, cx, physics, body, row, monster, extent, mvel, up, mass, flying,
                 ) {
@@ -331,7 +306,6 @@ impl MonsterPhysics {
         // do not sort alike: kept sorted for the lookups.
         touching.sort_unstable();
         self.now_touching = std::mem::replace(&mut self.touching, touching);
-        self.axis = Some(axis);
     }
 
     /// `_meet(soma, body, row, monster, extent, mvel)`: the body and the
@@ -567,7 +541,7 @@ impl MonsterPhysics {
                 let out = [pos.x as f64, pos.y as f64, pos.z as f64];
                 cx.world
                     .set_thing_pos(monster, fio_math::DVec3::new(out[0], out[1], out[2]));
-                ai.table.pos[row] = out;
+                ai.table.put(row, out);
             }
             v = v.map(|c| c * decay);
             entry.1 = v;
@@ -665,7 +639,7 @@ fn shove(
     }
     cx.world
         .set_thing_pos(monster, fio_math::DVec3::new(nx, ny, nz));
-    ai.table.pos[row] = [nx, ny, nz];
+    ai.table.put(row, [nx, ny, nz]);
     true
 }
 
@@ -708,7 +682,7 @@ fn shove_along(
     }
     cx.world
         .set_thing_pos(monster, fio_math::DVec3::new(new[0], new[1], new[2]));
-    ai.table.pos[row] = new;
+    ai.table.put(row, new);
     true
 }
 

@@ -22,6 +22,7 @@ use crate::facing::face_direction;
 use crate::gravity::each_box;
 use crate::portal_sight::PortalSight;
 use crate::props::{get_f64_or, monster_type, radians, truthy};
+use crate::roll::Queue;
 
 /// Above a monster's position, the point its way into a portal's mouth is
 /// judged at: half its 128-unit wall-test box.
@@ -139,19 +140,29 @@ impl MonsterAi {
     /// open entrance's aperture front to back since last tick is taken
     /// through it. Followed only near an open entrance.
     pub(crate) fn portal_transit(&mut self, cx: &mut Cx) {
-        if self.portal_sight.is_empty() || self.tick_monsters.is_empty() {
+        if self.portal_sight.is_empty() || self.roll.monsters().is_empty() {
             self.portal_sides.clear();
             return;
         }
         // The table's positions (as this tick left them): the broad phase.
-        let t = &self.table;
-        let n = self.tick_monsters.len();
-        let tabled = t.count == n && t.rows_read == n && t.monsters[..n] == self.tick_monsters[..];
+        let tabled = self.table.rows_read != 0;
+        self.sync(cx.world);
+        // Who stands about an entrance, and who is not where the table has it.
+        let mut about = self.roll.waiting(Queue::Table).to_vec();
+        for (k, pair) in self.portal_sight.pairs.iter().enumerate() {
+            let [w, h] = [pair.w2, pair.h2].map(|v| v + PORTAL_NEAR);
+            let reach = (w * w + h * h + PORTAL_NEAR * PORTAL_NEAR).sqrt();
+            let at = self.portal_sight.entrance_point(k, [0.0; 3]);
+            self.roll.living.near(at, reach, |h| about.push(h.row));
+        }
+        about.sort_unstable();
+        about.dedup();
+        about.retain(|&row| self.roll.living.holds(row as usize));
         let mut sides = std::mem::take(&mut self.portal_sides_next);
         sides.clear();
         let mut carried: Vec<Handle> = Vec::new();
-        for i in 0..n {
-            let monster = self.tick_monsters[i];
+        for i in about.into_iter().map(|row| row as usize) {
+            let monster = self.roll.monsters()[i];
             let wide = portal_point(if tabled {
                 self.table.pos[i]
             } else {
@@ -160,9 +171,6 @@ impl MonsterAi {
             for k in 0..self.portal_sight.pairs.len() {
                 if !self.portal_sight.near(k, wide, PORTAL_NEAR) {
                     continue;
-                }
-                if truthy(props(cx.world, monster), "dead") {
-                    break;
                 }
                 let centre = portal_point(pos64(cx.world, monster));
                 let [x, y, z] = self.portal_sight.local(k, centre);

@@ -70,7 +70,8 @@ use fio_ai::blow::{Blow, By};
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
 use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
-use fio_ai::props::{py_int, radians, TEAM_PLAYER};
+use fio_ai::props::{py_int, radians};
+use fio_ai::roll::{ALLY, NO_SIDE};
 use fio_geometry::kinds::{self, PASS_SHOTS};
 use fio_geometry::placement::world_box;
 use fio_geometry::GeoCache;
@@ -889,22 +890,24 @@ impl Gunfire {
         self.centres.clear();
         self.radii.clear();
         {
-            let t = &cx.parts.world.things;
-            for r in 0..t.len() {
-                if &*t.kind[r] != MONSTER_KIND {
-                    continue;
-                }
-                let p = &t.props[r];
-                if truthy(p, "dead") || t.hidden(r) {
-                    continue;
-                }
+            // (Those a ray may meet: whoever stands along one of them.)
+            let ends = |axis: fn(Vec3) -> f32| {
+                let from = f64::from(axis(origin));
+                let to = |d: Vec3| from + f64::from(axis(d)) * reach;
+                rays.iter()
+                    .map(|ray| to(ray.0))
+                    .fold((from, from), |(lo, hi), v| (lo.min(v), hi.max(v)))
+            };
+            let ((x0, x1), (z0, z1)) = (ends(|v| v.x), ends(|v| v.z));
+            let ai = &mut cx.monsters.ai;
+            for b in ai.bodies_in(cx.parts.world, [x0, z0], [x1, z1]) {
                 // The player's allies: a shot passes them by, as a
                 // monster's does its own team (Rust only).
-                if !fio_ai::props::hunts_player(p) {
+                if b.side == ALLY {
                     continue;
                 }
-                let (centre, radius) = hit_sphere(t.pos[r].to_array(), p);
-                self.monsters.push(t.handle(r));
+                let (centre, radius) = sphere_of(b.pos, b.size);
+                self.monsters.push(b.monster);
                 self.centres
                     .push([centre[0] as f32, centre[1] as f32, centre[2] as f32]);
                 self.radii.push(radius);
@@ -1231,10 +1234,11 @@ impl Gunfire {
             let blow = Blow::new("projectile", shooter_of(owner_id))
                 .with(weapon)
                 .from(at);
+            let own = side_of(&cx.monsters.ai, cx.parts.world, owner_id);
             let struck = targets.iter().find(|(p, id)| {
                 let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
                 d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
-                    && hits_player(cx.parts.world, owner_id, *id, friendly)
+                    && hits_player(own, owner_id, *id, friendly)
             });
             if let Some(place) = struck.and_then(|&(_, id)| cx.parts.players.place(id)) {
                 // `damage_source = at`: the side the hit came from.
@@ -1253,26 +1257,17 @@ impl Gunfire {
             // inside: not the owner, not the owner's team.
             let owner = owner_handle(owner_id);
             let hit = {
-                let t = &cx.parts.world.things;
-                let owner_team = team_of(cx.parts.world, owner_id);
-                cx.monsters.handles().iter().copied().find(|&m| {
-                    if Some(m) == owner {
-                        return false;
-                    }
-                    let Some(r) = t.row(m) else { return false };
-                    let p = &t.props[r];
-                    if truthy(p, "dead") || t.hidden(r) {
-                        return false;
-                    }
-                    if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
-                        if a == b {
-                            return false;
-                        }
-                    }
-                    let c = t.pos[r];
-                    let d = [at[0] - c.x, at[1] - c.y, at[2] - c.z];
-                    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < radius_sq
-                })
+                let ai = &mut cx.monsters.ai;
+                let (x, z, r) = (at[0], at[2], PROJECTILE_MONSTER_RADIUS);
+                let near = ai.bodies_in(cx.parts.world, [x - r, z - r], [x + r, z + r]);
+                let met = near.into_iter().find(|b| {
+                    let c = b.pos;
+                    let d = [at[0] - c[0], at[1] - c[1], at[2] - c[2]];
+                    Some(b.monster) != owner
+                        && !(own != NO_SIDE && b.side == own)
+                        && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < radius_sq
+                });
+                met.map(|b| b.monster)
             };
             if let Some(victim) = hit {
                 // `_projectile_damage(victim, damage, owner_id)`.
@@ -1437,9 +1432,9 @@ impl Gunfire {
         }
         let store = &cx.monsters.combat.projectiles;
         let owner_id = store.owner_id[i];
-        let owner_team = team_of(cx.parts.world, owner_id);
+        let own = side_of(&cx.monsters.ai, cx.parts.world, owner_id);
         for &(at, id) in targets {
-            if !hits_player(cx.parts.world, owner_id, id, self.friendly_fire) {
+            if !hits_player(own, owner_id, id, self.friendly_fire) {
                 continue;
             }
             if let Some(t) = ray_sphere(prev, u, at, PROJECTILE_PLAYER_RADIUS) {
@@ -1449,29 +1444,17 @@ impl Gunfire {
             }
         }
         let owner = owner_handle(owner_id);
-        let t = &cx.parts.world.things;
         let radius = PROJECTILE_MONSTER_RADIUS;
         let (lo_x, hi_x) = (sx.min(ex) - radius, sx.max(ex) + radius);
         let (lo_z, hi_z) = (sz.min(ez) - radius, sz.max(ez) + radius);
-        for &m in cx.monsters.handles() {
-            if Some(m) == owner {
+        let ai = &mut cx.monsters.ai;
+        for b in ai.bodies_in(cx.parts.world, [lo_x, lo_z], [hi_x, hi_z]) {
+            let [x, _, z] = b.pos;
+            let along = lo_x <= x && x <= hi_x && lo_z <= z && z <= hi_z;
+            if Some(b.monster) == owner || !along || (own != NO_SIDE && b.side == own) {
                 continue;
             }
-            let Some(r) = t.row(m) else { continue };
-            let c = t.pos[r];
-            if !(lo_x <= c.x && c.x <= hi_x && lo_z <= c.z && c.z <= hi_z) {
-                continue;
-            }
-            let p = &t.props[r];
-            if truthy(p, "dead") || t.hidden(r) {
-                continue;
-            }
-            if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
-                if a == b {
-                    continue;
-                }
-            }
-            if let Some(hit) = ray_sphere(prev, u, [c.x, c.y, c.z], radius) {
+            if let Some(hit) = ray_sphere(prev, u, b.pos, radius) {
                 if hit < best {
                     best = hit;
                 }
@@ -1507,22 +1490,22 @@ fn shooter_of(owner_id: i64) -> By {
     }
 }
 
-/// The team of whoever a projectile belongs to; a player's own is
-/// [`TEAM_PLAYER`] (Rust only).
-fn team_of(world: &World, owner_id: i64) -> Option<&str> {
+/// The side of whoever a projectile belongs to; a player's own is that of
+/// the player's team (Rust only).
+fn side_of(ai: &fio_ai::MonsterAi, world: &World, owner_id: i64) -> u32 {
     if owner_player(owner_id).is_some() {
-        return Some(TEAM_PLAYER);
+        return ALLY;
     }
-    let row = world.things.row(owner_handle(owner_id)?)?;
-    fio_ai::props::team(&world.things.props[row])
+    let owner = owner_handle(owner_id).filter(|&h| world.things.row(h).is_some());
+    owner.map_or(NO_SIDE, |h| ai.side_of(world, h))
 }
 
-/// Whether a projectile of `owner_id`'s hurts player `id`: never its own
+/// Whether a projectile of `owner_id`'s, on `side`, hurts player `id`: never its own
 /// shooter, another player only where they hurt each other, nor an ally's.
-fn hits_player(world: &World, owner_id: i64, id: u32, friendly_fire: bool) -> bool {
+fn hits_player(side: u32, owner_id: i64, id: u32, friendly_fire: bool) -> bool {
     match owner_player(owner_id) {
         Some(by) => by != id && friendly_fire,
-        None => team_of(world, owner_id) != Some(TEAM_PLAYER),
+        None => side != ALLY,
     }
 }
 
@@ -2135,8 +2118,14 @@ pub fn hit_sphere(pos: [f64; 3], props: &Map) -> ([f64; 3], f64) {
         None => default,
         Some(v) => fio_ai::props::py_float(v).unwrap_or(default),
     };
-    let sprite_width = get("sprite_width", 64.0);
-    let sprite_height = get("sprite_height", 128.0);
+    sphere_of(
+        pos,
+        [get("sprite_width", 64.0), get("sprite_height", 128.0)],
+    )
+}
+
+/// [`hit_sphere`] of a picture so wide and so high.
+pub fn sphere_of(pos: [f64; 3], [sprite_width, sprite_height]: [f64; 2]) -> ([f64; 3], f64) {
     let feet_y = pos[1] - sprite_height * 0.5;
     (
         [pos[0], feet_y + sprite_height * 0.45, pos[2]],

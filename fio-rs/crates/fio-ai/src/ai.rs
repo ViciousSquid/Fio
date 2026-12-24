@@ -35,20 +35,18 @@ use fio_world::{Handle, World};
 use crate::blow::{lands, Blow};
 use crate::constants::*;
 use crate::debug::name_of;
-use crate::facing::face_direction;
 use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
-use crate::nearest::{nearest_enemy_of, nearest_enemy_rows, Field};
+use crate::nearest::Best;
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
-use crate::projectile::{owner_handle, owner_key};
-use crate::props::{
-    get_f64_or, hostile, hunts_player, monster_type, py_eq, py_int, side, team, truthy, truthy_or,
-    Side, Whom,
-};
+use crate::projectile::owner_handle;
+use crate::props::{get_f64_or, hostile, py_eq, py_int, truthy, Whom};
+use crate::rest::{Laid, Sleepers, Stirred};
+use crate::roll::{side, Aggro, Queue, Roll, NO_SIDE};
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
-    revision_of, MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH,
-    MODE_WAITING, TARGET_NONE, TARGET_PLAYER,
+    MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
+    TARGET_NONE, TARGET_PLAYER,
 };
 use crate::terrain;
 
@@ -226,17 +224,21 @@ struct Scratch {
 const NO_RECORD: usize = usize::MAX;
 const NO_ROW: usize = usize::MAX;
 
-/// The world as it was when a monster's nearest enemy was last asked for:
-/// what the answer depends on. (Python's `_enemy_runtime_signature`.)
-#[derive(Clone, Debug, Default)]
-struct Asked {
-    /// The rows' revisions: a record that has not been written since is as
-    /// it was. `None` for one that is away.
-    revision: Vec<Option<u32>>,
-    pos: Vec<[f64; 3]>,
-    /// Dead, hidden, and the team as a code into `teams`.
-    said: Vec<(bool, bool, i32)>,
-    teams: Vec<String>,
+/// A row that the batch leaves something to do for on its own, and the
+/// tick's columns of it.
+struct Event {
+    row: usize,
+    scalar: bool,
+    fired: bool,
+    searches: bool,
+    target: i32,
+    dist_sq: f32,
+    sight_changed: bool,
+    in_sight: bool,
+    target_pos: [f32; 3],
+    via: i32,
+    /// Where it stood as the pass began.
+    pos: [f32; 3],
 }
 
 /// The monster AI of one session.
@@ -245,14 +247,27 @@ pub struct MonsterAi {
     /// `monster_states`.
     pub states: HashMap<Handle, MonsterState>,
     pub table: MonsterTable,
-    sight_changed: Vec<bool>,
-    /// When a nearest enemy was last asked for this tick, if one was.
-    asked: Option<Asked>,
-    /// This tick's monsters: `world_runtime.monster_things` without the
-    /// parked ones.
-    pub(crate) tick_monsters: Vec<Handle>,
-    /// Which of them step, and for how long (`crate::pace`).
+    /// Every monster of the map, and what its record says.
+    pub roll: Roll,
+    /// Whether a nearest enemy was asked for this tick.
+    asked: bool,
+    /// The rows gone over in the step at hand, in order.
+    pub(crate) steps: Vec<u32>,
+    /// Which those are, and what time each has (`crate::pace`).
     pub(crate) pace: crate::pace::Pace,
+    pub(crate) sleepers: Sleepers,
+    pub(crate) stirred: Stirred,
+    pub(crate) laid: Laid,
+    /// Scratch: sleepers something may wake.
+    pub(crate) woken: Vec<u32>,
+    /// By row: it sits out the step at hand, though it is its turn.
+    held: Vec<bool>,
+    /// By row: it is ticked on its own.
+    scalar: Vec<bool>,
+    sight_changed: Vec<bool>,
+    /// Where the debug build's checks have got to.
+    #[cfg(debug_assertions)]
+    pub(crate) checked: usize,
     /// Every monster that is not parked steps every time, whatever its tier:
     /// for the tests that compare with Python, whose monsters do.
     pub same_pace: bool,
@@ -294,8 +309,10 @@ pub struct MonsterAi {
     /// Walked by a game's code since the last pass, which they sit out
     /// (`crate::walk`).
     pub(crate) walked: HashSet<Handle>,
-    /// The monsters looked at so far for the terrain (`crate::terrain`).
+    /// The monsters looked at so far for the terrain (`crate::terrain`), and
+    /// which list of them that was.
     pub(crate) settled: Vec<Handle>,
+    pub(crate) settled_list: Option<u64>,
     /// The map's navigation, if it has one (`crate::nav`).
     pub nav: Option<Box<crate::nav::Nav>>,
 }
@@ -311,18 +328,12 @@ impl MonsterAi {
     pub fn new() -> Self {
         let mut ai = MonsterAi {
             table: MonsterTable::new(),
+            roll: Roll::new(),
+            sleepers: Sleepers::new(),
             ..Default::default()
         };
         ai.alerts.rebuild = true;
         ai
-    }
-
-    /// `forget_monsters()`: drop everything a finished session left.
-    pub fn forget_monsters(&mut self) {
-        *self = MonsterAi {
-            same_pace: self.same_pace,
-            ..MonsterAi::new()
-        };
     }
 
     /// `knock_back(monster, dx, dz, speed)`.
@@ -347,11 +358,11 @@ impl MonsterAi {
         let mut entries = std::mem::take(&mut self.knockback);
         entries.retain_mut(|entry| {
             let (monster, mut vx, mut vz) = *entry;
-            let p = props(cx.world, monster);
-            if truthy(p, "dead") || hidden(cx.world, monster) {
+            let f = self.fact(cx.world, monster);
+            if f.dead || hidden(cx.world, monster) {
                 return false;
             }
-            let flying = monster_type(p) == "flying";
+            let flying = f.flying;
             let [mut x, mut y, mut z] = pos64(cx.world, monster);
             if !(vx.is_finite() && vz.is_finite()) {
                 return false;
@@ -420,9 +431,9 @@ impl MonsterAi {
     // Main update entry point
     // ---------------------------------------------------------------------
 
-    /// `MonsterAI.update(delta)` over `monsters`
-    /// (`world_runtime.monster_things`: every monster, in thing order).
-    pub fn update(&mut self, cx: &mut Cx, delta: f64, monsters: &[Handle]) {
+    /// `MonsterAI.update(delta)`, over every monster of the map
+    /// (`world_runtime.monster_things`).
+    pub fn update(&mut self, cx: &mut Cx, delta: f64) {
         let several = cx.players.len() > 1;
         if match several {
             true => cx.players.iter().all(|p| p.dead),
@@ -431,11 +442,10 @@ impl MonsterAi {
             self.walked.clear();
             return;
         }
-        let all = self.alerts.rebuild;
-        self.pace.same = self.same_pace;
-        self.pace
-            .choose(cx.world, monsters, delta, all, &mut self.tick_monsters);
-        self.settle_new(cx, monsters);
+        self.refresh(cx.world);
+        self.pace.begin(delta, self.same_pace);
+        self.choose_steps(cx);
+        self.settle_new(cx);
         let stage = fio_prof::Scope::new("ai: alerts");
         if self.nav.is_some() {
             self.nav_tick(cx);
@@ -450,7 +460,10 @@ impl MonsterAi {
             self.apply_knockback(cx, delta);
         }
         drop(stage);
-        self.asked = None;
+        self.asked = false;
+        // (Settled, carried, shoved, or shown to be alerted since.)
+        self.sync(cx.world);
+        self.choose_steps(cx);
 
         let dense = !cx.player.notarget;
         let path = if dense {
@@ -466,16 +479,20 @@ impl MonsterAi {
         if self.gravity.wanted(cx.host.gravity_volumes()) {
             // Monsters under a gravity volume's gravity, chosen over the
             // table's columns: gathered here, once, for the whole tick.
-            self.table.gather(cx.world, &self.tick_monsters);
+            self.gather(cx.world);
             gathered = true;
             gravity_rows = self.gravity_select(cx, delta);
+            // (Those a volume took or let go of.)
+            self.choose_steps(cx);
+        } else {
+            self.gravity.idle(&mut self.table);
         }
         if let Some(rows) = gravity_rows {
             self.update_with_gravity(cx, dense, &rows, gathered);
-        } else if !dense || self.pace.any_sits || !self.walked.is_empty() {
+        } else if !dense || !self.walked.is_empty() {
             self.update_with_gravity(cx, dense, &[], gathered);
         } else {
-            self.update_dense(cx, gathered, None);
+            self.update_dense(cx, gathered);
         }
         self.walked.clear();
 
@@ -502,6 +519,21 @@ impl MonsterAi {
         }
     }
 
+    /// The step at hand's rows, as things stand.
+    fn choose_steps(&mut self, cx: &Cx) {
+        self.stir(cx);
+        #[cfg(debug_assertions)]
+        {
+            const AT_A_TIME: usize = 64;
+            let (n, from) = (self.roll.monsters().len(), self.checked);
+            self.check_rest(cx, (0..n.min(AT_A_TIME)).map(|i| (from + i) % n));
+        }
+        let mut steps = std::mem::take(&mut self.steps);
+        self.pace.choose(cx.world, self.roll.monsters(), &mut steps);
+        self.roll.rows_looked_at += steps.len() as u64;
+        self.steps = steps;
+    }
+
     /// Who each monster goes for, of several players: the nearest it can see
     /// (alive, and not `notarget`), or the nearest of all when it sees none;
     /// it keeps the one it has unless another is a good deal better.
@@ -513,18 +545,23 @@ impl MonsterAi {
         let first = first.or_else(|| cx.players.iter().position(|p| !p.dead));
         cx.attend(first.unwrap_or(0));
         let tick = self.alerts.tick;
-        for (row, &h) in self.tick_monsters.iter().enumerate() {
+        for &row in &self.steps {
+            let row = row as usize;
+            let h = self.roll.monsters()[row];
             let has = self.quarry.get(&h).copied();
             let had = has.and_then(|id| cx.players.iter().filter(fair).find(|p| p.id == id));
-            if had.is_some() && (tick + u64::from(self.pace.place[row])) % QUARRY_TICKS != 0 {
+            // (Has its time to look about come since its last step?)
+            let spell = |tick: u64| (tick + row as u64) / QUARRY_TICKS;
+            let before = tick.saturating_sub(u64::from(self.pace.turns(row)));
+            if had.is_some() && spell(tick) == spell(before) {
                 continue;
             }
-            let p = props(cx.world, h);
-            if truthy(p, "dead") || hidden(cx.world, h) {
+            let f = self.fact(cx.world, h);
+            if f.dead || hidden(cx.world, h) {
                 continue;
             }
             let at = pos32(cx.world, h);
-            let eye = v3(at.x as f64, at.y as f64 + monster_eye_rise(p), at.z as f64);
+            let eye = v3(at.x as f64, at.y as f64 + f.eye_rise, at.z as f64);
             let mut best: Option<(bool, f64, u32)> = None;
             let several = cx.players.iter().filter(fair).count() > 1;
             for p in cx.players.iter().filter(fair) {
@@ -593,95 +630,119 @@ impl MonsterAi {
         gravity_rows: &[usize],
         gathered: bool,
     ) {
-        // (Those a game's code walked sit it out too, and those whose turn it
-        // is not.)
-        let walked = |ai: &Self, h: Handle| !ai.walked.is_empty() && ai.walked.contains(&h);
-        let turns = self.tick_monsters.iter().zip(&self.pace.sits);
-        let mut held: Vec<bool> = turns.map(|(&h, &sits)| sits || walked(self, h)).collect();
-        if !self.walked.is_empty() {
-            for (row, h) in self.tick_monsters.iter().enumerate() {
-                if self.walked.contains(h) {
-                    self.pace.walked(row);
-                }
+        // (Those a game's code walked sit it out too.)
+        self.held.resize(self.table.count, false);
+        for h in &self.walked {
+            if let Some(row) = self.roll.row(*h) {
+                self.held[row] = true;
+                self.pace.walked(row);
             }
         }
+        let walked = |ai: &Self, row: usize| ai.walked.contains(&ai.roll.monsters()[row]);
         for &row in gravity_rows {
-            held[row] = true;
+            self.held[row] = true;
         }
         if dense {
-            self.update_dense(cx, gathered, Some(&held));
+            self.update_dense(cx, gathered);
         } else {
             self.table.rows_read = 0;
-            // (By index: each looks for its enemies among them all.)
-            for (i, held) in held.into_iter().enumerate() {
-                if !held {
-                    self.update_monster(cx, self.tick_monsters[i], self.pace.delta[i]);
-                }
+            self.update_one_by_one(cx);
+        }
+        for h in &self.walked {
+            if let Some(row) = self.roll.row(*h) {
+                self.held[row] = false;
             }
         }
         for &row in gravity_rows {
-            if !self.pace.sits[row] && !walked(self, self.table.monsters[row]) {
-                self.gravity_update_row(cx, row, self.pace.delta[row]);
+            self.held[row] = false;
+            // (Under a volume's gravity it is never at rest.)
+            if self.pace.steps_now(row) && !walked(self, row) {
+                self.gravity_update_row(cx, row, self.pace.delta(row));
             }
         }
     }
 
-    /// `_update_dense(monsters, delta, player_pos, sit_out, gathered)`, each
-    /// row for its own time (`crate::pace`):
-    /// `sit_out` marks rows that skip this tick altogether.
-    fn update_dense(&mut self, cx: &mut Cx, gathered: bool, sit_out: Option<&[bool]>) {
+    /// Every row of the step on its own, as `notarget` has it.
+    fn update_one_by_one(&mut self, cx: &mut Cx) {
+        let steps = std::mem::take(&mut self.steps);
+        for &row in &steps {
+            let row = row as usize;
+            if self.held[row] {
+                continue;
+            }
+            let h = self.roll.monsters()[row];
+            let things = |cx: &Cx| {
+                let r = cx.world.things.row(h)?;
+                Some((r, cx.world.things.revision[r], cx.world.things.pos[r]))
+            };
+            let before = things(cx);
+            self.update_monster(cx, h, self.pace.delta(row));
+            let Some((r, _, pos)) = things(cx).filter(|now| Some(*now) == before) else {
+                continue;
+            };
+            // It did nothing: will it ever?
+            let f = self.fact(cx.world, h);
+            if cx.world.things.is_off(r) || (!f.dead && !f.awake && f.triggered) {
+                self.pace.rest(row);
+            } else if f.dead {
+                self.lies(cx.grid, row, pos.to_array());
+            } else if !f.awake {
+                self.sleeps(row);
+            }
+        }
+        self.steps = steps;
+    }
+
+    /// `_update_dense(monsters, delta, player_pos, sit_out, gathered)`, over
+    /// the rows whose step it is, each for its own time (`crate::pace`).
+    fn update_dense(&mut self, cx: &mut Cx, gathered: bool) {
         if !gathered {
             // (the gravity rows' tick gathered it already)
             fio_prof::scope!("ai: gathered");
-            self.table.gather(cx.world, &self.tick_monsters);
+            self.gather(cx.world);
         }
         let n = self.table.count;
-        if n == 0 {
-            return;
-        }
-        self.sight_changed.clear();
+        self.held.resize(n, false);
+        self.scalar.resize(n, false);
         self.sight_changed.resize(n, false);
+        let steps = std::mem::take(&mut self.steps);
+        self.step_rows(cx, &steps);
+        for &row in &steps {
+            self.scalar[row as usize] = false;
+            self.sight_changed[row as usize] = false;
+        }
+        self.steps = steps;
+    }
 
-        let mut scalar = vec![false; n];
+    fn step_rows(&mut self, cx: &mut Cx, steps: &[u32]) {
         let mut awake_rows: Vec<usize> = Vec::new();
         let mut dead_rows: Vec<usize> = Vec::new();
         let mut watching: Vec<usize> = Vec::new();
-        // A row sitting the tick out is not touched at all.
-        let sitting = |row: usize| sit_out.is_some_and(|s| s.get(row).copied().unwrap_or(false));
-        for row in 0..n {
-            let t = &mut self.table;
-            let skip = t.hidden[row] || t.disabled[row] || sitting(row);
-            let dead = !skip && t.dead[row];
-            if dead {
-                t.mode[row] = MODE_DEAD;
-                dead_rows.push(row);
-            }
-            if skip || dead {
+        for &row in steps {
+            let row = row as usize;
+            if self.held[row] {
                 continue;
             }
-            if t.awake[row] {
+            let t = &mut self.table;
+            if t.hidden[row] || t.disabled[row] {
+                // Hidden ones are never mid-shot; and that is all.
+                if t.hidden[row] {
+                    self.tidy(cx, row);
+                }
+                self.pace.rest(row);
+            } else if t.dead[row] {
+                t.uses(row, MODE_DEAD);
+                dead_rows.push(row);
+                self.tidy(cx, row);
+            } else if t.awake[row] {
                 awake_rows.push(row);
             } else if t.triggered[row] {
-                t.mode[row] = MODE_WAITING;
+                t.uses(row, MODE_WAITING);
+                self.pace.rest(row);
             } else if !t.wake_on_sight[row] {
-                scalar[row] = true;
+                self.scalar[row] = true;
             } else {
                 watching.push(row);
-            }
-        }
-        // Hidden and dead monsters are never mid-shot.
-        for row in 0..n {
-            let hidden = self.table.hidden[row] && !sitting(row);
-            if !(hidden || (self.table.mode[row] == MODE_DEAD)) {
-                continue;
-            }
-            let h = self.table.monsters[row];
-            // (Asked first: a far monster's record may be on the disk.)
-            if props(cx.world, h).contains_key("is_shooting") {
-                cx.world.remove_thing_property(h, "is_shooting");
-            }
-            if truthy(props(cx.world, h), "alert_icon") {
-                self.alerts_clear(cx, h);
             }
         }
         // ---- Dead monsters fall, as one batch ----
@@ -689,44 +750,33 @@ impl MonsterAi {
             self.fall_dead(cx, &dead_rows);
         }
 
-        let pos32: Vec<[f32; 3]> = self.table.pos[..n]
-            .iter()
-            .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-            .collect();
-        let mut nearest: Option<Vec<i32>> = None;
-        let mut nearest_asked = false;
-
         // ---- Sleeping monsters: does anything wake them? ----
-        if !watching.is_empty() {
+        let sided_asleep = self.sleepers.any_sided(&self.pace.turns_now());
+        if !watching.is_empty() || sided_asleep {
             let mut woke: Vec<bool> = watching
                 .iter()
                 .map(|&row| {
-                    if !hostile(self.table.side(row), Whom::Player) {
+                    if !hostile(side(self.table.side[row]), Whom::Player) {
                         return false; // the player is no enemy of an ally
                     }
-                    let p = pos32[row];
+                    let p = self.table.pos32(row);
                     let player32 = self.hunted(cx, self.table.monsters[row]).pos;
                     let d = [player32.x - p[0], player32.y - p[1], player32.z - p[2]];
                     ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]) <= SIGHT_SQ as f32
                 })
                 .collect();
-            if watching
-                .iter()
-                .zip(&woke)
-                .any(|(&row, &seen)| !seen && self.table.team[row] >= 0)
+            let sided = |ai: &Self, row: usize| ai.table.side[row] != NO_SIDE;
+            if sided_asleep
+                || watching
+                    .iter()
+                    .zip(&woke)
+                    .any(|(&row, &seen)| !seen && sided(self, row))
             {
-                nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE);
-                nearest_asked = true;
+                self.note_world(cx.world);
                 for (i, &row) in watching.iter().enumerate() {
-                    if woke[i] || self.table.team[row] < 0 {
-                        continue;
+                    if !woke[i] && sided(self, row) {
+                        woke[i] = self.nearest_of(row, MONSTER_SIGHT_RANGE).is_some();
                     }
-                    woke[i] = match &nearest {
-                        Some(near) => near[row] >= 0,
-                        None => self
-                            .find_closest_enemy(cx, self.table.monsters[row], MONSTER_SIGHT_RANGE)
-                            .is_some(),
-                    };
                 }
             }
             let listening = watching
@@ -740,140 +790,127 @@ impl MonsterAi {
                     }
                     woke[i] = self.hear(cx, self.table.monsters[row]).is_some();
                     if woke[i] {
-                        cx.world.set_thing_property(
-                            self.table.monsters[row],
-                            "awake",
-                            Value::Bool(true),
-                        );
+                        self.wakes(cx.world, self.table.monsters[row]);
                     }
                 }
             }
             for (i, &row) in watching.iter().enumerate() {
                 if woke[i] {
-                    scalar[row] = true;
+                    self.scalar[row] = true;
                 } else {
-                    self.table.mode[row] = MODE_ASLEEP;
+                    self.table.uses(row, MODE_ASLEEP);
+                    self.sleeps(row);
                 }
             }
         }
 
         // ---- Awake monsters: which ticks are irregular? ----
-        let mut aggro_row: Vec<i64> = vec![-1; n];
+        let mut aggro_row: Vec<i64> = Vec::with_capacity(awake_rows.len());
         let mut rows: Vec<usize> = Vec::with_capacity(awake_rows.len());
         for &row in &awake_rows {
-            if self.table.supplied[row] || self.nav_has(cx.world, self.table.monsters[row]) {
-                scalar[row] = true;
-                continue;
-            }
-            // (What the table read, unless something wrote it since.)
             let h = self.table.monsters[row];
-            let revision = cx
-                .world
-                .things
-                .row(h)
-                .and_then(|r| revision_of(cx.world, r));
-            if self.table.is_read(row, revision) && self.table.plain[row] {
-                rows.push(row);
+            // (What the table read, unless something wrote it since.)
+            let f = self.fact(cx.world, h);
+            if self.table.supplied[row] || !f.regular() || self.nav_has(cx.world, h) {
+                self.scalar[row] = true;
                 continue;
             }
-            let p = props(cx.world, h);
-            if truthy(p, "_kill")
-                || !matches!(p.get("target_name"), None | Some(Value::Null))
-                || truthy(p, "non_hostile")
-            {
-                scalar[row] = true;
-                continue;
-            }
-            match p.get("_aggro_target") {
-                None | Some(Value::Null) => {}
-                Some(v) => {
-                    let target_row = py_int(v)
-                        .and_then(owner_handle)
-                        .and_then(|t| self.table.row_of.get(&t).copied());
-                    match target_row {
-                        Some(tr) if !truthy(props(cx.world, self.table.monsters[tr]), "dead") => {
-                            aggro_row[row] = tr as i64
-                        }
-                        _ => {
-                            scalar[row] = true;
-                            continue;
-                        }
+            let on = match f.aggro {
+                Aggro::No => -1,
+                Aggro::On(target) => match self.roll.row(target) {
+                    Some(tr) if !self.fact(cx.world, target).dead => tr as i64,
+                    _ => {
+                        self.scalar[row] = true;
+                        continue;
                     }
+                },
+                Aggro::Lost => {
+                    self.scalar[row] = true;
+                    continue;
                 }
-            }
+            };
             rows.push(row);
+            aggro_row.push(on);
         }
-        for row in 0..n {
-            if scalar[row] {
-                self.table.mode[row] = MODE_SCALAR;
+        for &row in steps {
+            if self.scalar[row as usize] {
+                self.table.uses(row as usize, MODE_SCALAR);
             }
         }
         if !rows.is_empty() {
-            self.chase(cx, &rows, &aggro_row, &pos32, &mut nearest, nearest_asked);
+            self.chase(cx, &rows, &aggro_row);
         }
 
         // ---- Irregular rows, events, search: in row order ----
         fio_prof::scope!("ai: one by one");
-        // This tick's columns, as the batch left them (a row run through the
-        // per-monster path may re-gather the table).
+        // Those with any, and this tick's columns of them as the batch left
+        // them (a row run through the per-monster path may re-gather the
+        // table).
         let t = &self.table;
-        let fired: Vec<bool> = t.fired[..n].to_vec();
-        let mode_now: Vec<u8> = t.mode[..n].to_vec();
-        let target_now: Vec<i32> = t.target[..n].to_vec();
-        let dist_now: Vec<f32> = t.dist_sq[..n].to_vec();
-        let sight_now: Vec<bool> = t.in_sight[..n].to_vec();
-        let target_pos_now: Vec<[f32; 3]> = t.target_pos[..n].to_vec();
-        let via_now: Vec<i32> = if self.portal_via_rows {
-            t.portal_via[..n].to_vec()
-        } else {
-            Vec::new()
-        };
-        let sight_changed = std::mem::take(&mut self.sight_changed);
-        let mut python_rows = 0;
-        for row in 0..n {
-            if !(scalar[row] || fired[row] || mode_now[row] == MODE_SEARCH || sight_changed[row]) {
-                continue;
-            }
-            python_rows += 1;
+        let events: Vec<Event> = steps
+            .iter()
+            .map(|&row| row as usize)
+            .filter(|&row| {
+                self.scalar[row]
+                    || t.fired[row]
+                    || t.mode[row] == MODE_SEARCH
+                    || self.sight_changed[row]
+            })
+            .map(|row| Event {
+                row,
+                scalar: self.scalar[row],
+                fired: t.fired[row],
+                searches: t.mode[row] == MODE_SEARCH,
+                target: t.target[row],
+                dist_sq: t.dist_sq[row],
+                sight_changed: self.sight_changed[row],
+                in_sight: t.in_sight[row],
+                target_pos: t.target_pos[row],
+                via: if self.portal_via_rows {
+                    t.portal_via[row]
+                } else {
+                    -1
+                },
+                pos: t.stood[row],
+            })
+            .collect();
+        for e in &events {
+            let row = e.row;
             let thing = self.table.monsters[row];
-            if scalar[row] {
-                self.update_monster(cx, thing, self.pace.delta[row]);
+            if e.scalar {
+                self.update_monster(cx, thing, self.pace.delta(row));
                 continue;
             }
-            if truthy(props(cx.world, thing), "dead") {
+            let f = self.fact(cx.world, thing);
+            if f.dead {
                 continue; // killed earlier in this tick
             }
             self.hunt_for(cx, thing);
-            let aggro_monster = if target_now[row] >= 0 {
-                Some(self.table.monsters[target_now[row] as usize])
-            } else {
-                None
-            };
-            if sight_changed[row] {
-                if sight_now[row] {
+            let aggro_monster = usize::try_from(e.target)
+                .ok()
+                .map(|target| self.table.monsters[target]);
+            if e.sight_changed {
+                if e.in_sight {
                     self.sight_gained(cx, thing, aggro_monster);
                 } else {
                     self.sight_lost(cx, thing, aggro_monster);
                 }
             }
-            if fired[row] {
-                let tp = target_pos_now[row];
-                let target_pos = Vec3::new(tp[0], tp[1], tp[2]);
-                let p = props(cx.world, thing);
+            if e.fired {
+                let target_pos = Vec3::from_array(e.target_pos);
                 let eye = v3(
-                    pos32[row][0] as f64,
-                    pos32[row][1] as f64 + monster_eye_rise(p),
-                    pos32[row][2] as f64,
+                    e.pos[0] as f64,
+                    e.pos[1] as f64 + f.eye_rise,
+                    e.pos[2] as f64,
                 );
-                let via = via_now.get(row).copied().unwrap_or(-1);
                 let target_eye = match aggro_monster {
                     Some(a) => v3(
                         target_pos.x as f64,
-                        target_pos.y as f64 + monster_eye_rise(props(cx.world, a)),
+                        target_pos.y as f64 + self.fact(cx.world, a).eye_rise,
                         target_pos.z as f64,
                     ),
                     // The player's image through a portal pair: its eye.
-                    None if via >= 0 => v3(
+                    None if e.via >= 0 => v3(
                         target_pos.x as f64,
                         target_pos.y as f64 + cx.player.camera_height,
                         target_pos.z as f64,
@@ -884,33 +921,40 @@ impl MonsterAi {
                         cx.player.pos.z as f64,
                     ),
                 };
-                let flying = monster_type(p) == "flying";
                 let legs = self.shot_legs.iter().find(|l| l.0 == row).map(|l| l.1);
                 self.monster_attack(
                     cx,
                     thing,
-                    flying,
+                    f.flying,
                     target_pos,
                     aggro_monster,
-                    dist_now[row] as f64,
+                    e.dist_sq as f64,
                     eye,
                     target_eye,
                     true,
                     legs,
-                    via,
+                    e.via,
                 );
             }
-            if mode_now[row] == MODE_SEARCH {
+            if e.searches {
                 if aggro_monster.is_some() {
-                    pop_prop(cx.world, thing, "_aggro_target");
+                    self.forgives(cx.world, thing);
                 }
-                let flying = monster_type(props(cx.world, thing)) == "flying";
-                self.search(cx, thing, flying, self.pace.delta[row]);
+                self.search(cx, thing, f.flying, self.pace.delta(row));
             }
         }
         self.shot_legs.clear();
-        self.table.python_rows = python_rows;
-        self.sight_changed = sight_changed;
+        self.table.python_rows = events.len();
+    }
+
+    /// Hidden and dead monsters are never mid-shot, nor show an icon.
+    fn tidy(&mut self, cx: &mut Cx, row: usize) {
+        let h = self.table.monsters[row];
+        let f = self.fact(cx.world, h);
+        self.holds_fire(cx.world, h);
+        if f.icon {
+            self.alerts_clear(cx, h);
+        }
     }
 
     /// `_fall_dead(t, rows, delta)`, each row for its own time.
@@ -939,7 +983,7 @@ impl MonsterAi {
             let mut new_vel = 0.0;
             let mut out_y = pos[1];
             if falling {
-                let delta = self.pace.delta[row];
+                let delta = self.pace.delta(row);
                 let fv = (vel + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
                 let mut new_y = pos[1] + fv * delta;
                 new_vel = fv;
@@ -951,15 +995,13 @@ impl MonsterAi {
             } else if settle {
                 out_y = target_y;
             }
-            let p = props(cx.world, h);
-            if !py_eq(p.get("_vel_y"), &Value::Float(new_vel)) {
-                cx.world
-                    .set_thing_property(h, "_vel_y", Value::Float(new_vel));
-            }
+            let slowed = self.falls_at(cx.world, h, new_vel);
             if falling || settle {
                 let out = [pos[0], out_y, pos[2]];
-                self.table.pos[row] = out;
+                self.table.put(row, out);
                 set_pos(cx.world, h, out);
+            } else if !slowed {
+                self.lies(cx.grid, row, pos);
             }
         }
     }
@@ -967,15 +1009,7 @@ impl MonsterAi {
     /// `_chase(...)`: awake monsters with a regular tick: gravity, target,
     /// step, shot timers.
     #[allow(clippy::too_many_arguments)]
-    fn chase(
-        &mut self,
-        cx: &mut Cx,
-        rows: &[usize],
-        aggro_row: &[i64],
-        pos32: &[[f32; 3]],
-        nearest: &mut Option<Vec<i32>>,
-        mut nearest_asked: bool,
-    ) {
+    fn chase(&mut self, cx: &mut Cx, rows: &[usize], aggro_row: &[i64]) {
         let k = rows.len();
         let n = self.table.count;
         let stage = fio_prof::Scope::new("ai: fall");
@@ -989,7 +1023,10 @@ impl MonsterAi {
             self.table.in_sight[row] = st.in_sight;
             self.table.vel_y[row] = st.vel_y;
         }
-        let mut p32: Vec<[f32; 3]> = rows.iter().map(|&r| pos32[r]).collect();
+        let mut p32: Vec<[f32; 3]> = rows.iter().map(|&r| self.table.pos32(r)).collect();
+        for (&row, &p) in rows.iter().zip(&p32) {
+            self.table.stood[row] = p;
+        }
 
         // ---- Gravity for ground monsters (one batched ground query) ----
         let mut gravity_y = vec![f64::NAN; k];
@@ -1025,7 +1062,7 @@ impl MonsterAi {
                     let foot = y - half;
                     let (stands, rest) = terrain::stands(foot, vel[i], g, hill);
                     if !stands {
-                        let delta = self.pace.delta[row];
+                        let delta = self.pace.delta(row);
                         let mut fv = (vel[i] + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
                         let mut new_foot = foot + fv * delta;
                         if new_foot <= g {
@@ -1061,32 +1098,29 @@ impl MonsterAi {
             .iter()
             .map(|&row| self.hunted(cx, self.table.monsters[row]).pos.to_array())
             .collect();
+        let mut asking: Vec<usize> = Vec::new();
         for (i, &row) in rows.iter().enumerate() {
-            if aggro_row[row] >= 0 {
-                target[i] = aggro_row[row] as i32;
-            } else if self.table.team[row] >= 0 {
-                if !hostile(self.table.side(row), Whom::Player) {
+            if aggro_row[i] >= 0 {
+                target[i] = aggro_row[i] as i32;
+            } else if self.table.side[row] != NO_SIDE {
+                if !hostile(side(self.table.side[row]), Whom::Player) {
                     target[i] = TARGET_NONE;
                     target_pos[i] = p32[i];
                 }
-                if !nearest_asked {
-                    *nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE);
-                    nearest_asked = true;
-                }
-                match nearest.as_ref() {
-                    Some(near) => {
-                        if near[row] >= 0 {
-                            target[i] = near[row];
-                        }
-                    }
-                    None => {
-                        let h = self.table.monsters[row];
-                        if let Some(found) = self.find_closest_enemy(cx, h, MONSTER_SIGHT_RANGE) {
-                            if let Some(&enemy) = self.table.row_of.get(&found) {
-                                target[i] = enemy as i32;
-                            }
-                        }
-                    }
+                asking.push(i);
+            }
+        }
+        if !asking.is_empty() {
+            self.note_world(cx.world);
+            // Each answer is worked out alone: the same on any number of
+            // threads.
+            let this = &*self;
+            let found = fio_par::map(&asking, crate::nearest::PARALLEL_MIN, |&i| {
+                this.nearest_of(rows[i], MONSTER_SIGHT_RANGE)
+            });
+            for (&i, enemy) in asking.iter().zip(found) {
+                if let Some(enemy) = enemy {
+                    target[i] = enemy as i32;
                 }
             }
         }
@@ -1132,8 +1166,6 @@ impl MonsterAi {
         // ---- Distance and sight, in the float32 the glm path used ----
         let mut dist_sq = vec![0f32; k];
         let mut in_sight = vec![false; k];
-        self.sight_changed.clear();
-        self.sight_changed.resize(n, false);
         for (i, &row) in rows.iter().enumerate() {
             let d = [
                 p32[i][0] - target_pos[i][0],
@@ -1148,12 +1180,13 @@ impl MonsterAi {
             in_sight[i] = dist_sq[i] <= SIGHT_SQ as f32;
             self.sight_changed[row] = in_sight[i] != self.table.in_sight[row];
             self.table.in_sight[row] = in_sight[i];
-            self.table.mode[row] = if in_sight[i] { MODE_CHASE } else { MODE_SEARCH };
+            let mode = if in_sight[i] { MODE_CHASE } else { MODE_SEARCH };
+            self.table.uses(row, mode);
         }
         for i in 0..k {
             if in_sight[i] {
                 let (dx, dz) = (target_pos[i][0] - p32[i][0], target_pos[i][2] - p32[i][2]);
-                face_direction(cx.world, self.table.monsters[rows[i]], dx as f64, dz as f64);
+                self.faces(cx.world, self.table.monsters[rows[i]], dx as f64, dz as f64);
             }
         }
 
@@ -1252,7 +1285,7 @@ impl MonsterAi {
             for (j, &i) in m.iter().enumerate() {
                 let d = direction[j];
                 let speed = (MONSTER_MOVE_SPEED * paces[j]) as f32;
-                let d32 = self.pace.delta[rows[i]] as f32;
+                let d32 = self.pace.delta(rows[i]) as f32;
                 let step = [d[0] * speed * d32, d[1] * speed * d32, d[2] * speed * d32];
                 let start = p32[i];
                 let full = [start[0] + step[0], start[1] + step[1], start[2] + step[2]];
@@ -1343,7 +1376,7 @@ impl MonsterAi {
                 ];
                 let progress =
                     (disp[0] * way[0] as f64 + disp[1] * way[1] as f64) + disp[2] * way[2] as f64;
-                let delta = self.pace.delta[rows[i]];
+                let delta = self.pace.delta(rows[i]);
                 progressed[j] = moved
                     && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * paces[j] * delta;
                 // Held on a portal, or pressed against a mouth that refuses
@@ -1424,7 +1457,7 @@ impl MonsterAi {
         for (i, &row) in rows.iter().enumerate() {
             let mut shoot = self.table.shoot_timer[row];
             let mut anim = self.table.anim_timer[row];
-            let delta = self.pace.delta[row];
+            let delta = self.pace.delta(row);
             let mut fired = false;
             if in_sight[i] {
                 shoot -= delta;
@@ -1500,7 +1533,7 @@ impl MonsterAi {
                 if !stepped[i] {
                     out[1] = gravity_y[i];
                 }
-                self.table.pos[row] = out;
+                self.table.put(row, out);
                 set_pos(cx.world, h, out);
             }
             if let Some(st) = self.states.get_mut(&h) {
@@ -1511,7 +1544,7 @@ impl MonsterAi {
                     st.vel_y = vel[i];
                 }
             }
-            set_render_flag(cx.world, h, "is_shooting", Value::Bool(shooting));
+            self.shoots(cx.world, h, shooting);
         }
         self.table.rays_cast = rays;
     }
@@ -1538,14 +1571,14 @@ impl MonsterAi {
                         side: 0,
                         dist: (dist_sq[m[i]] as f64).sqrt(),
                     };
-                    rec.blocked(self.pace.steps(self.pace.delta[row]));
+                    rec.blocked(self.pace.steps(self.pace.delta(row)));
                     self.chase_stuck.push((self.table.monsters[row], rec));
                 }
                 continue;
             }
             let (flying, turns) = (
                 self.table.flying[row],
-                self.pace.steps(self.pace.delta[row]),
+                self.pace.steps(self.pace.delta(row)),
             );
             let rec = &mut self.chase_stuck[at].1;
             if rec.sidestep > 0 {
@@ -1578,10 +1611,10 @@ impl MonsterAi {
     /// `_update_monster(thing, delta, player_pos)`.
     pub(crate) fn update_monster(&mut self, cx: &mut Cx, thing: Handle, delta: f64) {
         self.hunt_for(cx, thing);
-        let p = props(cx.world, thing);
+        let f = self.fact(cx.world, thing);
         if hidden(cx.world, thing) {
-            pop_prop(cx.world, thing, "is_shooting");
-            if truthy(props(cx.world, thing), "alert_icon") {
+            self.holds_fire(cx.world, thing);
+            if f.icon {
                 self.alerts_clear(cx, thing);
             }
             return;
@@ -1591,17 +1624,18 @@ impl MonsterAi {
         }
 
         // ---- Dead monsters: sprite falls ----
-        if truthy(p, "dead") {
-            pop_prop(cx.world, thing, "is_shooting");
-            if truthy(props(cx.world, thing), "alert_icon") {
+        if f.dead {
+            self.holds_fire(cx.world, thing);
+            if f.icon {
                 self.alerts_clear(cx, thing);
             }
             let p = props(cx.world, thing);
             let mut vel_y = get_f64_or(p, "_vel_y", 0.0);
             let pos = pos64(cx.world, thing);
+            let still = |vel_y: Option<&Value>| py_eq(vel_y, &Value::Float(0.0));
             match terrain::ground_under(cx.grid, pos[0], pos[2], pos[1]).0 {
                 Some(ground_y) => {
-                    let sprite_h = get_f64_or(p, "sprite_height", 128.0);
+                    let sprite_h = f.sprite_height;
                     let target_y = ground_y + sprite_h / 2.0;
                     if pos[1] > target_y + 1.0 {
                         vel_y += cx.gravity * delta;
@@ -1620,10 +1654,13 @@ impl MonsterAi {
                         if (pos[1] - target_y).abs() > 1.0 {
                             set_pos(cx.world, thing, [pos[0], target_y, pos[2]]);
                         }
-                        cx.world
-                            .set_thing_property(thing, "_vel_y", Value::Float(0.0));
+                        if !still(props(cx.world, thing).get("_vel_y")) {
+                            cx.world
+                                .set_thing_property(thing, "_vel_y", Value::Float(0.0));
+                        }
                     }
                 }
+                None if still(props(cx.world, thing).get("_vel_y")) => {}
                 None => {
                     cx.world
                         .set_thing_property(thing, "_vel_y", Value::Float(0.0));
@@ -1633,15 +1670,14 @@ impl MonsterAi {
         }
 
         // ---- Awake / triggered logic ----
-        if !truthy(p, "awake") {
-            if truthy(p, "triggered") {
+        if !f.awake {
+            if f.triggered {
                 return; // scripted ambush: waits for its I/O trigger
-            } else if !truthy_or(p, "wake_on_sight", true) {
-                cx.world
-                    .set_thing_property(thing, "awake", Value::Bool(true));
+            } else if !f.wake_on_sight {
+                self.wakes(cx.world, thing);
             } else {
                 let diff = cx.player.pos - pos32(cx.world, thing);
-                let mut woke = hunts_player(p) && (gdot(diff, diff) as f64) <= SIGHT_SQ;
+                let mut woke = f.hunts_player() && (gdot(diff, diff) as f64) <= SIGHT_SQ;
                 if !woke {
                     woke = self
                         .find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE)
@@ -1653,21 +1689,20 @@ impl MonsterAi {
                 if !woke {
                     return;
                 }
-                cx.world
-                    .set_thing_property(thing, "awake", Value::Bool(true));
+                self.wakes(cx.world, thing);
             }
         }
 
         // ---- Kill input handling ----
-        if pop_prop(cx.world, thing, "_kill").is_some_and(|v| v.truthy()) {
-            set_render_flag(cx.world, thing, "dead", Value::Bool(true));
-            pop_prop(cx.world, thing, "is_shooting");
+        if f.has_kill && pop_prop(cx.world, thing, "_kill").is_some_and(|v| v.truthy()) {
+            self.dies(cx.world, thing);
+            self.holds_fire(cx.world, thing);
             self.died(cx, thing);
             self.note(|| format!("{} was killed by an input", name_of(cx.world, thing)));
             return;
         }
 
-        let flying = monster_type(props(cx.world, thing)) == "flying";
+        let flying = f.flying;
         let mut thing_pos = pos32(cx.world, thing);
         self.state_for(cx.world, thing);
 
@@ -1681,13 +1716,13 @@ impl MonsterAi {
         }
 
         // ---- Off to fetch health or ammo (`crate::supplies`) ----
-        if self.errand(cx, thing, flying, delta) {
+        if f.supplied && self.errand(cx, thing, flying, delta) {
             return;
         }
 
         // ---- Notarget: skip all player-targeting when the cheat is on ----
-        if cx.player.notarget || truthy(props(cx.world, thing), "non_hostile") {
-            set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
+        if cx.player.notarget || f.non_hostile {
+            self.shoots(cx.world, thing, false);
             let was_in_sight = {
                 let st = self.states.get_mut(&thing).expect("state");
                 st.anim_timer = 0.0;
@@ -1707,7 +1742,7 @@ impl MonsterAi {
         }
 
         // ---- Target name override (set via I/O settarget input) ----
-        let ally = !hunts_player(props(cx.world, thing));
+        let ally = !f.hunts_player();
         let mut override_target: Option<Vec3> = None;
         let mut target_entity: Option<Handle> = None;
         match props(cx.world, thing).get("target_name") {
@@ -1765,7 +1800,7 @@ impl MonsterAi {
                                 aggro_monster = Some(a)
                             }
                             _ => {
-                                pop_prop(cx.world, thing, "_aggro_target");
+                                self.forgives(cx.world, thing);
                             }
                         }
                     }
@@ -1859,7 +1894,7 @@ impl MonsterAi {
 
         if distance_sq <= SIGHT_SQ {
             let to = target_pos - thing_pos;
-            face_direction(cx.world, thing, to.x as f64, to.z as f64);
+            self.faces(cx.world, thing, to.x as f64, to.z as f64);
             // ---- Entered sight range ----
             if !self.states[&thing].in_sight {
                 self.states.get_mut(&thing).expect("state").in_sight = true;
@@ -1909,7 +1944,7 @@ impl MonsterAi {
                     let d = to / dir_len as f32;
                     direction = if flying { Some(d) } else { self.flatten(d) };
                 }
-                let pace = crate::props::pace(props(cx.world, thing));
+                let pace = f.speed;
                 match direction {
                     // Through an open portal pair: it holds its line on the
                     // aperture, and is never stuck.
@@ -1967,7 +2002,7 @@ impl MonsterAi {
             }
 
             if place {
-                set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
+                self.shoots(cx.world, thing, false);
                 return;
             }
 
@@ -2009,7 +2044,7 @@ impl MonsterAi {
                 }
                 _ => false,
             };
-            set_render_flag(cx.world, thing, "is_shooting", Value::Bool(shooting));
+            self.shoots(cx.world, thing, shooting);
         } else {
             self.out_of_sight(cx, thing, flying, delta, aggro_monster);
         }
@@ -2026,7 +2061,7 @@ impl MonsterAi {
             thing_pos.z as f64,
             thing_pos.y as f64 + 10.0,
         );
-        let half_height = get_f64_or(props(cx.world, thing), "sprite_height", 128.0) / 2.0;
+        let half_height = self.fact(cx.world, thing).sprite_height / 2.0;
         if let Some(ground_y) = ground {
             let foot_y = thing_pos.y as f64 - half_height;
             let (stands, rest) = terrain::stands(foot_y, vel_y, ground_y, hill);
@@ -2079,13 +2114,13 @@ impl MonsterAi {
             self.states.get_mut(&thing).expect("state").in_sight = false;
             self.sight_lost(cx, thing, aggro_monster);
         }
-        set_render_flag(cx.world, thing, "is_shooting", Value::Bool(false));
+        self.shoots(cx.world, thing, false);
         if let Some(st) = self.states.get_mut(&thing) {
             st.anim_timer = 0.0;
         }
         // An aggro target out of range is dropped.
         if aggro_monster.is_some() {
-            pop_prop(cx.world, thing, "_aggro_target");
+            self.forgives(cx.world, thing);
         }
         self.chase_stuck_pop(thing);
         self.search(cx, thing, flying, delta);
@@ -2107,13 +2142,13 @@ impl MonsterAi {
     ) -> (Vec3, Vec3) {
         let monster_eye = v3(
             thing_pos.x as f64,
-            thing_pos.y as f64 + monster_eye_rise(props(cx.world, thing)),
+            thing_pos.y as f64 + self.fact(cx.world, thing).eye_rise,
             thing_pos.z as f64,
         );
         let target_eye = match aggro {
             Some(a) => v3(
                 target_pos.x as f64,
-                target_pos.y as f64 + monster_eye_rise(props(cx.world, a)),
+                target_pos.y as f64 + self.fact(cx.world, a).eye_rise,
                 target_pos.z as f64,
             ),
             None => v3(
@@ -2140,7 +2175,7 @@ impl MonsterAi {
     /// `_sight_lost(thing, aggro_monster, distance_sq)`.
     fn sight_lost(&mut self, cx: &mut Cx, thing: Handle, aggro_monster: Option<Handle>) {
         self.sight_changed_alert(cx, thing, false, aggro_monster);
-        if !hunts_player(props(cx.world, thing)) {
+        if !self.fact(cx.world, thing).hunts_player() {
             self.back_to_post(cx, thing);
         } else if aggro_monster.is_none() {
             cx.host.fire_output(cx.world, thing, "OnLostPlayer");
@@ -2241,13 +2276,12 @@ impl MonsterAi {
                 }
                 // ---- Check for crossfire (Doom-style infighting) ----
                 let row = if table_crossfire {
-                    self.table.row_of.get(&thing).copied()
+                    self.roll.row(thing)
                 } else {
                     None
                 };
                 let victim = match row {
                     Some(row) => self
-                        .table
                         .crossfire(cx.world, row, start, end)
                         .map(|r| self.table.monsters[r]),
                     None => self.find_monster_in_crossfire(cx, thing, from, to),
@@ -2323,7 +2357,7 @@ impl MonsterAi {
         if let Some(row) = g {
             return self.gravity_floor_clamp(cx.grid, row, pos);
         }
-        let half = monster_sprite_height(props(cx.world, thing)) * 0.5;
+        let half = self.fact(cx.world, thing).sprite_height * 0.5;
         let at = terrain::ground_under(cx.grid, pos.x as f64, pos.z as f64, pos.y as f64 + half);
         if let Some(ground) = at.0 {
             if (pos.y as f64) - half < ground {
@@ -2344,183 +2378,103 @@ impl MonsterAi {
         thing: Handle,
         max_range: f64,
     ) -> Option<Handle> {
-        if side(props(cx.world, thing)) == Side::None {
+        let me = self.fact(cx.world, thing);
+        if me.side == NO_SIDE {
             return None; // takes no side
         }
-        if self.columns_for_asking(cx.world) {
-            let t = &self.table;
-            if let Some(&row) = t.row_of.get(&thing) {
-                let same = usize::try_from(t.team[row]).is_ok_and(|code| {
-                    team(props(cx.world, thing)) == Some(t.team_names[code].as_str())
-                });
-                if same && !t.dead[row] && !t.hidden[row] {
-                    let found = self.with_field(|f| nearest_enemy_of(f, row, max_range));
-                    return usize::try_from(found).ok().map(|r| t.monsters[r]);
-                }
-            }
-        }
-        self.find_closest_enemy_scalar(cx.world, thing, max_range)
-    }
-
-    /// The table's columns as [`crate::nearest`] reads them.
-    fn with_field<R>(&self, search: impl FnOnce(Field<'_>) -> R) -> R {
+        self.columns_for_asking(cx.world);
+        let row = self.roll.row(thing)?;
         let t = &self.table;
-        let n = t.count;
-        let alive: Vec<bool> = (0..n).map(|r| !(t.dead[r] || t.hidden[r])).collect();
-        let side: Vec<Side<i32>> = (0..n).map(|r| t.side(r)).collect();
-        search(Field {
-            pos: &t.pos[..n],
-            side: &side,
-            non_hostile: &t.non_hostile[..n],
-            alive: &alive,
-        })
+        let as_read = t.side[row] == me.side && !(t.dead[row] || t.hidden[row] || t.parked[row]);
+        let found = match as_read {
+            true => self.nearest_of(row, max_range),
+            false => self.nearest_now(cx.world, row, max_range),
+        };
+        found.map(|row| self.roll.monsters()[row])
     }
 
-    /// The dense pass's `_enemy_batch`: every monster's nearest enemy, over
-    /// the table it has just read.
-    fn enemy_batch(&mut self, cx: &mut Cx, max_range: f64) -> Option<Vec<i32>> {
-        if self.table.count == 0 {
-            return None;
-        }
-        self.note_asked(cx.world);
-        Some(self.with_field(|f| nearest_enemy_rows(f, max_range)))
+    /// The World is noted as it is now, for [`Self::columns_for_asking`].
+    fn note_world(&mut self, world: &mut World) {
+        self.sync(world);
+        self.note_asked(world);
+        self.asked = true;
     }
 
     /// The table ready for a monster of its own to ask for its nearest enemy:
-    /// read again if anything that matters has changed since one last asked.
-    /// (What was asked first in a tick finds it as it is.) False without
-    /// monsters.
-    fn columns_for_asking(&mut self, world: &World) -> bool {
-        if self.tick_monsters.is_empty() {
-            return false;
+    /// gathered again if anything that matters has changed since one last
+    /// asked. (What was asked first in a tick finds it as it is.)
+    fn columns_for_asking(&mut self, world: &mut World) {
+        self.sync(world);
+        let news = !self.note_asked(world);
+        if std::mem::replace(&mut self.asked, true) && news {
+            self.gather(world);
         }
-        let t = &self.table;
-        let mut stale = t.monsters[..t.count] != self.tick_monsters[..];
-        let mut asked = self.asked.take();
-        let news = match &mut asked {
-            Some(asked) => !self.is_as_asked(world, asked),
-            None => true,
-        };
-        stale |= news && asked.is_some();
-        if stale {
-            self.table.gather(world, &self.tick_monsters);
-        }
-        self.asked = asked;
-        if news {
-            self.note_asked(world);
-        }
-        self.table.count > 0
     }
 
-    /// Whether the monsters are as `asked` has them; a record written since
-    /// to the same end is noted.
-    fn is_as_asked(&self, world: &World, asked: &mut Asked) -> bool {
-        asked.revision.len() == self.tick_monsters.len()
-            && self.tick_monsters.iter().enumerate().all(|(i, &h)| {
-                let Some(r) = world.things.row(h) else {
-                    return false;
+    /// The nearest living enemy of the monster in `row` within `range`, the
+    /// first of those as near, all of them where the table has them. (After
+    /// a [`MonsterAi::sync`].)
+    fn nearest_of(&self, row: usize, range: f64) -> Option<usize> {
+        let t = &self.table;
+        let mut best = Best::within(t.pos[row], range);
+        let me = side(t.side[row]);
+        // (Those that are not where the table has them are asked apart.)
+        self.roll.living.outward(
+            t.pos[row],
+            &mut best,
+            |best, h| {
+                let whom = Whom::Monster {
+                    side: side(h.side),
+                    non_hostile: h.non_hostile,
                 };
-                if asked.pos[i] != world.things.pos[r].to_array() {
-                    return false;
+                let moved = self.roll.is_queued(Queue::Table, h.row as usize);
+                if !h.hidden && !moved && hostile(me, whom) {
+                    best.offer(h.pos, h.row);
                 }
-                let (dead, hidden, code) = asked.said[i];
-                if hidden != world.things.hidden(r) {
-                    return false;
-                }
-                let revision = revision_of(world, r);
-                if revision.is_some() && revision == asked.revision[i] {
-                    return true;
-                }
-                let p = &world.things.props[r];
-                let was = usize::try_from(code).ok().map(|c| asked.teams[c].as_str());
-                let same = (dead, was) == (truthy(p, "dead"), team(p));
-                if same {
-                    asked.revision[i] = revision;
-                }
-                same
-            })
-    }
-
-    /// Note the world as it is now for [`Self::is_as_asked`]: of a record not
-    /// written since the table read it, what the table has.
-    fn note_asked(&mut self, world: &World) {
-        let t = &self.table;
-        let mut asked = self.asked.take().unwrap_or_default();
-        asked.revision.clear();
-        asked.pos.clear();
-        asked.said.clear();
-        asked.teams.clone_from(&t.team_names);
-        for (i, &h) in self.tick_monsters.iter().enumerate() {
-            let r = world.things.row(h);
-            let revision = r.and_then(|r| revision_of(world, r));
-            asked.revision.push(revision);
-            asked.pos.push(pos64(world, h));
-            let hidden = r.is_some_and(|r| world.things.hidden(r));
-            if t.count > i && t.monsters[i] == h && t.is_read(i, revision) {
-                asked.said.push((t.dead[i], hidden, t.team[i]));
-                continue;
-            }
-            let p = props(world, h);
-            let teams = &mut asked.teams;
-            let code = team(p).map_or(-1, |name| {
-                let known = teams.iter().position(|t| t == name);
-                known.unwrap_or_else(|| {
-                    teams.push(name.to_string());
-                    teams.len() - 1
-                }) as i32
-            });
-            asked.said.push((truthy(p, "dead"), hidden, code));
-        }
-        self.asked = Some(asked);
-    }
-
-    /// `_find_closest_enemy_scalar(thing, my_team, max_range)`.
-    pub(crate) fn find_closest_enemy_scalar(
-        &self,
-        world: &World,
-        thing: Handle,
-        max_range: f64,
-    ) -> Option<Handle> {
-        let me = side(props(world, thing));
-        if me == Side::None {
-            return None;
-        }
-        let my_pos = pos32(world, thing);
-        let mut best_dist_sq = f64::INFINITY;
-        let mut best = None;
-        let max_range_sq = max_range * max_range;
-        for &t in &self.tick_monsters {
-            if t == thing {
-                continue;
-            }
-            let p = props(world, t);
-            if truthy(p, "dead") || hidden(world, t) {
-                continue;
-            }
+            },
+            |best, least| best.reaches(least),
+        );
+        for &r in self.roll.waiting(Queue::Table) {
+            let o = r as usize;
             let whom = Whom::Monster {
-                side: side(p),
-                non_hostile: truthy(p, "non_hostile"),
+                side: side(t.side[o]),
+                non_hostile: t.non_hostile[o],
             };
-            if !hostile(me, whom) {
-                continue;
-            }
-            let diff = my_pos - pos32(world, t);
-            let dist_sq = gdot(diff, diff) as f64;
-            if dist_sq > max_range_sq {
-                continue;
-            }
-            if dist_sq < best_dist_sq {
-                best_dist_sq = dist_sq;
-                best = Some(t);
+            if !(t.dead[o] || t.hidden[o] || t.parked[o]) && hostile(me, whom) {
+                best.offer(t.pos[o], r);
             }
         }
-        best
+        best.row()
+    }
+
+    /// `_find_closest_enemy_scalar(thing, my_team, max_range)`: the same, all
+    /// of them where the World has them.
+    pub(crate) fn nearest_now(&self, world: &World, row: usize, range: f64) -> Option<usize> {
+        let h = self.roll.monsters()[row];
+        let at = pos64(world, h);
+        let me = side(self.fact(world, h).side);
+        let mut best = Best::within(at, range);
+        self.roll.living.outward(
+            at,
+            &mut best,
+            |best, h| {
+                let whom = Whom::Monster {
+                    side: side(h.side),
+                    non_hostile: h.non_hostile,
+                };
+                if !h.hidden && h.row as usize != row && hostile(me, whom) {
+                    best.offer(h.pos, h.row);
+                }
+            },
+            |best, least| best.reaches(least),
+        );
+        best.row()
     }
 
     /// `_find_monster_in_crossfire(shooter, ray_start, ray_end)`.
     fn find_monster_in_crossfire(
-        &self,
-        cx: &Cx,
+        &mut self,
+        cx: &mut Cx,
         shooter: Handle,
         ray_start: Vec3,
         ray_end: Vec3,
@@ -2531,40 +2485,37 @@ impl MonsterAi {
             return None;
         }
         let ray_dir = ray_dir / ray_len as f32;
-        let mut best_t = ray_len;
-        let mut best = None;
-        let shooter_team = team(props(cx.world, shooter));
-        for &t in &self.tick_monsters {
-            if t == shooter {
-                continue;
+        let own = self.fact(cx.world, shooter).side;
+        let me = self.roll.row(shooter);
+        self.sync(cx.world);
+        let mut best = (ray_len, usize::MAX);
+        let radius = 80.0f64;
+        let pad = radius + 1.0;
+        let (a, b) = (ray_start, ray_end);
+        let lo = [a.x.min(b.x), a.z.min(b.z)].map(|v| f64::from(v) - pad);
+        let hi = [a.x.max(b.x), a.z.max(b.z)].map(|v| f64::from(v) + pad);
+        self.roll.living.each(lo, hi, |h| {
+            let row = h.row as usize;
+            if h.hidden || Some(row) == me || (own != NO_SIDE && h.side == own) {
+                return;
             }
-            let p = props(cx.world, t);
-            if truthy(p, "dead") || hidden(cx.world, t) {
-                continue;
-            }
-            if let (Some(a), Some(b)) = (shooter_team, team(p)) {
-                if a == b {
-                    continue;
-                }
-            }
-            let radius = 80.0f64;
-            let at = pos64(cx.world, t);
-            let center = v3(at[0], at[1] + monster_body_rise(p), at[2]);
+            let rise = MONSTER_BODY_RISE * self.roll.fact(row).sprite_height;
+            let center = v3(h.pos[0], h.pos[1] + rise, h.pos[2]);
             let oc = ray_start - center;
             let a = gdot(ray_dir, ray_dir) as f64;
             let b = 2.0 * gdot(oc, ray_dir) as f64;
             let c = gdot(oc, oc) as f64 - radius * radius;
             let disc = b * b - 4.0 * a * c;
             if disc < 0.0 {
-                continue;
+                return;
             }
             let hit_t = (-b - disc.sqrt()) / (2.0 * a);
-            if 0.0 < hit_t && hit_t < best_t {
-                best_t = hit_t;
-                best = Some(t);
+            // (The first of those as near.)
+            if 0.0 < hit_t && hit_t < ray_len && (hit_t, row) < best {
+                best = (hit_t, row);
             }
-        }
-        best
+        });
+        self.roll.monsters().get(best.1).copied()
     }
 
     /// `_apply_monster_damage(victim, damage, attacker, source)`, by `blow`,
@@ -2588,8 +2539,8 @@ impl MonsterAi {
             .map_or(Some(100), py_int)
             .unwrap_or(100);
         let new_health = health - damage;
-        cx.world
-            .set_thing_property(victim, "health", Value::Int(new_health));
+        // (Its fact says nothing of that.)
+        self.set_key(cx.world, victim, "health", Value::Int(new_health), |_| {});
         cx.host
             .fire_output_by(cx.world, victim, "OnDamaged", blow.by);
         self.note(|| {
@@ -2600,19 +2551,17 @@ impl MonsterAi {
             )
         });
         if new_health <= 0 {
-            set_render_flag(cx.world, victim, "dead", Value::Bool(true));
-            pop_prop(cx.world, victim, "is_shooting");
-            pop_prop(cx.world, victim, "_aggro_target");
+            self.dies(cx.world, victim);
+            self.holds_fire(cx.world, victim);
+            self.forgives(cx.world, victim);
             self.died(cx, victim);
             cx.host.fire_output_by(cx.world, victim, "OnDeath", blow.by);
             self.note(|| format!("{} DIED", name_of(cx.world, victim)));
         } else if let Some(attacker) = attacker {
             // Retaliate: aggro toward the attacker (an investigation is over).
-            cx.world
-                .set_thing_property(victim, "_aggro_target", Value::Int(owner_key(attacker)));
+            self.turns_on(cx.world, victim, attacker);
             self.end_investigation(cx, victim);
-            cx.world
-                .set_thing_property(victim, "awake", Value::Bool(true));
+            self.wakes(cx.world, victim);
             self.note(|| {
                 let [v, a] = [victim, attacker].map(|m| name_of(cx.world, m));
                 format!("{v} was shot by {a} and turns on it")

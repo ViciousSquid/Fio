@@ -182,6 +182,33 @@ impl Journal {
         result
     }
 
+    /// [`Journal::drain`] as it was recorded, into `out`: a row once for each
+    /// write, with what the consumer does not watch left out. For one that
+    /// looks many times a tick, for a few rows each time. False: it fell too
+    /// far behind, and `out` is empty.
+    pub fn read(&mut self, c: Cursor, out: &mut Vec<(Row, u8)>) -> bool {
+        out.clear();
+        let head = self.base + self.log.len() as u64;
+        if c.journal != self.uid {
+            return false;
+        }
+        let Some((next, watch)) = self.consumers.get_mut(&c.id) else {
+            return false;
+        };
+        let from = std::mem::replace(next, head);
+        if from == head {
+            return true;
+        }
+        let near = (head - from) as usize <= PENDING_LIMIT;
+        if near {
+            let new = &self.log[(from - self.base) as usize..];
+            let watched = new.iter().map(|&(row, flags)| (row, flags & *watch));
+            out.extend(watched.filter(|&(_, flags)| flags != 0));
+        }
+        self.trim();
+        near
+    }
+
     /// Drop the prefix every consumer has seen; cap runaway growth.
     fn trim(&mut self) {
         let head = self.base + self.log.len() as u64;
@@ -250,6 +277,25 @@ mod tests {
         assert_eq!(j.drain(lazy), Drained::Overflow);
         j.record(1, MOVED);
         assert_eq!(j.drain(lazy), Drained::Rows(vec![(1, MOVED)]));
+    }
+
+    #[test]
+    fn read_gives_each_write_as_it_was_made() {
+        let mut j = Journal::new();
+        let a = j.subscribe(MOVED | STATE);
+        let mut out = vec![(9, 9)];
+        assert!(j.read(a, &mut out) && out.is_empty());
+        j.record(3, MOVED | FACING);
+        j.record(4, FACING);
+        j.record(3, STATE);
+        assert!(j.read(a, &mut out));
+        assert_eq!(out, [(3, MOVED), (3, STATE)]);
+        assert!(j.read(a, &mut out) && out.is_empty());
+        for i in 0..PENDING_LIMIT as u32 + 1 {
+            j.record(i, STATE);
+        }
+        assert!(!j.read(a, &mut out) && out.is_empty(), "too far behind");
+        assert!(j.read(a, &mut out), "and from there on as ever");
     }
 
     #[test]

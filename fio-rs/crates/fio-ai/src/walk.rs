@@ -3,11 +3,10 @@
 //! it walk, and the AI sits that monster's next pass out, so the two never
 //! both move it. One whose AI is off (`disabled`) can be walked as well.
 
-use fio_json::Value;
 use fio_math::Vec3;
 use fio_world::{Handle, World};
 
-use crate::ai::{pos32, pos64, props, set_pos_v, set_render_flag, Cx, MonsterAi};
+use crate::ai::{pos32, pos64, props, set_pos_v, Cx, MonsterAi};
 use crate::facing::face_direction;
 use crate::host::MONSTER_KIND;
 use crate::props::{monster_type, truthy};
@@ -52,7 +51,7 @@ impl MonsterAi {
         }
         let flying = monster_type(p) == "flying";
         if truthy(p, "is_shooting") {
-            set_render_flag(cx.world, monster, "is_shooting", Value::Bool(false));
+            self.shoots(cx.world, monster, false);
         }
         self.walked.insert(monster);
         self.state_for(cx.world, monster);
@@ -84,13 +83,8 @@ impl MonsterAi {
             self.gravity.current = None;
         }
         // The table the AI and the bodies read.
-        if let Some(&row) = self
-            .table
-            .row_of
-            .get(&monster)
-            .filter(|&&r| r < self.table.count)
-        {
-            self.table.pos[row] = pos64(cx.world, monster);
+        if let Some(row) = self.roll.row(monster) {
+            self.table.put(row, pos64(cx.world, monster));
         }
         true
     }

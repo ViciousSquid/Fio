@@ -309,12 +309,13 @@ impl MonsterAi {
     /// [`Self::restore_moves`] brings back the save's.
     pub fn restore_states(&mut self, world: &mut World, states: Vec<(Handle, MonsterState)>) {
         self.states = states.into_iter().collect();
+        self.stir_all();
         self.alerts.rebuild = true;
         self.chase_stuck.clear();
         self.knockback.clear();
         // (Whose turn it is and what time is owed, from the start: a save
         // loaded twice goes on alike both times.)
-        self.pace = Default::default();
+        self.pace.restart();
         self.gravity_reset(world);
     }
 

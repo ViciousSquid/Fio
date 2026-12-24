@@ -754,6 +754,11 @@ impl World {
     pub fn drain_things(&mut self, c: Cursor) -> Drained {
         self.thing_journal.drain(c)
     }
+    /// [`World::drain_things`] write by write, into `out`
+    /// ([`crate::journal::Journal::read`]).
+    pub fn read_things(&mut self, c: Cursor, out: &mut Vec<(crate::journal::Row, u8)>) -> bool {
+        self.thing_journal.read(c, out)
+    }
 }
 
 #[cfg(test)]

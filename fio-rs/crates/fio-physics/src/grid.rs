@@ -473,6 +473,9 @@ pub struct SpatialGrid {
     /// The grid is to be filed again when the tick ends.
     refile_after: bool,
     pub populations: u64,
+    /// Moves on when what stands still, brushes or terrain, may have changed
+    /// ([`still`](SpatialGrid::still)).
+    still: u64,
     terrain: Option<Arc<dyn Terrain>>,
     /// Monsters see brushes only, as Python's do: for the comparison with it
     /// (fio-diff), never for a game.
@@ -554,6 +557,7 @@ impl SpatialGrid {
 
     /// `clear()`.
     pub fn clear(&mut self) {
+        self.still += 1;
         self.handles.clear();
         self.bounds.clear();
         self.aabb.clear();
@@ -578,6 +582,7 @@ impl SpatialGrid {
     }
 
     fn push_row(&mut self, h: Handle, c: Collider, passes: u32) -> u32 {
+        self.still += 1;
         let row = self.handles.len() as u32;
         self.handles.push(h);
         self.bounds.push(c.bounds);
@@ -1495,6 +1500,7 @@ impl SpatialGrid {
 
     /// `set_terrain`.
     pub fn set_terrain(&mut self, terrain: Option<Arc<dyn Terrain>>) {
+        self.still += 1;
         self.terrain = terrain;
     }
     /// The terrain bodies can stand on now (solid), or `None`.
@@ -1854,6 +1860,21 @@ impl SpatialGrid {
             }
         }
         false
+    }
+
+    /// The answer of a [`raycast_down`](Self::raycast_down) with nothing that
+    /// can move over the point ([`moving_over`](Self::moving_over)), and the
+    /// terrain's, stay what they are until this number changes.
+    pub fn still(&self) -> u64 {
+        self.still
+    }
+
+    /// Whether a mover or a door is filed over `(x, z)`, or off its travel
+    /// and so perhaps there: what is solid there may be elsewhere next tick.
+    pub fn moving_over(&self, x: f64, z: f64) -> bool {
+        let cell = (floor_i(x / self.cell_size), floor_i(z / self.cell_size));
+        !self.off_range.is_empty()
+            || (!self.movers.is_empty() && self.movers_by_cell.contains_key(&cell))
     }
 
     /// `raycast_down(x, z, start_y, passes)`: the highest solid top at or

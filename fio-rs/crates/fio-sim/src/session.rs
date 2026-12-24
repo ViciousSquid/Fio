@@ -379,8 +379,6 @@ pub struct PlaySession {
     /// Where bodies and monsters meet after each Soma step
     /// (`monster_ai.physics`, `crate::monster_physics`).
     pub meet: crate::monster_physics::MonsterPhysics,
-    /// Scratch: the monsters the meeting pass is given.
-    meet_monsters: Vec<fio_world::Handle>,
     /// Scratch: the bodies that crossed a cell on the last step, and the
     /// physics Props among them.
     crossed_bodies: Vec<ObjectRef>,
@@ -685,7 +683,6 @@ impl PlaySession {
             cutscene: Default::default(),
             props: Default::default(),
             meet: Default::default(),
-            meet_monsters: Vec::new(),
             crossed_bodies: Vec::new(),
             crossed: Vec::new(),
             body_colliders: Vec::new(),
@@ -1145,6 +1142,7 @@ impl PlaySession {
         // The session's own journal cursors go with it.
         self.grid.detach(world);
         self.props.detach(world);
+        self.monsters.detach(world);
         (self.grid.take_prep(), kept)
     }
 
@@ -1986,9 +1984,6 @@ impl PlaySession {
         // monsters.
         if !self.monsters.handles().is_empty() && self.meet.begin(&self.props.soma, true) {
             let _span = fio_prof::Scope::new("monster physics");
-            let mut handles = std::mem::take(&mut self.meet_monsters);
-            handles.clear();
-            handles.extend_from_slice(self.monsters.handles());
             let (meet, physics) = (&mut self.meet, &mut self.props);
             let now = self.clock;
             judged!(
@@ -1998,11 +1993,10 @@ impl PlaySession {
                     &mut self.gameplay,
                     &self.grid,
                     now,
-                    |ai, cx| meet.pass(ai, cx, &handles, physics),
+                    |ai, cx| meet.pass(ai, cx, physics),
                 )
             );
             self.props.flush_writes(world, &mut self.write_log);
-            self.meet_monsters = handles;
         }
         // `prop_runtime.sync_physics_positions()`: the Prop index takes the
         // bodies that crossed a cell back into line, and the crossed-cell

@@ -12,7 +12,7 @@ use fio_json::{Map, Value};
 use fio_math::Vec3;
 use fio_world::{Handle, World};
 
-use crate::ai::{gdot, pos32, props, set_pos_v, set_render_flag, v3, Cx, MonsterAi};
+use crate::ai::{gdot, pos32, props, set_pos_v, v3, Cx, MonsterAi};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::inventory;
@@ -203,7 +203,7 @@ impl MonsterAi {
         };
         let target = v3(at[0], at[1], at[2]);
         self.chase_stuck_pop(monster);
-        set_render_flag(cx.world, monster, "is_shooting", Value::Bool(false));
+        self.shoots(cx.world, monster, false);
         let moved = self.walk(cx, monster, target, here, flying, delta);
         let now = pos32(cx.world, monster);
         let left = if flying {

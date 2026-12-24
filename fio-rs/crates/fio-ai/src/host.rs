@@ -11,9 +11,9 @@
 //! player health, a projectile store and a noise log, which is all the
 //! crate's own tests and a minimal simulation need.
 
+use crate::supplies::Want;
 use fio_json::Map;
 use fio_math::Vec3;
-use crate::supplies::Want;
 use fio_world::{Handle, World};
 
 use crate::blow::{Blow, By};
@@ -101,6 +101,14 @@ impl NoiseLog {
             .cloned()
             .collect()
     }
+}
+
+/// [`MonsterHost::noise_stamp`], of the noises that last.
+pub fn stamp_of<'a>(events: impl Iterator<Item = &'a NoiseEvent>) -> u64 {
+    // (FNV-1a, of when each was: they are kept in the order they were made.)
+    events.fold(0xcbf2_9ce4_8422_2325, |hash, e| {
+        (hash ^ e.time.to_bits()).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// A door's published state (`engine.mover_table.Doors` row), as a walking
@@ -245,6 +253,10 @@ pub trait MonsterHost {
     fn noise_events(&self, _max_age: f64) -> Vec<NoiseEvent> {
         Vec::new()
     }
+    /// A number that is another one after a new noise (or an old one's end).
+    fn noise_stamp(&self, max_age: f64) -> u64 {
+        stamp_of(self.noise_events(max_age).iter())
+    }
     /// Whether `get_recent_noise_events(max_age)` is non-empty.
     fn has_noise(&self, max_age: f64) -> bool {
         !self.noise_events(max_age).is_empty()
@@ -313,7 +325,9 @@ pub trait MonsterHost {
     /// The health and ammo `monster` began with.
     fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
         let p = props_of(world, monster);
-        p.map_or((0, 0), |p| (crate::supplies::health(p), crate::supplies::ammo(p)))
+        p.map_or((0, 0), |p| {
+            (crate::supplies::health(p), crate::supplies::ammo(p))
+        })
     }
     /// The nearest pickup within `range` of `at` that gives what is wanted
     /// (health, ammo), `clear` to get to, other than `not`.
