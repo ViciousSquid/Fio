@@ -29,8 +29,11 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const FACE_STRIDE: u64 = 256;
 /// The shader's light count (`gfx::MAX_LIGHTS`): the slot of each.
 const PACKED: usize = 128;
-/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces.
-const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16;
+/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces,
+/// one `vec4<f32>` of how the edges are read.
+const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16 + 16;
+/// Where the last is.
+const EDGES_AT: usize = BLOCK_BYTES - 16;
 
 pub struct Shadows {
     device: wgpu::Device,
@@ -38,6 +41,10 @@ pub struct Shadows {
     /// `[Renderer] shadows_enabled` and `shadow_map_size`.
     enabled: bool,
     default_size: u32,
+    /// The most a lamp's own map size may be, and how soft its shadow's edge
+    /// is read (`Knob::ShadowLimit`, `Knob::ShadowEdges`).
+    size_limit: u32,
+    edges: f32,
     /// The brushes' casters and the models', and their buffers.
     pools: [CasterPool; 2],
     pool_bufs: [wgpu::Buffer; 2],
@@ -70,6 +77,8 @@ pub struct Shadows {
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
     args_buf: wgpu::Buffer,
+    /// The eye of the 3D view being made ready (set by the renderer).
+    pub eye: [f64; 3],
     /// Bumped when the array is made again: the light group must be too.
     pub bind_version: u64,
     /// Faces drawn by the last `prepare` (Debug, tests).
@@ -267,6 +276,8 @@ impl Shadows {
             queue: queue.clone(),
             enabled: true,
             default_size: sm::SHADOW_MAP_SIZE,
+            size_limit: sm::SHADOW_MAP_SIZE_MAX as u32,
+            edges: 2.0,
             pools: Default::default(),
             pool_bufs: ["shadow casters", "shadow models"]
                 .map(|l| buffer(device, l, 16, wgpu::BufferUsages::VERTEX)),
@@ -295,6 +306,7 @@ impl Shadows {
             face_bind,
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
             bind_version: 0,
+            eye: [0.0; 3],
             faces_drawn_last: 0,
             sun: super::sun_map::SunMap::new(device, queue),
             sun_box_seen: None,
@@ -335,6 +347,29 @@ impl Shadows {
             self.enabled = enabled;
             self.default_size = size;
             self.version += 1;
+            self.let_go();
+        }
+    }
+
+    /// Settings > Advanced > Shadow quality: the largest map a lamp may ask for, how
+    /// many lamps have one, and how their edges are read.
+    pub fn set_limits(&mut self, size: u32, lamps: usize, edges: f32) {
+        (self.size_limit, self.edges) = (size, edges);
+        self.picked.set_budget(lamps);
+        self.version += 1;
+        self.let_go();
+    }
+
+    /// The maps made anew, at the size that is now asked for, when next
+    /// drawn (the array only grows by itself); none while shadows are off.
+    fn let_go(&mut self) {
+        (self.array, self.layers, self.sample_view) = depth_array(&self.device, 1, 1);
+        (self.array_size, self.array_slots) = (1, 1);
+        self.drawn = Default::default();
+        self.bind_version += 1;
+        if !self.enabled {
+            self.sun.want = None;
+            self.sun.let_go();
         }
     }
 
@@ -347,6 +382,9 @@ impl Shadows {
                 size: w.size.clamp(512, 8192),
                 ..w
             });
+        if self.sun.want.is_none() {
+            self.sun.let_go();
+        }
     }
 
     /// Write the block when it differs from what the buffer holds.
@@ -441,6 +479,9 @@ fn initial_block() -> Vec<u8> {
         for v in [1.0f32, 1.0, 0.0, 0.0] {
             b.extend_from_slice(&v.to_le_bytes());
         }
+    }
+    for v in [2.0f32, 0.0, 0.0, 0.0] {
+        b.extend_from_slice(&v.to_le_bytes());
     }
     b
 }
@@ -576,6 +617,7 @@ impl ScenePass for Shadows {
             self.sun_models_moved,
         );
         let mut block = initial_block();
+        block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
         if !self.enabled {
             self.send_block(block);
             return;
@@ -586,7 +628,13 @@ impl ScenePass for Shadows {
             self.send_block(block);
             return;
         }
-        let cam = view.cam.pos.map(f64::from);
+        // With fewer lamps than there could be, a mirror's or a portal's view
+        // takes those nearest the player: each its own would have the maps
+        // drawn again and again within one picture.
+        let cam = match self.picked.held_back() {
+            true => self.eye,
+            false => view.cam.pos.map(f64::from),
+        };
         self.picked.update(&self.lights, self.lights_version, cam);
         let picked = self.picked.lights.clone();
         let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
@@ -594,8 +642,11 @@ impl ScenePass for Shadows {
         for s in fresh {
             self.drawn[s] = None;
         }
-        let default_size = self.default_size;
-        let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size);
+        let (default_size, limit) = (self.default_size, self.size_limit);
+        let size_of = |l: &ShadowLight| {
+            let [softness, bias, own] = l.filter;
+            sm::slot_size([softness, bias, own.min(limit as f32)], default_size)
+        };
         let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
         let size = slots
             .iter()

@@ -948,8 +948,8 @@ without embedding a developer machine's absolute checkout path.
 * Renderer switching (`renderers.rs`, as `editor/renderers.py`): Classic and
   HD_High. View > Renderer (a box on the bottom bar in Python; its tooltip) and F11 (the
   next one; presses within 0.5 s ignored) switch the 3D view at once and
-  save `[Renderer] renderer`; Settings > Display > Renderer is the default
-  and applies on Save; Low-power Mode reads as Classic. `fio-app --renderer
+  save `[Renderer] renderer`; the banner of Settings > Advanced is the same
+  setting and applies on OK; Low-power Mode leaves the renderer alone (since 2026-12-24). `fio-app --renderer
   NAME` draws with NAME for one run without touching settings.ini. A
   switch re-picks the pipeline and sampler only: the tables, light grid and
   culling are shared, nothing is rebuilt.
@@ -3456,7 +3456,7 @@ way, it goes on from where it has come. On, off and brightness are as they were.
 ## Radiosity (owner, 2026-12-24)
 
 Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
-(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. Never saved (as `reflections`); a map may run it, and what it set goes
+(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. The command is never saved (as `reflections`); a map may run it, and what it set goes
 with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded
 with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
 
@@ -3476,3 +3476,20 @@ with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), 
 * **The window on a large map** moves with the view: of a street grid, one place in a hundred changes by up to 0.03 of the sky's light.
 
 Tests: `radiosity_truth.rs`, `radiosity_tests.rs`, `skylight.rs`. Figures: `PERFORMANCE.md`.
+
+## Advanced graphics settings (owner, 2026-12-24)
+
+Settings > Advanced: the renderer in a dark banner, the rows the tab always had, then Quality (drop-downs, two to a row), Features
+(checkboxes, three to a row) and Reset All. A row stands at Automatic, which is what Fio drew before, or at what the
+user set, which then counts on every machine; a box shows the value in effect alone, whoever chose it, and a drop-down's list begins with "Automatic". What the renderer in
+the banner does not have is not shown and keeps its value. Automatic is Advanced's full quality on every machine; in Classic, Low-power
+Mode chooses the lesser ones, and it overrules nothing. Fio switches shadows off nowhere.
+
+`GRAPHICS.md` is the table of all features (those without a row too), what they cost by count and by time, and how a row is added: one
+entry in `fio-app/src/graphics.rs`. The values are worked out once for each renderer when the settings are read or change
+(`Settings::graphics`); a switch of the renderer takes the other set. `bench/graphics_rows/measure.py` counts passes, textures and
+pipelines from outside Fio, and fails if a feature that is off costs any.
+
+**Radiosity** is a checkbox of Features in Advanced, kept as `[Renderer] radiosity`. Never touched, it follows the map's or the
+console's; set by hand it wins over the map's, its commands too, and the console's own word counts for the session. **Antialiasing** is a drop-down of Quality, the same key as the console's command. **Waiting:** whether the card can run Advanced is asked of `renderers::advanced_here`, which says yes until
+agent/classic-independent brings the one that knows.

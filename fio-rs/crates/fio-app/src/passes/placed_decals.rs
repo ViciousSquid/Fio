@@ -11,6 +11,7 @@
 //! mip level) is worked out before the first `discard`, as in `decal.frag`.
 
 use fio_app::drawn::Draw as _;
+use fio_app::graphics::Knob;
 use fio_app::placed_decals::Row;
 
 use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
@@ -33,6 +34,8 @@ pub struct PlacedDecals {
     rows: wgpu::Buffer,
     counts: [u32; 3],
     seen: u64,
+    /// They were left out (`Knob::Decals`): the rows are to be sent again.
+    away: bool,
     /// How far the wet patches reflect (`decalfade`; 0: `reflections off`).
     fade: f32,
 }
@@ -175,6 +178,7 @@ impl PlacedDecals {
             }),
             counts: [0; 3],
             seen: 0,
+            away: false,
             fade: 0.0,
         }
     }
@@ -190,8 +194,16 @@ impl ScenePass for PlacedDecals {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
+        let g = &s.scene.graphics;
+        let mirrors = !s.scene.no_reflections && g.on(Knob::ScreenReflections);
+        if !g.on(Knob::Decals) {
+            // (Their pictures go too; back on, all is sent again.)
+            (self.counts, self.images) = ([0; 3], None);
+            (self.seen, self.away) = (u64::MAX, true);
+            return;
+        }
         let p = &mut s.scene.placed;
-        self.fade = if s.scene.no_reflections {
+        self.fade = if !mirrors {
             0.0
         } else {
             p.fade.unwrap_or(FADE_END)
@@ -201,6 +213,9 @@ impl ScenePass for PlacedDecals {
             self.counts = p.counts;
             // Those written since; all into a new buffer.
             let mut changed = p.take_changed();
+            if std::mem::take(&mut self.away) {
+                changed = 0..p.rows.len();
+            }
             let size = std::mem::size_of::<fio_app::placed_decals::Row>();
             let bytes: &[u8] = bytemuck::cast_slice(&p.rows);
             if bytes.len() as u64 > self.rows.size() {

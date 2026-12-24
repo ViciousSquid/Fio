@@ -257,6 +257,30 @@ impl HdMaterials {
         }
     }
 
+    /// Every surface flat (`Knob::MaterialMaps`), and the maps' memory given
+    /// back; [`HdMaterials::sync`] makes them anew.
+    pub fn let_go(&mut self, device: &wgpu::Device) {
+        self.cpu = None;
+        self.arrays = Arrays::new("material maps", wgpu::TextureFormat::Rgba8Unorm);
+        (self.most, self.shown) = (u64::MAX, Vec::new());
+        // (A texture past the rows has no maps either: `mat_row`.)
+        (self.rows, self.rows_dirty) = (vec![ROW_NONE], true);
+        self.rows_buf = Self::rows_buffer(device, 1);
+        self.rebind(device);
+    }
+
+    fn rebind(&mut self, device: &wgpu::Device) {
+        self.bound += 1;
+        self.bind = Self::bind_group(
+            device,
+            &self.layout,
+            &self.arrays.of,
+            &self.placeholder,
+            &self.rows_buf,
+            &self.params_buf,
+        );
+    }
+
     fn rows_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("material rows"),
@@ -406,12 +430,22 @@ impl HdMaterials {
             self.rows_dirty = true;
         }
         t.maps_use = (cpu.places.held(), cpu.places.smaller());
+        if rebind {
+            self.rebind(device);
+        }
+        bytes + self.write_tables(device, queue)
+    }
+
+    /// The textures' rows and the parameters, where they changed: all there
+    /// is to do for a scene without maps. The bytes written.
+    pub fn write_tables(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> usize {
+        let mut bytes = 0;
         if self.rows_dirty {
             self.rows_dirty = false;
             let need = (self.rows.len() * 16) as u64;
             if need > self.rows_buf.size() {
                 self.rows_buf = Self::rows_buffer(device, self.rows.len().next_power_of_two());
-                rebind = true;
+                self.rebind(device);
             }
             queue.write_buffer(&self.rows_buf, 0, bytemuck::cast_slice(&self.rows));
             bytes += need as usize;
@@ -428,17 +462,6 @@ impl HdMaterials {
             queue.write_buffer(&self.params_buf, 0, bytemuck::cast_slice(&p));
             bytes += 16;
             self.version += 1;
-        }
-        if rebind {
-            self.bound += 1;
-            self.bind = Self::bind_group(
-                device,
-                &self.layout,
-                &self.arrays.of,
-                &self.placeholder,
-                &self.rows_buf,
-                &self.params_buf,
-            );
         }
         bytes
     }
@@ -488,6 +511,24 @@ impl HdMaterials {
 
 #[cfg(test)]
 mod tests {
+    /// Switched off, whether maps had come or not, the card's tables say "no
+    /// maps" and hold the scales: a table of noughts would name slot 0.
+    #[test]
+    fn without_maps_every_surface_is_flat() {
+        let Some(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let mut m = super::HdMaterials::new(&card.device);
+        for _ in 0..2 {
+            m.let_go(&card.device);
+            assert_eq!(m.rows, [super::ROW_NONE]);
+            assert!(m.write_tables(&card.device, &card.queue) >= 16);
+            assert!(!m.rows_dirty && !m.params_dirty && m.arrays.of.iter().all(Option::is_none));
+            assert_eq!(m.write_tables(&card.device, &card.queue), 0, "once");
+        }
+    }
+
     /// The 3D shader with the material maps parses and validates
     /// (uniformity included: the parallax loop sits before the
     /// derivatives of the shading normal), with and without subgroups.

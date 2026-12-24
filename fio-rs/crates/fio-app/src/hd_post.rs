@@ -142,13 +142,16 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     colour = clamp((colour - 0.5) * u.compose.w + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
     let luma = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
     colour = clamp(mix(vec3<f32>(luma), colour, u.compose.z), vec3<f32>(0.0), vec3<f32>(1.0));
+    // (Off, neither is worked out: `Knob::Vignette`, `Knob::FilmGrain`.)
     let from_centre = i.uv - 0.5;
-    colour *= 1.0 - u.compose2.x * smoothstep(0.25, 1.1, dot(from_centre, from_centre) * 2.4);
+    if (u.compose2.x > 0.0) { colour *= 1.0 - u.compose2.x * smoothstep(0.25, 1.1, dot(from_centre, from_centre) * 2.4); }
     // The grain: Python's noise texture at gl_FragCoord / 256, drifting
     // with the frame's time.
     let at = gl_frag(i, u.size.y) / 256.0 + vec2<f32>(u.compose2.w * 7.31, u.compose2.w * 3.17);
-    let grain = textureSampleLevel(t3, rep, at, 0.0).r - 0.5;
-    colour += grain * u.compose2.y * (1.0 - luma * 0.6);
+    if (u.compose2.y > 0.0) {
+        let grain = textureSampleLevel(t3, rep, at, 0.0).r - 0.5;
+        colour += grain * u.compose2.y * (1.0 - luma * 0.6);
+    }
     colour = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(colour, select(dot(colour, vec3<f32>(0.299, 0.587, 0.114)), 1.0, u.fxaa.w > 0.5));
 }
@@ -595,22 +598,42 @@ impl Post {
         device: &wgpu::Device,
         size: [u32; 2],
         depth: &wgpu::TextureView,
+        preset: &fio_app::hd::HdPreset,
     ) -> HdTarget {
         let [w, h] = size;
         let half = [(w / 2).max(1), (h / 2).max(1)];
+        // What the preset has off is never drawn into, nor read: a texel.
+        let of = |on: bool, size: [u32; 2]| if on { size } else { [1, 1] };
+        let (occludes, reflects) = (preset.ambient_occlusion > 0.0, preset.reflections);
+        let blooms = preset.bloom > 0.0;
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
         let hdr = view(texture(device, size, self.hdr_format, 1));
-        let resolved = view(texture(device, size, self.hdr_format, 1));
+        let resolved = view(texture(
+            device,
+            of(occludes || reflects, size),
+            self.hdr_format,
+            1,
+        ));
         let data = view(texture(device, size, DATA_FORMAT, 1));
-        let ao = view(texture(device, half, AO_FORMAT, 1));
-        let ao_blur = view(texture(device, half, MASK_FORMAT, 1));
-        let shafts = view(texture(device, half, MASK_FORMAT, 1));
-        let ldr = view(texture(device, size, LDR_FORMAT, 1));
-        let levels = crate::hd_ssr::chain_levels(w, h);
-        let chain_tex = texture(device, half, self.hdr_format, levels);
+        let ao = view(texture(device, of(occludes, half), AO_FORMAT, 1));
+        let ao_blur = view(texture(device, of(occludes, half), MASK_FORMAT, 1));
+        let shafts = view(texture(
+            device,
+            of(preset.sun_shafts > 0.0, half),
+            MASK_FORMAT,
+            1,
+        ));
+        let ldr = view(texture(device, of(preset.fxaa, size), LDR_FORMAT, 1));
+        let levels = if reflects {
+            crate::hd_ssr::chain_levels(w, h)
+        } else {
+            1
+        };
+        let chain_tex = texture(device, of(reflects, half), self.hdr_format, levels);
         let chain: Vec<_> = (0..levels).map(|k| level_view(&chain_tex, k)).collect();
         let chain_all = view(chain_tex);
-        let bloom: Vec<_> = crate::hd_bloom::level_sizes(w, h)
+        let [bw, bh] = of(blooms, size);
+        let bloom: Vec<_> = crate::hd_bloom::level_sizes(bw, bh)
             .into_iter()
             .map(|s| view(texture(device, s, BLOOM_FORMAT, 1)))
             .collect();
@@ -983,7 +1006,7 @@ mod tests {
             view_formats: &[],
         });
         let out = out_tex.create_view(&Default::default());
-        let x = post.target(device, [w, h], &depth);
+        let x = post.target(device, [w, h], &depth, &fio_app::hd::HD_HIGH);
         let frame = Frame {
             fx,
             exposure: 1.0,
@@ -1084,6 +1107,69 @@ mod tests {
     /// they are for: bloom brightens a bright frame, and nothing else
     /// changes a flat frame at the default look (no occlusion on a plane
     /// facing the eye, nothing marked for a reflection).
+    /// What Settings > Advanced has off is given a texel, not a picture: how
+    /// many of a frame's targets are full, by switch.
+    #[test]
+    fn a_target_nobody_draws_into_is_a_texel() {
+        use fio_app::graphics::{Graphics, Knob};
+        let Some((device, queue)) = device() else {
+            eprintln!("no adapter: skipped");
+            return;
+        };
+        let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
+        let noise = crate::hd_env::noise_texture(&device, &queue);
+        let post = Post::new(&crate::later::Device::new(&device), HDR, OUT, env, noise);
+        let depth = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 64,
+                height: 48,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let depth = depth.create_view(&Default::default());
+        let full = |off: &[Knob]| {
+            let mut g = Graphics::default();
+            off.iter().for_each(|k| g.set(*k, 0.0));
+            let preset = g.limit(fio_app::hd::HD_HIGH);
+            let x = post.target(&device, [64, 48], &depth, &preset);
+            let own = [
+                &x.hdr,
+                &x.resolved,
+                &x.data,
+                &x.ao,
+                &x.ao_blur,
+                &x.shafts,
+                &x.ldr,
+            ];
+            let all = own.into_iter().chain(&x.chain).chain(&x.bloom);
+            // (A chain's levels are views of one texture.)
+            all.filter(|v| v.texture().width() > 1).count()
+        };
+        let (levels, blooms) = (
+            crate::hd_ssr::chain_levels(64, 48) as usize,
+            crate::hd_bloom::level_sizes(64, 48)
+                .iter()
+                .filter(|s| s[0] > 1)
+                .count(),
+        );
+        let all = 7 + levels + blooms;
+        assert_eq!(full(&[]), all);
+        assert_eq!(full(&[Knob::AmbientOcclusion]), all - 2);
+        assert_eq!(full(&[Knob::ScreenReflections]), all - levels);
+        // Both: nor what they are resolved into.
+        let both = [Knob::AmbientOcclusion, Knob::ScreenReflections];
+        assert_eq!(full(&both), all - 3 - levels);
+        assert_eq!(full(&[Knob::Bloom]), all - blooms);
+        assert_eq!(full(&[Knob::SunShafts]), all - 1);
+    }
+
     #[test]
     fn post_passes_run() {
         let Some((device, queue)) = device() else {

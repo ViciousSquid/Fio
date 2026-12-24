@@ -72,6 +72,8 @@ pub struct Models {
     seen_materials: Option<u64>,
     /// Bumped by every upload; the redraw key.
     key: u64,
+    /// How much of the view distance models are drawn to (`Knob::ModelDistance`).
+    distance: f32,
 }
 
 /// What the last views drawn have within their view distance.
@@ -298,12 +300,14 @@ impl Models {
             seen_runs: 0,
             seen_materials: None,
             key: 0,
+            distance: 1.0,
         }
     }
 
     fn near_key(&self, view: &View<'_>) -> ([u32; 4], bool, u64) {
         let [x, y, z] = view.cam.pos;
-        ([x, y, z, view.far].map(f32::to_bits), view.probe, self.key)
+        let far = view.far * self.distance;
+        ([x, y, z, far].map(f32::to_bits), view.probe, self.key)
     }
 
     /// Take instance `i` as `models` has it: its sphere, and where it was and
@@ -449,6 +453,11 @@ impl ScenePass for Models {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
+        let distance = s.scene.graphics.get(fio_app::graphics::Knob::ModelDistance) / 100.0;
+        if self.distance != distance {
+            self.distance = distance;
+            self.key += 1;
+        }
         let Some(models) = s.scene.models.as_mut() else {
             return;
         };
@@ -599,7 +608,7 @@ impl ScenePass for Models {
                 near_runs(
                     &self.places,
                     run.instances.clone(),
-                    [x, y, z, view.far],
+                    [x, y, z, view.far * self.distance],
                     leave,
                     &mut near.ranges,
                 );

@@ -747,7 +747,9 @@ and shadow maps are not counted.
 | **it does not say what it is** | the less of that and of the shared table | |
 
 Low-power graphics (`machine.rs`: Intel's HD and UHD, an SQ3's) with shared
-memory have a sixth of it too, and 4 GB at the most however much there is.
+memory have a sixth of it too, and 4 GB at the most however much there is,
+while Classic draws. Advanced's share is no less for the machine being a
+low-power one (`Budget::auto` has both).
 
 *Why a sixth:* the system, the browser, the map, its models and the frame itself
 live in the same memory, and a picture passes through it while it is decoded.
@@ -801,8 +803,8 @@ they may take half the computer's memory, which is no less than any card will be
 given, and are fitted once more when it is known, before the first is uploaded.
 
 **Settings.** `[Renderer] texture_memory` = `auto` or a number of MB, which has
-the last word, and `texture_smallest`; both on Settings > Advanced, with what the
-open map uses. A change is in force with OK, but detail that was given up comes
+the last word, and `texture_smallest`; both under Quality on Settings > Advanced,
+with what the open map uses. A change is in force with OK, but detail that was given up comes
 back only at the next start.
 
 **Left:** textures stay until Fio closes, so opening one map after another adds

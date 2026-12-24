@@ -100,8 +100,10 @@ pub fn automatic(card: Card, low: bool, system: Option<u64>, own: Option<u64>) -
 pub struct Budget {
     /// In bytes: the map's textures and Advanced's material maps.
     pub total: u64,
-    /// What it is unless settings.ini says otherwise.
-    pub auto: u64,
+    /// What it is unless settings.ini says otherwise: while Classic draws,
+    /// and while Advanced does, which a low-power machine gives no less for
+    /// being one.
+    pub auto: [u64; 2],
     /// The bucket a texture goes down to at the lowest.
     pub smallest: usize,
     /// What the machine has, in words.
@@ -123,7 +125,7 @@ impl Budget {
     pub fn of(total: u64) -> Budget {
         Budget {
             total,
-            auto: total,
+            auto: [total; 2],
             smallest: SMALLEST,
             found: String::new(),
             by_hand: false,
@@ -156,10 +158,12 @@ impl Budget {
         system: Option<u64>,
         own: Option<u64>,
     ) -> Budget {
-        let (auto, found) = automatic(card, low, system, own);
+        let (classic, found) = automatic(card, low, system, own);
+        let (advanced, _) = automatic(card, false, system, own);
         Budget {
             found,
-            ..Budget::of(auto)
+            auto: [classic, advanced],
+            ..Budget::of(classic)
         }
         .chosen(ini)
     }
@@ -171,7 +175,8 @@ impl Budget {
         let smallest = get("texture_smallest")
             .and_then(|v| v.trim().parse::<u32>().ok())
             .map_or(SMALLEST, |side| bucket_of(side, side).min(4));
-        let total = by_hand.unwrap_or(self.auto);
+        let renderer = crate::renderers::from_settings(ini);
+        let total = by_hand.unwrap_or(self.auto[renderer as usize]);
         Budget {
             // (What the driver refused it will refuse again.)
             total: if self.lowered {

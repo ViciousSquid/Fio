@@ -15,6 +15,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 use winit::window::Window;
 
+use fio_app::graphics::Graphics;
 use fio_app::renderers::Renderer;
 
 use crate::gfx::{Card, Gfx, Seat};
@@ -73,8 +74,11 @@ fn of(renderer: Renderer, name: &str) -> (bool, &str) {
 }
 
 /// While the map is read: what its first picture will surely want.
-fn first(later: &crate::later::Device, renderer: Renderer) {
+fn first(later: &crate::later::Device, renderer: Renderer, graphics: &Graphics) {
     later.make(threads(), |name| {
+        if graphics.leaves_out(name) {
+            return None;
+        }
         let (its, name) = of(renderer, name);
         (its && (FIRST.contains(&name) || FINISH.contains(&name))).then_some(0)
     });
@@ -84,6 +88,9 @@ fn first(later: &crate::later::Device, renderer: Renderer) {
 /// the ground's and the clouds' only if the map has any.
 pub fn for_map(gfx: &Gfx, terrain: bool, clouds: bool) {
     gfx.later.make(threads(), |name| {
+        if gfx.leaves_out(name) {
+            return None;
+        }
         let (its, name) = of(gfx.renderer(), name);
         let ground = TERRAIN.contains(&name);
         (its && (terrain || !ground) && (clouds || name != CLOUDS)).then_some(ground.into())
@@ -95,6 +102,9 @@ pub fn for_map(gfx: &Gfx, terrain: bool, clouds: bool) {
 /// nobody is waiting now (those still at the map's go on to these).
 pub fn rest(gfx: &Gfx) {
     gfx.later.make(1, |name| {
+        if gfx.leaves_out(name) {
+            return None;
+        }
         let name = name.strip_suffix("_hd").unwrap_or(name);
         Some(TERRAIN.contains(&name).into())
     });
@@ -103,7 +113,8 @@ pub fn rest(gfx: &Gfx) {
 /// A script's run: all of them before its first frame, and any that fails
 /// ends it.
 pub fn all(gfx: &Gfx) {
-    gfx.later.make_all(2 * threads());
+    gfx.later
+        .make_all(2 * threads(), |name| !gfx.leaves_out(name));
 }
 
 pub struct Start {
@@ -114,7 +125,7 @@ pub struct Start {
 
 impl Start {
     /// None if there is no thread to be had.
-    pub fn begin(renderer: Renderer) -> Option<Start> {
+    pub fn begin(renderer: Renderer, graphics: Graphics) -> Option<Start> {
         let (to_main, card) = channel();
         let (seat, from_main) = channel();
         let thread = std::thread::Builder::new()
@@ -127,7 +138,7 @@ impl Start {
                 let began = Instant::now();
                 Gfx::make(card, |later| {
                     load_time("what is drawn with, but for the pipelines", began);
-                    first(later, renderer);
+                    first(later, renderer, &graphics);
                     from_main.recv().ok()
                 })
             })
@@ -185,7 +196,7 @@ mod tests {
                     [Renderer::Classic, Renderer::Advanced].map(|r| of(r, name).0);
                 assert!(classic || advanced, "{name}");
             }
-            later.make_all(2 * threads());
+            later.make_all(2 * threads(), |_| true);
             None
         });
         assert!(made.is_none(), "no window, no renderer");

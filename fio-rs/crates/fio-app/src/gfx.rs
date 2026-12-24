@@ -8,6 +8,7 @@ use crate::multisample::{Multi, Resolver, Sampled};
 use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::drawn::{self, Begin as _, Draw as _};
+use fio_app::graphics::{Graphics, Knob};
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -95,7 +96,8 @@ struct Lights { l: array<vec4<f32>, 768> };
 // corner of its layers. `shadow.slot_of`: each packed light's slot, -1 for
 // none; `shadow.face[s]`: the face's width in texels, that over a layer's,
 // the light's softness and bias (0: the default).
-struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8> };
+// `shadow.edges.x`: 2 soft, 1 less soft, 0 hard (Settings > Advanced).
+struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8>, edges: vec4<f32> };
 @group(2) @binding(2) var<uniform> shadow: Shadow;
 @group(2) @binding(3) var shadow_maps: texture_depth_2d_array;
 @group(2) @binding(4) var shadow_cmp: sampler_comparison;
@@ -334,6 +336,17 @@ fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
     let width = shadow.face[s].x;
     let last = i32(width) - 1;
     var hits = 0.0;
+    if (shadow.edges.x < 2.0) {
+        // Four of the taps, round about, or the middle alone.
+        let taps = select(1, 4, shadow.edges.x > 0.0);
+        var some = array<i32, 4>(0, 2, 5, 7);
+        for (var k = 0; k < taps; k++) {
+            let c = shadow_cube(look + SHADOW_DIRS[some[k]] * select(0.0, spread.x, taps > 1));
+            let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
+            if (current - spread.y > textureLoad(shadow_maps, p, s * 6 + i32(c.z), 0) * far) { hits += 1.0; }
+        }
+        return hits / f32(taps);
+    }
     for (var k = 0; k < 20; k++) {
         let c = shadow_cube(look + SHADOW_DIRS[k] * spread.x);
         let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
@@ -357,6 +370,15 @@ fn point_shadow_hd(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
     let layer = s * 6 + i32(c.z);
     let r = shadow_filter(s).x;
     var lit = 0.0;
+    if (shadow.edges.x < 2.0) {
+        let wide = shadow.edges.x > 0.0;
+        for (var k = 0; k < select(1, 4, wide); k++) {
+            let o = select(vec2<f32>(0.0), vec2<f32>(f32(k & 1), f32(k >> 1u)) - 0.5, wide);
+            let tap = clamp(at + o * r, vec2<f32>(0.5), vec2<f32>(width - 0.5)) * to_layer;
+            lit += textureSampleCompareLevel(shadow_maps, shadow_cmp, tap, layer, reference);
+        }
+        return 1.0 - lit / select(1.0, 4.0, wide);
+    }
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let tap = clamp(at + vec2<f32>(f32(x), f32(y)) * r, vec2<f32>(0.5), vec2<f32>(width - 0.5)) * to_layer;
@@ -1424,6 +1446,9 @@ pub struct Gfx {
     post: crate::hd_post::Post,
     /// `hd_graphics.HD_HIGH`, or `--hd-preset`'s values for this run.
     hd_preset: fio_app::hd::HdPreset,
+    /// ... before Settings > Advanced's rows, and those.
+    preset_asked: fio_app::hd::HdPreset,
+    graphics: Graphics,
     /// The console's `antialiasing`, and Classic's filter while it is on.
     antialias: fio_app::antialias::Antialias,
     edge_filter: Option<crate::hd_post::EdgeFilter>,
@@ -2158,7 +2183,7 @@ pub struct Card {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub queue: wgpu::Queue,
 }
 
 impl Card {
@@ -2253,7 +2278,7 @@ impl Gfx {
             view_formats: Vec::new(),
         };
         let g = Self::make(card, |_| Some((None, config)))?;
-        g.later.make_all(4);
+        g.later.make_all(4, |_| true);
         Some(g)
     }
 
@@ -2786,6 +2811,8 @@ impl Gfx {
             gui,
             post,
             hd_preset: Default::default(),
+            preset_asked: Default::default(),
+            graphics: Default::default(),
             antialias: Default::default(),
             edge_filter: None,
             resolvers: [None, None],
@@ -3057,13 +3084,19 @@ impl Gfx {
             // Pixels decoded in the background since the last frame.
             t.poll();
             if self.renderer == fio_app::renderers::Renderer::Advanced {
-                t.share_with_maps();
+                match self.graphics.on(Knob::MaterialMaps) {
+                    true => t.share_with_maps(),
+                    false => t.maps_use = (0, 0),
+                }
             }
             n += self.textures.sync(d, q, &self.tex_layout, t);
             // Advanced's material maps: resolved and uploaded only while it
             // draws.
             if self.renderer == fio_app::renderers::Renderer::Advanced {
-                n += self.hd_materials.sync(d, q, t);
+                n += match self.graphics.on(Knob::MaterialMaps) {
+                    true => self.hd_materials.sync(d, q, t),
+                    false => self.hd_materials.write_tables(d, q),
+                };
             }
         }
         // The 3D view's finish, copied when it changed (the map's HD look,
@@ -3193,7 +3226,13 @@ impl Gfx {
                 let rows: Vec<f32> = packed
                     .chunks_exact(16)
                     .zip(&sizes)
-                    .flat_map(|(r, size)| gpu_light_row(r.try_into().expect("16 floats"), *size))
+                    .flat_map(|(r, size)| {
+                        let mut row = gpu_light_row(r.try_into().expect("16 floats"), *size);
+                        if row[11] > 0.0 && !self.graphics.on(Knob::Cookies) {
+                            row[11] = 0.0;
+                        }
+                        row
+                    })
                     .collect();
                 q.write_buffer(&self.light_buf, 0, bytemuck::cast_slice(&rows));
                 n += rows.len() * 4;
@@ -3206,8 +3245,12 @@ impl Gfx {
             n += self.overlay[v].sync(d, q, &mut p.overlay[v]);
         }
         self.probes.ready = !scene.arriving();
-        self.probes
-            .sync(d, &scene.probes, self.playing, scene.epoch);
+        let probes = if self.graphics.on(Knob::Probes) {
+            &scene.probes[..]
+        } else {
+            &[]
+        };
+        self.probes.sync(d, probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
         let mut s = crate::passes::Sync {
@@ -3231,6 +3274,7 @@ impl Gfx {
             let sun = self.look.sun.filter(|_| {
                 self.renderer == fio_app::renderers::Renderer::Advanced
                     && self.look.shadow_strength > 0.0
+                    && self.hd_preset.shadow_size > 0
             });
             let want = sun.map(|s| crate::passes::sun_map::SunWant {
                 dir: s.dir,
@@ -3244,7 +3288,12 @@ impl Gfx {
             fio_prof::scope!("light cookies");
             let scene = &mut *s.scene;
             let textures = &mut scene.textures;
-            self.cookies.sync(d, q, &scene.cookies, |p| {
+            let paths = if self.graphics.on(Knob::Cookies) {
+                &scene.cookies[..]
+            } else {
+                &[]
+            };
+            self.cookies.sync(d, q, paths, |p| {
                 textures.as_mut().and_then(|t| t.asset_bytes(p))
             })
         };
@@ -3444,7 +3493,7 @@ impl Gfx {
 
     /// Settings > Advanced > Anisotropy (`[Renderer] anisotropy`, 0 for
     /// Default), as Classic bounds it: a new sampler only on a change.
-    /// `[Renderer] shadows_enabled` and `shadow_map_size` (`shadow_maps::read_settings`).
+    /// `[Renderer] shadows_enabled` and Shadow quality (`Knob::ShadowSize`).
     pub fn set_shadows(&mut self, enabled: bool, size: u32) {
         self.shadows.set_settings(enabled, size);
     }
@@ -3529,10 +3578,58 @@ impl Gfx {
     /// What Advanced switches on (`hd_graphics.HD_HIGH`, or `--hd-preset`'s
     /// values for this run): the 3D view is drawn again with it.
     pub fn set_hd_preset(&mut self, p: fio_app::hd::HdPreset) {
+        self.preset_asked = p;
+        let p = self.graphics.limit(p);
         if self.hd_preset != p {
             self.hd_preset = p;
             self.draw_again();
         }
+    }
+
+    /// Whether the pipeline of shader `name` is of a feature that is off.
+    pub fn leaves_out(&self, name: &str) -> bool {
+        self.graphics.leaves_out(name)
+    }
+
+    /// Settings > Advanced's rows, when they were read or changed: what is
+    /// off gives back what it held, and all is drawn again.
+    pub fn set_graphics(&mut self, g: Graphics) {
+        let was = std::mem::replace(&mut self.graphics, g);
+        if was == g {
+            return;
+        }
+        self.set_hd_preset(self.preset_asked);
+        let limits = |g: &Graphics| {
+            [Knob::ShadowLimit, Knob::ShadowLamps, Knob::ShadowEdges].map(|k| g.get(k))
+        };
+        let [size, lamps, edges] = limits(&g);
+        if limits(&was) != [size, lamps, edges] {
+            self.shadows.set_limits(size as u32, lamps as usize, edges);
+        }
+        if !g.on(Knob::MaterialMaps) {
+            self.hd_materials.let_go(&self.device);
+        }
+        if !g.on(Knob::Cookies) {
+            self.cookies = crate::cookies::Cookies::new(&self.device);
+        }
+        if !g.on(Knob::LensWater) {
+            self.lens = None;
+        }
+        // (The lamps' patterns are in their rows.)
+        self.lights_seen = None;
+        self.rebind_lights();
+        // The frames' own targets, with what is now drawn into them.
+        let keep = g.get(Knob::Mirrors) as usize;
+        for (slot, target) in self.targets.iter_mut().enumerate() {
+            let spare = (MIRROR_SLOT + keep..PROBE_SLOT).contains(&slot)
+                || (slot == PROBE_SLOT && !g.on(Knob::Probes));
+            if spare {
+                *target = None;
+            } else if let Some(t) = target {
+                (t.hd, t.colour_copy, t.frame_bind) = (None, None, None);
+            }
+        }
+        self.draw_again();
     }
 
     /// The console's `antialiasing`: as asked, or the next lower one the
@@ -3854,6 +3951,7 @@ impl Gfx {
             if let ViewJob::D3(cam) | ViewJob::Second(cam) = job {
                 // Play's portal views and the mirrors', each into its own
                 // target, before the view that shows them.
+                self.shadows.eye = cam.pos.map(f64::from);
                 self.draw_portal_views(enc, slot, cam, size, clear);
                 self.draw_mirror_views(enc, slot, cam, size, clear);
             }
@@ -4074,7 +4172,7 @@ impl Gfx {
         clear: wgpu::Color,
     ) {
         self.mirror.clear();
-        if self.mirror_nodes.is_empty() {
+        if self.mirror_nodes.is_empty() || !self.graphics.on(Knob::Mirrors) {
             return;
         }
         fio_prof::scope!("mirror views");
@@ -4093,13 +4191,15 @@ impl Gfx {
             SECOND_SLOT => self.mirror_second..self.mirror_nodes.len(),
             _ => 0..self.mirror_second,
         };
-        let shown = fio_app::mirror_views::in_view(
+        let mut shown = fio_app::mirror_views::in_view(
             &self.mirrors,
             &self.mirror_nodes,
             nodes,
             look,
             |look, clip| at(look, clip).view_proj(aspect, far).map(f64::from),
         );
+        // (Each comes after the one it is seen in: the first ones need no other.)
+        shown.truncate(self.graphics.get(Knob::Mirrors) as usize);
         let hd = self.shows_hd();
         // Every view comes after those it is seen in: backwards, before them.
         let mut slot_of = [0; MAX_MIRRORS];
@@ -4356,7 +4456,10 @@ impl Gfx {
             let t = self.targets[slot].as_mut().expect("target");
             if t.hd.is_none() {
                 let depth = t.depth.as_ref().expect("the 3D view has depth");
-                t.hd = Some(self.post.target(&self.device, t.size, depth));
+                t.hd = Some(
+                    self.post
+                        .target(&self.device, t.size, depth, &self.hd_preset),
+                );
             }
         }
         // Classic's edge filter reads the finished frame from a target of
@@ -4653,7 +4756,7 @@ impl Gfx {
         crate::hd_post::Frame {
             fx,
             exposure: self.hd_exposure,
-            look: self.look,
+            look: self.graphics.look(self.look),
             basis: [f, s, up],
             // Camera::view_proj's projection terms.
             proj: [

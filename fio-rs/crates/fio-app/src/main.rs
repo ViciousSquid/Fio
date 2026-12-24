@@ -24,7 +24,8 @@
 //! texture LOD bias, this run only), `--hd-preset key=value,...` (Advanced's
 //! effects for this run, as `hd_graphics.HD_HIGH`'s keys:
 //! `bloom=0,reflections=0`), `--bench N [--bench-size WxH]` (time N
-//! offscreen 3D frames), `--console LINE` (a console command before the
+//! offscreen 3D frames; with `--bench-rows all`, or some keys, each value of
+//! those rows of Settings > Advanced: bench_rows.rs), `--console LINE` (a console command before the
 //! first frame; repeatable, e.g. `--console "r_viewdistance 1500"`),
 //! `--camera x,y,z,yaw,pitch` (the editor's 3D camera, degrees; with --play,
 //! the player's place and look), `--blood-demo` (or `--blood-demo=GORE`, 0..3; script three shotgun hits
@@ -42,6 +43,7 @@ mod ai_debug_ui;
 mod antialias_tests;
 mod asset_pick;
 mod autosave_ui;
+mod bench_rows;
 mod bench_suite;
 mod bigworld_ui;
 mod collision_ui;
@@ -162,6 +164,8 @@ mod savegame_ui;
 #[cfg(test)]
 mod savegame_ui_tests;
 mod settings_ui;
+#[cfg(test)]
+mod settings_ui_tests;
 mod sheet2d;
 mod splash;
 mod split_screen;
@@ -187,6 +191,7 @@ mod visgroups_ui;
 mod windows_ui;
 
 use fio_app::console::ToastLevel;
+use fio_app::graphics::{Graphics, Knob};
 use fio_app::scene::Scene;
 use fio_app::texture_budget::Budget;
 use fio_editor::Editor;
@@ -231,6 +236,8 @@ pub(crate) struct Opts {
     /// `--bench N [--bench-size WxH]`: render the 3D view N times along
     /// a camera path, report the frame times and exit.
     bench: Option<(u32, u32, u32)>,
+    /// `--bench-rows`: the graphics rows timed instead (bench_rows.rs).
+    bench_rows: Option<String>,
     /// `--renderer NAME`: draw with it this run, leaving settings.ini alone.
     renderer: Option<fio_app::renderers::Renderer>,
     /// `--parallax X`, `--lodbias X`: Advanced's parallax scale and texture
@@ -634,12 +641,29 @@ impl App {
                 g.set_anisotropy(a);
             }
         }
-        // Saved settings: the shadow switch and map size too.
+        self.apply_graphics(r);
+        // Saved settings: the shadow switch too, and what the console sets.
         if anisotropy.is_some() {
-            let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
+            let on = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
+            let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
+            let antialias = self.ui.settings.antialias;
             if let Some(g) = self.gfx_home() {
-                g.set_shadows(on, size);
+                g.set_antialias(antialias);
+                g.toggle_shadows(on);
+                g.set_parallax(parallax);
+                g.set_lod_bias(lod_bias);
             }
+        }
+    }
+
+    /// Settings > Advanced's rows as they stand while `drawn` draws: when
+    /// they were read, and when it takes over.
+    fn apply_graphics(&mut self, drawn: fio_app::renderers::Renderer) {
+        let graphics = self.ui.settings.graphics[drawn as usize];
+        self.scene.set_graphics(graphics);
+        if let Some(g) = self.gfx_home() {
+            g.set_graphics(graphics);
+            g.set_shadows(g.shadows_enabled(), graphics.get(Knob::ShadowSize) as u32);
         }
     }
 
@@ -1285,6 +1309,7 @@ impl App {
         self.page.form.classic = shown == fio_app::renderers::Renderer::Classic;
         if let Some(g) = self.gfx.as_mut().filter(|g| g.renderer() != shown) {
             g.set_renderer(shown);
+            self.apply_graphics(shown);
         }
         if let Some(g) = self.gfx.as_mut() {
             g.apply(&mut self.scene);
@@ -1296,6 +1321,7 @@ impl App {
     /// pitching gently) about the start camera; prints min / median / p95 /
     /// mean frame times, and writes the last frame with `--screenshot`.
     fn run_bench(&mut self, n: u32, w: u32, h: u32) {
+        let [w, h] = self.scene.graphics.drawn_size([w, h]);
         let Some(g) = self.gfx.as_mut() else { return };
         let info = &g.adapter_info;
         println!(
@@ -1353,7 +1379,10 @@ impl App {
         if let Some((n, w, h)) = self.opts.bench {
             self.render_home();
             self.sync_scene();
-            self.run_bench(n, w, h);
+            match self.opts.bench_rows.take() {
+                Some(keys) => self.run_bench_rows(&keys, n, [w, h]),
+                None => self.run_bench(n, w, h),
+            }
             el.exit();
             return;
         }
@@ -1493,7 +1522,9 @@ impl App {
         if let Some(mut g) = self.gfx.take() {
             for (drops, lens) in g.lens_drops.iter_mut().zip([&self.lens, &self.split.lens]) {
                 drops.clear();
-                drops.extend(lens.rows());
+                if self.scene.graphics.on(Knob::LensWater) {
+                    drops.extend(lens.rows());
+                }
             }
             // ... or its exposure easing toward the view's openness.
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
@@ -1502,7 +1533,15 @@ impl App {
             self.ask_figures(&mut g);
             let frame = render_thread::FrameJob {
                 views,
-                sizes: std::mem::take(&mut self.view_sizes),
+                sizes: {
+                    // The 3D views at the render scale; what shows them fits
+                    // them to their place.
+                    let mut sizes = std::mem::take(&mut self.view_sizes);
+                    for slot in [0, gfx::SECOND_SLOT] {
+                        sizes[slot] = sizes[slot].map(|s| self.scene.graphics.drawn_size(s));
+                    }
+                    sizes
+                },
                 generation,
                 prims: jobs,
                 textures: std::mem::take(&mut textures),
@@ -1709,9 +1748,17 @@ impl ApplicationHandler for App {
                 &format!("Preparing the renderer on {}", gfx.adapter_info.name),
             );
         }
+        // (What the machine is, first: the Automatics and the textures' budget
+        // follow from it.)
+        let text = self.ui.settings.read_text();
+        let machine = fio_app::machine::opened(&gfx.adapter_info);
+        self.ui.settings.graphics = Graphics::read(&text);
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_hd_preset(self.opts.hd_preset);
+        let graphics = self.ui.settings.graphics[gfx.renderer() as usize];
+        gfx.set_graphics(graphics);
+        self.scene.set_graphics(graphics);
         let wanted = self.ui.settings.antialias;
         let antialias = gfx.set_antialias(wanted);
         gfx.set_anisotropy(self.ui.settings.anisotropy);
@@ -1729,8 +1776,8 @@ impl ApplicationHandler for App {
             let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
             gfx_start::for_map(&gfx, self.scene.terrain.enabled(), clouds);
         }
-        let (on, size) = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
-        gfx.set_shadows(on, size);
+        let on = fio_app::shadow_maps::read_settings(&text);
+        gfx.set_shadows(on, graphics.get(Knob::ShadowSize) as u32);
         gfx.set_vsync(self.ui.settings.vsync());
         gfx.marks.show_links = self.ui.settings.prefs.show_connections;
         gfx.fog = self.ui.view_distance.uniform();
@@ -1746,9 +1793,7 @@ impl ApplicationHandler for App {
             Some(Theme::Dark),
             Some(max_tex),
         ));
-        // (What the machine is, first: the budget follows from it.)
-        let machine = fio_app::machine::opened(&gfx.adapter_info);
-        let budget = Budget::new(&self.ui.settings.read_text(), &gfx.adapter_info);
+        let budget = Budget::new(&text, &gfx.adapter_info);
         let found = format!("{machine}. {}", budget.line());
         self.start_banner(&gfx.adapter_info, found);
         if antialias != wanted {
@@ -1997,13 +2042,33 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::RedrawRequested => self.redraw(el),
+            WindowEvent::RedrawRequested => {
+                if !self.too_soon(el) {
+                    self.redraw(el);
+                }
+            }
             _ => {}
         }
     }
 }
 
 impl App {
+    /// Whether the frame rate limit (Settings > Advanced) has this picture
+    /// wait; the loop wakes when it is due (`new_events`). A script's and a
+    /// benchmark's never do.
+    fn too_soon(&self, el: &ActiveEventLoop) -> bool {
+        let Some(least) = self.scene.graphics.frame_time() else {
+            return false;
+        };
+        let measured = self.opts.max_frames.is_some() || self.opts.bench.is_some();
+        let due = self.last + least;
+        if measured || self.suite.is_some() || self.audit.is_some() || Instant::now() >= due {
+            return false;
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(due));
+        true
+    }
+
     /// A key press the app handles before egui; true when it was used.
     fn app_key(&mut self, k: KeyCode, repeat: bool) -> bool {
         if self.playing() && self.ui.console_overlay {
@@ -2312,6 +2377,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             turn: 0.0,
             walk: false,
             bench: None,
+            bench_rows: None,
             renderer: None,
             parallax: None,
             lod_bias: None,
@@ -2386,6 +2452,7 @@ fn main() {
     let mut display = None;
     let mut select_thing: Option<usize> = None;
     let mut bench: Option<u32> = None;
+    let mut bench_rows: Option<String> = None;
     let mut renderer = None;
     let mut parallax: Option<f32> = None;
     let mut lod_bias: Option<f32> = None;
@@ -2514,6 +2581,7 @@ fn main() {
                     args.next().expect("--bench-suite needs a path"),
                 ))
             }
+            "--bench-rows" => bench_rows = args.next(),
             "--suite-frames" => suite_frames = num(args.next(), "--suite-frames") as u32,
             "--play-audit" => {
                 audit_seconds = Some(
@@ -2593,11 +2661,10 @@ fn main() {
     let draws = ticks.is_none() && (dt_export.is_none() || max_frames.is_some());
     let start = (draws && !measured)
         .then(|| {
-            let renderer = renderer.unwrap_or_else(|| {
-                let path = fio_app::settings::Settings::default_path(&root);
-                fio_app::renderers::from_settings(&fio_app::settings::read_ini(&path))
-            });
-            gfx_start::Start::begin(renderer)
+            let path = fio_app::settings::Settings::default_path(&root);
+            let ini = fio_app::settings::read_ini(&path);
+            let renderer = renderer.unwrap_or_else(|| fio_app::renderers::from_settings(&ini));
+            gfx_start::Start::begin(renderer, Graphics::read(&ini)[renderer as usize])
         })
         .flatten();
     // Fio opens with no map, unless one is asked for: a double-clicked one is
@@ -2682,7 +2749,8 @@ fn main() {
     scene.terrain.wait = max_frames.is_some() || bench.is_some() || suite_out.is_some();
     // The sky's panoramas, and its cube maps' size (`[Renderer] sky_cubemap_size`).
     scene.sky.panoramas.set_root(&root);
-    scene.sky.cube_size = fio_app::sky::read_cube_size(&ini);
+    let drawn = renderer.unwrap_or_else(|| fio_app::renderers::from_settings(&ini));
+    scene.set_graphics(Graphics::read(&ini)[drawn as usize]);
     scene.looks = [0, 1].map(|p| fio_app::monster_looks::Look::from_ini(&ini, p));
     if !scripted {
         scene.set_editing(true);
@@ -2888,6 +2956,7 @@ fn main() {
             turn,
             walk,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
+            bench_rows,
             renderer,
             parallax,
             lod_bias,

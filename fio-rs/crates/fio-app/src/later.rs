@@ -337,13 +337,14 @@ impl Device {
         }
     }
 
-    /// Make every pipeline there is, and wait for them. The first that wgpu
-    /// refuses panics here.
-    pub fn make_all(&self, threads: usize) {
+    /// Make every pipeline `wanted` by name, and wait for them. The first
+    /// that wgpu refuses panics here.
+    pub fn make_all(&self, threads: usize, wanted: impl Fn(&str) -> bool) {
         let all: Vec<_> = (lock(&self.shop.described).iter())
+            .filter(|(name, _)| wanted(name))
             .map(|(_, pipe)| pipe.clone())
             .collect();
-        self.make(threads, |_| Some(0));
+        self.make(threads, |name| wanted(name).then_some(0));
         self.join();
         for pipe in all {
             let _: &wgpu::RenderPipeline = &pipe;
@@ -478,6 +479,6 @@ mod tests {
         draw(&good);
         assert!(catch_unwind(AssertUnwindSafe(|| draw(&bad))).is_err());
         let _bad = pipe("bad");
-        assert!(catch_unwind(AssertUnwindSafe(|| device.make_all(2))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| device.make_all(2, |_| true))).is_err());
     }
 }

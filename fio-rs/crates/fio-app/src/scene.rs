@@ -575,6 +575,8 @@ pub struct Scene {
     /// The map's own ([`Scene::sync_radiosity`]), and the `starts_version`
     /// it was read at.
     map_radiosity: (Option<u64>, bool),
+    /// Settings > Advanced's rows, as they come out on this computer.
+    pub graphics: crate::graphics::Graphics,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -617,7 +619,7 @@ pub struct Scene {
     /// Moves when every object is made anew (a map came).
     pub epoch: u64,
     /// The water's version and `filtered_version` it was worked out at.
-    caustics_seen: Option<(u64, u64)>,
+    caustics_seen: Option<(u64, u64, bool)>,
     /// The trigger, gravity and clip volumes the editor shows.
     pub tools: crate::brush_shapes::Tools,
     /// Every brush's edges, followed only while a display mode draws them
@@ -735,6 +737,7 @@ impl Scene {
             no_reflections: false,
             radiosity: false,
             map_radiosity: (None, false),
+            graphics: Default::default(),
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -970,17 +973,39 @@ impl Scene {
         }
     }
 
+    /// Settings > Advanced's rows, when they were read or changed.
+    pub fn set_graphics(&mut self, g: crate::graphics::Graphics) {
+        use crate::graphics::Knob;
+        let was = std::mem::replace(&mut self.graphics, g);
+        if was == g {
+            return;
+        }
+        // (The console's word for the session stands until the row moves.)
+        if was.get(Knob::Radiosity) != g.get(Knob::Radiosity) {
+            self.set_radiosity(match self.radiosity_by_hand() {
+                true => g.on(Knob::Radiosity),
+                false => self.map_radiosity.1,
+            });
+        }
+        // (The look without its clouds, or with them again.)
+        self.look_key = None;
+        self.sky.cube_size = g.get(Knob::SkySize) as u32;
+        self.terrain.less_grass = 1.0 - g.get(Knob::Grass) / 100.0;
+    }
+
     /// The lights of the water shown now; called before the lights are
     /// packed. Nothing where no water changed.
     pub fn sync_caustics(&mut self) {
         let water = self.see_through.versions[crate::see_through::Kind::Water as usize];
-        let key = (water, self.filtered_version);
+        let on = self.graphics.on(crate::graphics::Knob::Caustics);
+        let key = (water, self.filtered_version, on);
         if self.caustics_seen == Some(key) {
             return;
         }
         self.caustics_seen = Some(key);
-        let shown =
-            |p: &&crate::see_through::Pane| !self.filtered.contains(&ObjectRef::Brush(p.handle));
+        let shown = |p: &&crate::see_through::Pane| {
+            on && !self.filtered.contains(&ObjectRef::Brush(p.handle))
+        };
         let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
         self.caustics.sync(&waters);
     }
@@ -2225,7 +2250,7 @@ impl Scene {
             return false;
         }
         self.look_key = Some(key);
-        let look = match cycle.and_then(|c| c.frame()) {
+        let mut look = match cycle.and_then(|c| c.frame()) {
             Some(f) => match f.hd_sky.as_ref() {
                 Some(hd) => crate::hd::Look::new(hd, f.classic_tint),
                 None => crate::hd::Look {
@@ -2235,6 +2260,9 @@ impl Scene {
             },
             None => crate::hd::Look::new(&fio_sim::hd_sky::map_sky(world), None),
         };
+        look.clouds = look
+            .clouds
+            .filter(|_| self.graphics.on(crate::graphics::Knob::Clouds));
         if look == self.look {
             return false;
         }
@@ -2424,7 +2452,8 @@ impl Scene {
     /// The map's own `radiosity`, its primary PlayerStart's
     /// ([`fio_sim::hd_sky::map_radiosity`]). Read again only when a
     /// PlayerStart changed, and taken only when it is another than it was, so
-    /// the console's stands until then. Call after [`Scene::sync`].
+    /// the console's stands until then; what the user set by hand wins over
+    /// it. Call after [`Scene::sync`].
     pub fn sync_radiosity(&mut self, world: &World) {
         let (seen, was) = self.map_radiosity;
         if seen == Some(self.starts_version) {
@@ -2432,8 +2461,22 @@ impl Scene {
         }
         let on = fio_sim::hd_sky::map_radiosity(world);
         self.map_radiosity = (Some(self.starts_version), on);
-        if on != was {
+        if on != was && !self.radiosity_by_hand() {
             self.set_radiosity(on);
+        }
+    }
+
+    /// Whether the user set it on Settings > Advanced.
+    pub fn radiosity_by_hand(&self) -> bool {
+        use crate::graphics::{Knob, FOLLOWS};
+        self.graphics.get(Knob::Radiosity) != FOLLOWS
+    }
+
+    /// What it is, or would be, without the user's own setting.
+    pub fn radiosity_followed(&self) -> bool {
+        match self.radiosity_by_hand() {
+            true => self.map_radiosity.1,
+            false => self.radiosity,
         }
     }
 

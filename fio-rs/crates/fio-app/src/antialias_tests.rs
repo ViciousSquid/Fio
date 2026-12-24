@@ -462,7 +462,7 @@ fn a_start_makes_no_pipeline_for_samples() {
         },
     );
     assert_eq!(d.names(), ["one"]);
-    d.make_all(1);
+    d.make_all(1, |_| true);
     let _: &wgpu::RenderPipeline = pipe.at(1);
     assert!(asked.lock().unwrap().is_empty());
     for _ in 0..2 {

@@ -65,6 +65,8 @@ pub struct Sky {
     opacity: f32,
     /// `(sky version, panoramas version, procedural, clouds)` taken.
     seen: Option<(u64, u64, bool, Option<fio_app::clouds::Clouds>)>,
+    /// The width of the cube maps held.
+    size: u32,
     /// Advanced draws a procedural sky instead (passes/atmosphere.rs).
     procedural: bool,
     /// Moves when what the pass draws changes.
@@ -280,6 +282,7 @@ impl Sky {
             shared: String::new(),
             opacity: 0.0,
             seen: None,
+            size: 0,
             procedural: false,
             version: 0,
         }
@@ -426,6 +429,13 @@ impl ScenePass for Sky {
         let sky = &s.scene.sky;
         let look = &s.scene.look;
         let clouds = look.clouds.filter(|c| c.set);
+        let size = sky.cube_size();
+        if self.size != size {
+            // (Settings > Advanced: every cube map again, at the new size.)
+            self.size = size;
+            self.held.clear();
+            self.seen = None;
+        }
         let key = (
             sky.version,
             sky.panoramas.version,
@@ -441,7 +451,6 @@ impl ScenePass for Sky {
         self.procedural = key.2;
         self.version += 1;
         let frame = &sky.frame;
-        let size = sky.cube_size();
         // The panoramas held: those the sky still has, plus any that came.
         self.held.retain(|p, _| sky.panoramas.get(p).is_some());
         for path in [&frame.base, &frame.next] {

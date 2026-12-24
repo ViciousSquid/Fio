@@ -11,6 +11,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::graphics::{self, Graphics, Knob};
+
 pub const VIEW_SECTION: &str = "View";
 pub const LAYOUT_KEY: &str = "layout_2d";
 
@@ -74,6 +76,9 @@ pub struct Settings {
     /// scale and texture LOD bias (`hd_material`).
     pub parallax: f32,
     pub lod_bias: f32,
+    /// The Advanced tab's rows, as they come out on this computer while each
+    /// renderer draws ([`Graphics::read`]).
+    pub graphics: [Graphics; 2],
     /// `[Renderer] antialiasing` (Rust-only, the console's `antialiasing`).
     pub antialias: crate::antialias::Antialias,
     /// What the editor and Play read as they go.
@@ -88,9 +93,11 @@ pub struct Settings {
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
 /// missing value is Default, under 2 is 2, between is the next lower.
 pub fn read_anisotropy(text: &str) -> u16 {
-    let Some(v) =
-        get_ini(text, "Renderer", "anisotropy").and_then(|v| v.trim().parse::<f64>().ok())
-    else {
+    anisotropy(&get_ini(text, "Renderer", "anisotropy").unwrap_or_default())
+}
+
+pub fn anisotropy(stored: &str) -> u16 {
+    let Ok(v) = stored.trim().parse::<f64>() else {
         return 0;
     };
     let v = if v.is_finite() { v.trunc() } else { return 0 };
@@ -376,6 +383,7 @@ impl Settings {
             .and_then(|v| ViewLayout::parse(&v))
             .unwrap_or_default();
         let font_size = font_size(&text);
+        let graphics = Graphics::read(&text);
         Settings {
             path: path.to_path_buf(),
             layout,
@@ -383,7 +391,7 @@ impl Settings {
             locked_not_selectable_2d: locked_not_selectable_2d(&text),
             big_toolbar_buttons: display_bool(&text, "big_toolbar_buttons"),
             show_model_collision: display_bool(&text, "show_model_collision"),
-            anisotropy: read_anisotropy(&text),
+            anisotropy: graphics[0].get(Knob::Anisotropy) as u16,
             tool_opacity: tool_opacity(&text),
             renderer: crate::renderers::from_settings(&text),
             invert_mouse: get_ini(&text, "Controls", "invert_mouse").is_some_and(|v| {
@@ -392,8 +400,9 @@ impl Settings {
                     "true" | "1" | "yes" | "on"
                 )
             }),
-            parallax: crate::hd_material::parallax_from_settings(&text),
-            lod_bias: crate::hd_material::lod_bias_from_settings(&text),
+            parallax: graphics[0].get(Knob::Parallax),
+            lod_bias: graphics[0].get(Knob::LodBias),
+            graphics,
             antialias: crate::antialias::from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
             plugins: crate::plugins::Switches::load(&text),
@@ -999,47 +1008,32 @@ pub const SETTINGS_TABS: &[Tab] = &[
     Tab {
         title: "Advanced",
         groups: &[
+            // The banner.
+            bare(&[Field::Choice {
+                label: "Renderer",
+                section: "Renderer",
+                key: "renderer",
+                default: "Classic",
+                options: &[
+                    ("Classic", "Classic (Forward renderer, low-power targets)"),
+                    ("Advanced", "Advanced (Forward+ with advanced lighting)"),
+                ],
+            }]),
             g(
                 "Texture Filtering",
                 &[Field::Choice {
                     label: "Anisotropy:",
                     section: "Renderer",
                     key: "anisotropy",
-                    default: "0",
+                    default: graphics::AUTO,
                     options: &[
-                        ("0", "Default (Classic 2x, Advanced 8x)"),
+                        (graphics::AUTO, "Default (Classic 2x, Advanced 8x)"),
                         ("2", "2x"),
                         ("4", "4x"),
                         ("8", "8x"),
                         ("16", "16x"),
                     ],
                 }],
-            ),
-            // Rust only (owner, 2026-12-24): `texture_budget.rs`.
-            g(
-                "Texture Memory",
-                &[
-                    // `auto` or a number of MB: the page lists some, and the
-                    // one in the file.
-                    Field::Text {
-                        section: "Renderer",
-                        key: "texture_memory",
-                        default: "auto",
-                    },
-                    Field::Choice {
-                        label: "Shrink to no less than:",
-                        section: "Renderer",
-                        key: "texture_smallest",
-                        default: "256",
-                        options: &[
-                            ("64", "64 pixels"),
-                            ("128", "128 pixels"),
-                            ("256", "256 pixels"),
-                            ("512", "512 pixels"),
-                            ("1024", "1024 pixels"),
-                        ],
-                    },
-                ],
             ),
             bare(&[check("Enable V-Sync", "Display", "vsync", true)]),
             g(
@@ -1081,35 +1075,37 @@ pub const SETTINGS_TABS: &[Tab] = &[
                 only_if: Some(("Kiosk", "window_mode", "Windowed")),
             },
             g(
-                "Renderer",
-                &[Field::Choice {
-                    label: "Default renderer:",
-                    section: "Renderer",
-                    key: "renderer",
-                    default: "Classic",
-                    options: &[
-                        ("Classic", "Classic (Forward renderer, low-power targets)"),
-                        ("Advanced", "Advanced (Forward+ with advanced lighting)"),
-                    ],
-                }],
-            ),
-            g(
                 "Renderer Performance",
                 &[
-                    // Python defaults these from the hardware (low-power ARM
-                    // boards); this build assumes a desktop.
-                    check(
-                        "Low-power Mode (reduced shaders)",
-                        "Renderer",
-                        "lowpower_mode",
-                        false,
-                    ),
+                    // A checkbox, which shows what the machine is until the
+                    // user clicks it (`Form::low_power`).
+                    Field::Choice {
+                        label: "Low-power Mode (reduced shaders)",
+                        section: "Renderer",
+                        key: graphics::LOW_POWER_KEY,
+                        default: graphics::AUTO,
+                        options: &[(graphics::AUTO, ""), ("True", "On"), ("False", "Off")],
+                    },
+                    // The user's alone: Fio switches shadows off nowhere.
                     check(
                         "Enable Dynamic Shadows",
                         "Renderer",
                         "shadows_enabled",
                         true,
                     ),
+                ],
+            ),
+            // The rest of "Quality", and "Features", are `graphics::ROWS`.
+            g(
+                "Quality",
+                &[
+                    // `auto` or a number of MB: the page lists some, and the
+                    // one in the file (`texture_budget.rs`).
+                    Field::Text {
+                        section: "Renderer",
+                        key: "texture_memory",
+                        default: graphics::AUTO,
+                    },
                 ],
             ),
         ],
@@ -1214,6 +1210,18 @@ impl Form {
                     ..
                 } => {
                     let v = get_ini(text, section, key).map(|v| v.trim().to_string());
+                    // (A switch with an Automatic: any of configparser's words.)
+                    let v = v.map(|v| match parse_bool(&v) {
+                        Some(on) if options.iter().any(|o| o.0 == "True") => {
+                            py_bool(on).to_string()
+                        }
+                        _ => v,
+                    });
+                    // A renderer under its older names.
+                    let v = v.map(|v| match key {
+                        "renderer" => crate::renderers::normalise(&v).name().to_string(),
+                        _ => v,
+                    });
                     let v = v.filter(|v| options.iter().any(|(o, _)| o.eq_ignore_ascii_case(v)));
                     let v = v
                         .map(|v| {
@@ -1237,6 +1245,19 @@ impl Form {
                 _ => continue,
             };
             values.push((sk, v));
+        }
+        // (One in a box of its own is a field above.)
+        for r in graphics::ROWS
+            .iter()
+            .filter(|r| r.place != graphics::Place::Own)
+        {
+            let stored = get_ini(text, graphics::SECTION, r.key).unwrap_or_default();
+            let v = match r.pick(&stored) {
+                graphics::Pick::Auto => graphics::AUTO.to_string(),
+                graphics::Pick::Listed(i) => r.choices[i].stored.to_string(),
+                graphics::Pick::Own(v) => crate::hd_material::show(v),
+            };
+            values.push(((graphics::SECTION, r.key), v));
         }
         // The old `physics` switch, off, is Physics: Off (`physics_mode_from`).
         if !crate::prefs::physics_on(text) {
@@ -1300,12 +1321,44 @@ impl Form {
         }
     }
 
+    /// The renderer in the banner.
+    pub fn renderer(&self) -> crate::renderers::Renderer {
+        crate::renderers::normalise(self.get(graphics::SECTION, "renderer"))
+    }
+
+    /// Whether Classic's Automatics are a low-power machine's, as the form
+    /// stands.
+    pub fn low_power(&self) -> bool {
+        graphics::low_power(
+            self.get(graphics::SECTION, graphics::LOW_POWER_KEY),
+            crate::machine::low_power().low_power,
+        )
+    }
+
+    /// "Reset All": every row of the graphics table, shown or
+    /// not, the textures' memory and Low-power Mode; and shadows on. (The
+    /// renderer has no Automatic: it stays.)
+    pub fn all_automatic(&mut self) {
+        let keys = graphics::ROWS.iter().map(|r| r.key);
+        for key in keys.chain([graphics::LOW_POWER_KEY, "texture_memory"]) {
+            self.set(graphics::SECTION, key, graphics::AUTO.into());
+        }
+        self.set(graphics::SECTION, "shadows_enabled", py_bool(true).into());
+    }
+
     /// `_save_settings`: `text` with every field written (in Python's
     /// spelling: booleans as True/False), plus the keys Python derives
     /// (`[Settings] physics` beside `physics_mode`).
     pub fn apply(&self, text: &str) -> String {
         let mut out = text.to_string();
         for ((section, key), v) in &self.values {
+            // Automatic is a key nobody wrote; one that is there says so.
+            if *section == graphics::SECTION
+                && v == graphics::AUTO
+                && get_ini(&out, section, key).is_none()
+            {
+                continue;
+            }
             out = set_ini(&out, section, key, v);
         }
         let (pe, tb) = TOOLTIP_CHOICES[self.tooltips.min(3)].1;
@@ -1338,14 +1391,15 @@ impl Settings {
         self.locked_not_selectable_2d = locked_not_selectable_2d(&out);
         self.big_toolbar_buttons = display_bool(&out, "big_toolbar_buttons");
         self.show_model_collision = display_bool(&out, "show_model_collision");
-        self.anisotropy = read_anisotropy(&out);
+        self.graphics = Graphics::read(&out);
+        self.anisotropy = self.graphics[0].get(Knob::Anisotropy) as u16;
         self.tool_opacity = tool_opacity(&out);
         self.renderer = crate::renderers::from_settings(&out);
         self.invert_mouse = get_ini(&out, "Controls", "invert_mouse")
             .and_then(|v| parse_bool(&v))
             .unwrap_or(false);
-        self.parallax = crate::hd_material::parallax_from_settings(&out);
-        self.lod_bias = crate::hd_material::lod_bias_from_settings(&out);
+        self.parallax = self.graphics[0].get(Knob::Parallax);
+        self.lod_bias = self.graphics[0].get(Knob::LodBias);
         self.antialias = crate::antialias::from_settings(&out);
         self.prefs = crate::prefs::Prefs::load(&out);
         Ok(())

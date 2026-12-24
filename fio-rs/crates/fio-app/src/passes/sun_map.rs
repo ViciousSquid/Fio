@@ -98,6 +98,16 @@ pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
 }
 
 impl SunMap {
+    /// No sun casts a shadow: its map's memory is given back.
+    pub fn let_go(&mut self) {
+        if self.size > 1 {
+            (self.tex, self.view) = depth_tex(&self.device, 1);
+            self.size = 1;
+            self.bind_version += 1;
+            self.drawn = None;
+        }
+    }
+
     pub fn new(device: &crate::later::Device, queue: &wgpu::Queue) -> SunMap {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun depth"),
