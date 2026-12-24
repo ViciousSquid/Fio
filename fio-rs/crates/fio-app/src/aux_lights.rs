@@ -22,6 +22,7 @@ use fio_json::{Map, Value};
 use fio_physics::inputs::{Following, Moved};
 use fio_sim::gui::{ElementView, FaceFrame};
 use fio_sim::texture_light::{self, FrameColours, Region};
+use fio_world::change_log::ChangeLog;
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{Handle, World};
 
@@ -559,8 +560,9 @@ pub struct AuxLights {
     pub ids: Vec<u32>,
     /// How many of them are brushes'.
     pub brushes: usize,
-    /// Moves when `rows` or `sizes` changed.
+    /// Moves when `rows` or `sizes` changed; and which rows did.
     pub version: u64,
+    pub changes: ChangeLog<u32>,
     /// Moves when their number or reach changed.
     pub lamps_version: u64,
 }
@@ -598,17 +600,18 @@ impl AuxLights {
             ids: Vec::new(),
             brushes: 0,
             version: 0,
+            changes: ChangeLog::default(),
             lamps_version: 0,
         }
     }
 
-    /// Take the changes of the brushes: whether a brush's light changed, and
-    /// whether a film face did.
+    /// Take the changes of the brushes: those whose light may have changed,
+    /// and whether a film face did.
     fn follow(
         &mut self,
         world: &mut World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
-    ) -> (bool, bool) {
+    ) -> (Vec<u32>, bool) {
         let slots: Option<Vec<u32>> = match self.cursor {
             None => {
                 self.cursor = Some(world.subscribe_brushes(ALL));
@@ -648,10 +651,12 @@ impl AuxLights {
         slots.sort_unstable();
         slots.dedup();
         self.looked += slots.len();
-        let (mut lit, mut changed) = (false, false);
+        let (mut lit, mut changed) = (Vec::new(), false);
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
-            lit |= self.glows.remove(&slot).is_some();
+            if self.glows.remove(&slot).is_some() {
+                lit.push(slot);
+            }
             self.movable.remove(&slot);
             changed |= had;
             let Some(row) = world.brushes.slot_row(slot) else {
@@ -670,7 +675,7 @@ impl AuxLights {
             }
             if let Some(l) = brush_light(rec, &self.solver, now.as_ref()) {
                 self.glows.insert(slot, l);
-                lit = true;
+                lit.push(slot);
             }
             if !brush_screens_emit(rec) {
                 continue;
@@ -837,7 +842,16 @@ impl AuxLights {
             let playing = |g: &&usize| self.groups[**g].iter().any(film);
             self.playing = (0..self.groups.len()).filter(|g| playing(&g)).collect();
         }
-        if !lit && !again {
+        // One that only moved is written where it stands.
+        let there = |slot: &u32| {
+            let at = self.ids[..self.brushes].binary_search(slot).ok()?;
+            Some((at, *self.glows.get(slot)?))
+        };
+        let moved: Option<Vec<_>> = lit.iter().map(there).collect();
+        if let Some(moved) = moved.filter(|_| !again) {
+            for (at, (row, size)) in moved {
+                self.write(at, row, size);
+            }
             // As they were, but for the films' frames.
             if self.clock != clock {
                 self.clock = clock;
@@ -871,23 +885,29 @@ impl AuxLights {
         self.ids.extend((SCREEN..).take(self.groups.len()));
         self.brushes = brushes;
         self.version += 1;
+        self.changes.all();
         self.lamps_version += (reach(&self.rows) != before) as u64;
     }
 
     /// The lights of the groups with a film in them, at `clock`.
     fn play(&mut self, clock: f64) {
         self.looked += self.playing.len();
-        let (mut changed, mut reach) = (false, false);
-        for &g in &self.playing {
+        for i in 0..self.playing.len() {
+            let g = self.playing[i];
             let (row, size) = shape(&self.screens, &self.groups[g], clock);
-            let at = self.brushes + g;
-            if self.rows[at] != row || self.sizes[at] != size {
-                reach |= self.rows[at][7] != row[7];
-                (self.rows[at], self.sizes[at]) = (row, size);
-                changed = true;
-            }
+            self.write(self.brushes + g, row, size);
         }
-        self.version += u64::from(changed);
-        self.lamps_version += u64::from(reach);
+    }
+
+    /// The light at `at` is this now.
+    fn write(&mut self, at: usize, row: LightRow, size: f32) {
+        if self.rows[at] == row && self.sizes[at] == size {
+            return;
+        }
+        self.lamps_version += u64::from(self.rows[at][7] != row[7]);
+        (self.rows[at], self.sizes[at]) = (row, size);
+        self.version += 1;
+        self.changes.note(at as u32);
+        self.changes.trim(self.rows.len());
     }
 }

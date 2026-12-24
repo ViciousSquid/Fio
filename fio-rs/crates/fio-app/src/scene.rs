@@ -713,6 +713,7 @@ impl Scene {
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
         self.caster_changes.count_from(at);
+        self.aux_lights.changes.count_from(at);
         self.see_through.versions = [at; 3];
         self.sprites.count_from(at);
         let (fx, placed, aux, marks) = (
@@ -1795,7 +1796,7 @@ impl Scene {
                 asked: ask.then(|| self.entities.version()),
                 effects: self.effects.lights_version,
                 rockets: self.sprites.rocket_lights_version,
-                aux: self.aux_lights.version,
+                aux: self.aux_lights.changes.version(),
             }),
         );
         let now = self.pickup_lights_seen.as_ref().expect("just set");
@@ -1830,8 +1831,16 @@ impl Scene {
         if !same(|s| s.rockets) {
             to.set_rockets(&self.sprites.rocket_lights);
         }
-        if !same(|s| s.aux) {
-            to.set_aux(&self.aux_lights.ids, &self.aux_lights.rows);
+        let aux = &self.aux_lights;
+        let moved = seen.as_ref().filter(|_| !all);
+        match moved.and_then(|s| aux.changes.since(s.aux)) {
+            Some(rows) => {
+                for &i in rows {
+                    let i = i as usize;
+                    to.set_aux_row(aux.ids[i], &aux.rows[i]);
+                }
+            }
+            None => to.set_aux(&aux.ids, &aux.rows),
         }
     }
 
@@ -2035,6 +2044,7 @@ impl Scene {
         }
         self.poses_looked = slots.len();
         let mut moved: Vec<Vertex> = Vec::new();
+        let mut mirrors = false;
         for slot in slots {
             let it = self.brushes.get_mut(slot as usize);
             let Some(it) = it.and_then(Option::as_mut) else {
@@ -2047,6 +2057,7 @@ impl Scene {
                 .and_then(|r| r.runtime(h));
             let Some(rt) = rt else {
                 if self.posed.remove(&slot) {
+                    mirrors |= it.mirror.is_some();
                     // Back where it was authored.
                     it.posed_caster = None;
                     self.caster_changes.note(slot);
@@ -2082,11 +2093,16 @@ impl Scene {
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
             it.posed_at = Some(rt);
+            mirrors |= it.mirror.is_some();
             self.caster_changes.note(slot);
             self.posed.insert(slot);
             wrote = true;
         }
         if wrote {
+            // (No mirror among them: those there are stand.)
+            if !mirrors && self.mirrors.seen == Some(self.generation) {
+                self.mirrors.seen = Some(self.generation + 1);
+            }
             self.generation += 1;
         }
         wrote
