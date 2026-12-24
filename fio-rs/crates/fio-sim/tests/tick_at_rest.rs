@@ -134,6 +134,126 @@ fn counted_by_a_profiler() {
     });
 }
 
+/// What `FIO_ACTION` plays, in this order: a profile is made of each.
+const ACTIONS: [&str; 5] = ["shots", "doors", "cells", "fight", "blasts"];
+
+/// 60 ticks in which `what` goes on beside the player, the same on a map and
+/// on one with twice as much in it.
+#[inline(never)]
+#[no_mangle]
+fn fio_ticks_in_action(s: &mut PlaySession, w: &mut World, what: &str, home: [f32; 3]) {
+    for t in 0..60u32 {
+        s.players.vitals.health = 100.0;
+        let mut input = TickInput::default();
+        match what {
+            "shots" => input.shoot = t % 6 == 0,
+            "blasts" if t % 10 == 0 => {
+                s.fire_input(w, &format!("own_barrel{}", t / 10), "Explode", "");
+            }
+            "doors" if t % 30 == 0 => {
+                s.fire_input(w, "own_door", if t == 0 { "Open" } else { "Close" }, "");
+                s.fire_input(w, "own_lift", "Enable", "");
+            }
+            "cells" if t % 6 == 0 => {
+                // To and fro over the edges of the grid's cells.
+                s.players[0].body.pos.x = home[0] + 600.0 * (t / 6 % 2) as f32;
+            }
+            _ => {}
+        }
+        s.step(w, &input);
+        s.step_monster_ai(w);
+    }
+}
+
+/// What the actions are done to, about the start.
+fn with_things_to_do(w: &mut World) -> [f32; 3] {
+    let start = (0..w.things.len())
+        .find(|&r| &*w.things.kind[r] == "playerstart")
+        .expect("a start");
+    let [x, y, z] = w.things.pos[start].to_array();
+    let own = |rec: String| fio_json::parse(&rec).unwrap().as_object().unwrap().clone();
+    for i in 0..6 {
+        let at = [x + 500.0 + 80.0 * f64::from(i), y, z + 500.0];
+        w.add_thing_record(&own(format!(
+            r#"{{"type":"prop_physics","pos":{at:?},"properties":{{"type":"prop_physics","id":"own_barrel{i}","name":"own_barrel{i}","physics_enabled":true,"explosive":true,"burn_time":0.0,"collision_size":[32,32,32]}}}}"#
+        )));
+    }
+    let at = [x, y + 40.0, z + 400.0];
+    w.add_thing_record(&own(format!(
+        r#"{{"type":"monster","pos":{at:?},"properties":{{"type":"monster","id":"own_foe","name":"own_foe","triggered":true,"health":100000,"sprite_width":128,"sprite_height":192}}}}"#
+    )));
+    for (name, dx, more) in [
+        ("own_door", 300.0, r#""is_door":true"#),
+        (
+            "own_lift",
+            -300.0,
+            r#""is_mover":true,"speed":60,"distance":120"#,
+        ),
+    ] {
+        let at = [x + dx, y + 60.0, z];
+        w.add_brush(own(format!(
+            r#"{{"id":"{name}","name":"{name}","pos":{at:?},"size":[64,64,8],{more}}}"#
+        )));
+    }
+    [x as f32, y as f32, z as f32]
+}
+
+/// For the profiler too: what costs more on the larger map only while
+/// something goes on (`bench/loops_that_grow.sh`, with `FIO_ACTION` set).
+#[test]
+#[ignore]
+fn counted_in_action() {
+    let mut w = match std::env::var("FIO_ACTION").as_deref() {
+        Ok("big") => big_world(5),
+        Ok("bigger") => big_world(10),
+        Ok("office") => office(0),
+        Ok("offices") => office(1),
+        _ => return,
+    };
+    let home = with_things_to_do(&mut w);
+    fio_par::with_threads(1, || {
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.give_player(&mut w, 0, "gun1", 1).unwrap();
+        s.give_player(&mut w, 0, "ammo", 100).unwrap();
+        (0..600).for_each(|_| s.tick_on(&mut w));
+        for what in ACTIONS {
+            if what == "fight" {
+                s.fire_input(&mut w, "own_foe", "Wake", "");
+            }
+            s.players[0].body.pos.x = home[0];
+            (0..60).for_each(|_| s.tick_on(&mut w));
+            let from = Instant::now();
+            fio_ticks_in_action(&mut s, &mut w, what, home);
+            let took = from.elapsed().as_secs_f64() * 1e6 / 60.0;
+            // That it was done.
+            let foe = w.things.names.iter().position(|n| &**n == "own_foe");
+            let foe = foe.and_then(|r| w.things.props[r].get("awake"));
+            let movers = &s.gameplay.state.movers;
+            let far = |all: Vec<f64>| all.into_iter().fold(0.0, f64::max);
+            println!(
+                "{what:<8} {took:>8.2} us a tick; {} shots, {} barrels, doors {:.2}, movers {:.2}, foe awake {foe:?}",
+                s.players[0].arms.shots,
+                s.explosions.explosives(&w).len(),
+                far(movers.doors.iter().map(|d| d.progress).collect()),
+                far(movers.movers.iter().map(|m| m.progress).collect()),
+            );
+        }
+        s.stop(&mut w);
+    });
+}
+
+fn is_uuid(text: &str) -> bool {
+    let dash = |i: usize| matches!(i, 8 | 13 | 18 | 23);
+    let fits = |(i, b): (usize, u8)| {
+        if dash(i) {
+            b == b'-'
+        } else {
+            b.is_ascii_hexdigit()
+        }
+    };
+    text.len() == 36 && text.bytes().enumerate().all(fits)
+}
+
 /// Everything that is written while playing: places, properties, tiers.
 fn digest(w: &World) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -150,7 +270,18 @@ fn digest(w: &World) -> u64 {
             .for_each(|v| eat(&v.to_bits().to_le_bytes()));
         eat(&t.flags[r].to_le_bytes());
         eat(&[t.tier[r]]);
-        eat(format!("{:?}", t.props[r]).as_bytes());
+        // (A thing made in Play has its id, and a flame its seed from that,
+        // at random.)
+        for (key, value) in t.props[r].iter().filter(|(k, _)| *k != "effect_seed") {
+            let made = value.as_str().is_some_and(is_uuid);
+            eat(key.as_bytes());
+            eat(if made {
+                "made".into()
+            } else {
+                format!("{value:?}")
+            }
+            .as_bytes());
+        }
     }
     for r in 0..w.brushes.len() {
         eat(&w.brushes.flags[r].to_le_bytes());

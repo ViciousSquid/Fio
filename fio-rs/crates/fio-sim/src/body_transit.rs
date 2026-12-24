@@ -6,7 +6,7 @@
 
 use fio_geometry::GeoCache;
 use fio_physics::{Extras, MeshWorld, MoverRuntime, Player, Scene, SpatialGrid};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{ObjectRef, World};
 
 use crate::portals::{BodyCandidate, BodyState, BodyWorld, EXIT_PUSH_BODY_SPEED};
 use crate::props::PropPhysics;

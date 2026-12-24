@@ -1,4 +1,6 @@
 //! Large maps to count and time a tick on.
+// (Each test takes some of them.)
+#![allow(dead_code)]
 
 use fio_json::{Map, Value};
 use fio_world::World;
@@ -15,7 +17,7 @@ fn world(brushes: &[String], things: &[String]) -> World {
 fn thing(kind: &str, id: &str, at: [i32; 3], more: &str) -> String {
     let [x, y, z] = at;
     format!(
-        r#"{{"type":"{kind}","pos":[{x},{y},{z}],"properties":{{"id":"{id}","name":"{id}"{more}}}}}"#
+        r#"{{"type":"{kind}","pos":[{x},{y},{z}],"properties":{{"type":"{kind}","id":"{id}","name":"{id}"{more}}}}}"#
     )
 }
 

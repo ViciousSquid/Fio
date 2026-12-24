@@ -540,7 +540,11 @@ impl Player {
         ex: &Extras<'_>,
         cache: &mut ShapeCache,
     ) -> Gathered {
-        let mut g = Gathered::default();
+        let most = colliders.len() + moving.len();
+        let mut g = Gathered {
+            aabb: Vec::with_capacity(most),
+            mesh: Vec::with_capacity(most),
+        };
         let mut held: FastSet<Handle> = FastSet::default();
         for c in colliders.iter().chain(moving) {
             if c.kind & crate::grid::kind::MOVER_KEY != 0 {
@@ -762,10 +766,10 @@ impl Player {
                 if let Some(w) = ex.meshes {
                     w.potential(lo, hi, &mut model_ids);
                 }
-                grid.get_potential_colliders(lo, hi)
-                    .into_iter()
-                    .map(|r| grid.collider(r))
-                    .collect()
+                let rows = grid.get_potential_colliders(lo, hi);
+                let mut met = Vec::with_capacity(rows.len() + ex.bodies.len());
+                met.extend(rows.into_iter().map(|r| grid.collider(r)));
+                met
             }
             None => {
                 if let Some(w) = ex.meshes {
