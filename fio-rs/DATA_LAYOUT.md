@@ -515,6 +515,17 @@ the editor's undo puts a thing back between others.
   for number, over 500 frames of random comings and goings; `frame_rows.rs`
   does so for what the renderer makes of it.
 
+* **Drawn between ticks** (`fio_sim::motion`): its rows are its own, found by
+  handle, and it tells the table by handle. `smooth_scene.rs`
+  (`a_gap_and_rows_numbered_anew_break_no_step`) has a lift, its lamp and stain
+  and loose drums on their way while things go before them and come after, and
+  the rows are numbered anew six times: every step is the thing's speed times
+  the frame's time, and what is kept is what a fresh scene makes.
+* Whoever holds a `Handle` asks the table for its row (`EntityTable::row`), and
+  whoever holds a row and wants the record asks the World by its `handle`. A
+  row number is good in one of the two only. In a packed table the two are
+  equal, so a mix-up shows in no test but one in which something went.
+
 ### What a thing that comes or goes costs now
 
 The renderer's part of the frame (`Scene::sync_entities`, `frame_rows --
