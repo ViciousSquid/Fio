@@ -15,9 +15,9 @@ use crate::gizmo::Camera;
 use crate::grid::ViewKind;
 use crate::marks::Shapes;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
+use fio_geometry::convex::ray_convex_face;
 use fio_geometry::patch::FACE_KEY;
 use fio_geometry::patch_mesh::{mesh_of, wire_grid, world_hit};
-use fio_geometry::convex::ray_convex_face;
 use fio_geometry::placement::{ray_box_entry, world_bounds, world_box};
 use fio_json::Value;
 use fio_math::DVec3;
@@ -67,8 +67,14 @@ pub fn ray_sphere(o: DVec3, d: DVec3, c: DVec3, r: f64) -> Option<f64> {
 }
 
 /// The nearest object along a world ray (`d` need not be unit length);
-/// those `skip` names (the view filters) are passed over.
-pub fn pick_ray(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<(ObjectRef, f64)> {
+/// those `skip` names (the view filters) are passed over, as is what a
+/// streamed map has switched off and the 3D view does not draw.
+pub fn pick_ray(
+    world: &World,
+    o: DVec3,
+    d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Option<(ObjectRef, f64)> {
     let mut best: Option<(ObjectRef, f64)> = None;
     let mut consider = |obj: ObjectRef, t: f64| {
         if best.is_none_or(|(_, bt)| t < bt) {
@@ -76,7 +82,10 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> b
         }
     };
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if hidden_brush(rec) || skip(ObjectRef::Brush(world.brushes.handle(r))) {
+        if hidden_brush(rec)
+            || world.brushes.is_parked(r)
+            || skip(ObjectRef::Brush(world.brushes.handle(r)))
+        {
             continue;
         }
         if let Some(t) = brush_ray_entry(rec, o, d) {
@@ -84,7 +93,10 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> b
         }
     }
     for r in 0..world.things.len() {
-        if hidden_thing(world, r) || skip(ObjectRef::Thing(world.things.handle(r))) {
+        if hidden_thing(world, r)
+            || world.things.is_parked(r)
+            || skip(ObjectRef::Thing(world.things.handle(r)))
+        {
             continue;
         }
         if let Some(t) = crate::marks::hit_3d(world, r, o, d, None) {
@@ -99,7 +111,15 @@ pub fn pick_ray(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> b
 pub fn box_face(o: DVec3, d: DVec3, t: f64, b: &[f64; 6]) -> &'static str {
     let p = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t];
     let local = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
-    let rel: Vec<f64> = (0..3).map(|i| if b[i + 3] != 0.0 { local[i].abs() / (2.0 * b[i + 3]) } else { 0.0 }).collect();
+    let rel: Vec<f64> = (0..3)
+        .map(|i| {
+            if b[i + 3] != 0.0 {
+                local[i].abs() / (2.0 * b[i + 3])
+            } else {
+                0.0
+            }
+        })
+        .collect();
     if rel[0] > rel[1] && rel[0] > rel[2] {
         return if local[0] > 0.0 { "east" } else { "west" };
     }
@@ -118,10 +138,15 @@ pub fn box_face(o: DVec3, d: DVec3, t: f64, b: &[f64; 6]) -> &'static str {
 /// nearest hit, a tie going to the earlier brush. A curve's one face is its
 /// surface. Hidden brushes and those `skip` names (the view filters) are
 /// passed over.
-pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> bool) -> Option<(fio_world::Handle, String)> {
+pub fn pick_face(
+    world: &World,
+    o: DVec3,
+    d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Option<(fio_world::Handle, String)> {
     let mut best: Option<(f64, fio_world::Handle, String)> = None;
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if rec.get("hidden").is_some_and(Value::truthy) {
+        if rec.get("hidden").is_some_and(Value::truthy) || world.brushes.is_parked(r) {
             continue;
         }
         let h = world.brushes.handle(r);
@@ -131,7 +156,9 @@ pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> 
         let hit = if is_curve(rec) {
             world_hit(rec, o, d, false).map(|h| (h.0, FACE_KEY.to_string()))
         } else if brush_has_geometry(rec) {
-            let Some(c) = get_convex(rec, &Solve) else { continue };
+            let Some(c) = get_convex(rec, &Solve) else {
+                continue;
+            };
             if !c.is_valid() {
                 continue;
             }
@@ -153,12 +180,20 @@ pub fn pick_face(world: &World, o: DVec3, d: DVec3, skip: impl Fn(ObjectRef) -> 
 /// (`face_highlight_triangles`): a curve's drawn surface, else a fan.
 pub fn face_triangles(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
     if is_curve(rec) {
-        let Some(m) = mesh_of(rec) else { return Vec::new() };
+        let Some(m) = mesh_of(rec) else {
+            return Vec::new();
+        };
         let at = fio_geometry::py::pos_of(rec);
-        return m.triangles().flatten().map(|i| m.positions[i as usize] + at).collect();
+        return m
+            .triangles()
+            .flatten()
+            .map(|i| m.positions[i as usize] + at)
+            .collect();
     }
     let ring = face_outline(rec, key);
-    (2..ring.len()).flat_map(|i| [ring[0], ring[i - 1], ring[i]]).collect()
+    (2..ring.len())
+        .flat_map(|i| [ring[0], ring[i - 1], ring[i]])
+        .collect()
 }
 
 /// The corners of a brush's face `key` in the world (Face Mode's outline):
@@ -166,7 +201,9 @@ pub fn face_triangles(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
 /// A curve's is the edge of its surface.
 pub fn face_outline(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
     if is_curve(rec) {
-        let Some((rows, cols, p)) = wire_grid(rec) else { return Vec::new() };
+        let Some((rows, cols, p)) = wire_grid(rec) else {
+            return Vec::new();
+        };
         let (last_row, last_col) = ((rows - 1) * cols, cols - 1);
         let edge = (0..last_col)
             .chain((0..rows - 1).map(|r| r * cols + last_col))
@@ -175,22 +212,66 @@ pub fn face_outline(rec: &fio_json::Map, key: &str) -> Vec<DVec3> {
         return edge.map(|i| p[i]).collect();
     }
     if brush_has_geometry(rec) {
-        let Some(c) = get_convex(rec, &Solve) else { return Vec::new() };
+        let Some(c) = get_convex(rec, &Solve) else {
+            return Vec::new();
+        };
         if !c.is_valid() {
             return Vec::new();
         }
-        return c.faces().find(|f| f.key() == key).map(|f| f.indices.iter().map(|&i| c.mesh.verts[i as usize]).collect()).unwrap_or_default();
+        return c
+            .faces()
+            .find(|f| f.key() == key)
+            .map(|f| {
+                f.indices
+                    .iter()
+                    .map(|&i| c.mesh.verts[i as usize])
+                    .collect()
+            })
+            .unwrap_or_default();
     }
     let b = world_box(rec, &Solve, None);
-    let (lo, hi) = ([b[0] - b[3], b[1] - b[4], b[2] - b[5]], [b[0] + b[3], b[1] + b[4], b[2] + b[5]]);
+    let (lo, hi) = (
+        [b[0] - b[3], b[1] - b[4], b[2] - b[5]],
+        [b[0] + b[3], b[1] + b[4], b[2] + b[5]],
+    );
     let p = |x: f64, y: f64, z: f64| DVec3::new(x, y, z);
     match key {
-        "east" => vec![p(hi[0], lo[1], lo[2]), p(hi[0], hi[1], lo[2]), p(hi[0], hi[1], hi[2]), p(hi[0], lo[1], hi[2])],
-        "west" => vec![p(lo[0], lo[1], lo[2]), p(lo[0], lo[1], hi[2]), p(lo[0], hi[1], hi[2]), p(lo[0], hi[1], lo[2])],
-        "top" => vec![p(lo[0], hi[1], lo[2]), p(lo[0], hi[1], hi[2]), p(hi[0], hi[1], hi[2]), p(hi[0], hi[1], lo[2])],
-        "down" => vec![p(lo[0], lo[1], lo[2]), p(hi[0], lo[1], lo[2]), p(hi[0], lo[1], hi[2]), p(lo[0], lo[1], hi[2])],
-        "north" => vec![p(lo[0], lo[1], hi[2]), p(hi[0], lo[1], hi[2]), p(hi[0], hi[1], hi[2]), p(lo[0], hi[1], hi[2])],
-        "south" => vec![p(lo[0], lo[1], lo[2]), p(lo[0], hi[1], lo[2]), p(hi[0], hi[1], lo[2]), p(hi[0], lo[1], lo[2])],
+        "east" => vec![
+            p(hi[0], lo[1], lo[2]),
+            p(hi[0], hi[1], lo[2]),
+            p(hi[0], hi[1], hi[2]),
+            p(hi[0], lo[1], hi[2]),
+        ],
+        "west" => vec![
+            p(lo[0], lo[1], lo[2]),
+            p(lo[0], lo[1], hi[2]),
+            p(lo[0], hi[1], hi[2]),
+            p(lo[0], hi[1], lo[2]),
+        ],
+        "top" => vec![
+            p(lo[0], hi[1], lo[2]),
+            p(lo[0], hi[1], hi[2]),
+            p(hi[0], hi[1], hi[2]),
+            p(hi[0], hi[1], lo[2]),
+        ],
+        "down" => vec![
+            p(lo[0], lo[1], lo[2]),
+            p(hi[0], lo[1], lo[2]),
+            p(hi[0], lo[1], hi[2]),
+            p(lo[0], lo[1], hi[2]),
+        ],
+        "north" => vec![
+            p(lo[0], lo[1], hi[2]),
+            p(hi[0], lo[1], hi[2]),
+            p(hi[0], hi[1], hi[2]),
+            p(lo[0], hi[1], hi[2]),
+        ],
+        "south" => vec![
+            p(lo[0], lo[1], lo[2]),
+            p(lo[0], hi[1], lo[2]),
+            p(hi[0], hi[1], lo[2]),
+            p(hi[0], lo[1], lo[2]),
+        ],
         _ => Vec::new(),
     }
 }
@@ -201,7 +282,10 @@ pub fn brush_bounds(rec: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
 }
 
 /// [`brush_bounds`] of a brush a mover has moved.
-pub fn brush_bounds_at(rec: &fio_json::Map, at: Option<&fio_geometry::placement::Runtime>) -> ([f64; 3], [f64; 3]) {
+pub fn brush_bounds_at(
+    rec: &fio_json::Map,
+    at: Option<&fio_geometry::placement::Runtime>,
+) -> ([f64; 3], [f64; 3]) {
     let b = world_bounds(rec, &Solve, at);
     ([b[0], b[1], b[2]], [b[3], b[4], b[5]])
 }
@@ -209,7 +293,13 @@ pub fn brush_bounds_at(rec: &fio_json::Map, at: Option<&fio_geometry::placement:
 /// 2D candidates under `p` (view axes): entities within `tol` (world units:
 /// the screen square's half size over the zoom), last first; then brushes
 /// whose bounds contain `p`, last first.
-pub fn candidates_2d(world: &World, shapes: &Shapes, view: ViewKind, p: [f64; 2], tol: f64) -> Vec<ObjectRef> {
+pub fn candidates_2d(
+    world: &World,
+    shapes: &Shapes,
+    view: ViewKind,
+    p: [f64; 2],
+    tol: f64,
+) -> Vec<ObjectRef> {
     let (i1, i2) = view.axes();
     let mut out = Vec::new();
     for r in (0..world.things.len()).rev() {
@@ -342,7 +432,10 @@ fn vec3_prop(props: &fio_json::Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 /// `LightVolume.get_bounds()`: each extent at least MIN_SIZE (8).
 pub fn light_volume_box(pos: [f64; 3], props: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
     let size = vec3_prop(props, "volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
-    (std::array::from_fn(|k| pos[k] - size[k] / 2.0), std::array::from_fn(|k| pos[k] + size[k] / 2.0))
+    (
+        std::array::from_fn(|k| pos[k] - size[k] / 2.0),
+        std::array::from_fn(|k| pos[k] + size[k] / 2.0),
+    )
 }
 
 /// `LightVolume.get_source_position()`.
@@ -355,7 +448,14 @@ pub fn light_volume_source(pos: [f64; 3], props: &fio_json::Map) -> [f64; 3] {
 /// A LightVolume is hit by its box outline or its light source, never its
 /// inside (`View2D._light_volume_hit_test`), so a brush within the box
 /// stays clickable; anything else by what it shows (`marks`).
-fn thing_hit_2d(world: &World, shapes: &Shapes, r: usize, view: ViewKind, p: [f64; 2], tol: f64) -> bool {
+fn thing_hit_2d(
+    world: &World,
+    shapes: &Shapes,
+    r: usize,
+    view: ViewKind,
+    p: [f64; 2],
+    tol: f64,
+) -> bool {
     let (i1, i2) = view.axes();
     let q = world.things.pos[r];
     let px = tol / THING_HALF_PX;
@@ -402,7 +502,14 @@ pub fn pick_ray_indexed(
 /// Everything a click in the 3D view goes through, nearest first, then the
 /// brushes the eye is inside: what Alt+click walks (`get_object_at_3d` with
 /// `cycle`).
-pub fn drill_ray(world: &World, idx: &BoundsIndex, o: DVec3, d: DVec3, eye: Option<(&Camera, [f64; 2])>, skip: impl Fn(ObjectRef) -> bool) -> Vec<ObjectRef> {
+pub fn drill_ray(
+    world: &World,
+    idx: &BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+    eye: Option<(&Camera, [f64; 2])>,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Vec<ObjectRef> {
     let mut hits = Vec::new();
     let around = ray_hits(world, idx, o, d, eye, skip, |obj, t| hits.push((t, obj)));
     hits.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -422,7 +529,7 @@ pub fn ray_hits(
 ) -> Vec<ObjectRef> {
     let mut around = Vec::new();
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if hidden_brush(rec) {
+        if hidden_brush(rec) || world.brushes.is_parked(r) {
             continue;
         }
         let h = world.brushes.handle(r);
@@ -443,7 +550,10 @@ pub fn ray_hits(
         }
     }
     for r in 0..world.things.len() {
-        if hidden_thing(world, r) || skip(ObjectRef::Thing(world.things.handle(r))) {
+        if hidden_thing(world, r)
+            || world.things.is_parked(r)
+            || skip(ObjectRef::Thing(world.things.handle(r)))
+        {
             continue;
         }
         if let Some(t) = crate::marks::hit_3d(world, r, o, d, eye) {
@@ -458,7 +568,11 @@ fn holds(rec: &fio_json::Map, p: DVec3) -> bool {
     if !brush_has_geometry(rec) {
         return true;
     }
-    get_convex(rec, &Solve).is_some_and(|c| c.is_valid() && c.faces().all(|f| (p - c.mesh.verts[f.indices[0] as usize]).dot(f.normal) <= 1e-6))
+    get_convex(rec, &Solve).is_some_and(|c| {
+        c.is_valid()
+            && c.faces()
+                .all(|f| (p - c.mesh.verts[f.indices[0] as usize]).dot(f.normal) <= 1e-6)
+    })
 }
 
 /// [`candidates_2d`] through the bounds index (same candidates, same order).

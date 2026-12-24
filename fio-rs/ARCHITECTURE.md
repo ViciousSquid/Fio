@@ -210,23 +210,31 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   this one name.
 * **Play** (`fio-sim/src/streaming.rs`, after `plugins/bigworld/manager.py`,
   `session.py`, `tiers.py`). At Play start every non-persistent brush and
-  thing is filed into 512-unit cells and parked (`hidden` / `disabled` plus
-  the `_bw_parked_*` markers), then the cells within the activation radius of
-  the player are activated; objects spanning several cells are reference
-  counted. Afterwards a tick costs one cell comparison until the player
+  thing is filed into 512-unit cells and parked, then the cells within the
+  activation radius of the player are activated; objects spanning several cells
+  are reference counted. Afterwards a tick costs one cell comparison until the player
   crosses a cell border; a crossing costs the cells entering and leaving the
-  radius and the objects in them. Every write goes through the session's
-  `WriteLog` (so Stop restores the authored map) and `World::commit_brush` /
-  `commit_thing` (so the published tables and the collision grid see it).
-  Each resident thing carries its cell's tier (`_sim_tier`: near, active,
-  distant, dormant), and the monsters go by it (`fio-ai::pace`): near ones
+  radius and the objects in them. Parked is a flag of the object's column
+  (`World::park_brushes`, `park_things`; `BrushStore::hidden`,
+  `ThingStore::is_off` say what comes of it), and its cell's tier (near,
+  active, distant, dormant) is a column too: no record is written, so a
+  record says what the map says and Stop has nothing of it to put back. The
+  journal is told `VISIBILITY` alone, when it hides or shows something.
+  Monsters go by the tier (`fio-ai::pace`): near ones
   step every AI step, active ones every second, distant ones every sixth,
   with the time they are owed; dormant ones are not read.
-* **Edit** (`streaming::edit_view`, after
-  `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`). With
-  `editor_streaming` on, the editor only holds the records resident around
-  the PlayerStart, in file order. `edit_view` builds that world with
-  `World::subset`; `fio-diff` publishes it for the Edit-mode frame.
+* **Edit** (`fio-sim/src/streaming/editor.rs`). The editor holds the whole map
+  and streams it as Play does, by the same `Streaming`, round the 3D view's
+  camera (View > Camera > Editor > Streaming; "Off (Whole world)" stops it).
+  What an edit made, moved or removed is filed again as the journals name it
+  (`Streaming::edited`). Parked objects are out of the 3D view, its lights and
+  its shadows; the 2D views, saving, exporting and undo have them all. Play
+  starts from the whole world and streams it itself. A map with no Big World
+  Settings has none of it, for a compare a frame.
+* **Python's Edit** (`streaming::edit_view`, after
+  `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data`): only
+  the records resident around the PlayerStart, in file order, for the frames
+  recorded from Python that `fio-diff` compares.
 * **Terrain** (`fio-sim/src/terrain.rs`, after `engine/terrain.py`). The
   procedural height function (NumPy-seeded Perlin tables, biome features,
   sculpt offsets, CSG cutters) answers the player's ground queries through

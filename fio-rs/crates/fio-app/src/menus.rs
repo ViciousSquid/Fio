@@ -74,7 +74,8 @@ pub(super) enum A {
     HdPreview,
     SysMon,
     ConnectionLinks,
-    WholeWorld,
+    /// View > Camera > Editor > Streaming: on, or the whole world.
+    EditorStreaming(bool),
     DecalTool,
     /// Curve > Curves Panel...
     CurvesPanel,
@@ -286,6 +287,20 @@ const CAMERA: &[Item] = &[
     camera(CameraMode::ALL[0]),
     camera(CameraMode::ALL[1]),
     camera(CameraMode::ALL[2]),
+    Item::Sep,
+    Item::Sub("Editor", EDITOR_CAMERA),
+];
+const EDITOR_CAMERA: &[Item] = &[Item::Sub("Streaming", EDITOR_STREAMING)];
+const STREAMING_TIP: &str =
+    "For a map with Big World Settings: the 3D view holds what is near its camera, as Play does near the player.";
+const EDITOR_STREAMING: &[Item] = &[
+    check("On (Default)", "", A::EditorStreaming(true), STREAMING_TIP),
+    check(
+        "Off (Whole world)",
+        "",
+        A::EditorStreaming(false),
+        "The 3D view shows the whole map, however far.",
+    ),
 ];
 
 const VIEW: &[Item] = &[
@@ -316,12 +331,6 @@ const VIEW: &[Item] = &[
         "",
         A::ConnectionLinks,
         "Show I/O connection links in the editor views (F12)",
-    ),
-    check(
-        "Show whole world",
-        "",
-        A::WholeWorld,
-        "Always on: this editor keeps every cell of a Big World map loaded and drawn.",
     ),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
@@ -759,11 +768,13 @@ impl App {
                         } else {
                             resp
                         };
-                        let resp = if matches!(act, A::Renderer(_) | A::Camera(_)) {
-                            resp.on_hover_text(*tip)
-                        } else {
-                            resp
-                        };
+                        let resp =
+                            if matches!(act, A::Renderer(_) | A::Camera(_) | A::EditorStreaming(_))
+                            {
+                                resp.on_hover_text(*tip)
+                            } else {
+                                resp
+                            };
                         if resp.clicked() {
                             self.run(*act);
                             ui.close();
@@ -802,7 +813,10 @@ impl App {
     fn enabled(&self, a: A) -> bool {
         let playing = self.playing();
         match a {
-            A::Todo | A::WholeWorld => false,
+            A::Todo => false,
+            // (A map with no Big World Settings has none, and in Play it is
+            // Play that streams.)
+            A::EditorStreaming(_) => !playing && self.editor_stream.available(),
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
             A::SysMon | A::ConnectionLinks | A::Renderer(_) | A::Display(_) | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
@@ -828,7 +842,7 @@ impl App {
     fn checked(&self, a: A) -> bool {
         match a {
             A::Component(m) => self.ed.manip.mode == m,
-            A::WholeWorld => true,
+            A::EditorStreaming(on) => self.editor_stream.on() == on,
             A::HdPreview => {
                 self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview
             }
@@ -899,7 +913,7 @@ impl App {
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
             A::ConnectionLinks => self.toggle_connection_links(),
-            A::WholeWorld => {}
+            A::EditorStreaming(on) => self.editor_stream.choose(on),
             A::NewMap => self.guard_unsaved(Pending::New),
             A::Open => self.guard_unsaved(Pending::AskOpen),
             A::ExportPackage => self.open_export(),
@@ -1515,7 +1529,7 @@ mod tests {
         assert!(
             matches!(&at(&menus, "View")[..4], [Node::Sub(t, sub), Node::Sub(d, modes), Node::Sub(c, cams), Node::Sep]
             if t == "Renderer" && sub.len() == RENDERERS.len() && d == "Display" && modes.len() == Display::ALL.len()
-                && c == "Camera" && cams.len() == CameraMode::ALL.len())
+                && c == "Camera" && cams.len() == CameraMode::ALL.len() + 2)
         );
         assert_eq!(choose("View", "Classic"), (true, Some(true)));
         assert_eq!(choose("View", "Advanced"), (true, Some(false)));
@@ -1531,5 +1545,96 @@ mod tests {
             (true, None),
             "its key is not in its name"
         );
+    }
+
+    /// View > Camera > Editor > Streaming, its two lines: enabled, ticked.
+    fn streaming(a: &mut crate::App) -> [(bool, bool); 2] {
+        let menus = a.native_menus();
+        let view = MENUS.iter().position(|(t, _)| *t == "View").unwrap();
+        let sub = |items: &[Node], name: &str| {
+            items
+                .iter()
+                .find_map(|n| match n {
+                    Node::Sub(t, sub) if t == name => Some(sub.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        let camera = sub(&menus[view], "Camera");
+        let lines = sub(&sub(&camera, "Editor"), "Streaming");
+        ["On (Default)", "Off (Whole world)"].map(|name| match find(&lines, name) {
+            Some(Node::Item { enabled, check, .. }) => (*enabled, *check == Some(true)),
+            _ => panic!("no {name}"),
+        })
+    }
+
+    #[test]
+    fn a_big_world_is_streamed_round_the_editors_camera() {
+        const SWITCH: &str = r#",
+    {"type": "BigWorldSettings", "pos": [0, 0, 0], "properties": {"id": "bw", "name": "bw", "activation_radius": 1024.0, "deactivation_radius": 1024.0}},
+    {"type": "Light", "pos": [0, 64, 0], "properties": {"id": "lamp", "name": "lamp"}}"#;
+        let far = |a: &crate::App| {
+            (0..3)
+                .map(|r| a.ed.world.brushes.is_parked(r))
+                .collect::<Vec<_>>()
+        };
+        // None in the map: the whole world, greyed.
+        let mut a = crate::console_tests::app("stream-none");
+        a.cam.pos = [90_000.0, 100.0, 0.0];
+        a.sync_scene();
+        assert_eq!(streaming(&mut a), [(false, false), (false, true)]);
+        a.run(A::EditorStreaming(true));
+        a.sync_scene();
+        a.sync_view_limit();
+        assert_eq!(streaming(&mut a), [(false, false), (false, true)]);
+        assert_eq!(
+            (far(&a), a.ui.view_distance.limit()),
+            (vec![false; 3], None)
+        );
+
+        // Given one, it is on.
+        let mut a = crate::console_tests::app_with("stream", SWITCH);
+        a.cam.pos = [90_000.0, 100.0, 0.0];
+        a.sync_scene();
+        a.sync_view_limit();
+        assert_eq!(streaming(&mut a), [(true, true), (true, false)]);
+        assert_eq!(
+            (far(&a), a.ui.view_distance.limit()),
+            (vec![true; 3], Some(1024.0))
+        );
+        assert_eq!((a.scene.triangle_count(), a.scene.lights.len()), (0, 0));
+        let whole = a.scene.view_2d(0);
+        assert!(!whole.0.is_empty(), "the 2D views show it all");
+        // The camera brings it in.
+        a.cam.pos = [0.0, 100.0, 0.0];
+        a.sync_scene();
+        let shown = a.scene.triangle_count();
+        assert_eq!(far(&a), [false; 3]);
+        assert!(shown > 0 && a.scene.view_2d(0) == whole);
+        assert_eq!(a.scene.lights.len(), 1);
+        // Off: all of it, from anywhere.
+        a.cam.pos = [90_000.0, 100.0, 0.0];
+        a.run(A::EditorStreaming(false));
+        a.sync_scene();
+        a.sync_view_limit();
+        assert_eq!(streaming(&mut a), [(true, false), (true, true)]);
+        assert_eq!(
+            (far(&a), a.ui.view_distance.limit()),
+            (vec![false; 3], None)
+        );
+        assert_eq!(a.scene.triangle_count(), shown);
+        a.run(A::EditorStreaming(true));
+        a.sync_scene();
+        assert_eq!(far(&a), [true; 3]);
+        // Nothing of it is an edit, and what is far is not "hidden".
+        assert!(!a.ed.history.can_undo());
+        assert_eq!(a.ed.unhide_all(), 0);
+        // Play starts from the whole world and streams it round the player.
+        a.toggle_play();
+        assert_eq!(far(&a), [false; 3]);
+        assert_eq!(streaming(&mut a), [(false, true), (false, false)]);
+        a.toggle_play();
+        a.sync_scene();
+        assert_eq!(far(&a), [true; 3]);
     }
 }

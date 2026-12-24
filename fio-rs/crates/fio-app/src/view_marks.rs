@@ -153,6 +153,7 @@ struct Ctx<'a> {
     links: &'a Links,
     selected: &'a HashSet<ObjectRef>,
     filtered: &'a HashSet<ObjectRef>,
+    editing: bool,
     previews: Previews,
     icons: &'a mut std::collections::HashMap<Box<str>, [f64; 2]>,
 }
@@ -170,6 +171,8 @@ pub struct ViewMarks {
     pub ground: [crate::view_ground::Ground; 3],
     pub terrains: crate::view_ground::Held,
     cursor: Option<Cursor>,
+    /// See `Scene::set_editing`.
+    pub(crate) editing: bool,
     entities: Vec<Option<Entity>>,
     pub layers: [Pool<Mark>; LAYERS],
     /// The links' lines and arrowheads (F12), and the portal pairs' lines.
@@ -206,6 +209,7 @@ impl Default for ViewMarks {
             ground: Default::default(),
             terrains: Default::default(),
             cursor: None,
+            editing: false,
             entities: Vec::new(),
             layers: std::array::from_fn(|_| Pool::new(Mark::default())),
             links_pool: Pool::new(Mark::default()),
@@ -266,13 +270,23 @@ impl ViewMarks {
                 slots.append(&mut self.waiting);
             }
             if p != self.previews {
-                slots.extend([p.sight, p.blast, self.previews.sight, self.previews.blast].into_iter().flatten().filter_map(slot_of));
+                slots.extend(
+                    [p.sight, p.blast, self.previews.sight, self.previews.blast]
+                        .into_iter()
+                        .flatten()
+                        .filter_map(slot_of),
+                );
             }
         }
         self.seen = Some(seen);
-        if s.selection.len() != self.selected.len() || s.selection.iter().any(|o| !self.selected.contains(o)) {
+        if s.selection.len() != self.selected.len()
+            || s.selection.iter().any(|o| !self.selected.contains(o))
+        {
             let now: HashSet<ObjectRef> = s.selection.iter().copied().collect();
-            slots.extend(now.symmetric_difference(&self.selected).filter_map(|o| slot_of(*o)));
+            slots.extend(
+                now.symmetric_difference(&self.selected)
+                    .filter_map(|o| slot_of(*o)),
+            );
             self.selected = now;
         }
         if linked {
@@ -290,7 +304,9 @@ impl ViewMarks {
             self.extras.clear();
             self.placed_slots.clear();
             self.waiting.clear();
-            slots = (0..world.things.len()).map(|r| world.things.handle(r).slot).collect();
+            slots = (0..world.things.len())
+                .map(|r| world.things.handle(r).slot)
+                .collect();
             self.lines_version += 1;
             self.wires_version += 1;
         } else {
@@ -309,12 +325,21 @@ impl ViewMarks {
                 links: &self.links,
                 selected: &self.selected,
                 filtered: s.filtered,
+                editing: self.editing,
                 previews: self.previews,
                 icons: &mut self.icons,
             };
             let mut out = Vec::with_capacity(slots.len());
             for &slot in &slots {
-                out.push((slot, ctx.derive(slot)));
+                let mut d = ctx.derive(slot);
+                let row = ctx.world.things.slot_row(slot);
+                if row.is_some_and(|r| ctx.world.things.is_parked(r)) {
+                    if let Some(d) = d.as_mut() {
+                        d.hidden.clear();
+                        d.over.clear();
+                    }
+                }
+                out.push((slot, d));
             }
             self.derived_last = out.len();
             for (slot, d) in out {
@@ -337,7 +362,9 @@ impl ViewMarks {
             self.entities.resize_with(i + 1, || None);
         }
         let old = self.entities[i].take();
-        let had_lines = old.as_ref().is_some_and(|o| !o.hidden.is_empty() || !o.over.is_empty());
+        let had_lines = old
+            .as_ref()
+            .is_some_and(|o| !o.hidden.is_empty() || !o.over.is_empty());
         let d = d.unwrap_or_default();
         let had = old.as_ref().and_then(|o| o.model.as_ref());
         if had != d.model.as_ref() {
@@ -352,11 +379,15 @@ impl ViewMarks {
         for (l, marks) in d.marks.iter().enumerate() {
             e.spans[l] = self.layers[l].place(e.spans[l], marks, |m| *m);
         }
-        (e.gen, e.labels, e.model, e.waiting, e.hidden, e.over) = (d.gen, d.labels, d.model, d.waiting, d.hidden, d.over);
+        (e.gen, e.labels, e.model, e.waiting, e.hidden, e.over) =
+            (d.gen, d.labels, d.model, d.waiting, d.hidden, d.over);
         if e.waiting {
             self.waiting.push(slot);
         }
-        for (set, on) in [(&mut self.extras, e.holds_more()), (&mut self.placed_slots, e.model.is_some())] {
+        for (set, on) in [
+            (&mut self.extras, e.holds_more()),
+            (&mut self.placed_slots, e.model.is_some()),
+        ] {
             if on {
                 set.insert(slot);
             } else {
@@ -374,17 +405,33 @@ impl ViewMarks {
             if filtered.contains(&l.from) || filtered.contains(&l.to) {
                 continue;
             }
-            let (Some(a), Some(b)) = (position(world, l.from), position(world, l.to)) else { continue };
+            let (Some(a), Some(b)) = (position(world, l.from), position(world, l.to)) else {
+                continue;
+            };
             let (a, b) = (a.map(|v| v as f32), b.map(|v| v as f32));
             self.drawn.push((a, b, l.kind));
             let (c, width, pen) = look(l.kind);
-            let out = if l.kind == Kind::Pair { &mut pairs } else { &mut links };
-            let mark = |kind: u32, a, b, size, colour| Mark { a, b, size, colour, kind: kind | ALL_VIEWS, ..Mark::default() };
+            let out = if l.kind == Kind::Pair {
+                &mut pairs
+            } else {
+                &mut links
+            };
+            let mark = |kind: u32, a, b, size, colour| Mark {
+                a,
+                b,
+                size,
+                colour,
+                kind: kind | ALL_VIEWS,
+                ..Mark::default()
+            };
             out.push(mark(shape::LINE | pen, a, b, width, c));
             if l.kind != Kind::Pair {
                 // (`tex` 1: an I/O link's, travelling when they are animated.)
                 let tex = u32::from(matches!(l.kind, Kind::Logic | Kind::Io));
-                out.push(Mark { tex, ..mark(shape::HEAD, a, b, 10.0, c) });
+                out.push(Mark {
+                    tex,
+                    ..mark(shape::HEAD, a, b, 10.0, c)
+                });
             }
             if l.kind == Kind::Nav {
                 out.push(mark(shape::HEAD, b, a, 10.0, c));
@@ -398,32 +445,57 @@ impl ViewMarks {
     }
 
     /// The ground view `i` shows; whether it changed.
-    pub fn sync_ground(&mut self, world: &World, i: usize, lo: [f64; 2], hi: [f64; 2], zoom: f64) -> bool {
-        let changed = self.ground[i].sync(world, &mut self.terrains, fio_editor::ViewKind::ALL[i], lo, hi, zoom);
+    pub fn sync_ground(
+        &mut self,
+        world: &World,
+        i: usize,
+        lo: [f64; 2],
+        hi: [f64; 2],
+        zoom: f64,
+    ) -> bool {
+        let changed = self.ground[i].sync(
+            world,
+            &mut self.terrains,
+            fio_editor::ViewKind::ALL[i],
+            lo,
+            hi,
+            zoom,
+        );
         self.version += u64::from(changed);
         changed
     }
 
     /// Whether an I/O connection is drawn.
     pub fn has_io_links(&self) -> bool {
-        self.drawn.iter().any(|l| matches!(l.2, Kind::Logic | Kind::Io))
+        self.drawn
+            .iter()
+            .any(|l| matches!(l.2, Kind::Logic | Kind::Io))
     }
 
     /// The text to write in the views.
     pub fn labels(&self) -> impl Iterator<Item = &Label> {
-        self.extras.iter().filter_map(|s| self.entities[*s as usize].as_ref()).flat_map(|e| &e.labels)
+        self.extras
+            .iter()
+            .filter_map(|s| self.entities[*s as usize].as_ref())
+            .flat_map(|e| &e.labels)
     }
 
     /// Every entity drawn as its model's wireframe.
     pub fn wires(&self) -> impl Iterator<Item = &Placed> {
-        self.placed_slots.iter().filter_map(|s| self.entities[*s as usize].as_ref()?.model.as_ref())
+        self.placed_slots
+            .iter()
+            .filter_map(|s| self.entities[*s as usize].as_ref()?.model.as_ref())
     }
 
     /// The 3D view's lines: those the scene hides, those over everything
     /// (the links apart).
     pub fn lines(&self) -> (Vec<Line3>, Vec<Line3>) {
         let mut out = (Vec::new(), Vec::new());
-        for e in self.extras.iter().filter_map(|s| self.entities[*s as usize].as_ref()) {
+        for e in self
+            .extras
+            .iter()
+            .filter_map(|s| self.entities[*s as usize].as_ref())
+        {
             out.0.extend_from_slice(&e.hidden);
             out.1.extend_from_slice(&e.over);
         }
@@ -435,7 +507,14 @@ impl ViewMarks {
         self.drawn
             .iter()
             .filter(|l| l.2 != Kind::Pair)
-            .map(|&(a, b, k)| Line3 { a, b, width: 1.5, head: 9.0, colour: colour_3d(k), ..Line3::default() })
+            .map(|&(a, b, k)| Line3 {
+                a,
+                b,
+                width: 1.5,
+                head: 9.0,
+                colour: colour_3d(k),
+                ..Line3::default()
+            })
             .collect()
     }
 }
@@ -448,7 +527,12 @@ fn slot_of(o: ObjectRef) -> Option<u32> {
 }
 
 const fn c8(r: u8, g: u8, b: u8, a: u8) -> [f32; 4] {
-    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]
+    [
+        r as f32 / 255.0,
+        g as f32 / 255.0,
+        b as f32 / 255.0,
+        a as f32 / 255.0,
+    ]
 }
 
 /// A link's colour, width and pen in the 2D views.
@@ -500,11 +584,16 @@ struct Derived {
 }
 
 fn num(p: &Map, k: &str, default: f64) -> f64 {
-    p.get(k).and_then(py_float).filter(|v| v.is_finite()).unwrap_or(default)
+    p.get(k)
+        .and_then(py_float)
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
 }
 
 fn vec3(v: Option<&Value>, default: [f64; 3]) -> [f64; 3] {
-    let Some(a) = v.and_then(Value::as_array).filter(|a| a.len() >= 3) else { return default };
+    let Some(a) = v.and_then(Value::as_array).filter(|a| a.len() >= 3) else {
+        return default;
+    };
     let mut out = [0.0; 3];
     for (o, v) in out.iter_mut().zip(a) {
         match py_float(v).filter(|f| f.is_finite()) {
@@ -536,7 +625,12 @@ fn active(p: &Map) -> bool {
 /// none.
 pub fn icon_path(class: &str, props: &Map) -> Option<String> {
     let s = |n: &str| Some(format!("assets/sprites/{n}.png"));
-    let own = |k: &str| props.get(k).filter(|v| v.truthy()).map(|v| py_str(v).replace('\\', "/"));
+    let own = |k: &str| {
+        props
+            .get(k)
+            .filter(|v| v.truthy())
+            .map(|v| py_str(v).replace('\\', "/"))
+    };
     match class {
         "Light" => s("light"),
         "Speaker" => s("speaker"),
@@ -545,8 +639,17 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
         "Monster" | "DeathmatchBot" => s("monster"),
         "LogicRelay" => s("logic_relay"),
         "LogicGate" => {
-            let t = props.get("logic_type").map(py_str).unwrap_or_default().trim().to_lowercase();
-            let t = if ["and", "or", "xor", "nand", "nor", "not", "xnor"].contains(&t.as_str()) { t } else { "and".into() };
+            let t = props
+                .get("logic_type")
+                .map(py_str)
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            let t = if ["and", "or", "xor", "nand", "nor", "not", "xnor"].contains(&t.as_str()) {
+                t
+            } else {
+                "and".into()
+            };
             s(&format!("logic_{t}"))
         }
         "LogicTimer" | "DeathmatchSettings" => s("logic_timer"),
@@ -563,7 +666,11 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
         // (Python names the file by its full path, refuses that and draws
         // no flag.)
         "DeathmatchFlag" => {
-            let team = if props.get("team").is_some_and(|t| py_str(t) == "blue") { "blue" } else { "red" };
+            let team = if props.get("team").is_some_and(|t| py_str(t) == "blue") {
+                "blue"
+            } else {
+                "red"
+            };
             Some(format!("plugins/deathmatch/sprites/{team}_flag.png"))
         }
         "BigWorldSettings" => Some("plugins/bigworld/assets/bigworldsettings.png".into()),
@@ -579,7 +686,11 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
 /// `(cos, -sin)` for all of them, and the same on the front and side
 /// views: it points where nothing looks.)
 pub fn facing(class: &str, degrees: f64) -> [f64; 2] {
-    let a = if class == "PlayerStart" { fio_sim::session::game_angle(degrees) } else { degrees.to_radians() };
+    let a = if class == "PlayerStart" {
+        fio_sim::session::game_angle(degrees)
+    } else {
+        degrees.to_radians()
+    };
     [fio_math::det::sin(a), fio_math::det::cos(a)]
 }
 
@@ -591,27 +702,45 @@ impl Ctx<'_> {
         let row = w.things.slot_row(slot)?;
         let h = w.things.handle(row);
         let o = ObjectRef::Thing(h);
-        let mut d = Derived { gen: h.gen, ..Derived::default() };
-        if w.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 || self.filtered.contains(&o) {
+        let mut d = Derived {
+            gen: h.gen,
+            ..Derived::default()
+        };
+        // While editing, what the streaming has switched off is marked in the
+        // 2D views as ever, and not in the 3D view.
+        use fio_world::store::thing_flags::{HIDDEN, HIDDEN_ITSELF};
+        let hidden = if self.editing { HIDDEN_ITSELF } else { HIDDEN };
+        if w.things.flags[row] & hidden != 0 || self.filtered.contains(&o) {
             return Some(d);
         }
         let props = &w.things.props[row];
         let class = class_of(self.registry, &w.things.kind[row], props);
         let p = w.things.pos[row];
         let at = [p.x, p.y, p.z];
-        let mut m = Drawing { d: &mut d, a: at.map(|v| v as f32), at, selected: self.selected.contains(&o) };
+        let mut m = Drawing {
+            d: &mut d,
+            a: at.map(|v| v as f32),
+            at,
+            selected: self.selected.contains(&o),
+        };
         if class.is(isa::LIGHT_VOLUME) {
             m.light_volume(props);
             return Some(d);
         }
-        if self.previews.blast == Some(o) && (props.get("explosive").is_some_and(Value::truthy) || class.is(isa::EFFECT)) {
+        if self.previews.blast == Some(o)
+            && (props.get("explosive").is_some_and(Value::truthy) || class.is(isa::EFFECT))
+        {
             let r = num(props, "explosion_radius", 192.0);
             m.circle(r, c8(204, 85, 0, 40), c8(204, 85, 0, 220), DASH);
             m.radius_label(r, format!("{} u", py_num(r)), [255, 150, 70, 255]);
         }
-        let mode = props.get("render_mode").map_or("model".into(), py_str).to_lowercase();
+        let mode = props
+            .get("render_mode")
+            .map_or("model".into(), py_str)
+            .to_lowercase();
         let start = class.is(isa::EDITOR_MODEL);
-        let has_model = start || (props.get("model_path").is_some_and(Value::truthy) && mode == "model");
+        let has_model =
+            start || (props.get("model_path").is_some_and(Value::truthy) && mode == "model");
         // What the selection frames and the name stands under: a centre
         // from the entity's point, half extents (world), and pixels.
         let mut frame = ([0.0f32; 3], [0.0f32; 3], [0.0f32; 2]);
@@ -627,17 +756,41 @@ impl Ctx<'_> {
                 other => {
                     m.d.waiting = matches!(other, Model::Waiting);
                     frame.2 = [10.0; 2];
-                    m.frame(BODY, [0.0; 3], [0.0; 3], 10.0, c8(200, 200, 200, 255), 1.0, 0);
+                    m.frame(
+                        BODY,
+                        [0.0; 3],
+                        [0.0; 3],
+                        10.0,
+                        c8(200, 200, 200, 255),
+                        1.0,
+                        0,
+                    );
                 }
             }
         } else {
             m.radii(&class, props, self.previews.sight == Some(o));
             if class.is(isa::PATH_NODE) {
                 frame.2 = [10.0; 2];
-                m.push(BODY, shape::BOX, [0.0; 3], [0.0; 3], 0.0, 10.0, c8(255, 128, 0, 255));
+                m.push(
+                    BODY,
+                    shape::BOX,
+                    [0.0; 3],
+                    [0.0; 3],
+                    0.0,
+                    10.0,
+                    c8(255, 128, 0, 255),
+                );
                 m.frame(BODY, [0.0; 3], [0.0; 3], 10.0, c8(200, 80, 0, 255), 1.0, 0);
                 let name = props.get("name").map(py_str).unwrap_or_default();
-                m.label(name, [255, 180, 80, 255], true, [0.0; 3], [0.0; 2], [14.0, 4.0], ALL_VIEWS);
+                m.label(
+                    name,
+                    [255, 180, 80, 255],
+                    true,
+                    [0.0; 3],
+                    [0.0; 2],
+                    [14.0, 4.0],
+                    ALL_VIEWS,
+                );
             } else {
                 let icon = icon_path(&class.name, props).and_then(|i| {
                     let t = self.textures.as_deref_mut()?;
@@ -655,7 +808,15 @@ impl Ctx<'_> {
                     Some((id, (iw, ih))) => {
                         let k = 32.0 / iw.max(ih).max(1) as f32;
                         frame.2 = [iw as f32 * k * 0.5, ih as f32 * k * 0.5];
-                        m.push(BODY, shape::SPRITE, [0.0; 3], [0.0; 3], frame.2[0], frame.2[1], [1.0; 4]);
+                        m.push(
+                            BODY,
+                            shape::SPRITE,
+                            [0.0; 3],
+                            [0.0; 3],
+                            frame.2[0],
+                            frame.2[1],
+                            [1.0; 4],
+                        );
                         m.d.marks[BODY].last_mut().expect("pushed").tex = id;
                     }
                     // Nothing to show it by: a dot in its kind's colour
@@ -663,7 +824,15 @@ impl Ctx<'_> {
                     None => {
                         let c = crate::scene::thing_colour(&w.things.kind[row]);
                         frame.2 = [5.0; 2];
-                        m.push(BODY, shape::BOX, [0.0; 3], [0.0; 3], 0.0, 4.5, [c[0], c[1], c[2], 1.0]);
+                        m.push(
+                            BODY,
+                            shape::BOX,
+                            [0.0; 3],
+                            [0.0; 3],
+                            0.0,
+                            4.5,
+                            [c[0], c[1], c[2], 1.0],
+                        );
                     }
                 }
             }
@@ -672,26 +841,59 @@ impl Ctx<'_> {
         if start || class.is(isa::MONSTER) {
             let name = props.get("name").filter(|v| v.truthy()).map(py_str);
             let primary = start && matches!(props.get("primary"), Some(Value::Bool(true)));
-            let colour = if start { [0, 255, 255, 255] } else { [255, 100, 100, 255] };
-            for (i, line) in name.into_iter().chain(primary.then(|| "Primary".into())).enumerate() {
+            let colour = if start {
+                [0, 255, 255, 255]
+            } else {
+                [255, 100, 100, 255]
+            };
+            for (i, line) in name
+                .into_iter()
+                .chain(primary.then(|| "Primary".into()))
+                .enumerate()
+            {
                 let down = frame.2[1] + (i as f32 + 1.0) * 1.35 * LABEL_POINTS_PX + 2.0;
-                m.label(line, colour, true, frame.1, [-1.0, 1.0], [-frame.2[0], down], ALL_VIEWS);
+                m.label(
+                    line,
+                    colour,
+                    true,
+                    frame.1,
+                    [-1.0, 1.0],
+                    [-frame.2[0], down],
+                    ALL_VIEWS,
+                );
                 let l = m.d.labels.last_mut().expect("pushed");
                 for a in 0..3 {
                     l.at[a] += frame.0[a] as f64;
                 }
             }
         }
-        if let Some(angle) = props.get("angle").and_then(py_float).filter(|a| a.is_finite()) {
+        if let Some(angle) = props
+            .get("angle")
+            .and_then(py_float)
+            .filter(|a| a.is_finite())
+        {
             let [x, z] = facing(&class.name, angle);
-            let c = if start { c8(0, 255, 255, 255) } else { c8(255, 128, 0, 255) };
+            let c = if start {
+                c8(0, 255, 255, 255)
+            } else {
+                c8(255, 128, 0, 255)
+            };
             let v = [(x * 35.0) as f32, 0.0, (z * 35.0) as f32];
             m.vector(v, c, 2.0, 8.0, 15.0, ALL_VIEWS);
         }
         if m.selected {
             let (centre, half, px) = frame;
             // An icon's frame is its picture's, which need not be square.
-            let k = Mark { a: std::array::from_fn(|i| m.a[i] + centre[i]), b: half, size: 2.0, extra: px[0] + 3.0, colour: c8(255, 255, 0, 255), kind: shape::FRAME | DOT | ALL_VIEWS, tex: ((px[1] + 3.0) * 16.0) as u32, ..Mark::default() };
+            let k = Mark {
+                a: std::array::from_fn(|i| m.a[i] + centre[i]),
+                b: half,
+                size: 2.0,
+                extra: px[0] + 3.0,
+                colour: c8(255, 255, 0, 255),
+                kind: shape::FRAME | DOT | ALL_VIEWS,
+                tex: ((px[1] + 3.0) * 16.0) as u32,
+                ..Mark::default()
+            };
             m.d.marks[OVER].push(k);
         }
         if class.is(isa::EFFECT) && m.selected && props.get("preview").is_some_and(Value::truthy) {
@@ -701,16 +903,32 @@ impl Ctx<'_> {
     }
 
     fn model(&self, row: usize) -> Model {
-        let Some(models) = self.models.filter(|_| row < self.table.count()) else { return Model::None };
-        let Some(id) = models.model_of(self.table.model_recipe_id(row)) else { return Model::Waiting };
+        let Some(models) = self.models.filter(|_| row < self.table.count()) else {
+            return Model::None;
+        };
+        let Some(id) = models.model_of(self.table.model_recipe_id(row)) else {
+            return Model::Waiting;
+        };
         let Some(wire) = models.cache.wires[id as usize].clone() else {
-            let loading = matches!(models.cache.models[id as usize], crate::models::Model::Loading);
+            let loading = matches!(
+                models.cache.models[id as usize],
+                crate::models::Model::Loading
+            );
             return if loading { Model::Waiting } else { Model::None };
         };
         let (b, p) = (self.table.model_base_matrix(row), self.table.pos(row));
-        let at = [[b[0], b[1], b[2]], [b[4], b[5], b[6]], [b[8], b[9], b[10]], p.map(|v| v as f32)];
+        let at = [
+            [b[0], b[1], b[2]],
+            [b[4], b[5], b[6]],
+            [b[8], b[9], b[10]],
+            p.map(|v| v as f32),
+        ];
         if at.iter().flatten().all(|v| v.is_finite()) {
-            Model::Placed(Placed { model: id, at, wire })
+            Model::Placed(Placed {
+                model: id,
+                at,
+                wire,
+            })
         } else {
             Model::None
         }
@@ -727,11 +945,16 @@ impl Placed {
     /// The box round it in the world: centre (from `from`), half extents.
     pub fn reach(&self, from: [f32; 3]) -> ([f32; 3], [f32; 3]) {
         let (lo, hi) = (self.wire.lo, self.wire.hi);
-        let (c, h): (Vec<f32>, Vec<f32>) = (0..3).map(|i| ((lo[i] + hi[i]) * 0.5, (hi[i] - lo[i]) * 0.5)).unzip();
+        let (c, h): (Vec<f32>, Vec<f32>) = (0..3)
+            .map(|i| ((lo[i] + hi[i]) * 0.5, (hi[i] - lo[i]) * 0.5))
+            .unzip();
         let m = &self.at;
         let centre = |a: usize| (0..3).map(|i| m[i][a] * c[i]).sum::<f32>() + m[3][a] - from[a];
         let half = |a: usize| (0..3).map(|i| (m[i][a] * h[i]).abs()).sum::<f32>();
-        ([centre(0), centre(1), centre(2)], [half(0), half(1), half(2)])
+        (
+            [centre(0), centre(1), centre(2)],
+            [half(0), half(1), half(2)],
+        )
     }
 }
 
@@ -754,21 +977,59 @@ struct Drawing<'a> {
 
 impl Drawing<'_> {
     #[allow(clippy::too_many_arguments)]
-    fn push(&mut self, layer: usize, kind: u32, off: [f32; 3], b: [f32; 3], size: f32, extra: f32, colour: [f32; 4]) {
-        let kind = if kind & ALL_VIEWS == 0 { kind | ALL_VIEWS } else { kind };
+    fn push(
+        &mut self,
+        layer: usize,
+        kind: u32,
+        off: [f32; 3],
+        b: [f32; 3],
+        size: f32,
+        extra: f32,
+        colour: [f32; 4],
+    ) {
+        let kind = if kind & ALL_VIEWS == 0 {
+            kind | ALL_VIEWS
+        } else {
+            kind
+        };
         let a = std::array::from_fn(|i| self.a[i] + off[i]);
-        self.d.marks[layer].push(Mark { a, b, size, extra, colour, kind, ..Mark::default() });
+        self.d.marks[layer].push(Mark {
+            a,
+            b,
+            size,
+            extra,
+            colour,
+            kind,
+            ..Mark::default()
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn frame(&mut self, layer: usize, off: [f32; 3], half: [f32; 3], px: f32, c: [f32; 4], width: f32, pen: u32) {
+    fn frame(
+        &mut self,
+        layer: usize,
+        off: [f32; 3],
+        half: [f32; 3],
+        px: f32,
+        c: [f32; 4],
+        width: f32,
+        pen: u32,
+    ) {
         self.push(layer, shape::FRAME | pen, off, half, width, px, c);
         self.d.marks[layer].last_mut().expect("pushed").tex = (px * 16.0) as u32;
     }
 
     fn vector(&mut self, v: [f32; 3], c: [f32; 4], width: f32, head: f32, least: f32, views: u32) {
         self.push(BODY, shape::VECTOR | views, [0.0; 3], v, width, least, c);
-        self.push(BODY, shape::VECTOR_HEAD | views, [0.0; 3], v, head, least, c);
+        self.push(
+            BODY,
+            shape::VECTOR_HEAD | views,
+            [0.0; 3],
+            v,
+            head,
+            least,
+            c,
+        );
     }
 
     fn circle(&mut self, r: f64, fill: [f32; 4], edge: [f32; 4], pen: u32) {
@@ -778,20 +1039,52 @@ impl Drawing<'_> {
     }
 
     fn radius_label(&mut self, r: f64, text: String, colour: [u8; 4]) {
-        self.label(text, colour, false, [r as f32; 3], [1.0, 0.0], [4.0, 4.0], ALL_VIEWS);
+        self.label(
+            text,
+            colour,
+            false,
+            [r as f32; 3],
+            [1.0, 0.0],
+            [4.0, 4.0],
+            ALL_VIEWS,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn label(&mut self, text: String, colour: [u8; 4], bold: bool, half: [f32; 3], side: [f32; 2], px: [f32; 2], views: u32) {
+    fn label(
+        &mut self,
+        text: String,
+        colour: [u8; 4],
+        bold: bool,
+        half: [f32; 3],
+        side: [f32; 2],
+        px: [f32; 2],
+        views: u32,
+    ) {
         if !text.is_empty() {
-            self.d.labels.push(Label { at: self.at, half, side, px, text: text.into(), colour, bold, views });
+            self.d.labels.push(Label {
+                at: self.at,
+                half,
+                side,
+                px,
+                text: text.into(),
+                colour,
+                bold,
+                views,
+            });
         }
     }
 
     /// The radius a Light, a Speaker, a probe, a navigation node or a
     /// Monster's sight shows.
     fn radii(&mut self, class: &ClassFacts, p: &Map, sight: bool) {
-        let on = |default| if p.get("show_radius").is_some() { shown(p, "show_radius") } else { default };
+        let on = |default| {
+            if p.get("show_radius").is_some() {
+                shown(p, "show_radius")
+            } else {
+                default
+            }
+        };
         let probe = class.is(isa::PROBE);
         let default = match &*class.name {
             "Speaker" => Some([255.0, 255.0, 0.0]),
@@ -809,13 +1102,22 @@ impl Drawing<'_> {
             let c = c.map(|v| (v / 255.0).clamp(0.0, 1.0) as f32);
             let r = num(p, "radius", 512.0).max(if probe { 16.0 } else { 0.0 });
             // `QColor.darker(120)`, and seen on the views' dark ground.
-            self.circle(r, [c[0], c[1], c[2], 60.0 / 255.0], [c[0] / 1.2, c[1] / 1.2, c[2] / 1.2, 0.6], 0);
+            self.circle(
+                r,
+                [c[0], c[1], c[2], 60.0 / 255.0],
+                [c[0] / 1.2, c[1] / 1.2, c[2] / 1.2, 0.6],
+                0,
+            );
         }
         let node = class.is(isa::PATH_NODE);
         if (node || &*class.name == "DeathmatchNode") && on(false) {
             let r = num(p, "radius", if node { 256.0 } else { 36.0 });
             self.circle(r, c8(38, 166, 154, 30), c8(38, 166, 154, 220), DASH);
-            let who = p.get("affects_type").map(py_str).unwrap_or_default().to_lowercase();
+            let who = p
+                .get("affects_type")
+                .map(py_str)
+                .unwrap_or_default()
+                .to_lowercase();
             let who = match py_strip(&who) {
                 _ if !node => "ground",
                 w @ ("human" | "flying") => w,
@@ -849,10 +1151,18 @@ impl Drawing<'_> {
         let light = rgb.map(|v| ((v as f32 * 1.5) as u32).min(255) as u8);
         let text = [light[0], light[1], light[2], 255];
         let rotation = match p.get("rotation") {
-            Some(Value::Array(a)) => std::array::from_fn(|i| a.get(i).and_then(py_float).filter(|v| v.is_finite()).unwrap_or(0.0)),
+            Some(Value::Array(a)) => std::array::from_fn(|i| {
+                a.get(i)
+                    .and_then(py_float)
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0)
+            }),
             _ => [0.0; 3],
         };
-        let (width, height) = (num(p, "width", 128.0).max(16.0), num(p, "height", 256.0).max(16.0));
+        let (width, height) = (
+            num(p, "width", 128.0).max(16.0),
+            num(p, "height", 256.0).max(16.0),
+        );
         let basis = fio_sim::portals::basis_from_rotation(rotation);
         let [right, up, normal] = basis;
         // Above: the aperture edge on, and the way it faces. A floor or
@@ -860,21 +1170,53 @@ impl Drawing<'_> {
         let w2 = width / 2.0;
         let r = right.map(|v| (v * w2) as f32);
         let u = up.map(|v| (v * height / 2.0) as f32);
-        let at = |su: f32, sv: f32| -> [f32; 3] { std::array::from_fn(|i| self.a[i] + r[i] * su + u[i] * sv) };
+        let at = |su: f32, sv: f32| -> [f32; 3] {
+            std::array::from_fn(|i| self.a[i] + r[i] * su + u[i] * sv)
+        };
         let corner = [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)];
         let flat = up[1].abs() < 0.999;
-        let mark = |kind: u32, a, b, size, extra, colour| Mark { a, b, size, extra, colour, kind, ..Mark::default() };
+        let mark = |kind: u32, a, b, size, extra, colour| Mark {
+            a,
+            b,
+            size,
+            extra,
+            colour,
+            kind,
+            ..Mark::default()
+        };
         if flat {
             for i in 0..4 {
-                self.d.marks[BODY].push(mark(shape::LINE | pen | TOP, corner[i], corner[(i + 1) % 4], 2.0, 0.0, line));
+                self.d.marks[BODY].push(mark(
+                    shape::LINE | pen | TOP,
+                    corner[i],
+                    corner[(i + 1) % 4],
+                    2.0,
+                    0.0,
+                    line,
+                ));
             }
         } else {
-            self.d.marks[BODY].push(mark(shape::LINE | pen | TOP, at(-1.0, 0.0), at(1.0, 0.0), 3.0, 0.0, line));
+            self.d.marks[BODY].push(mark(
+                shape::LINE | pen | TOP,
+                at(-1.0, 0.0),
+                at(1.0, 0.0),
+                3.0,
+                0.0,
+                line,
+            ));
         }
         let n = normal.map(|v| v as f32);
         self.vector(n, line, 2.0, 8.0, 24.0, TOP);
         let side = right.map(|v| (v * w2) as f32);
-        self.label(name.clone(), text, false, [0.0; 3], [0.0; 2], [5.0, 4.0], TOP);
+        self.label(
+            name.clone(),
+            text,
+            false,
+            [0.0; 3],
+            [0.0; 2],
+            [5.0, 4.0],
+            TOP,
+        );
         if let Some(l) = self.d.labels.last_mut().filter(|_| !name.is_empty()) {
             for a in 0..3 {
                 l.at[a] += side[a] as f64;
@@ -886,12 +1228,36 @@ impl Drawing<'_> {
             half[axis] = (r[axis].abs() + u[axis].abs()).max(4.0);
             half[1] = (r[1].abs() + u[1].abs()).max(4.0);
             self.push(UNDER, shape::BOX | view, [0.0; 3], half, 0.0, 0.0, dim);
-            self.push(BODY, shape::FRAME | pen | view, [0.0; 3], half, 2.0, 0.0, line);
-            self.label(name.clone(), text, false, half, [1.0, -1.0], [4.0, 12.0], view);
+            self.push(
+                BODY,
+                shape::FRAME | pen | view,
+                [0.0; 3],
+                half,
+                2.0,
+                0.0,
+                line,
+            );
+            self.label(
+                name.clone(),
+                text,
+                false,
+                half,
+                [1.0, -1.0],
+                [4.0, 12.0],
+                view,
+            );
         }
         let white = c8(255, 255, 255, 230);
         self.push(OVER, shape::DIAMOND, [0.0; 3], [0.0; 3], 0.0, 7.5, white);
-        self.push(OVER, shape::DIAMOND, [0.0; 3], [0.0; 3], 0.0, 5.5, [line[0], line[1], line[2], 1.0]);
+        self.push(
+            OVER,
+            shape::DIAMOND,
+            [0.0; 3],
+            [0.0; 3],
+            0.0,
+            5.5,
+            [line[0], line[1], line[2], 1.0],
+        );
         self.push(OVER, shape::CROSS, [0.0; 3], [0.0; 3], 1.0, 3.0, white);
         if self.selected {
             let half = std::array::from_fn(|i| r[i].abs() + u[i].abs());
@@ -904,13 +1270,27 @@ impl Drawing<'_> {
             let dash = if rim { [0.0; 2] } else { [8.0, 5.0] };
             let own = vec3(p.get("color"), [255.0; 3]).map(|v| (v / 255.0).clamp(0.0, 1.0) as f32);
             let dim = if on { 1.0 } else { 0.4 };
-            let c = if linked { own.map(|v| v * dim) } else { [0.86, 0.24, 0.24] };
+            let c = if linked {
+                own.map(|v| v * dim)
+            } else {
+                [0.86, 0.24, 0.24]
+            };
             let tip = std::array::from_fn(|i| self.a[i] + n[i] * (width * 0.4) as f32);
-            let line = |a, b, c: [f32; 3]| Line3 { a, b, width: 1.5, colour: [c[0], c[1], c[2], 1.0], dash, ..Line3::default() };
+            let line = |a, b, c: [f32; 3]| Line3 {
+                a,
+                b,
+                width: 1.5,
+                colour: [c[0], c[1], c[2], 1.0],
+                dash,
+                ..Line3::default()
+            };
             for i in 0..4 {
                 self.d.hidden.push(line(corner[i], corner[(i + 1) % 4], c));
             }
-            self.d.hidden.push(Line3 { head: 9.0, ..line(self.a, tip, c.map(|v| (v * 1.6).min(1.0))) });
+            self.d.hidden.push(Line3 {
+                head: 9.0,
+                ..line(self.a, tip, c.map(|v| (v * 1.6).min(1.0)))
+            });
         }
     }
 
@@ -924,27 +1304,71 @@ impl Drawing<'_> {
         let sel = self.selected;
         let yellow = c8(255, 220, 0, 255);
         let (width, pen) = if sel { (1.5, 0) } else { (1.0, DASH) };
-        self.frame(OVER, [0.0; 3], half, 0.0, a(if sel { 1.0 } else { 0.7 }), width, pen);
+        self.frame(
+            OVER,
+            [0.0; 3],
+            half,
+            0.0,
+            a(if sel { 1.0 } else { 0.7 }),
+            width,
+            pen,
+        );
         let source: [f32; 3] = std::array::from_fn(|i| self.a[i] + off[i]);
         if sel {
-            self.d.marks[OVER].push(Mark { a: self.a, b: source, size: 1.0, colour: yellow, kind: shape::LINE | DOT | ALL_VIEWS, ..Mark::default() });
+            self.d.marks[OVER].push(Mark {
+                a: self.a,
+                b: source,
+                size: 1.0,
+                colour: yellow,
+                kind: shape::LINE | DOT | ALL_VIEWS,
+                ..Mark::default()
+            });
             self.push(OVER, shape::DISC, off, [0.0; 3], 0.0, 6.0, yellow);
-            self.push(OVER, shape::CROSS, off, [0.0; 3], 1.0, 6.0, c8(0, 0, 0, 255));
+            self.push(
+                OVER,
+                shape::CROSS,
+                off,
+                [0.0; 3],
+                1.0,
+                6.0,
+                c8(0, 0, 0, 255),
+            );
         } else {
             self.push(OVER, shape::DISC, off, [0.0; 3], 0.0, 4.5, a(0.35));
             self.push(OVER, shape::RING, off, [0.0; 3], 1.0, 4.5, a(0.8));
         }
         // The 3D view's, over everything.
-        let l = Line3 { width: if sel { 1.6 } else { 1.0 }, colour: a(if sel { 1.0 } else { 150.0 / 255.0 }), dash: if sel { [0.0; 2] } else { [-4.0, -2.0] }, ..Line3::default() };
+        let l = Line3 {
+            width: if sel { 1.6 } else { 1.0 },
+            colour: a(if sel { 1.0 } else { 150.0 / 255.0 }),
+            dash: if sel { [0.0; 2] } else { [-4.0, -2.0] },
+            ..Line3::default()
+        };
         for (x, y) in box_edges(self.a, half) {
             self.d.over.push(Line3 { a: x, b: y, ..l });
         }
         if sel {
-            self.d.over.push(Line3 { a: self.a, b: source, width: 1.0, colour: yellow, dash: [-1.0, -2.0], ..Line3::default() });
+            self.d.over.push(Line3 {
+                a: self.a,
+                b: source,
+                width: 1.0,
+                colour: yellow,
+                dash: [-1.0, -2.0],
+                ..Line3::default()
+            });
         }
-        let disc = |r: f32, colour| Line3 { a: source, b: source, width: r, colour, disc: 1.0, ..Line3::default() };
+        let disc = |r: f32, colour| Line3 {
+            a: source,
+            b: source,
+            width: r,
+            colour,
+            disc: 1.0,
+            ..Line3::default()
+        };
         if sel {
-            self.d.over.extend([disc(7.0, [0.0, 0.0, 0.0, 1.0]), disc(6.0, yellow)]);
+            self.d
+                .over
+                .extend([disc(7.0, [0.0, 0.0, 0.0, 1.0]), disc(6.0, yellow)]);
         } else {
             self.d.over.extend([disc(5.5, a(0.45)), disc(4.5, a(0.35))]);
         }
@@ -958,18 +1382,32 @@ impl Drawing<'_> {
             Some(k) if k.to_uppercase() == "EXPLOSION" => 1.0 + 2.0 * t * t * (3.0 - 2.0 * t),
             _ => 1.0,
         };
-        let half = [("width", 32.0), ("height", 24.0)].map(|(k, d)| (num(p, k, d).max(0.01) * grown / 2.0) as f32);
+        let half = [("width", 32.0), ("height", 24.0)]
+            .map(|(k, d)| (num(p, k, d).max(0.01) * grown / 2.0) as f32);
         for (a, b) in box_edges(self.a, [half[0], half[1], half[0]]) {
-            self.d.over.push(Line3 { a, b, width: 1.5, colour: c8(255, 140, 0, 255), dash: [8.0, 5.0], ..Line3::default() });
+            self.d.over.push(Line3 {
+                a,
+                b,
+                width: 1.5,
+                colour: c8(255, 140, 0, 255),
+                dash: [8.0, 5.0],
+                ..Line3::default()
+            });
         }
     }
 }
 
 /// A box's twelve edges.
 pub fn box_edges(c: [f32; 3], half: [f32; 3]) -> Vec<([f32; 3], [f32; 3])> {
-    let corner = |i: usize| -> [f32; 3] { std::array::from_fn(|a| c[a] + if i & (4 >> a) != 0 { half[a] } else { -half[a] }) };
+    let corner = |i: usize| -> [f32; 3] {
+        std::array::from_fn(|a| c[a] + if i & (4 >> a) != 0 { half[a] } else { -half[a] })
+    };
     (0..8usize)
-        .flat_map(|a| (a + 1..8).filter(move |b| (a ^ b).count_ones() == 1).map(move |b| (a, b)))
+        .flat_map(|a| {
+            (a + 1..8)
+                .filter(move |b| (a ^ b).count_ones() == 1)
+                .map(move |b| (a, b))
+        })
         .map(|(a, b)| (corner(a), corner(b)))
         .collect()
 }

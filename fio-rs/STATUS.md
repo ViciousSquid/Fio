@@ -1048,7 +1048,8 @@ without embedding a developer machine's absolute checkout path.
   after draw, nudge, selection, undo, redo, delete, every pool equals a fresh
   build, an idle sync uploads nothing, a drawn box uploads exactly its 36
   triangle vertices and 3 x (6 + 4 + 4) 2D elements.
-* Gaps (editor): BigWorld editor streaming (Python edits a resident window);
+* Gaps (editor): BigWorld editor streaming (Python edits a resident window;
+  since done otherwise: `fio-sim::streaming::editor`);
   brush groups (`movable_with_mates`, `regroup_copies`); `sync_item_props`;
   terrain in placement; the history byte budget; resize handles, group
   scale/rotate, vertex/face editing, texture browser, I/O editor; clone

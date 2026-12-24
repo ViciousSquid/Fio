@@ -80,8 +80,10 @@ leave the solver as it is.
 But a component for each kind of entity must still write back to the record at
 Save and at Stop, keep unknown keys and key order, and be kept in step with
 every editor form, input and plugin key. Where a key turned out to be hot it
-was given a typed way in (`WriteLog::set_thing_turn` for `rotation`,
-`write_each` for the streaming's flags) and the record stayed the one truth.
+was given a typed way in (`WriteLog::set_thing_turn` for `rotation`)
+and the record stayed the one truth. What is no part of the map, that the
+streaming has parked an object and at what tier it runs, is in columns alone
+(`BrushStore::flags`, `ThingStore::flags`, `ThingStore::tier`).
 The profile does not show a third such key on the maps that ship.
 
 ## What was changed
@@ -108,9 +110,9 @@ on purpose.
    (`World::brush_epoch`). One dropped weapon or a shot's light had every brush
    of the map filed again. In the same tick the pick-ups' list was compared
    with itself, item by item; it is looked up now.
-6. **Cells are switched on every core** when there are rows enough and cores
-   to share them (`WriteLog::write_each`). On one core the plain loop is
-   quicker, and is what runs.
+6. **Cells are switched without a write to a record.** Parking an object sets
+   bits of its flag column. Its record, its revision and the write log are left
+   alone, and nothing that draws or collides derives it again.
 7. **The journal's log is moved only when half of it is spent**, not at every
    drain behind a slow reader.
 8. **Scene keeps a hidden brush's geometry**, with three smaller fixes. See

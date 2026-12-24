@@ -94,15 +94,26 @@ impl Switches {
     /// `[Plugins] disabled`. All three are off until switched on; the list
     /// is only written by a switch, so one it leaves out was switched on.
     pub fn load(ini: &str) -> Switches {
-        let Some(off) = get_ini(ini, "Plugins", "disabled") else { return Switches::default() };
+        let Some(off) = get_ini(ini, "Plugins", "disabled") else {
+            return Switches::default();
+        };
         let off: Vec<String> = off.split(',').map(|n| n.trim().to_lowercase()).collect();
-        let on = |p: &Plugin| !off.iter().any(|n| n == p.key || *n == p.name.to_lowercase());
-        Switches { chosen: std::array::from_fn(|i| on(&PLUGINS[i])), map: [false; 3] }
+        let on = |p: &Plugin| {
+            !off.iter()
+                .any(|n| n == p.key || *n == p.name.to_lowercase())
+        };
+        Switches {
+            chosen: std::array::from_fn(|i| on(&PLUGINS[i])),
+            map: [false; 3],
+        }
     }
 
     /// The settings with this choice in them (`_persist_disabled`).
     pub fn save(&self, ini: &str) -> String {
-        let off: Vec<&str> = (0..3).filter(|&i| !self.chosen[i]).map(|i| PLUGINS[i].key).collect();
+        let off: Vec<&str> = (0..3)
+            .filter(|&i| !self.chosen[i])
+            .map(|i| PLUGINS[i].key)
+            .collect();
         set_ini(ini, "Plugins", "disabled", &off.join(", "))
     }
 
@@ -132,11 +143,16 @@ fn used_by(w: &World) -> [bool; 3] {
         match token.as_str() {
             "bigworld" | "bigworldsettings" => used[BIG_WORLD] = true,
             "prop" | "propphysics" => {
-                used[TIDY] |= p.get("tidy_category").is_some_and(|c| !fio_logic::pystr::py_str(c).trim().is_empty());
+                used[TIDY] |= p
+                    .get("tidy_category")
+                    .is_some_and(|c| !fio_logic::pystr::py_str(c).trim().is_empty());
             }
             t => {
                 for i in [DEATHMATCH, TIDY] {
-                    used[i] |= PLUGINS[i].entities.iter().any(|(_, class)| class.eq_ignore_ascii_case(t));
+                    used[i] |= PLUGINS[i]
+                        .entities
+                        .iter()
+                        .any(|(_, class)| class.eq_ignore_ascii_case(t));
                 }
             }
         }
@@ -149,10 +165,23 @@ fn used_by(w: &World) -> [bool; 3] {
 // ---------------------------------------------------------------------------
 
 const fn check(key: &'static str, label: &'static str, default: bool, tip: &'static str) -> Field {
-    Field::Check { key, label, default, invert: false, tip }
+    Field::Check {
+        key,
+        label,
+        default,
+        invert: false,
+        tip,
+    }
 }
 
-const fn whole(key: &'static str, label: &'static str, default: i64, min: i64, max: i64, tip: &'static str) -> Field {
+const fn whole(
+    key: &'static str,
+    label: &'static str,
+    default: i64,
+    min: i64,
+    max: i64,
+    tip: &'static str,
+) -> Field {
     Field::Spin {
         key,
         label,
@@ -167,13 +196,36 @@ const fn whole(key: &'static str, label: &'static str, default: i64, min: i64, m
     }
 }
 
-const fn number(key: &'static str, label: &'static str, default: f64, range: (f64, f64), step: f64, tip: &'static str) -> Field {
+const fn number(
+    key: &'static str,
+    label: &'static str,
+    default: f64,
+    range: (f64, f64),
+    step: f64,
+    tip: &'static str,
+) -> Field {
     let decimals = if step < 1.0 { 2 } else { 1 };
-    Field::Spin { key, label, min: range.0, max: range.1, step, decimals, suffix: "", default, store: Store::Float, tip }
+    Field::Spin {
+        key,
+        label,
+        min: range.0,
+        max: range.1,
+        step,
+        decimals,
+        suffix: "",
+        default,
+        store: Store::Float,
+        tip,
+    }
 }
 
 const fn text(key: &'static str, label: &'static str, tip: &'static str) -> Field {
-    Field::Text { key, label, placeholder: "", tip }
+    Field::Text {
+        key,
+        label,
+        placeholder: "",
+        tip,
+    }
 }
 
 const TEAMS: &[(&str, &str)] = &[("red", "Red"), ("blue", "Blue")];
@@ -182,19 +234,57 @@ const MATCH: &[Field] = &[
     Field::Choice {
         key: "game_type",
         label: "Game Type",
-        items: &[("deathmatch", "Deathmatch"), ("teamdeathmatch", "Team Deathmatch"), ("ctf", "Capture the Flag")],
+        items: &[
+            ("deathmatch", "Deathmatch"),
+            ("teamdeathmatch", "Team Deathmatch"),
+            ("ctf", "Capture the Flag"),
+        ],
         default: "deathmatch",
         tip: "",
     },
-    Field::Choice { key: "player_team", label: "Player Team", items: TEAMS, default: "red", tip: "" },
+    Field::Choice {
+        key: "player_team",
+        label: "Player Team",
+        items: TEAMS,
+        default: "red",
+        tip: "",
+    },
     check("friendly_fire", "Friendly Fire", false, ""),
     check("team_skins", "Team Skins", true, ""),
     whole("capture_limit", "Capture Limit", 10, 0, 1000, ""),
-    number("flag_return_time", "Flag Return Time", 40.0, (1.0, 300.0), 1.0, ""),
-    whole("frag_limit", "Frag Limit", 50, 0, 10000, "Frags to win. Zero disables this limit."),
-    number("time_limit", "Time Limit", 1800.0, (0.0, 86400.0), 30.0, "Match duration in seconds. Zero disables the timer."),
+    number(
+        "flag_return_time",
+        "Flag Return Time",
+        40.0,
+        (1.0, 300.0),
+        1.0,
+        "",
+    ),
+    whole(
+        "frag_limit",
+        "Frag Limit",
+        50,
+        0,
+        10000,
+        "Frags to win. Zero disables this limit.",
+    ),
+    number(
+        "time_limit",
+        "Time Limit",
+        1800.0,
+        (0.0, 86400.0),
+        30.0,
+        "Match duration in seconds. Zero disables the timer.",
+    ),
     number("respawn_delay", "Respawn Delay", 3.0, (0.1, 30.0), 0.5, ""),
-    number("spawn_protection", "Spawn Protection", 1.5, (0.0, 10.0), 0.5, "Invulnerability after spawning; firing ends it."),
+    number(
+        "spawn_protection",
+        "Spawn Protection",
+        1.5,
+        (0.0, 10.0),
+        0.5,
+        "Invulnerability after spawning; firing ends it.",
+    ),
     whole("seed", "Seed", 42, i32::MIN as i64, i32::MAX as i64, ""),
     check("show_hud", "Show HUD", true, ""),
 ];
@@ -215,10 +305,38 @@ const BOT: &[Field] = &[
         tip: "",
     },
     whole("max_health", "Max Health", 100, 1, 10000, ""),
-    number("vision_range", "Vision Range", 1800.0, (64.0, 10000.0), 64.0, ""),
-    number("hearing_range", "Hearing Range", 1000.0, (0.0, 10000.0), 64.0, ""),
-    number("field_of_view", "Field Of View", 160.0, (30.0, 360.0), 5.0, ""),
-    number("preferred_range", "Preferred Range", 480.0, (100.0, 2000.0), 16.0, ""),
+    number(
+        "vision_range",
+        "Vision Range",
+        1800.0,
+        (64.0, 10000.0),
+        64.0,
+        "",
+    ),
+    number(
+        "hearing_range",
+        "Hearing Range",
+        1000.0,
+        (0.0, 10000.0),
+        64.0,
+        "",
+    ),
+    number(
+        "field_of_view",
+        "Field Of View",
+        160.0,
+        (30.0, 360.0),
+        5.0,
+        "",
+    ),
+    number(
+        "preferred_range",
+        "Preferred Range",
+        480.0,
+        (100.0, 2000.0),
+        16.0,
+        "",
+    ),
     // A bot is a Monster.
     Field::MonsterType,
 ];
@@ -231,32 +349,62 @@ const SPAWN: &[Field] = &[
         default: "any",
         tip: "",
     },
-    number("angle", "Angle", 0.0, (-360.0, 360.0), 15.0, "Heading in degrees: 0 faces +Z, 90 faces +X."),
+    number(
+        "angle",
+        "Angle",
+        0.0,
+        (-360.0, 360.0),
+        15.0,
+        "Heading in degrees: 0 faces +Z, 90 faces +X.",
+    ),
 ];
 
 const NODE: &[Field] = &[
-    check("auto_link", "Auto Link", true, "Connect nearby potential neighbours once when this node is placed."),
-    number("link_range", "Link Range", 512.0, (1.0, 10000.0), 32.0, "Maximum horizontal neighbour distance for automatic placement links."),
+    check(
+        "auto_link",
+        "Auto Link",
+        true,
+        "Connect nearby potential neighbours once when this node is placed.",
+    ),
+    number(
+        "link_range",
+        "Link Range",
+        512.0,
+        (1.0, 10000.0),
+        32.0,
+        "Maximum horizontal neighbour distance for automatic placement links.",
+    ),
     check("show_radius", "Show Radius", false, ""),
-    number("radius", "Radius", 36.0, (1.0, 99999.0), 4.0, "Horizontal arrival radius. Marker height does not set the walking floor."),
-    text("links", "Links", "Comma-separated node names; connections work in both directions."),
+    number(
+        "radius",
+        "Radius",
+        36.0,
+        (1.0, 99999.0),
+        4.0,
+        "Horizontal arrival radius. Marker height does not set the walking floor.",
+    ),
+    text(
+        "links",
+        "Links",
+        "Comma-separated node names; connections work in both directions.",
+    ),
 ];
 
-const FLAG: &[Field] = &[Field::Choice { key: "team", label: "Team", items: TEAMS, default: "red", tip: "" }];
+const FLAG: &[Field] = &[Field::Choice {
+    key: "team",
+    label: "Team",
+    items: TEAMS,
+    default: "red",
+    tip: "",
+}];
 
 const RADIUS: (f64, f64) = (256.0, 65536.0);
 
-/// `plugins/bigworld/config.py` `FIELDS`. (`editor_streaming` and
-/// `disk_streaming` are Python's
-/// alone: its row, and Rust's `keep_in_memory`, are `props::row_for`'s.)
+/// `plugins/bigworld/config.py` `FIELDS`. (`editor_streaming`,
+/// which Python's Fio read, is View > Camera > Editor > Streaming here, and
+/// `disk_streaming` is Python's alone: its row, and Rust's `keep_in_memory`, are `props::row_for`'s.)
 const WORLD: &[Field] = &[
     check("enabled", "Streaming enabled", true, "Turn cell streaming on for this map."),
-    check(
-        "editor_streaming",
-        "Stream around editor camera (Python's Fio only)",
-        true,
-        "This editor always holds the whole map.",
-    ),
     number("activation_radius", "Activation radius", 2048.0, RADIUS, 128.0, "Cells within this distance of the player become active."),
     number(
         "deactivation_radius",
@@ -312,11 +460,34 @@ const WORLD: &[Field] = &[
 
 const RECEPTACLE: &[Field] = &[
     Field::Heading("Tidy"),
-    text("accepts", "Accepts category", "Category accepted by this receptacle, or 'any'."),
-    whole("capacity", "Capacity", 24, 1, 100_000, "Maximum number of Props this receptacle can hold."),
-    check("disabled", "Disabled", false, "When enabled, the receptacle refuses new objects."),
+    text(
+        "accepts",
+        "Accepts category",
+        "Category accepted by this receptacle, or 'any'.",
+    ),
+    whole(
+        "capacity",
+        "Capacity",
+        24,
+        1,
+        100_000,
+        "Maximum number of Props this receptacle can hold.",
+    ),
+    check(
+        "disabled",
+        "Disabled",
+        false,
+        "When enabled, the receptacle refuses new objects.",
+    ),
     Field::Heading("Placement"),
-    whole("slot_cols", "Slots per row", 6, 1, 1000, "Number of slots across before a new row begins."),
+    whole(
+        "slot_cols",
+        "Slots per row",
+        6,
+        1,
+        1000,
+        "Number of slots across before a new row begins.",
+    ),
     Field::Vec3Tip {
         key: "slot_spacing",
         label: "Slot spacing",
@@ -329,21 +500,50 @@ const RECEPTACLE: &[Field] = &[
         default: [0.0; 3],
         tip: "Offset of the first slot from the receptacle origin.",
     },
-    number("reach", "Placement reach", 140.0, (1.0, 10000.0), 10.0, "Maximum distance at which a held Prop can be placed."),
+    number(
+        "reach",
+        "Placement reach",
+        140.0,
+        (1.0, 10000.0),
+        10.0,
+        "Maximum distance at which a held Prop can be placed.",
+    ),
 ];
 
 const GOAL: &[Field] = &[
     Field::Heading("Goal"),
-    text("target", "Target", "Use 'all' or enter a numeric target count."),
-    text("category", "Category", "Restrict progress to one Tidy category, or use 'any'."),
-    check("show_hud", "Show HUD", true, "Show the live Tidied: N / M counter."),
-    check("disabled", "Disabled", false, "When enabled, this goal stops counting progress."),
+    text(
+        "target",
+        "Target",
+        "Use 'all' or enter a numeric target count.",
+    ),
+    text(
+        "category",
+        "Category",
+        "Restrict progress to one Tidy category, or use 'any'.",
+    ),
+    check(
+        "show_hud",
+        "Show HUD",
+        true,
+        "Show the live Tidied: N / M counter.",
+    ),
+    check(
+        "disabled",
+        "Disabled",
+        false,
+        "When enabled, this goal stops counting progress.",
+    ),
 ];
 
 /// What Tidy adds to a Prop's rows while it is on (`register_extra_fields`).
 pub const TIDY_PROP: &[Field] = &[
     Field::Heading("Tidy"),
-    text("tidy_category", "Tidy category", "Non-empty categories make this Prop a Tidy object."),
+    text(
+        "tidy_category",
+        "Tidy category",
+        "Non-empty categories make this Prop a Tidy object.",
+    ),
 ];
 
 /// The rows of a plugin's entity (`property_schema_for`); none for others.
