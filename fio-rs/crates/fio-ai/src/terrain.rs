@@ -23,11 +23,10 @@ use fio_physics::constants::PM_GROUND_NORMAL;
 use fio_physics::gravity_volumes::AFFECTS_MONSTERS;
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet as HashSet;
-use fio_world::Handle;
+use fio_world::{Handle, World};
 
-use crate::ai::{pos64, props, set_pos, v3, Cx, MonsterAi};
+use crate::ai::{pos64, set_pos, v3, Cx, MonsterAi};
 use crate::gravity::{up_index, STEP};
-use crate::props::{get_f64_or, monster_type, truthy};
 
 /// How far ahead, up the slope, a step is told from a hillside: further than
 /// a slope it may climb takes to rise [`STEP`].
@@ -198,11 +197,6 @@ pub(crate) fn follow(grid: &SpatialGrid, half: f64, flying: bool, from: Vec3, to
     }
 }
 
-/// Half a monster's height, as its gravity takes it.
-pub(crate) fn half_height(cx: &Cx, h: Handle) -> f64 {
-    get_f64_or(props(cx.world, h), "sprite_height", 128.0) / 2.0
-}
-
 impl MonsterAi {
     /// Whether the terrain meets `monster`: not one a gravity volume stands
     /// another way up.
@@ -214,6 +208,11 @@ impl MonsterAi {
                 .current
                 .or_else(|| self.gravity_row_of(monster))
                 .is_none_or(|row| self.table.g[row].axis == 0)
+    }
+
+    /// Half a monster's height, as its gravity takes it.
+    pub(crate) fn half_height(&self, world: &World, h: Handle) -> f64 {
+        self.fact(world, h).sprite_height / 2.0
     }
 
     /// Where `monster` comes to be, having stepped to `moved`: a
@@ -230,7 +229,13 @@ impl MonsterAi {
             return self.floor_clamp(cx, monster, moved);
         }
         match self.meets_terrain(cx, monster) {
-            true => follow(cx.grid, half_height(cx, monster), flying, from, moved),
+            true => follow(
+                cx.grid,
+                self.half_height(cx.world, monster),
+                flying,
+                from,
+                moved,
+            ),
             false => moved,
         }
     }
@@ -238,7 +243,8 @@ impl MonsterAi {
     /// Whether the terrain stops `monster` going from `from` to `to`.
     #[inline]
     pub(crate) fn hill_stops(&self, cx: &Cx, monster: Handle, from: Vec3, to: Vec3) -> bool {
-        self.meets_terrain(cx, monster) && too_steep(cx.grid, half_height(cx, monster), from, to)
+        self.meets_terrain(cx, monster)
+            && too_steep(cx.grid, self.half_height(cx.world, monster), from, to)
     }
 
     /// [`Self::hill_stops`], for one shoved along.
@@ -265,9 +271,9 @@ impl MonsterAi {
             if known.contains(&h) || self.states.contains_key(&h) {
                 continue; // (or in a saved game's midst)
             }
-            let p = props(cx.world, h);
-            let flying = monster_type(p) == "flying";
-            if truthy(p, "dead") {
+            let f = self.fact(cx.world, h);
+            let flying = f.flying;
+            if f.dead {
                 continue; // it falls
             }
             let at = pos64(cx.world, h);
@@ -283,7 +289,7 @@ impl MonsterAi {
             if sideways {
                 continue;
             }
-            let half = half_height(cx, h);
+            let half = f.sprite_height / 2.0;
             let (Some(g), true) = ground_under(cx.grid, at[0], at[2], at[1] + 10.0) else {
                 continue;
             };

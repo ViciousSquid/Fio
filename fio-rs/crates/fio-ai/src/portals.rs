@@ -16,12 +16,11 @@ use fio_physics::portal_holes::HOLE_FRONT;
 use fio_physics::SpatialGrid;
 use fio_world::Handle;
 
-use crate::ai::{glen, pos32, pos64, props, set_pos_v, v3, Cx, MonsterAi};
+use crate::ai::{glen, pos32, pos64, set_pos_v, v3, Cx, MonsterAi};
 use crate::constants::*;
-use crate::facing::face_direction;
 use crate::gravity::each_box;
 use crate::portal_sight::PortalSight;
-use crate::props::{get_f64_or, monster_type, radians, truthy};
+use crate::props::radians;
 use crate::roll::Queue;
 
 /// Above a monster's position, the point its way into a portal's mouth is
@@ -215,15 +214,15 @@ impl MonsterAi {
             .portal_sight
             .carry(k, centre, MONSTER_WALL_MARGIN + 8.0);
         let mut at = v3(out[0], out[1] - PORTAL_MOUTH_RISE, out[2]);
-        if monster_type(props(cx.world, monster)) == "flying" {
+        if self.fact(cx.world, monster).flying {
             at = self.floor_clamp(cx, monster, at); // never into the exit's floor
         }
         set_pos_v(cx.world, monster, at);
-        let a = radians(get_f64_or(props(cx.world, monster), "angle", 0.0));
+        let a = radians(self.fact(cx.world, monster).angle);
         let d = self
             .portal_sight
             .carry_dir(k, [det::sin(a), 0.0, det::cos(a)]);
-        face_direction(cx.world, monster, d[0], d[2]);
+        self.faces(cx.world, monster, d[0], d[2]);
         // Through: the way it was going for its PathNode is done.
         self.drop_portal_goal_if_any(monster, true);
         self.nav_through(monster);
@@ -332,7 +331,7 @@ impl MonsterAi {
 
     /// Whether the patrol does any portal work for `monster` this tick.
     pub(crate) fn portal_work(&self, cx: &Cx, monster: Handle) -> bool {
-        (!self.portal_sight.is_empty() && truthy(props(cx.world, monster), "portal_aware"))
+        (!self.portal_sight.is_empty() && self.fact(cx.world, monster).portal_aware)
             || (!self.portal_goals.is_empty() && self.portal_goals.contains(&monster))
     }
 
@@ -348,7 +347,7 @@ impl MonsterAi {
         m_pos: Vec3,
         flying: bool,
     ) -> Option<Vec3> {
-        let aware = truthy(props(cx.world, monster), "portal_aware");
+        let aware = self.fact(cx.world, monster).portal_aware;
         let mut goal = self
             .states
             .get_mut(&monster)
@@ -414,11 +413,11 @@ impl MonsterAi {
         if had {
             self.drop_portal_goal(monster, false);
         }
+        let aware = self.fact(cx.world, monster).portal_aware;
         let Some(st) = self.states.get_mut(&monster) else {
             return false;
         };
         if !had {
-            let aware = truthy(props(cx.world, monster), "portal_aware");
             if generation.is_none() || !aware || st.portal_stuck.as_ref() == Some(&key) {
                 return false;
             }
@@ -452,7 +451,7 @@ impl MonsterAi {
             None => Vec3::new(0.0, 1.0, 0.0),
             Some(g) => g3(self.g_up(g)),
         };
-        let rise = monster_eye_rise(props(cx.world, monster)) as f32;
+        let rise = self.fact(cx.world, monster).eye_rise as f32;
         let eye = m_pos + up * rise;
         let node_eye = pos32(cx.world, node) + up * rise;
         if cx.grid.has_line_of_sight(eye, node_eye, true) {
@@ -511,10 +510,7 @@ impl MonsterAi {
     ) -> Vec3 {
         let pair = &self.portal_sight.pairs[k];
         let [x, y, z] = self.portal_sight.local(k, portal_point(d3(m_pos)));
-        let width = match props(cx.world, monster).get("sprite_width") {
-            Some(v) if v.truthy() => crate::props::py_float(v).unwrap_or(64.0),
-            _ => 64.0,
-        };
+        let width = self.fact(cx.world, monster).wide;
         let half = (width * 0.5).min(pair.w2);
         let allowed = (pair.w2 - half).max(0.0);
         let clamp = |v: f64, r: f64| (-r).max(r.min(v));

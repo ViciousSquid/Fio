@@ -454,6 +454,26 @@ impl WriteLog {
         )
     }
 
+    /// [`WriteLog::began_with`] of one that has `now`: its record need not be
+    /// opened for what nobody has written over.
+    pub fn began(&self, h: Handle, now: (i64, i64)) -> (i64, i64) {
+        let Some(object) = self.objects.get(&ObjectRef::Thing(h)) else {
+            return now;
+        };
+        let of = |key: &str, now: i64, or: i64| match object.keys.iter().find(|k| k.0 == key) {
+            Some((_, w)) => w
+                .original
+                .as_ref()
+                .and_then(fio_ai::props::py_int)
+                .unwrap_or(or),
+            None => now,
+        };
+        (
+            of("health", now.0, 100),
+            of("ammo", now.1, fio_ai::supplies::DEFAULT_AMMO).max(0),
+        )
+    }
+
     /// Where a thing was authored: where Stop would put it now.
     pub fn authored_pos(&self, world: &World, h: Handle) -> Option<DVec3> {
         let now = world.things.pos[world.things.row(h)?];

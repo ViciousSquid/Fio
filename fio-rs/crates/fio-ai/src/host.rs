@@ -11,7 +11,7 @@
 //! player health, a projectile store and a noise log, which is all the
 //! crate's own tests and a minimal simulation need.
 
-use crate::supplies::Want;
+use crate::supplies::{Stock, Want};
 use fio_json::Map;
 use fio_math::Vec3;
 use fio_world::{Handle, Kind, World};
@@ -322,12 +322,9 @@ pub trait MonsterHost {
     fn projectile_damage_owner(&self) -> Option<Handle> {
         None
     }
-    /// The health and ammo `monster` began with.
-    fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
-        let p = props_of(world, monster);
-        p.map_or((0, 0), |p| {
-            (crate::supplies::health(p), crate::supplies::ammo(p))
-        })
+    /// The health and ammo `monster` began with, which has `now`.
+    fn began_with(&self, _monster: Handle, now: (i64, i64)) -> (i64, i64) {
+        now
     }
     /// The nearest pickup within `range` of `at` that gives what is wanted
     /// (health, ammo), `clear` to get to, other than `not`.
@@ -347,9 +344,9 @@ pub trait MonsterHost {
     fn supply_at(&self, _world: &World, _pickup: Handle, _want: Want<'_>) -> Option<[f64; 3]> {
         None
     }
-    /// The best shot `monster` has at `distance` with the weapons it
+    /// The best shot a monster has at `distance` with the weapons it
     /// carries and the ammo it has; `None` with none it can use.
-    fn weapon_shot(&self, _world: &World, _monster: Handle, _distance: f64) -> Option<WeaponShot> {
+    fn weapon_shot(&self, _stock: &Stock, _distance: f64) -> Option<WeaponShot> {
         None
     }
     /// `debug_log(category, line)` (only lines that are not behind

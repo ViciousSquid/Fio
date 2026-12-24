@@ -1933,10 +1933,7 @@ impl PlaySession {
                 }),
             };
             self.pickups.tick(&mut cx, TICK_DT);
-            let (takers, reaching) = self.monsters.takers(cx.parts.world);
-            if !takers.is_empty() {
-                self.pickups.monsters_take(&mut cx, takers, reaching);
-            }
+            self.pickups.monsters_take(&mut cx, &mut self.monsters);
         }
         tally::stage("monsters: left behind");
         // What the monsters that have died carried, for this session.

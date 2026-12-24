@@ -13,6 +13,7 @@
 //! them looks at a row to find out whether it changed.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use fio_json::{Map, Value};
 use fio_world::journal::{Cursor, ALL, STATE, TIER};
@@ -24,8 +25,10 @@ use crate::constants::{eye_rise_share, MONSTER_SIGHT_RANGE};
 use crate::crowd::{Crowd, Here};
 use crate::facing;
 use crate::host::monster_handles;
+use crate::patrol::{patrol_mode, PatrolMode, WALK_TO};
 use crate::projectile::{owner_handle, owner_key};
 use crate::props::{hostile, pace_of, py_float, py_int, Side, Whom, SPEED_SCALE, TEAM_PLAYER};
+use crate::supplies::{Kit, DEFAULT_AMMO};
 
 /// Sides by number: none, the player's, and each team from there on as its
 /// name is first met. (The numbers stay: [`crate::table`]'s codes do not.)
@@ -68,6 +71,8 @@ pub(crate) struct Fact {
     /// `target_name` is set, to anything.
     pub named: bool,
     pub flying: bool,
+    /// It opens doors.
+    pub human: bool,
     pub drops: bool,
     /// Takes some kind of pickup.
     pub takes: bool,
@@ -76,18 +81,40 @@ pub(crate) struct Fact {
     /// It has an `is_shooting`, whatever that says.
     pub has_shooting: bool,
     pub aggro: Aggro,
+    pub patrol: bool,
+    pub patrol_mode: PatrolMode,
+    /// It has a `patrol_target`, and a [`WALK_TO`].
+    pub has_target: bool,
+    pub has_errand: bool,
+    pub portal_aware: bool,
+    // -- what it has and takes (`crate::supplies`) --
+    pub limited: bool,
+    pub seeks: bool,
+    pub uses_weapons: bool,
+    pub takes_health: bool,
+    pub takes_ammo: bool,
+    pub takes_keys: bool,
+    /// `inventory_enabled`.
+    pub carries: bool,
+    pub health: i64,
+    pub ammo: i64,
+    pub damage: i64,
     pub side: u32,
     pub speed: f64,
     pub sprite_height: f64,
     pub sprite_width: f64,
+    /// As wide as it goes through a portal.
+    pub wide: f64,
     /// `monster_eye_rise`.
     pub eye_rise: f64,
     pub sight: f64,
     pub angle: f64,
     /// `is_shooting` as a number, `None` when it is not one (or not there).
     pub shooting: Option<f64>,
-    /// `_vel_y`, likewise.
+    /// `_vel_y`, likewise,
     pub vel_y: Option<f64>,
+    /// and as what it is worked on from.
+    pub falling: f64,
 }
 
 /// What Python compares numbers by ([`crate::props::py_eq`]).
@@ -115,22 +142,41 @@ impl Fact {
             has_kill: false,
             named: false,
             flying: false,
+            human: false,
             drops: false,
             takes: false,
             icon: false,
             has_shooting: false,
             aggro: Aggro::No,
+            patrol: false,
+            patrol_mode: PatrolMode::Loop,
+            has_target: false,
+            has_errand: false,
+            portal_aware: false,
+            limited: false,
+            seeks: false,
+            uses_weapons: false,
+            takes_health: false,
+            takes_ammo: false,
+            takes_keys: false,
+            carries: false,
+            health: 100,
+            ammo: DEFAULT_AMMO,
+            damage: 20,
             side: NO_SIDE,
             speed: 1.0,
             sprite_height: 128.0,
             sprite_width: 64.0,
+            wide: 64.0,
             eye_rise: 0.0,
             sight: MONSTER_SIGHT_RANGE,
             angle: 0.0,
             shooting: None,
             vel_y: None,
+            falling: 0.0,
         };
         let float = |v: &Value, or: f64| py_float(v).unwrap_or(or);
+        let whole = |v: &Value, or: i64| py_int(v).unwrap_or(or);
         let mut kind = "human";
         for (k, v) in p.entries() {
             match k.as_str() {
@@ -140,12 +186,21 @@ impl Fact {
                 "wake_on_sight" => f.wake_on_sight = v.truthy(),
                 "can_hear" => f.can_hear = v.truthy(),
                 "non_hostile" => f.non_hostile = v.truthy(),
-                "limited_ammo" | "seeks_pickups" => f.supplied |= v.truthy(),
-                "uses_weapons" => {
-                    f.supplied |= v.truthy();
-                    f.takes |= v.truthy();
-                }
-                "takes_health" | "takes_ammo" | "takes_keys" => f.takes |= v.truthy(),
+                "patrol" => f.patrol = v.truthy(),
+                "patrol_mode" => f.patrol_mode = patrol_mode(v.as_str().unwrap_or("")),
+                "patrol_target" => f.has_target = v.truthy(),
+                WALK_TO => f.has_errand = v.truthy(),
+                "portal_aware" => f.portal_aware = v.truthy(),
+                "limited_ammo" => f.limited = v.truthy(),
+                "seeks_pickups" => f.seeks = v.truthy(),
+                "uses_weapons" => f.uses_weapons = v.truthy(),
+                "takes_health" => f.takes_health = v.truthy(),
+                "takes_ammo" => f.takes_ammo = v.truthy(),
+                "takes_keys" => f.takes_keys = v.truthy(),
+                "inventory_enabled" => f.carries = v.truthy(),
+                "health" => f.health = whole(v, 100),
+                "ammo" => f.ammo = whole(v, DEFAULT_AMMO).max(0),
+                "damage" => f.damage = whole(v, 20),
                 "drops_items" => f.drops = v.truthy(),
                 "_kill" => (f.has_kill, f.kill) = (true, v.truthy()),
                 "target_name" => f.named = !matches!(v, Value::Null),
@@ -159,11 +214,14 @@ impl Fact {
                 }
                 "alert_icon" => f.icon = v.truthy(),
                 "is_shooting" => (f.has_shooting, f.shooting) = (true, number(v)),
-                "_vel_y" => f.vel_y = number(v),
+                "_vel_y" => (f.vel_y, f.falling) = (number(v), float(v, 0.0)),
                 SPEED_SCALE => f.speed = pace_of(v),
                 "monster_type" => kind = v.as_str().unwrap_or("?"),
                 "sprite_height" => f.sprite_height = float(v, 128.0),
-                "sprite_width" => f.sprite_width = float(v, 64.0),
+                "sprite_width" => {
+                    f.sprite_width = float(v, 64.0);
+                    f.wide = if v.truthy() { f.sprite_width } else { 64.0 };
+                }
                 "sight" => f.sight = float(v, MONSTER_SIGHT_RANGE),
                 "angle" => f.angle = float(v, 0.0),
                 "team" => {
@@ -180,6 +238,9 @@ impl Fact {
             f.side = side_of(crate::props::team(p).expect("a team"));
         }
         f.flying = kind == "flying";
+        f.human = kind == "human";
+        f.supplied = f.limited || f.seeks || f.uses_weapons;
+        f.takes = f.uses_weapons || f.takes_health || f.takes_ammo || f.takes_keys;
         f.eye_rise = eye_rise_share(kind) * f.sprite_height;
         f
     }
@@ -187,6 +248,11 @@ impl Fact {
     /// `hunts_player(props)`.
     pub fn hunts_player(&self) -> bool {
         hostile(side(self.side), Whom::Player)
+    }
+
+    /// It has a place to go when it has nothing better to do.
+    pub fn is_posted(&self) -> bool {
+        (self.patrol && self.has_target) || self.has_errand
     }
 
     /// Nothing sets its tick apart but, perhaps, whom it has turned on.
@@ -235,6 +301,8 @@ pub struct Roll {
     /// By the World's slot: the row, or [`NOBODY`].
     row_of_slot: Vec<u32>,
     facts: Vec<Fact>,
+    /// What each says in words, and carries.
+    kits: Vec<Arc<Kit>>,
     /// The revision each fact was read at (`None`: to be read).
     read_at: Vec<Option<u32>>,
     /// The navigation's mesh each goes by, if any (`crate::nav`); `None`
@@ -366,7 +434,8 @@ impl Roll {
         &self.facts[row]
     }
 
-    /// The AI's own write to a monster's record: `note` puts in the fact what
+    /// The AI's own write to a monster's record (of nothing its [`Kit`] has):
+    /// `note` puts in the fact what
     /// `write` puts in the record, if the fact was current, so that nothing
     /// has to be read again.
     pub(crate) fn write<R>(
@@ -483,10 +552,15 @@ impl MonsterAi {
     }
 
     /// The monsters that take pickups, of those alive and in the running world,
-    /// in the map's order; and who reaches for which pickup now.
-    pub fn takers(&mut self, world: &mut World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
+    /// in the map's order.
+    pub fn takers(&mut self, world: &mut World) -> &[Handle] {
         self.sync(world);
-        (&self.roll.takers, &mut self.reaching)
+        &self.roll.takers
+    }
+
+    /// The `i`th of [`MonsterAi::takers`], as last counted.
+    pub fn taker(&self, i: usize) -> Handle {
+        self.roll.takers[i]
     }
 
     /// The monsters written to since this was last asked, in the map's order,
@@ -516,6 +590,14 @@ impl MonsterAi {
         Fact::of(props(world, monster), |name| {
             known(name).unwrap_or(UNKNOWN_SIDE)
         })
+    }
+
+    /// What `monster` says in words, and what it carries, likewise.
+    pub(crate) fn kit(&self, world: &World, monster: Handle) -> Arc<Kit> {
+        match self.roll.row(monster) {
+            Some(row) if self.roll.is_read(world, row) => self.roll.kits[row].clone(),
+            _ => Arc::new(Kit::of(props(world, monster))),
+        }
     }
 
     /// [`MonsterAi::sync`], and the list read again when a monster came or
@@ -605,6 +687,8 @@ impl MonsterAi {
         let blank = Fact::of(&Map::new(), |_| NO_SIDE);
         roll.facts.clear();
         roll.facts.resize(n, blank);
+        roll.kits.clear();
+        roll.kits.resize(n, Default::default());
         for column in [&mut roll.queued, &mut roll.news] {
             column.clear();
             column.resize(n, 0);
@@ -660,6 +744,10 @@ impl MonsterAi {
                 fact.side = roll.side_id(&name);
             }
             roll.facts[row] = fact;
+            let kit = Kit::of(&t.props[r]);
+            if *roll.kits[row] != kit {
+                roll.kits[row] = Arc::new(kit);
+            }
             roll.meshes[row] = None;
             roll.read_at[row] = Some(revision);
             // (No number is never the widest; nor is one below none.)
@@ -845,7 +933,7 @@ impl MonsterAi {
         let new = self.fact(world, monster).vel_y != Some(vel_y);
         if new {
             self.set_key(world, monster, "_vel_y", Value::Float(vel_y), |f| {
-                f.vel_y = Some(vel_y);
+                (f.vel_y, f.falling) = (Some(vel_y), vel_y);
             });
         }
         new
@@ -869,6 +957,7 @@ impl MonsterAi {
                 // (As text: what is no number is not equal to itself.)
                 let [f, now] = [f, &now].map(|f| format!("{f:?}"));
                 assert_eq!(f, now, "a write to a monster that was not committed");
+                assert_eq!(*self.roll.kits[row], Kit::of(&t.props[r]), "likewise");
             }
             let filed = self.roll.living.get(row).map(|h| (h.pos, h.side, h.hidden));
             let there = !parked && !f.dead;

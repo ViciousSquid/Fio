@@ -112,7 +112,7 @@ impl MonsterAi {
 
     fn sight_of(&self, cx: &Cx, h: Handle, out: &mut Vec<SightLine>) {
         let p = props(cx.world, h);
-        if !crate::supplies::about(cx.world, h) {
+        if !self.about(cx.world, h) {
             return;
         }
         let me = pos32(cx.world, h);

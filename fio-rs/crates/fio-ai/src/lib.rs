@@ -18,6 +18,7 @@ pub mod host;
 pub mod inventory;
 pub mod nav;
 pub mod nearest;
+mod nodes;
 pub mod pace;
 pub mod patrol;
 pub mod portal_sight;

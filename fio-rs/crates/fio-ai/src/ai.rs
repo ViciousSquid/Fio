@@ -40,8 +40,7 @@ use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
 use crate::nearest::Best;
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
-use crate::projectile::owner_handle;
-use crate::props::{get_f64_or, hostile, py_eq, py_int, truthy, Side, Whom};
+use crate::props::{get_f64_or, hostile, py_eq, Side, Whom};
 use crate::rest::{Laid, Sleepers, Stirred};
 use crate::roll::{side, Aggro, Queue, Roll, NO_SIDE};
 use crate::state::{MonsterState, StuckRec};
@@ -282,6 +281,7 @@ pub struct MonsterAi {
     pub(crate) is_stuck: HashSet<Handle>,
     pub flyer_floor_checks: u64,
     /// `_path_nodes()`'s cache: (thing count, the PathNodes).
+    pub(crate) nodes: crate::nodes::Nodes,
     pub(crate) path_nodes: Option<(usize, Vec<Handle>)>,
     pub path_node_scans: u64,
     pub(crate) alerts: crate::alert::Alerts,
@@ -981,7 +981,7 @@ impl MonsterAi {
             let pos = self.table.pos[row];
             let g = ground[i];
             self.table.ground_y[row] = g;
-            let vel = get_f64_or(props(cx.world, h), "_vel_y", 0.0);
+            let vel = self.fact(cx.world, h).falling;
             let target_y = g + self.table.sprite_height[row] / 2.0;
             let has_ground = !g.is_nan();
             let falling = has_ground && pos[1] > target_y + 1.0;
@@ -1652,10 +1652,8 @@ impl MonsterAi {
             if f.icon {
                 self.alerts_clear(cx, thing);
             }
-            let p = props(cx.world, thing);
-            let mut vel_y = get_f64_or(p, "_vel_y", 0.0);
+            let mut vel_y = f.falling;
             let pos = pos64(cx.world, thing);
-            let still = |vel_y: Option<&Value>| py_eq(vel_y, &Value::Float(0.0));
             match terrain::ground_under(cx.grid, pos[0], pos[2], pos[1]).0 {
                 Some(ground_y) => {
                     let sprite_h = f.sprite_height;
@@ -1671,22 +1669,16 @@ impl MonsterAi {
                             vel_y = 0.0;
                         }
                         set_pos(cx.world, thing, [pos[0], new_y, pos[2]]);
-                        cx.world
-                            .set_thing_property(thing, "_vel_y", Value::Float(vel_y));
+                        self.falls_at(cx.world, thing, vel_y);
                     } else {
                         if (pos[1] - target_y).abs() > 1.0 {
                             set_pos(cx.world, thing, [pos[0], target_y, pos[2]]);
                         }
-                        if !still(props(cx.world, thing).get("_vel_y")) {
-                            cx.world
-                                .set_thing_property(thing, "_vel_y", Value::Float(0.0));
-                        }
+                        self.falls_at(cx.world, thing, 0.0);
                     }
                 }
-                None if still(props(cx.world, thing).get("_vel_y")) => {}
                 None => {
-                    cx.world
-                        .set_thing_property(thing, "_vel_y", Value::Float(0.0));
+                    self.falls_at(cx.world, thing, 0.0);
                 }
             }
             return;
@@ -1768,9 +1760,11 @@ impl MonsterAi {
         let ally = !f.hunts_player();
         let mut override_target: Option<Vec3> = None;
         let mut target_entity: Option<Handle> = None;
-        match props(cx.world, thing).get("target_name") {
-            None | Some(Value::Null) => {}
-            Some(Value::Str(name)) if !name.is_empty() => {
+        let named = self.fact(cx.world, thing).named;
+        let kit = named.then(|| self.kit(cx.world, thing));
+        match kit.as_ref().map(|k| k.target_name.as_str()) {
+            None => {}
+            Some(name) if !name.is_empty() => {
                 let found = cx.host.find_entity(cx.world, name).and_then(|h| {
                     cx.world
                         .things
@@ -1798,9 +1792,8 @@ impl MonsterAi {
         // and only walks to anything else (Python shoots at the player).
         if let Some(named) = target_entity.filter(|&h| ally && h != thing) {
             let row = cx.world.things.row(named).expect("found");
-            let p = &cx.world.things.props[row];
             if cx.world.things.kinds[row] == Kind::Monster && !cx.world.things.hidden(row) {
-                if truthy(p, "dead") {
+                if self.fact(cx.world, named).dead {
                     pop_prop(cx.world, thing, "target_name");
                     override_target = None;
                     target_entity = None;
@@ -1812,21 +1805,14 @@ impl MonsterAi {
         let mut target_pos = match override_target {
             Some(t) => t,
             None => {
-                match props(cx.world, thing).get("_aggro_target") {
-                    None | Some(Value::Null) => {}
-                    Some(v) => {
-                        let found = py_int(v)
-                            .and_then(owner_handle)
-                            .filter(|a| cx.world.things.row(*a).is_some());
-                        match found {
-                            Some(a) if !truthy(props(cx.world, a), "dead") => {
-                                aggro_monster = Some(a)
-                            }
-                            _ => {
-                                self.forgives(cx.world, thing);
-                            }
-                        }
+                match self.fact(cx.world, thing).aggro {
+                    Aggro::No => {}
+                    Aggro::On(a)
+                        if cx.world.things.row(a).is_some() && !self.fact(cx.world, a).dead =>
+                    {
+                        aggro_monster = Some(a)
                     }
+                    _ => self.forgives(cx.world, thing),
                 }
                 match aggro_monster {
                     Some(a) => pos32(cx.world, a),
@@ -1933,13 +1919,7 @@ impl MonsterAi {
             // reach, and a flyer closes on a hover above it.)
             // With nothing left to shoot a flyer closes in to bite the
             // player, and a walker backs away (`crate::supplies`).
-            let p = props(cx.world, thing);
-            let dry = crate::supplies::dry(p)
-                && !(crate::inventory::armed(p)
-                    && cx
-                        .host
-                        .weapon_shot(cx.world, thing, distance_sq.sqrt())
-                        .is_some());
+            let dry = self.is_dry(cx, thing, distance_sq.sqrt());
             let biting = dry && flying && aggro_monster.is_none();
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
             let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
@@ -2228,18 +2208,19 @@ impl MonsterAi {
         legs: Option<ShotLegs>,
         via: i32,
     ) {
-        let p = props(cx.world, thing);
-        let damage = p.get("damage").map_or(Some(20), py_int).unwrap_or(20);
+        let f = self.fact(cx.world, thing);
+        let damage = f.damage;
         // The weapon it takes up for this shot, if it has any.
-        let weapon = if crate::inventory::armed(p) {
-            cx.host.weapon_shot(cx.world, thing, distance_sq.sqrt())
-        } else {
-            None
-        };
+        let stock = f.armed().then(|| self.stock(cx.world, thing));
+        let weapon = stock
+            .as_ref()
+            .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
         let damage = weapon.as_ref().map_or(damage, |w| w.damage);
         let flight = weapon.as_ref().and_then(|w| w.flight);
-        if let Some(w) = &weapon {
-            set_render_flag(cx.world, thing, "weapon_in_hand", Value::Str(w.id.into()));
+        if let (Some(w), Some(stock)) = (&weapon, &stock) {
+            if stock.in_hand() != w.id {
+                set_render_flag(cx.world, thing, "weapon_in_hand", Value::Str(w.id.into()));
+            }
             self.states.get_mut(&thing).expect("state").shoot_timer = w.interval;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
@@ -2563,13 +2544,11 @@ impl MonsterAi {
         let Some(damage) = lands(cx, victim, damage, &blow) else {
             return false;
         };
-        let health = props(cx.world, victim)
-            .get("health")
-            .map_or(Some(100), py_int)
-            .unwrap_or(100);
+        let health = self.fact(cx.world, victim).health;
         let new_health = health - damage;
-        // (Its fact says nothing of that.)
-        self.set_key(cx.world, victim, "health", Value::Int(new_health), |_| {});
+        self.set_key(cx.world, victim, "health", Value::Int(new_health), |f| {
+            f.health = new_health;
+        });
         cx.host
             .fire_output_by(cx.world, victim, "OnDamaged", blow.by);
         self.note(|| {
@@ -2624,9 +2603,9 @@ impl MonsterAi {
         flight: Option<crate::host::Flight>,
         weapon: &'static str,
     ) {
-        let p = props(cx.world, thing);
         let at = pos64(cx.world, thing);
-        let start = start.unwrap_or_else(|| v3(at[0], at[1] + monster_eye_rise(p), at[2]));
+        let rise = self.fact(cx.world, thing).eye_rise;
+        let start = start.unwrap_or_else(|| v3(at[0], at[1] + rise, at[2]));
         let mut direction = target_pos - start;
         let mut dir_len = glen(direction) as f64;
         if dir_len < 0.001 {
@@ -2636,10 +2615,7 @@ impl MonsterAi {
         let direction = direction / dir_len as f32;
         let speed = flight.map_or(MONSTER_PROJECTILE_SPEED, |f| f.speed);
         let lifetime = flight.map_or(MONSTER_PROJECTILE_MAX_DIST / speed, |f| f.lifetime);
-        let sprite = match p.get("projectile_sprite") {
-            Some(Value::Str(s)) => s.clone(),
-            _ => String::new(),
-        };
+        let sprite = self.kit(cx.world, thing).projectile_sprite.clone();
         cx.host.spawn_projectile(ProjectileSpawn {
             pos: [start.x as f64, start.y as f64, start.z as f64],
             vel: [

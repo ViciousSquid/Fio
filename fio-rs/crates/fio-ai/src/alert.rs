@@ -280,14 +280,11 @@ impl MonsterAi {
         pos: [f64; 3],
         phase: Phase,
     ) {
-        let p = props(cx.world, monster);
+        let posted = self.fact(cx.world, monster).is_posted();
         let st = self.states.get_mut(&monster).expect("state");
         let patrol = match &st.investigation {
             Some(inv) if !matches!(inv.phase, Phase::Return | Phase::Hunt) => inv.patrol,
-            _ => {
-                (truthy(p, "patrol") && truthy(p, "patrol_target"))
-                    || truthy(p, crate::patrol::WALK_TO)
-            }
+            _ => posted,
         };
         if st.home.is_none() {
             record_home(cx.world, monster, st);
@@ -795,9 +792,7 @@ impl MonsterAi {
     /// An ally with nobody left to fight goes back to its post, unless it
     /// has a patrol to take up again (Rust only).
     pub(crate) fn back_to_post(&mut self, cx: &mut Cx, monster: Handle) {
-        let p = props(cx.world, monster);
-        if (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO)
-        {
+        if self.fact(cx.world, monster).is_posted() {
             return;
         }
         let st = self.state_for(cx.world, monster);
@@ -1180,15 +1175,20 @@ impl MonsterAi {
             };
         }
         self.faces(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self
-            .doors
-            .wanted(cx, monster, self.gravity.current.is_some());
+        let door_work = self.door_work(cx, monster);
         if door_work {
+            let stock = self.stock(cx.world, monster);
             let st = self.states.get_mut(&monster).expect("state");
-            if self
-                .doors
-                .before_step(cx, monster, st, here, direction, length as f64, delta)
-            {
+            if self.doors.before_step(
+                cx,
+                monster,
+                &stock,
+                st,
+                here,
+                direction,
+                length as f64,
+                delta,
+            ) {
                 return None; // waiting, facing the door
             }
         }

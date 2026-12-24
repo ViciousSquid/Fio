@@ -6,9 +6,8 @@
 use fio_math::Vec3;
 use fio_world::{Handle, Kind, World};
 
-use crate::ai::{pos32, pos64, props, set_pos_v, Cx, MonsterAi};
-use crate::facing::face_direction;
-use crate::props::{monster_type, truthy};
+use crate::ai::{pos32, pos64, set_pos_v, Cx, MonsterAi};
+use crate::props::truthy;
 
 /// The longest step it is walked in, and the most of them in a tick.
 const LONGEST: f64 = 20.0;
@@ -43,13 +42,13 @@ impl MonsterAi {
         if !Self::may_walk(cx.world, monster) {
             return false;
         }
-        let p = props(cx.world, monster);
+        let f = self.fact(cx.world, monster);
         let length = fio_physics::num::py_hypot(x, z);
         if !length.is_finite() || !speed.is_finite() {
             return false;
         }
-        let flying = monster_type(p) == "flying";
-        if truthy(p, "is_shooting") {
+        let flying = f.flying;
+        if f.shooting != Some(0.0) && f.has_shooting {
             self.shoots(cx.world, monster, false);
         }
         self.walked.insert(monster);
@@ -63,7 +62,7 @@ impl MonsterAi {
             None => {}
         }
         if length > 1e-9 && speed > 0.0 {
-            face_direction(cx.world, monster, x, z);
+            self.faces(cx.world, monster, x, z);
             let far = (speed * delta).min(LONGEST * MOST_STEPS as f64);
             let steps = ((far / LONGEST).ceil() as i64).clamp(1, MOST_STEPS);
             self.gravity.current = row;

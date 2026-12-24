@@ -1110,31 +1110,39 @@ impl Pickups {
     pub(crate) fn monsters_take(
         &mut self,
         cx: &mut Cx<'_>,
-        takers: &[Handle],
-        reaching: &mut Vec<(Handle, Handle)>,
+        monsters: &mut crate::monsters::Monsters,
     ) {
         use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
-        for &m in takers {
-            let Some(p) = cx.props(m).filter(|_| supplies::about(cx.parts.world, m)) else {
+        let mut reaching = std::mem::take(&mut monsters.ai.reaching);
+        let takers = monsters.ai.takers(cx.parts.world).len();
+        for i in 0..takers {
+            let ai = &monsters.ai;
+            let m = ai.taker(i);
+            if !ai.about(cx.parts.world, m) {
                 continue;
-            };
-            let full = cx.parts.writes.began_with(cx.parts.world, m);
-            let want = supplies::needs(p, full);
+            }
+            let stock = ai.stock(cx.parts.world, m);
+            let has = (stock.health(), stock.ammo());
+            let want = stock.needs(|| cx.parts.writes.began(m, has));
             if !want.any() {
                 continue;
             }
-            let half = p.get("sprite_height").and_then(py_float).unwrap_or(128.0) / 2.0;
+            let full = want.full;
+            let half = stock.tall() / 2.0;
             let Some(at) = cx.pos(m) else { continue };
             self.cells
                 .within(at[0], at[2], MONSTER_COLLECT_REACH, &mut found);
             let reached = reaching.iter().find(|r| r.0 == m).map(|r| r.1);
             let world = &*cx.parts.world;
+            // (Where it lies is a column; what it is, its record says.)
             let touched = |h: &&Handle| {
-                supply_at(world, cx.parts.players, **h, want).is_some_and(|q| {
+                let near = world.things.row(**h).is_some_and(|r| {
+                    let q = world.things.pos[r].to_array();
                     let up = (q[1] - at[1]).abs() - half;
                     length([q[0] - at[0], up.max(0.0), q[2] - at[2]]) <= MONSTER_COLLECT_REACH
-                })
+                });
+                near && supply_at(world, cx.parts.players, **h, want).is_some()
             };
             let reached =
                 reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
@@ -1184,6 +1192,7 @@ impl Pickups {
             cx.fire_by(m, "OnPickup", Some(&told), None);
         }
         reaching.clear();
+        monsters.ai.reaching = reaching;
         self.found = found;
     }
 
@@ -1204,11 +1213,12 @@ impl Pickups {
         self.cells.within(at[0], at[2], range, &mut found);
         let mut near: Vec<(f64, Handle, [f64; 3])> = Vec::new();
         for &h in found.iter().filter(|h| Some(**h) != not) {
-            let Some(q) = supply_at(world, players, h, want) else {
+            let Some(r) = world.things.row(h) else {
                 continue;
             };
+            let q = world.things.pos[r].to_array();
             let far = length([q[0] - at[0], q[1] - at[1], q[2] - at[2]]);
-            if far <= range {
+            if far <= range && supply_at(world, players, h, want).is_some() {
                 near.push((far, h, q));
             }
         }
@@ -2165,8 +2175,9 @@ pub(crate) fn supply_at(
         .things
         .row(h)
         .filter(|&r| world.things.kinds[r].is_prop())?;
-    let lacks =
-        |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
+    let lacks = |of: Option<fio_ai::supplies::Carried<'_>>, name: &str| {
+        of.is_some_and(|c| c.count(name) == 0)
+    };
     let wanted = match supply_of(world, h, &players.arms)? {
         Supply::Health(_) => want.health,
         Supply::Ammo(_) => want.ammo,

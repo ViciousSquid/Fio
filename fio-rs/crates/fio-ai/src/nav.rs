@@ -33,11 +33,10 @@ use fio_world::{Handle, ObjectRef, World};
 use crate::ai::{glen, pos32, pos64, props, set_pos, set_pos_v, Cx, MonsterAi};
 use crate::constants::{monster_opens_doors, MONSTER_MOVE_SPEED};
 use crate::debug::name_of;
-use crate::facing::face_direction;
 use crate::host::DOOR_OPEN;
 use crate::portals::mouth_clear;
-use crate::props::{get_str, monster_type, truthy};
-use crate::terrain::half_height;
+use crate::props::get_str;
+use crate::supplies::Stock;
 
 mod saved;
 
@@ -279,12 +278,9 @@ pub struct Nav {
     pub nodes: u64,
 }
 
-fn feet_of(cx: &Cx, monster: Handle, at: Vec3) -> P3 {
-    [
-        at.x as f64,
-        at.y as f64 - half_height(cx, monster),
-        at.z as f64,
-    ]
+/// The feet of one whose middle, `half` over them, is `at`.
+fn feet_of(half: f64, at: Vec3) -> P3 {
+    [at.x as f64, at.y as f64 - half, at.z as f64]
 }
 
 fn flat(a: P3, b: P3) -> f64 {
@@ -607,7 +603,7 @@ impl Nav {
 
     /// Whether the way by `hop` is open for `who` as things are now: what a
     /// route was worked out from may have changed.
-    fn open_now(&self, cx: &Cx, mesh: usize, who: Who, from: u32, hop: Hop) -> bool {
+    fn open_now(&self, mesh: usize, who: Who<'_>, from: u32, hop: Hop) -> bool {
         let i = hop.link as usize;
         let m = &self.doc.meshes[mesh];
         let link = &m.links[i];
@@ -622,7 +618,7 @@ impl Nav {
             Gate::Open => true,
             Gate::Ride { there: a, back: b } => if there { a } else { b }.is_finite(),
         };
-        goes && (needs.is_empty() || crate::inventory::has_key(cx.world, who.monster, needs))
+        goes && (needs.is_empty() || who.stock.has_key(needs))
             && (link.kind != LinkKind::Portal
                 || portal_link(&self.portals, link).is_some_and(|p| p.open && p.fits(m)))
     }
@@ -657,7 +653,7 @@ fn nodes_near(
     cx: &Cx,
     graph: &Graph,
     body: &Mesh,
-    who: Who,
+    who: Who<'_>,
     at: P3,
     back: bool,
 ) -> Vec<(f64, u32)> {
@@ -694,20 +690,22 @@ fn nodes_near(
 
 /// Whom doors let by.
 #[derive(Clone, Copy)]
-struct Who {
+struct Who<'a> {
     monster: Handle,
     opens: bool,
+    flying: bool,
+    /// Half as tall as it is.
+    half: f64,
+    stock: &'a Stock,
 }
 
-impl Who {
+impl Who<'_> {
     fn passes(self, cx: &Cx, doors: &[String]) -> bool {
         doors.iter().all(|id| {
             let Some(view) = brush(cx.world, id).and_then(|h| cx.host.door(cx.world, h)) else {
                 return true;
             };
-            let key = || {
-                !view.needs_key || crate::inventory::has_key(cx.world, self.monster, &view.key_name)
-            };
+            let key = || !view.needs_key || self.stock.has_key(&view.key_name);
             view.code == DOOR_OPEN || (self.opens && !view.locked && key())
         })
     }
@@ -855,7 +853,7 @@ impl MonsterAi {
 
     /// Move a rider with its mover; false when it is on it no more.
     fn nav_carry(&mut self, cx: &mut Cx, nav: &mut Nav, rider: Handle) -> bool {
-        let gone = cx.world.things.row(rider).is_none() || truthy(props(cx.world, rider), "dead");
+        let gone = cx.world.things.row(rider).is_none() || self.fact(cx.world, rider).dead;
         let mesh = nav.follows.get(&rider).map_or(0, |f| f.mesh);
         let Some(Going::Route { leg: Some(leg), .. }) = nav
             .follows
@@ -872,7 +870,7 @@ impl MonsterAi {
         let Some(v) = brush(cx.world, object).and_then(|h| cx.host.mover(cx.world, h)) else {
             return false;
         };
-        let half = half_height(cx, rider);
+        let half = self.half_height(cx.world, rider);
         let at = pos64(cx.world, rider);
         // On its deck as that was.
         let on = (at[0] - leg.was[0]).abs() <= v.half[0]
@@ -968,12 +966,16 @@ impl MonsterAi {
         speed: f64,
         delta: f64,
     ) -> Option<Went> {
-        let feet = feet_of(cx, monster, here);
+        let (is, stock) = (self.fact(cx.world, monster), self.stock(cx.world, monster));
+        let feet = feet_of(is.sprite_height / 2.0, here);
         let half = here.y as f64 - feet[1];
         let asked = [goal.x as f64, goal.y as f64, goal.z as f64];
         let who = Who {
             monster,
-            opens: monster_opens_doors(props(cx.world, monster)),
+            opens: is.human,
+            flying: is.flying,
+            half: is.sprite_height / 2.0,
+            stock: &stock,
         };
         let version = nav.versions[usize::from(!who.opens)];
         let tick = nav.tick;
@@ -1035,7 +1037,10 @@ impl MonsterAi {
             }
         };
         // ---- does it get on? ----
-        let now = feet_of(cx, monster, pos32(cx.world, monster));
+        let now = feet_of(
+            self.half_height(cx.world, monster),
+            pos32(cx.world, monster),
+        );
         if went == Some(Went::Waiting) || distance(now, f.anchor) > STUCK_REACH {
             if went != Some(Went::Waiting) {
                 f.counted = false;
@@ -1069,11 +1074,11 @@ impl MonsterAi {
         cx: &Cx,
         nav: &mut Nav,
         f: &mut Follow,
-        who: Who,
+        who: Who<'_>,
         feet: P3,
         stale: bool,
     ) -> bool {
-        let flying = usize::from(monster_type(props(cx.world, who.monster)) == "flying");
+        let flying = usize::from(who.flying);
         let live = Live {
             grid: cx.grid,
             world: cx.world,
@@ -1095,7 +1100,7 @@ impl MonsterAi {
         let mut work = nav.work;
         let ready = nav.ready(f.mesh, who.opens);
         let graph = &ready.graph;
-        let keys = graph.held(|k| crate::inventory::has_key(cx.world, who.monster, k));
+        let keys = graph.held(|k| who.stock.has_key(k));
         let square = goal.map(|v| (v / 32.0).floor() as i64);
         let key = ((square[0], square[1], square[2]), keys);
         ready.asked += 1;
@@ -1154,7 +1159,7 @@ impl MonsterAi {
         cx: &mut Cx,
         nav: &mut Nav,
         f: &mut Follow,
-        who: Who,
+        who: Who<'_>,
         flying: bool,
         here: Vec3,
         goal: Vec3,
@@ -1163,7 +1168,7 @@ impl MonsterAi {
     ) -> Option<Went> {
         let (mesh, monster) = (f.mesh, who.monster);
         let body = nav.bodies[mesh][usize::from(flying)].clone();
-        let feet = feet_of(cx, monster, here);
+        let feet = feet_of(who.half, here);
         let half = here.y as f64 - feet[1];
         let place = |nav: &Nav, node: u32| nav.doc.meshes[mesh].nodes[node as usize].pos;
         let middle = |p: P3| Vec3::new(p[0] as f32, (p[1] + half) as f32, p[2] as f32);
@@ -1295,7 +1300,7 @@ impl MonsterAi {
             let next = hops
                 .get(hop as usize)
                 .copied()
-                .filter(|h| nav.open_now(cx, mesh, who, node, *h));
+                .filter(|h| nav.open_now(mesh, who, node, *h));
             let Some(next) = next else {
                 // The way is shut now.
                 f.look = nav.tick;
@@ -1334,7 +1339,7 @@ impl MonsterAi {
         cx: &mut Cx,
         nav: &mut Nav,
         f: &mut Follow,
-        who: Who,
+        who: Who<'_>,
         flying: bool,
         here: Vec3,
         speed: f64,
@@ -1343,7 +1348,7 @@ impl MonsterAi {
         object: &str,
     ) -> Option<Went> {
         let (mesh, monster) = (f.mesh, who.monster);
-        let feet = feet_of(cx, monster, here);
+        let feet = feet_of(who.half, here);
         let half = here.y as f64 - feet[1];
         let Going::Route {
             to, leg: Some(leg), ..
@@ -1456,7 +1461,7 @@ impl MonsterAi {
                 });
             }
         } else if phase == Phase::Wait {
-            face_direction(
+            self.faces(
                 cx.world,
                 monster,
                 view.pos[0] - feet[0],
@@ -1504,16 +1509,23 @@ impl MonsterAi {
             return Went::Straight;
         }
         direction = direction / length;
-        face_direction(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self.doors.wanted(cx, monster, false);
+        self.faces(cx.world, monster, direction.x as f64, direction.z as f64);
+        let door_work = self.door_work(cx, monster);
         if door_work {
+            let stock = self.stock(cx.world, monster);
             let Some(st) = self.states.get_mut(&monster) else {
                 return Went::Held;
             };
-            if self
-                .doors
-                .before_step(cx, monster, st, here, direction, length as f64, delta)
-            {
+            if self.doors.before_step(
+                cx,
+                monster,
+                &stock,
+                st,
+                here,
+                direction,
+                length as f64,
+                delta,
+            ) {
                 return Went::Waiting; // for it to open
             }
         }
@@ -1526,7 +1538,7 @@ impl MonsterAi {
             },
             body,
             on,
-            half: half_height(cx, monster),
+            half: self.half_height(cx.world, monster),
         };
         // One that stands in something gets out as a thinner one.
         // (Just off an edge, all of it but its middle is in the ledge.)

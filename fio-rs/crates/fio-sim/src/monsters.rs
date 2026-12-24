@@ -41,7 +41,7 @@ use fio_world::{Handle, Kind, ObjectRef, World};
 use std::path::Path;
 
 use fio_ai::host::{DoorView, WeaponShot};
-use fio_ai::supplies::Want;
+use fio_ai::supplies::{Stock, Want};
 use fio_geometry::GeoCache;
 
 use crate::cutscene::CutsceneRuntime;
@@ -136,8 +136,8 @@ struct Host<'a> {
 }
 
 impl MonsterHost for Host<'_> {
-    fn began_with(&self, world: &World, monster: Handle) -> (i64, i64) {
-        self.log.began_with(world, monster)
+    fn began_with(&self, monster: Handle, now: (i64, i64)) -> (i64, i64) {
+        self.log.began(monster, now)
     }
     fn find_supply(
         &mut self,
@@ -156,9 +156,8 @@ impl MonsterHost for Host<'_> {
     fn supply_at(&self, world: &World, pickup: Handle, want: Want<'_>) -> Option<[f64; 3]> {
         crate::pickups::supply_at(world, self.players, pickup, want)
     }
-    fn weapon_shot(&self, world: &World, monster: Handle, distance: f64) -> Option<WeaponShot> {
-        let row = world.things.row(monster)?;
-        crate::monster_arms::choose(&world.things.props[row], &self.players.arms.items, distance)
+    fn weapon_shot(&self, stock: &Stock, distance: f64) -> Option<WeaponShot> {
+        crate::monster_arms::choose(stock, &self.players.arms.items, distance)
     }
     fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
         self.portal_transits.push((monster, from, to));
@@ -458,12 +457,6 @@ impl Monsters {
     pub(crate) fn resync(&mut self, world: &mut World) {
         self.ai.stir_all();
         self.refresh(world);
-    }
-
-    /// The monsters that take pickups, of those alive and in the running world,
-    /// in thing order, and those reaching for one now (with it).
-    pub(crate) fn takers(&mut self, world: &mut World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
-        self.ai.takers(world)
     }
 
     /// What the monsters that died since the last call leave behind: each

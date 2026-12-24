@@ -47,8 +47,8 @@ use fio_world::fasthash::FastSet as HashSet;
 use fio_world::spatial::filed_in;
 use fio_world::{Handle, World};
 
-use crate::ai::{glen, pop_prop, pos32, pos64, props, set_pos, v3, Cx, MonsterAi};
-use crate::constants::{monster_eye_rise, MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN};
+use crate::ai::{glen, pop_prop, pos32, pos64, set_pos, v3, Cx, MonsterAi};
+use crate::constants::{MONSTER_TERMINAL_VEL, MONSTER_WALL_MARGIN};
 use crate::portal_sight::Mouths;
 use crate::portals::{portal_point, Wall};
 use crate::table::MonsterTable;
@@ -995,7 +995,7 @@ impl MonsterAi {
     ) -> (Vec3, Vec3) {
         let [ux, uy, uz] = self.g_up(row);
         let pos = pos32(cx.world, thing);
-        let rise = monster_eye_rise(props(cx.world, thing));
+        let rise = self.fact(cx.world, thing).eye_rise;
         let eye = v3(
             pos.x as f64 + ux * rise,
             pos.y as f64 + uy * rise,
@@ -1004,7 +1004,7 @@ impl MonsterAi {
         let target = match aggro {
             Some(a) => {
                 let [ax, ay, az] = self.g_up_of(a);
-                let r = monster_eye_rise(props(cx.world, a));
+                let r = self.fact(cx.world, a).eye_rise;
                 v3(
                     target_pos.x as f64 + ax * r,
                     target_pos.y as f64 + ay * r,
