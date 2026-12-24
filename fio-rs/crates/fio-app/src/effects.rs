@@ -512,6 +512,7 @@ impl Effects {
             Some(&changes[..])
         };
         self.table.sync(world, store, changed);
+        self.table.place(world, session.map(|s| &s.motion));
         if self.table.rows.is_empty()
             && self.lights.is_empty()
             && self.explosions.is_empty()

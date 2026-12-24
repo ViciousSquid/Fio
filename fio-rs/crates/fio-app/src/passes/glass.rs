@@ -27,7 +27,7 @@ const FLOATS: usize = 14;
 
 pub struct Glass {
     /// `[classic, hd]` x `[box (far faces), convex (near faces)]`.
-    pipes: [[wgpu::RenderPipeline; 2]; 2],
+    pipes: [[crate::later::RenderPipeline; 2]; 2],
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
@@ -45,10 +45,10 @@ impl Glass {
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
         let pipe = |entry: &str, format: wgpu::TextureFormat, cull: wgpu::Face| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("glass"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("glass_vs"),
                         compilation_options: Default::default(),
@@ -58,7 +58,7 @@ impl Glass {
                             attributes: &attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),

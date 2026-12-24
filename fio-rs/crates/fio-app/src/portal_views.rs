@@ -165,22 +165,46 @@ fn float_like(v: &Value) -> Option<f64> {
 /// order): position, frame, size, partner, active state and fade from the
 /// runtime ([`sim::Portals`]), the look from the thing's properties as
 /// `EntityTable._resolve_row` reads them.
-pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) {
+pub fn rows_of(
+    world: &World,
+    portals: &sim::Portals,
+    motion: Option<&fio_sim::motion::Motion>,
+    out: &mut Vec<PortalRow>,
+) {
     out.clear();
     let t = &world.things;
     // A portal just deleted has no row here, and its partner no way through:
     // `target` counts the runtime's rows, those after it are one further on.
-    let gone = |i: usize| portals.rows.get(i).is_none_or(|r| t.row(r.handle).is_none());
-    let before = |i: usize| portals.rows[..i].iter().filter(|r| t.row(r.handle).is_none()).count();
+    let gone = |i: usize| {
+        portals
+            .rows
+            .get(i)
+            .is_none_or(|r| t.row(r.handle).is_none())
+    };
+    let before = |i: usize| {
+        portals.rows[..i]
+            .iter()
+            .filter(|r| t.row(r.handle).is_none())
+            .count()
+    };
     for r in &portals.rows {
         let Some(row) = t.row(r.handle) else { continue };
         let p = &t.props[row];
+        // (One on a mover goes with it.)
+        let (pos, basis) = match motion.and_then(|m| m.thing(r.handle)) {
+            Some(d) => (d.at, r.basis.map(|v| d.turned(v))),
+            None => (r.pos, r.basis),
+        };
         out.push(PortalRow {
-            pos: r.pos,
-            basis: r.basis,
+            pos,
+            basis,
             width: r.width.max(16.0),
             height: r.height.max(16.0),
-            target: r.target.map(|i| i as usize).filter(|&i| !gone(i)).map(|i| i - before(i)),
+            target: r
+                .target
+                .map(|i| i as usize)
+                .filter(|&i| !gone(i))
+                .map(|i| i - before(i)),
             active: r.active,
             fade: r.fade_alpha.clamp(0.0, 1.0),
             fade_distance: float_property(p.get("fade_distance"), 2048.0).max(64.0),

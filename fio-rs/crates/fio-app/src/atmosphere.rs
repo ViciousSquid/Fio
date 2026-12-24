@@ -6,14 +6,22 @@ use std::f64::consts::PI;
 
 use fio_sim::hd_sky::{HdSky, SKY_PROCEDURAL};
 
-/// `Environment.cloud_height`, `cloud_size`, `sun_disc`.
-pub const CLOUD_HEIGHT: f64 = 2600.0;
-pub const CLOUD_SIZE: f64 = 5200.0;
+use crate::clouds::Clouds;
+
+/// `Environment.sun_disc`.
 pub const SUN_DISC: f64 = 28.0;
 
 const E_CUT: f64 = 1.6110731556870734;
-const RAYLEIGH: [f64; 3] = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
-const MIE: [f64; 3] = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
+const RAYLEIGH: [f64; 3] = [
+    5.804542996261093e-6,
+    1.3562911419845635e-5,
+    3.0265902468824876e-5,
+];
+const MIE: [f64; 3] = [
+    1.8399918514433978e14,
+    2.7798023919660528e14,
+    4.0790479543861094e14,
+];
 
 /// A procedural sky.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,12 +30,7 @@ pub struct Atmosphere {
     pub rayleigh: f64,
     pub mie: f64,
     pub mie_g: f64,
-    pub cloud_cover: f64,
-    pub cloud_softness: f64,
-    /// World units a second, x and z.
-    pub wind: [f64; 2],
-    /// How dark the clouds' shadows are (0 without a sun).
-    pub cloud_shadows: f64,
+    pub clouds: Option<Clouds>,
     /// Toward the sun, and its light (black without one).
     pub sun_dir: [f64; 3],
     pub sun_rgb: [f64; 3],
@@ -49,10 +52,7 @@ impl Atmosphere {
             rayleigh: hd.rayleigh,
             mie: hd.mie,
             mie_g: hd.mie_g,
-            cloud_cover: hd.cloud_cover,
-            cloud_softness: hd.cloud_softness.max(0.01),
-            wind: [hd.wind_x, hd.wind_z],
-            cloud_shadows: if hd.sun { hd.cloud_shadows } else { 0.0 },
+            clouds: Clouds::of(hd, sun_dir),
             sun_dir,
             sun_rgb: if hd.sun { sun_rgb } else { [0.0; 3] },
             light: [[0.0; 3]; 3],
@@ -69,11 +69,6 @@ impl Atmosphere {
         Some(a)
     }
 
-    /// How far the clouds have drifted at `time`, in cloud features.
-    pub fn drift(&self, time: f64) -> [f64; 2] {
-        self.wind.map(|w| (w * time / CLOUD_SIZE).rem_euclid(256.0))
-    }
-
     /// `procedural_sky_texels`: the sky as a 16 x 8 equirectangular picture,
     /// its clouds as their average cover.
     fn texels(&self, ground: [f64; 3]) -> [[[f64; 3]; 16]; 8] {
@@ -84,19 +79,23 @@ impl Atmosphere {
         let beta_m = MIE.map(|m| 0.434 * (0.2 * self.turbidity) * 10e-18 * m * self.mie);
         let blend = (1.0 - sun_y).powi(5).clamp(0.0, 1.0);
         // The share of the layer that is cloud.
-        let threshold = 0.80 + (0.22 - 0.80) * self.cloud_cover + 0.5 * self.cloud_softness;
-        let share = 0.5 * erfc((threshold - 0.5) / (0.13 * 2.0f64.sqrt()));
+        let share = self.clouds.map(|c| share(c.cover, c.softness));
         let step = |x: f64| x * x * (3.0 - 2.0 * x);
         std::array::from_fn(|j| {
             std::array::from_fn(|i| {
                 let elevation = (0.5 - (j as f64 + 0.5) / 8.0) * PI;
                 let phi = ((i as f64 + 0.5) / 16.0 - 0.5) * 2.0 * PI;
-                let dir = [elevation.cos() * phi.sin(), elevation.sin(), -elevation.cos() * phi.cos()];
+                let dir = [
+                    elevation.cos() * phi.sin(),
+                    elevation.sin(),
+                    -elevation.cos() * phi.cos(),
+                ];
                 let mut above = [dir[0], dir[1].max(0.0), dir[2]];
                 let len = above.iter().map(|v| v * v).sum::<f64>().sqrt();
                 above = above.map(|v| v / len);
                 let zenith = above[1].max(0.0).acos();
-                let inverse = 1.0 / (zenith.cos() + 0.15 * (93.885 - zenith.to_degrees()).max(1e-6).powf(-1.253));
+                let inverse = 1.0
+                    / (zenith.cos() + 0.15 * (93.885 - zenith.to_degrees()).max(1e-6).powf(-1.253));
                 let cos_theta: f64 = (0..3).map(|k| above[k] * self.sun_dir[k]).sum();
                 let half = cos_theta * 0.5 + 0.5;
                 let g = self.mie_g;
@@ -111,12 +110,15 @@ impl Atmosphere {
                     let colour = (lin + 0.1 * fex) * 0.04 + [0.0, 0.0003, 0.00075][c];
                     colour.max(0.0).powf(1.0 / (1.2 + 1.2 * sunfade))
                 });
-                if self.cloud_cover > 0.0 {
+                if let Some(share) = share {
                     let grey = crate::hd::luminance(sky);
-                    let cover = share * 0.75 * step(((dir[1] - 0.004) / (0.16 - 0.004)).clamp(0.0, 1.0));
+                    let cover =
+                        share * 0.75 * step(((dir[1] - 0.004) / (0.16 - 0.004)).clamp(0.0, 1.0));
                     for c in 0..3 {
-                        let shade = (sky[c] + (grey - sky[c]) * 0.55) * 0.62 + self.sun_rgb[c] * 0.035;
-                        let bright = self.sun_rgb[c] * 0.34 + (sky[c] + (grey - sky[c]) * 0.4) * 0.55;
+                        let shade =
+                            (sky[c] + (grey - sky[c]) * 0.55) * 0.62 + self.sun_rgb[c] * 0.035;
+                        let bright =
+                            self.sun_rgb[c] * 0.34 + (sky[c] + (grey - sky[c]) * 0.4) * 0.55;
                         let cloud = shade + (bright - shade) * 0.6;
                         sky[c] += (cloud - sky[c]) * cover;
                     }
@@ -126,6 +128,12 @@ impl Atmosphere {
             })
         })
     }
+}
+
+/// The share of a cloud layer that is cloud.
+fn share(cover: f64, softness: f64) -> f64 {
+    let threshold = 0.80 + (0.22 - 0.80) * cover + 0.5 * softness;
+    0.5 * erfc((threshold - 0.5) / (0.13 * 2.0f64.sqrt()))
 }
 
 /// `math.erfc`, by its power series near 0 and its continued fraction away
@@ -161,14 +169,27 @@ mod tests {
     fn the_sky_lights_as_pythons_does() {
         let text = include_str!("../../../diff/fixtures/sky/atmosphere.json");
         let v = fio_json::parse(text).unwrap();
-        let list = |v: &Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
+        let list = |v: &Value| -> Vec<f64> {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect()
+        };
         let cases = v.as_array().unwrap();
         assert!(cases.len() >= 8);
         for case in cases {
-            let Some(Value::Object(props)) = case.get("props") else { panic!("props") };
+            let Some(Value::Object(props)) = case.get("props") else {
+                panic!("props")
+            };
             let hd = fio_sim::hd_sky::sky_settings(&props, "");
             let a = crate::hd::Look::new(&hd, None).atmosphere.unwrap();
-            for (got, want) in a.light.iter().chain([&a.ground]).zip(case.get("light").unwrap().as_array().unwrap()) {
+            for (got, want) in a
+                .light
+                .iter()
+                .chain([&a.ground])
+                .zip(case.get("light").unwrap().as_array().unwrap())
+            {
                 for (g, w) in got.iter().zip(list(want)) {
                     assert!((g - w).abs() < 1e-9 * w.abs().max(1.0), "{g} {w}");
                 }
@@ -178,8 +199,37 @@ mod tests {
 
     #[test]
     fn erfc_is_erfc() {
-        for (x, want) in [(0.0, 1.0), (0.5, 0.4795001221869535), (2.4, 0.0006885138966450789), (2.6, 0.00023603441652934925), (-1.0, 1.8427007929497148)] {
+        for (x, want) in [
+            (0.0, 1.0),
+            (0.5, 0.4795001221869535),
+            (2.4, 0.0006885138966450789),
+            (2.6, 0.00023603441652934925),
+            (-1.0, 1.8427007929497148),
+        ] {
             assert!((erfc(x) - want).abs() < 1e-13, "{x}: {}", erfc(x));
+        }
+    }
+
+    /// What the light above takes the layer's cover to be is what the noise
+    /// gives where it is drawn (`cloud_field` in `passes/atmosphere.rs`).
+    #[test]
+    fn the_clouds_cover_what_the_light_takes_them_to() {
+        let noise = &crate::clouds::noise()[0];
+        let of = |v: u8| (f64::from(v) / 127.5 - 1.0) * crate::clouds::RANGE;
+        for (cover, softness) in [(0.2, 0.22), (0.42, 0.22), (0.7, 0.1), (0.9, 0.5)] {
+            let lo = 0.80 + (0.22 - 0.80) * cover;
+            let mut sum = 0.0;
+            for texel in noise {
+                let v = 0.5 + 0.13 * (0.8 * of(texel[0]) + 0.57 * of(texel[1]));
+                let t = ((v - lo) / softness).clamp(0.0, 1.0);
+                sum += t * t * (3.0 - 2.0 * t);
+            }
+            let got = sum / noise.len() as f64;
+            let want = share(cover, softness);
+            assert!(
+                (got - want).abs() < 0.06,
+                "{cover} {softness}: {got} {want}"
+            );
         }
     }
 

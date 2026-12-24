@@ -860,6 +860,11 @@ impl Portals {
     }
 
     /// Whether a portal is parented to a mover.
+    /// The mover a portal is carried by.
+    pub(crate) fn mover_of(&self, h: Handle) -> Option<Handle> {
+        Some(self.carried.iter().find(|c| c.portal == h)?.mover)
+    }
+
     pub fn any_carried(&self) -> bool {
         !self.carried.is_empty()
     }
