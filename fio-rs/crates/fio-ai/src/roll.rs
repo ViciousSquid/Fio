@@ -17,13 +17,13 @@ use std::collections::HashMap;
 use fio_json::{Map, Value};
 use fio_world::journal::{Cursor, ALL, STATE, TIER};
 use fio_world::spatial::TIER_DORMANT;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::ai::{pop_prop, props, set_render_flag, MonsterAi};
 use crate::constants::{eye_rise_share, MONSTER_SIGHT_RANGE};
 use crate::crowd::{Crowd, Here};
 use crate::facing;
-use crate::host::{monster_handles, MONSTER_KIND};
+use crate::host::monster_handles;
 use crate::projectile::{owner_handle, owner_key};
 use crate::props::{hostile, pace_of, py_float, py_int, Side, Whom, SPEED_SCALE, TEAM_PLAYER};
 
@@ -69,6 +69,8 @@ pub(crate) struct Fact {
     pub named: bool,
     pub flying: bool,
     pub drops: bool,
+    /// Takes some kind of pickup.
+    pub takes: bool,
     /// `alert_icon` is showing.
     pub icon: bool,
     /// It has an `is_shooting`, whatever that says.
@@ -114,6 +116,7 @@ impl Fact {
             named: false,
             flying: false,
             drops: false,
+            takes: false,
             icon: false,
             has_shooting: false,
             aggro: Aggro::No,
@@ -137,7 +140,12 @@ impl Fact {
                 "wake_on_sight" => f.wake_on_sight = v.truthy(),
                 "can_hear" => f.can_hear = v.truthy(),
                 "non_hostile" => f.non_hostile = v.truthy(),
-                "limited_ammo" | "seeks_pickups" | "uses_weapons" => f.supplied |= v.truthy(),
+                "limited_ammo" | "seeks_pickups" => f.supplied |= v.truthy(),
+                "uses_weapons" => {
+                    f.supplied |= v.truthy();
+                    f.takes |= v.truthy();
+                }
+                "takes_health" | "takes_ammo" | "takes_keys" => f.takes |= v.truthy(),
                 "drops_items" => f.drops = v.truthy(),
                 "_kill" => (f.has_kill, f.kill) = (true, v.truthy()),
                 "target_name" => f.named = !matches!(v, Value::Null),
@@ -192,8 +200,6 @@ impl Fact {
 pub struct Body {
     pub monster: Handle,
     pub pos: [f64; 3],
-    /// Its picture's, across and up.
-    pub size: [f64; 2],
     /// Its side ([`MonsterAi::side_of`]).
     pub side: u32,
 }
@@ -239,6 +245,8 @@ pub struct Roll {
     noted: Vec<Noted>,
     /// Every monster that is there and alive.
     pub(crate) living: Crowd,
+    /// Of the living, those that take pickups, in order.
+    takers: Vec<Handle>,
     names: HashMap<String, u32>,
     /// The names, by the side's number.
     sides: Vec<String>,
@@ -443,28 +451,10 @@ impl MonsterAi {
             Some(Body {
                 monster: roll.monsters[row as usize],
                 pos: h.pos,
-                size: [f.sprite_width, f.sprite_height],
                 side: f.side,
             })
         };
         rows.iter().filter_map(body).collect()
-    }
-
-    /// [`Body`] of the monster in `row`, as the World has it now, if it is alive
-    /// and in the running world.
-    pub fn body(&self, world: &World, row: usize) -> Option<Body> {
-        let monster = self.roll.monsters[row];
-        let r = world.things.row(monster)?;
-        if world.things.hidden(r) {
-            return None;
-        }
-        let f = self.fact(world, monster);
-        (!f.dead).then(|| Body {
-            monster,
-            pos: world.things.pos[r].to_array(),
-            size: [f.sprite_width, f.sprite_height],
-            side: f.side,
-        })
     }
 
     /// The side a monster takes, as a number: [`NO_SIDE`], [`ALLY`], its
@@ -490,6 +480,13 @@ impl MonsterAi {
                 }
             }
         }
+    }
+
+    /// The monsters that take pickups, of those alive and in the running world,
+    /// in the map's order; and who reaches for which pickup now.
+    pub fn takers(&mut self, world: &mut World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
+        self.sync(world);
+        (&self.roll.takers, &mut self.reaching)
     }
 
     /// The monsters written to since this was last asked, in the map's order,
@@ -546,7 +543,7 @@ impl MonsterAi {
         touched.clear();
         let heard = world.read_things(cursor, &mut log);
         let t = &world.things;
-        let is_monster = |r: usize| &*t.kind[r] == MONSTER_KIND;
+        let is_monster = |r: usize| t.kinds[r] == Kind::Monster;
         if !heard {
             // (Too much for the journal: any of them may have changed.)
             self.roll.strayed = true;
@@ -575,6 +572,8 @@ impl MonsterAi {
                 None => {
                     self.roll.strayed = true;
                     self.roll.living.take(row as usize);
+                    let gone = self.roll.monsters[row as usize];
+                    self.roll.takers.retain(|&h| h != gone);
                     self.sleepers.take(row as usize);
                 }
             }
@@ -622,6 +621,7 @@ impl MonsterAi {
         roll.noted.resize(n, nowhere);
         roll.queues.iter_mut().for_each(Vec::clear);
         roll.living.clear(n);
+        roll.takers.clear();
         (roll.widest_sight, roll.tallest, roll.largest) = (0.0, 0.0, 0.0);
         self.sleepers.clear(n);
         self.laid.clear();
@@ -672,6 +672,16 @@ impl MonsterAi {
         let fact = roll.facts[row];
         let (pos, hidden) = (t.pos[r].to_array(), t.hidden(r));
         roll.parked[row] = parked;
+        let taker = fact.takes && !parked && !fact.dead;
+        let at = roll
+            .takers
+            .partition_point(|&h| roll.row(h).is_some_and(|other| other < row));
+        let listed = roll.takers.get(at) == Some(&roll.monsters[row]);
+        match (listed, taker) {
+            (true, false) => drop(roll.takers.remove(at)),
+            (false, true) => roll.takers.insert(at, roll.monsters[row]),
+            _ => {}
+        }
         if parked || fact.dead {
             roll.living.take(row);
         } else {

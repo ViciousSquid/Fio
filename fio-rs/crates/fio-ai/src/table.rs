@@ -95,7 +95,7 @@ pub const TARGET_PLAYER: i32 = -1;
 /// The ground last found under a monster.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Floor {
-    /// Where it stood then, and the grid's [`fio_physics::SpatialGrid::still`]:
+    /// Where it stood then, and the grid's [`fio_physics::SpatialGrid::ground_stamp`]:
     /// while neither has changed it is what it was.
     pub at: [f32; 3],
     pub still: u64,

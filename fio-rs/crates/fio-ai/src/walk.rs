@@ -4,11 +4,10 @@
 //! both move it. One whose AI is off (`disabled`) can be walked as well.
 
 use fio_math::Vec3;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::ai::{pos32, pos64, props, set_pos_v, Cx, MonsterAi};
 use crate::facing::face_direction;
-use crate::host::MONSTER_KIND;
 use crate::props::{monster_type, truthy};
 
 /// The longest step it is walked in, and the most of them in a tick.
@@ -21,7 +20,7 @@ impl MonsterAi {
     pub fn may_walk(world: &World, monster: Handle) -> bool {
         world.things.row(monster).is_some_and(|at| {
             let p = &world.things.props[at];
-            &*world.things.kind[at] == MONSTER_KIND
+            world.things.kinds[at] == Kind::Monster
                 && !world.things.hidden(at)
                 && !["dead", "_kill"].iter().any(|k| truthy(p, k))
         })

@@ -83,7 +83,7 @@ pub(crate) struct Stirred {
     noise: u64,
 }
 
-/// Dead ones at rest, and the ground they rest on ([`SpatialGrid::still`]).
+/// Dead ones at rest, and the ground they rest on ([`SpatialGrid::ground_stamp`]).
 #[derive(Debug, Default)]
 pub(crate) struct Laid {
     rows: Vec<u32>,
@@ -100,8 +100,8 @@ impl MonsterAi {
     /// Put on their lists the resting ones that something has happened to
     /// since the last step. (After [`MonsterAi::sync`].)
     pub(crate) fn stir(&mut self, cx: &Cx) {
-        if self.laid.ground != cx.grid.still() {
-            self.laid.ground = cx.grid.still();
+        if self.laid.ground != cx.grid.ground_stamp() {
+            self.laid.ground = cx.grid.ground_stamp();
             while let Some(row) = self.laid.rows.pop() {
                 self.pace.stir(row as usize);
             }

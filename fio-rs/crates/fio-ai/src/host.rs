@@ -14,7 +14,7 @@
 use crate::supplies::Want;
 use fio_json::Map;
 use fio_math::Vec3;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::blow::{Blow, By};
 use crate::projectile::ProjectileStore;
@@ -297,8 +297,8 @@ pub trait MonsterHost {
             return None;
         }
         let t = &world.things;
-        (0..t.len())
-            .find(|&r| &*t.kind[r] == PATH_NODE_KIND && &*t.names[r] == name)
+        t.of_kind(Kind::PathNode)
+            .find(|&r| &*t.names[r] == name)
             .map(|r| t.handle(r))
     }
     /// `world_runtime.find_entity_by_name(name)` for a monster's
@@ -556,10 +556,7 @@ pub const PATH_NODE_KIND: &str = "pathnode";
 /// `world_runtime.monster_things`: every monster, in thing order.
 pub fn monster_handles(world: &World) -> Vec<Handle> {
     let t = &world.things;
-    (0..t.len())
-        .filter(|&r| &*t.kind[r] == MONSTER_KIND)
-        .map(|r| t.handle(r))
-        .collect()
+    t.of_kind(Kind::Monster).map(|r| t.handle(r)).collect()
 }
 
 /// A monster's properties, if it still exists.

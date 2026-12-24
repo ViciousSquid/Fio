@@ -164,6 +164,7 @@ impl Crowd {
         if across(a.0, b.0).saturating_mul(across(a.1, b.1)) > self.cells.len() as u64 {
             for (&(x, z), cell) in &self.cells {
                 if a.0 <= x && x <= b.0 && a.1 <= z && z <= b.1 {
+                    fio_prof::tally::rows(cell.list.len());
                     cell.list.iter().for_each(&mut f);
                 }
             }
@@ -172,6 +173,7 @@ impl Crowd {
         for x in a.0..=b.0 {
             for z in a.1..=b.1 {
                 if let Some(cell) = self.cells.get(&(x, z)) {
+                    fio_prof::tally::rows(cell.list.len());
                     cell.list.iter().for_each(&mut f);
                 }
             }
@@ -213,6 +215,7 @@ impl Crowd {
             if let Some(cell) = self.cells.get(&cell) {
                 left -= cell.list.len();
                 if !(cell.one_side && skips(cell.list[0].side)) {
+                    fio_prof::tally::rows(cell.list.len());
                     cell.list.iter().for_each(|h| f(to, h));
                 }
             }

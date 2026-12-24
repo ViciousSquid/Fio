@@ -307,20 +307,55 @@ fn standing_cost() {
     let (mut ai, mut world) = (MonsterAi::new(), world(800, r#""awake":false"#));
     ai.refresh(&mut world);
     let rec = world.thing_record(0);
-    let mut best = [f64::INFINITY; 2];
+    let mut best = f64::INFINITY;
     for _ in 0..50 {
         world.add_thing_record(&rec);
         let t = std::time::Instant::now();
         ai.refresh(&mut world);
-        best[0] = best[0].min(t.elapsed().as_secs_f64() * 1e6);
-        let t = std::time::Instant::now();
-        let all = (0..ai.monsters().len()).filter_map(|row| ai.body(&world, row));
-        let count = std::hint::black_box(all.map(|b| b.pos[0]).fold(0.0, f64::max));
-        best[1] = best[1].min(t.elapsed().as_secs_f64() * 1e6);
-        assert!(count > 0.0);
+        best = best.min(t.elapsed().as_secs_f64() * 1e6);
     }
-    println!("one more of 800: listed again {:.1} us", best[0]);
-    println!("the body of each of 800 {:.1} us", best[1]);
+    println!("one more of 800: listed again {:.1} us", best);
+}
+
+/// Both ways to ask who is within 100 units of a place, by how many there are:
+/// `cargo test --release -p fio-ai --lib near_cost -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn near_cost() {
+    for n in [10, 40, 100, 800, 3000] {
+        let (mut ai, mut world) = (MonsterAi::new(), world(n, ""));
+        ai.refresh(&mut world);
+        let mut dice = Dice(9);
+        let places: Vec<DVec3> = (0..2000).map(|_| dice.place()).collect();
+        let near = |a: DVec3, b: DVec3| (a - b).dot(a - b) < 1e4;
+        let mut us = [f64::INFINITY; 2];
+        for _ in 0..20 {
+            let mut met = [0; 2];
+            let t = std::time::Instant::now();
+            for &at in &places {
+                let things = &world.things;
+                let there = |h: &fio_world::Handle| {
+                    let r = things.row(*h);
+                    r.is_some_and(|r| !things.hidden(r) && near(things.pos[r], at))
+                };
+                met[0] += ai.monsters().iter().filter(|h| there(h)).count();
+            }
+            us[0] = us[0].min(t.elapsed().as_secs_f64() * 1e6 / 2000.0);
+            let t = std::time::Instant::now();
+            for &at in &places {
+                let (lo, hi) = ([at.x - 100.0, at.z - 100.0], [at.x + 100.0, at.z + 100.0]);
+                let all = ai.bodies_in(&mut world, lo, hi);
+                let pos = |b: &crate::roll::Body| DVec3::from_array(b.pos);
+                met[1] += all.iter().filter(|b| near(pos(b), at)).count();
+            }
+            us[1] = us[1].min(t.elapsed().as_secs_f64() * 1e6 / 2000.0);
+            assert_eq!(met[0], met[1]);
+        }
+        println!(
+            "who is near, of {n:>4}: all of them {:.2} us, cells {:.2} us",
+            us[0], us[1]
+        );
+    }
 }
 
 /// A host whose wires take monsters out of the map, and put others in, as

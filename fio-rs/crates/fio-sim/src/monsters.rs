@@ -29,14 +29,14 @@
 use fio_ai::blow::{Blow, By};
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
-    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, PATH_NODE_KIND,
+    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn,
 };
 use fio_ai::projectile::{owner_key, ProjectileStore};
 use fio_ai::rng::PyRandom;
 use fio_ai::{Cx, MonsterAi};
 use fio_json::{Map, Value};
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use std::path::Path;
 
@@ -389,8 +389,7 @@ impl MonsterHost for Host<'_> {
     }
     fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
         let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
-        let r = world.things.row(h)?;
-        (&*world.things.kind[r] == PATH_NODE_KIND).then_some(h)
+        world.things.is_a(h, Kind::PathNode).then_some(h)
     }
     fn find_entity(&self, _world: &World, name: &str) -> Option<Handle> {
         self.index.thing_handle(self.index.find_by_name(name)?)
@@ -408,12 +407,8 @@ pub struct Monsters {
     /// The monsters the last step took through a portal pair: `(monster,
     /// entrance, exit)`, for `portal_monster_transit`.
     pub portal_transits: Vec<(Handle, Handle, Handle)>,
-    /// The list of monsters `takers` is of (`fio_ai::roll`).
-    list: u64,
     /// Room for the notes of a step.
     notes: Vec<Note>,
-    /// The monsters that take pickups (`None`: not looked through yet).
-    takers: Option<Vec<Handle>>,
     /// Those a game's code has walked this tick.
     walked: walk::Walked,
 }
@@ -441,9 +436,7 @@ impl Monsters {
             ai: MonsterAi::new(),
             combat: Combat::new(),
             portal_transits: Vec::new(),
-            list: 0,
             notes: Vec::new(),
-            takers: None,
             walked: Default::default(),
         };
         m.refresh(world);
@@ -467,28 +460,10 @@ impl Monsters {
         self.refresh(world);
     }
 
-    /// Whether records of monsters were taken away or brought back
-    /// (`crate::paging`). Whether one may go is asked first
-    /// ([`Monsters::settled`]).
-    pub(crate) fn paged(&mut self, paged: bool) {
-        if paged {
-            self.takers = None;
-        }
-    }
-
-    /// The monsters that take pickups, in thing order, and those reaching
-    /// for one now (with it).
-    pub(crate) fn takers(&mut self, world: &World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
-        let takes = |h: &Handle| {
-            let p = fio_ai::host::props_of(world, *h);
-            let kinds = ["takes_health", "takes_ammo", "takes_keys", "uses_weapons"];
-            p.is_some_and(|p| kinds.iter().any(|k| fio_ai::props::truthy(p, k)))
-        };
-        let all = self.ai.roll.monsters();
-        let takers = self
-            .takers
-            .get_or_insert_with(|| all.iter().copied().filter(takes).collect());
-        (takers, &mut self.ai.reaching)
+    /// The monsters that take pickups, of those alive and in the running world,
+    /// in thing order, and those reaching for one now (with it).
+    pub(crate) fn takers(&mut self, world: &mut World) -> (&[Handle], &mut Vec<(Handle, Handle)>) {
+        self.ai.takers(world)
     }
 
     /// What the monsters that died since the last call leave behind: each
@@ -545,12 +520,8 @@ impl Monsters {
 
     /// Take in what happened to the monsters since they were last asked for,
     /// and the list again when one came or went.
-    fn refresh(&mut self, world: &mut World) {
+    pub(crate) fn refresh(&mut self, world: &mut World) {
         self.ai.refresh(world);
-        if self.list != self.ai.table.generation {
-            self.list = self.ai.table.generation;
-            self.takers = None;
-        }
     }
 
     /// One `MonsterAI.update(delta)` and its writes into the log. `now` is

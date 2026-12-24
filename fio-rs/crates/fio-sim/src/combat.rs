@@ -68,21 +68,21 @@
 
 use fio_ai::blow::{Blow, By};
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
-use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
 use fio_ai::props::{py_int, radians};
 use fio_ai::roll::{ALLY, NO_SIDE};
-use fio_geometry::kinds::{self, PASS_SHOTS};
-use fio_geometry::placement::world_box;
+use fio_geometry::placement::{self, world_box};
 use fio_geometry::GeoCache;
 use fio_json::{Map, Value};
 use fio_math::det;
 use fio_math::Vec3;
-use fio_physics::classify::is_solid_world_brush;
+use fio_physics::classify::{self, shots};
+pub use fio_physics::classify::{blocks_hitscan, stops_shots};
 use fio_physics::grid::aabb_of;
+use fio_physics::grid::along::Along;
 use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
 use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::explosions::{self, Blame, BlastPush, Explosions};
 use crate::gameplay::Gameplay;
@@ -319,6 +319,8 @@ pub struct Gunfire {
     /// `_blasts`: queued this pass, `(centre, damage, radius, force,
     /// owner_id)`, and the weapon that fired it.
     queued: Vec<([f64; 3], f64, f64, f64, i64, &'static str)>,
+    /// Every monster, as a shot or an aim asks of it.
+    pub(crate) targets: crate::targets::Targets,
     // -- scratch --
     monsters: Vec<Handle>,
     centres: Vec<[f32; 3]>,
@@ -344,6 +346,7 @@ impl Default for Gunfire {
             blasts: Vec::new(),
             projectile_blasts: 0,
             queued: Vec::new(),
+            targets: Default::default(),
             monsters: Vec::new(),
             centres: Vec::new(),
             radii: Vec::new(),
@@ -419,8 +422,8 @@ pub fn blame(world: &World, owner_id: i64) -> Option<Blame> {
         return Some(Blame::Player(id));
     }
     let m = owner_handle(owner_id)?;
-    let r = world.things.row(m)?;
-    (&*world.things.kind[r] == MONSTER_KIND).then_some(Blame::Monster(m))
+    let things = &world.things;
+    things.is_a(m, Kind::Monster).then_some(Blame::Monster(m))
 }
 
 impl Arms {
@@ -889,29 +892,13 @@ impl Gunfire {
         self.monsters.clear();
         self.centres.clear();
         self.radii.clear();
-        {
-            // (Those a ray may meet: whoever stands along one of them.)
-            let ends = |axis: fn(Vec3) -> f32| {
-                let from = f64::from(axis(origin));
-                let to = |d: Vec3| from + f64::from(axis(d)) * reach;
-                rays.iter()
-                    .map(|ray| to(ray.0))
-                    .fold((from, from), |(lo, hi), v| (lo.min(v), hi.max(v)))
-            };
-            let ((x0, x1), (z0, z1)) = (ends(|v| v.x), ends(|v| v.z));
-            let ai = &mut cx.monsters.ai;
-            for b in ai.bodies_in(cx.parts.world, [x0, z0], [x1, z1]) {
-                // The player's allies: a shot passes them by, as a
-                // monster's does its own team (Rust only).
-                if b.side == ALLY {
-                    continue;
-                }
-                let (centre, radius) = sphere_of(b.pos, b.size);
-                self.monsters.push(b.monster);
-                self.centres
-                    .push([centre[0] as f32, centre[1] as f32, centre[2] as f32]);
-                self.radii.push(radius);
-            }
+        self.targets.refresh(cx.parts.world);
+        // The player's allies: a shot passes them by, as a monster's does
+        // its own team (Rust only).
+        for t in self.targets.living(cx.parts.world).filter(|t| t.hostile) {
+            self.monsters.push(t.monster);
+            self.centres.push(t.centre.map(|x| x as f32));
+            self.radii.push(t.radius);
         }
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         let player_at = {
@@ -1509,17 +1496,13 @@ fn hits_player(side: u32, owner_id: i64, id: u32, friendly_fire: bool) -> bool {
     }
 }
 
-fn truthy(p: &Map, key: &str) -> bool {
-    p.get(key).is_some_and(Value::truthy)
-}
-
 /// `_jolt(prop, direction, damage)`: a shot's push on the `prop_physics`
 /// it hit, along the shot, through the blast seam.
 fn jolt(world: &World, physics: &mut dyn BlastPush, prop: Handle, direction: Vec3, damage: f64) {
     let Some(r) = world.things.row(prop) else {
         return;
     };
-    if &*world.things.kind[r] != crate::pickups::PROP_PHYSICS_KIND {
+    if world.things.kinds[r] != Kind::PropPhysics {
         return;
     }
     let push = SHOT_PUSH * damage.max(0.0);
@@ -1601,23 +1584,6 @@ pub fn scatter(direction: Vec3, spread: f64, pellet: usize) -> Vec3 {
         direction.y + offset.y,
         direction.z + offset.z,
     ))
-}
-
-/// `_blocks_hitscan(brush)`.
-pub fn blocks_hitscan(rec: &Map) -> bool {
-    !(truthy(rec, "is_trigger")
-        || truthy(rec, "hidden")
-        || truthy(rec, "is_gravity_volume")
-        || matches!(rec.get("patch"), Some(Value::Object(_)))
-        || kinds::is_water_brush(rec)
-        || truthy(rec, "is_fog")
-        || truthy(rec, "_passes_through")
-        || kinds::passes_mask(rec) & PASS_SHOTS != 0)
-}
-
-/// `_stops_shots(brush)`: a solid world brush that is not a clip brush.
-pub fn stops_shots(rec: &Map) -> bool {
-    is_solid_world_brush(rec) && kinds::passes_mask(rec) & PASS_SHOTS == 0
 }
 
 /// `intersect_ray_aabb(origin, direction, box_min, box_max, max_dist)`:
@@ -1964,22 +1930,57 @@ pub struct Walls<'a> {
 }
 
 impl Walls<'_> {
-    /// The brushes that stop projectiles, by their `world_bounds`.
-    fn solids(&self) -> impl Iterator<Item = [f64; 6]> + '_ {
+    /// The brushes that stop `what` (a [`shots`] bit) of those the line may
+    /// meet, in order: from the grid's columns, and from the records where
+    /// it cannot say.
+    fn that_stop(
+        &self,
+        what: u8,
+        o: [f64; 3],
+        d: [f64; 3],
+        reach: f64,
+    ) -> impl Iterator<Item = Along> + '_ {
+        let movers = self.runtime.movers.generation();
         let store = &self.world.brushes;
-        (0..store.len()).filter_map(move |r| {
-            let rec = &store.records[r];
-            (!store.hidden(r) && stops_shots(rec)).then(|| {
-                let runtime = self.runtime.runtime(store.handle(r));
-                fio_geometry::placement::world_bounds(rec, self.solver, runtime.as_ref())
+        let read = |row| Along { row, filed: None };
+        self.grid
+            .brushes_along(self.world, movers, o, d, reach)
+            .unwrap_or_else(|| (0..store.len()).map(read).collect())
+            .into_iter()
+            .filter(move |a| {
+                let is = || match a.filed {
+                    Some(row) => self.grid.row_shots(row),
+                    None => classify::shots(&store.records[a.row]),
+                };
+                !store.hidden(a.row) && is() & what != 0
             })
+    }
+
+    /// Where the brush of a row is now, centre and half.
+    fn box_of(&self, r: usize) -> [f64; 6] {
+        let store = &self.world.brushes;
+        let runtime = self.runtime.runtime(store.handle(r));
+        world_box(&store.records[r], self.solver, runtime.as_ref())
+    }
+
+    /// The brushes that stop projectiles of those the line may meet, by
+    /// their `world_bounds`.
+    fn solids(&self, o: [f64; 3], d: [f64; 3], reach: f64) -> impl Iterator<Item = [f64; 6]> + '_ {
+        let store = &self.world.brushes;
+        let those = self.that_stop(shots::PROJECTILE, o, d, reach);
+        those.map(move |a| match a.filed {
+            Some(row) => *self.grid.row_bounds(row),
+            None => {
+                let runtime = self.runtime.runtime(store.handle(a.row));
+                placement::world_bounds(&store.records[a.row], self.solver, runtime.as_ref())
+            }
         })
     }
 
     /// Whether a projectile at the point is in a wall.
-    fn hold(&self, at: [f64; 3]) -> bool {
+    pub(crate) fn hold(&self, at: [f64; 3]) -> bool {
         let within = |b: &[f64; 6]| (0..3).all(|k| b[k] <= at[k] && at[k] <= b[k + 3]);
-        self.solids().any(|b| within(&b))
+        self.solids(at, [0.0; 3], 0.0).any(|b| within(&b))
             || self.meshes.proxies.iter().any(|p| {
                 let (lo, hi) = mesh_bounds64(p.bounds);
                 (0..3).all(|k| lo[k] <= at[k] && at[k] <= hi[k])
@@ -1993,7 +1994,7 @@ impl Walls<'_> {
 
     /// `_first_wall(start, direction, reach, rows, brushes)`: the distance
     /// along the unit ray to the first of them within `reach`.
-    fn first(&self, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
+    pub(crate) fn first(&self, start: [f64; 3], u: [f64; 3], reach: f64) -> Option<f64> {
         let mut best: Option<f64> = None;
         let mut keep = |b: &[f64; 6]| {
             if let Some(d) = intersect_ray_aabb(start, u, b, reach) {
@@ -2002,7 +2003,7 @@ impl Walls<'_> {
                 }
             }
         };
-        self.solids().for_each(|b| keep(&b));
+        self.solids(start, u, reach).for_each(|b| keep(&b));
         for p in &self.meshes.proxies {
             let (lo, hi) = mesh_bounds64(p.bounds);
             keep(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]]);
@@ -2036,23 +2037,26 @@ impl Walls<'_> {
         let d = [dir.x as f64, dir.y as f64, dir.z as f64];
         let mut closest = f64::INFINITY;
         let store = &self.world.brushes;
-        for r in 0..store.len() {
-            let rec = &store.records[r];
-            if store.hidden(r) || !blocks_hitscan(rec) {
-                continue;
-            }
+        // (Which one: what is square is looked at of the nearest alone.)
+        let mut brush = None;
+        for a in self.that_stop(shots::RAY, o, d, reach) {
             // The brush's derived bounds, corners rounded as `lo32` / `hi32`.
-            let runtime = self.runtime.runtime(store.handle(r));
-            let at = world_box(rec, self.solver, runtime.as_ref());
-            if let Some(dist) = intersect_ray_aabb(o, d, &aabb_of(&at), reach) {
+            let b = match a.filed {
+                Some(row) => *self.grid.row_aabb(row),
+                None => aabb_of(&self.box_of(a.row)),
+            };
+            if let Some(dist) = intersect_ray_aabb(o, d, &b, reach) {
                 if dist < closest {
                     closest = dist;
-                    let square = !rec.contains_key("geometry")
-                        && !rec.contains_key("_mesh_bounds")
-                        && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
-                    face = square.then_some(at);
+                    brush = Some(a.row);
                 }
             }
+        }
+        if let Some(r) = brush {
+            let runtime = self.runtime.runtime(store.handle(r));
+            let square = classify::shots(&store.records[r]) & shots::SQUARE != 0
+                && runtime.as_ref().is_none_or(|r| r.angle == 0.0);
+            face = square.then(|| self.box_of(r));
         }
         for proxy in &self.meshes.proxies {
             let (lo, hi) = proxy.bounds;
@@ -2114,23 +2118,7 @@ impl Walls<'_> {
 /// `hit_sphere(pos, props)`: the sphere player shots and melee test for a
 /// monster at `pos` (the centre of its billboard).
 pub fn hit_sphere(pos: [f64; 3], props: &Map) -> ([f64; 3], f64) {
-    let get = |key: &str, default: f64| match props.get(key) {
-        None => default,
-        Some(v) => fio_ai::props::py_float(v).unwrap_or(default),
-    };
-    sphere_of(
-        pos,
-        [get("sprite_width", 64.0), get("sprite_height", 128.0)],
-    )
-}
-
-/// [`hit_sphere`] of a picture so wide and so high.
-pub fn sphere_of(pos: [f64; 3], [sprite_width, sprite_height]: [f64; 2]) -> ([f64; 3], f64) {
-    let feet_y = pos[1] - sprite_height * 0.5;
-    (
-        [pos[0], feet_y + sprite_height * 0.45, pos[2]],
-        (sprite_width * 0.75).max(sprite_height * 0.4).max(48.0),
-    )
+    crate::targets::Sphere::of(props).at(pos)
 }
 
 /// `_trace_monsters` for one ray: the monster rows it meets before its

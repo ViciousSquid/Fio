@@ -491,7 +491,33 @@ with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
 `PLAY_DISK=1` and `FIO_DISK=1` keep the far cells on the disk.
 `cargo test --release -p fio-app --test scene_cost -- --ignored --nocapture`.
 
+**Later: physics looks at what moves or changed, not at every body.** One body
+driven through 1,000 props at rest: 0.28 → 0.18 ms a tick; through 5,000: 1.04
+→ 0.55 to 0.69. 5,000 in the air at Play start: 35 to 43 → 2 ms to tell what
+they stand on. The office map's times are within the spread, but for `body
+flags` in its worst tick, 1.3 to 2.1 → 0.8 to 1.3 ms (cloud container; the same
+bodies to the last bit). What was changed and which loops remain:
+DATA_LAYOUT.md, "Bodies at rest".
+
 Not measured: whole-program memory, file loading, and anything drawn.
+
+### Streaming flags in columns (2026-12-24)
+
+Who is parked, hidden by streaming and in which tier is in typed columns, no
+longer keys in every object's record (`5d52a81a`). The state is the same after
+every tick in six scenes, with 1 and 4 workers, in memory and from the disk
+(`fio-diff/tests/monster_scale.rs`: `TRACE`, `DUMP`; one drawn x is `-0.0` for
+`0.0`). Medians of 7 runs, ms a tick, 1 worker, cloud container, before → now:
+
+| | Mean | p99 | Worst |
+|---|---|---|---|
+| Office map | 3.09 → 2.01 | 28.9 → 7.3 | 76.8 → 10.9 |
+| Office map, far cells on the disk | 3.28 → 2.93 | 32.6 → 12.5 | 105.8 → 26.9 |
+| `spread` | 0.117 → 0.108 | 0.505 → 0.259 | 0.85 → 0.43 |
+| `spread`, on the disk | 0.172 → 0.178 | 0.761 → 0.522 | 1.21 → 0.94 |
+
+The office scene's worst ticks are teleports: the player falls out of the map
+and starts again. An ordinary cell crossing there went from 6.99 to 3.07.
 
 ### 800 monsters (2026-12-24)
 
@@ -514,26 +540,96 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### Triggers as rows, kinds as numbers (2026-12-24)
+
+What and why: [DATA_LAYOUT.md](DATA_LAYOUT.md), "What was changed", 11 to 13.
+Same container, release without LTO, one worker, old and new turn about, five
+runs each. The machine was shared and busy, so the medians and the counts are
+to be read, and not the means.
+
+| The trigger stage of a tick | Median, us | p99, us | Allocations, whole tick |
+|---|---|---|---|
+| office map, its own 123 triggers | 9.6–9.9 → 0.47–0.48 | 160–192 → 34–40 | 436 → 109 |
+| 400 triggers and 800 monsters on the old streaming map | 48–49 → 1.8 | 930–4,078 → 33–38 | 1,379 → 17 |
+
+Instructions a tick by callgrind (`monster_scale`, 800 monsters; the step, the
+AI and what is published), which no load disturbs:
+
+| Scene | Before | Triggers as rows | All three |
+|---|---|---|---|
+| office | 7.41 M | 7.15 M | 6.90 M |
+| asleep (all monsters far) | 439 k | 439 k | 424 k |
+
+Play is unchanged: 228 play digests on 1 and 4 workers and six with the far
+cells on the disk, and the hashes of `monster_scale` on 1, 2 and 4 workers in
+memory and on the disk, are those of before.
+
+Commands: `cargo test --release -p fio-diff --test trigger_scale -- --ignored
+--nocapture`; `whole_tick_cost` of `monster_scale`; for the shots' rows,
+`target_cost` in `fio-sim`, not timed yet.
+
+### Loops over the whole map in play (2026-12-24)
+
+Play looked at every brush, thing or monster of the map to act on a few. What
+is asked is now in the grid's dense columns, or in a kept list told who came
+and went; DATA_LAYOUT.md, numbers 14 to 17, says how.
+
+In the container, shared with other work while these were taken: read them for
+their size, not their last digit. Release build, link-time optimisation off, 16
+codegen units, before and after alike. Middle value, in microseconds. "Plain"
+is a made map of 6,000 brushes, 1,001 things and 800 monsters without Big
+World; "office" is `Office_1970s.json` with 800 monsters, 9,406 brushes and
+10,965 things.
+
+| | plain before | after | office before | after |
+|---|---:|---:|---:|---:|
+| a pellet's ray, 10,000 units | 713 | 4.6 | 1,672 | 20.8 |
+| a projectile's tick: is it in a wall? | 684 | 0.16 | 1,637 | 0.63 |
+| a projectile's tick: the first wall | 642 | 0.31 | 1,616 | 1.4 |
+| a screen aimed at: is anything between? | 657 | 1.7 | 1,644 | 6.1 |
+| the monsters listed, for a blast or a fire | 2.9 | 0.12 | 13.8 | 0.12 |
+| a thing went: the name index | 290 | 2.6 | 7,460 | 14.4 |
+| a brush hidden or shown: the grid | 1,623 | 59 | 2,785 | 122 |
+| a brush moved: the grid | 1,617 | 94 | 2,753 | 229 |
+| a thing came or went: portals linked | 42 | 0.13 | 753 | 0.18 |
+| a thing came or went: screens listed | 95 | 0.13 | 863 | 0.17 |
+| a thing came or went: a gate's inputs counted | 730 | 0.16 | 13,144 | 0.29 |
+| a thing came or went: pick-ups listed | 4.2 | 0.17 | 215 | 0.47 |
+| a quiet tick: pick-ups listed | 0.21 | 0.02 | 12.2 | 0.02 |
+| a thing came or went: the streaming's cells | 0.10 | 0.07 | 42 | 1.1 |
+| **a quiet tick** | 99 | 101 | 271 | 217 |
+| **a tick in which a thing comes or goes** | 1,229 | 765 | 7,898 | 1,861 |
+| **a tick with the shotgun fired** | 989 | 202 | 1,986 | 342 |
+| **a tick with the third gun fired** | 52,482 | 279 | 121,827 | 685 |
+| **a tick with 40 projectiles in the air** | 44,633 | 257 | 95,078 | 1,125 |
+
+The Effects' two lists gained nothing that matters: 3.6 → 1.3 and 28 → 25 on
+the plain map, 7.9 → 0.13 and 4.5 → 0.18 on the office map. Of a tick in which
+a thing comes or goes, most of what is left is the monsters listed again.
+
+`cargo test --release -p fio-sim --lib -- loop_cost --ignored --nocapture`;
+`LOOP_SPANS=1` adds what each stage took.
+
 ### The monsters' table stands (2026-12-24)
 
 `monster_scale`, `whole_tick`, 800 monsters, 600 ticks, in the cloud container
-(4 cores, shared), release without LTO, one worker. Before is `535fc60`. The
-state hashes are the same in all six, on 1 and 4 workers, and with the far cells
-on the disk (spread, office). The AI runs every other tick; ms a tick:
+(4 cores, shared), release without LTO, one worker. Before is `3c0d3f2`, which
+has the changes above. The state hashes are the same in all six, on 1 and 4
+workers. The AI runs every other tick; ms a tick:
 
 | Scene | AI, mean | Whole tick, median | p99 | Worst |
 |---|---|---|---|---|
-| battle | 0.342 → 0.220 | 0.398 → 0.167 | 2.24 → 1.40 | 5.2 → 5.5 |
-| horde | 0.144 → 0.063 | 0.182 → 0.091 | 0.69 → 0.42 | 4.3 → 1.1 |
-| maze | 0.176 → 0.128 | 0.186 → 0.170 | 0.63 → 0.50 | 0.96 → 0.65 |
-| asleep | 0.019 → 0.001 | 0.042 → 0.015 | 0.09 → 0.03 | 0.23 → 0.05 |
-| spread | 0.035 → 0.022 | 0.073 → 0.059 | 0.19 → 0.12 | 0.28 → 0.18 |
-| office | 0.252 → 0.226 | 0.955 → 0.867 | 3.82 → 3.48 | 5.8 → 5.8 |
+| battle | 0.303 → 0.224 | 0.342 → 0.169 | 2.05 → 1.42 | 5.0 → 5.4 |
+| horde | 0.105 → 0.066 | 0.142 → 0.093 | 0.46 → 0.36 | 2.4 → 1.3 |
+| maze | 0.176 → 0.128 | 0.189 → 0.168 | 0.62 → 0.48 | 0.96 → 0.61 |
+| asleep | 0.014 → 0.001 | 0.033 → 0.016 | 0.06 → 0.03 | 0.08 → 0.04 |
+| spread | 0.029 → 0.021 | 0.068 → 0.058 | 0.14 → 0.13 | 0.17 → 0.14 |
+| office | 0.242 → 0.221 | 0.804 → 0.802 | 2.39 → 2.44 | 4.4 → 4.4 |
 
 One run each; runs differ by a tenth or so, and the worst tick by more. The
 battle's worst tick (hundreds of shots and deaths in one step) has not improved.
 "gathered" went from 0.010 to 0.0015 ms a tick in the battle, "monster physics"
-from 0.105 to 0.058 in the office.
+from 0.105 to 0.058 in the office (both against `535fc60`).
 
 ## Tried and dropped
 
@@ -541,8 +637,8 @@ from 0.105 to 0.058 in the office.
   255–282 one by one, so one core keeps the plain loop. On four cores bulk is
   quicker (185–217 against 279) and is what runs.
 * **A stash of parked bodies in slots that never move.** Designed, not built:
-  once a batch costs one repack the stash is not in the worst ticks
-  (DATA_LAYOUT.md, "The stash of parked bodies").
+  with up to 1,400 parked the repack is 0.005 ms a tick, and 0.05 to 0.07 ms of the
+  worst (DATA_LAYOUT.md, "The stash of parked bodies").
 
 ## What to look at first in Part 3
 
