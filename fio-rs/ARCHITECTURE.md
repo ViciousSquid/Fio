@@ -122,6 +122,12 @@ Dependency direction is strictly downward in the table above; no cycles.
   the same to the last bit. No change of layout or structure on speculation.
   What each store holds, why it is shaped as it is and what is left to do, in
   order, is in DATA_LAYOUT.md.
+* **No reaching back (owner, 2026-12-24).** What a tick or a frame needs is in
+  dense tables, written once when the thing changes. A stage reads its table and
+  the list of what changed or is awake; it does not go back to the records, or
+  over rows that have not changed, to find out. The World stays the one
+  authority: a derived table has one writer and a check against a rebuild.
+  Counts of rows looked at, in tests, keep it so.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
   be deprecated entirely. Any optimisation or correction that makes the
   Rust version better is approved in advance, including ones that change
