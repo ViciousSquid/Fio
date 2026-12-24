@@ -792,6 +792,10 @@ impl World {
     pub fn drain_things(&mut self, c: Cursor) -> Drained {
         self.thing_journal.drain(c)
     }
+    /// [`World::drain_things`], of the slots `of` says are asked for.
+    pub fn drain_things_of(&mut self, c: Cursor, of: impl Fn(u32) -> bool) -> Drained {
+        self.thing_journal.drain_of(c, of)
+    }
 }
 
 #[cfg(test)]
