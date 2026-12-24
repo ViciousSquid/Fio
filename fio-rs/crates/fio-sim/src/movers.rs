@@ -410,6 +410,8 @@ pub struct MoverTable {
     movings: VecDeque<Handle>,
     /// The generation of the last change those do not tell.
     untold: u64,
+    /// `moved` had no room for more: any row may have.
+    moved_over: bool,
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -709,11 +711,42 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
+    /// The box a mover or a door is in now, by its row alone.
+    pub fn bounds_now(&self, brush: Handle) -> Option<[f64; 6]> {
+        let (rest, half) = match self.door_of.get(&brush) {
+            Some(&r) => (self.doors[r as usize].original, self.doors[r as usize].half),
+            None => {
+                let m = &self.movers[*self.mover_of.get(&brush)? as usize];
+                (m.original, m.half)
+            }
+        };
+        let (c, h) = match self.runtime.get(&brush) {
+            None => (rest, half),
+            Some(p) => {
+                let ([hx, hy, hz], [ax, ay, az]) = (half, p.axis);
+                (p.centre, turned_half_now(hx, hy, hz, ax, ay, az, p.angle))
+            }
+        };
+        Some([
+            c[0] - h[0],
+            c[1] - h[1],
+            c[2] - h[2],
+            c[0] + h[0],
+            c[1] + h[1],
+            c[2] + h[2],
+        ])
+    }
+
     /// The brushes whose runtime transform was published since the last
     /// call (a brush may repeat), for a render table's incremental write.
     pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
         out.clear();
         out.append(&mut self.moved);
+        if std::mem::take(&mut self.moved_over) {
+            out.clear();
+            out.extend(self.movers.iter().map(|m| m.handle));
+            out.extend(self.doors.iter().map(|d| d.handle));
+        }
     }
 
     // -- publication ---------------------------------------------------------
@@ -737,6 +770,8 @@ impl MoverTable {
         // Bounded between drains: a headless run never takes them.
         if self.moved.len() < 4096 {
             self.moved.push(h);
+        } else {
+            self.moved_over = true;
         }
         self.announce(h);
     }
