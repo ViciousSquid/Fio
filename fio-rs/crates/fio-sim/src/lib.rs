@@ -47,6 +47,7 @@ pub mod map_edits;
 pub mod model_bounds;
 pub mod model_cache;
 pub mod model_collision;
+pub mod model_file;
 pub mod model_rotate;
 pub mod monster_arms;
 pub mod monster_physics;

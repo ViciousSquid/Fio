@@ -7,7 +7,8 @@
 //!
 //! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
 //!   and laid out on the background pool, each model by itself from its file
-//!   to its mesh, once per path for the session, as
+//!   to its mesh (its file parsed once for this and for collision:
+//!   `fio_sim::model_file`), once per path for the session, as
 //!   `ResourcesMixin.load_model` caches them (OBJ by `model_obj`, glTF by
 //!   `model_glb`); the GPU copy is made once
 //!   (`passes/models.rs`), and the CPU vertices dropped with it.
@@ -32,6 +33,7 @@ use std::sync::mpsc;
 
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
+use fio_sim::model_file::{self, Model as Model3d, Parsed, Reader, Reading};
 
 use crate::model_glb;
 use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
@@ -378,6 +380,15 @@ impl Drop for ModelCache {
 /// What the loader sends back: the model, and its edges.
 type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
 
+/// What a model's materials are drawn with.
+enum Looks {
+    /// An OBJ's materials and their textures.
+    Obj(Vec<(String, model_obj::MtlMaterial)>, Vec<Option<TexRef>>),
+    /// A glTF's materials' textures; the model itself where it was read
+    /// again, with the files beside it.
+    Gltf(Vec<Option<TexRef>>, Option<fio_format::gltf::Gltf>),
+}
+
 /// The loader thread: takes the paths asked for in batches, and hands each
 /// model to a core of the background pool, which takes it from its file to
 /// its mesh and sends it: none waits for another.
@@ -424,6 +435,63 @@ fn loader(
     }
 }
 
+/// Read what the model at `file` is drawn with; None for one not drawn.
+fn looks(assets: &mut fio_sim::assets::Assets, file: &str, parsed: &Parsed) -> Option<Looks> {
+    match parsed.model.as_ref()? {
+        Model3d::Obj(d) => {
+            if d.too_many_materials {
+                return None;
+            }
+            let materials = model_obj::load_materials(assets, file, d);
+            let refs = materials
+                .iter()
+                .map(|(_, m)| {
+                    let name = m.texture.as_deref()?;
+                    Some(model_obj::resolve_texture(assets, &m.mtl_dir, name))
+                })
+                .collect();
+            Some(Looks::Obj(materials, refs))
+        }
+        Model3d::Gltf { model, beside } => {
+            let whole = if *beside {
+                let bytes = assets.bytes(file)?;
+                Some(model_glb::parse(assets, file, &bytes)?)
+            } else {
+                None
+            };
+            let textures = model_glb::textures(assets, file, whole.as_ref().unwrap_or(model));
+            Some(Looks::Gltf(textures, whole))
+        }
+    }
+}
+
+/// The model's vertices and draw groups; None when it draws nothing.
+fn lay_out(parsed: &Parsed, looks: Looks) -> Option<Mesh> {
+    let mesh = match (parsed.model.as_ref()?, looks) {
+        (Model3d::Gltf { model, .. }, Looks::Gltf(textures, whole)) => {
+            model_glb::build_mesh(whole.as_ref().unwrap_or(model), &textures)
+        }
+        (Model3d::Obj(d), Looks::Obj(materials, refs)) => {
+            model_obj::build_mesh(d, &materials, |dir, name| {
+                materials
+                    .iter()
+                    .zip(&refs)
+                    .find_map(|((_, m), r)| {
+                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name)).then(|| r.clone())
+                    })
+                    .flatten()
+                    .unwrap_or(TexRef {
+                        direct: None,
+                        name: name.to_string(),
+                        embedded: None,
+                    })
+            })
+        }
+        _ => return None,
+    };
+    (!mesh.vertices.is_empty()).then_some(mesh)
+}
+
 /// [`AssetSource`] for loads made on this thread (tests, tools).
 pub fn load_now(
     assets: &mut fio_sim::assets::Assets,
@@ -436,10 +504,16 @@ pub fn load_now(
 
 /// The model in the project file `file`.
 fn load_file(assets: &mut fio_sim::assets::Assets, file: &str) -> Option<Mesh> {
-    if model_glb::is_gltf(file) {
-        return model_glb::load_glb(assets, file);
+    let held = model_file::open(assets, file, Reader::Drawing)?;
+    // (A glTF's size is its parser's to refuse.)
+    if !model_glb::is_gltf(file) && held.stamp().size() > model_obj::MAX_OBJ_FILE_BYTES as u64 {
+        return None;
     }
-    model_obj::load_obj(assets as &mut dyn AssetSource, file)
+    held.read(assets);
+    // Collision comes later, when this is dropped: what it wants is made now.
+    fio_sim::model_cache::note(&held);
+    let looks = looks(assets, file, held.parsed())?;
+    lay_out(held.parsed(), looks)
 }
 
 // -- the pass's data ------------------------------------------------------------
@@ -637,6 +711,10 @@ impl Models {
             self.cache.wait();
         }
         self.cache.poll();
+        if !self.cache.loading() && self.cache.waiting.is_empty() {
+            // Every model of this map is here: none is kept for it.
+            model_file::drawing_settled();
+        }
         let cache_version = self.cache.version;
         let replan = match self.seen {
             Some((_, p, c, picked)) => p != play || c != cache_version || picked != picked_slot,

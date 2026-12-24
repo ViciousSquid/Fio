@@ -2611,6 +2611,8 @@ fn main() {
             );
         }
     } else {
+        // (Made with the models drawn, whose files are parsed then.)
+        fio_sim::model_cache::want(&fio_sim::model_cache::Want::of_world(&ed.world));
         editor_stream.frame(&mut ed.world, &fio_geometry::GeoCache::new(), eye);
         // The GUI screens of the models shown, which mean reading them.
         let t = &ed.world.things;
