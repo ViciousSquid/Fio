@@ -1054,10 +1054,17 @@ impl App {
     /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
     /// (View > Renderer, F11; what Settings > Display shows).
     pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
+        if !self.offers(r) {
+            return;
+        }
         self.set_renderer(r, None);
+        let there = self.gfx.as_ref().is_none_or(|g| !g.settling());
         match self.ui.settings.save_renderer(r) {
             Ok(()) => {
-                self.ui.status = format!("Renderer: {}", r.name());
+                self.ui.status = match there {
+                    true => format!("Renderer: {}", r.name()),
+                    false => format!("Starting the {} renderer", r.name()),
+                };
                 self.share_texture_memory();
             }
             Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),

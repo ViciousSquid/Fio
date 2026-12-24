@@ -777,6 +777,64 @@ The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`
 and Office_1970s, in both renderers, in Edit and in Play, 132 pairs, byte for
 byte.
 
+### Advanced made when it is picked (2026-12-24)
+
+The rule and the table of Classic's full-screen steps: ARCHITECTURE.md,
+"Classic is independent". Same container (4 cores, software graphics), LTO
+off, 16 codegen units, before and after in turn, nothing else running. **No
+graphics card was measured, and no weak one tried.**
+
+| | Classic, before | after | with Advanced |
+|---|---|---|---|
+| render pipelines made (all of them, no wireframes) | about 130 | 62 | 131 |
+| bind groups | not counted | 34 | 58 |
+| textures, on a small map | not counted | 26 | 46 |
+
+Process start to first picture, medians of two or three with the driver's cache
+warm; the processor time of all threads until then:
+
+| | before | after |
+|---|---|---|
+| Classic, Simple_Map_Test | 1.41 s, 4.20 s | 1.24 s, 3.58 s |
+| Classic, _SHOWCASE | 2.80 s, 7.58 s | 2.53 s, 6.50 s |
+| Advanced saved, Simple_Map_Test | 1.46 s, 4.26 s | 1.41 s, 4.00 s |
+| Advanced saved, _SHOWCASE | 2.94 s, 8.65 s | 2.82 s, 7.84 s |
+
+(Before the start-up work under "Start-up" above came in. With it in both, start
+to first picture is 1.13 s and 1.16 s in Classic on _SHOWCASE, no difference;
+with Advanced saved it is 1.2 s and 1.4 s, and 0.6 s and 0.6 s on
+Simple_Map_Test, for 0.2 to 0.4 s more of the processor: Advanced has all its
+pipelines before it draws.)
+
+Before, Advanced's pipelines were also made in the seconds after the first
+picture, picked or not. That is no longer paid by who does not pick it, but by
+who does, at the first switch (at 1280x800, one run each; "cold": the driver has
+compiled none of it before):
+
+| the first switch while running | _SHOWCASE | Simple_Map_Test | Terrain_Test_small2 |
+|---|---|---|---|
+| the UI thread stands still for | 3 ms | 3 ms | 3 ms |
+| Classic goes on drawing for | 1.8 s | 0.6 s | 2.8 s |
+| ... a frame of it (before the switch) | 91 ms (86) | 24 (14) | 96 (89) |
+| Advanced's first frame, cold | **4.1 s** | **3.1 s** | **4.1 s** |
+| ... warm | 486 ms | 226 | 257 |
+| a usual frame of Advanced's | 140 ms | 60 | 145 |
+| a second switch, and its frame | 0, 133 ms | 0, 51 | 0, 143 |
+
+The cold first frame is this driver compiling again as it first draws, which
+the pipelines being there does not spare it; a card's driver does most of that
+as the pipelines are made. To be measured on the Mac. `cargo test --release -p
+fio-app --bin fio-app -- the_first_switch --ignored --nocapture`, with
+`SWITCH_MAP` for the map and an empty `HOME` for a cold one.
+
+Splits and copies left out where no water, glass or fog is in view: over 28
+pictures (three display modes; _SHOWCASE and DevTest seen four ways; both
+renderers), 108 render passes on the view became 92, and 56 copies of the frame
+40.
+
+The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`,
+both renderers, Edit and Play, 128 pairs, and those 28, byte for byte.
+
 ## Tried and dropped
 
 * **wgpu's pipeline cache kept on the disk.** Not built. wgpu has it for

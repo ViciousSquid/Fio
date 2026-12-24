@@ -16,6 +16,7 @@
 use fio_app::drawn::Draw as _;
 use std::collections::HashMap;
 
+use crate::passes::{Both, Build};
 use fio_app::gui_bake::Picture;
 use fio_app::gui_screens::{GuiScreens, GuiVertex, PictureKey, ScreenUniform};
 
@@ -115,8 +116,7 @@ struct Held {
 /// The GPU side of [`GuiScreens`]: a texture per picture, the screens'
 /// triangles, one uniform slot per screen drawn.
 pub struct GuiPass {
-    pipe: crate::later::RenderPipeline,
-    pipe_hd: crate::later::RenderPipeline,
+    pipe: Both<crate::later::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The animated elements': they wrap round.
@@ -165,16 +165,62 @@ fn mip_chain(p: &Picture) -> Vec<(u32, u32, Vec<u8>)> {
     out
 }
 
+fn pipe(
+    b: &Build<'_>,
+    module: &crate::later::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+) -> crate::later::RenderPipeline {
+    let pl = b.layout("gui screens", &[layout]);
+    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
+    b.device
+        .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("gui screens"),
+            layout: Some(&pl),
+            vertex: crate::later::VertexState {
+                module,
+                entry_point: Some("gui_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<GuiVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attrs,
+                })],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module,
+                entry_point: Some(&b.fs("gui_fs")),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: b.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            // `glDisable(GL_CULL_FACE)`: the screens facing away are
+            // left out before they get here.
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: b.depth_format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                // `glPolygonOffset(-1.0, -4.0)`.
+                bias: wgpu::DepthBiasState {
+                    constant: -4,
+                    slope_scale: -1.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+}
+
 impl GuiPass {
-    /// `module` holds [`GUI_WGSL`]; `groups` are the 3D view's groups 0..2.
-    pub fn new(
-        device: &crate::later::Device,
-        module: &crate::later::ShaderModule,
-        groups: [&wgpu::BindGroupLayout; 3],
-        scene_format: wgpu::TextureFormat,
-        hdr_format: wgpu::TextureFormat,
-        depth_format: wgpu::TextureFormat,
-    ) -> GuiPass {
+    /// `module` holds [`GUI_WGSL`].
+    pub fn new(b: &Build<'_>, module: &crate::later::ShaderModule) -> GuiPass {
+        let device = b.device;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gui screen"),
             entries: &[
@@ -206,63 +252,6 @@ impl GuiPass {
                 },
             ],
         });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("gui screens"),
-            bind_group_layouts: &[
-                Some(groups[0]),
-                Some(groups[1]),
-                Some(groups[2]),
-                Some(&layout),
-            ],
-            immediate_size: 0,
-        });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
-        let pipe_for = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("gui screens"),
-                layout: Some(&pl),
-                vertex: crate::later::VertexState {
-                    module,
-                    entry_point: Some("gui_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<GuiVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attrs,
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                // `glDisable(GL_CULL_FACE)`: the screens facing away are
-                // left out before they get here.
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    // `glPolygonOffset(-1.0, -4.0)`.
-                    bias: wgpu::DepthBiasState {
-                        constant: -4,
-                        slope_scale: -1.0,
-                        clamp: 0.0,
-                    },
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipe = pipe_for("gui_fs", scene_format);
-        let pipe_hd = pipe_for("gui_fs_hd", hdr_format);
         let sampler_for = |wrap: wgpu::AddressMode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("gui screens"),
@@ -281,8 +270,7 @@ impl GuiPass {
         let vbuf = Self::vertex_buffer(device, 64);
         let flaps = Self::vertex_buffer(device, 64);
         GuiPass {
-            pipe,
-            pipe_hd,
+            pipe: Both::new(pipe(b, module, &layout)),
             layout,
             sampler,
             sampler_wrap,
@@ -297,6 +285,12 @@ impl GuiPass {
             seen: None,
             version: 0,
         }
+    }
+
+    /// As `ScenePass::advanced`, with Advanced's module of [`GUI_WGSL`].
+    pub fn advanced(&mut self, b: Option<(&Build<'_>, &crate::later::ShaderModule)>) {
+        let made = b.map(|(b, module)| pipe(b, module, &self.layout));
+        self.pipe.set_advanced(made);
     }
 
     fn uniform_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
@@ -359,10 +353,13 @@ impl GuiPass {
         key: PictureKey,
         p: &Picture,
     ) {
-        let levels = mip_chain(p);
+        // (No wider than the card's pictures: `card::Classic`.)
+        let most = device.limits().max_texture_dimension_2d;
+        let mut levels = mip_chain(p);
+        levels.retain(|(w, h, _)| (*w).max(*h) <= most);
         let size = wgpu::Extent3d {
-            width: p.w,
-            height: p.h,
+            width: levels[0].0,
+            height: levels[0].1,
             depth_or_array_layers: 1,
         };
         if let Some(h) = self
@@ -498,7 +495,7 @@ impl GuiPass {
         if self.draws.is_empty() {
             return;
         }
-        pass.set_pipeline(if hd { &self.pipe_hd } else { &self.pipe });
+        pass.set_pipeline(self.pipe.of(hd));
         pass.set_bind_group(1, tex, &[]);
         pass.set_bind_group(2, lights, &[]);
         pass.set_vertex_buffer(0, self.vbuf.slice(..));

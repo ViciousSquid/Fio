@@ -6,6 +6,8 @@
 //! choose between them; the 3D view switches at once (no restart), in the
 //! editor and in Play.
 
+use std::sync::Mutex;
+
 /// Classic (Python's `ForwardRenderer`) or Advanced (`HDHighRenderer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Renderer {
@@ -42,11 +44,29 @@ impl Renderer {
     }
 }
 
+/// Why Advanced cannot run on this computer's graphics card, once that is
+/// known.
+static NOT_HERE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The card is known (`Card::open`): what of Advanced's needs it does not
+/// meet (`card::ADVANCED`).
+pub fn set_advanced_here(unmet: Option<String>) {
+    *NOT_HERE.lock().unwrap_or_else(|e| e.into_inner()) = unmet;
+}
+
 /// Whether Advanced can run on this computer's graphics card, or why not, as
-/// a sentence for people. (agent/classic-independent has the function that
-/// knows, of this name and form: it takes this one's place.)
+/// a sentence for people. Whoever offers Advanced asks this (menus, F11,
+/// Settings).
 pub fn advanced_here() -> Result<(), String> {
-    Ok(())
+    match &*NOT_HERE.lock().unwrap_or_else(|e| e.into_inner()) {
+        None => Ok(()),
+        Some(why) => Err(not_here(why)),
+    }
+}
+
+/// `why` (what of its needs is not met) as that sentence.
+pub fn not_here(why: &str) -> String {
+    format!("This graphics card cannot run the Advanced renderer: {why}. Classic is used.")
 }
 
 /// `normalise_renderer`: the renderer a setting's text names, in any case

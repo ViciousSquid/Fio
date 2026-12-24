@@ -43,7 +43,9 @@ struct TFrame {
 @group(3) @binding(2) var<uniform> tframe: TFrame;
 @group(3) @binding(3) var tpaint: texture_2d_array<f32>;
 @group(3) @binding(4) var tpaint_samp: sampler;
+//#advanced
 @group(3) @binding(5) var tnormals: texture_2d_array<f32>;
+//#both
 
 const SKY_COLOUR: vec3<f32> = vec3<f32>(0.6, 0.75, 0.9);
 const GROUND_COLOUR: vec3<f32> = vec3<f32>(0.3, 0.25, 0.2);
@@ -466,6 +468,7 @@ fn skirt_wire(i: SV) -> vec3<f32> {
 @fragment fn skirt_wire_fs(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(skirt_wire(i), 1.0); }
 @fragment fn skirt_wire_fs_hd(i: SV) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(skirt_wire(i)), 1.0); }
 
+//#advanced
 // A normal map's normal, or the flat one.
 fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
     if (slot < 0.0) { return vec3<f32>(0.0, 0.0, 1.0); }
@@ -597,6 +600,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
     return HdOut(vec4<f32>(max(r, vec3<f32>(0.0)), a), vec4<f32>(pack_normal(n), open, rough));
 }
 
+//#both
 // ---- The terrain's edge: a cliff wall of rock strata ----
 struct SV {
     @builtin(position) pos: vec4<f32>,

@@ -189,25 +189,24 @@ impl Splash {
     /// Show it, before `el` runs the app. A window system that does not ask
     /// for its picture soon is not waited for.
     pub fn open(el: &mut EventLoop<()>, root: &std::path::Path) -> Option<Splash> {
-        let mut assets = fio_sim::assets::Assets::new(root);
-        let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?)
-            .ok()?
-            .to_rgba8();
-        let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
-        let picture = Picture {
-            size: [image.width(), image.height()],
-            rgba: image.into_raw(),
-            font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
-            shown: Default::default(),
-        };
         let until = Instant::now() + Duration::from_millis(250);
         let mut opening = Opening {
-            picture: Some(picture),
+            picture: Some(Picture::load(root)?),
             splash: None,
             until,
         };
         el.run_app_on_demand(&mut opening).ok()?;
         opening.splash
+    }
+
+    /// Another, while the app runs.
+    pub fn in_loop(el: &ActiveEventLoop, root: &std::path::Path) -> Option<Splash> {
+        let mut opening = Opening {
+            picture: Some(Picture::load(root)?),
+            splash: None,
+            until: Instant::now(),
+        };
+        opening.open(el)
     }
 
     /// `set_progress(value, message)`: a new stage is drawn at once, a count
@@ -225,6 +224,16 @@ impl Splash {
             return;
         }
         self.drawn = Some((stage.to_string(), Instant::now()));
+        let text = format!("{percent}%  {stage}");
+        self.present(|p, out, size| p.draw(out, size, percent, &text));
+    }
+
+    /// `text` in the picture's place, as many lines as it takes.
+    pub fn say(&mut self, text: &str) {
+        self.present(|p, out, size| p.words(out, size, text));
+    }
+
+    fn present(&mut self, draw: impl FnOnce(&mut Picture, &mut [u32], [u32; 2])) {
         let size = self.window.inner_size();
         let (Some(w), Some(h)) = (size.width.try_into().ok(), size.height.try_into().ok()) else {
             return;
@@ -235,23 +244,100 @@ impl Splash {
         let Ok(mut out) = self.surface.buffer_mut() else {
             return;
         };
-        let text = format!("{percent}%  {stage}");
-        self.picture
-            .draw(&mut out, [size.width, size.height], percent, &text);
+        draw(&mut self.picture, &mut out, [size.width, size.height]);
         let _ = out.present();
     }
 }
 
+const GROUND: [u8; 3] = [0x2b; 3];
+
+fn pack(c: [u8; 3]) -> u32 {
+    u32::from_be_bytes([0, c[0], c[1], c[2]])
+}
+
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+}
+
+type Scaled<'a> = ab_glyph::PxScaleFont<&'a FontVec>;
+
+fn width(font: &Scaled<'_>, text: &str) -> f32 {
+    text.chars()
+        .map(|c| font.h_advance(font.glyph_id(c)))
+        .sum::<f32>()
+}
+
+/// `text` in the middle of its line, on `base`.
+fn write(out: &mut [u32], size: [u32; 2], font: &Scaled<'_>, text: &str, base: f32) {
+    let mut x = (size[0] as f32 - width(font, text)) / 2.0;
+    for c in text.chars() {
+        let id = font.glyph_id(c);
+        let glyph = id.with_scale_and_position(font.scale(), ab_glyph::point(x, base));
+        x += font.h_advance(id);
+        let Some(shape) = font.outline_glyph(glyph) else {
+            continue;
+        };
+        let at = shape.px_bounds().min;
+        shape.draw(|gx, gy, cover| {
+            let (px, py) = (at.x as i64 + i64::from(gx), at.y as i64 + i64::from(gy));
+            if (0..i64::from(size[0])).contains(&px) && (0..i64::from(size[1])).contains(&py) {
+                let ink = mix(GROUND, [0xe0; 3], cover.min(1.0));
+                out[(py * i64::from(size[0]) + px) as usize] = pack(ink);
+            }
+        });
+    }
+}
+
 impl Picture {
+    fn load(root: &std::path::Path) -> Option<Picture> {
+        let mut assets = fio_sim::assets::Assets::new(root);
+        let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?)
+            .ok()?
+            .to_rgba8();
+        let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
+        Some(Picture {
+            size: [image.width(), image.height()],
+            rgba: image.into_raw(),
+            font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
+            shown: Default::default(),
+        })
+    }
+
+    /// `text` alone, its lines broken between words to fit.
+    fn words(&self, out: &mut [u32], size: [u32; 2], text: &str) {
+        out.fill(pack(GROUND));
+        let Some(font) = &self.font else { return };
+        let font = font.as_scaled(14.6 * size[0] as f32 / self.size[0] as f32);
+        let mut lines: Vec<String> = Vec::new();
+        for part in text.lines() {
+            lines.push(String::new());
+            for word in part.split_whitespace() {
+                let line = lines.last_mut().expect("a line");
+                let longer = format!("{line} {word}");
+                if line.is_empty() || width(&font, &longer) <= size[0] as f32 * 0.9 {
+                    *line = longer.trim_start().to_owned();
+                } else {
+                    lines.push(word.to_owned());
+                }
+            }
+        }
+        let tall = font.height() * 1.4;
+        let top = (size[1] as f32 - tall * lines.len() as f32) / 2.0;
+        for (i, line) in lines.iter().enumerate() {
+            write(
+                out,
+                size,
+                &font,
+                line,
+                top + tall * i as f32 + font.ascent(),
+            );
+        }
+    }
+
     /// Everything, into `out` (0RGB) of `size` pixels.
     fn draw(&mut self, out: &mut [u32], size: [u32; 2], percent: u32, text: &str) {
         let k = size[0] as f32 / self.size[0] as f32;
-        let ground = [0x2b, 0x2b, 0x2bu8];
-        let pack = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
-        let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
-            [0, 1, 2]
-                .map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
-        };
+        let ground = GROUND;
         let tall = (self.size[1] as f32 * k) as u32;
         let bar = tall + (BAR as f32 * k) as u32;
         let done = size[0] * percent.min(100) / 100;
@@ -279,14 +365,9 @@ impl Picture {
         }
         let Some(font) = &self.font else { return };
         let font = font.as_scaled(14.6 * k);
-        let width = |text: &str| {
-            text.chars()
-                .map(|c| font.h_advance(font.glyph_id(c)))
-                .sum::<f32>()
-        };
         // A long name loses its end, not the line's both.
         let mut text = std::borrow::Cow::from(text);
-        while width(&text) > size[0] as f32 - 16.0 * k && text.chars().count() > 8 {
+        while width(&font, &text) > size[0] as f32 - 16.0 * k && text.chars().count() > 8 {
             let keep = text.chars().count() - 2;
             text = text
                 .chars()
@@ -295,25 +376,8 @@ impl Picture {
                 .collect::<String>()
                 .into();
         }
-        let wide = width(&text);
-        let mut x = (size[0] as f32 - wide) / 2.0;
         let base = (bar + size[1]) as f32 / 2.0 + (font.ascent() + font.descent()) / 2.0;
-        for c in text.chars() {
-            let id = font.glyph_id(c);
-            let glyph = id.with_scale_and_position(font.scale(), ab_glyph::point(x, base));
-            x += font.h_advance(id);
-            let Some(shape) = font.outline_glyph(glyph) else {
-                continue;
-            };
-            let at = shape.px_bounds().min;
-            shape.draw(|gx, gy, cover| {
-                let (px, py) = (at.x as i64 + i64::from(gx), at.y as i64 + i64::from(gy));
-                if (0..i64::from(size[0])).contains(&px) && (0..i64::from(size[1])).contains(&py) {
-                    let ink = mix(ground, [0xe0; 3], cover.min(1.0));
-                    out[(py * i64::from(size[0]) + px) as usize] = pack(ink);
-                }
-            });
-        }
+        write(out, size, &font, &text, base);
     }
 }
 
@@ -350,5 +414,31 @@ mod tests {
             (at(5, 5), at(49, 45), at(50, 45), at(5, 80)),
             (0xffffff, 0xf08000, 0x3c3f41, 0x2b2b2b)
         );
+    }
+
+    /// A long message is broken into lines, all of it inside the window.
+    #[test]
+    fn a_message_is_written_in_lines() {
+        let root = fio_sim::assets::default_project_root();
+        let Some(p) = Picture::load(&root) else {
+            return;
+        };
+        let size = [400, 240];
+        let mut out = vec![0; 400 * 240];
+        p.words(
+            &mut out,
+            size,
+            &"The graphics card is too small for Fio. ".repeat(5),
+        );
+        let ink = |y: usize| {
+            out[y * 400..(y + 1) * 400]
+                .iter()
+                .any(|&c| c != pack(GROUND))
+        };
+        let rows: Vec<bool> = (0..240).map(ink).collect();
+        let lines = rows.windows(2).filter(|w| !w[0] && w[1]).count();
+        assert!(lines >= 3, "{lines}");
+        assert!(!rows[0] && !rows[239]);
+        assert!((0..240).all(|y| out[y * 400] == pack(GROUND)));
     }
 }

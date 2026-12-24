@@ -20,78 +20,75 @@ use std::ops::Range;
 
 use fio_world::ObjectRef;
 
-use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// Position, normal, `glass_color`, `glass_params` (opacity, distortion,
 /// refraction index, roughness, Fresnel).
 const FLOATS: usize = 14;
 
 pub struct Glass {
-    /// `[classic, hd]` x `[box (far faces), convex (near faces)]`.
-    pipes: [[crate::later::RenderPipeline; 2]; 2],
+    /// `[box (far faces), convex (near faces)]`.
+    pipes: Both<[crate::later::RenderPipeline; 2]>,
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
+    /// All of them together (low corner, high corner).
+    bounds: ([f32; 3], [f32; 3]),
     /// The glass's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     version: u64,
     order: super::Order,
 }
 
+fn pipes(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
+    let module = b.module("glass", SHADER);
+    // The frame copy is the view's (`frame_colour`, `GL_LINEAR`, clamped).
+    let layout = b.layout("glass", &[]);
+    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
+    [wgpu::Face::Front, wgpu::Face::Back].map(|cull| {
+        b.device
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("glass"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("glass_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: (FLOATS * 4) as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attrs,
+                    })],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some(&b.fs("glass_fs")),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(cull),
+                    ..Default::default()
+                },
+                depth_stencil: Some(b.depth(false)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+    })
+}
+
 impl Glass {
     pub fn new(b: &Build<'_>) -> Glass {
-        let module = b.module("glass", SHADER);
-        // The frame copy is the view's (`frame_colour`, `GL_LINEAR`, clamped).
-        let layout = b.layout("glass", &[]);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
-        let pipe = |entry: &str, format: wgpu::TextureFormat, cull: wgpu::Face| {
-            b.device
-                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                    label: Some("glass"),
-                    layout: Some(&layout),
-                    vertex: crate::later::VertexState {
-                        module: &module,
-                        entry_point: Some("glass_vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: (FLOATS * 4) as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &attrs,
-                        })],
-                    },
-                    fragment: Some(crate::later::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: Some(cull),
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(b.depth(false)),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
-        };
         Glass {
-            pipes: [
-                [
-                    pipe("glass_fs", b.scene_format, wgpu::Face::Front),
-                    pipe("glass_fs", b.scene_format, wgpu::Face::Back),
-                ],
-                [
-                    pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Front),
-                    pipe("glass_fs_hd", b.hdr_format, wgpu::Face::Back),
-                ],
-            ],
+            pipes: Both::new(pipes(b)),
             buf: None,
             panes: Vec::new(),
+            bounds: ([0.0; 3], [0.0; 3]),
             seen: None,
             version: 0,
             order: Default::default(),
@@ -102,6 +99,10 @@ impl Glass {
 impl ScenePass for Glass {
     fn name(&self) -> &'static str {
         "glass"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(pipes));
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
@@ -116,6 +117,7 @@ impl ScenePass for Glass {
         self.version += 1;
         self.panes.clear();
         let mut data: Vec<f32> = Vec::new();
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let filtered = &s.scene.filtered;
         for p in s.scene.see_through.glass.values() {
             if filtered.contains(&ObjectRef::Brush(p.handle)) {
@@ -123,6 +125,10 @@ impl ScenePass for Glass {
             }
             let first = (data.len() / FLOATS) as u32;
             for v in &p.tris {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(v[k]);
+                    hi[k] = hi[k].max(v[k]);
+                }
                 data.extend_from_slice(v);
                 data.extend_from_slice(&p.colour);
                 data.extend_from_slice(&p.params[..5]);
@@ -130,6 +136,7 @@ impl ScenePass for Glass {
             self.panes
                 .push((p.centre, p.convex, first..(data.len() / FLOATS) as u32));
         }
+        self.bounds = (lo, hi);
         if data.is_empty() {
             self.buf = None;
             return;
@@ -165,8 +172,8 @@ impl ScenePass for Glass {
         &[Stage::Translucent]
     }
 
-    fn reads(&self, r: &mut Reads) {
-        if !self.panes.is_empty() {
+    fn reads(&self, r: &mut Reads, sides: &Sides) {
+        if !self.panes.is_empty() && sides.see(self.bounds.0, self.bounds.1) {
             r.before(Stage::Translucent, Read::COLOUR);
         }
     }
@@ -186,7 +193,7 @@ impl ScenePass for Glass {
             return;
         }
         drawn::brushes(self.panes.len());
-        let pipes = &self.pipes[view.hd as usize];
+        let pipes = self.pipes.of(view.hd);
         let mut bound = None;
         for &i in self.order.of(view.cam.pos, self.version) {
             let (_, convex, r) = &self.panes[i as usize];

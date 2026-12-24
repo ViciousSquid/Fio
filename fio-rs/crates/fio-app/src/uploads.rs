@@ -96,7 +96,10 @@ impl Queue {
         }
         let align = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("not 0");
         let slice = held.belt.allocate(size, align);
-        let mut to = slice.get_mapped_range_mut().expect("the chunk is mapped");
+        let Ok(mut to) = slice.get_mapped_range_mut() else {
+            // The card was lost: wgpu says so, to whom it concerns.
+            return self.queue.write_buffer(buffer, offset, data);
+        };
         to.copy_from_slice(data);
         drop(to);
         let from = (slice.buffer().clone(), slice.offset());

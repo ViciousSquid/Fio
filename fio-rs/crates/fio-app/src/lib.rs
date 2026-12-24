@@ -15,6 +15,7 @@ pub mod autosave;
 pub mod aux_lights;
 pub mod brush_groups;
 pub mod brush_shapes;
+pub mod card;
 pub mod cells;
 pub mod clock;
 pub mod clouds;

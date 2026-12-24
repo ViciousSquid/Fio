@@ -4,18 +4,20 @@
 //! fills, then lines the scene hides, then lines over everything. Nothing
 //! is uploaded or drawn while all three are off.
 
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 use fio_app::drawn::Draw as _;
-use super::{Build, ScenePass, Stage, Sync, View};
 
 const LINE_WIDTH: f32 = 1.5;
 
-/// One pipeline per target format: Classic's, Advanced's.
-type Pair = [crate::later::RenderPipeline; 2];
+struct Pipes {
+    fill: crate::later::RenderPipeline,
+    line: crate::later::RenderPipeline,
+    over: crate::later::RenderPipeline,
+}
 
 pub struct DebugDraw {
-    fill: Pair,
-    line: Pair,
-    over: Pair,
+    pipes: Both<Pipes>,
+    own: wgpu::BindGroupLayout,
     /// The fills' vertices; the lines, the hidden ones first.
     fills: wgpu::Buffer,
     lines: wgpu::Buffer,
@@ -46,9 +48,66 @@ fn fill(s: &mut Sync<'_>, buf: &mut wgpu::Buffer, data: &[u8]) {
     s.uploaded += data.len();
 }
 
+impl Pipes {
+    fn new(b: &Build<'_>, own: &wgpu::BindGroupLayout) -> Pipes {
+        let module = b.module("debug draw", SHADER);
+        let layout = b.layout("debug draw", &[own]);
+        let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
+        let fill_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
+        let pipe = |lines: bool, hidden: bool| {
+            let mut depth = b.depth(false);
+            if !hidden {
+                depth.depth_compare = Some(wgpu::CompareFunction::Always);
+            }
+            b.device
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                    label: Some("debug draw"),
+                    layout: Some(&layout),
+                    vertex: crate::later::VertexState {
+                        module: &module,
+                        entry_point: Some(if lines {
+                            "debug_line_vs"
+                        } else {
+                            "debug_fill_vs"
+                        }),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: if lines { 40 } else { 28 },
+                            step_mode: if lines {
+                                wgpu::VertexStepMode::Instance
+                            } else {
+                                wgpu::VertexStepMode::Vertex
+                            },
+                            attributes: if lines { &line_attrs } else { &fill_attrs },
+                        })],
+                    },
+                    fragment: Some(crate::later::FragmentState {
+                        module: &module,
+                        entry_point: Some(&b.fs("debug_fs")),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: b.format,
+                            blend: Some(super::mark_blend(b)),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: Some(depth),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        Pipes {
+            fill: pipe(false, true),
+            line: pipe(true, true),
+            over: pipe(true, false),
+        }
+    }
+}
+
 impl DebugDraw {
     pub fn new(b: &Build<'_>) -> DebugDraw {
-        let module = b.module("debug draw", SHADER);
         let own = b
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -64,55 +123,6 @@ impl DebugDraw {
                     count: None,
                 }],
             });
-        let layout = b.layout("debug draw", &[&own]);
-        let line_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
-        let fill_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let pipe = |lines: bool, hidden: bool| -> Pair {
-            [(b.scene_format, "debug_fs"), (b.hdr_format, "debug_fs_hd")].map(|(format, entry)| {
-                let mut depth = b.depth(false);
-                if !hidden {
-                    depth.depth_compare = Some(wgpu::CompareFunction::Always);
-                }
-                b.device
-                    .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                        label: Some("debug draw"),
-                        layout: Some(&layout),
-                        vertex: crate::later::VertexState {
-                            module: &module,
-                            entry_point: Some(if lines {
-                                "debug_line_vs"
-                            } else {
-                                "debug_fill_vs"
-                            }),
-                            compilation_options: Default::default(),
-                            buffers: &[Some(wgpu::VertexBufferLayout {
-                                array_stride: if lines { 40 } else { 28 },
-                                step_mode: if lines {
-                                    wgpu::VertexStepMode::Instance
-                                } else {
-                                    wgpu::VertexStepMode::Vertex
-                                },
-                                attributes: if lines { &line_attrs } else { &fill_attrs },
-                            })],
-                        },
-                        fragment: Some(crate::later::FragmentState {
-                            module: &module,
-                            entry_point: Some(entry),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: Some(super::mark_blend(b, format)),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        primitive: Default::default(),
-                        depth_stencil: Some(depth),
-                        multisample: Default::default(),
-                        multiview_mask: None,
-                        cache: None,
-                    })
-            })
-        };
         let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("debug draw"),
             size: 16,
@@ -128,9 +138,8 @@ impl DebugDraw {
             }],
         });
         DebugDraw {
-            fill: pipe(false, true),
-            line: pipe(true, true),
-            over: pipe(true, false),
+            pipes: Both::new(Pipes::new(b, &own)),
+            own,
             fills: vertex_buffer(b.device, 28),
             lines: vertex_buffer(b.device, 40),
             counts: [0; 3],
@@ -144,6 +153,10 @@ impl DebugDraw {
 impl ScenePass for DebugDraw {
     fn name(&self) -> &'static str {
         "debug draw"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(|b| Pipes::new(b, &self.own)));
     }
 
     fn in_probes(&self) -> bool {
@@ -184,17 +197,17 @@ impl ScenePass for DebugDraw {
         if self.counts == [0; 3] {
             return;
         }
-        let hd = usize::from(view.hd);
+        let p = self.pipes.of(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if fills > 0 {
-            pass.set_pipeline(&self.fill[hd]);
+            pass.set_pipeline(&p.fill);
             pass.set_vertex_buffer(0, self.fills.slice(..));
             pass.draw_list(0..fills, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
-        for (pipe, rows) in [(&self.line, 0..lines), (&self.over, lines..lines + over)] {
+        for (pipe, rows) in [(&p.line, 0..lines), (&p.over, lines..lines + over)] {
             if !rows.is_empty() {
-                pass.set_pipeline(&pipe[hd]);
+                pass.set_pipeline(pipe);
                 pass.draw_list(0..6, rows);
             }
         }

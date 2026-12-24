@@ -818,6 +818,10 @@ impl App {
             // Play that streams.)
             A::EditorStreaming(_) => !playing && self.editor_stream.available(),
             A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced,
+            // (Offered where the card can run it.)
+            A::Renderer(fio_app::renderers::Renderer::Advanced) => {
+                fio_app::renderers::advanced_here().is_ok()
+            }
             A::SysMon | A::ConnectionLinks | A::Renderer(_) | A::Display(_) | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),

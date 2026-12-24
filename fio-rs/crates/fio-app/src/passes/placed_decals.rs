@@ -14,7 +14,7 @@ use fio_app::drawn::Draw as _;
 use fio_app::graphics::Knob;
 use fio_app::placed_decals::Row;
 
-use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 struct Pipes {
     stain: crate::later::RenderPipeline,
@@ -24,8 +24,7 @@ struct Pipes {
 
 pub struct PlacedDecals {
     queue: crate::uploads::Queue,
-    classic: Pipes,
-    hd: Pipes,
+    pipes: Both<Pipes>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     ubuf: wgpu::Buffer,
@@ -45,6 +44,72 @@ const ATTRS: [wgpu::VertexAttribute; 11] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
     8 => Float32x4, 9 => Float32x4, 10 => Float32x4
 ];
+
+impl Pipes {
+    fn new(b: &Build<'_>, layout: &wgpu::BindGroupLayout) -> Pipes {
+        let d = b.device;
+        let module = b.module("placed decals", SHADER);
+        let pl = b.layout("placed decals", &[layout]);
+        use wgpu::BlendFactor as F;
+        let part = |src: F, dst: F| wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let stain = wgpu::BlendState {
+            color: part(F::Dst, F::OneMinusSrcAlpha),
+            alpha: part(F::Zero, F::One),
+        };
+        let over = wgpu::BlendState {
+            color: part(F::SrcAlpha, F::OneMinusSrcAlpha),
+            alpha: part(F::Zero, F::One),
+        };
+        let pipe = |fs: &str, blend: wgpu::BlendState| {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("placed decals"),
+                layout: Some(&pl),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("placed_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Row>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &ATTRS,
+                    })],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some(&b.fs(fs)),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                // The box's far side, whatever stands before it: the eye may
+                // be inside it.
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Front),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    ..b.depth(false)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Pipes {
+            stain: pipe("stain_fs", stain),
+            emissive: pipe("emissive_fs", over),
+            wet: pipe("wet_fs", over),
+        }
+    }
+}
 
 impl PlacedDecals {
     pub fn new(b: &Build<'_>) -> PlacedDecals {
@@ -86,74 +151,9 @@ impl PlacedDecals {
                 ),
             ],
         });
-        let module = b.module("placed decals", SHADER);
-        let pl = b.layout("placed decals", &[&layout]);
-        use wgpu::BlendFactor as F;
-        let part = |src: F, dst: F| wgpu::BlendComponent {
-            src_factor: src,
-            dst_factor: dst,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let stain = wgpu::BlendState {
-            color: part(F::Dst, F::OneMinusSrcAlpha),
-            alpha: part(F::Zero, F::One),
-        };
-        let over = wgpu::BlendState {
-            color: part(F::SrcAlpha, F::OneMinusSrcAlpha),
-            alpha: part(F::Zero, F::One),
-        };
-        let pipe = |fs: &str, blend: wgpu::BlendState, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("placed decals"),
-                layout: Some(&pl),
-                vertex: crate::later::VertexState {
-                    module: &module,
-                    entry_point: Some("placed_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Row>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &ATTRS,
-                    })],
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                // The box's far side, whatever stands before it: the eye may
-                // be inside it.
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Front),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    ..b.depth(false)
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipes = |hd: bool, format: wgpu::TextureFormat| Pipes {
-            stain: pipe(if hd { "stain_fs_hd" } else { "stain_fs" }, stain, format),
-            emissive: pipe(
-                if hd { "emissive_fs_hd" } else { "emissive_fs" },
-                over,
-                format,
-            ),
-            wet: pipe(if hd { "wet_fs_hd" } else { "wet_fs" }, over, format),
-        };
         PlacedDecals {
             queue: b.queue.clone(),
-            classic: pipes(false, b.scene_format),
-            hd: pipes(true, b.hdr_format),
+            pipes: Both::new(Pipes::new(b, &layout)),
             layout,
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("placed decals"),
@@ -191,6 +191,11 @@ impl PlacedDecals {
 impl ScenePass for PlacedDecals {
     fn name(&self) -> &'static str {
         "placed decals"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes
+            .set_advanced(b.map(|b| Pipes::new(b, &self.layout)));
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
@@ -274,7 +279,7 @@ impl ScenePass for PlacedDecals {
         h.finish()
     }
 
-    fn reads(&self, r: &mut Reads) {
+    fn reads(&self, r: &mut Reads, _sides: &Sides) {
         if self.lit() > 0 {
             r.before(Stage::Decals, Read::DEPTH);
         }
@@ -321,7 +326,7 @@ impl ScenePass for PlacedDecals {
         let Some((_, bind)) = &self.images else {
             return;
         };
-        let p = if view.hd { &self.hd } else { &self.classic };
+        let p = self.pipes.of(view.hd);
         let [stain, emissive, wet] = self.counts;
         let runs = match stage {
             Stage::Decals => vec![(&p.stain, 0, stain), (&p.emissive, stain, stain + emissive)],

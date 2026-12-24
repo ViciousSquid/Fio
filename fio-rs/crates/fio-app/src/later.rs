@@ -23,6 +23,10 @@
 //! has. On a thread of these that panic is in the crash log (its hook sees
 //! every thread), and drawing with the pipeline panics again: the frame's
 //! failure is then told as any other's (`App::render_home`).
+//!
+//! Advanced's are made by a [`Device::checked`], which asks instead: what is
+//! refused is kept to be told ([`Device::refused`]), and Advanced is not
+//! drawn with before all of them are there ([`Device::ready`]).
 
 use std::collections::VecDeque;
 use std::ops::Deref;
@@ -68,6 +72,51 @@ impl<D, T> Slot<D, T> {
         })
     }
 }
+
+/// Do `make` and say what the card or its driver had against it: a limit, a
+/// shader or pipeline refused, memory refused, or a panic of the driver's.
+pub fn asked<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, String> {
+    use wgpu::ErrorFilter as F;
+    let scopes = [F::Validation, F::OutOfMemory, F::Internal].map(|f| device.push_error_scope(f));
+    let made = catch_unwind(AssertUnwindSafe(make));
+    let mut said = None;
+    for scope in scopes.into_iter().rev() {
+        said = said.or(pollster::block_on(scope.pop()));
+    }
+    match (made, said) {
+        (_, Some(e)) => Err(plain(&e)),
+        (Err(panic), _) => {
+            let said = panic.downcast_ref::<String>().map(String::as_str);
+            let said = said.or_else(|| panic.downcast_ref::<&str>().copied());
+            Err(first_words(said.unwrap_or("the driver failed")))
+        }
+        (Ok(made), None) => Ok(made),
+    }
+}
+
+/// What is said when the card gives no more memory.
+pub const FULL: &str = "the graphics card's memory is full";
+
+/// What wgpu refused, in a line.
+pub fn plain(e: &wgpu::Error) -> String {
+    match e {
+        wgpu::Error::OutOfMemory { .. } => FULL.into(),
+        e => first_words(&e.to_string()),
+    }
+}
+
+/// wgpu's errors tell where they came from first and what it was last: that,
+/// on one line. (Under a shader's comes a picture of the place, whose lines
+/// begin with no letter.)
+fn first_words(said: &str) -> String {
+    let lines = said.lines().map(str::trim);
+    let lines = lines.filter(|l| l.starts_with(char::is_alphabetic));
+    let last = lines.last().unwrap_or(said);
+    last.chars().take(200).collect()
+}
+
+/// The first thing refused.
+type Refused = Arc<Mutex<Option<String>>>;
 
 struct Source {
     device: wgpu::Device,
@@ -140,6 +189,8 @@ struct Stage<T> {
 #[derive(Clone)]
 struct Described {
     device: wgpu::Device,
+    /// Of a checked device: where a refusal is noted.
+    refused: Option<Refused>,
     label: Option<String>,
     layout: Option<wgpu::PipelineLayout>,
     vertex: Stage<Buffer>,
@@ -165,6 +216,7 @@ impl Described {
         };
         Described {
             device: device.clone(),
+            refused: None,
             label: d.label.map(str::to_owned),
             layout: d.layout.cloned(),
             vertex: Stage {
@@ -195,6 +247,20 @@ impl Described {
     }
 
     fn make(&self) -> wgpu::RenderPipeline {
+        let Some(refused) = &self.refused else {
+            return self.create();
+        };
+        // (What wgpu refused it still gives, to be drawn with by nobody.)
+        let mut made = None;
+        let asked = asked(&self.device, || made = Some(self.create()));
+        if let Err(said) = asked {
+            let what = self.label.as_deref().unwrap_or("a pipeline");
+            lock(refused).get_or_insert(format!("{what}: {said}"));
+        }
+        made.expect("the driver failed over it")
+    }
+
+    fn create(&self) -> wgpu::RenderPipeline {
         let buffers: Vec<_> = (self.vertex.of.iter())
             .map(|b| {
                 b.as_ref().map(|b| wgpu::VertexBufferLayout {
@@ -272,6 +338,8 @@ struct Shop {
     /// Described, and asked of no thread yet: by their names.
     described: Mutex<Vec<(String, RenderPipeline)>>,
     asked: Mutex<VecDeque<RenderPipeline>>,
+    /// Every one of a checked device's, by name.
+    every: Mutex<Vec<(String, RenderPipeline)>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -279,6 +347,7 @@ struct Shop {
 pub struct Device {
     device: wgpu::Device,
     shop: Arc<Shop>,
+    refused: Option<Refused>,
 }
 
 impl Deref for Device {
@@ -296,7 +365,28 @@ impl Device {
         Device {
             device: device.clone(),
             shop: Default::default(),
+            refused: None,
         }
+    }
+
+    /// One whose pipelines may be refused.
+    pub fn checked(device: &wgpu::Device) -> Device {
+        let mut checked = Device::new(device);
+        checked.refused = Some(Default::default());
+        checked
+    }
+
+    /// What was refused first of a checked device's.
+    pub fn refused(&self) -> Option<String> {
+        lock(self.refused.as_ref()?).clone()
+    }
+
+    /// Whether a checked device's pipelines are made, of those `wanted` by
+    /// name.
+    pub fn ready(&self, wanted: impl Fn(&str) -> bool) -> bool {
+        let every = lock(&self.shop.every);
+        let made = |(name, p): &(String, RenderPipeline)| !wanted(name) || p.0.made.get().is_some();
+        every.iter().all(made)
     }
 
     pub fn create_shader_module(&self, d: wgpu::ShaderModuleDescriptor<'static>) -> ShaderModule {
@@ -308,8 +398,15 @@ impl Device {
     }
 
     pub fn create_render_pipeline(&self, d: &RenderPipelineDescriptor<'_>) -> RenderPipeline {
-        let pipe = RenderPipeline(Arc::new(Slot::new(Described::new(&self.device, d))));
+        let described = Described {
+            refused: self.refused.clone(),
+            ..Described::new(&self.device, d)
+        };
+        let pipe = RenderPipeline(Arc::new(Slot::new(described)));
         let name = Described::name(d).to_owned();
+        if self.refused.is_some() {
+            lock(&self.shop.every).push((name.clone(), pipe.clone()));
+        }
         lock(&self.shop.described).push((name, pipe.clone()));
         pipe
     }
@@ -365,7 +462,8 @@ impl Device {
         self.join();
     }
 
-    fn join(&self) {
+    /// Wait for the threads to have made what they were asked for.
+    pub fn join(&self) {
         for t in std::mem::take(&mut *lock(&self.shop.threads)) {
             let _ = t.join();
         }
@@ -433,7 +531,7 @@ mod tests {
     /// told where it is drawn with, or by `make_all`.
     #[test]
     fn a_refused_pipeline_is_told() {
-        let Some(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
+        let Ok(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
             eprintln!("no adapter: skipped");
             return;
         };

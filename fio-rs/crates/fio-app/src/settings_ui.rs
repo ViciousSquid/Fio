@@ -68,6 +68,11 @@ pub(crate) struct SettingsWin {
 }
 
 impl SettingsWin {
+    /// They were another renderer's.
+    pub(crate) fn forget_pictures(&mut self) {
+        self.looks = Default::default();
+    }
+
     pub fn new(form: Form) -> SettingsWin {
         SettingsWin {
             form,

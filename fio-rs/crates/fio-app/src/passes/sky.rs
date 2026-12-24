@@ -25,8 +25,8 @@ use std::collections::HashMap;
 
 use fio_app::brush_shapes::Display;
 
-use super::atmosphere::CLOUD_SKY_WGSL;
-use super::{Build, ScenePass, SkyShare, Stage, Sync, View};
+use super::atmosphere::{CLOUD_SKY_WGSL, CLOUD_WGSL};
+use super::{Both, Build, ScenePass, SkyShare, Stage, Sync, View};
 
 /// One panorama on the GPU.
 struct Held {
@@ -41,11 +41,9 @@ pub struct Sky {
     face_pipe: crate::later::RenderPipeline,
     face_layout: wgpu::BindGroupLayout,
     pano_samp: wgpu::Sampler,
-    classic: Sampled,
-    hd: Sampled,
-    /// The same with the cloud layer, Classic's and Advanced's: their group
-    /// has the clouds' noise too.
-    clouded: [Sampled; 2],
+    /// The sky; and with the cloud layer, whose group has the clouds' noise
+    /// too.
+    pipes: Both<[Sampled; 2]>,
     cloud_layout: wgpu::BindGroupLayout,
     /// While there are clouds: what they are drawn with.
     cloud_bind: Option<wgpu::BindGroup>,
@@ -71,6 +69,76 @@ pub struct Sky {
     procedural: bool,
     /// Moves when what the pass draws changes.
     version: u64,
+}
+
+fn pipes(
+    b: &Build<'_>,
+    own_layout: &wgpu::BindGroupLayout,
+    cloud_layout: &wgpu::BindGroupLayout,
+) -> [Sampled; 2] {
+    // (Advanced's prelude has the first already.)
+    let sky_wgsl: fn() -> String = match b.hd {
+        true => || format!("{CLOUD_SKY_WGSL}{SHADER}"),
+        false => || format!("{CLOUD_WGSL}{CLOUD_SKY_WGSL}{SHADER}"),
+    };
+    let module = b.module("sky", &sky_wgsl());
+    let layout = b.layout("sky", &[own_layout]);
+    // Without the lights' group: Classic keeps to 16 textures a shader.
+    let over_layout = b
+        .device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("clouds"),
+            bind_group_layouts: &[
+                Some(b.groups[0]),
+                Some(b.groups[1]),
+                None,
+                Some(cloud_layout),
+            ],
+            immediate_size: 0,
+        });
+    // Mixed over the clear colour by a constant (the fade's opacity);
+    // at 1 that is the sky exactly.
+    let mix = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    [("sky_fs", &layout), ("clouds_fs", &over_layout)].map(|(entry, layout)| {
+        Sampled::new(
+            b.device,
+            b.again("sky", sky_wgsl),
+            &crate::later::RenderPipelineDescriptor {
+                label: Some("sky"),
+                layout: Some(layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("sky_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some(&b.fs(entry)),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(wgpu::BlendState {
+                            color: mix,
+                            alpha: mix,
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                // At the far plane: drawn where the depth is still as
+                // cleared (GL_LEQUAL), never written.
+                depth_stencil: Some(b.depth(false)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        )
+    })
 }
 
 impl Sky {
@@ -197,73 +265,11 @@ impl Sky {
         };
         let own_layout = group("sky", &entries[..4]);
         let cloud_layout = group("clouds", &entries);
-        let sky_wgsl = || format!("{CLOUD_SKY_WGSL}{SHADER}");
-        let module = b.module("sky", &sky_wgsl());
-        let layout = b.layout("sky", &[&own_layout]);
-        // Without the lights' group: Classic keeps to 16 textures a shader.
-        let over_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("clouds"),
-            bind_group_layouts: &[
-                Some(b.groups[0]),
-                Some(b.groups[1]),
-                None,
-                Some(&cloud_layout),
-            ],
-            immediate_size: 0,
-        });
-        // Mixed over the clear colour by a constant (the fade's opacity);
-        // at 1 that is the sky exactly.
-        let mix = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Constant,
-            dst_factor: wgpu::BlendFactor::OneMinusConstant,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipe = |entry: &str, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat| {
-            Sampled::new(
-                d,
-                b.again("sky", sky_wgsl),
-                &crate::later::RenderPipelineDescriptor {
-                    label: Some("sky"),
-                    layout: Some(layout),
-                    vertex: crate::later::VertexState {
-                        module: &module,
-                        entry_point: Some("sky_vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    fragment: Some(crate::later::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(wgpu::BlendState {
-                                color: mix,
-                                alpha: mix,
-                            }),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: Default::default(),
-                    // At the far plane: drawn where the depth is still as
-                    // cleared (GL_LEQUAL), never written.
-                    depth_stencil: Some(b.depth(false)),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                },
-            )
-        };
         Sky {
             face_pipe,
             face_layout,
             pano_samp,
-            classic: pipe("sky_fs", &layout, b.scene_format),
-            hd: pipe("sky_fs_hd", &layout, b.hdr_format),
-            clouded: [
-                pipe("clouds_fs", &over_layout, b.scene_format),
-                pipe("clouds_fs_hd", &over_layout, b.hdr_format),
-            ],
+            pipes: Both::new(pipes(b, &own_layout, &cloud_layout)),
             cloud_layout,
             cloud_bind: None,
             noise: None,
@@ -297,11 +303,15 @@ impl Sky {
         p: &fio_app::sky::Panorama,
         size: u32,
     ) -> Held {
+        // (No wider than the card's pictures: `card::Classic`.)
+        let most = device.limits().max_texture_dimension_2d;
+        let (width, height, rgba) = fio_app::card::within(p.width, p.height, &p.rgba, most);
+        let size = size.min(most);
         let pano = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
             size: wgpu::Extent3d {
-                width: p.width,
-                height: p.height,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -313,11 +323,11 @@ impl Sky {
         });
         queue.write_texture(
             pano.as_image_copy(),
-            &p.rgba,
+            &rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(p.width * 4),
-                rows_per_image: Some(p.height),
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
             },
             pano.size(),
         );
@@ -421,6 +431,11 @@ const CUBE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 impl ScenePass for Sky {
     fn name(&self) -> &'static str {
         "sky"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        let made = b.map(|b| pipes(b, &self.own_layout, &self.cloud_layout));
+        self.pipes.set_advanced(made);
     }
 
     /// The panoramas the sky holds (uploaded when one arrives, let go when
@@ -556,9 +571,7 @@ impl ScenePass for Sky {
     }
 
     fn free_samples(&mut self) {
-        self.classic.free();
-        self.hd.free();
-        self.clouded.iter_mut().for_each(Sampled::free);
+        self.pipes.all_mut().flatten().for_each(Sampled::free);
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
@@ -568,11 +581,11 @@ impl ScenePass for Sky {
         // (Wireframe's black has no clouds.)
         let over = self.cloud_bind.as_ref();
         let over = over.filter(|_| view.display != Display::Wireframe);
+        let [sky, clouded] = self.pipes.of(view.hd);
         let (pipe, bind, opacity) = match (over, &self.bind) {
             // It lays the picture over the clear colour itself.
-            (Some(bind), _) => (&self.clouded[usize::from(view.hd)], bind, 1.0),
-            (None, Some(bind)) if view.hd => (&self.hd, bind, self.opacity),
-            (None, Some(bind)) => (&self.classic, bind, self.opacity),
+            (Some(bind), _) => (clouded, bind, 1.0),
+            (None, Some(bind)) => (sky, bind, self.opacity),
             (None, None) => return,
         };
         pass.set_pipeline(pipe.at(view.samples));

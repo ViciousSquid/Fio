@@ -61,7 +61,7 @@ fn the_shader_reads_the_tables_as_the_cpu_does() {
         return;
     };
     let desc = wgpu::DeviceDescriptor {
-        required_limits: crate::hd_env::limits(&adapter),
+        required_limits: fio_app::card::asked(&adapter.limits()),
         ..Default::default()
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("device");

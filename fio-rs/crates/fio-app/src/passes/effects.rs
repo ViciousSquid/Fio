@@ -27,7 +27,7 @@ use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
 };
 
-use super::{Build, EffectShare, Read, Reads, ScenePass, Stage, Sync, View};
+use super::{Both, Build, EffectShare, Read, Reads, ScenePass, Sides, Stage, Sync, View};
 
 /// A GPU buffer grown to fit, uploaded when its version moves.
 struct Rows {
@@ -108,8 +108,7 @@ pub struct Effects {
     drawn: Drawn,
     device: wgpu::Device,
     queue: crate::uploads::Queue,
-    classic: Pipes,
-    hd: Pipes,
+    pipes: Both<Pipes>,
     fx_layout: wgpu::BindGroupLayout,
     fire_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -226,6 +225,9 @@ pub(super) fn upload(
     _srgb: bool,
     array: bool,
 ) -> wgpu::TextureView {
+    // (As many frames as the card has layers for: `card::Classic`.)
+    let most = device.limits().max_texture_array_layers as usize;
+    let layers = &layers[..layers.len().min(most)];
     let levels = 32 - size.0.max(size.1).max(1).leading_zeros();
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("effects image"),
@@ -301,6 +303,204 @@ pub(super) fn upload(
     })
 }
 
+impl Pipes {
+    fn new(
+        b: &Build<'_>,
+        fx_layout: &wgpu::BindGroupLayout,
+        fire_layout: &wgpu::BindGroupLayout,
+    ) -> Pipes {
+        let d = b.device;
+        let module = b.module("effects", SHADER);
+        let fire_module = b.module("effect frames", FIRE_SHADER);
+        let fx = b.layout("effects", &[fx_layout]);
+        let fires = b.layout("effect frames", &[fire_layout]);
+        let blend = |src: wgpu::BlendFactor, dst: wgpu::BlendFactor| wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: wgpu::BlendOperation::Add,
+        };
+        use wgpu::BlendFactor as F;
+        let alpha = wgpu::BlendState::ALPHA_BLENDING;
+        let premultiplied = wgpu::BlendState {
+            color: blend(F::One, F::OneMinusSrcAlpha),
+            alpha: blend(F::One, F::OneMinusSrcAlpha),
+        };
+        let colour_only = wgpu::BlendState {
+            color: blend(F::SrcAlpha, F::OneMinusSrcAlpha),
+            alpha: blend(F::Zero, F::One),
+        };
+        let stain = wgpu::BlendState {
+            // Tints the surface as it was before any mark (the frame's copy),
+            // so that marks upon marks go to the mark's own colour, not black.
+            color: blend(F::One, F::OneMinusSrcAlpha),
+            alpha: blend(F::Zero, F::One),
+        };
+        // Wet highlights are additive in colour and leave scene alpha intact.
+        let additive = wgpu::BlendState {
+            color: blend(F::One, F::One),
+            alpha: blend(F::Zero, F::One),
+        };
+        let inst =
+            |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
+                array_stride: stride as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: attrs,
+            };
+        const FIRE_ATTRS: [wgpu::VertexAttribute; 3] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
+        const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        const DROP_ATTRS: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
+        const HAZE_ATTRS: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
+        const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
+        ];
+        struct P<'a> {
+            module: &'a crate::later::ShaderModule,
+            layout: &'a wgpu::PipelineLayout,
+            vs: &'a str,
+            fs: &'a str,
+            buffers: Vec<Option<wgpu::VertexBufferLayout<'a>>>,
+            blend: wgpu::BlendState,
+            strip: bool,
+            cull: Option<wgpu::Face>,
+            depth: Option<wgpu::CompareFunction>,
+        }
+        let pipe = |p: P<'_>| {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("effects"),
+                layout: Some(p.layout),
+                vertex: crate::later::VertexState {
+                    module: p.module,
+                    entry_point: Some(p.vs),
+                    compilation_options: Default::default(),
+                    buffers: &p.buffers,
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: p.module,
+                    entry_point: Some(&b.fs(p.fs)),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: b.format,
+                        blend: Some(p.blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: if p.strip {
+                        wgpu::PrimitiveTopology::TriangleStrip
+                    } else {
+                        wgpu::PrimitiveTopology::TriangleList
+                    },
+                    cull_mode: p.cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    depth_compare: Some(p.depth.unwrap_or(wgpu::CompareFunction::Always)),
+                    ..b.depth(false)
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let less = Some(wgpu::CompareFunction::Less);
+        let lequal = Some(wgpu::CompareFunction::LessEqual);
+        Pipes {
+            fire: pipe(P {
+                module: &fire_module,
+                layout: &fires,
+                vs: "fire_vs",
+                fs: "fire_fs",
+                buffers: vec![Some(inst(24, &FIRE_ATTRS))],
+                blend: alpha,
+                strip: true,
+                cull: None,
+                depth: less,
+            }),
+            explosion: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "explosion_vs",
+                fs: "explosion_fs",
+                buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
+                blend: alpha,
+                strip: true,
+                cull: None,
+                depth: lequal,
+            }),
+            explosion_haze: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "explosion_haze_vs",
+                fs: "explosion_haze_fs",
+                buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
+                blend: colour_only,
+                strip: true,
+                cull: None,
+                depth: lequal,
+            }),
+            heat_haze: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "heat_haze_vs",
+                fs: "heat_haze_fs",
+                buffers: vec![Some(inst(24, &HAZE_ATTRS))],
+                blend: colour_only,
+                strip: true,
+                cull: None,
+                depth: lequal,
+            }),
+            particle: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "particle_vs",
+                fs: "particle_fs",
+                buffers: vec![],
+                blend: premultiplied,
+                strip: true,
+                cull: None,
+                depth: lequal,
+            }),
+            drop: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "drop_vs",
+                fs: "drop_fs",
+                buffers: vec![Some(inst(32, &DROP_ATTRS))],
+                blend: alpha,
+                strip: true,
+                cull: None,
+                depth: less,
+            }),
+            decal: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "decal_vs",
+                fs: "decal_fs",
+                buffers: vec![Some(inst(144, &DECAL_ATTRS))],
+                blend: stain,
+                strip: false,
+                cull: Some(wgpu::Face::Front),
+                depth: None,
+            }),
+            blood_gloss: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "decal_vs",
+                fs: "blood_spec_fs",
+                buffers: vec![Some(inst(144, &DECAL_ATTRS))],
+                blend: additive,
+                strip: false,
+                cull: Some(wgpu::Face::Front),
+                depth: None,
+            }),
+        }
+    }
+}
+
 impl Effects {
     pub fn new(b: &Build<'_>, share: std::sync::Arc<std::sync::Mutex<EffectShare>>) -> Effects {
         let d = b.device;
@@ -374,240 +574,6 @@ impl Effects {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let module = b.module("effects", SHADER);
-        let fire_module = b.module("effect frames", FIRE_SHADER);
-        let fx = b.layout("effects", &[&fx_layout]);
-        let fires = b.layout("effect frames", &[&fire_layout]);
-        let blend = |src: wgpu::BlendFactor, dst: wgpu::BlendFactor| wgpu::BlendComponent {
-            src_factor: src,
-            dst_factor: dst,
-            operation: wgpu::BlendOperation::Add,
-        };
-        use wgpu::BlendFactor as F;
-        let alpha = wgpu::BlendState::ALPHA_BLENDING;
-        let premultiplied = wgpu::BlendState {
-            color: blend(F::One, F::OneMinusSrcAlpha),
-            alpha: blend(F::One, F::OneMinusSrcAlpha),
-        };
-        let colour_only = wgpu::BlendState {
-            color: blend(F::SrcAlpha, F::OneMinusSrcAlpha),
-            alpha: blend(F::Zero, F::One),
-        };
-        let stain = wgpu::BlendState {
-            // Tints the surface as it was before any mark (the frame's copy),
-            // so that marks upon marks go to the mark's own colour, not black.
-            color: blend(F::One, F::OneMinusSrcAlpha),
-            alpha: blend(F::Zero, F::One),
-        };
-        // Wet highlights are additive in colour and leave scene alpha intact.
-        let additive = wgpu::BlendState {
-            color: blend(F::One, F::One),
-            alpha: blend(F::Zero, F::One),
-        };
-        let inst =
-            |stride: usize, attrs: &'static [wgpu::VertexAttribute]| wgpu::VertexBufferLayout {
-                array_stride: stride as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: attrs,
-            };
-        const FIRE_ATTRS: [wgpu::VertexAttribute; 3] =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32];
-        const EXPLOSION_ATTRS: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
-        const DROP_ATTRS: [wgpu::VertexAttribute; 2] =
-            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
-        const HAZE_ATTRS: [wgpu::VertexAttribute; 2] =
-            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
-        const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
-            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
-        ];
-        struct P<'a> {
-            module: &'a crate::later::ShaderModule,
-            layout: &'a wgpu::PipelineLayout,
-            vs: &'a str,
-            fs: &'a str,
-            buffers: Vec<Option<wgpu::VertexBufferLayout<'a>>>,
-            blend: wgpu::BlendState,
-            strip: bool,
-            cull: Option<wgpu::Face>,
-            depth: Option<wgpu::CompareFunction>,
-        }
-        let pipe = |p: P<'_>, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                label: Some("effects"),
-                layout: Some(p.layout),
-                vertex: crate::later::VertexState {
-                    module: p.module,
-                    entry_point: Some(p.vs),
-                    compilation_options: Default::default(),
-                    buffers: &p.buffers,
-                },
-                fragment: Some(crate::later::FragmentState {
-                    module: p.module,
-                    entry_point: Some(p.fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(p.blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: if p.strip {
-                        wgpu::PrimitiveTopology::TriangleStrip
-                    } else {
-                        wgpu::PrimitiveTopology::TriangleList
-                    },
-                    cull_mode: p.cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_compare: Some(p.depth.unwrap_or(wgpu::CompareFunction::Always)),
-                    ..b.depth(false)
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let pipes = |hd: bool, format: wgpu::TextureFormat| {
-            let fs = |name: &'static str| -> &'static str {
-                match (name, hd) {
-                    ("fire", false) => "fire_fs",
-                    ("fire", true) => "fire_fs_hd",
-                    ("explosion", false) => "explosion_fs",
-                    ("explosion", true) => "explosion_fs_hd",
-                    ("explosion_haze", false) => "explosion_haze_fs",
-                    ("explosion_haze", true) => "explosion_haze_fs_hd",
-                    ("heat_haze", false) => "heat_haze_fs",
-                    ("heat_haze", true) => "heat_haze_fs_hd",
-                    ("particle", false) => "particle_fs",
-                    ("particle", true) => "particle_fs_hd",
-                    ("blood_gloss", false) => "blood_spec_fs",
-                    ("blood_gloss", true) => "blood_spec_fs_hd",
-                    ("drop", false) => "drop_fs",
-                    ("drop", true) => "drop_fs_hd",
-                    (_, false) => "decal_fs",
-                    (_, true) => "decal_fs_hd",
-                }
-            };
-            let less = Some(wgpu::CompareFunction::Less);
-            let lequal = Some(wgpu::CompareFunction::LessEqual);
-            Pipes {
-                fire: pipe(
-                    P {
-                        module: &fire_module,
-                        layout: &fires,
-                        vs: "fire_vs",
-                        fs: fs("fire"),
-                        buffers: vec![Some(inst(24, &FIRE_ATTRS))],
-                        blend: alpha,
-                        strip: true,
-                        cull: None,
-                        depth: less,
-                    },
-                    format,
-                ),
-                explosion: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "explosion_vs",
-                        fs: fs("explosion"),
-                        buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
-                        blend: alpha,
-                        strip: true,
-                        cull: None,
-                        depth: lequal,
-                    },
-                    format,
-                ),
-                explosion_haze: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "explosion_haze_vs",
-                        fs: fs("explosion_haze"),
-                        buffers: vec![Some(inst(64, &EXPLOSION_ATTRS))],
-                        blend: colour_only,
-                        strip: true,
-                        cull: None,
-                        depth: lequal,
-                    },
-                    format,
-                ),
-                heat_haze: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "heat_haze_vs",
-                        fs: fs("heat_haze"),
-                        buffers: vec![Some(inst(24, &HAZE_ATTRS))],
-                        blend: colour_only,
-                        strip: true,
-                        cull: None,
-                        depth: lequal,
-                    },
-                    format,
-                ),
-                particle: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "particle_vs",
-                        fs: fs("particle"),
-                        buffers: vec![],
-                        blend: premultiplied,
-                        strip: true,
-                        cull: None,
-                        depth: lequal,
-                    },
-                    format,
-                ),
-                drop: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "drop_vs",
-                        fs: fs("drop"),
-                        buffers: vec![Some(inst(32, &DROP_ATTRS))],
-                        blend: alpha,
-                        strip: true,
-                        cull: None,
-                        depth: less,
-                    },
-                    format,
-                ),
-                decal: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "decal_vs",
-                        fs: fs("decal"),
-                        buffers: vec![Some(inst(144, &DECAL_ATTRS))],
-                        blend: stain,
-                        strip: false,
-                        cull: Some(wgpu::Face::Front),
-                        depth: None,
-                    },
-                    format,
-                ),
-                blood_gloss: pipe(
-                    P {
-                        module: &module,
-                        layout: &fx,
-                        vs: "decal_vs",
-                        fs: fs("blood_gloss"),
-                        buffers: vec![Some(inst(144, &DECAL_ATTRS))],
-                        blend: additive,
-                        strip: false,
-                        cull: Some(wgpu::Face::Front),
-                        depth: None,
-                    },
-                    format,
-                ),
-            }
-        };
         let storage = wgpu::BufferUsages::STORAGE;
         let vertex = wgpu::BufferUsages::VERTEX;
         Effects {
@@ -618,8 +584,7 @@ impl Effects {
             },
             device: wgpu::Device::clone(d),
             queue: b.queue.clone(),
-            classic: pipes(false, b.scene_format),
-            hd: pipes(true, b.hdr_format),
+            pipes: Both::new(Pipes::new(b, &fx_layout, &fire_layout)),
             fx_layout,
             fire_layout,
             sampler,
@@ -654,19 +619,16 @@ impl Effects {
             share,
         }
     }
-
-    fn pipes(&self, hd: bool) -> &Pipes {
-        if hd {
-            &self.hd
-        } else {
-            &self.classic
-        }
-    }
 }
 
 impl ScenePass for Effects {
     fn name(&self) -> &'static str {
         "effects"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        let made = b.map(|b| Pipes::new(b, &self.fx_layout, &self.fire_layout));
+        self.pipes.set_advanced(made);
     }
 
     fn in_probes(&self) -> bool {
@@ -842,7 +804,7 @@ impl ScenePass for Effects {
     /// The opaque depth for the decals, the fireballs' and the particles'
     /// soft edges (taken before the decals, as Python's
     /// `_capture_scene_depth`); the frame before the heat haze.
-    fn reads(&self, r: &mut Reads) {
+    fn reads(&self, r: &mut Reads, _sides: &Sides) {
         if self.explosions.count > 0 || self.particles.count > 0 {
             r.before(Stage::Decals, Read::DEPTH);
         }
@@ -857,7 +819,7 @@ impl ScenePass for Effects {
     fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         // Only what reads the frame uses the uniform and group 3.
         let mut r = Reads::default();
-        self.reads(&mut r);
+        self.reads(&mut r, &view.sides);
         // (Blood in the air has none under it while the decals are off.)
         let drops = !self.drawn.decals && self.drops.count > 0;
         if r == Reads::default() && !drops {
@@ -941,7 +903,7 @@ impl ScenePass for Effects {
     }
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let p = self.pipes(view.hd);
+        let p = self.pipes.of(view.hd);
         let fx = self
             .fx_bind
             .as_ref()

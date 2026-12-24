@@ -2726,10 +2726,16 @@ impl Scene {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }
         self.sky_time = session.map_or(0.0, |s| s.render_clock());
-        self.sky.noise.want(self.look.clouds.is_some());
         // Over a picture the clouds need to know where it is sky.
         self.sky.panoramas.measure = self.look.clouds.is_some_and(|c| c.set);
         self.sky.sync(world, session, &self.sky_map.1);
+    }
+
+    /// Have the clouds' noise made, for a map with clouds that are drawn:
+    /// `advanced` draws those of older maps too, which Classic leaves out.
+    pub fn want_clouds(&mut self, advanced: bool) {
+        let drawn = self.look.clouds.is_some_and(|c| c.set || advanced);
+        self.sky.noise.want(drawn);
     }
 
     /// Lay out again what more than half of is retired, the 3D tables or the

@@ -530,16 +530,6 @@ impl Post {
         t: [Option<&wgpu::TextureView>; 5],
         depth: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
-        self.bind_with(device, &self.ubuf, t, depth)
-    }
-
-    fn bind_with(
-        &self,
-        device: &wgpu::Device,
-        ubuf: &wgpu::Buffer,
-        t: [Option<&wgpu::TextureView>; 5],
-        depth: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
         let tv = |k: usize| wgpu::BindingResource::TextureView(t[k].unwrap_or(&self.dummy));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hd post"),
@@ -547,7 +537,7 @@ impl Post {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: ubuf.as_entire_binding(),
+                    resource: self.ubuf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -784,10 +774,13 @@ impl Post {
 }
 
 /// FXAA over Classic's finished picture (the console's `antialiasing 1`):
-/// [`Post`]'s own shader, reading a picture without luma in its alpha. Made
+/// [`Post`]'s own shader, reading a picture without luma in its alpha. It is
+/// Classic's, and needs nothing of Advanced's. Made
 /// when first asked for.
 pub struct EdgeFilter {
     pipe: crate::later::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    lin: wgpu::Sampler,
     format: wgpu::TextureFormat,
 }
 
@@ -798,7 +791,7 @@ pub struct EdgeTarget {
 }
 
 impl EdgeFilter {
-    pub fn new(device: &wgpu::Device, post: &Post, format: wgpu::TextureFormat) -> EdgeFilter {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> EdgeFilter {
         let own = "const LUMA_IN_ALPHA: bool = ";
         let wgsl = [POST_COMMON, FINISH_WGSL]
             .concat()
@@ -808,10 +801,48 @@ impl EdgeFilter {
             label: Some("edge filter"),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
+        // Of what the finish binds, what `fxaa_fs` reads.
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let own_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("edge filter"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    7,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ],
+        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("edge filter"),
-            bind_group_layouts: &[Some(&post.layout)],
+            bind_group_layouts: &[Some(&own_layout)],
             immediate_size: 0,
+        });
+        let lin = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("edge filter"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
         });
         let pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("edge filter"),
@@ -834,18 +865,20 @@ impl EdgeFilter {
             multiview_mask: None,
             cache: None,
         });
-        EdgeFilter { pipe, format }
+        EdgeFilter {
+            pipe,
+            layout: own_layout,
+            lin,
+            format,
+        }
     }
 
-    /// A picture of `size` for the view whose depth is `depth` (bound, not
-    /// read).
+    /// A picture of `size` for a view.
     pub fn target(
         &self,
         device: &wgpu::Device,
         queue: &crate::uploads::Queue,
-        post: &Post,
         size: [u32; 2],
-        depth: &wgpu::TextureView,
     ) -> EdgeTarget {
         let view = texture(device, size, self.format, 1).create_view(&Default::default());
         // Of the block the shader reads `fxaa` alone, the last row.
@@ -853,7 +886,16 @@ impl EdgeFilter {
         u[PU_FLOATS - 4..].copy_from_slice(&[1.0 / size[0] as f32, 1.0 / size[1] as f32, 1.0, 0.0]);
         let ubuf = uniform_buffer(device);
         queue.write_buffer(&ubuf, 0, bytemuck::cast_slice(&u));
-        let bind = post.bind_with(device, &ubuf, [Some(&view), None, None, None, None], depth);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("edge filter"),
+            layout: &self.layout,
+            entries: &[
+                entry(0, ubuf.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(&view)),
+                entry(7, wgpu::BindingResource::Sampler(&self.lin)),
+            ],
+        });
         EdgeTarget { view, bind }
     }
 

@@ -3,18 +3,20 @@
 //! selected brushes' outlines, light volumes). Uploaded when they change;
 //! nothing while there are none.
 
+use super::{Both, Build, ScenePass, Stage, Sync, View};
 use fio_app::drawn::Draw as _;
-use super::{Build, ScenePass, Stage, Sync, View};
 use fio_app::view_marks::Line3;
 
-/// One pipeline per target format: Classic's, Advanced's.
-type Pair = [crate::later::RenderPipeline; 2];
+struct Pipes {
+    line: crate::later::RenderPipeline,
+    over: crate::later::RenderPipeline,
+    grid: crate::later::RenderPipeline,
+    face: crate::later::RenderPipeline,
+}
 
 pub struct Aids {
-    line: Pair,
-    over: Pair,
-    grid: Pair,
-    face: Pair,
+    pipes: Both<Pipes>,
+    own: wgpu::BindGroupLayout,
     lines: wgpu::Buffer,
     counts: [u32; 2],
     /// The faces' corners, and how many.
@@ -35,9 +37,67 @@ fn vertices(d: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
+impl Pipes {
+    fn new(b: &Build<'_>, own: &wgpu::BindGroupLayout) -> Pipes {
+        let module = b.module("aids", SHADER);
+        let layout = b.layout("aids", &[own]);
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
+        let line_rows = [Some(wgpu::VertexBufferLayout {
+            array_stride: 64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &attrs,
+        })];
+        let corner_rows = [Some(wgpu::VertexBufferLayout {
+            array_stride: 28,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &corner,
+        })];
+        let pipe = |vs: &str,
+                    fs: &str,
+                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                    compare: wgpu::CompareFunction| {
+            let mut depth = b.depth(false);
+            depth.depth_compare = Some(compare);
+            b.device
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                    label: Some("aids"),
+                    layout: Some(&layout),
+                    vertex: crate::later::VertexState {
+                        module: &module,
+                        entry_point: Some(vs),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    fragment: Some(crate::later::FragmentState {
+                        module: &module,
+                        entry_point: Some(&b.fs(fs)),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: b.format,
+                            blend: Some(super::mark_blend(b)),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: Some(depth),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        use wgpu::CompareFunction::{Always, LessEqual};
+        Pipes {
+            line: pipe("aid_vs", "aid_fs", &line_rows, LessEqual),
+            over: pipe("aid_vs", "aid_fs", &line_rows, Always),
+            grid: pipe("aid_grid_vs", "aid_grid_fs", &[], LessEqual),
+            face: pipe("aid_face_vs", "aid_fs", &corner_rows, LessEqual),
+        }
+    }
+}
+
 impl Aids {
     pub fn new(b: &Build<'_>) -> Aids {
-        let module = b.module("aids", SHADER);
         let own = b
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -53,55 +113,6 @@ impl Aids {
                     count: None,
                 }],
             });
-        let layout = b.layout("aids", &[&own]);
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
-        let corner = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let line_rows = [Some(wgpu::VertexBufferLayout {
-            array_stride: 64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &attrs,
-        })];
-        let corner_rows = [Some(wgpu::VertexBufferLayout {
-            array_stride: 28,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &corner,
-        })];
-        let pipe = |vs: &str,
-                    fs: [&str; 2],
-                    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
-                    compare: wgpu::CompareFunction|
-         -> Pair {
-            [(b.scene_format, fs[0]), (b.hdr_format, fs[1])].map(|(format, entry)| {
-                let mut depth = b.depth(false);
-                depth.depth_compare = Some(compare);
-                b.device
-                    .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                        label: Some("aids"),
-                        layout: Some(&layout),
-                        vertex: crate::later::VertexState {
-                            module: &module,
-                            entry_point: Some(vs),
-                            compilation_options: Default::default(),
-                            buffers,
-                        },
-                        fragment: Some(crate::later::FragmentState {
-                            module: &module,
-                            entry_point: Some(entry),
-                            compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: Some(super::mark_blend(b, format)),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
-                        }),
-                        primitive: Default::default(),
-                        depth_stencil: Some(depth),
-                        multisample: Default::default(),
-                        multiview_mask: None,
-                        cache: None,
-                    })
-            })
-        };
         let ubuf = b.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("aids"),
             size: 16,
@@ -116,22 +127,9 @@ impl Aids {
                 resource: ubuf.as_entire_binding(),
             }],
         });
-        let fs = ["aid_fs", "aid_fs_hd"];
         Aids {
-            line: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::LessEqual),
-            over: pipe("aid_vs", fs, &line_rows, wgpu::CompareFunction::Always),
-            grid: pipe(
-                "aid_grid_vs",
-                ["aid_grid_fs", "aid_grid_fs_hd"],
-                &[],
-                wgpu::CompareFunction::LessEqual,
-            ),
-            face: pipe(
-                "aid_face_vs",
-                fs,
-                &corner_rows,
-                wgpu::CompareFunction::LessEqual,
-            ),
+            pipes: Both::new(Pipes::new(b, &own)),
+            own,
             faces: vertices(b.device, 28),
             corners: 0,
             lines: vertices(b.device, 64),
@@ -147,6 +145,10 @@ impl Aids {
 impl ScenePass for Aids {
     fn name(&self) -> &'static str {
         "aids"
+    }
+
+    fn advanced(&mut self, b: Option<&Build<'_>>) {
+        self.pipes.set_advanced(b.map(|b| Pipes::new(b, &self.own)));
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
@@ -213,21 +215,21 @@ impl ScenePass for Aids {
         {
             return;
         }
-        let hd = usize::from(view.hd);
+        let p = self.pipes.of(view.hd);
         pass.set_bind_group(3, &self.bind, &[]);
         if self.grid_at[0] > 0.0 {
-            pass.set_pipeline(&self.grid[hd]);
+            pass.set_pipeline(&p.grid);
             pass.draw_list(0..6, 0..1);
         }
         if self.corners > 0 {
-            pass.set_pipeline(&self.face[hd]);
+            pass.set_pipeline(&p.face);
             pass.set_vertex_buffer(0, self.faces.slice(..));
             pass.draw_list(0..self.corners, 0..1);
         }
         pass.set_vertex_buffer(0, self.lines.slice(..));
-        for (pipe, rows) in [(&self.line, 0..hidden), (&self.over, hidden..hidden + over)] {
+        for (pipe, rows) in [(&p.line, 0..hidden), (&p.over, hidden..hidden + over)] {
             if !rows.is_empty() {
-                pass.set_pipeline(&pipe[hd]);
+                pass.set_pipeline(pipe);
                 pass.draw_list(0..9, rows);
             }
         }

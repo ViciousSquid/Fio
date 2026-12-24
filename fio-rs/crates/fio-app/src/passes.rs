@@ -68,7 +68,9 @@
 //!
 //! Both renderers draw through the same passes and the same plan: a pass
 //! draws Classic into the scene target and Advanced into the HDR target
-//! (`View::hd`), building one pipeline per target format ([`Build`]).
+//! (`View::hd`). A pass is made for Classic, and told to make what Advanced
+//! draws with when Advanced is picked ([`ScenePass::advanced`], [`Both`]);
+//! its data is one, whoever draws it.
 
 use fio_app::brush_shapes::Display;
 use fio_app::scene::Scene;
@@ -92,6 +94,86 @@ pub mod sun_map;
 mod terrain;
 mod water;
 
+/// Something made once for each renderer: Classic's from the start,
+/// Advanced's only while Advanced is there (advanced.rs).
+pub struct Both<T> {
+    classic: T,
+    advanced: Option<T>,
+}
+
+impl<T> Both<T> {
+    pub fn new(classic: T) -> Both<T> {
+        Both {
+            classic,
+            advanced: None,
+        }
+    }
+
+    /// What `f` makes of each there is.
+    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Both<U> {
+        Both {
+            classic: f(&self.classic),
+            advanced: self.advanced.as_ref().map(f),
+        }
+    }
+
+    pub fn set_advanced(&mut self, made: Option<T>) {
+        self.advanced = made;
+    }
+
+    pub fn advanced_mut(&mut self) -> Option<&mut T> {
+        self.advanced.as_mut()
+    }
+
+    /// Each there is.
+    pub fn all_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        std::iter::once(&mut self.classic).chain(&mut self.advanced)
+    }
+
+    pub fn classic_mut(&mut self) -> &mut T {
+        &mut self.classic
+    }
+
+    /// Advanced's (`hd`), or Classic's.
+    pub fn of(&self, hd: bool) -> &T {
+        match hd {
+            true => (self.advanced.as_ref()).expect("Advanced draws only once it is made"),
+            false => &self.classic,
+        }
+    }
+}
+
+/// `wgsl` as one of the two is given it: whole for Advanced; for Classic
+/// without Advanced's own, which is the entry points with `_hd` in their
+/// names and the lines from `//#advanced` to the next `//#both`.
+pub fn wgsl_for(advanced: bool, wgsl: &str) -> String {
+    if advanced {
+        return wgsl.to_owned();
+    }
+    let own_entry = |line: &str| {
+        let of = |stage: &str| line.strip_prefix(stage)?.split_once('(');
+        let entry = of("@fragment fn ").or_else(|| of("@vertex fn "));
+        entry.is_some_and(|(name, _)| name.contains("_hd"))
+    };
+    let (mut marked, mut within) = (false, false);
+    let mut out = String::with_capacity(wgsl.len());
+    for line in wgsl.lines() {
+        match line.trim() {
+            "//#advanced" => marked = true,
+            "//#both" => marked = false,
+            _ if marked => {}
+            // To its last line: the `}` alone, or the first if it is all there.
+            _ if within => within = line != "}",
+            _ if own_entry(line) => within = !line.ends_with('}'),
+            _ => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 /// Blending for what shines in no one's eye in Advanced: sprites, and the
 /// editor's lines, icons and tints. Its colour as ever; the frame's alpha
 /// (a surface's reflectance, 0 to 1, used up by the resolve) goes below
@@ -106,9 +188,9 @@ pub const NO_BLOOM: wgpu::BlendState = wgpu::BlendState {
     },
 };
 
-/// [`NO_BLOOM`] into Advanced's frame, plain blending into any other.
-pub fn mark_blend(b: &Build<'_>, format: wgpu::TextureFormat) -> wgpu::BlendState {
-    if format == b.hdr_format {
+/// [`NO_BLOOM`] into Advanced's frame, plain blending into Classic's.
+pub fn mark_blend(b: &Build<'_>) -> wgpu::BlendState {
+    if b.hd {
         NO_BLOOM
     } else {
         wgpu::BlendState::ALPHA_BLENDING
@@ -327,34 +409,42 @@ impl Plan {
     }
 }
 
-/// What a pass builds its pipelines from (once, at start).
+/// What a pass builds its pipelines from: Classic's at start, Advanced's when
+/// it is picked.
 #[allow(dead_code)] // `queue`: for passes that upload at start (models, sky images).
 pub struct Build<'a> {
     pub device: &'a crate::later::Device,
     pub queue: &'a crate::uploads::Queue,
     /// The 3D view's bind group layouts: 0 the view's uniform (`U`), 1 the
-    /// brush texture array (`texel`), 2 the lights and their grid.
+    /// brush texture array (`texel`), 2 the lights and their grid, with
+    /// Advanced's environment in its own.
     pub groups: [&'a wgpu::BindGroupLayout; 3],
-    /// The 3D shader's WGSL (`U`, `texel`, `fio_light`, fog, the HD
-    /// helpers): a pass's module is this plus its own entry points.
+    /// The renderer's 3D WGSL (`U`, `texel`, fog; Advanced's with
+    /// `fio_light` and the rest of its own): a pass's module is this plus
+    /// its own entry points.
     pub prelude: &'a str,
-    /// Advanced's material maps (none yet): a pass whose textures have them
-    /// adds [`HdMaterials::layout_entries`](crate::hd_material_gpu::HdMaterials)
-    /// to its own group.
-    pub materials: &'a crate::hd_material_gpu::HdMaterials,
-    /// Classic's target, Advanced's, and the depth buffer's.
-    pub scene_format: wgpu::TextureFormat,
-    pub hdr_format: wgpu::TextureFormat,
+    /// Whether these are Advanced's.
+    pub hd: bool,
+    /// The target's format, and the depth buffer's.
+    pub format: wgpu::TextureFormat,
     pub depth_format: wgpu::TextureFormat,
+    /// What Classic makes do with on this card (Advanced asks for all).
+    pub card: fio_app::card::Classic,
 }
 
 impl Build<'_> {
-    /// The pass's shader module: the prelude and `wgsl`.
+    /// Classic's entry point `name`, or Advanced's of the same.
+    pub fn fs(&self, name: &str) -> String {
+        name.to_owned() + if self.hd { "_hd" } else { "" }
+    }
+
+    /// The pass's shader module: the prelude and `wgsl` ([`wgsl_for`]).
     pub fn module(&self, label: &'static str, wgsl: &str) -> crate::later::ShaderModule {
+        let wgsl = format!("{}\n{}", self.prelude, wgsl_for(self.hd, wgsl));
         self.device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
+                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
             })
     }
 
@@ -364,12 +454,21 @@ impl Build<'_> {
         label: &'static str,
         wgsl: fn() -> String,
     ) -> impl Fn(u32) -> crate::later::ShaderModule {
-        again(
-            self.device,
-            self.prelude.contains("subgroupOr("),
-            label,
-            wgsl,
-        )
+        let device = wgpu::Device::clone(self.device);
+        let (subgroups, hd) = (self.subgroups(), self.hd);
+        move |_| {
+            let prelude = crate::gfx::shader_3d(subgroups, hd);
+            let wgsl = format!("{prelude}\n{}", wgsl_for(hd, &wgsl()));
+            crate::later::Device::new(&device).create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+            })
+        }
+    }
+
+    /// Whether its shaders walk their lights once a subgroup.
+    pub fn subgroups(&self) -> bool {
+        self.prelude.contains("subgroupOr(")
     }
 
     /// A pipeline layout of the view's three groups and the pass's own.
@@ -398,31 +497,13 @@ impl Build<'_> {
     }
 }
 
-/// A shader of the 3D prelude and `wgsl`, made when asked for.
-pub fn again(
-    device: &crate::later::Device,
-    subgroups: bool,
-    label: &'static str,
-    wgsl: fn() -> String,
-) -> impl Fn(u32) -> crate::later::ShaderModule {
-    let device: wgpu::Device = (**device).clone();
-    move |_| {
-        let device = crate::later::Device::new(&device);
-        let prelude = crate::gfx::shader_3d(subgroups);
-        device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{prelude}\n{}", wgsl()).into()),
-        })
-    }
-}
-
 /// What a pass takes its data from each frame.
 pub struct Sync<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a crate::uploads::Queue,
     pub scene: &'a mut Scene,
-    /// Advanced's material maps.
-    pub materials: &'a crate::hd_material_gpu::HdMaterials,
+    /// Advanced's material maps, while there is Advanced.
+    pub materials: Option<&'a crate::hd_material_gpu::HdMaterials>,
     /// Whether Advanced draws.
     pub advanced: bool,
     /// The reflection probes and their pictures.
@@ -431,6 +512,27 @@ pub struct Sync<'a> {
     pub clouds: &'a wgpu::TextureView,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
+}
+
+/// The four sides of what a view sees.
+pub struct Sides([[f32; 4]; 4]);
+
+impl Sides {
+    /// Of the view-projection matrix `vp`.
+    pub fn of(vp: &[f32; 16]) -> Sides {
+        let [a, b, c, d, ..] = fio_app::cull::planes_of(vp);
+        Sides([a, b, c, d])
+    }
+
+    /// Whether anything in the box may show, before the eye or behind it
+    /// (never no where something does).
+    pub fn see(&self, lo: [f32; 3], hi: [f32; 3]) -> bool {
+        self.0.iter().all(|p| {
+            let far = |k: usize| p[k] * if p[k] >= 0.0 { hi[k] } else { lo[k] };
+            let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            far(0) + far(1) + far(2) + p[3] >= -0.01 * len - 1e-4 * p[3].abs()
+        })
+    }
 }
 
 /// One view a pass draws into.
@@ -447,6 +549,7 @@ pub struct View<'a> {
     /// The view is a reflection probe's: as in Play, of what stands still
     /// (no monster, effect or billboard).
     pub probe: bool,
+    pub sides: Sides,
     pub probes: &'a crate::probe_gfx::Probes,
     /// The target's size in pixels.
     pub size: [u32; 2],
@@ -469,6 +572,10 @@ pub struct View<'a> {
 pub trait ScenePass: Send {
     /// For the profiler and logs.
     fn name(&self) -> &'static str;
+
+    /// Make what it draws with in Advanced (`b` is Advanced's), or with None
+    /// let it go. Classic's is not touched.
+    fn advanced(&mut self, b: Option<&Build<'_>>);
 
     /// Take what changed from the scene and upload it. Called every frame:
     /// compare versions, and do nothing when nothing moved.
@@ -537,8 +644,10 @@ pub trait ScenePass: Send {
 
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).
-    /// Asked once a drawn view, before `prepare`; nothing, the default.
-    fn reads(&self, _r: &mut Reads) {}
+    /// Asked once a drawn view, before `prepare`; nothing, the default. A
+    /// split or a copy is the whole frame's: what `sides` do not see at all
+    /// is not worth one.
+    fn reads(&self, _r: &mut Reads, _sides: &Sides) {}
 
     /// Work outside the view's pass, before `stage` (where [`reads`] asked
     /// for a hook), with the depth drawn so far readable through
@@ -578,28 +687,33 @@ pub struct EffectShare {
 }
 
 /// Every pass, in draw order within each stage. A new feature adds its
-/// constructor here.
+/// constructor here. (`b` is Classic's. What the card has too few textures
+/// for is left out: `card::Classic`.)
 pub fn all(b: &Build<'_>) -> Vec<Box<dyn ScenePass>> {
     let sky = std::sync::Arc::new(std::sync::Mutex::new(SkyShare::default()));
     let fx = std::sync::Arc::new(std::sync::Mutex::new(EffectShare::default()));
-    vec![
-        Box::new(terrain::Terrain::new(b)),
-        Box::new(models::Models::new(b)),
-        Box::new(placed_decals::PlacedDecals::new(b)),
-        Box::new(effects::Effects::new(b, fx.clone())),
-        Box::new(sprites::Sprites::new(b)),
-        Box::new(sky::Sky::new(b, sky.clone())),
-        Box::new(atmosphere::Atmo::new(b)),
-        Box::new(shapes::Wire::new(b)),
-        // The volumes of one stage before the water, as Python draws them.
-        Box::new(shapes::Tools::new(b)),
-        Box::new(water::Water::new(b, sky, fx)),
-        Box::new(glass::Glass::new(b)),
-        Box::new(fog_volumes::FogVolumes::new(b)),
-        Box::new(aids::Aids::new(b)),
-        Box::new(collision::Collision::new(b)),
-        Box::new(debug_draw::DebugDraw::new(b)),
-    ]
+    let mut all: Vec<Box<dyn ScenePass>> = Vec::new();
+    all.push(Box::new(terrain::Terrain::new(b)));
+    all.push(Box::new(models::Models::new(b)));
+    all.push(Box::new(placed_decals::PlacedDecals::new(b)));
+    if b.card.effects {
+        all.push(Box::new(effects::Effects::new(b, fx.clone())));
+    }
+    all.push(Box::new(sprites::Sprites::new(b)));
+    all.push(Box::new(sky::Sky::new(b, sky.clone())));
+    all.push(Box::new(atmosphere::Atmo::default()));
+    all.push(Box::new(shapes::Wire::new(b)));
+    // The volumes of one stage before the water, as Python draws them.
+    all.push(Box::new(shapes::Tools::new(b)));
+    all.push(Box::new(water::Water::new(b, sky, fx)));
+    all.push(Box::new(glass::Glass::new(b)));
+    if b.card.fog {
+        all.push(Box::new(fog_volumes::FogVolumes::new(b)));
+    }
+    all.push(Box::new(aids::Aids::new(b)));
+    all.push(Box::new(collision::Collision::new(b)));
+    all.push(Box::new(debug_draw::DebugDraw::new(b)));
+    all
 }
 
 #[cfg(test)]
@@ -726,6 +840,38 @@ mod tests {
             &[],
         );
         assert_eq!(p.counts(), (4, 2));
+    }
+
+    /// What is beside the view or behind the eye is not seen; what is in it,
+    /// about the eye or past every side is.
+    #[test]
+    fn sides_see_what_may_show() {
+        let cam = Camera {
+            pos: [100.0, 50.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            fov_y: 90.0,
+            near: 0.1,
+            view: None,
+            clip: None,
+        };
+        let sides = Sides::of(&cam.view_proj(1.5, 1000.0));
+        let see = |c: [f32; 3], h: f32| sides.see(c.map(|v| v - h), c.map(|v| v + h));
+        assert!(see([300.0, 50.0, 0.0], 10.0) && see([100.0, 50.0, 0.0], 10.0));
+        assert!(see([300.0, 50.0, 320.0], 40.0), "over the edge");
+        assert!(see([0.0, 0.0, 0.0], 5000.0), "all about");
+        assert!(!see([-200.0, 50.0, 0.0], 10.0), "behind");
+        assert!(!see([300.0, 50.0, 500.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
+    }
+
+    /// Classic's WGSL is without Advanced's entry points and marked lines.
+    #[test]
+    fn classic_is_given_nothing_of_advanced() {
+        let wgsl = "fn a() {}\n@fragment fn b_fs() -> f32 {\n    x\n}\n@fragment fn b_fs_hd() -> f32 {\n    if (p) { y }\n    y\n}\n\
+                    @fragment fn c_hd_blend() { z }\n//#advanced\nvar sun: f32;\n//#both\nfn d() {}\n";
+        assert_eq!(wgsl_for(true, wgsl), wgsl);
+        let classic = "fn a() {}\n@fragment fn b_fs() -> f32 {\n    x\n}\nfn d() {}\n";
+        assert_eq!(wgsl_for(false, wgsl), classic);
     }
 
     #[test]

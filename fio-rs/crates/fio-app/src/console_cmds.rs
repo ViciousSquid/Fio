@@ -1545,7 +1545,8 @@ impl App {
         };
         let _: Renderer = r;
         self.choose_renderer(r);
-        let now = self.renderer.name();
-        self.log("Info", format!("Renderer: {now}"));
+        if self.renderer == r {
+            self.log("Info", format!("Renderer: {}", r.name()));
+        }
     }
 }

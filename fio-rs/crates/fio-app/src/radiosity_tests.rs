@@ -44,7 +44,11 @@ impl Room {
     fn new() -> Option<Room> {
         let (device, queue) = device()?;
         Some(Room {
-            env: HdEnv::new(&device, &queue),
+            env: HdEnv::new(
+                &crate::later::Device::new(&device),
+                &queue,
+                no_clouds(&device, &queue),
+            ),
             device,
             queue,
             casters: vec![

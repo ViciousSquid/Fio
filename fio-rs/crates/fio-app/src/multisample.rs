@@ -92,6 +92,7 @@ const BEYOND: &str = "if (beyond(i.wp)) { discard; }";
 const CUT: &str = "if (t.a < 0.1) { discard; }";
 
 const CUT_OUT_WGSL: &str = r#"
+//#both
 var<private> cover: f32 = 1.0;
 fn sample_mask() -> u32 { return (1u << u32(cover * SAMPLES + 0.5)) - 1u; }
 struct ManyOut { @location(0) colour: vec4<f32>, @builtin(sample_mask) mask: u32 };

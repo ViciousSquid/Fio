@@ -19,6 +19,8 @@ const MIPS: u32 = 10;
 pub struct Cookies {
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
+    /// Theirs, and Advanced's environment map's.
+    pub samp: wgpu::Sampler,
     /// Layers the array has room for.
     capacity: usize,
     /// Each loaded layer's pixels with their mips (kept to fill a grown
@@ -52,9 +54,9 @@ fn array(device: &wgpu::Device, layers: usize) -> (wgpu::Texture, wgpu::TextureV
     (tex, view)
 }
 
-/// The light group's entry (binding 14).
-pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
+/// The light group's entries (bindings 14, and 12 for their sampler).
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+    let maps = wgpu::BindGroupLayoutEntry {
         binding: 14,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
@@ -63,7 +65,14 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
             multisampled: false,
         },
         count: None,
-    }
+    };
+    let samp = wgpu::BindGroupLayoutEntry {
+        binding: 12,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    };
+    [maps, samp]
 }
 
 /// `square_rgba`: the image as `SIZE x SIZE` RGBA (scaled to square, Lanczos),
@@ -109,9 +118,19 @@ fn white() -> Vec<Vec<u8>> {
 impl Cookies {
     pub fn new(device: &wgpu::Device) -> Cookies {
         let (tex, view) = array(device, 0);
+        let samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("light cookies"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         Cookies {
             tex,
             view,
+            samp,
             capacity: 0,
             layers: Vec::new(),
             bind_version: 0,
@@ -128,7 +147,9 @@ impl Cookies {
         paths: &[String],
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {
-        let want = paths.len().min(MAX_LAYERS);
+        // (As many as the card has layers for: `card::Classic`.)
+        let most = MAX_LAYERS.min(device.limits().max_texture_array_layers as usize);
+        let want = paths.len().min(most);
         if want <= self.layers.len() {
             return false;
         }
@@ -138,7 +159,7 @@ impl Cookies {
         }
         let grown = want > self.capacity;
         if grown {
-            self.capacity = want.next_power_of_two().min(MAX_LAYERS);
+            self.capacity = want.next_power_of_two().min(most);
             (self.tex, self.view) = array(device, self.capacity);
             self.bind_version += 1;
         }

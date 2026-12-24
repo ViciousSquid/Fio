@@ -93,6 +93,7 @@ mod game_saves;
 #[cfg(test)]
 mod game_saves_tests;
 mod gfx;
+mod gfx_app;
 mod gfx_start;
 mod gui_editor_canvas;
 mod gui_editor_form;
@@ -371,6 +372,10 @@ pub(crate) struct App {
     start: Option<gfx_start::Start>,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
+    /// Why there are no graphics (gfx_app.rs): Fio only says so now.
+    ended: Option<String>,
+    /// How often the graphics card was lost to Classic.
+    graphics_lost: u32,
     /// The start in greys, Play alone in colour.
     grey: fio_app::grey_start::GreyStart,
     /// The System Monitor (F3, `sysmon_ui.rs`).
@@ -404,6 +409,8 @@ pub(crate) struct App {
     pub(crate) split: split_screen::Split,
     /// The renderer the 3D view draws with (what the bottom bar shows).
     pub(crate) renderer: fio_app::renderers::Renderer,
+    /// Whose rows of Settings > Advanced the scene and the renderer have.
+    pub(crate) rows_of: fio_app::renderers::Renderer,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
     /// The Debug Console's log, laid out once per change.
@@ -489,7 +496,7 @@ impl App {
         self.sim_home();
         self.render_home();
         if let Some(g) = &self.gfx {
-            g.later.stop();
+            g.stop_making();
         }
         self.save_layout();
         self.saves.finish();
@@ -608,7 +615,14 @@ impl App {
         self.gfx = Some(done.gfx);
         self.ui.render_ms = done.ms;
         self.frame_done(done.ms);
-        if let Some(msg) = done.panic {
+        // (A frame on a card that is lost fails first; then the card says so,
+        // and `redraw` sees to it.)
+        let lost = |g: &Gfx| {
+            let _ = g.device.poll(wgpu::PollType::Poll);
+            g.trouble.said().is_some()
+        };
+        let failed = done.panic.filter(|_| !self.gfx.as_ref().is_some_and(lost));
+        if let Some(msg) = failed {
             eprintln!("fio-app: a render frame failed: {msg}");
             let text = format!("A render frame failed: {msg}");
             self.ui.status.clone_from(&text);
@@ -632,11 +646,13 @@ impl App {
         r: fio_app::renderers::Renderer,
         anisotropy: Option<u16>,
     ) {
-        if std::mem::replace(&mut self.renderer, r) != r {
+        let was = std::mem::replace(&mut self.renderer, r);
+        // (Advanced is not there until it is made: `hear_of_advanced`.)
+        let there = r == fio_app::renderers::Renderer::Classic
+            || self.gfx_home().is_none_or(|g| g.has_advanced());
+        if was != r && there {
             // `_take_over_renderer`'s toast.
-            let text = format!("Renderer: {}", r.name());
-            let console = &mut self.ui.console;
-            console.toast(ToastLevel::Success, text, Some("Renderer"));
+            self.tell_renderer(ToastLevel::Success, format!("Renderer: {}", r.name()));
         }
         if let Some(g) = self.gfx_home() {
             g.set_renderer(r);
@@ -644,7 +660,7 @@ impl App {
                 g.set_anisotropy(a);
             }
         }
-        self.apply_graphics(r);
+        self.apply_graphics();
         // Saved settings: the shadow switch too, and what the console sets.
         if anisotropy.is_some() {
             let on = fio_app::shadow_maps::read_settings(&self.ui.settings.read_text());
@@ -656,17 +672,6 @@ impl App {
                 g.set_parallax(parallax);
                 g.set_lod_bias(lod_bias);
             }
-        }
-    }
-
-    /// Settings > Advanced's rows as they stand while `drawn` draws: when
-    /// they were read, and when it takes over.
-    fn apply_graphics(&mut self, drawn: fio_app::renderers::Renderer) {
-        let graphics = self.ui.settings.graphics[drawn as usize];
-        self.scene.set_graphics(graphics);
-        if let Some(g) = self.gfx_home() {
-            g.set_graphics(graphics);
-            g.set_shadows(g.shadows_enabled(), graphics.get(Knob::ShadowSize) as u32);
         }
     }
 
@@ -1310,13 +1315,32 @@ impl App {
             r => r,
         };
         self.page.form.classic = shown == fio_app::renderers::Renderer::Classic;
-        if let Some(g) = self.gfx.as_mut().filter(|g| g.renderer() != shown) {
-            g.set_renderer(shown);
-            self.apply_graphics(shown);
+        if let Some(g) = self.gfx.as_mut().filter(|g| g.wanted() != shown) {
+            // (One that has failed says so first.)
+            if g.news.is_none() {
+                g.set_renderer(shown);
+            }
         }
-        if let Some(g) = self.gfx.as_mut() {
+        if let Some(mut g) = self.gfx.take() {
+            // Settings > Advanced's rows go with what draws: now, or once
+            // `apply` finds Advanced made.
+            if g.renderer() != self.rows_of {
+                let drawn = g.renderer();
+                self.rows_for(&mut g, drawn);
+                self.request_redraw();
+            }
             g.apply(&mut self.scene);
+            if g.renderer() != self.rows_of {
+                let drawn = g.renderer();
+                self.rows_for(&mut g, drawn);
+                self.request_redraw();
+                g.apply(&mut self.scene);
+            }
             g.apply_gui(&mut self.gui_screens);
+            self.gfx = Some(g);
+        }
+        if let Some(news) = self.gfx.as_mut().and_then(|g| g.news.take()) {
+            self.hear_of_advanced(news);
         }
     }
 
@@ -1373,6 +1397,9 @@ impl App {
         let Some(window) = self.window.clone() else {
             return;
         };
+        if self.ended.is_some() {
+            return self.end_shown(el, None);
+        }
         if let Some(o) = self.suite.take() {
             self.render_home();
             self.sync_scene();
@@ -1488,6 +1515,13 @@ impl App {
         // Everything up to here ran while the render thread drew the last
         // frame; the renderer comes back now, for this frame's uploads.
         self.render_home();
+        // The card's own callbacks may have been heard from.
+        if let Some(why) = self.gfx.as_ref().and_then(|g| g.trouble.said()) {
+            self.graphics_again(&why);
+            if self.ended.is_some() {
+                return self.end_shown(el, None);
+            }
+        }
         // The edits come home (Play's ticks stay out until the next frame).
         if !self.away_play {
             self.sim_home();
@@ -1532,7 +1566,8 @@ impl App {
                     drops.extend(lens.rows());
                 }
             }
-            // ... or its exposure easing toward the view's openness.
+            // ... or its exposure easing toward the view's openness, or it is
+            // itself still being made.
             materials_loading = g.materials_loading() || g.animating() || g.probes.waiting();
             self.ui.uploaded = std::mem::take(&mut g.uploaded_last);
             self.ui.views_drawn = g.views_drawn_last;
@@ -1738,8 +1773,7 @@ impl ApplicationHandler for App {
             .with_window_icon(window_icon(&self.root))
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
         // Where it was left; at first the whole screen (`showMaximized`).
-        let scripted =
-            self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some();
+        let scripted = self.scripted();
         let attrs = if scripted {
             attrs
         } else {
@@ -1751,7 +1785,13 @@ impl ApplicationHandler for App {
         if let Some(s) = &mut self.splash {
             s.progress(86, "Starting the graphics card");
         }
-        let mut gfx = gfx_start::finish(self.start.take(), &window);
+        let mut gfx = match gfx_start::finish(self.start.take(), &window) {
+            Ok(gfx) => gfx,
+            Err(why) => {
+                self.no_graphics(&why);
+                return self.end_shown(el, None);
+            }
+        };
         if let Some(s) = &mut self.splash {
             s.progress(
                 92,
@@ -1764,36 +1804,9 @@ impl ApplicationHandler for App {
         let machine = fio_app::machine::opened(&gfx.adapter_info);
         self.ui.settings.graphics = Graphics::read(&text);
         // `[Renderer] renderer`, or --renderer for this run only.
-        gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
-        gfx.set_hd_preset(self.opts.hd_preset);
-        let graphics = self.ui.settings.graphics[gfx.renderer() as usize];
-        gfx.set_graphics(graphics);
-        self.scene.set_graphics(graphics);
+        let renderer = self.opts.renderer.unwrap_or(self.ui.settings.renderer);
         let wanted = self.ui.settings.antialias;
-        let antialias = gfx.set_antialias(wanted);
-        gfx.set_anisotropy(self.ui.settings.anisotropy);
-        gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
-        gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
-        if self.opts.max_frames.is_some() || self.opts.bench.is_some() || self.suite.is_some() {
-            // Scripted runs draw the same frame every time.
-            gfx.wait_for_materials();
-        }
-        if scripted || self.audit.is_some() {
-            gfx_start::all(&gfx);
-        } else {
-            self.scene.sync_look(&self.ed.world, self.session.as_ref());
-            self.scene.sky.noise.want(self.scene.look.clouds.is_some());
-            let clouds = self.scene.look.clouds.is_some_and(|c| c.set);
-            gfx_start::for_map(&gfx, self.scene.terrain.enabled(), clouds);
-        }
-        let on = fio_app::shadow_maps::read_settings(&text);
-        gfx.set_shadows(on, graphics.get(Knob::ShadowSize) as u32);
-        gfx.set_vsync(self.ui.settings.vsync());
-        gfx.marks.show_links = self.ui.settings.prefs.show_connections;
-        gfx.fog = self.ui.view_distance.uniform();
-        self.renderer = gfx.renderer();
-        self.sysmon.memory = gfx.memory.source();
-        self.view_ids = gfx.view_ids();
+        let antialias = self.fit_gfx(&mut gfx, renderer);
         let max_tex = gfx.device.limits().max_texture_dimension_2d as usize;
         self.egui_state = Some(egui_winit::State::new(
             self.egui_ctx.clone(),
@@ -1837,6 +1850,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        if self.ended.is_some() {
+            return self.end_shown(el, Some(&ev));
+        }
         // (The splash's window has events too.)
         let panel = self.panels.iter().position(|p| p.window.id() == id);
         let Some(window) = panel
@@ -2416,6 +2432,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         warm_waits: false,
         start: None,
         splash: None,
+        ended: None,
+        graphics_lost: 0,
         grey: Default::default(),
         sysmon: Default::default(),
         saves: Default::default(),
@@ -2434,6 +2452,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         view_sizes: [None; gfx::UI_VIEWS],
         split: Default::default(),
         renderer: fio_app::renderers::Renderer::Classic,
+        rows_of: fio_app::renderers::Renderer::Classic,
         egui_ctx: egui::Context::default(),
         egui_state: None,
         console_log: Default::default(),
@@ -2995,6 +3014,8 @@ fn main() {
         warm_waits: false,
         start,
         splash,
+        ended: None,
+        graphics_lost: 0,
         grey: Default::default(),
         sysmon,
         kiosk: Default::default(),
@@ -3014,6 +3035,7 @@ fn main() {
         view_sizes: [None; gfx::UI_VIEWS],
         split: Default::default(),
         renderer: fio_app::renderers::Renderer::Classic,
+        rows_of: fio_app::renderers::Renderer::Classic,
         egui_ctx,
         egui_state: None,
         console_log: Default::default(),

@@ -210,16 +210,8 @@ fn the_edge_filter_touches_the_edge_alone() {
         return;
     };
     let scope = d.push_error_scope(wgpu::ErrorFilter::Validation);
-    let stand_in = picture(&d, HDR);
-    let post = crate::hd_post::Post::new(
-        &crate::later::Device::new(&d),
-        HDR,
-        RGBA,
-        stand_in.clone(),
-        stand_in,
-    );
-    let filter = crate::hd_post::EdgeFilter::new(&d, &post, RGBA);
-    let from = filter.target(&d, &q, &post, SIZE, &picture(&d, DEPTH));
+    let filter = crate::hd_post::EdgeFilter::new(&d, RGBA);
+    let from = filter.target(&d, &q, SIZE);
     let out = picture(&d, RGBA);
     let mut enc = d.create_command_encoder(&Default::default());
     let dark = wgpu::Color {
@@ -393,12 +385,14 @@ fn a_bright_edge_is_resolved_as_it_will_be_seen() {
 #[test]
 fn the_shader_for_samples_validates() {
     use wgpu::naga;
-    for subgroups in [false, true] {
-        let one = crate::gfx::shader_3d(subgroups);
+    for (subgroups, advanced) in [(false, false), (true, false), (false, true), (true, true)] {
+        let one = crate::gfx::shader_3d(subgroups, advanced);
         assert!(!one.contains("sample_mask"));
-        let src = crate::gfx::shader_3d_many(subgroups, 4);
-        assert_eq!(src.matches("cover = clamp").count(), 2);
-        assert_eq!(src.matches("let edge = fwidth(t.a)").count(), 2);
+        let src = crate::gfx::shader_3d_many(subgroups, advanced, 4);
+        // (Classic's has its own edge alone.)
+        let edges = 1 + usize::from(advanced);
+        assert_eq!(src.matches("cover = clamp").count(), edges);
+        assert_eq!(src.matches("let edge = fwidth(t.a)").count(), edges);
         let module = naga::front::wgsl::parse_str(&src)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
         naga::valid::Validator::new(

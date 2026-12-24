@@ -515,7 +515,7 @@ mod tests {
     /// maps" and hold the scales: a table of noughts would name slot 0.
     #[test]
     fn without_maps_every_surface_is_flat() {
-        let Some(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
+        let Ok(card) = crate::gfx::Card::open(wgpu::Instance::default(), None) else {
             eprintln!("no adapter: skipped");
             return;
         };
@@ -536,24 +536,31 @@ mod tests {
     fn the_3d_shader_validates() {
         use wgpu::naga;
         for subgroups in [false, true] {
-            let src = crate::gfx::shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL;
-            let module = naga::front::wgsl::parse_str(&src)
-                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            let caps = if subgroups {
-                naga::valid::Capabilities::all()
-            } else {
-                naga::valid::Capabilities::default()
-            };
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
-                .subgroup_stages(naga::valid::ShaderStages::all())
-                .subgroup_operations(naga::valid::SubgroupOperationSet::all())
-                .validate(&module)
-                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            for entry in ["vs_hd", "fs_hd", "vs", "fs"] {
-                assert!(
-                    module.entry_points.iter().any(|e| e.name == entry),
-                    "{entry}"
-                );
+            for advanced in [false, true] {
+                let src = crate::gfx::shader_3d(subgroups, advanced)
+                    + &crate::passes::wgsl_for(advanced, crate::gui_gfx::GUI_WGSL);
+                let module = naga::front::wgsl::parse_str(&src)
+                    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+                let caps = if subgroups {
+                    naga::valid::Capabilities::all()
+                } else {
+                    naga::valid::Capabilities::default()
+                };
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
+                    .subgroup_stages(naga::valid::ShaderStages::all())
+                    .subgroup_operations(naga::valid::SubgroupOperationSet::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+                // Classic's has nothing of Advanced's.
+                for (entry, both) in [
+                    ("vs_hd", false),
+                    ("fs_hd", false),
+                    ("vs", true),
+                    ("fs", true),
+                ] {
+                    let there = module.entry_points.iter().any(|e| e.name == entry);
+                    assert_eq!(there, advanced || both, "{entry}");
+                }
             }
         }
     }

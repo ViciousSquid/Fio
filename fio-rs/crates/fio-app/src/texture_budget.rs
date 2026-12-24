@@ -379,6 +379,14 @@ impl Places {
         }
     }
 
+    /// An array holds `longest` pictures. Whether that is news;
+    /// [`Places::settle`] is to follow.
+    pub fn hold_to(&mut self, longest: u32) -> bool {
+        let news = self.longest != longest;
+        self.longest = longest;
+        news
+    }
+
     /// Fit them in what they may take. Whether any is kept elsewhere now;
     /// a few compares when all fit.
     pub fn settle(&mut self) -> bool {
