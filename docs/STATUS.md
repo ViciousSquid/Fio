@@ -37,6 +37,16 @@ smooth_scene.rs` holds each pass to it. The passes that follow what changed look
 rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
 steps it is put back.
 
+**Office_1970s has wide corridors (owner, 2026-12-24).** 224 units, as in Office_Floor (the main ones were 116), with 72 by 140
+doorways or wider; what stood in the way of a corridor or a doorway was moved. **Nothing past the streaming radius (2,048,
+`bigworldsettings`) can be seen**: fire doors that open by themselves divide the corridors and the two halls. Counted on a
+grid of standing places, sight lines longer than 2,048: 2,971 places before, none now, a door being open included when one
+stands within 200 of it. Python's recordings are of the map as it was, kept in
+`tests/diff/fixtures/assets/recorded_maps.fiopak` (`fio_diff::map_file`). A door's `door_speed` is the way its free edge goes in
+a second, not degrees. **Found and not changed, being the engine:** a swinging leaf that stops against a player can push them
+sideways and through the floor (72 wide, `door_speed` 300, walked at straight); the map's leaves are quick enough to be out
+of the way.
+
 **One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
 (`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s is open and playing sooner, for
 a third less processor time; every bound, triangle and drawn vertex is the same bits. THREADING.md has the numbers.

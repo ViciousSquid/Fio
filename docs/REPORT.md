@@ -135,7 +135,8 @@ Detail: [PERFORMANCE.md](PERFORMANCE.md). Lower is better.
 
 * **Timed on a real graphics card**, the owner's MacBook (Apple M5), 1920x1080,
   Classic and Advanced: five of the six maps tried take 1.0 to 2.8 ms and 1.8 to 7.2 ms a picture.
-  **The office takes 31 and 45 ms** (section 6, item 1). Antialiasing of 2, 4 and 8
+  **The office took 31 and 45 ms, and takes 12 and 21** since models out of the camera's
+  view are left out: in Play 60 pictures a second in Classic and 52 in Advanced, for 27 and 18. Antialiasing of 2, 4 and 8
   samples works there; radiosity makes no difference that can be measured.
   The tables: [PERFORMANCE.md](PERFORMANCE.md), "On a real graphics card".
 
@@ -144,10 +145,9 @@ that truly has too little; a driver's own refusal of a shader.
 
 ## 6. What is left, the most worthwhile first
 
-1. **Models behind the camera are drawn.** Only distance leaves a model out, not
-   direction. On the office that is up to 49 million triangles a picture, of which about a
-   third are in view, and it is why that map runs at 27 pictures a second in
-   Classic and 18 in Advanced on an Apple M5. Brushes are already left out this way.
+1. **The office's dearest models have no simpler shape for far away**: 329 terminals
+   of 28,766 triangles and 416 chairs of 16,612. That map is the one that still
+   takes Advanced longer than a sixtieth of a second on an Apple M5.
 2. **The 2D views' wireframes**: all 9,077 are placed again when one prop moves
    in the editor, 0.7 ms.
 3. **GUI screens near the player** read 2,400 records a frame of Play, since

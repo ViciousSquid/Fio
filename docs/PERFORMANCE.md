@@ -369,6 +369,20 @@ held to 60 pictures a second:
 
 Ticks were 60 a second in all four.
 
+**Since then, models out of the camera's view are left out** (`452926c1`). The same
+Mac and program settings, the two builds turn about, medians in ms:
+
+| Map | Classic, before | now | Advanced, before | now |
+|---|---|---|---|---|
+| **Office_1970s**, 1920x1080 | 31.3 | **11.8** | 44.5 | **20.7** |
+| Office_1970s at 960x540 | 31.1 | 10.8 | 39.5 | 15.9 |
+| Office_1970s at 320x180 | 30.7 | 10.5 | 37.6 | 13.3 |
+| Office_1970s in Play, whole window | 27 a second | 60 a second | 18 a second | 52 a second |
+
+The other five maps take what they took. All of it is of the office map as it was on
+that day; its corridors were widened after, and it has not been timed since. The
+text and the table below are of the build before.
+
 **The office is slow for its models, not its pixels.** A picture 36 times smaller
 takes Classic the same time. With Object distance at 25 % it takes 9.7 ms for
 35.4 in Classic and 17.7 for 45.2 in Advanced; no other row takes off more than a

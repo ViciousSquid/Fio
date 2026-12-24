@@ -387,7 +387,8 @@ fn the_inspect_window_shows_pythons_rows() {
     let fixture = fio_json::parse_bytes(&text).unwrap();
     let mut seen = 0;
     for (map, want) in fixture.as_object().unwrap().iter() {
-        let w = fio_app::mapview::load_world(&format!("{root}/maps/{map}.json")).unwrap();
+        let file = fio_diff::map_file(format!("{root}/maps/{map}.json").as_ref());
+        let w = fio_app::mapview::load_world(file.to_str().unwrap()).unwrap();
         for (id, want) in want.as_object().unwrap().iter() {
             let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else {
                 panic!("{map} {id}")

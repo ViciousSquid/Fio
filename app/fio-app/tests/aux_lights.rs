@@ -122,7 +122,7 @@ fn shipped_maps_are_lit_as_pythons() {
         let map = if &**name == "made" {
             doc.get("made").unwrap().clone()
         } else {
-            fio_json::parse_bytes(&fio_format::pack_maps::read(&root.join(format!("maps/{}.json", &**name))).unwrap()).unwrap()
+            fio_json::parse_bytes(&fio_format::pack_maps::read(&fio_diff::map_file(&root.join(format!("maps/{}.json", &**name)))).unwrap()).unwrap()
         };
         let mut world = fio_editor::Editor::load_doc(
             &map,

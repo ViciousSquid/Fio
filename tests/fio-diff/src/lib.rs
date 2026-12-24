@@ -104,13 +104,13 @@ pub fn workspace_root() -> PathBuf {
 }
 
 /// The file of the map `path`: where it says, or, for a map that is shipped
-/// no more, where it is kept because Python's recordings are of it
-/// (`tests/diff/fixtures/maps`).
+/// no more, or has changed since, where it is kept because Python's recordings
+/// are of it (`tests/diff/fixtures/maps`, or a pack in `../assets` there).
 pub fn map_file(path: &Path) -> PathBuf {
     let kept = path
         .file_name()
         .map(|name| workspace_root().join("tests/diff/fixtures/maps").join(name));
-    kept.filter(|kept| kept.is_file())
+    kept.filter(|kept| fio_format::pack_maps::is_file(kept))
         .unwrap_or_else(|| path.to_path_buf())
 }
 

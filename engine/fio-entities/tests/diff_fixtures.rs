@@ -104,9 +104,9 @@ fn map_round_trips_match_python() {
             .and_then(Value::as_str)
             .unwrap()
             .to_string();
-        // (One no longer shipped is kept with the recordings.)
+        // (One no longer shipped, or changed since, is kept with the recordings.)
         let kept = repo().join("tests/diff/fixtures/maps").join(&name);
-        let file = if kept.is_file() {
+        let file = if fio_format::pack_maps::is_file(&kept) {
             kept
         } else {
             repo().join("maps").join(&name)
