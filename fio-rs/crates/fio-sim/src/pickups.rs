@@ -79,7 +79,7 @@ use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::combat::Arms;
 use crate::gameplay::Gameplay;
@@ -147,10 +147,6 @@ pub const SPRITE_CAMERA_FACING: f32 = -10000.0;
 /// The type tokens of `PROP_TYPES`.
 pub const PROP_KIND: &str = "prop";
 pub const PROP_PHYSICS_KIND: &str = "propphysics";
-
-fn is_prop_kind(kind: &str) -> bool {
-    kind == PROP_KIND || kind == PROP_PHYSICS_KIND
-}
 
 fn truthy(p: &Map, key: &str) -> bool {
     p.get(key).is_some_and(Value::truthy)
@@ -642,7 +638,7 @@ impl Pickups {
     pub fn start(world: &mut World, log: &mut WriteLog) -> Pickups {
         for r in 0..world.things.len() {
             // Scenery (a plain Prop) is never collected.
-            if &*world.things.kind[r] != PROP_PHYSICS_KIND {
+            if world.things.kinds[r] != Kind::PropPhysics {
                 continue;
             }
             let collected = world.things.props[r].get("collect_collected");
@@ -668,7 +664,7 @@ impl Pickups {
         self.cells.clear();
         self.max_reach = DEFAULT_CARRY_REACH;
         for r in 0..t.len() {
-            if is_prop_kind(&t.kind[r]) {
+            if t.kinds[r].is_prop() {
                 let h = t.handle(r);
                 self.props.push(h);
                 self.cells.file(h, t.pos[r].x, t.pos[r].z);
@@ -683,7 +679,8 @@ impl Pickups {
         fio_prof::scope!("props listed");
         let t = &world.things;
         let same = t.len() == self.thing_count && world.thing_epoch == self.thing_epoch;
-        if same && self.props.iter().all(|&h| t.row(h).is_some()) {
+        if same {
+            debug_assert!(self.props.iter().all(|&h| t.row(h).is_some()));
             return;
         }
         self.thing_count = t.len();
@@ -700,7 +697,7 @@ impl Pickups {
             }
         }
         for r in 0..t.len() {
-            if !is_prop_kind(&t.kind[r]) {
+            if !t.kinds[r].is_prop() {
                 continue;
             }
             let h = t.handle(r);
@@ -2140,7 +2137,7 @@ pub(crate) fn supply_at(
     let r = world
         .things
         .row(h)
-        .filter(|&r| is_prop_kind(&world.things.kind[r]))?;
+        .filter(|&r| world.things.kinds[r].is_prop())?;
     let lacks =
         |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
     let wanted = match supply_of(world, h, &players.arms)? {

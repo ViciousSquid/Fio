@@ -45,7 +45,7 @@ use fio_logic::{EntityKind, EntityRef, OutputConnection, StoreRegistry};
 use fio_math::DVec3;
 use fio_physics::MoverRuntime;
 use fio_world::journal::{Cursor, Drained};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::movers::{
@@ -1305,12 +1305,12 @@ impl<'a> TriggerHost for Host<'a> {
     fn actors(&self, who: ActorCategory, reach: &Reach) -> Vec<(EntityRef, [f64; 3])> {
         let kind = match who {
             ActorCategory::Player => return Vec::new(),
-            ActorCategory::Props => "propphysics",
-            ActorCategory::Monsters => "monster",
+            ActorCategory::Props => Kind::PropPhysics,
+            ActorCategory::Monsters => Kind::Monster,
         };
         let t = &self.world.things;
-        (0..t.len())
-            .filter(|&r| &*t.kind[r] == kind && !t.disabled(r))
+        t.of_kind(kind)
+            .filter(|&r| !t.disabled(r))
             .map(|r| (r, t.pos[r].to_array()))
             .filter(|&(_, pos)| reach.has(pos))
             .filter_map(|(r, pos)| {

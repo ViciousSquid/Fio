@@ -27,7 +27,7 @@
 use fio_ai::rng::PyRandom;
 use fio_json::Map;
 use fio_logic::pystr::{py_float_of, py_str};
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 /// `FAMILY_FIRE` ... `FAMILY_PARTICLES`.
 pub const FAMILY_FIRE: u8 = 0;
@@ -141,10 +141,8 @@ impl EffectStore {
         self.returns.clear();
         self.rows.clear();
         let t = &world.things;
-        for r in 0..t.len() {
-            if &*t.kind[r] == EFFECT_KIND {
-                self.append(world, t.handle(r), rng);
-            }
+        for r in t.of_kind(Kind::Effect) {
+            self.append(world, t.handle(r), rng);
         }
         self.generation += 1;
     }
@@ -292,10 +290,7 @@ impl EffectStore {
             self.generation += 1;
         }
         let t = &world.things;
-        for r in 0..t.len() {
-            if &*t.kind[r] != EFFECT_KIND {
-                continue;
-            }
+        for r in t.of_kind(Kind::Effect) {
             let h = t.handle(r);
             match self.index_of(h) {
                 None => {

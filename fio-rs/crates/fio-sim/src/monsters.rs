@@ -30,8 +30,7 @@
 use fio_ai::blow::{Blow, By};
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
-    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND,
-    PATH_NODE_KIND,
+    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn,
 };
 use fio_ai::projectile::{owner_key, ProjectileStore};
 use fio_ai::rng::PyRandom;
@@ -39,7 +38,7 @@ use fio_ai::{Cx, MonsterAi};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use std::path::Path;
 
@@ -386,8 +385,7 @@ impl MonsterHost for Host<'_> {
     }
     fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
         let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
-        let r = world.things.row(h)?;
-        (&*world.things.kind[r] == PATH_NODE_KIND).then_some(h)
+        world.things.is_a(h, Kind::PathNode).then_some(h)
     }
     fn find_entity(&self, _world: &World, name: &str) -> Option<Handle> {
         self.index.thing_handle(self.index.find_by_name(name)?)
@@ -411,6 +409,8 @@ pub struct Monsters {
     thing_count: usize,
     /// `World::thing_epoch` when the list was last read.
     thing_epoch: u64,
+    /// `ThingStore::rekinded` then.
+    rekinded: u64,
     /// Each monster's record and position as the write log last saw them.
     shadow: Vec<Map>,
     /// The record's revision when it was last compared with its shadow
@@ -454,6 +454,7 @@ impl Monsters {
             handles,
             thing_count: 0,
             thing_epoch: 0,
+            rekinded: 0,
             shadow: Vec::new(),
             shadow_rev: Vec::new(),
             places: Default::default(),
@@ -578,6 +579,7 @@ impl Monsters {
         fio_prof::scope!("monsters listed");
         self.thing_count = world.things.len();
         self.thing_epoch = world.thing_epoch;
+        self.rekinded = world.things.rekinded;
         (self.takers, self.droppers) = (None, None);
         self.places.clear();
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
@@ -601,15 +603,10 @@ impl Monsters {
         world.things.len() != self.thing_count || world.thing_epoch != self.thing_epoch
     }
 
-    /// Re-read the monster list when things came or went.
+    /// Re-read the monster list when things came, went or became others.
     fn refresh(&mut self, world: &World) {
-        let t = &world.things;
-        if !self.things_changed(world)
-            && self
-                .handles
-                .iter()
-                .all(|&h| t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND))
-        {
+        if !self.things_changed(world) && self.rekinded == world.things.rekinded {
+            debug_assert_eq!(self.handles, monster_handles(world));
             return;
         }
         self.handles = monster_handles(world);
