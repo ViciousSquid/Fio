@@ -683,15 +683,18 @@ impl AuxLights {
             let spawned = std::thread::Builder::new()
                 .name("fio-screen-light".into())
                 .spawn(move || {
-                    fio_par::background(|| {
-                        let (mut baker, mut assets) =
-                            (Baker::new(&root), fio_sim::assets::Assets::new(&root));
-                        for job in jobs {
-                            if done.send(measure(&mut baker, &mut assets, job)).is_err() {
-                                break;
-                            }
+                    let (mut baker, mut assets) =
+                        (Baker::new(&root), fio_sim::assets::Assets::new(&root));
+                    for job in jobs {
+                        // (The pool for the measuring alone, never for the
+                        // wait between: a loader that waits on the pool takes
+                        // up what is queued there, and would never come back
+                        // from a loop without an end.)
+                        let found = fio_par::background(|| measure(&mut baker, &mut assets, job));
+                        if done.send(found).is_err() {
+                            break;
                         }
-                    })
+                    }
                 });
             if let Err(e) = spawned {
                 eprintln!("[Screen light] {e}");
@@ -819,5 +822,44 @@ impl AuxLights {
         self.brushes = brushes;
         self.version += 1;
         self.lamps_version += (reach(&self.rows) != before) as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    /// The worker waits for its next job on its own thread: the background
+    /// pool's are all there for who decodes and parses on them.
+    #[test]
+    fn measuring_holds_no_background_worker() {
+        let mut lights = AuxLights::new();
+        lights.root = std::env::temp_dir();
+        lights.ask(Job::Film("no such film.gif".into(), None));
+        let (_, found) = lights.worker.as_ref().expect("it is measured apart");
+        assert!(found.recv_timeout(Duration::from_secs(60)).is_ok());
+        // One job a worker, each waiting till all have begun.
+        let workers = fio_par::background(fio_par::threads);
+        let begun = Arc::new((Mutex::new(0), Condvar::new()));
+        let jobs: Vec<_> = (0..workers)
+            .map(|_| {
+                let begun = begun.clone();
+                std::thread::spawn(move || {
+                    fio_par::background(|| {
+                        let mut n = begun.0.lock().unwrap();
+                        *n += 1;
+                        begun.1.notify_all();
+                        let all = |n: &mut usize| *n < workers;
+                        let wait = Duration::from_secs(60);
+                        let (n, _) = begun.1.wait_timeout_while(n, wait, all).unwrap();
+                        *n == workers
+                    })
+                })
+            })
+            .collect();
+        let met = jobs.into_iter().all(|j| j.join().unwrap());
+        assert!(met, "a background worker is held");
     }
 }
