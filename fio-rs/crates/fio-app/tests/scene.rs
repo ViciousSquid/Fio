@@ -842,10 +842,238 @@ fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
     assert_eq!(written_3d(&mut s), ([0, 0, 4], 36));
     let (lo, hi) = drawn_bounds(&s);
     assert_eq!((lo[1], hi[1]), (0.0, 56.0));
-    // Stop: its own row again. (The four are given up, and say nothing.)
+    // Stop: its own row again. (The four are given up, and not written.)
     assert!(s.sync_brush_poses(&ed.world, None));
-    assert_eq!(written_3d(&mut s), ([0, 0, 5], 36));
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
     assert_eq!(s.triangles(), all);
+}
+
+/// Three walls of a kind, the first of them hidden and gone to the disk, and
+/// its record.
+fn one_on_the_disk() -> (Editor, Scene, fio_json::Map) {
+    let doc = fio_json::parse(
+        r#"{"version":5,"brushes":[
+            {"id":"a","pos":[0,16,0],"size":[64,32,16]},
+            {"id":"b","pos":[500,16,0],"size":[64,32,16]},
+            {"id":"c","pos":[900,16,0],"size":[64,32,16]}],"things":[]}"#,
+    )
+    .unwrap();
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
+    .unwrap();
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s).0, [3 * 36, 1 + 3 * 6, 1 + 3]);
+    ed.world.park_brushes([0], true);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    let h = ed.world.brushes.handle(0);
+    let away = ed.world.page_out_brush(h, Default::default()).unwrap();
+    // The scene looks when something changes: the next one's row is all
+    // that is written.
+    for parked in [true, false] {
+        ed.world.park_brushes([1], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    }
+    (ed, s, away)
+}
+
+/// The chunks to draw as the renderer has them after `s`'s last changes.
+fn chunks(s: &Scene) -> Vec<[f32; 8]> {
+    let mut c = fio_app::cull::ChunkBounds::default();
+    c.update(s.pools.tables(), &[0..s.pools.tris.data.len()]);
+    c.rows
+}
+
+/// A hidden brush that goes to the disk writes nothing in the 3D tables. Its
+/// corners lie there still: they are in no chunk's box or draw, no triangle
+/// or shadow of the scene's.
+#[test]
+fn a_brush_gone_to_the_disk_writes_nothing_and_is_not_drawn() {
+    let (mut ed, mut s, away) = one_on_the_disk();
+    let stale = |s: &Scene| {
+        let t = s.pools.tables();
+        let at = |c: &fio_app::mesh_table::Corner| c.face != 0 && c.pos[0].abs() < 100.0;
+        (0..t.corners.len())
+            .filter(|&i| at(&t.corners[i]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(stale(&s).len(), 36, "still there");
+    let t = s.pools.tables();
+    assert!(stale(&s)
+        .iter()
+        .all(|&i| !t.shown(i) && t.corner(i).is_none()));
+    assert_eq!((s.triangle_count(), s.triangles().len()), (24, 24));
+    // Its corners were the first: the one chunk's draw begins after them.
+    let [row] = chunks(&s)[..] else { panic!() };
+    assert_eq!((row[7], row[3]), (36.0, 72.0));
+    assert!(row[0] > 400.0, "nor in its box: {row:?}");
+    let casters: Vec<u32> = s.shadow_casters().map(|(slot, _)| slot).collect();
+    assert_eq!(casters, [1, 2]);
+    // Back as it was, it is shown again by its row alone.
+    let h = ed.world.brushes.handle(0);
+    assert!(ed.world.page_in_brush(h, away));
+    ed.world.park_brushes([0], false);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+    assert_eq!(s.triangle_count(), 36);
+    same_as_fresh(&s, &mut ed);
+}
+
+/// What another brush writes over part of the corners a brush left shows
+/// nothing of the rest, whose faces and row are nobody else's until all of
+/// them are written over.
+#[test]
+fn a_row_is_not_given_away_while_a_corner_left_behind_leads_to_it() {
+    let (mut ed, mut s, away) = one_on_the_disk();
+    // A wedge has fewer corners than the box that went.
+    let add = |ed: &mut Editor, text: &str| {
+        let rec = fio_json::parse(text).unwrap();
+        ed.world.add_brush(rec.as_object().unwrap().clone())
+    };
+    let wedge = r#"{"pos":[1500,16,0],"size":[64,32,16],"geometry":{"planes":[
+        {"n":[1,0,0],"d":32},{"n":[-1,0,0],"d":32},{"n":[0,-1,0],"d":16},
+        {"n":[0,0,-1],"d":8},{"n":[0,0.4472136,0.8944272],"d":0}]}}"#;
+    add(&mut ed, wedge);
+    s.sync(&mut ed.world, &[]);
+    let n = s.pools.tris.data.len();
+    assert_eq!(n, 3 * 36, "it lies where the box did");
+    let ([corners, faces, objects], _) = written_3d(&mut s);
+    assert!((1..36).contains(&corners) && faces > 0 && objects == 1);
+    // The box's corners that are left lead to its row, which is off; no
+    // face that is shown leads there.
+    let t = s.pools.tables();
+    let row = |i: usize| t.faces[t.corners[i].face as usize].object;
+    let left: Vec<usize> = (corners..36).collect();
+    assert!(left.iter().all(|&i| !t.shown(i) && t.corner(i).is_none()));
+    let off = row(corners);
+    let shown = (0..n).filter(|&i| t.shown(i));
+    assert!(shown.into_iter().all(|i| row(i) != off));
+    let ends = |x: f32| x > 400.0;
+    assert!(chunks(&s).iter().all(|c| c[3] == 0.0 || ends(c[0])));
+    // It is made again elsewhere, and is not what lies half there.
+    let h = ed.world.brushes.handle(0);
+    assert!(ed.world.page_in_brush(h, away));
+    ed.world.park_brushes([0], false);
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(written_3d(&mut s).0, [36, 6, 1]);
+    same_as_fresh(&s, &mut ed);
+}
+
+/// Brushes hidden, sent to the disk, brought back, moved, deleted, selected
+/// and filtered in any order: the tables show what a scene made now shows, a
+/// copy kept by the uploads alone is the tables, and chunks followed by what
+/// changed are those worked out afresh. So too when most has gone and the
+/// rest is laid out again.
+#[test]
+fn whatever_happens_the_tables_show_what_is_there() {
+    use fio_app::filters::group;
+    fn follow<T: Copy + PartialEq + std::fmt::Debug>(
+        copy: &mut Vec<T>,
+        data: &[T],
+        up: Uploads,
+    ) -> Vec<std::ops::Range<usize>> {
+        let ranges = match up {
+            Uploads::None => Vec::new(),
+            Uploads::Full => vec![0..data.len()],
+            Uploads::Ranges(r) => r,
+        };
+        let fill = data.first().copied();
+        copy.resize(data.len(), fill.unwrap());
+        for r in &ranges {
+            copy[r.clone()].copy_from_slice(&data[r.clone()]);
+        }
+        assert!(*copy == data, "a change that was not told");
+        ranges
+    }
+    let mut ed = editor("Office_Floor.json");
+    let mut s = Scene::new();
+    let mut bounds = fio_app::cull::ChunkBounds::default();
+    let (mut corners, mut faces, mut objects) = (Vec::new(), Vec::new(), Vec::new());
+    let mut away: Vec<(fio_world::Handle, fio_json::Map)> = Vec::new();
+    let (mut seed, mut whole) = (11u32, 0);
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 12) as usize % n
+    };
+    for round in 0..120 {
+        // A run of neighbours, as a cell is.
+        let n = ed.world.brushes.len();
+        let (from, many) = (next(n), next(40) + 1);
+        let rows: Vec<usize> = (from..(from + many).min(n)).collect();
+        let here = |ed: &Editor, r: usize| !ed.world.brushes.is_away(r);
+        let (rows, what) = match round {
+            80 => ((0..n * 3 / 4).collect(), 0),
+            81 => ((0..n).collect(), 2),
+            _ => (rows, next(8)),
+        };
+        match what {
+            0 | 1 => ed.world.park_brushes(rows, true),
+            2 | 3 => {
+                for r in rows {
+                    let h = ed.world.brushes.handle(r);
+                    if ed.world.brushes.is_parked(r) {
+                        let rec = ed.world.page_out_brush(h, Default::default());
+                        away.extend(rec.map(|rec| (h, rec)));
+                    }
+                }
+            }
+            4 | 5 => {
+                for (h, rec) in away.drain(..away.len().min(many)) {
+                    assert!(ed.world.page_in_brush(h, rec));
+                    let r = ed.world.brushes.row(h).unwrap();
+                    ed.world.park_brushes([r], next(4) == 0);
+                }
+            }
+            6 => {
+                for r in rows {
+                    if !here(&ed, r) {
+                        continue;
+                    }
+                    let h = ed.world.brushes.handle(r);
+                    let p = ed.world.brushes.pos[r];
+                    let at = fio_json::Value::vec3([p.x + 32.0, p.y, p.z]);
+                    ed.world.brush_record_mut(h).unwrap().insert("pos", at);
+                    ed.world.commit_brush(h, fio_world::journal::MOVED);
+                }
+            }
+            _ => {
+                if here(&ed, from) {
+                    let h = ed.world.brushes.handle(from);
+                    ed.world.remove_brush(h);
+                }
+            }
+        }
+        let selected = fio_world::ObjectRef::Brush(ed.world.brushes.handle(next(n - 1)));
+        let selection = [selected];
+        let selection = &selection[..next(2)];
+        s.sync(&mut ed.world, selection);
+        let mask = if round % 9 == 8 { 1 << group::WORLD } else { 0 };
+        s.set_filter_mask(mask);
+        let p = &mut s.pools;
+        let up = p.tris.take_uploads();
+        whole += usize::from(up == Uploads::Full);
+        let mut changed = follow(&mut corners, &p.tris.data, up);
+        let up = p.faces.take_uploads();
+        follow(&mut faces, &p.faces.data, up);
+        let up = p.objects.take_uploads();
+        follow(&mut objects, &p.objects.data, up);
+        changed.extend(p.take_turned());
+        bounds.update(p.tables(), &changed);
+        assert!(bounds.rows == chunks(&s), "round {round}: the chunks");
+        if round % 6 == 5 {
+            let mut fresh = Scene::new();
+            fresh.set_filter_mask(mask);
+            fresh.sync(&mut ed.world, selection);
+            assert!(sorted(&s) == sorted(&fresh), "round {round}");
+        }
+    }
+    assert!(whole >= 2, "nothing was laid out again");
 }
 
 /// A filter put on and off gives what it shows again the spans it retired:

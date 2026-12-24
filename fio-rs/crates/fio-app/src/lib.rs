@@ -69,6 +69,7 @@ pub mod page_data;
 pub mod pause_menu;
 pub use fio_sim::pil_resize;
 pub mod crash_log;
+pub mod holes;
 pub mod inspect;
 pub mod mesh_table;
 pub mod mirror_views;

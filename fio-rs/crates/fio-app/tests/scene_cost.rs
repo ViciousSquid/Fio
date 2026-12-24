@@ -44,34 +44,62 @@ fn held(s: &Scene) -> (usize, usize) {
         .fold((0, 0), |a, r| (a.0 + r.1, a.1 + r.3))
 }
 
-/// (writes, bytes, whole pools) the next frame's upload is, ranges less than
-/// 1 KB apart written as one (`uploads::joined`).
-fn uploads(s: &mut Scene) -> (usize, usize, usize) {
-    let mut out = (0, 0, 0);
-    let mut take = |up: Uploads, len: usize, size: usize| match up {
-        Uploads::None => {}
-        Uploads::Full => {
-            out = (out.0 + 1, out.1 + len * size, out.2 + 1);
-        }
-        Uploads::Ranges(r) => {
-            let mut end = None;
-            for r in r {
-                let gap = end.map(|e| (r.start - e) * size).filter(|g| *g < 1024);
-                out.0 += usize::from(gap.is_none());
-                out.1 += gap.unwrap_or(0) + r.len() * size;
-                end = Some(r.end);
+/// What the next frame's upload is: every range a write, as they are marked;
+/// and with those less than 1 KB apart written as one, which is what the
+/// renderer does (`uploads::joined`).
+#[derive(Clone, Default)]
+struct Written {
+    /// (writes, bytes) of each pool, in the order of [`POOLS`].
+    each: [(usize, usize); POOLS.len()],
+    joined: (usize, usize),
+    whole: usize,
+}
+
+const POOLS: [&str; 6] = [
+    "corners", "faces", "objects", "2D fills", "2D lines", "overlay",
+];
+
+impl Written {
+    fn all(&self) -> (usize, usize) {
+        let sum = |a: (usize, usize), b: &(usize, usize)| (a.0 + b.0, a.1 + b.1);
+        self.each.iter().fold((0, 0), sum)
+    }
+}
+
+fn uploads(s: &mut Scene) -> Written {
+    let mut out = Written::default();
+    let mut take = |pool: usize, up: Uploads, len: usize, size: usize| {
+        let whole = 0..len;
+        let ranges = match up {
+            Uploads::None => return,
+            Uploads::Full => {
+                out.whole += 1;
+                vec![whole]
             }
+            Uploads::Ranges(r) => r,
+        };
+        let mut end = None;
+        for r in ranges {
+            out.each[pool].0 += 1;
+            out.each[pool].1 += r.len() * size;
+            let gap = end.map(|e| (r.start - e) * size).filter(|g| *g < 1024);
+            out.joined.0 += usize::from(gap.is_none());
+            out.joined.1 += gap.unwrap_or(0) + r.len() * size;
+            end = Some(r.end);
         }
     };
     let p = &mut s.pools;
-    take(p.tris.take_uploads(), p.tris.data.len(), 24);
-    take(p.faces.take_uploads(), p.faces.data.len(), 32);
-    take(p.objects.take_uploads(), p.objects.data.len(), 16);
+    take(0, p.tris.take_uploads(), p.tris.data.len(), 24);
+    take(1, p.faces.take_uploads(), p.faces.data.len(), 32);
+    take(2, p.objects.take_uploads(), p.objects.data.len(), 16);
     for f in &mut p.fills {
-        take(f.take_uploads(), f.data.len(), 24);
+        take(3, f.take_uploads(), f.data.len(), 24);
     }
-    for f in p.segs.iter_mut().chain(&mut p.overlay) {
-        take(f.take_uploads(), f.data.len(), 36);
+    for f in &mut p.segs {
+        take(4, f.take_uploads(), f.data.len(), 36);
+    }
+    for f in &mut p.overlay {
+        take(5, f.take_uploads(), f.data.len(), 36);
     }
     out
 }
@@ -162,12 +190,15 @@ fn play_frames() {
         "brushes made",
         "writes",
         "KB written",
+        "writes, joined",
+        "KB, joined",
         "caster writes",
         "corners live",
         "corners in view",
     ];
     let mut cols: Vec<Vec<f64>> = vec![Vec::new(); names.len()];
     let mut whole = 0;
+    let mut tables = [(0, 0); POOLS.len()];
     for t in 0..frames {
         // From one end of the map to the other, a stop every 80 ticks.
         if t % 80 == 0 {
@@ -202,7 +233,8 @@ fn play_frames() {
         }
         let shadows = lap();
         let made = scene.rebuilt_last;
-        let (n, bytes, full) = uploads(&mut scene);
+        let up = uploads(&mut scene);
+        let (n, bytes) = up.all();
         let caster_writes = casters.take_uploads().map_or(0, |r| r.len());
         if t == 0 {
             println!(
@@ -211,7 +243,10 @@ fn play_frames() {
             );
             continue;
         }
-        whole += full;
+        whole += up.whole;
+        for (sum, one) in tables.iter_mut().zip(up.each) {
+            *sum = (sum.0 + one.0, sum.1 + one.1);
+        }
         let (live, seen) = corners(&scene, &session.render_eye());
         let row = [
             sync,
@@ -221,6 +256,8 @@ fn play_frames() {
             made as f64,
             n as f64,
             bytes as f64 / 1024.0,
+            up.joined.0 as f64,
+            up.joined.1 as f64 / 1024.0,
             caster_writes as f64,
             live,
             seen,
@@ -239,6 +276,14 @@ fn play_frames() {
     );
     for (name, c) in names.iter().zip(&mut cols) {
         println!("{name:<16} {}", spread(c));
+    }
+    for (name, (n, bytes)) in POOLS.iter().zip(tables) {
+        let mean = |v: usize| v as f64 / (frames - 1) as f64;
+        println!(
+            "{name:<16} writes {:.2}, KB {:.2} a frame",
+            mean(n),
+            mean(bytes) / 1024.0
+        );
     }
     let (n, retired) = held(&scene);
     println!("pools: {n} elements, {retired} retired");
@@ -272,7 +317,7 @@ fn filters_put_on_and_off() {
         s.set_filter_mask(0);
         let on = from.elapsed().as_secs_f64() * 1e3;
         s.sync(&mut ed.world, &[]);
-        let (n, bytes, _) = uploads(&mut s);
+        let (n, bytes) = uploads(&mut s).all();
         println!("round {round}: {:?} held, retired; hidden in {off:.2} ms, shown in {on:.2} ms; {n} writes, {} KB", held(&s), bytes / 1024);
     }
 }
