@@ -345,9 +345,11 @@ last drawing of each view, not of a frame that only repaints the interface.
 | Brushes | `a / b`: brushes of which the card was given a triangle in the main 3D view itself (not in its mirrors, portals and shadow maps), of all that the World has, hidden ones too. The culling keeps or leaves 64 triangles at a time, so a brush out of view that shares them with one in view is drawn, and counts. One whose faces are all nodraw is given to the card, which throws it away | the culling's own draws, read back, over `cull::BrushChunks`; glass, water, fog, trigger, gravity and clip brushes by their passes (`drawn::brushes`) |
 | Culled | The brushes not drawn, in a hundred: 100 (b - a) / b | the two numbers above |
 | Tris | Triangles that draw commands gave the card: the views, their mirrors and portals, shadow maps, full-screen passes, the interface. Instances count each; those of no size (a table's filler) and those a shader throws away count; lines do not | `drawn.rs` as the draw is recorded; what the culling left: its draws, read back |
-| Things | Things that the World has: hidden, dead and parked ones too, as `b` of Brushes | `ThingStore::len` |
+| Things | Things that the World has, but its lights: hidden, dead and parked ones too, as `b` of Brushes | `ThingStore::len`, less the lights |
+| Lights | `a / b`: Lights and LightVolumes that are on and whose reach comes into the main 3D view, of all that the World has, hidden ones too. In view is exact (the reach's ball or box and the view's solid touch, within the view distance); a wall between is not looked at. The renderer takes 128 lights, and no more can be in view. Emissive decals, brushes and screens, Effects, rockets, what water casts and the sun shine too but are no light things: they are in neither number | `Gfx::count_lit`, over the packed light rows (`in_view.rs`); `ThingStore::count_of` |
+| Shadows | One for each pair of a light in view (`a` of Lights) that has a shadow map and an object, brush or model, that casts and is within its reach; and in Advanced one for each object that the sun's shadow map draws. At most eight lights have a map at a time, the nearest. None with shadows off or in Wireframe. The sun reaches everything, so all its casters count, also those beyond its map in a world wider than 18,000 units | the shadow pass: each map keeps the number with its list of casters, as they come and go (`shadow_maps::Drawn::shadows`); the sun's are the lengths of the tables it draws |
 | Passes | Render passes begun, one that only clears too. Compute passes and copies are none, nor those that wgpu begins of its own to clear a new texture | `drawn.rs` as the pass is begun |
-| GPU mem | `a / b`: what Fio's buffers and textures have, of what was taken from the driver to put them in. Upload and read-back buffers too, which a card of its own has in the computer's memory; not the window's own images, pipelines, the driver's needs or other programs. The line is left out where the API does not tell (Metal, OpenGL) | wgpu's allocator (Vulkan, DX12) |
+| GPU mem | Who tells depends on the API, and the line and its tooltip say which (`gpu_memory.rs`). Vulkan, DX12: `a / b`, Fio's own count: what its buffers and textures have, of what was taken from the driver to put them in. Upload and read-back buffers too, which a card of its own has in the computer's memory; not the window's own images, pipelines, the driver's needs or other programs. Metal: `a`, the driver's count of all that this program has of the card, with "shared" where the card has no memory of its own (Apple's chips): then it is part of the computer's, and no total is claimed. OpenGL tells nothing: the line is then "Textures", Fio's own count of those alone | wgpu's allocator; `MTLDevice.currentAllocatedSize`; `Textures::held` |
 
 **A rest is no frame.** The editor draws when something happens. The first
 frame after a quarter of a second in which nothing was to be drawn begins the
@@ -368,6 +370,16 @@ it shut.
 table is written: for each chunk how many brushes begin in it and whether one
 goes on into it from the chunk before. Reading an answer is one walk over the
 chunks, the table the card itself culls by.
+
+**The FPS is said in one place.** While the 3D view has its FPS counter
+(`App::fps_counter_shows`: `show_fps`, and in Play once there is a camera) the
+opened panel leaves the FPS out; the frame time and TPS stay. The counter is
+painted over a panel that was moved there.
+
+**One count of textures.** `Textures::held` (the budget's places,
+`texture_budget.rs`) is what Settings > Advanced, `--frames` and the monitor's
+"Textures" line say. The memory that is taken in all is another figure, and
+`gpu_memory.rs` alone reads it.
 
 **Who else shows them.** The FPS counter shows the panel's number while the
 panel is open, else the same count taken anew five times a second.

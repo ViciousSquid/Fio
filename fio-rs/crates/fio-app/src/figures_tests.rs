@@ -367,9 +367,9 @@ fn lights_shadows_and_things_are_those_counted_by_hand() {
         assert_eq!(s.lit(), [1, 0, 1, 1], "{name}: shadows off");
         s.app.gfx.as_mut().unwrap().set_shadows(true, 1024);
         assert_eq!(s.lit(), [1, cubes, 1, 1], "{name}: and on");
-        s.app.gfx.as_mut().unwrap().display = fio_app::brush_shapes::Display::Wireframe;
+        s.app.ui.display = fio_app::brush_shapes::Display::Wireframe;
         assert_eq!(s.lit(), [1, 0, 1, 1], "{name}: nothing is lit in lines");
-        s.app.gfx.as_mut().unwrap().display = Default::default();
+        s.app.ui.display = Default::default();
 
         // Ten, each in a gap with a cube on either side: eight have a map.
         let ten: Vec<_> = (0..10)
@@ -416,8 +416,8 @@ fn the_suns_shadows_are_counted_where_they_show() {
     }
 }
 
-/// Things that are brought and taken away, and one made a light: the counts
-/// follow, and nothing is asked for while the panel is closed.
+/// Nothing is counted, asked for or read back while the panel is hidden or
+/// closed.
 #[test]
 fn a_closed_monitor_asks_for_nothing() {
     let Some(mut s) = Stage::new("closed") else {
