@@ -411,6 +411,8 @@ pub struct PlaySession {
     pub scenery: Vec<Handle>,
     /// While model collision is off (F6): what it took out of the world.
     models_off: Option<ModelsOff>,
+    /// Big World: what is not made yet of what is far away.
+    pub(crate) approach: Option<crate::approach::Approach>,
     /// What this session took out of the map or wired anew
     /// ([`crate::map_edits`]).
     pub(crate) map_edits: crate::map_edits::MapEdits,
@@ -609,6 +611,11 @@ impl PlaySession {
         let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
         write_log.flush(world);
         drop(stage);
+        // Big World: everything filed in its cell first. What is made below
+        // is made for what is to be live; the rest waits (`crate::approach`).
+        let stage = fio_prof::Scope::new("streaming plan");
+        let mut plan = crate::streaming::Streaming::plan(world, &solver, &[start.pos]);
+        drop(stage);
         let stage = fio_prof::Scope::new("grid");
         let mut grid = SpatialGrid::new();
         grid.adopt_prep(std::mem::take(prep));
@@ -657,7 +664,14 @@ impl PlaySession {
         sky_cycle.tinting = texture_lights.things().collect();
         sky_cycle.start(world, &mut write_log, Some(start.row));
         // `logic_session`: collection is reset, the weapons, then the monsters.
-        let pickups = crate::pickups::Pickups::start(world, &mut write_log);
+        let later = |w: &World, r: usize| {
+            let far =
+                |p: &crate::streaming::Streaming| !p.cells.is_thing_active(w.things.handle(r).slot);
+            // (Those `PropPhysics::start_with` leaves waiting, below.)
+            let has_body = !w.physics_off && crate::props::is_body(&w.things.props[r]);
+            plan.as_ref().is_some_and(far) && has_body
+        };
+        let pickups = crate::pickups::Pickups::start(world, &mut write_log, &later);
         let arms = crate::combat::Arms::start(world, start.row);
         let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
@@ -701,6 +715,7 @@ impl PlaySession {
             meshes: fio_physics::MeshWorld::default(),
             scenery: Vec::new(),
             models_off: None,
+            approach: None,
             map_edits: Default::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
@@ -743,22 +758,35 @@ impl PlaySession {
         // Every model the scenery and the bodies will read, read now on
         // every core into the process's model cache -- none at all when the
         // editor read them ahead (`model_cache::warm`) or an earlier
-        // session did.
-        crate::model_cache::prefetch(&mut assets, &crate::model_cache::Want::of_world(world));
+        // session did. (In a Big World, those of what is near, below.)
+        if plan.is_none() {
+            crate::model_cache::prefetch(&mut assets, &crate::model_cache::Want::of_world(world));
+        }
         // `build_model_collision_brushes()`: the solid scenery models, in
         // the grid (their boxes) and the mesh proxies (their triangles)
         // after the brushes and curves, before the bodies settle on them.
         let mut bounds = crate::obj_bounds::ModelBounds::default();
         let mut models = crate::model_collision::ModelCollision::default();
-        let scenery = crate::model_collision::scenery(
+        let cells = plan.as_ref().map(|p| &p.cells);
+        let near = |h: Handle| {
+            let place = |r: usize| world.things.pos[r].to_array();
+            cells.is_none_or(|c| {
+                let at = world.things.row(h).map(place);
+                at.is_some_and(|at| crate::approach::scenery_near(c, h, at))
+            })
+        };
+        let led = s.gameplay.state.groups.carried_things();
+        let moves = |h: Handle, p: &fio_json::Map| led.contains(&h) || crate::groups::turns(p);
+        let mut scenery = crate::model_collision::scenery_near(
             world,
             &mut assets,
             &mut bounds,
             &mut models,
             &s.solver,
             s.grid.cell_size,
+            &near,
+            &moves,
         );
-        let mut scenery = scenery;
         let meshes: Vec<_> = scenery
             .meshes
             .iter()
@@ -779,6 +807,9 @@ impl PlaySession {
             .collect();
         s.grid.set_scenery_carried(scenery.boxes, meshes, carried);
         s.scenery = scenery.things;
+        s.approach = plan
+            .is_some()
+            .then(|| crate::approach::Approach::new(std::mem::take(&mut scenery.waiting)));
         // `kill_height()` over the collision list, the models' proxies and
         // the curves' meshes included.
         s.kill_height = s
@@ -809,6 +840,10 @@ impl PlaySession {
             &s.solver,
             bounds,
             models,
+            &|h| {
+                let cells = plan.as_ref().map(|p| &p.cells);
+                cells.is_none_or(|c| c.is_thing_active(h.slot))
+            },
         );
         // What this start did not place (a Prop moved since, a model
         // changed) is dropped from the kept placed meshes.
@@ -829,6 +864,12 @@ impl PlaySession {
             };
             s.gameplay.spawn(parts, Some(start));
         }
+        // What an output sets off as Play starts meets the whole map.
+        let state = &s.gameplay.state;
+        if !(state.explosion_requests.is_empty() && state.bodies_woken.is_empty()) {
+            s.make_everything(world);
+            s.props.bring_all(world);
+        }
         let now = s.clock;
         s.run_requests(world, now);
         if std::mem::take(&mut s.gameplay.state.things_touched) {
@@ -839,10 +880,14 @@ impl PlaySession {
         drop(stage);
         let stage = fio_prof::Scope::new("streaming");
         let (at, n) = s.players.positions();
-        s.streaming = crate::streaming::Streaming::start(world, &s.solver, &at[..n]);
-        if let Some(streaming) = s.streaming.as_mut() {
-            streaming.follow(world);
+        if let Some(plan) = plan.as_mut() {
+            plan.note_entered(s.approach.is_some());
+            plan.park(world, &s.solver, &at[..n]);
+            plan.follow(world);
         }
+        s.streaming = plan;
+        // (All there is to make, unless an output has moved the player.)
+        s.come_near(world, true);
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -1020,6 +1065,13 @@ impl PlaySession {
                 false
             }
         };
+        // (What came near while they were off; none of it while they are.)
+        if let Some(a) = self.approach.as_mut() {
+            a.look_again();
+        }
+        if on {
+            self.come_near(world, true);
+        }
         self.follow_models(world);
         self.grid
             .populate(world, &self.gameplay.state.movers, &self.solver);
@@ -1027,6 +1079,11 @@ impl PlaySession {
         let field = Some(&self.gameplay.state.gravity);
         self.props.soma.wake_floating(&self.grid, field, None);
         on
+    }
+
+    /// Whether F6 has the scenery models' collision off.
+    pub(crate) fn models_are_off(&self) -> bool {
+        self.models_off.is_some()
     }
 
     /// The proxies of things taken out of the map, where F6 set them aside.
@@ -2280,6 +2337,7 @@ impl PlaySession {
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
     pub(crate) fn run_requests(&mut self, world: &mut World, now: f64) {
+        self.make_asked(world);
         judged!(
             self,
             self.explosions

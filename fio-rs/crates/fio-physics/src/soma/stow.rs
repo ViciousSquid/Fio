@@ -149,6 +149,7 @@ impl Soma {
             moved: _,
             moved_all,
             stash: _,
+            unmade: _,
             row_map: _,
             rot: _,
             picked: _,
@@ -391,6 +392,7 @@ impl Soma {
             moved: _,
             moved_all,
             stash: _,
+            unmade: _,
             row_map: _,
             rot: _,
             picked: _,
@@ -602,9 +604,19 @@ impl Soma {
         self.retain_rows();
     }
 
-    /// Parked bodies (`len(_stowed)`).
+    /// The bodies of `fresh` straight among the parked ones, last, as if
+    /// they had been registered here and parked since.
+    pub fn stow_fresh(&mut self, fresh: &Soma) {
+        let mut stash = self.stash.take().unwrap_or_default();
+        for i in 0..fresh.len() {
+            stash.push_row(fresh, i);
+        }
+        self.stash = Some(stash);
+    }
+
+    /// Parked bodies (`len(_stowed)`), those yet to be made among them.
     pub fn stowed_len(&self) -> usize {
-        self.stash.as_ref().map_or(0, |s| s.len())
+        self.stash.as_ref().map_or(0, |s| s.len()) + self.unmade
     }
 
     /// `_unstow`: the parked bodies `back` (`(k, inactive, tier)`: a place in
@@ -660,6 +672,17 @@ impl Soma {
             stash.retain_rows();
         }
         self.stash = Some(stash);
+        self.clear_if_empty()
+    }
+
+    /// One of the [`unmade`](Self::unmade) bodies will never be; as
+    /// [`remove_stowed`](Self::remove_stowed).
+    pub fn remove_unmade(&mut self) -> bool {
+        self.unmade = self.unmade.saturating_sub(1);
+        self.clear_if_empty()
+    }
+
+    fn clear_if_empty(&mut self) -> bool {
         if self.is_empty() && self.stowed_len() == 0 {
             self.clear();
             return true;
