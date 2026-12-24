@@ -127,15 +127,16 @@ Dependency direction is strictly downward in the table above; no cycles.
   look a key up by name, or go over rows that have not changed, to find out
   whether there is something to do. This holds in the simulation, the physics,
   the renderer and the editor.
-  * With nothing changed, what a stage looks at does not grow with the map.
-    That is tested by counting, not by timing.
-  * Such a loop is a fault to be mended, whatever it costs on the maps at
-    hand. Measuring says which to mend first and proves the mending; it does
-    not excuse one.
+  * With nothing changed, what a stage looks at does not grow with the map,
+    but for the loops listed as below. That is tested by counting.
+  * A loop that breaks this is mended, or shown by measurement to be the
+    faster way (below). Measuring also says which to mend first.
   * It covers the loops that were there before the rule as well as new ones.
     One that remains is listed in DATA_LAYOUT.md by name: what it goes over,
-    what it was measured to cost, and why it cannot go yet. That it is cheap
-    is not a reason.
+    what it was measured to cost, and why it stays. A plain loop over a dense
+    column can be the better way: for a small N, or where keeping a list costs
+    more than the loop. That is a good reason when both ways were measured;
+    say up to what N it holds. "It looks cheap" is not one.
   * The World stays the one authority: a derived table has one writer and a
     check against a rebuild.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
