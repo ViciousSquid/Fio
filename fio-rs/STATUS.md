@@ -29,6 +29,13 @@ smooth_scene.rs` holds each pass to it. The passes that follow what changed look
 rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
 steps it is put back.
 
+**Save As, to a Quake-type `.map` (owner, 2026-12-24), Rust only:** picking Quake, Half-Life, Quake 3 or Doom 3 as the
+kind in Save As opens a small window that asks only for the type and writes `<map>_Qconverted.map` (`_HLconverted`,
+`_Q3converted`, `_D3converted`) into the maps folder (`fio-app::quake_map`, `convert_ui.rs`). Brushes, point lights and
+PlayerStarts go in; curves for Quake 3 alone, light volumes for Doom 3 alone; everything else is left out. Textures lie as
+Fio draws them (exactly in Half-Life and Doom 3; on slopes without shear in the other two), under names of their own: the
+pictures are not converted. Not yet opened in the games' own editors.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
