@@ -182,7 +182,7 @@ is equivalent within a session and also catches stale references.
 | BigWorld: index, parking and restore keyed by UUID | `plugins/bigworld/manager.py` | `fio-sim::streaming` (by handle) | partial | equivalent within a session; two objects sharing an id count as two |
 | BigWorld cell deltas, disk streaming | `persistence.py`, `streaming.py`, `runtime.py` | `fio-sim::streaming::{paging, page_store}`, `fio-sim::savegame`, `fio-format::savegame` | done (Rust's own design) | per-cell saves load both ways; far objects' records leave memory in Play: "Disk streaming in detail" |
 | BigWorld `sync_world` | `runtime.py` | `fio-sim::streaming` | done | what comes (a spawner, the console, debris, a pickup) is filed in its cell, parked when far and tiered, what goes is let go and what wandered is filed again, as the world's epoch moves: one integer compared on any other tick. Fixture `streaming/spawned` against `BigWorldSession`. Deviation: a cutscene's own actors are not parked when far from the player |
-| BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `fio-sim::streaming::editor` | different on purpose | the editor holds the whole world and parks what is far from the 3D view's camera, by Play's own streaming, so nothing has to be merged back. On whenever a Big World map is opened (Python remembered the last choice); the 2D views show the whole map; a far selected object is not kept in the 3D view |
+| BigWorld editor streaming (resident set, merge back by UUID) | `editor_streaming.py` | `fio-sim::streaming::editor` | different on purpose | the editor holds the whole world and parks what is far from the 3D view's camera, by Play's own streaming, so nothing has to be merged back. On whenever a Big World map is opened (Python remembered the last choice); the 2D views show the whole map; what is drawn when it is selected stays drawn while it is, wherever it is dragged |
 | Render mesh cache keyed by `(owner UUID, surface)` | `render_table.py` | per handle | done | a move or undo re-derives the brush mesh (correct, slower) |
 | Pickup spin phase from `crc32(UUID)` | `pickup_look.py` | `fio-app::sprites::spin_phase` | done | unit-tested against Python's values |
 | Console `ent_fire` / `pick` by UUID | `console_commands.py` | `console_cmds.rs`, `console_tools.rs`, `PlaySession::{fire_input_to, freeze_prop, unfreeze_prop}` | done (but debug) | `ent_fire` delivers to the found object's UUID (`io_by_id::ent_fire_reaches_only_the_object_whose_uuid_it_carries`), as `pick`'s open / close / fire do to the picked one; what is typed waits for the console to close, then happens in order (`a_picked_objects_words_happen_when_the_console_closes`). `pick`'s wires are drawn over the view: "The picked object" |
@@ -1122,6 +1122,26 @@ of them Python does the worse thing or has the fault too, unless it says so.
   none, so a loop of them meets the loop guard; the game stood still.
 * **Rust only**: a light whose radius is over 128 of Big World's cells is
   always live, not filed in every cell it reaches (memory ran out).
+* **Rust only**: Big World where Python goes wrong
+  (`fio-sim/tests/big_world_edges.rs`, `streaming/play.rs`):
+  * a mover, door or physics brush is filed where it is, not where it was
+    authored: a train is there for who rides it, and one that comes from far
+    away is seen and solid, with its group;
+  * a parked thing that is moved (the console, a script, its mover, a light's
+    path, a cutscene, a save that is loaded) comes in where it is put, and a
+    brush moved or resized in Play is filed again;
+  * a light that I/O makes reach further is lit where it reaches (it is never
+    filed for less again, so a flicker costs nothing); a negative radius or
+    none files it in its own cell;
+  * the other side of a portal, or wherever a script or the console puts a
+    player, is live in that tick; Python has it a tick later, the floor too;
+  * the world is live round a cutscene's camera as well while it plays. The
+    game is stopped then, so nothing there acts;
+  * of several Big World entities the first that is enabled counts, not the
+    first; a radius of 0, below 0 or no number is the default;
+  * explosives are told apart when one goes and another comes in one step.
+  A room seen through a portal from further than its radius is still empty
+  until the player is through.
 * **Rust only**: a save's player over 10,000,000 units out, or faster than
   1,000,000 units a second, keeps the map's place or no speed.
 * **Rust only**: Subtract leaves locked brushes, and says so with the angled
