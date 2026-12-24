@@ -24,7 +24,8 @@ went 30 times a second, loose bodies in 60ths, movers by the tick and held Props
 glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for
 its cost). `fio-sim/tests/smooth_motion.rs` drives uneven frames at 60, 75, 120 and 144 Hz over each kind at a constant speed:
 a frame's step was off by up to 1.6 ticks of the thing's movement, and is by less than 0.02. `fio-app/tests/
-smooth_scene.rs` holds each pass to it. Found on the way and **not** changed, being the simulation: a body that falls asleep on a
+smooth_scene.rs` holds each pass to it. The passes that follow what changed look at what is drawn elsewhere than the frame before
+(`drawn_runtime().moved_since`) and at no other brush; `frame_rows.rs` counts it with things moving. Found on the way and **not** changed, being the simulation: a body that falls asleep on a
 rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
 steps it is put back.
 
