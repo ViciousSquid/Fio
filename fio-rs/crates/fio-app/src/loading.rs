@@ -52,7 +52,10 @@ pub(crate) enum Then {
     /// A game package's first map: it is played.
     Package,
     /// A level change (`App::change_level`).
-    Level { spawn: String, from_game: bool },
+    Level {
+        spawn: String,
+        from_game: bool,
+    },
 }
 
 type Read = Result<Editor, String>;
@@ -80,7 +83,11 @@ fn read(source: &Source, root: &Path, say: impl Fn(String)) -> Read {
     let things = &ed.world.things;
     let near = fio_sim::streaming::resident_rows(&ed.world, &fio_geometry::GeoCache::new());
     let rows = near.map_or_else(|| (0..things.len()).collect(), |(_, rows)| rows);
-    let props = || rows.iter().map(|&r| &things.props[r]).filter(|p| p.contains_key("model_path"));
+    let props = || {
+        rows.iter()
+            .map(|&r| &things.props[r])
+            .filter(|p| p.contains_key("model_path"))
+    };
     if props().next().is_some() {
         say(format!("Reading the screens of {} models", props().count()));
     }
@@ -89,30 +96,44 @@ fn read(source: &Source, root: &Path, say: impl Fn(String)) -> Read {
 }
 
 /// Read the GUI screens of the models `props` name, on a thread of its own.
-pub(crate) fn warm_screens<'a>(root: &Path, props: impl Iterator<Item = &'a fio_json::Map>) -> Option<std::thread::JoinHandle<()>> {
+pub(crate) fn warm_screens<'a>(
+    root: &Path,
+    props: impl Iterator<Item = &'a fio_json::Map>,
+) -> Option<std::thread::JoinHandle<()>> {
     let props = props.filter(|p| p.contains_key("model_path"));
-    let models: std::collections::BTreeSet<String> = props.map(fio_sim::gui_models::model_path_of).collect();
+    let models: std::collections::BTreeSet<String> =
+        props.map(fio_sim::gui_models::model_path_of).collect();
     let root = root.to_path_buf();
     let read = move || fio_par::background(|| fio_sim::gui_models::warm(&root, models));
-    std::thread::Builder::new().name("fio-screens".into()).spawn(read).ok()
+    std::thread::Builder::new()
+        .name("fio-screens".into())
+        .spawn(read)
+        .ok()
 }
 
 fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
     let registry = fio_editor::default_registry(Some(root));
     let cx = crate::new_context();
     let size = match source {
-        Source::File(p) => fio_format::pack_maps::size_and_time(p).map_or(String::new(), |(len, _)| format!(" ({} KB)", len.div_ceil(1024))),
+        Source::File(p) => fio_format::pack_maps::size_and_time(p)
+            .map_or(String::new(), |(len, _)| {
+                format!(" ({} KB)", len.div_ceil(1024))
+            }),
         Source::Package(..) => String::new(),
     };
     say(format!("Reading {}{size}", source.name()));
     match source {
-        Source::File(path) => Editor::open_staged(path, registry, cx, || say("Placing its brushes and things".into())).map_err(|e| said(&e)),
+        Source::File(path) => Editor::open_staged(path, registry, cx, || {
+            say("Placing its brushes and things".into())
+        })
+        .map_err(|e| said(&e)),
         Source::Package(session, member) => {
             let (mut level, note) = session.load_map(member)?;
             say("Placing its brushes and things".into());
             let ids = fio_editor::ids::mend(&mut level);
             let now = fio_editor::editor::now_iso;
-            let mut ed = Editor::load_doc_owned(fio_json::Value::Object(level), registry, cx, now).map_err(|e| said(&e))?;
+            let mut ed = Editor::load_doc_owned(fio_json::Value::Object(level), registry, cx, now)
+                .map_err(|e| said(&e))?;
             ed.load_errors.extend(note);
             ed.take_mended(Some(ids));
             Ok(ed)
@@ -123,7 +144,11 @@ fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
 /// How much there is of what was read.
 fn ed_counts(read: Option<&Read>) -> String {
     match read {
-        Some(Ok(ed)) => format!("{} brushes and {} things", ed.world.brushes.len(), ed.world.things.len()),
+        Some(Ok(ed)) => format!(
+            "{} brushes and {} things",
+            ed.world.brushes.len(),
+            ed.world.things.len()
+        ),
         _ => "the map".into(),
     }
 }
@@ -149,14 +174,18 @@ impl App {
     pub(crate) fn wait_behind_splash(&mut self) {
         if let Some(s) = self.splash.as_mut().filter(|_| self.window.is_none()) {
             let eye = self.cam.pos.map(f64::from);
-            self.scene.wait_for_loads(&self.ed.world, eye, LONGEST, |what, _| s.progress(75, what));
+            self.scene
+                .wait_for_loads(&self.ed.world, eye, LONGEST, |what, _| s.progress(75, what));
         }
     }
 
     /// The map's model collision, read ahead in the background
     /// (`warm_level_collision`): F5 finds it read.
     pub(crate) fn warm_collision(&self) {
-        fio_sim::model_cache::warm(self.root.clone(), fio_sim::model_cache::Want::of_world(&self.ed.world));
+        fio_sim::model_cache::warm(
+            self.root.clone(),
+            fio_sim::model_cache::Want::of_world(&self.ed.world),
+        );
     }
 
     /// The map is on the screen: load what nothing on it needed. The pictures
@@ -167,7 +196,8 @@ impl App {
             return;
         }
         self.rest_since = Some(Instant::now());
-        self.scene.load_rest(&self.ed.world, self.ui.settings.prefs.preload_assets);
+        self.scene
+            .load_rest(&self.ed.world, self.ui.settings.prefs.preload_assets);
         warm_screens(&self.root, self.ed.world.things.props.iter());
         self.warm_collision();
         self.scan_missing_files();
@@ -186,11 +216,25 @@ impl App {
     /// panel, and Play stands still meanwhile.
     pub(crate) fn rest_for_play(&mut self) {
         self.load_rest();
-        let waits = self.rest_since.is_some() && self.loading.is_none() && self.ui.settings.prefs.preload_assets;
+        let waits = self.rest_since.is_some()
+            && self.loading.is_none()
+            && self.ui.settings.prefs.preload_assets;
         if waits && self.scene.waiting().is_some() {
             let stage = Arc::new(Mutex::new("Loading".to_string()));
-            let name = self.ed.path.as_deref().and_then(Path::file_name).map_or("the map".into(), |n| n.to_string_lossy().into_owned());
-            self.loading = Some(Loading { name, stage, since: Instant::now(), rx: channel().1, read: None, what: None });
+            let name = self
+                .ed
+                .path
+                .as_deref()
+                .and_then(Path::file_name)
+                .map_or("the map".into(), |n| n.to_string_lossy().into_owned());
+            self.loading = Some(Loading {
+                name,
+                stage,
+                since: Instant::now(),
+                rx: channel().1,
+                read: None,
+                what: None,
+            });
         }
     }
 
@@ -217,23 +261,37 @@ impl App {
         }
         let stage = Arc::new(Mutex::new("Reading the map".to_string()));
         let (tx, rx) = channel();
-        let (at, from, root, ctx) = (stage.clone(), source.clone(), self.root.clone(), self.egui_ctx.clone());
+        let (at, from, root, ctx) = (
+            stage.clone(),
+            source.clone(),
+            self.root.clone(),
+            self.egui_ctx.clone(),
+        );
         let cache = self.game_code.cache.clone();
-        let spawned = std::thread::Builder::new().name("fio-load".into()).spawn(move || {
-            let read = read(&from, &root, |s| *at.lock().unwrap() = s);
-            if let Some(home) = code.filter(|_| read.is_ok()) {
-                *at.lock().unwrap() = "Preparing the game's code".into();
-                cache.prepare(&home);
-            }
-            let _ = tx.send(read);
-            ctx.request_repaint();
-        });
+        let spawned = std::thread::Builder::new()
+            .name("fio-load".into())
+            .spawn(move || {
+                let read = read(&from, &root, |s| *at.lock().unwrap() = s);
+                if let Some(home) = code.filter(|_| read.is_ok()) {
+                    *at.lock().unwrap() = "Preparing the game's code".into();
+                    cache.prepare(&home);
+                }
+                let _ = tx.send(read);
+                ctx.request_repaint();
+            });
         if let Err(e) = spawned {
             self.say(ToastLevel::Error, format!("Failed to load world: {e}"));
             return false;
         }
         self.clear_play_input();
-        self.loading = Some(Loading { name: source.name(), stage, since: Instant::now(), rx, read: None, what: Some((source, then)) });
+        self.loading = Some(Loading {
+            name: source.name(),
+            stage,
+            since: Instant::now(),
+            rx,
+            read: None,
+            what: Some((source, then)),
+        });
         self.request_redraw();
         true
     }
@@ -241,7 +299,9 @@ impl App {
     /// Once a frame. A map that took a while has "Refreshing the editor"
     /// drawn before the editor takes it up, on this thread.
     pub(crate) fn poll_loading(&mut self) {
-        let Some(l) = self.loading.as_mut() else { return };
+        let Some(l) = self.loading.as_mut() else {
+            return;
+        };
         if l.what.is_none() {
             // Taken up: its pictures and models are still coming. (Not for
             // ever: what never comes is drawn as missing.)
@@ -267,9 +327,14 @@ impl App {
                 return;
             }
         }
-        let Some(mut l) = self.loading.take() else { return };
+        let Some(mut l) = self.loading.take() else {
+            return;
+        };
         if let (Some(read), Some((source, then))) = (l.read.take(), l.what.take()) {
-            if self.loaded(read, source, then) && self.ui.settings.prefs.preload_assets && self.scene.waiting().is_some() {
+            if self.loaded(read, source, then)
+                && self.ui.settings.prefs.preload_assets
+                && self.scene.waiting().is_some()
+            {
                 self.loading = Some(l);
             }
         }
@@ -317,7 +382,10 @@ impl App {
     /// change; what was to follow the load still does.)
     fn go_to_save(&mut self, ed: Editor, source: &Source, save: ReadSave) -> bool {
         if fio_sim::session::pick_start(&ed.world).is_none() {
-            self.log("Error", format!("Load failed: '{}' has no Player Start", source.name()));
+            self.log(
+                "Error",
+                format!("Load failed: '{}' has no Player Start", source.name()),
+            );
             return false;
         }
         let held = self.saves.take_held();
@@ -368,26 +436,59 @@ impl App {
             return;
         }
         let window = ctx.content_rect();
-        let size = vec2(400.0f32.min((window.width() - 24.0).max(160.0)), 92.0f32.min((window.height() - 24.0).max(60.0)));
+        let size = vec2(
+            400.0f32.min((window.width() - 24.0).max(160.0)),
+            92.0f32.min((window.height() - 24.0).max(60.0)),
+        );
         let panel = Rect::from_center_size(window.center(), size);
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Debug, egui::Id::unique("loading")));
-        p.rect(panel, 0.0, Color32::from_rgba_unmultiplied(24, 24, 28, 245), Stroke::new(1.0, Color32::from_rgb(85, 85, 90)), StrokeKind::Inside);
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Debug,
+            egui::Id::unique("loading"),
+        ));
+        p.rect(
+            panel,
+            0.0,
+            Color32::from_rgba_unmultiplied(24, 24, 28, 245),
+            Stroke::new(1.0, Color32::from_rgb(85, 85, 90)),
+            StrokeKind::Inside,
+        );
         let line = |y: f32, text: &str, f: FontId, colour| {
             let mut job = egui::text::LayoutJob::simple_singleline(text.into(), f, colour);
             job.wrap = egui::text::TextWrapping::truncate_at_width(size.x - 24.0);
             let g = p.layout_job(job);
-            p.galley(pos2(panel.center().x - g.size().x * 0.5, y - g.size().y * 0.5), g, colour);
+            p.galley(
+                pos2(panel.center().x - g.size().x * 0.5, y - g.size().y * 0.5),
+                g,
+                colour,
+            );
         };
         let bold = FontId::new(15.0, egui::FontFamily::Name("bold".into()));
         let known = ctx.fonts(|f| f.definitions().families.contains_key(&bold.family));
-        let title = if known { bold } else { FontId::proportional(15.0) };
+        let title = if known {
+            bold
+        } else {
+            FontId::proportional(15.0)
+        };
         let mid = panel.center().y + 2.0;
-        line(mid - 22.0, &format!("Loading {}", l.name), title, Color32::from_rgb(240, 236, 230));
-        line(mid + 21.0, &l.stage.lock().unwrap(), FontId::proportional(13.0), Color32::from_rgb(190, 188, 184));
+        line(
+            mid - 22.0,
+            &format!("Loading {}", l.name),
+            title,
+            Color32::from_rgb(240, 236, 230),
+        );
+        line(
+            mid + 21.0,
+            &l.stage.lock().unwrap(),
+            FontId::proportional(13.0),
+            Color32::from_rgb(190, 188, 184),
+        );
         let track = Rect::from_min_size(pos2(panel.min.x + 22.0, mid), vec2(size.x - 44.0, 2.0));
         p.rect_filled(track, 0.0, Color32::from_rgb(70, 70, 76));
         let (a, b) = throbber_span(l.since.elapsed().as_secs_f32(), track.width());
-        let at = Rect::from_min_max(pos2(track.min.x + a, mid - 0.5), pos2(track.min.x + b, mid + 2.5));
+        let at = Rect::from_min_max(
+            pos2(track.min.x + a, mid - 0.5),
+            pos2(track.min.x + b, mid + 2.5),
+        );
         p.rect_filled(at, 0.0, Color32::from_rgb(240, 128, 0));
     }
 

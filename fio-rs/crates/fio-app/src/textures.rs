@@ -58,7 +58,9 @@ pub fn texture_id(bucket: usize, layer: u32) -> u32 {
 /// (`fit_grad` in gfx.rs), where the stretched side alone would blur the
 /// other.
 pub fn stretch_bits(w: u32, h: u32) -> u32 {
-    let n = ((f64::from(w.max(1)) / f64::from(h.max(1))).log2() * 16.0).round().clamp(-127.0, 127.0);
+    let n = ((f64::from(w.max(1)) / f64::from(h.max(1))).log2() * 16.0)
+        .round()
+        .clamp(-127.0, 127.0);
     (n as i8 as u8 as u32) << 24
 }
 
@@ -289,7 +291,11 @@ impl Textures {
         };
         let id = t.add_decoded(white, MISSING);
         debug_assert_eq!(id, MISSING);
-        let icon = t.assets.bytes(QUESTION).and_then(|b| decode(&File::Plain(b), 0)).filter(|d| d.bucket == 0);
+        let icon = t
+            .assets
+            .bytes(QUESTION)
+            .and_then(|b| decode(&File::Plain(b), 0))
+            .filter(|d| d.bucket == 0);
         let icon = icon.unwrap_or_else(|| Decoded {
             bucket: 0,
             mips: mip_chain(vec![0; (side * side * 4) as usize], side),
@@ -365,7 +371,8 @@ impl Textures {
             .filter_map(|folder| crate::model_obj::join_confined(&["assets", folder, name]))
             .any(|p| self.has(&p));
         if !in_assets {
-            let path = crate::model_obj::project_path(name).filter(|p| !p.starts_with("assets") && self.has(p));
+            let path = crate::model_obj::project_path(name)
+                .filter(|p| !p.starts_with("assets") && self.has(p));
             if let Some((id, p)) = path.and_then(|p| Some((self.resolve_path(&p)?, p))) {
                 self.note_model(id, &p, None);
                 return id;
@@ -405,7 +412,8 @@ impl Textures {
     /// came or went), and what was missing may be there: read when next
     /// asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
-        self.by_name.retain(|name, _| !asset_path(name).is_some_and(|p| gone(&p)));
+        self.by_name
+            .retain(|name, _| !asset_path(name).is_some_and(|p| gone(&p)));
         self.by_path.retain(|path, _| !gone(path));
         self.forget_missing();
     }
@@ -429,9 +437,21 @@ impl Textures {
     /// [`Textures::preload`], the pixels of what is not wanted `now` left
     /// for [`Textures::load_rest`]. Ids are given in the same order whatever
     /// is wanted, so what each picture is given does not depend on it.
-    pub fn preload_some_now<'a>(&mut self, names: impl IntoIterator<Item = &'a str>, now: impl Fn(&str) -> bool) {
-        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = names.into_iter().partition(|n| self.by_name.contains_key(*n));
-        self.load_now(known.into_iter().filter(|n| now(n)).map(|n| self.by_name[n]).collect());
+    pub fn preload_some_now<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = &'a str>,
+        now: impl Fn(&str) -> bool,
+    ) {
+        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = names
+            .into_iter()
+            .partition(|n| self.by_name.contains_key(*n));
+        self.load_now(
+            known
+                .into_iter()
+                .filter(|n| now(n))
+                .map(|n| self.by_name[n])
+                .collect(),
+        );
         if todo.is_empty() {
             return;
         }
@@ -471,9 +491,21 @@ impl Textures {
     }
 
     /// As [`Textures::preload_some_now`].
-    pub fn preload_paths_some_now<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>, now: impl Fn(&str) -> bool) {
-        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = paths.into_iter().partition(|p| self.by_path.contains_key(*p));
-        self.load_now(known.into_iter().filter(|p| now(p)).filter_map(|p| self.by_path[p]).collect());
+    pub fn preload_paths_some_now<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+        now: impl Fn(&str) -> bool,
+    ) {
+        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = paths
+            .into_iter()
+            .partition(|p| self.by_path.contains_key(*p));
+        self.load_now(
+            known
+                .into_iter()
+                .filter(|p| now(p))
+                .filter_map(|p| self.by_path[p])
+                .collect(),
+        );
         if todo.is_empty() {
             return;
         }
@@ -594,7 +626,9 @@ impl Textures {
     /// Decode those of `ids` that were left waiting: they are wanted now.
     fn load_now(&mut self, ids: std::collections::HashSet<u32>) {
         if !self.waiting.is_empty() && !ids.is_empty() {
-            let (jobs, waiting) = std::mem::take(&mut self.waiting).into_iter().partition(|j| ids.contains(&j.1));
+            let (jobs, waiting) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|j| ids.contains(&j.1));
             self.waiting = waiting;
             self.start(jobs);
         }
@@ -727,9 +761,19 @@ impl Textures {
     /// file. None: nothing is.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let last = (self.come > 0).then_some(self.last);
-        let named = self.by_name.iter().find(|(_, id)| Some(**id) == last).map(|(n, _)| n.as_str());
-        let name = named.or_else(|| self.by_path.iter().find(|(_, id)| id.is_some() && **id == last).map(|(p, _)| p.as_str()));
-        self.loading().then(|| (self.come, self.asked, name.unwrap_or_default()))
+        let named = self
+            .by_name
+            .iter()
+            .find(|(_, id)| Some(**id) == last)
+            .map(|(n, _)| n.as_str());
+        let name = named.or_else(|| {
+            self.by_path
+                .iter()
+                .find(|(_, id)| id.is_some() && **id == last)
+                .map(|(p, _)| p.as_str())
+        });
+        self.loading()
+            .then(|| (self.come, self.asked, name.unwrap_or_default()))
     }
 
     fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
@@ -760,7 +804,11 @@ impl Textures {
         if bucket <= SMALL || self.held + layer_bytes(bucket) <= MOST_BYTES {
             return bucket;
         }
-        fio_sim::pictures::tell(format!("Textures take {} MB, the most they may: the rest are shown no larger than {} pixels", MOST_BYTES >> 20, BUCKETS[SMALL]));
+        fio_sim::pictures::tell(format!(
+            "Textures take {} MB, the most they may: the rest are shown no larger than {} pixels",
+            MOST_BYTES >> 20,
+            BUCKETS[SMALL]
+        ));
         SMALL
     }
 
@@ -966,7 +1014,8 @@ pub fn unstretch(mips: &mut [Vec<u8>], side: u32, size: (u32, u32)) {
                 let r = whole as isize;
                 let mut sum: f32 = (-r..=r).map(near).sum();
                 for i in 0..n as isize {
-                    let v = (sum + part * (near(i - r - 1) + near(i + r + 1))) / (2.0 * reach + 1.0);
+                    let v =
+                        (sum + part * (near(i - r - 1) + near(i + r + 1))) / (2.0 * reach + 1.0);
                     level[at(i as usize)] = (v + 0.5) as u8;
                     sum += near(i + r + 1) - near(i - r);
                 }
@@ -984,7 +1033,9 @@ mod tests {
     #[test]
     fn textures_have_a_total() {
         let mut png = Vec::new();
-        image::GrayImage::new(1024, 1024).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        image::GrayImage::new(1024, 1024)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
         let mut t = Textures::new(&std::env::temp_dir());
         t.held = MOST_BYTES - layer_bytes(4);
         t.preload_bytes((0..5).map(|i| (format!("{i}"), png.clone())).collect());
@@ -997,7 +1048,9 @@ mod tests {
             BUCKETS[l.bucket]
         };
         assert_eq!([0, 1, 4].map(|i| side(&t, i)), [1024, 256, 256]);
-        assert!(fio_sim::pictures::told().iter().any(|l| l.contains("no larger than 256 pixels")));
+        assert!(fio_sim::pictures::told()
+            .iter()
+            .any(|l| l.contains("no larger than 256 pixels")));
     }
 
     /// A strip's smaller levels are averaged along its stretched side and
@@ -1009,7 +1062,9 @@ mod tests {
         assert_eq!(stretch_bits(300, 300), 0);
         // 64 x 64 from 64 x 8: columns black and white by eights, rows by ones.
         let px = |f: &dyn Fn(usize, usize) -> bool| -> Vec<u8> {
-            (0..64 * 64).flat_map(|i| [if f(i % 64, i / 64) { 200 } else { 0 }, 0, 0, 255]).collect()
+            (0..64 * 64)
+                .flat_map(|i| [if f(i % 64, i / 64) { 200 } else { 0 }, 0, 0, 255])
+                .collect()
         };
         let mut m = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
         let whole = m.clone();
@@ -1018,7 +1073,9 @@ mod tests {
         let mut m = mip_chain(px(&|_, y| y / 8 % 2 == 0), 64);
         unstretch(&mut m, 64, (64, 8));
         assert_eq!(m[0][0], 200, "the largest level stands");
-        assert!(m[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0]) && p[3] == 255));
+        assert!(m[1]
+            .chunks_exact(4)
+            .all(|p| (75..=125).contains(&p[0]) && p[3] == 255));
         let mut t = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
         unstretch(&mut t, 64, (8, 64));
         assert!(t[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0])));
@@ -1122,13 +1179,19 @@ mod tests {
         let (id, size) = t.lookup("Dev/256.jpg").unwrap();
         assert_ne!(id, MISSING);
         assert_eq!(size, (256, 256));
-        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "while decoding");
+        assert_eq!(
+            t.map[id as usize], t.map[LOADING as usize],
+            "while decoding"
+        );
         t.wait();
         // The renderer drains `ready`, uploads, then maps the id.
         let ready = std::mem::take(&mut t.ready);
         let &(layer, rid) = ready.iter().find(|(_, r)| *r == id).expect("decoded");
         assert!(!t.layers[layer].mips.is_empty());
-        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "until uploaded");
+        assert_eq!(
+            t.map[id as usize], t.map[LOADING as usize],
+            "until uploaded"
+        );
         let v = t.map_version;
         t.uploaded(layer, rid);
         assert_eq!(

@@ -190,7 +190,11 @@ impl ModelCache {
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
         self.wires.push(None);
-        let to = if now { &mut self.batch } else { &mut self.waiting };
+        let to = if now {
+            &mut self.batch
+        } else {
+            &mut self.waiting
+        };
         to.push((id, path.to_string()));
         id
     }
@@ -237,7 +241,8 @@ impl ModelCache {
     /// As `Textures::forget`: read again when next asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
         let models = &self.models;
-        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+        self.ids
+            .retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
     }
 
     /// Take the models that finished; whether any did.
@@ -302,14 +307,20 @@ impl ModelCache {
     /// As `Textures::progress`.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let come = self.asked - self.loading.min(self.asked);
-        let name = self.ids.iter().find(|(_, id)| come > 0 && **id == self.last);
-        self.loading().then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
+        let name = self
+            .ids
+            .iter()
+            .find(|(_, id)| come > 0 && **id == self.last);
+        self.loading()
+            .then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
     }
 
     /// Every model read: its path and, unless it has too much of one, its
     /// wireframe.
     pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
-        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
+        self.ids
+            .iter()
+            .map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
     }
 
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
@@ -366,10 +377,7 @@ fn loader(
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
                 if file.is_none() {
-                    missed
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(path);
+                    missed.lock().unwrap_or_else(|e| e.into_inner()).push(path);
                 }
                 (id, file)
             })
@@ -539,7 +547,9 @@ impl Models {
 
     /// The model a recipe draws (`EntityTable::model_recipe_id`).
     pub fn model_of(&self, recipe: i32) -> Option<u32> {
-        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
+        self.recipe_model
+            .get(usize::try_from(recipe).ok()?)
+            .copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)
