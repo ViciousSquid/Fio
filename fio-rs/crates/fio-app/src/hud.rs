@@ -764,7 +764,7 @@ pub(crate) struct PlayHud {
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
     /// Frames shown in the last second (`PresentStats::fps`).
-    pub(crate) fps: f64,
+    pub(crate) fps: Option<f64>,
     /// `_level_complete_btn_rect`, for the click.
     pub(crate) level_button: Option<Rect>,
     /// The Play view's middle (where the taken mouse is).
@@ -793,11 +793,17 @@ impl Default for PlayHud {
             messages: Messages::default(),
             images: Default::default(),
             pick_label: None,
-            fps: 0.0,
+            fps: None,
             level_button: None,
             view_centre: None,
         }
     }
+}
+
+/// The FPS counter's place in the view `rect`.
+pub(crate) fn fps_box(rect: Rect) -> Rect {
+    let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
+    Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0))
 }
 
 impl PlayHud {
@@ -854,7 +860,12 @@ impl PlayHud {
     }
 
     /// [`Self::read`] for the player at `place`.
-    pub(crate) fn read_of(&mut self, world: &fio_world::World, s: &fio_sim::session::PlaySession, place: usize) {
+    pub(crate) fn read_of(
+        &mut self,
+        world: &fio_world::World,
+        s: &fio_sim::session::PlaySession,
+        place: usize,
+    ) {
         if !self.state.read_of(world, s, place) {
             return;
         }
@@ -1039,11 +1050,22 @@ impl PlayHud {
         let [first_keys, keys] = key_huds;
         std::mem::swap(&mut second.pictures, &mut self.pictures);
         keys.swap_images(first_keys);
-        second.draw_own(&painter.with_clip_rect(half), half, root, camera, view, keys);
+        second.draw_own(
+            &painter.with_clip_rect(half),
+            half,
+            root,
+            camera,
+            view,
+            keys,
+        );
         keys.swap_images(first_keys);
         std::mem::swap(&mut second.pictures, &mut self.pictures);
         let line = |width: f32, colour| {
-            painter.vline(half.left(), half.y_range(), egui::Stroke::new(width, colour));
+            painter.vline(
+                half.left(),
+                half.y_range(),
+                egui::Stroke::new(width, colour),
+            );
         };
         line(4.0, Color32::BLACK);
         line(2.0, Color32::from_gray(80));
@@ -1064,7 +1086,14 @@ impl PlayHud {
     fn draw_console_pick_label(&self, painter: &Painter, rect: Rect, label: &ConsolePickLabel) {
         let title = Font::pt(Face::UiBold, 22.0);
         let detail = Font::pt(Face::Ui, 12.0);
-        let uuid = format!("UUID {}", if label.uuid.is_empty() { "(none)" } else { &label.uuid });
+        let uuid = format!(
+            "UUID {}",
+            if label.uuid.is_empty() {
+                "(none)"
+            } else {
+                &label.uuid
+            }
+        );
         let title_w = hud_text::advance(painter, title, &label.name);
         let detail_w = hud_text::advance(painter, detail, &uuid);
         let width = (title_w.max(detail_w) + 28.0).min((rect.width() - 16.0).max(80.0));
@@ -1105,17 +1134,14 @@ impl PlayHud {
 
     /// `_draw_fps_counter`.
     fn draw_fps(&self, painter: &Painter, rect: Rect) {
-        let x = rect.left() + rect.width().floor() - 100.0 - 5.0;
-        painter.rect_filled(
-            Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(100.0, 20.0)),
-            0.0,
-            Color32::from_black_alpha(128),
-        );
+        let at = fps_box(rect);
+        let x = at.left();
+        painter.rect_filled(at, 0.0, Color32::from_black_alpha(128));
         hud_text::text_at(
             painter,
             x + 5.0,
             rect.top() + 20.0,
-            &format!("FPS: {:.0}", self.fps),
+            &self.fps.map_or("FPS: -".into(), |n| format!("FPS: {n:.0}")),
             Font::pt(Face::Ui, 10.0),
             Color32::WHITE,
         );
@@ -1170,7 +1196,8 @@ impl PlayHud {
         // The weapon, under the counts; beside them where they are on its
         // side (room for three digits each, so it does not move with them).
         let clear = if self.from_right {
-            hud_text::advance(&painter, health_font, "000") + hud_text::advance(&painter, ammo_font, "000")
+            hud_text::advance(&painter, health_font, "000")
+                + hud_text::advance(&painter, ammo_font, "000")
         } else {
             0.0
         };
@@ -1222,7 +1249,11 @@ impl PlayHud {
         let ink = hud_text::ink_bottom(&painter, health_font, &health_text);
         let health_y = h - margin - ink.max(0.0);
         let health_w = hud_text::advance(&painter, health_font, &health_text);
-        let health_x = if self.from_right { w - health_w - 2.0 } else { 0.0 };
+        let health_x = if self.from_right {
+            w - health_w - 2.0
+        } else {
+            0.0
+        };
         {
             let mut p = painter.clone();
             p.multiply_opacity(health_alpha as f32);
@@ -1332,7 +1363,13 @@ impl PlayHud {
             self.state.keys.len(),
         );
         // In the corner the counts leave free.
-        let other_side = |r: [i32; 4]| if self.from_right { [wi - r[0] - r[2], r[1], r[2], r[3]] } else { r };
+        let other_side = |r: [i32; 4]| {
+            if self.from_right {
+                [wi - r[0] - r[2], r[1], r[2], r[3]]
+            } else {
+                r
+            }
+        };
         let item_rect = item_rect.map(other_side);
         let key_rects: Vec<[i32; 4]> = key_rects.into_iter().map(other_side).collect();
         if let (Some(r), Some([pw, ph]), Some(it)) = (item_rect, item_size, held.as_ref()) {
@@ -1537,9 +1574,23 @@ pub(crate) fn death_line(packaged: bool) -> &'static str {
 }
 
 /// `_draw_death_screen`, in the map's words where it has its own.
-pub(crate) fn draw_death_screen(painter: &Painter, rect: Rect, words: &fio_sim::hud::DeathScreen, packaged: bool) {
-    let or = |own: &'_ str, fio: &'static str| if own.is_empty() { fio.to_string() } else { own.to_string() };
-    let (said, text) = (or(&words.title, "DIED"), or(&words.line, death_line(packaged)));
+pub(crate) fn draw_death_screen(
+    painter: &Painter,
+    rect: Rect,
+    words: &fio_sim::hud::DeathScreen,
+    packaged: bool,
+) {
+    let or = |own: &'_ str, fio: &'static str| {
+        if own.is_empty() {
+            fio.to_string()
+        } else {
+            own.to_string()
+        }
+    };
+    let (said, text) = (
+        or(&words.title, "DIED"),
+        or(&words.line, death_line(packaged)),
+    );
     let (said, text) = (said.as_str(), text.as_str());
     let (w, h) = (rect.width().floor(), rect.height().floor());
     painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(120, 0, 0, 160));

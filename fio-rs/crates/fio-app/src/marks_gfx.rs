@@ -4,6 +4,7 @@
 //! brushes, in `View2D.paintEvent`'s order. Panning and zooming only move
 //! the camera: the instances are in world space, their sizes in pixels.
 
+use fio_app::drawn::Draw as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -234,7 +235,7 @@ impl Marks2D {
         if p.len > 0 {
             pass.set_pipeline(&self.pipe);
             pass.set_vertex_buffer(0, p.buf.slice(..));
-            pass.draw(0..4, 0..p.len);
+            pass.draw_strip(0..4, 0..p.len);
         }
     }
 
@@ -250,7 +251,7 @@ impl Marks2D {
             pass.set_bind_group(1, textures, &[]);
             pass.set_pipeline(&self.pipe);
             pass.set_vertex_buffer(0, g.0.slice(..));
-            pass.draw(0..4, 0..g.1);
+            pass.draw_strip(0..4, 0..g.1);
         }
     }
 
@@ -298,7 +299,7 @@ impl Marks2D {
             pass.set_vertex_buffer(1, self.seen_in[view].slice(..));
             for (model, shown, r) in runs {
                 pass.set_vertex_buffer(0, self.edges[&model].0.slice(..));
-                pass.draw(0..shown as u32 * 2, r);
+                pass.draw_lines(0..shown as u32 * 2, r);
             }
         }
         self.pool(pass, &self.layers[BODY]);
@@ -308,7 +309,7 @@ impl Marks2D {
             self.pool(pass, &self.links);
             if self.travel.is_some() && self.links.len > 0 {
                 pass.set_pipeline(&self.travel_pipe);
-                pass.draw(0..12, 0..self.links.len);
+                pass.draw_list(0..12, 0..self.links.len);
             }
         }
     }

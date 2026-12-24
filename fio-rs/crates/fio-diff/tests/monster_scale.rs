@@ -642,7 +642,10 @@ fn play_start_cost() {
     };
     for name in scenes.split(',') {
         let doc = match name.strip_suffix(".json") {
-            Some(_) => read(&format!("../maps/{name}")),
+            Some(_) => {
+                let file = root().join("maps").join(name);
+                fio_json::parse_bytes(&std::fs::read(file).unwrap()).unwrap()
+            }
             None => scene(name, n),
         };
         let mut w = load_world_doc(&doc).unwrap();

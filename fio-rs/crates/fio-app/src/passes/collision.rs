@@ -7,6 +7,7 @@
 //! `fio_app::model_collision` only when a Prop or the overlay changed; an
 //! idle frame uploads nothing.
 
+use fio_app::drawn::Draw as _;
 use super::{Build, ScenePass, Stage, Sync, View};
 
 /// Python's `_set_line_width(2.0)`, in pixels.
@@ -168,7 +169,7 @@ impl ScenePass for Collision {
         pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(0, self.buf.slice(..));
-        pass.draw(0..6, 0..self.count);
+        pass.draw_list(0..6, 0..self.count);
     }
 }
 

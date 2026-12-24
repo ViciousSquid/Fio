@@ -50,7 +50,7 @@ view! {
     camera: CameraMode,
     water_cheap: bool,
     no_reflections: bool,
-    radiosity: u8,
+    radiosity: bool,
     decal_fade: Option<f32>,
     sounds: bool,
     collision: VisMode,

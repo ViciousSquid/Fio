@@ -282,6 +282,13 @@ struct Item {
     pose: Option<Span>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
+    /// How many corners it has in `spans[0]`.
+    corners: u32,
+    /// Where those of a brush that is shown begin and how many they are, as
+    /// [`Pools::brush_chunks`] has it.
+    laid: Option<[u32; 2]>,
+    /// It is a brush's.
+    brush: bool,
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
@@ -362,6 +369,9 @@ pub struct Pools {
     /// Corners whose object has been shown, hidden or moved since the last
     /// [`Pools::take_turned`]: not written, but drawn elsewhere or not at all.
     turned: Vec<Range<usize>>,
+    /// Which brushes the chunks that the card culls are of, by their
+    /// triangles that are shown.
+    pub brush_chunks: crate::cull::BrushChunks,
     pub fills: [Pool<Fill>; VIEWS],
     pub segs: [Pool<Seg>; VIEWS],
     /// The selected objects' outlines again, drawn last so a selection is
@@ -380,6 +390,7 @@ impl Pools {
             objects: Pool::new([0; 4]),
             left: Default::default(),
             turned: Vec::new(),
+            brush_chunks: Default::default(),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -398,6 +409,7 @@ impl Pools {
         self.objects.clear();
         self.left.clear();
         self.turned.clear();
+        self.brush_chunks.clear();
         // Nothing's rows: what a corner past a brush's last is read through.
         self.faces.data.push(FaceRow::default());
         self.objects.data.push([0; 4]);
@@ -467,6 +479,9 @@ impl Pools {
     /// written.
     fn drop_3d(&mut self, it: &Item) {
         self.write_row(it, false);
+        if let Some([at, n]) = it.laid {
+            self.brush_chunks.remove(at, n);
+        }
         if let Some(s) = it.pose {
             self.objects.leave(s);
         }
@@ -559,6 +574,7 @@ impl Pools {
     fn write_3d(&mut self, it: &mut Item) {
         if let Some(m) = it.mesh.take() {
             it.colour = m.colour;
+            it.corners = m.corners.len() as u32;
             // (A row given to it beforehand is its own and nothing's yet.)
             if !m.corners.is_empty() && !self.again(it, &m) {
                 let row = self.row(it, Self::on_3d(it));
@@ -581,6 +597,22 @@ impl Pools {
             }
         }
         self.write_row(it, Self::on_3d(it));
+        self.note_laid(it, Self::on_3d(it));
+    }
+    /// Whether `it`'s triangles are shown now, and where they are.
+    fn note_laid(&mut self, it: &mut Item, shown: bool) {
+        let at = it.spans[0].filter(|_| it.brush && shown);
+        let now = at.map(|s| [s.start, it.corners]);
+        let was = std::mem::replace(&mut it.laid, now);
+        if was == now {
+            return;
+        }
+        if let Some([at, n]) = was {
+            self.brush_chunks.remove(at, n);
+        }
+        if let Some([at, n]) = now {
+            self.brush_chunks.add(at, n);
+        }
     }
     /// Whether `it` is in the 3D view. One that is not keeps its place in the
     /// tables: its row says so, and the chunks (`cull`) leave it out.
@@ -641,6 +673,7 @@ impl Pools {
         });
         if let Some(m) = it.written(tables) {
             (it.spans[0], it.faces, it.object) = (None, None, None);
+            it.laid = None;
             it.mesh = Some(m);
             it.pose = pose
                 .and_then(Result::ok)
@@ -821,7 +854,10 @@ pub struct Scene {
     /// `reflections off`: no screen-space reflections anywhere.
     pub no_reflections: bool,
     /// `radiosity` ([`Scene::set_radiosity`]).
-    radiosity: u8,
+    radiosity: bool,
+    /// The map's own ([`Scene::sync_radiosity`]), and the `starts_version`
+    /// it was read at.
+    map_radiosity: (Option<u64>, bool),
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -974,7 +1010,8 @@ impl Scene {
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
-            radiosity: 0,
+            radiosity: false,
+            map_radiosity: (None, false),
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -1750,7 +1787,8 @@ impl Scene {
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.lights.set(s, l.map(|l| (l, sh))) {
+            let lamp = live.is_some_and(|(row, _)| &*world.things.kind[row] != "decal");
+            if self.lights.set(s, l.map(|l| (l, sh, lamp))) {
                 self.lights_version += 1;
             }
             let s = s as usize;
@@ -1877,7 +1915,7 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
-                if self.radiosity > 0 {
+                if self.radiosity {
                     let mesh = fresh.mesh.take();
                     fresh.wear_skin(mesh.as_ref());
                     fresh.mesh = mesh;
@@ -1907,6 +1945,7 @@ impl Scene {
                             (old.posed_caster, old.posed_at) = (None, None);
                             self.pools.write_pose(&mut old, None);
                             self.pools.write_row(&old, false);
+                            self.pools.note_laid(&mut old, false);
                             fresh.shown = Some(Box::new(old));
                         }
                     } else {
@@ -1919,7 +1958,7 @@ impl Scene {
                         if fresh.mesh.as_ref().is_some_and(|m| {
                             room(old.spans[0], m.corners.len()) && room(old.faces, m.faces.len())
                         }) {
-                            fresh.spans[0] = old.spans[0].take();
+                            (fresh.spans[0], fresh.laid) = (old.spans[0].take(), old.laid.take());
                             (fresh.faces, fresh.object) = (old.faces.take(), old.object.take());
                         }
                         self.pools.drop_3d(&old);
@@ -2460,12 +2499,12 @@ impl Scene {
                 row[k] += d.shift[k] as f32;
                 row[8 + k] += d.shift[k] as f32;
             }
-            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            changed |= self.lights.set(h.slot, Some((row, of.shadow, of.lamp)));
             self.lights_placed.insert(h.slot, (row, of));
         }
         for (slot, (drawn, of)) in was {
             if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
-                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+                changed |= self.lights.set(slot, Some((of.row, of.shadow, of.lamp)));
             }
         }
         self.lights_version += u64::from(changed);
@@ -2695,6 +2734,7 @@ impl Scene {
             if let Some(kept) = it.shown.as_mut() {
                 p.write_3d(kept);
                 p.write_row(kept, false);
+                p.note_laid(kept, false);
             }
         }
         for it in self.things.iter_mut().flatten() {
@@ -2737,18 +2777,17 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
     }
 
-    /// The console's `radiosity`: how often Advanced's sky light goes on
-    /// from the surfaces it meets (`crate::radiosity`); 0: off.
-    pub fn radiosity(&self) -> u8 {
+    /// The console's `radiosity`: whether Advanced's sky light goes on from
+    /// the surfaces it meets (`crate::radiosity`).
+    pub fn radiosity(&self) -> bool {
         self.radiosity
     }
 
     /// Set it: from off, every brush there has its sides' colours worked
     /// out, and to off, dropped. While it is on a brush made or changed
     /// brings its own.
-    pub fn set_radiosity(&mut self, bounces: u8) {
-        let on = bounces > 0;
-        if (std::mem::replace(&mut self.radiosity, bounces) > 0) == on {
+    pub fn set_radiosity(&mut self, on: bool) {
+        if std::mem::replace(&mut self.radiosity, on) == on {
             return;
         }
         let tables = self.pools.tables();
@@ -2763,6 +2802,22 @@ impl Scene {
                 }
                 next = it.shown.as_deref_mut();
             }
+        }
+    }
+
+    /// The map's own `radiosity`, its primary PlayerStart's
+    /// ([`fio_sim::hd_sky::map_radiosity`]). Read again only when a
+    /// PlayerStart changed, and taken only when it is another than it was, so
+    /// the console's stands until then. Call after [`Scene::sync`].
+    pub fn sync_radiosity(&mut self, world: &World) {
+        let (seen, was) = self.map_radiosity;
+        if seen == Some(self.starts_version) {
+            return;
+        }
+        let on = fio_sim::hd_sky::map_radiosity(world);
+        self.map_radiosity = (Some(self.starts_version), on);
+        if on != was {
+            self.set_radiosity(on);
         }
     }
 
@@ -3199,6 +3254,9 @@ fn empty_item() -> Item {
         object: None,
         pose: None,
         spans: [None; SPANS],
+        corners: 0,
+        laid: None,
+        brush: false,
         caster: None,
         skin: None,
         posed_caster: None,
@@ -3246,6 +3304,7 @@ fn derive_brush(
     parked: bool,
 ) -> Item {
     let mut it = empty_item();
+    it.brush = true;
     let shown = crate::mapview::brush_drawn(rec, flags);
     let flat = (parked && shown && !solid)
         .then(|| flat_shape(rec, bounds))

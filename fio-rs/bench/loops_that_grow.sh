@@ -4,14 +4,15 @@
 # instructions, on each map and on it doubled; then 60 ticks each of shots,
 # doors, crossed cells, a fight and blasts beside the player. Needs valgrind.
 #   bench/loops_that_grow.sh [out folder]
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")" || exit 1
+cd "$(dirname "$(cargo locate-project --workspace --message-format plain)")" || exit 1
 out="$(realpath -m "${1:-target/loops}")"
 mkdir -p "$out"
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_LTO=off CARGO_INCREMENTAL=0
 cargo test --release -p fio-sim --test tick_at_rest --no-run --target-dir target/loops-build || exit 1
 exe="$(ls -t target/loops-build/release/deps/tick_at_rest-* | grep -v '\.d$' | head -1)"
 exe="$(realpath "$exe")"
-cd crates/fio-sim || exit 1
+cd "$(dirname "$(ls -d */fio-sim/Cargo.toml)")" || exit 1
 for map in big bigger office offices; do
   FIO_REST=$map valgrind --tool=callgrind --collect-atstart=no \
     --toggle-collect=fio_ticks_at_rest --dump-line=yes --compress-strings=no \

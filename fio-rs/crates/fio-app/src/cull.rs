@@ -85,6 +85,68 @@ impl ChunkBounds {
     }
 }
 
+/// Which brushes the chunks are of, kept as the pool is written: for each
+/// chunk how many brushes begin in it, and whether one goes on into it from
+/// the chunk before (one at most: a brush's triangles lie together). With
+/// what the culling kept, a walk over the chunks alone says how many brushes
+/// were drawn ([`BrushChunks::drawn`]).
+#[derive(Clone, Default)]
+pub struct BrushChunks {
+    rows: Vec<[u16; 2]>,
+}
+
+impl BrushChunks {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+    }
+
+    /// The brush whose `n` vertices begin at `start` came...
+    pub fn add(&mut self, start: u32, n: u32) {
+        self.note(start, n, |v| *v += 1);
+    }
+
+    /// ... or went.
+    pub fn remove(&mut self, start: u32, n: u32) {
+        self.note(start, n, |v| *v -= 1);
+    }
+
+    fn note(&mut self, start: u32, n: u32, by: impl Fn(&mut u16)) {
+        let chunk = |v: u32| v as usize / CHUNK_VERTS;
+        let (first, last) = (chunk(start), chunk(start + n - 1));
+        if self.rows.len() <= last {
+            self.rows.resize(last + 1, [0; 2]);
+        }
+        by(&mut self.rows[first][0]);
+        for row in &mut self.rows[first + 1..=last] {
+            by(&mut row[1]);
+        }
+    }
+
+    /// How many brushes have a triangle in a chunk that was drawn, by the
+    /// draws the culling wrote (`[vertices, instances, first, 0]` a chunk).
+    pub fn drawn(&self, args: &[[u32; 4]]) -> u32 {
+        // Whether the brush that goes on into the chunk is counted already.
+        let (mut n, mut counted) = (0, false);
+        for (&[begin, goes_on], args) in self.rows.iter().zip(args) {
+            let (shown, goes_on) = (args[1] > 0, goes_on > 0);
+            if shown {
+                n += u32::from(begin) + u32::from(goes_on && !counted);
+            }
+            // The one that goes on from here: the last that begins here, or,
+            // when none does, the one that came in.
+            counted = shown || (begin == 0 && goes_on && counted);
+        }
+        n
+    }
+}
+
+/// The triangles of the chunks that were drawn, by the same draws.
+pub fn triangles_drawn(args: &[[u32; 4]]) -> u64 {
+    args.iter()
+        .map(|a| u64::from(a[0] / 3) * u64::from(a[1]))
+        .sum()
+}
+
 /// The six frustum planes `(n, d)` of a column-major view-projection with
 /// depth 0..1 (`dot(n, p) + d >= 0` inside): left, right, bottom, top,
 /// near, far. Not normalised (the sign is all the test uses).
@@ -245,6 +307,50 @@ mod tests {
         moved[1] = object_row([1.0; 3], false, false, 2);
         b.update(of(&data, &faces, &moved), &[0..data.len()]);
         assert!(b.rows.iter().all(|r| *r == [0.0; 8]));
+    }
+
+    /// Against a count that looks at every brush: spans of all lengths, some
+    /// gone, some come again, under every kind of answer of the culling.
+    #[test]
+    fn the_brushes_drawn_are_those_with_a_triangle_in_a_chunk_drawn() {
+        let mut seed = 7u32;
+        let mut roll = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % n
+        };
+        for round in 0..300 {
+            let (mut held, mut spans, mut end) = (BrushChunks::default(), Vec::new(), 0u32);
+            for _ in 0..roll(60) {
+                let n = 3 * (1 + if roll(5) == 0 { roll(400) } else { roll(20) });
+                held.add(end, n);
+                spans.push((end, n));
+                end += n + 3 * roll(3) * roll(40);
+            }
+            for _ in 0..roll(20) {
+                if spans.is_empty() {
+                    break;
+                }
+                let (at, n) = spans.swap_remove(roll(spans.len() as u32) as usize);
+                held.remove(at, n);
+                if roll(2) == 0 {
+                    // Another in its place, a little shorter.
+                    let n = (n - 3 * roll(4).min(n / 3 - 1)).max(3);
+                    held.add(at, n);
+                    spans.push((at, n));
+                }
+            }
+            let chunks = (end as usize).div_ceil(CHUNK_VERTS);
+            let args: Vec<[u32; 4]> = (0..chunks)
+                .map(|_| [CHUNK_VERTS as u32, u32::from(roll(4) < round % 5), 0, 0])
+                .collect();
+            let by_hand = spans.iter().filter(|(at, n)| {
+                let of = *at as usize / CHUNK_VERTS..=(at + n - 1) as usize / CHUNK_VERTS;
+                args[of].iter().any(|a| a[1] == 1)
+            });
+            assert_eq!(held.drawn(&args) as usize, by_hand.count(), "round {round}");
+            let shown = args.iter().filter(|a| a[1] == 1).count() as u64;
+            assert_eq!(triangles_drawn(&args), 64 * shown);
+        }
     }
 
     #[test]

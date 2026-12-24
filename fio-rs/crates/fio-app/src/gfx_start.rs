@@ -17,7 +17,7 @@ use winit::window::Window;
 
 use fio_app::renderers::Renderer;
 
-use crate::gfx::{Card, Gfx};
+use crate::gfx::{Card, Gfx, Seat};
 use crate::later::load_time;
 
 /// What nearly every map's first picture draws with, by the name of the
@@ -106,8 +106,6 @@ pub fn all(gfx: &Gfx) {
     gfx.later.make_all(2 * threads());
 }
 
-type Seat = (wgpu::Surface<'static>, wgpu::SurfaceConfiguration);
-
 pub struct Start {
     card: Receiver<Card>,
     seat: Sender<Seat>,
@@ -146,7 +144,7 @@ impl Start {
             return None;
         }
         let config = card.configure(&surface, window);
-        self.seat.send((surface, config)).ok()?;
+        self.seat.send((Some(surface), config)).ok()?;
         self.thread.join().ok()?
     }
 }

@@ -705,6 +705,12 @@ impl ThingStore {
         };
         rows.into_iter()
     }
+    /// How many things are of that kind, as the list of them says.
+    pub fn count_of(&self, kind: Kind) -> usize {
+        let all = self.kinds.iter().enumerate();
+        let all = all.map(|(r, k)| (self.slots.handle(r).slot, kind_word(*k)));
+        self.of_kinds.count(kind_word(kind), all)
+    }
     /// Whether `h` is there, and of that kind.
     pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
         self.row(h).is_some_and(|r| self.kinds[r] == kind)

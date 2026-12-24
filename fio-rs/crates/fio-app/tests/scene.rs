@@ -1067,6 +1067,16 @@ fn whatever_happens_the_tables_show_what_is_there() {
             fresh.set_filter_mask(mask);
             fresh.sync(&mut ed.world, selection);
             assert!(sorted(&s) == sorted(&fresh), "round {round}");
+            // The System Monitor's brushes, were every chunk drawn.
+            let brushes = |s: &Scene| {
+                let n = s.pools.tris.data.len();
+                let chunks = n.div_ceil(fio_app::cull::CHUNK_VERTS);
+                s.pools.brush_chunks.drawn(&vec![[0, 1, 0, 0]; chunks])
+            };
+            assert_eq!(brushes(&s), brushes(&fresh), "round {round}");
+            if mask == 0 {
+                assert_eq!(brushes(&s) as usize, s.brushes_drawn());
+            }
         }
     }
     assert!(whole >= 2, "nothing was laid out again");
@@ -1377,15 +1387,15 @@ fn the_skins_read_back_from_the_tables_are_those_of_the_triangles_made() {
     let mut ed = editor("Office_Floor.json");
     let chosen = [fio_world::ObjectRef::Brush(ed.world.brushes.handle(3))];
     let mut before = Scene::new();
-    before.set_radiosity(1);
+    before.set_radiosity(true);
     before.sync(&mut ed.world, &[]);
     let mut after = Scene::new();
     after.sync(&mut ed.world, &chosen);
-    after.set_radiosity(1);
+    after.set_radiosity(true);
     let skins = |s: &Scene| s.standing_skins().map(|k| k.cloned()).collect::<Vec<_>>();
     let made = skins(&before);
     assert!(made.iter().flatten().count() > 100);
     assert!(made == skins(&after));
-    after.set_radiosity(0);
+    after.set_radiosity(false);
     assert!(skins(&after).iter().all(Option::is_none));
 }

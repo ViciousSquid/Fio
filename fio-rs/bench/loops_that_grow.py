@@ -53,8 +53,9 @@ def growth(small, large):
             part = grew * n / b[key]
             by[fn][0] += part
             by[fn][1] += b[key] * n / b[key]
-            if "/fio-rs/crates/" in key[0] or key[0].startswith("crates/"):
-                by[fn][2][(key[0].split("crates/")[-1], key[1])] += part
+            own = re.search(r"(?:^|/)(fio-[a-z]+/(?:src|tests)/.*)", key[0])
+            if own:
+                by[fn][2][(own[1], key[1])] += part
     return sum(a.values()), sum(b.values()), by
 
 
