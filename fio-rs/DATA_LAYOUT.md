@@ -127,6 +127,32 @@ on purpose.
     active one steps every second time and a distant one every sixth, with the
     time it is owed. Leaving the parked ones out changes nothing in play; the
     slower steps do, and are listed in PARITY.md ("Monsters by tier").
+11. **What a shot asks of a brush is in the grid's columns**
+    (`SpatialGrid::brushes_along`, `classify::shots`). Every pellet, every
+    projectile's tick and every look at a screen read every record of the map,
+    eight to ten keys each. The grid now names the brushes in the cells along
+    the line, in store order, with their boxes and a byte that says what they
+    stop. Records are read only of what the grid has no current row of: Soma's
+    bodies and brushes too large to file (`apart`), those to be filed when the
+    tick ends (`awaited`), and what its journal cursor has yet to drain
+    (`Journal::pending`).
+12. **Who came and went is kept** (`World::things_since`): the last 256, one
+    for each step of `thing_epoch`. The name index, the pick-ups, the monsters
+    listed for a shot or a blast, the portals, the screens, the Effects, the
+    streaming's cells and the wires a LogicGate counts take those few and look
+    at no other thing. Further behind than that, or after a thing was put in
+    between others, they look at all.
+13. **A brush hidden, shown or moved is put in its place in the grid**
+    (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
+    which entries were made anew. More than sixteen, or anything but a solid
+    that never moves, and all are filed as before.
+14. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
+    mover of the map.
+
+Numbers 11 to 14 leave play as it was to the last bit. Each kept column and
+list has one writer, and is compared with one made from the records: in every
+debug build for 13 and 14, by `kept_lists.rs` in fio-sim, over random worlds,
+for 11 and 12.
 
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
@@ -160,7 +186,8 @@ them.
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
 | `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
-| The collision grid's boxes and planes | derived, by the simulation | the same record | its own journal cursor |
+| The collision grid's boxes and planes, and what each brush stops | derived, by the simulation | the same record | its own journal cursor |
+| The lists of things of a kind (names, pick-ups, monsters, screens, wires) | derived, by the simulation | the things' records | `World::things_since` |
 
 ### Where data is copied or transformed
 
