@@ -53,14 +53,19 @@ impl ChunkBounds {
         for s in spans {
             let s = s.start.min(n)..s.end.min(n);
             for c in s.clone() {
-                self.rows[c] = Self::derive(&data[c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(data.len())]);
+                self.rows[c] =
+                    Self::derive(&data[c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(data.len())]);
             }
             if !s.is_empty() {
                 lo = lo.min(s.start);
                 hi = hi.max(s.end);
             }
         }
-        if lo < hi { lo..hi } else { 0..0 }
+        if lo < hi {
+            lo..hi
+        } else {
+            0..0
+        }
     }
 
     fn derive(verts: &[Vertex]) -> [f32; 8] {
@@ -76,7 +81,16 @@ impl ChunkBounds {
         if !any {
             return [0.0; 8];
         }
-        [lo[0], lo[1], lo[2], verts.len() as f32, hi[0], hi[1], hi[2], 0.0]
+        [
+            lo[0],
+            lo[1],
+            lo[2],
+            verts.len() as f32,
+            hi[0],
+            hi[1],
+            hi[2],
+            0.0,
+        ]
     }
 }
 
@@ -88,7 +102,14 @@ pub fn planes_of(vp: &[f32; 16]) -> [[f32; 4]; 6] {
     let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
     let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
-    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+    [
+        add(r3, r0),
+        sub(r3, r0),
+        add(r3, r1),
+        sub(r3, r1),
+        r2,
+        sub(r3, r2),
+    ]
 }
 
 /// The compute shader's test, on the CPU (tests): a chunk is drawn unless
@@ -155,7 +176,9 @@ mod tests {
 
     #[test]
     fn chunks_follow_dirty_ranges() {
-        let mut data: Vec<Vertex> = (0..CHUNK_VERTS * 3 - 10).map(|i| vert([i as f32, 0.0, 0.0])).collect();
+        let mut data: Vec<Vertex> = (0..CHUNK_VERTS * 3 - 10)
+            .map(|i| vert([i as f32, 0.0, 0.0]))
+            .collect();
         let mut b = ChunkBounds::default();
         assert_eq!(b.update(&data, &[0..data.len()]), 0..3);
         assert_eq!(b.rows[1][0], CHUNK_VERTS as f32);
@@ -182,23 +205,59 @@ mod tests {
         // At the origin looking down -Z, 90 degrees, near 0.1, far 4096.
         let (near, far) = (0.1f32, 4096.0f32);
         let vp = [
-            1.0, 0.0, 0.0, 0.0, //
-            0.0, 1.0, 0.0, 0.0, //
-            0.0, 0.0, far / (near - far), -1.0, //
-            0.0, 0.0, near * far / (near - far), 0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            1.0,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0, //
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
         ];
         let pl = planes_of(&vp);
         const EYE: [f32; 4] = [0.0, 0.0, 0.0, 4096.0];
-        let boxed = |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
-        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl, EYE));
-        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl, EYE)); // behind
-        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl, EYE)); // off to the right
-        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl, EYE)); // past far
-        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl, EYE)); // around the eye
-        // Inside the far plane, but farther than the view distance: gone
-        // from the first corner past it, kept while any of it is nearer.
+        let boxed =
+            |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
+        assert!(visible(
+            &boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        ));
+        assert!(!visible(
+            &boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]),
+            &pl,
+            EYE
+        )); // behind
+        assert!(!visible(
+            &boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        )); // off to the right
+        assert!(!visible(
+            &boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]),
+            &pl,
+            EYE
+        )); // past far
+        assert!(visible(
+            &boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]),
+            &pl,
+            EYE
+        )); // around the eye
+            // Inside the far plane, but farther than the view distance: gone
+            // from the first corner past it, kept while any of it is nearer.
         let edge = |x: f32| boxed([x, -1.0, -4000.0], [x + 100.0, 1.0, -3990.0]);
-        assert!(!visible(&edge(3900.0), &pl, EYE) && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0]));
+        assert!(
+            !visible(&edge(3900.0), &pl, EYE)
+                && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0])
+        );
         assert!(visible(&edge(800.0), &pl, EYE));
         assert!(!visible(&[0.0; 8], &pl, EYE)); // empty
     }

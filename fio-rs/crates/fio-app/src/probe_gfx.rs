@@ -70,24 +70,38 @@ impl Probes {
             }
             self.held.iter_mut().for_each(|h| h.taken = false);
         }
-        if self.held.len() == probes.len() && self.held.iter().zip(probes).all(|(h, p)| same(&h.probe, p)) {
+        if self.held.len() == probes.len()
+            && self.held.iter().zip(probes).all(|(h, p)| same(&h.probe, p))
+        {
             return;
         }
         let mut old = std::mem::take(&mut self.held);
         for p in probes {
-            let kept = old.iter().position(|h| same(&h.probe, p)).map(|i| old.swap_remove(i));
+            let kept = old
+                .iter()
+                .position(|h| same(&h.probe, p))
+                .map(|i| old.swap_remove(i));
             self.held.push(kept.unwrap_or_else(|| {
                 let t = d.create_texture(&wgpu::TextureDescriptor {
                     label: Some("reflection probe"),
-                    size: wgpu::Extent3d { width: 4 * FACE, height: 2 * FACE, depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d {
+                        width: 4 * FACE,
+                        height: 2 * FACE,
+                        depth_or_array_layers: 1,
+                    },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 });
-                Held { probe: *p, view: t.create_view(&Default::default()), taken: false }
+                Held {
+                    probe: *p,
+                    view: t.create_view(&Default::default()),
+                    taken: false,
+                }
             }));
         }
         self.version += 1;
@@ -95,7 +109,10 @@ impl Probes {
 
     /// The probe to take a picture from next, if it can be taken now.
     pub fn next(&self) -> Option<usize> {
-        self.held.iter().position(|h| !h.taken).filter(|_| self.ready)
+        self.held
+            .iter()
+            .position(|h| !h.taken)
+            .filter(|_| self.ready)
     }
 
     /// Whether a picture is still to be taken.
@@ -105,20 +122,45 @@ impl Probes {
 
     /// Advanced's: the one nearest `eye`, once it has its picture.
     pub fn nearest(&self, eye: [f32; 3]) -> Option<&Held> {
-        let d2 = |h: &Held| (0..3).map(|k| (h.probe.pos[k] - f64::from(eye[k])).powi(2)).sum::<f64>();
-        self.held.iter().min_by(|a, b| d2(a).total_cmp(&d2(b))).filter(|h| h.taken)
+        let d2 = |h: &Held| {
+            (0..3)
+                .map(|k| (h.probe.pos[k] - f64::from(eye[k])).powi(2))
+                .sum::<f64>()
+        };
+        self.held
+            .iter()
+            .min_by(|a, b| d2(a).total_cmp(&d2(b)))
+            .filter(|h| h.taken)
     }
 
     /// Face `k`, just drawn into `from`, kept for [`Probes::finish`].
-    pub fn face(&mut self, d: &wgpu::Device, enc: &mut wgpu::CommandEncoder, k: usize, from: &wgpu::Texture) {
+    pub fn face(
+        &mut self,
+        d: &wgpu::Device,
+        enc: &mut wgpu::CommandEncoder,
+        k: usize,
+        from: &wgpu::Texture,
+    ) {
         let gpu = self.gpu.get_or_insert_with(|| Pipes::new(d, from.format()));
         let to = wgpu::TexelCopyTextureInfo {
             texture: &gpu.faces,
             mip_level: 0,
-            origin: wgpu::Origin3d { x: 0, y: 0, z: k as u32 },
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: k as u32,
+            },
             aspect: wgpu::TextureAspect::All,
         };
-        enc.copy_texture_to_texture(from.as_image_copy(), to, wgpu::Extent3d { width: FACE, height: FACE, depth_or_array_layers: 1 });
+        enc.copy_texture_to_texture(
+            from.as_image_copy(),
+            to,
+            wgpu::Extent3d {
+                width: FACE,
+                height: FACE,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     /// The faces drawn out as probe `i`'s picture (`_probe_cube_to_equirect`).
@@ -135,8 +177,14 @@ impl Probes {
             label: Some("reflection probe"),
             layout: &gpu.layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&faces) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&gpu.samp) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&faces),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&gpu.samp),
+                },
             ],
         });
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -145,7 +193,10 @@ impl Probes {
                 view: &held.view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             ..Default::default()
         });
@@ -157,7 +208,12 @@ impl Probes {
 
 impl Pipes {
     fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> Pipes {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
         let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("reflection probe"),
             entries: &[
@@ -169,7 +225,10 @@ impl Pipes {
                         multisampled: false,
                     },
                 ),
-                entry(1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -209,7 +268,11 @@ impl Pipes {
         });
         let faces = d.create_texture(&wgpu::TextureDescriptor {
             label: Some("reflection probe faces"),
-            size: wgpu::Extent3d { width: FACE, height: FACE, depth_or_array_layers: FACES.len() as u32 },
+            size: wgpu::Extent3d {
+                width: FACE,
+                height: FACE,
+                depth_or_array_layers: FACES.len() as u32,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -217,7 +280,12 @@ impl Pipes {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        Pipes { pipe, layout, samp, faces }
+        Pipes {
+            pipe,
+            layout,
+            samp,
+            faces,
+        }
     }
 }
 
@@ -262,8 +330,20 @@ mod tests {
     /// Every face's across is the one the shader reads it by.
     #[test]
     fn the_shader_reads_the_faces_as_drawn() {
-        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-        let across = [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let across = [
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+            [1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ];
         for ([f, up], want) in FACES.into_iter().zip(across) {
             assert_eq!(cross(f, up), want);
         }
@@ -271,7 +351,10 @@ mod tests {
 
     #[test]
     fn a_probe_is_the_same_within_a_hundredth() {
-        let p = |x: f64, radius: f64| Probe { pos: [x, 0.0, 0.0], radius };
+        let p = |x: f64, radius: f64| Probe {
+            pos: [x, 0.0, 0.0],
+            radius,
+        };
         assert!(same(&p(1.0, 512.0), &p(1.001, 512.0)));
         assert!(!same(&p(1.0, 512.0), &p(1.02, 512.0)));
         assert!(!same(&p(1.0, 512.0), &p(1.0, 500.0)));

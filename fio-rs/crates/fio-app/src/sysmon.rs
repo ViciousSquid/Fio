@@ -52,7 +52,12 @@ impl Frames {
     pub fn graph(&self) -> Vec<[f32; 2]> {
         let step = GRAPH[0] / (POINTS - 1) as f32;
         let empty = POINTS - self.ring.len();
-        let at = |(i, ms): (usize, &f32)| [(empty + i) as f32 * step, GRAPH[1] * (1.0 - (ms / TOP).min(1.0))];
+        let at = |(i, ms): (usize, &f32)| {
+            [
+                (empty + i) as f32 * step,
+                GRAPH[1] * (1.0 - (ms / TOP).min(1.0)),
+            ]
+        };
         self.ring.iter().enumerate().map(at).collect()
     }
 }
@@ -107,7 +112,9 @@ mod tests {
         let (mut f, mut t) = (Frames::default(), 0.0);
         f.frame(t, 0.0);
         assert!(f.graph().is_empty());
-        let times: Vec<f64> = (0..200).map(|i| [16.0, 8.0, 1000.0 / 60.0, 25.0, 90.0][i * 3 % 5]).collect();
+        let times: Vec<f64> = (0..200)
+            .map(|i| [16.0, 8.0, 1000.0 / 60.0, 25.0, 90.0][i * 3 % 5])
+            .collect();
         let step = GRAPH[0] / 59.0;
         for (i, ms) in times.iter().enumerate() {
             t += ms / 1000.0;
@@ -116,7 +123,10 @@ mod tests {
             assert_eq!(g.len(), (i + 1).min(60));
             for (back, p) in g.iter().rev().enumerate() {
                 let high = (times[i - back] as f32 * 30.0 / 1000.0).min(1.0);
-                assert!((p[0] - (GRAPH[0] - back as f32 * step)).abs() < 1e-3, "{i} {back}");
+                assert!(
+                    (p[0] - (GRAPH[0] - back as f32 * step)).abs() < 1e-3,
+                    "{i} {back}"
+                );
                 assert!((p[1] - GRAPH[1] * (1.0 - high)).abs() < 1e-3, "{i} {back}");
             }
         }
@@ -125,9 +135,29 @@ mod tests {
 
     #[test]
     fn counts_say_what_is_in_view() {
-        let mut c = Counts { brushes: [200, 50], tris: [9, 4], things: 3, passes: 2, ..Default::default() };
-        let said = |c: &Counts| c.lines().iter().map(|(n, v)| format!("{n} {v}")).collect::<Vec<_>>();
-        assert_eq!(said(&c), ["Brushes 50 / 200", "Culled 75%", "Tris 4 / 9", "Things 3", "Passes 2"]);
+        let mut c = Counts {
+            brushes: [200, 50],
+            tris: [9, 4],
+            things: 3,
+            passes: 2,
+            ..Default::default()
+        };
+        let said = |c: &Counts| {
+            c.lines()
+                .iter()
+                .map(|(n, v)| format!("{n} {v}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            said(&c),
+            [
+                "Brushes 50 / 200",
+                "Culled 75%",
+                "Tris 4 / 9",
+                "Things 3",
+                "Passes 2"
+            ]
+        );
         assert_eq!(Counts::default().culled(), 0.0);
         c.memory = Some([10 << 20, 64 << 20]);
         assert_eq!(said(&c)[5], "VRAM 10 / 64 MB");

@@ -890,7 +890,12 @@ impl ScenePass for Effects {
     }
 
     fn stages(&self) -> &'static [Stage] {
-        &[Stage::Decals, Stage::Effects, Stage::Haze, Stage::Translucent]
+        &[
+            Stage::Decals,
+            Stage::Effects,
+            Stage::Haze,
+            Stage::Translucent,
+        ]
     }
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

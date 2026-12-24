@@ -28,7 +28,9 @@ impl GreyStart {
         if *self == GreyStart::Asked {
             *self = GreyStart::Until(now + WAIT);
         }
-        let GreyStart::Until(at) = *self else { return 0.0 };
+        let GreyStart::Until(at) = *self else {
+            return 0.0;
+        };
         let t = now.saturating_duration_since(at).as_secs_f32() / FADE.as_secs_f32();
         if t >= 1.0 {
             *self = GreyStart::Over;
@@ -97,42 +99,103 @@ pub struct GreyPass {
 impl GreyPass {
     pub fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> GreyPass {
         let label = Some("grey start");
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label, source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label,
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
         let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label,
             entries: &[
-                entry(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
-                entry(1, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
-        let pipe_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label, bind_group_layouts: &[Some(&layout)], ..Default::default() });
+        let pipe_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label,
+            bind_group_layouts: &[Some(&layout)],
+            ..Default::default()
+        });
         let pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label,
             layout: Some(&pipe_layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("grey_vs"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("grey_fs"), compilation_options: Default::default(), targets: &[Some(format.into())] }),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("grey_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("grey_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
         });
-        let ubuf = d.create_buffer(&wgpu::BufferDescriptor { label, size: 16 * (1 + KEPT as u64), usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        GreyPass { pipe, layout, ubuf, drawn: None }
+        let ubuf = d.create_buffer(&wgpu::BufferDescriptor {
+            label,
+            size: 16 * (1 + KEPT as u64),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        GreyPass {
+            pipe,
+            layout,
+            ubuf,
+            drawn: None,
+        }
     }
 
     /// The picture to draw the interface into, the size of the window.
-    pub fn target(&mut self, d: &wgpu::Device, format: wgpu::TextureFormat, w: u32, h: u32) -> wgpu::TextureView {
-        if self.drawn.as_ref().is_none_or(|(t, ..)| (t.width(), t.height()) != (w, h)) {
+    pub fn target(
+        &mut self,
+        d: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        w: u32,
+        h: u32,
+    ) -> wgpu::TextureView {
+        if self
+            .drawn
+            .as_ref()
+            .is_none_or(|(t, ..)| (t.width(), t.height()) != (w, h))
+        {
             let t = d.create_texture(&wgpu::TextureDescriptor {
                 label: Some("grey start"),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
             let v = t.create_view(&Default::default());
@@ -140,8 +203,14 @@ impl GreyPass {
                 label: Some("grey start"),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.ubuf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&v) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.ubuf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&v),
+                    },
                 ],
             });
             self.drawn = Some((t, v, bind));
@@ -150,10 +219,22 @@ impl GreyPass {
     }
 
     /// That picture onto `to`, in greys.
-    pub fn draw(&self, q: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, to: &wgpu::TextureView, grey: Grey) {
-        let Some((_, _, bind)) = &self.drawn else { return };
+    pub fn draw(
+        &self,
+        q: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        to: &wgpu::TextureView,
+        grey: Grey,
+    ) {
+        let Some((_, _, bind)) = &self.drawn else {
+            return;
+        };
         let head = [grey.amount, 0.0, 0.0, 0.0];
-        let bytes: Vec<u8> = head.iter().chain(grey.keep.as_flattened()).flat_map(|v| v.to_le_bytes()).collect();
+        let bytes: Vec<u8> = head
+            .iter()
+            .chain(grey.keep.as_flattened())
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
         q.write_buffer(&self.ubuf, 0, &bytes);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("grey start"),
@@ -161,7 +242,10 @@ impl GreyPass {
                 view: to,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             ..Default::default()
         });
@@ -190,7 +274,10 @@ mod tests {
             last = a;
         }
         assert_eq!(g.amount(at(6.0)), 0.0);
-        assert_eq!((g, g.next(at(6.0)), g.amount(t0)), (GreyStart::Over, None, 0.0));
+        assert_eq!(
+            (g, g.next(at(6.0)), g.amount(t0)),
+            (GreyStart::Over, None, 0.0)
+        );
         // A map opened: from there, and one under way is left alone.
         let mut g = GreyStart::Asked;
         g.amount(t0);
