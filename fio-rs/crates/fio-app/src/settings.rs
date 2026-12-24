@@ -34,7 +34,9 @@ impl ViewLayout {
     pub fn parse(s: &str) -> Option<ViewLayout> {
         match s.trim().to_ascii_lowercase().as_str() {
             "radiant" | "tabbed" | "tabs" => Some(ViewLayout::Radiant),
-            "hammer" | "three_panes" | "three-panes" | "threepanes" | "3" => Some(ViewLayout::Hammer),
+            "hammer" | "three_panes" | "three-panes" | "threepanes" | "3" => {
+                Some(ViewLayout::Hammer)
+            }
             _ => None,
         }
     }
@@ -84,14 +86,19 @@ pub struct Settings {
 /// `read_anisotropy`: one of 0 (Default), 2, 4, 8, 16; an unknown or
 /// missing value is Default, under 2 is 2, between is the next lower.
 pub fn read_anisotropy(text: &str) -> u16 {
-    let Some(v) = get_ini(text, "Renderer", "anisotropy").and_then(|v| v.trim().parse::<f64>().ok()) else {
+    let Some(v) =
+        get_ini(text, "Renderer", "anisotropy").and_then(|v| v.trim().parse::<f64>().ok())
+    else {
         return 0;
     };
     let v = if v.is_finite() { v.trunc() } else { return 0 };
     if v <= 0.0 {
         return 0;
     }
-    [16u16, 8, 4, 2].into_iter().find(|&a| f64::from(a) <= v).unwrap_or(2)
+    [16u16, 8, 4, 2]
+        .into_iter()
+        .find(|&a| f64::from(a) <= v)
+        .unwrap_or(2)
 }
 
 /// Classic's surface anisotropy (`resources.surface_anisotropy` with
@@ -128,7 +135,9 @@ pub fn display_bool(text: &str, key: &str) -> bool {
 }
 
 pub fn display_bool_or(text: &str, key: &str, otherwise: bool) -> bool {
-    get_ini(text, "Display", key).and_then(|v| parse_bool(&v)).unwrap_or(otherwise)
+    get_ini(text, "Display", key)
+        .and_then(|v| parse_bool(&v))
+        .unwrap_or(otherwise)
 }
 
 /// configparser section header: `[name]` (surrounding whitespace allowed).
@@ -272,7 +281,9 @@ fn from_windows_1252(bytes: &[u8]) -> String {
 fn to_windows_1252(text: &str) -> Option<Vec<u8>> {
     let byte_of = |c: char| match WINDOWS_1252.iter().position(|w| *w == c) {
         Some(i) => Some(0x80 + i as u8),
-        None => u8::try_from(u32::from(c)).ok().filter(|b| !(0x80..=0x9f).contains(b)),
+        None => u8::try_from(u32::from(c))
+            .ok()
+            .filter(|b| !(0x80..=0x9f).contains(b)),
     };
     text.chars().map(byte_of).collect()
 }
@@ -303,7 +314,8 @@ const BOM: &[u8] = b"\xef\xbb\xbf";
 /// rest of it is read, and the line is kept.)
 fn is_damaged(text: &str) -> bool {
     let says = |line: &str| !matches!(line.trim().as_bytes().first(), None | Some(b'#' | b';'));
-    text.contains('\0') || (text.lines().any(says) && !text.lines().any(|l| section_name(l).is_some()))
+    text.contains('\0')
+        || (text.lines().any(says) && !text.lines().any(|l| section_name(l).is_some()))
 }
 
 /// `read_settings`' care for a file it cannot use, before anything is read
@@ -311,10 +323,20 @@ fn is_damaged(text: &str) -> bool {
 /// save starts clean and the user's values are still there to recover by
 /// hand. What to say of it, if anything.
 pub fn check_file(path: &Path) -> Option<String> {
-    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let name = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
     let text = match read_file(path) {
         Ok(text) => text,
-        Err(e) => return Some(format!("{} could not be read ({e}); using the defaults", name(path))),
+        Err(e) => {
+            return Some(format!(
+                "{} could not be read ({e}); using the defaults",
+                name(path)
+            ))
+        }
     };
     if !is_damaged(&text) {
         return None;
@@ -326,7 +348,10 @@ pub fn check_file(path: &Path) -> Option<String> {
         Ok(()) => format!("; the file was kept as {}", name(&backup)),
         Err(_) => String::new(),
     };
-    Some(format!("{} is damaged (no settings can be read from it); using the defaults{kept}", name(path)))
+    Some(format!(
+        "{} is damaged (no settings can be read from it); using the defaults{kept}",
+        name(path)
+    ))
 }
 
 /// [`read_file`], "" when it cannot be read either: to read settings only.
@@ -359,8 +384,12 @@ impl Settings {
             anisotropy: read_anisotropy(&text),
             tool_opacity: tool_opacity(&text),
             renderer: crate::renderers::from_settings(&text),
-            invert_mouse: get_ini(&text, "Controls", "invert_mouse")
-                .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")),
+            invert_mouse: get_ini(&text, "Controls", "invert_mouse").is_some_and(|v| {
+                matches!(
+                    v.trim().to_ascii_lowercase().as_str(),
+                    "true" | "1" | "yes" | "on"
+                )
+            }),
             parallax: crate::hd_material::parallax_from_settings(&text),
             lod_bias: crate::hd_material::lod_bias_from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
@@ -395,10 +424,20 @@ impl Settings {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e),
         };
-        let western = std::str::from_utf8(&now).is_err().then(|| to_windows_1252(text)).flatten();
+        let western = std::str::from_utf8(&now)
+            .is_err()
+            .then(|| to_windows_1252(text))
+            .flatten();
         let tmp = self.path.with_extension("ini.tmp");
-        let mark = if now.starts_with(BOM) && western.is_none() { BOM } else { b"" };
-        std::fs::write(&tmp, [mark, western.as_deref().unwrap_or(text.as_bytes())].concat())?;
+        let mark = if now.starts_with(BOM) && western.is_none() {
+            BOM
+        } else {
+            b""
+        };
+        std::fs::write(
+            &tmp,
+            [mark, western.as_deref().unwrap_or(text.as_bytes())].concat(),
+        )?;
         std::fs::rename(&tmp, &self.path)
     }
 
@@ -406,7 +445,11 @@ impl Settings {
     /// show_model_collision` written `True` / `False` and saved.
     pub fn set_show_model_collision(&mut self, on: bool) -> std::io::Result<()> {
         self.show_model_collision = on;
-        self.save_key("Display", "show_model_collision", if on { "True" } else { "False" })
+        self.save_key(
+            "Display",
+            "show_model_collision",
+            if on { "True" } else { "False" },
+        )
     }
 
     /// `phys_mode`: Settings > Physics, with the old switch beside it.
@@ -419,7 +462,9 @@ impl Settings {
 
     /// `[Display] vsync` as Python's console reads it (on when absent).
     pub fn vsync(&self) -> bool {
-        get_ini(&self.read_text(), "Display", "vsync").and_then(|v| parse_bool(&v)).unwrap_or(true)
+        get_ini(&self.read_text(), "Display", "vsync")
+            .and_then(|v| parse_bool(&v))
+            .unwrap_or(true)
     }
 
     /// `_audio_volume`: `[Audio] key`, 0-100 (100 when missing or bad).
@@ -485,9 +530,14 @@ pub const RECENT_MAX: usize = 5;
 
 /// The recent files settings.ini lists (none if the value is not a list).
 pub fn recent_files(text: &str) -> Vec<String> {
-    let Some(raw) = get_ini(text, HISTORY_SECTION, RECENT_KEY) else { return Vec::new() };
+    let Some(raw) = get_ini(text, HISTORY_SECTION, RECENT_KEY) else {
+        return Vec::new();
+    };
     match fio_json::parse(&raw.replace("%%", "%")) {
-        Ok(fio_json::Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        Ok(fio_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -698,7 +748,12 @@ pub const SETTINGS_TABS: &[Tab] = &[
             g(
                 "Cache",
                 &[
-                    check("Load textures and models before a map opens", "Editor", "preload_assets", true),
+                    check(
+                        "Load textures and models before a map opens",
+                        "Editor",
+                        "preload_assets",
+                        true,
+                    ),
                     Field::Int {
                         label: "Max size:",
                         section: "Editor",
@@ -844,7 +899,12 @@ pub const SETTINGS_TABS: &[Tab] = &[
                 ],
             ),
             bare(&[
-                check("Launch packages in editor mode", "Kiosk", "launch_in_editor", false),
+                check(
+                    "Launch packages in editor mode",
+                    "Kiosk",
+                    "launch_in_editor",
+                    false,
+                ),
                 // Rust only.
                 check("Run games' own code", "Settings", "run_game_code", true),
             ]),
@@ -872,12 +932,36 @@ pub const SETTINGS_TABS: &[Tab] = &[
             g(
                 "Character",
                 &[
-                    Field::Text { section: "Appearance", key: "character", default: "hazmat" },
-                    Field::Text { section: "Appearance", key: "helmet", default: "" },
-                    Field::Text { section: "Appearance", key: "suit_colour", default: "" },
-                    Field::Text { section: "Appearance", key: "p2_character", default: "<None>" },
-                    Field::Text { section: "Appearance", key: "p2_helmet", default: "" },
-                    Field::Text { section: "Appearance", key: "p2_suit_colour", default: "" },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "character",
+                        default: "hazmat",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "helmet",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "suit_colour",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "p2_character",
+                        default: "<None>",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "p2_helmet",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "p2_suit_colour",
+                        default: "",
+                    },
                 ],
             ),
             g(
@@ -927,6 +1011,32 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         ("16", "16x"),
                     ],
                 }],
+            ),
+            // Rust only (owner, 2026-12-24): `texture_budget.rs`.
+            g(
+                "Texture Memory",
+                &[
+                    // `auto` or a number of MB: the page lists some, and the
+                    // one in the file.
+                    Field::Text {
+                        section: "Renderer",
+                        key: "texture_memory",
+                        default: "auto",
+                    },
+                    Field::Choice {
+                        label: "Shrink to no less than:",
+                        section: "Renderer",
+                        key: "texture_smallest",
+                        default: "256",
+                        options: &[
+                            ("64", "64 pixels"),
+                            ("128", "128 pixels"),
+                            ("256", "256 pixels"),
+                            ("512", "512 pixels"),
+                            ("1024", "1024 pixels"),
+                        ],
+                    },
+                ],
             ),
             bare(&[
                 check("Enable V-Sync", "Display", "vsync", true),
@@ -1025,7 +1135,9 @@ fn py_bool(b: bool) -> &'static str {
 /// `[Display] font_size` in points (main.py's fallback 11).
 fn font_size(text: &str) -> f32 {
     let set = get_ini(text, "Display", "font_size").and_then(|v| v.trim().parse::<f32>().ok());
-    set.filter(|v| v.is_finite()).unwrap_or(11.0).clamp(6.0, 48.0)
+    set.filter(|v| v.is_finite())
+        .unwrap_or(11.0)
+        .clamp(6.0, 48.0)
 }
 
 /// The window's edited values: every field's value as text, keyed by
@@ -1113,7 +1225,11 @@ impl Form {
                         .unwrap_or(default);
                     ((section, key), v.to_string())
                 }
-                Field::Text { section, key, default } => {
+                Field::Text {
+                    section,
+                    key,
+                    default,
+                } => {
                     let v = get_ini(text, section, key).unwrap_or_else(|| default.into());
                     ((section, key), v.trim().to_string())
                 }
@@ -1170,22 +1286,15 @@ impl Form {
     /// The value a Check shows (its stored value).
     pub fn checked(&self, f: &Field) -> bool {
         match *f {
-            Field::Check {
-                section,
-                key,
-                ..
-            } => parse_bool(self.get(section, key)).unwrap_or(false),
+            Field::Check { section, key, .. } => {
+                parse_bool(self.get(section, key)).unwrap_or(false)
+            }
             _ => false,
         }
     }
 
     pub fn set_checked(&mut self, f: &Field, on: bool) {
-        if let Field::Check {
-            section,
-            key,
-            ..
-        } = *f
-        {
+        if let Field::Check { section, key, .. } = *f {
             self.set(section, key, py_bool(on).into());
         }
     }
@@ -1231,7 +1340,9 @@ impl Settings {
         self.anisotropy = read_anisotropy(&out);
         self.tool_opacity = tool_opacity(&out);
         self.renderer = crate::renderers::from_settings(&out);
-        self.invert_mouse = get_ini(&out, "Controls", "invert_mouse").and_then(|v| parse_bool(&v)).unwrap_or(false);
+        self.invert_mouse = get_ini(&out, "Controls", "invert_mouse")
+            .and_then(|v| parse_bool(&v))
+            .unwrap_or(false);
         self.parallax = crate::hd_material::parallax_from_settings(&out);
         self.lod_bias = crate::hd_material::lod_bias_from_settings(&out);
         self.prefs = crate::prefs::Prefs::load(&out);
@@ -1323,7 +1434,9 @@ pub fn clear_caches() -> u64 {
 pub fn prune(folders: &[PathBuf], limit: u64, mut on_full: impl FnMut(u64)) -> u64 {
     use std::time::{Duration, SystemTime};
     fn walk(dir: &Path, files: &mut Vec<(SystemTime, u64, PathBuf)>, freed: &mut u64) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for e in rd.flatten() {
             let path = e.path();
             let Ok(info) = e.metadata() else { continue };
@@ -1333,7 +1446,9 @@ pub fn prune(folders: &[PathBuf], limit: u64, mut on_full: impl FnMut(u64)) -> u
             }
             let when = info.modified().unwrap_or(SystemTime::UNIX_EPOCH);
             if path.extension().is_some_and(|x| x == "tmp") {
-                let old = when.elapsed().is_ok_and(|t| t > Duration::from_secs(24 * 3600));
+                let old = when
+                    .elapsed()
+                    .is_ok_and(|t| t > Duration::from_secs(24 * 3600));
                 if old && std::fs::remove_file(&path).is_ok() {
                     *freed += info.len();
                 }
@@ -1365,7 +1480,11 @@ pub fn prune(folders: &[PathBuf], limit: u64, mut on_full: impl FnMut(u64)) -> u
 
 /// `full_message`.
 pub fn full_message(total: u64, limit: u64) -> String {
-    format!("Cache full ({} of {}): deleting the oldest files.", size_text(total), size_text(limit))
+    format!(
+        "Cache full ({} of {}): deleting the oldest files.",
+        size_text(total),
+        size_text(limit)
+    )
 }
 
 /// `size_text`: `0 B`, `12 KB`, `3.4 MB`.
@@ -1382,9 +1501,6 @@ pub fn size_text(count: u64) -> String {
     }
     format!("{count} B")
 }
-
-/// `shaders._FAST_ARM_MARKERS`: ARM parts with desktop-class GPUs.
-const FAST_ARM_MARKERS: [&str; 8] = ["x elite", "x1e", "x plus", "x1p", "oryon", "ampere", "graviton", "neoverse"];
 
 /// `shaders._arm_cpu_name`: the CPU's model name, as specifically as the
 /// OS gives it (Windows: the registry's ProcessorNameString, since
@@ -1403,17 +1519,27 @@ pub fn cpu_name() -> String {
         let text = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
         return cpuinfo_name(&text);
     }
+    // (Every ARM in a Mac is Apple's; its graphics have the model's name.)
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        return "Apple silicon".into();
+    }
     #[allow(unreachable_code)]
     String::new()
 }
 
-/// The fields of /proc/cpuinfo that name the part, joined.
+/// The fields of /proc/cpuinfo that name the part, joined, each said once.
 pub fn cpuinfo_name(text: &str) -> String {
     let mut fields = Vec::new();
     for line in text.lines() {
         if let Some((k, v)) = line.split_once(':') {
-            if ["model name", "hardware", "cpu part", "cpu implementer"].contains(&k.trim().to_ascii_lowercase().as_str()) {
-                fields.push(v.trim().to_string());
+            if ["model name", "hardware", "cpu part", "cpu implementer"]
+                .contains(&k.trim().to_ascii_lowercase().as_str())
+            {
+                let v = v.trim().to_string();
+                if !fields.contains(&v) {
+                    fields.push(v);
+                }
             }
         }
     }
@@ -1423,13 +1549,28 @@ pub fn cpuinfo_name(text: &str) -> String {
 #[cfg(windows)]
 fn windows_cpu_name() -> Option<String> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
-    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (key, value) = (wide("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), wide("ProcessorNameString"));
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let (key, value) = (
+        wide("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"),
+        wide("ProcessorNameString"),
+    );
     let mut buf = [0u16; 256];
     let mut len = (buf.len() * 2) as u32;
     // SAFETY: the strings are NUL-terminated and `buf` holds `len` bytes.
     let err = unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len)
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
     };
     if err != 0 {
         return None;
@@ -1439,31 +1580,10 @@ fn windows_cpu_name() -> Option<String> {
     (!s.trim().is_empty()).then_some(s)
 }
 
-/// `shaders.detect_low_power_arm`: (is_low_power, reason).
+/// `shaders.detect_low_power_arm`: (is_low_power, reason), as `machine` has it.
 pub fn detect_low_power() -> (bool, &'static str) {
-    let forced = std::env::var("FIO_ARM_MODE").unwrap_or_default();
-    let arm = std::env::consts::ARCH.contains("arm") || std::env::consts::ARCH.contains("aarch");
-    low_power_rule(&forced, arm, cfg!(target_os = "macos"), &if arm { cpu_name() } else { String::new() })
-}
-
-/// The rule of `detect_low_power_arm`, from its inputs.
-pub fn low_power_rule(forced: &str, arm: bool, macos: bool, cpu: &str) -> (bool, &'static str) {
-    match forced.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => return (true, "forced by FIO_ARM_MODE"),
-        "0" | "false" | "no" | "off" => return (false, "disabled by FIO_ARM_MODE"),
-        _ => {}
-    }
-    if !arm {
-        return (false, "x64/x86 processor detected");
-    }
-    if macos {
-        return (false, "Apple Silicon detected - desktop-class GPU");
-    }
-    let name = cpu.to_ascii_lowercase();
-    if FAST_ARM_MARKERS.iter().any(|m| name.contains(m)) {
-        return (false, "high-performance ARM detected - desktop-class GPU");
-    }
-    (true, "low-power ARM detected")
+    let a = crate::machine::low_power();
+    (a.low_power, &a.reason)
 }
 
 #[cfg(test)]
@@ -1477,7 +1597,19 @@ mod tests {
     fn anisotropy_as_python_reads_it() {
         let ini = |v: &str| format!("[Renderer]\nanisotropy = {v}\n");
         assert_eq!(read_anisotropy(""), 0);
-        for (v, want) in [("0", 0), ("-3", 0), ("x", 0), ("1", 2), ("2", 2), ("3", 2), ("4", 4), ("7.9", 4), ("8", 8), ("16", 16), ("99", 16)] {
+        for (v, want) in [
+            ("0", 0),
+            ("-3", 0),
+            ("x", 0),
+            ("1", 2),
+            ("2", 2),
+            ("3", 2),
+            ("4", 4),
+            ("7.9", 4),
+            ("8", 8),
+            ("16", 16),
+            ("99", 16),
+        ] {
             assert_eq!(read_anisotropy(&ini(v)), want, "{v}");
         }
         assert_eq!([0, 2, 4, 8, 16].map(classic_anisotropy), [2, 2, 4, 4, 4]);
@@ -1551,12 +1683,18 @@ mod tests {
         let body = "[Display]\r\nfont_size = 14\r\n\r\n[History]\r\nrecent_files = [\"C:/karté.json\"]\r\n";
         std::fs::write(&p, format!("\u{feff}{body}")).unwrap();
         assert_eq!(check_file(&p), None);
-        assert_eq!(get_ini(&read_ini(&p), "Display", "font_size").as_deref(), Some("14"));
+        assert_eq!(
+            get_ini(&read_ini(&p), "Display", "font_size").as_deref(),
+            Some("14")
+        );
         let s = Settings::load(&p);
         s.save_key("Display", "font_size", "15").unwrap();
         // As it was but for that, in the encoding it had.
         let now = std::fs::read_to_string(&p).unwrap();
-        assert_eq!(now.replace("font_size = 15\n", "font_size = 14\r\n"), format!("\u{feff}{body}"));
+        assert_eq!(
+            now.replace("font_size = 15\n", "font_size = 14\r\n"),
+            format!("\u{feff}{body}")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1566,15 +1704,27 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (p, kept) = (dir.join("settings.ini"), dir.join("settings.ini.corrupt"));
         assert_eq!(check_file(&p), None, "none yet");
-        let utf16: Vec<u8> = "[Display]\nfont_size = 14\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let utf16: Vec<u8> = "[Display]\nfont_size = 14\n"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
         for bad in [&b"\0\0\0\0"[..], b"font_size = 14\n", &utf16] {
             std::fs::write(&p, bad).unwrap();
             let said = check_file(&p).unwrap();
-            assert!(said.starts_with("settings.ini is damaged") && said.ends_with("kept as settings.ini.corrupt"), "{said}");
+            assert!(
+                said.starts_with("settings.ini is damaged")
+                    && said.ends_with("kept as settings.ini.corrupt"),
+                "{said}"
+            );
             assert!(!p.exists());
             assert_eq!(std::fs::read(&kept).unwrap(), bad);
         }
-        for good in ["", "\n; mine\n# too\n", "stray\n[Display]\nfont_size = 14\n", "[Display]\nfont_si"] {
+        for good in [
+            "",
+            "\n; mine\n# too\n",
+            "stray\n[Display]\nfont_size = 14\n",
+            "[Display]\nfont_si",
+        ] {
             std::fs::write(&p, good).unwrap();
             assert_eq!(check_file(&p), None, "{good:?}");
             assert!(p.exists());
@@ -1624,16 +1774,10 @@ mod tests {
     }
 
     #[test]
-    fn low_power_rule_as_python() {
-        assert_eq!(low_power_rule("", false, false, "").1, "x64/x86 processor detected");
-        assert_eq!(low_power_rule("", true, true, "").1, "Apple Silicon detected - desktop-class GPU");
-        // Windows on ARM: a Snapdragon X Elite is desktop-class.
-        assert_eq!(low_power_rule("", true, false, "Snapdragon(R) X Elite - X1E78100 - Qualcomm(R) Oryon(TM) CPU"), (false, "high-performance ARM detected - desktop-class GPU"));
-        assert_eq!(low_power_rule("", true, false, "Raspberry Pi 4 0xd08 0x41"), (true, "low-power ARM detected"));
-        assert_eq!(low_power_rule(" ON", false, false, ""), (true, "forced by FIO_ARM_MODE"));
-        assert_eq!(low_power_rule("0", true, false, ""), (false, "disabled by FIO_ARM_MODE"));
+    fn a_processors_name_in_cpuinfo() {
         let info = "processor\t: 0\nmodel name\t: Neoverse-N1\nCPU implementer\t: 0x41\nCPU part\t: 0xd0c\n";
         assert_eq!(cpuinfo_name(info), "Neoverse-N1 0x41 0xd0c");
+        assert_eq!(cpuinfo_name(&info.repeat(4)), "Neoverse-N1 0x41 0xd0c");
     }
 
     #[test]
@@ -1645,14 +1789,26 @@ mod tests {
         let put = |name: &str, days: u32| {
             let f = std::fs::File::create(dir.join(name)).unwrap();
             f.set_len(100).unwrap();
-            f.set_modified(std::time::SystemTime::now() - day * days).unwrap();
+            f.set_modified(std::time::SystemTime::now() - day * days)
+                .unwrap();
         };
-        for (name, days) in [("a", 4), ("sub/b", 3), ("c", 2), ("d", 1), ("old.tmp", 2), ("new.tmp", 0)] {
+        for (name, days) in [
+            ("a", 4),
+            ("sub/b", 3),
+            ("c", 2),
+            ("d", 1),
+            ("old.tmp", 2),
+            ("new.tmp", 0),
+        ] {
             put(name, days);
         }
         let folders = [dir.clone()];
         let mut full = None;
-        assert_eq!(prune(&folders, 400, |t| full = Some(t)), 100, "the stale write only");
+        assert_eq!(
+            prune(&folders, 400, |t| full = Some(t)),
+            100,
+            "the stale write only"
+        );
         assert_eq!(full, None);
         assert_eq!(prune(&folders, 300, |t| full = Some(t)), 200);
         assert_eq!(full, Some(400));
@@ -1715,7 +1871,10 @@ mod tests {
         let t = "[History]\nrecent_files = [\"/m/a.json\", \"/m/100%% done/b.json\"]\n";
         assert_eq!(recent_files(t), vec!["/m/a.json", "/m/100% done/b.json"]);
         let t = with_recent(t, "/m/100% done/b.json");
-        assert_eq!(get_ini(&t, "History", "recent_files").unwrap(), r#"["/m/100%% done/b.json", "/m/a.json"]"#);
+        assert_eq!(
+            get_ini(&t, "History", "recent_files").unwrap(),
+            r#"["/m/100%% done/b.json", "/m/a.json"]"#
+        );
         let mut t = t;
         for i in 0..7 {
             t = with_recent(&t, &format!("/m/{i}.json"));

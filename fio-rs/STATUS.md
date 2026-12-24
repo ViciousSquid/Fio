@@ -391,8 +391,9 @@ generated for textures without any, models' and terrain's maps.
 * World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
   camera fit and visual-horizon widening (headless Python keeps the authored
   radii, which is what the traces exercise), deferred model collision, `sync_world`
-  for objects created during Play, the debug overlay, terrain chunk
-  streaming, and aliasing of duplicate ids. The streaming tick runs after
+  for objects created during Play, the debug overlay, and terrain chunk
+  streaming. (Python's aliasing of duplicate ids has nothing to do here: no
+  two objects share one.) The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
   triggers and portals. No trace distinguishes the two yet.
 * Terrain (`fio-sim/src/terrain.rs` and `terrain/`) is what Python's
@@ -3049,7 +3050,9 @@ mostly dead. Rows, handles and order never change, so `World` gained
 `page_out_*` / `page_in_*` and `is_away(row)`: a debug build stops at any write
 to, or whole-map read of, a record that is away. After a tick, up to 512
 parked objects go; reading is asked for 512 units ahead of the largest radius,
-and a second ahead along a fast player's way. `Paging::bring` waits if an
+and a second ahead along a fast player's way; the places a player may be put
+(a respawn, a portal's far side, a teleport trigger's node) are read ahead too
+(`Paging::know`). `Paging::bring` waits if an
 object is needed before it has come, so the disk's speed can cost time but
 never change a result. Code that reads records outside the tick calls
 `App::whole_world` (console commands, edits in Play, picking, the export) or

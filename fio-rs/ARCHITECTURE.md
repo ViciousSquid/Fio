@@ -120,6 +120,14 @@ Dependency direction is strictly downward in the table above; no cycles.
   is still right, or copy what can be read in place. Results stay the same to
   the last bit. What each store holds, why it is shaped as it is and what is
   left to do is in DATA_LAYOUT.md.
+* **No two objects ever share a UUID: a hard rule (owner, 2026-12-24).** "It
+  must be impossible." The World keeps it, whoever adds or writes an object:
+  one that comes with an id another has is given one of its own
+  (`World::own_id`), and an object's id never changes (`store::hold_id`). A map
+  that breaks the rule is put right as it opens (`fio_world::ids::mend`),
+  terrains included. What is no object may have an object's id, to find it by:
+  a terrain's paint, a cutscene's list of its actors. Code may take it that an id leads to one
+  object, and need not look for a second.
 * **No reaching back: a hard rule, engine-wide (owner, 2026-12-24).** "There
   is never any reason to reach back and examine." What a tick or a frame needs
   is in dense tables, written once when the thing changes. A stage reads its
@@ -212,6 +220,21 @@ Dependency direction is strictly downward in the table above; no cycles.
      and which brushes are drawn elsewhere than at its last frame it is told
      (`MoverRuntime::moved_since`, by `fio_physics::inputs::Following`), so
      it asks no other.
+* **Fit the machine (owner, 2026-12-24).** What may take much memory asks what
+  there is. Textures have one budget, worked out once at start from the kind of
+  graphics card and the memory it draws from (`fio-app/src/texture_budget.rs`):
+  4 GB for the map's where that can be spared, about 700 MB on a computer with
+  4 GB and integrated graphics. Past it the largest textures are drawn a step
+  smaller; none is left out. The table, what each system tells and what is
+  estimated: DATA_LAYOUT.md, "The textures' memory".
+* **One place knows the machine (owner, 2026-12-24):** `fio-app/src/machine.rs`
+  says whether it is a low-power one, and why, by the model of the processor (on
+  ARM) and of the graphics Fio draws with, never by a maker's name: an SQ3 is, an
+  M1 or a Snapdragon X Elite is not. Its two tables take a row for another model;
+  one that is in neither goes by the kind of card and the memory, and the reason
+  says so. Asked once; before the graphics are open the processor alone answers.
+  `FIO_ARM_MODE` forces it, a saved setting is never changed by it, and shadows
+  are not its business: they are on until the user switches them off.
 * **Errors.** Validation errors carry the Python's message text so tests can
   compare them.
 * **Tooling hazard.** When writing Rust test fixtures, do not put literal

@@ -531,7 +531,8 @@ Streaming at "Off" brings all of it, as ever.
   *asked for*, not when it is decoded, so waiting changes neither. Only the
   order of asking is another: the players and the monsters' poses now come
   after the things' icons and the near models' pictures. It matters only past
-  4 GB of layers or 2,048 of one size; what is near is then the sharper.
+  the budget for textures (`DATA_LAYOUT.md`, "The textures' memory") or 2,048 of
+  one size; what is near is then the sharper.
 * **A model** goes from its file to its mesh on one core, and is sent as soon as
   it is done. It went with its whole batch through four stages, each as slow as
   its slowest.

@@ -144,7 +144,11 @@ impl App {
     fn scene_anew(&mut self) {
         let scripted = self.scripted();
         let old = std::mem::take(&mut self.scene);
-        self.scene.textures = Some(fio_app::textures::Textures::new(&self.root));
+        let mut textures = fio_app::textures::Textures::new(&self.root);
+        if let Some(t) = old.textures {
+            textures.set_budget(t.budget);
+        }
+        self.scene.textures = Some(textures);
         let mut models = fio_app::models::Models::new(&self.root);
         models.blocking = scripted;
         self.scene.models = Some(models);

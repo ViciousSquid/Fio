@@ -4,6 +4,7 @@
 //! when its camera, its size or the scene changed: an idle editor frame
 //! re-renders no view and uploads nothing. Then egui onto the surface.
 
+use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::scene::{Pool, Scene, Uploads};
 use std::hash::{Hash, Hasher};
@@ -1665,44 +1666,12 @@ impl Cull {
     }
 }
 
-/// One size class of brush textures on the GPU: an RGBA8 2D array of
-/// `side`-square layers with full mip chains, grown by doubling (old layers
-/// copied on the GPU).
-struct Bucket {
-    tex: wgpu::Texture,
-    view: wgpu::TextureView,
-    capacity: u32,
-    side: u32,
-}
-
-impl Bucket {
-    fn new(device: &wgpu::Device, side: u32, capacity: u32) -> Bucket {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("brush textures"),
-            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: capacity },
-            mip_level_count: fio_app::textures::mips_of(side),
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: TEXTURE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        Bucket { tex, view, capacity, side }
-    }
-}
-
 /// The brush textures on the GPU: one array per size class
 /// (`textures::BUCKETS`), each made when its first texture arrives (an
 /// unused class binds a 1 x 1 placeholder). Layers are uploaded once, as
 /// the texture table adds them, and their CPU copies dropped.
 pub struct TexArray {
-    buckets: Vec<Option<Bucket>>,
-    /// Layers the buckets have room for (`textures.layers[..grown_for]`).
-    grown_for: usize,
+    buckets: Arrays,
     /// The texture table's `map` on the GPU, its capacity in entries, and
     /// the `map_version` it holds.
     map_buf: wgpu::Buffer,
@@ -1765,12 +1734,12 @@ impl TexArray {
     fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> TexArray {
         let anisotropy = fio_app::settings::classic_anisotropy(0);
         let sampler = Self::sampler(device, anisotropy);
-        let placeholder = Bucket::new(device, 1, 1).view;
-        let buckets: Vec<Option<Bucket>> = (0..fio_app::textures::BUCKETS.len()).map(|_| None).collect();
+        let buckets = Arrays::new("brush textures", TEXTURE_FORMAT);
+        let placeholder = buckets.array(device, 1, 1, 1).expect("a texel").view;
         let map_cap = 256;
         let map_buf = Self::map_buffer(device, map_cap);
-        let bind = Self::bind_group(device, layout, &buckets, &placeholder, &sampler, &map_buf);
-        TexArray { buckets, grown_for: 0, map_buf, map_cap, map_seen: None, placeholder, sampler, bind, anisotropy }
+        let bind = Self::bind_group(device, layout, &buckets.of, &placeholder, &sampler, &map_buf);
+        TexArray { buckets, map_buf, map_cap, map_seen: None, placeholder, sampler, bind, anisotropy }
     }
 
     fn map_buffer(device: &wgpu::Device, entries: usize) -> wgpu::Buffer {
@@ -1785,7 +1754,7 @@ impl TexArray {
     fn bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        buckets: &[Option<Bucket>],
+        buckets: &[Option<Array>],
         placeholder: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         map: &wgpu::Buffer,
@@ -1808,77 +1777,34 @@ impl TexArray {
     /// them), and copy the id -> layer table when it changed. Returns the
     /// bytes uploaded; nothing to do is a few compares.
     fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
-        use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
-        let limit = device.limits().max_texture_array_layers.min(MAX_LAYERS);
-        let mut rebound = false;
-        if self.grown_for < t.layers.len() {
-            // How many layers each bucket needs, then make room once.
-            let mut need = vec![0u32; BUCKETS.len()];
-            t.fit(self.grown_for, limit);
-            for l in &t.layers[self.grown_for..] {
-                let (b, index) = l.place();
-                need[b] = need[b].max(index + 1);
+        let limit = device.limits().max_texture_array_layers.min(fio_app::textures::MAX_LAYERS);
+        t.hold_to(limit);
+        let (mut rebound, moved) = (false, self.buckets.moved());
+        loop {
+            match self.buckets.fit(device, queue, &t.places, limit) {
+                Fit::Same => break,
+                Fit::New => rebound = true,
+                // Smaller, and asked again; as small as can be: without.
+                Fit::Refused => self.buckets.stuck = !t.refused(),
             }
-            let mut enc: Option<wgpu::CommandEncoder> = None;
-            for (b, &n) in need.iter().enumerate() {
-                let have = self.buckets[b].as_ref().map_or(0, |k| k.capacity);
-                if n <= have {
-                    continue;
+        }
+        if self.buckets.moved() != moved {
+            // What was drawn already is, from its place now.
+            for (layer, id) in (0..t.layers.len()).zip(0..) {
+                if t.is_shown(id) {
+                    t.uploaded(layer, id);
                 }
-                // Doubling what is large already would waste too much.
-                let cap = if n <= 128 { n.next_power_of_two().max(4) } else { n.next_multiple_of(64) }.min(limit);
-                if cap <= have {
-                    continue;
-                }
-                let grown = Bucket::new(device, BUCKETS[b], cap);
-                if let Some(old) = &self.buckets[b] {
-                    let e = enc.get_or_insert_with(|| device.create_command_encoder(&Default::default()));
-                    for mip in 0..mips_of(old.side) {
-                        let side = (old.side >> mip).max(1);
-                        e.copy_texture_to_texture(
-                            wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                            wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: old.capacity },
-                        );
-                    }
-                }
-                self.buckets[b] = Some(grown);
-                rebound = true;
             }
-            if let Some(e) = enc {
-                queue.submit([e.finish()]);
-            }
-            self.grown_for = t.layers.len();
         }
         let mut bytes = 0;
         for (layer, id) in std::mem::take(&mut t.ready) {
-            let l = &mut t.layers[layer];
-            // On the GPU after this; a growth copies it there.
-            let mut mips = std::mem::take(&mut l.mips);
-            let (own, (b, index)) = (l.bucket, l.place());
-            if index >= limit {
-                continue;
+            // On the GPU from now on; a growth copies it there.
+            let mips = std::mem::take(&mut t.layers[layer].mips);
+            let at = t.places.at(layer);
+            if let Some(array) = self.buckets.at(at) {
+                bytes += crate::tex_arrays::upload(queue, array, at.index, &mips);
+                t.uploaded(layer, id);
             }
-            if b != own {
-                mips = fio_app::card::levels_for(mips, BUCKETS[own], BUCKETS[b]);
-            }
-            let bucket = self.buckets[b].as_ref().expect("made above");
-            for (mip, px) in mips.iter().enumerate() {
-                let side = (bucket.side >> mip).max(1);
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &bucket.tex,
-                        mip_level: mip as u32,
-                        origin: wgpu::Origin3d { x: 0, y: 0, z: index },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    px,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
-                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
-                );
-                bytes += px.len();
-            }
-            t.uploaded(layer, id);
         }
         if self.map_seen != Some(t.map_version) {
             self.map_seen = Some(t.map_version);
@@ -1891,9 +1817,28 @@ impl TexArray {
             bytes += t.map.len() * 4;
         }
         if rebound {
-            self.bind = Self::bind_group(device, layout, &self.buckets, &self.placeholder, &self.sampler, &self.map_buf);
+            self.bind = Self::bind_group(device, layout, &self.buckets.of, &self.placeholder, &self.sampler, &self.map_buf);
         }
         bytes
+    }
+}
+
+#[cfg(test)]
+impl TexArray {
+    pub fn for_tests(device: &wgpu::Device) -> TexArray {
+        TexArray::new(device, &TexArray::layout(device))
+    }
+
+    pub fn sync_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, t: &mut fio_app::textures::Textures) {
+        self.sync(device, queue, &TexArray::layout(device), t);
+    }
+
+    pub fn arrays(&self) -> &Arrays {
+        &self.buckets
+    }
+
+    pub fn refuse_over(&mut self, bytes: u64) {
+        self.buckets.refuse_over = Some(bytes);
     }
 }
 
@@ -2763,6 +2708,9 @@ impl Gfx {
         if let Some(t) = scene.textures.as_mut() {
             // Pixels decoded in the background since the last frame.
             t.poll();
+            if self.renderer == fio_app::renderers::Renderer::Advanced {
+                t.share_with_maps();
+            }
             n += self.textures.sync(d, q, &self.tex_layout, t);
             // Advanced's material maps: resolved and uploaded only while it
             // draws.
@@ -3068,7 +3016,7 @@ impl Gfx {
         if t.anisotropy != a {
             t.anisotropy = a;
             t.sampler = TexArray::sampler(&self.device, a);
-            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets, &t.placeholder, &t.sampler, &t.map_buf);
+            t.bind = TexArray::bind_group(&self.device, &self.tex_layout, &t.buckets.of, &t.placeholder, &t.sampler, &t.map_buf);
             // The 3D view is drawn again with it.
             self.draw_again();
         }
@@ -3076,6 +3024,12 @@ impl Gfx {
 
     pub fn renderer(&self) -> fio_app::renderers::Renderer {
         self.renderer
+    }
+
+    /// Bytes allocated for the brush textures and for their material maps.
+    pub fn texture_bytes(&self) -> [u64; 2] {
+        let maps = self.advanced.as_ref().map_or(0, |a| a.materials.allocated());
+        [self.textures.buckets.bytes(1), maps]
     }
 
     /// What Advanced switches on (`hd_graphics.HD_HIGH`, or `--hd-preset`'s

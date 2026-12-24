@@ -321,7 +321,11 @@ impl App {
                 return;
             };
             let mut scene = fio_app::scene::Scene::new();
-            scene.textures = Some(fio_app::textures::Textures::new(&self.root));
+            let mut textures = fio_app::textures::Textures::new(&self.root);
+            if let Some(t) = &self.scene.textures {
+                textures.set_budget(t.budget.clone());
+            }
+            scene.textures = Some(textures);
             let mut models = fio_app::models::Models::new(&self.root);
             models.blocking = true;
             scene.models = Some(models);

@@ -1917,6 +1917,9 @@ impl Scene {
             .filter(|s| s.asked.is_none() && !ask)
             .and_then(|s| self.lights.changes.since(s.things));
         let all = changes.is_none();
+        let shows = |l: &&crate::light_table::Light| {
+            !(ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r)))
+        };
         match changes {
             Some(slots) => {
                 for &slot in slots {
@@ -1925,17 +1928,16 @@ impl Scene {
             }
             None => {
                 to.clear();
-                for l in self.lights.iter() {
-                    let hidden = ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r));
-                    if !hidden {
-                        to.set_thing(l.slot, Some(of(l)));
-                    }
+                for l in self.lights.iter().filter(shows) {
+                    to.set_thing(l.slot, Some(of(l)));
                 }
             }
         }
         let same = |f: fn(&PickupSeen) -> u64| !all && seen.as_ref().map(f) == Some(f(now));
         if !same(|s| s.effects) {
-            to.set_effects(&self.effects.lights);
+            to.set_effects(&self.effects.lights, |slot| {
+                self.lights.get(slot).filter(shows).map(of)
+            });
         }
         if !same(|s| s.rockets) {
             to.set_rockets(&self.sprites.rocket_lights);

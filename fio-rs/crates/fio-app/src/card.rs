@@ -132,7 +132,7 @@ pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<
 ///
 /// | The card has fewer | Classic |
 /// |---|---|
-/// | layers than a size of brush textures needs | the rest a size smaller each, then larger ([`Room`]) |
+/// | layers than a size of brush textures needs | the rest a size smaller each (`texture_budget::Places`) |
 /// | layers than 64 | as many light cookies, frames of an animation and pictures of decals as fit |
 /// | layers than 48 | shadow maps for as many lights as fit, 6 layers each |
 /// | layers than a terrain's painted tiles | the tiles past them plain (as ever) |
@@ -203,46 +203,6 @@ impl Classic {
             )
         })
     }
-}
-
-/// Where a brush texture goes whose size class has no layer left on this
-/// card: the classes' layers taken so far, and how many a class may have.
-pub struct Room<'a> {
-    pub taken: &'a mut [u32],
-    pub most: u32,
-}
-
-impl Room<'_> {
-    /// A layer for a texture of `class`: in its own, else the nearest smaller
-    /// one with room, else the nearest larger; None: every one is full.
-    pub fn take(&mut self, class: usize) -> Option<(usize, u32)> {
-        let smaller = (0..=class).rev();
-        let mut order = smaller.chain(class + 1..self.taken.len());
-        let at = order.find(|&c| self.taken[c] < self.most)?;
-        self.taken[at] += 1;
-        Some((at, self.taken[at] - 1))
-    }
-}
-
-/// A picture's levels (level 0 first, `side` wide, RGBA8) for a class
-/// `to` wide: its own from there down, or doubled up to it.
-pub fn levels_for(mut mips: Vec<Vec<u8>>, mut side: u32, to: u32) -> Vec<Vec<u8>> {
-    while side > to && mips.len() > 1 {
-        mips.remove(0);
-        side /= 2;
-    }
-    while side < to {
-        let (small, w) = (&mips[0], side as usize * 4);
-        let row =
-            |r: &[u8]| -> Vec<u8> { r.chunks_exact(4).flat_map(|p| [p, p].concat()).collect() };
-        let big = small
-            .chunks_exact(w)
-            .flat_map(|r| [row(r), row(r)].concat())
-            .collect();
-        mips.insert(0, big);
-        side *= 2;
-    }
-    mips
 }
 
 /// A `width` x `height` picture (RGBA8), halved till neither side is more than
@@ -375,45 +335,5 @@ mod tests {
         small = large.clone();
         small.max_texture_array_layers = 255;
         assert!(unmet(&ADVANCED, &small).unwrap().contains("256 layers"));
-    }
-
-    /// Textures past what a class holds go a size smaller, then larger.
-    #[test]
-    fn a_full_class_sends_the_rest_to_the_next() {
-        let mut taken = [0, 0, 0];
-        let mut room = Room {
-            taken: &mut taken,
-            most: 2,
-        };
-        let got: Vec<_> = (0..7).map(|_| room.take(1)).collect();
-        assert_eq!(
-            got,
-            [
-                Some((1, 0)),
-                Some((1, 1)),
-                Some((0, 0)),
-                Some((0, 1)),
-                Some((2, 0)),
-                Some((2, 1)),
-                None
-            ]
-        );
-    }
-
-    #[test]
-    fn a_picture_fits_another_size() {
-        let level = |side: u32| -> Vec<u8> {
-            (0..side * side)
-                .flat_map(|i| [i as u8, side as u8, 0, 255])
-                .collect()
-        };
-        let mips = vec![level(4), level(2), level(1)];
-        assert_eq!(levels_for(mips.clone(), 4, 4), mips);
-        assert_eq!(levels_for(mips.clone(), 4, 2), mips[1..]);
-        let up = levels_for(mips[1..].to_vec(), 2, 4);
-        assert_eq!(up[1..], mips[1..]);
-        assert_eq!(up[0].len(), 4 * 4 * 4);
-        let at = |x: usize, y: usize| up[0][(y * 4 + x) * 4];
-        assert_eq!([at(0, 0), at(1, 1), at(2, 0), at(3, 3)], [0, 0, 1, 3]);
     }
 }
