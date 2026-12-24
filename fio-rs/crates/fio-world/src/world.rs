@@ -1,7 +1,7 @@
 //! The `World`: one live world shared by editor, simulation and renderer.
 
 use crate::journal::{Cursor, Drained, Journal};
-use crate::slots::Handle;
+use crate::slots::{Handle, Turns};
 use crate::store::{BrushStore, Parked, ThingStore};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -90,6 +90,59 @@ fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
         })
         .collect();
     (kind, pos, props, io, shape)
+}
+
+/// Objects about to be removed together.
+struct Going {
+    /// In the order they were named, each once.
+    hs: Vec<Handle>,
+    /// Their rows, ascending.
+    rows: Vec<usize>,
+    /// For each of `hs`: which of `rows` is its, and the row it has when its
+    /// turn comes.
+    turns: Vec<(usize, usize)>,
+}
+
+impl Going {
+    /// Those of `hs` that `row` finds among `len`.
+    fn of(hs: &[Handle], len: usize, row: impl Fn(Handle) -> Option<usize>) -> Going {
+        let named = hs.iter().filter_map(|&h| Some((h, row(h)?)));
+        if let [_] = hs {
+            let (hs, rows): (Vec<_>, Vec<_>) = named.unzip();
+            let turns = rows.iter().map(|&r| (0, r)).collect();
+            return Going { hs, rows, turns };
+        }
+        let mut seen = std::collections::HashSet::new();
+        let (hs, at): (Vec<_>, Vec<_>) = named.filter(|n| seen.insert(n.1)).unzip();
+        let mut rows = at.clone();
+        rows.sort_unstable();
+        let mut left = Turns::new(len);
+        let turns = at
+            .into_iter()
+            .map(|r| (rows.partition_point(|&x| x < r), left.take_row(r)))
+            .collect();
+        Going { hs, rows, turns }
+    }
+
+    /// `recs`, in the order of `rows`, in the order of `hs`: each with the
+    /// row it had when its turn came.
+    fn in_turn(&self, recs: Vec<Map>) -> Vec<(usize, Map)> {
+        let mut recs: Vec<Option<Map>> = recs.into_iter().map(Some).collect();
+        (self.turns.iter())
+            .map(|&(i, row)| (row, recs[i].take().expect("each once")))
+            .collect()
+    }
+}
+
+/// Where rows inserted at `rows` one after another into `len` end up.
+fn settled(len: usize, rows: impl ExactSizeIterator<Item = usize>) -> Vec<usize> {
+    let mut to: Vec<usize> = rows.enumerate().map(|(i, r)| r.min(len + i)).collect();
+    // Nothing moves the last one again; the one before it only the last ...
+    let mut left = Turns::new(len + to.len());
+    for r in to.iter_mut().rev() {
+        *r = left.take_nth(*r);
+    }
+    to
 }
 
 const BRUSHES: &str = "brushes";
@@ -381,14 +434,29 @@ impl World {
     }
 
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
-        let r = self.brushes.row(h)?;
-        assert!(!self.brushes.away[r], "the brush's record is away");
-        let rec = self.brushes.remove_ordered(h, &mut self.brush_journal)?;
-        if let Some(id) = rec.get("id").and_then(Value::as_str) {
-            self.unfile_id(id, ObjectRef::Brush(h));
+        self.remove_brushes(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// Remove brushes, the others' order kept: the same as one after another,
+    /// in one pass over the store. Each with the row it had when its turn
+    /// came (what an undo step keeps); one already gone is passed over.
+    pub fn remove_brushes(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.brushes.len(), |h| self.brushes.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.brushes.away[r]),
+            "the brush's record is away"
+        );
+        let recs = self
+            .brushes
+            .remove_rows(&going.hs, &going.rows, &mut self.brush_journal);
+        let recs = going.in_turn(recs);
+        for (&h, (_, rec)) in going.hs.iter().zip(&recs) {
+            if let Some(id) = rec.get("id").and_then(Value::as_str) {
+                self.unfile_id(id, ObjectRef::Brush(h));
+            }
         }
-        self.epoch += 1;
-        Some(rec)
+        self.epoch += recs.len() as u64;
+        recs
     }
 
     /// Insert a brush at `row` (clamped to the end), keeping the order of
@@ -396,8 +464,17 @@ impl World {
     pub fn insert_brush_at(&mut self, row: usize, record: Map) -> Handle {
         let h = self.add_brush(record);
         let row = row.min(self.brushes.len() - 1);
-        self.brushes.move_last_to(row);
+        self.brushes.place_last(&[row]);
         h
+    }
+
+    /// [`World::insert_brush_at`] one after another, in one pass over the
+    /// store: the inverse of [`World::remove_brushes`], last removed first.
+    pub fn insert_brushes_at(&mut self, records: Vec<(usize, Map)>) -> Vec<Handle> {
+        let rows = settled(self.brushes.len(), records.iter().map(|r| r.0));
+        let hs = records.into_iter().map(|r| self.add_brush(r.1)).collect();
+        self.brushes.place_last(&rows);
+        hs
     }
 
     /// Insert an entity record at `row` (clamped), keeping the order of every
@@ -405,23 +482,62 @@ impl World {
     pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
         let h = self.add_thing_record(rec);
         let row = row.min(self.things.len() - 1);
-        self.things.move_last_to(row);
+        self.things.place_last(&[row]);
         h
+    }
+
+    /// [`World::insert_brushes_at`] for entities.
+    pub fn insert_thing_records_at(&mut self, records: &[(usize, &Map)]) -> Vec<Handle> {
+        let rows = settled(self.things.len(), records.iter().map(|r| r.0));
+        let hs = records.iter().map(|r| self.add_thing_record(r.1)).collect();
+        self.things.place_last(&rows);
+        hs
     }
 
     /// Remove an entity preserving authored order; returns its map record.
     pub fn remove_thing(&mut self, h: Handle) -> Option<Map> {
-        let row = self.things.row(h)?;
-        assert!(!self.things.away[row], "the thing's record is away");
-        let rec = self.thing_record(row);
-        let id = self.things.ids[row].clone();
-        if !self.things.remove_ordered(h, &mut self.thing_journal) {
-            return None;
+        self.remove_things(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// [`World::remove_brushes`] for entities.
+    pub fn remove_things(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.things.len(), |h| self.things.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.things.away[r]),
+            "the thing's record is away"
+        );
+        let recs = going.rows.iter().map(|&r| self.thing_record(r)).collect();
+        let recs = going.in_turn(recs);
+        let ids: Vec<Box<str>> = (going.hs.iter())
+            .map(|&h| {
+                self.things
+                    .row(h)
+                    .map_or("".into(), |r| self.things.ids[r].clone())
+            })
+            .collect();
+        self.things
+            .remove_rows(&going.hs, &going.rows, &mut self.thing_journal);
+        for (&h, id) in going.hs.iter().zip(&ids) {
+            self.unfile_id(id, ObjectRef::Thing(h));
         }
-        self.unfile_id(&id, ObjectRef::Thing(h));
-        self.epoch += 1;
-        self.thing_epoch += 1;
-        Some(rec)
+        self.epoch += recs.len() as u64;
+        self.thing_epoch += recs.len() as u64;
+        recs
+    }
+
+    /// The brushes at `rows`, each as the rows stand once those before it
+    /// are gone (an undo step's removals, done again).
+    pub fn brushes_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.brushes.len());
+        rows.map(|r| self.brushes.handle(turns.take_nth(r)))
+            .collect()
+    }
+
+    /// [`World::brushes_in_turn`] for entities.
+    pub fn things_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.things.len());
+        rows.map(|r| self.things.handle(turns.take_nth(r)))
+            .collect()
     }
 
     /// Replace an entity's whole record in place (type, pos, properties,
@@ -468,6 +584,12 @@ impl World {
     /// first, then things, in row order, when an id is shared.
     pub fn lookup_id(&self, id: &str) -> Option<ObjectRef> {
         self.id_index.get(id).copied()
+    }
+
+    /// Whether no two objects have ever shared an id: [`World::lookup_id`]
+    /// then names the only one that has it.
+    pub fn ids_are_unique(&self) -> bool {
+        self.id_collisions == 0
     }
 
     /// File `id` under `o` unless another object already holds it (the

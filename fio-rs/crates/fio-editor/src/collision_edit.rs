@@ -237,9 +237,8 @@ impl Editor {
     /// `_remove`: the pieces out, the Prop selected, one step.
     fn remove_pieces(&mut self, thing: Handle, brushes: &[Handle], label: &str) {
         self.begin(label);
-        for &h in brushes {
-            self.remove_obj(ObjectRef::Brush(h));
-        }
+        let pieces: Vec<ObjectRef> = brushes.iter().map(|&h| ObjectRef::Brush(h)).collect();
+        self.remove_objs(&pieces);
         self.set_selection([ObjectRef::Thing(thing)]);
         self.commit();
     }

@@ -8,7 +8,7 @@
 
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
 use crate::reach::{hold, in_world, into_world};
-use crate::slots::{Handle, Slots};
+use crate::slots::{place_last, take_rows, Handle, Slots};
 use crate::spatial::NO_TIER;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
@@ -180,44 +180,37 @@ impl BrushStore {
         h
     }
 
-    /// Remove preserving authored order (O(n), editor-rate operation).
-    pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> Option<Map> {
-        let row = self.slots.row(h)?;
-        // Bubble the row to the end so swap-remove keeps everyone else's order.
-        for r in row..self.len() - 1 {
-            self.swap_rows(r, r + 1);
-        }
-        let (removed, _) = self.slots.free(h)?;
-        debug_assert_eq!(removed, self.len() - 1);
-        self.ids.pop();
-        self.pos.pop();
-        self.size.pop();
-        self.flags.pop();
-        self.revision.pop();
-        self.away.pop();
-        journal.record(h.slot, STATE);
-        self.records.pop()
+    /// Take the brushes `hs` out, at `rows` ascending, the others' order
+    /// kept: one pass over the columns, however many go. Their records, in
+    /// the order of `rows`.
+    pub(crate) fn remove_rows(
+        &mut self,
+        hs: &[Handle],
+        rows: &[usize],
+        journal: &mut Journal,
+    ) -> Vec<Map> {
+        self.slots.free_rows(hs, rows);
+        take_rows(&mut self.ids, rows);
+        take_rows(&mut self.pos, rows);
+        take_rows(&mut self.size, rows);
+        take_rows(&mut self.flags, rows);
+        take_rows(&mut self.revision, rows);
+        take_rows(&mut self.away, rows);
+        journal.record_many(hs.iter().map(|h| h.slot), STATE);
+        take_rows(&mut self.records, rows)
     }
 
-    /// Move the last row to `row`, shifting later rows down one (the
-    /// inverse of [`BrushStore::remove_ordered`]; O(n), editor rate).
-    pub(crate) fn move_last_to(&mut self, row: usize) {
-        let mut r = self.len() - 1;
-        while r > row {
-            self.swap_rows(r - 1, r);
-            r -= 1;
-        }
-    }
-
-    fn swap_rows(&mut self, a: usize, b: usize) {
-        self.slots.swap_rows(a, b);
-        self.records.swap(a, b);
-        self.ids.swap(a, b);
-        self.pos.swap(a, b);
-        self.size.swap(a, b);
-        self.flags.swap(a, b);
-        self.revision.swap(a, b);
-        self.away.swap(a, b);
+    /// The last rows, pushed in the order of `to`, each to its row there,
+    /// the others' order kept (the inverse of [`BrushStore::remove_rows`]).
+    pub(crate) fn place_last(&mut self, to: &[usize]) {
+        self.slots.place_last(to);
+        place_last(&mut self.records, to);
+        place_last(&mut self.ids, to);
+        place_last(&mut self.pos, to);
+        place_last(&mut self.size, to);
+        place_last(&mut self.flags, to);
+        place_last(&mut self.revision, to);
+        place_last(&mut self.away, to);
     }
 
     /// Write one authored field and keep the hot columns in step.
@@ -522,55 +515,38 @@ impl ThingStore {
         h
     }
 
-    fn swap_rows(&mut self, a: usize, b: usize) {
-        self.slots.swap_rows(a, b);
-        self.shape.swap(a, b);
-        self.away.swap(a, b);
-        self.kind.swap(a, b);
-        self.pos.swap(a, b);
-        self.props.swap(a, b);
-        self.io.swap(a, b);
-        self.ids.swap(a, b);
-        self.names.swap(a, b);
-        self.flags.swap(a, b);
-        self.tier.swap(a, b);
-        self.revision.swap(a, b);
+    /// [`BrushStore::place_last`].
+    pub(crate) fn place_last(&mut self, to: &[usize]) {
+        self.slots.place_last(to);
+        place_last(&mut self.shape, to);
+        place_last(&mut self.away, to);
+        place_last(&mut self.kind, to);
+        place_last(&mut self.pos, to);
+        place_last(&mut self.props, to);
+        place_last(&mut self.io, to);
+        place_last(&mut self.ids, to);
+        place_last(&mut self.names, to);
+        place_last(&mut self.flags, to);
+        place_last(&mut self.tier, to);
+        place_last(&mut self.revision, to);
     }
 
-    /// Move the last row to `row`, shifting later rows down one.
-    pub(crate) fn move_last_to(&mut self, row: usize) {
-        let mut r = self.len() - 1;
-        while r > row {
-            self.swap_rows(r - 1, r);
-            r -= 1;
-        }
-    }
-
-    /// Remove preserving authored order (O(n), editor-rate operation).
-    /// The caller has already read the record it needs.
-    pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> bool {
-        let Some(row) = self.slots.row(h) else {
-            return false;
-        };
-        for r in row..self.len() - 1 {
-            self.swap_rows(r, r + 1);
-        }
-        if self.slots.free(h).is_none() {
-            return false;
-        }
-        self.shape.pop();
-        self.away.pop();
-        self.kind.pop();
-        self.pos.pop();
-        self.props.pop();
-        self.io.pop();
-        self.ids.pop();
-        self.names.pop();
-        self.flags.pop();
-        self.tier.pop();
-        self.revision.pop();
-        journal.record(h.slot, STATE);
-        true
+    /// [`BrushStore::remove_rows`]; the caller has already read the records
+    /// it needs.
+    pub(crate) fn remove_rows(&mut self, hs: &[Handle], rows: &[usize], journal: &mut Journal) {
+        self.slots.free_rows(hs, rows);
+        take_rows(&mut self.shape, rows);
+        take_rows(&mut self.away, rows);
+        take_rows(&mut self.kind, rows);
+        take_rows(&mut self.pos, rows);
+        take_rows(&mut self.props, rows);
+        take_rows(&mut self.io, rows);
+        take_rows(&mut self.ids, rows);
+        take_rows(&mut self.names, rows);
+        take_rows(&mut self.flags, rows);
+        take_rows(&mut self.tier, rows);
+        take_rows(&mut self.revision, rows);
+        journal.record_many(hs.iter().map(|h| h.slot), STATE);
     }
 
     /// Replace the `io_connections` list.
