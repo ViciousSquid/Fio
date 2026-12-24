@@ -24,9 +24,10 @@
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::manager::IoManager;
-use fio_logic::EntityRef;
+use fio_logic::{EntityRef, TriggerKey};
 use fio_world::journal::{ALL, VISIBILITY};
-use fio_world::{Handle, World};
+use fio_world::store::brush_flags;
+use fio_world::{Handle, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::io_host::{Cx, GameState, Host, Parts};
@@ -50,6 +51,19 @@ impl std::fmt::Debug for Gameplay {
     }
 }
 
+/// The triggers among the brushes, in level order.
+fn triggers_of<'w>(
+    world: &'w World,
+    index: &'w EntityIndex,
+) -> impl Iterator<Item = (TriggerKey, EntityRef)> + 'w {
+    let b = &world.brushes;
+    let triggers = (0..b.len()).filter(|&r| b.flags[r] & brush_flags::TRIGGER != 0);
+    triggers.filter_map(|r| {
+        let e = index.lookup(ObjectRef::Brush(b.handle(r)))?;
+        Some((TriggerKey::of(&b.records[r], r), e))
+    })
+}
+
 impl Gameplay {
     /// Play starts: rows for the movers and doors, a fresh I/O manager with
     /// every handler, the trigger index. (`spawn` follows, once the session
@@ -68,11 +82,13 @@ impl Gameplay {
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
+        state.trigger_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
+        state.trigger_epoch = world.brush_epoch();
         state.changers.refresh_levelchangers(world, index);
         io.triggers.reset_state();
         io.triggers.fired_once.clear();
         io.triggers.hurt_timers.clear();
-        io.triggers.rebuild_trigger_index(index.brush_list(world));
+        io.triggers.list_triggers(triggers_of(world, index));
         Gameplay {
             io,
             state,
@@ -129,26 +145,33 @@ impl Gameplay {
 
     /// The timers and triggers read again from a rebuilt index.
     pub(crate) fn relist(&mut self, world: &World, index: &EntityIndex) {
-        self.index_epoch = index.epoch.wrapping_add(1);
-        self.refresh_lists(world, index);
+        self.list_timers(index);
+        self.io.triggers.list_triggers(triggers_of(world, index));
     }
 
-    fn refresh_lists(&mut self, world: &World, index: &EntityIndex) {
-        if self.index_epoch != index.epoch {
-            self.index_epoch = index.epoch;
-            self.timer_things.clear();
-            self.timer_things.extend_from_slice(&index.timer_things);
-            self.io
-                .triggers
-                .rebuild_trigger_index(index.brush_list(world));
-        }
+    fn list_timers(&mut self, index: &EntityIndex) {
+        self.index_epoch = index.epoch;
+        self.timer_things.clear();
+        self.timer_things.extend_from_slice(&index.timer_things);
     }
 
     /// The head of the tick: `_update_movers`, `_update_doors`.
     pub fn head(&mut self, parts: Parts<'_>) {
-        self.refresh_lists(parts.world, parts.index);
+        let relisted = self.index_epoch != parts.index.epoch;
+        if relisted {
+            self.list_timers(parts.index);
+        }
         let Gameplay { io, state, .. } = self;
         let mut host = Host::new(parts, state);
+        // (Most often a thing came or went, and the triggers are the same.)
+        if relisted && io.triggers.index_is_stale(&mut host) {
+            let triggers = triggers_of(host.world, host.index);
+            io.triggers.list_triggers(triggers);
+            if host.index.epoch != host.world.epoch {
+                // The index has yet to hear of a brush.
+                io.triggers.mark_index_stale();
+            }
+        }
         for p in host.players.iter_mut() {
             p.teleported = false;
         }
@@ -322,8 +345,9 @@ impl Gameplay {
 
     /// Play stops: the table's cursor is returned and every row is at rest.
     pub fn stop(&mut self, world: &mut World) {
-        if let Some(c) = self.state.brush_cursor.take() {
-            world.unsubscribe_brushes(c);
+        let state = &mut self.state;
+        for c in [state.brush_cursor.take(), state.trigger_cursor.take()] {
+            c.into_iter().for_each(|c| world.unsubscribe_brushes(c));
         }
         self.state.movers.reset();
     }

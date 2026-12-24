@@ -25,6 +25,7 @@ use fio_logic::values::{
     compare, format_value, load_json_value, parse_str, split_comparison, to_number, Num,
 };
 use fio_logic::StateValue;
+use fio_world::Kind;
 
 /// `GUI_TEXTURE` (`tool_textures.GUI`).
 pub const GUI_TEXTURE: &str = fio_geometry::tool_textures::GUI;
@@ -2018,10 +2019,7 @@ pub struct WorldLookup<'a> {
 impl WorldLookup<'_> {
     fn authored_store(&self, store: &str, key: &str) -> Option<Option<StateValue>> {
         let things = &self.world.things;
-        for r in 0..things.len() {
-            if &*things.kind[r] != "logicstate" {
-                continue;
-            }
+        for r in things.of_kind(Kind::LogicState) {
             let p = &things.props[r];
             let name = match p.get("store_name") {
                 Some(v) if v.truthy() => py_str(v),

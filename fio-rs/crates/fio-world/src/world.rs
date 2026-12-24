@@ -439,7 +439,7 @@ impl World {
         let given = self.things.ids[r].is_empty();
         let (kind, pos, props, io, shape) = split_thing_record(rec);
         let t = &mut self.things;
-        t.kind[r] = crate::store::type_token(kind).into();
+        t.set_kind(r, kind);
         t.pos[r] = DVec3::from_array(crate::reach::into_world(pos.to_array()));
         t.props[r] = props;
         t.io[r] = io;
@@ -934,6 +934,41 @@ mod tests {
             "its id stays"
         );
         assert_eq!(w.lookup_id("t9"), None);
+    }
+
+    /// Whatever comes, goes, moves or is made another, each row's number is
+    /// that of its token, and an unknown kind keeps its text.
+    #[test]
+    fn a_things_number_goes_with_its_kind() {
+        use crate::Kind;
+        let v = parse(r#"{"brushes": [], "things": [{"type": "Monster", "pos": [0,0,0]}, {"type": "prop_physics", "pos": [0,0,0]}, {"type": "Some_Bodys_Own", "pos": [0,0,0]}, {"type": "PathNode", "pos": [0,0,0]}]}"#).unwrap();
+        let mut w = World::from_level(&v).unwrap();
+        fn check(w: &World, want: &[Kind]) {
+            assert_eq!(w.things.kinds, want);
+            let of: Vec<Kind> = w.things.kind.iter().map(|k| Kind::of(k)).collect();
+            assert_eq!(of, want);
+        }
+        use Kind::{Monster, Other, PathNode, PropPhysics};
+        check(&w, &[Monster, PropPhysics, Other, PathNode]);
+        assert_eq!(&*w.things.kind[2], "somebodysown");
+        assert_eq!(w.things.of_kind(PathNode).collect::<Vec<_>>(), [3]);
+
+        let (monster, prop) = (w.things.handle(0), w.things.handle(1));
+        let rec = w.remove_thing(monster).unwrap();
+        check(&w, &[PropPhysics, Other, PathNode]);
+        assert!(!w.things.is_a(monster, Monster), "it is gone");
+        w.insert_thing_record_at(1, &rec);
+        check(&w, &[PropPhysics, Monster, Other, PathNode]);
+
+        // Made another where it stands: counted, and only then.
+        assert_eq!(w.things.rekinded, 0);
+        let same = w.thing_record(0);
+        w.replace_thing_record(prop, &same);
+        assert_eq!(w.things.rekinded, 0);
+        w.replace_thing_record(prop, &rec);
+        check(&w, &[Monster, Monster, Other, PathNode]);
+        assert_eq!(w.things.rekinded, 1);
+        assert!(w.things.is_a(prop, Monster));
     }
 
     /// Whatever writes to an object, by whichever way in, its id stays.
