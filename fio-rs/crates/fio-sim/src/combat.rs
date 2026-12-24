@@ -68,7 +68,6 @@
 
 use fio_ai::blow::{Blow, By};
 use fio_ai::constants::MONSTER_PROJECTILE_MAX_DIST;
-use fio_ai::host::MONSTER_KIND;
 use fio_ai::projectile::{owner_handle, owner_player, player_key};
 use fio_ai::props::{py_int, radians, TEAM_PLAYER};
 use fio_geometry::kinds::{self, PASS_SHOTS};
@@ -81,7 +80,7 @@ use fio_physics::classify::is_solid_world_brush;
 use fio_physics::grid::aabb_of;
 use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
 use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::explosions::{self, Blame, BlastPush, Explosions};
 use crate::gameplay::Gameplay;
@@ -318,6 +317,8 @@ pub struct Gunfire {
     /// `_blasts`: queued this pass, `(centre, damage, radius, force,
     /// owner_id)`, and the weapon that fired it.
     queued: Vec<([f64; 3], f64, f64, f64, i64, &'static str)>,
+    /// Every monster, as a shot or an aim asks of it.
+    pub(crate) targets: crate::targets::Targets,
     // -- scratch --
     monsters: Vec<Handle>,
     centres: Vec<[f32; 3]>,
@@ -343,6 +344,7 @@ impl Default for Gunfire {
             blasts: Vec::new(),
             projectile_blasts: 0,
             queued: Vec::new(),
+            targets: Default::default(),
             monsters: Vec::new(),
             centres: Vec::new(),
             radii: Vec::new(),
@@ -418,8 +420,8 @@ pub fn blame(world: &World, owner_id: i64) -> Option<Blame> {
         return Some(Blame::Player(id));
     }
     let m = owner_handle(owner_id)?;
-    let r = world.things.row(m)?;
-    (&*world.things.kind[r] == MONSTER_KIND).then_some(Blame::Monster(m))
+    let things = &world.things;
+    things.is_a(m, Kind::Monster).then_some(Blame::Monster(m))
 }
 
 impl Arms {
@@ -888,27 +890,13 @@ impl Gunfire {
         self.monsters.clear();
         self.centres.clear();
         self.radii.clear();
-        {
-            let t = &cx.parts.world.things;
-            for r in 0..t.len() {
-                if &*t.kind[r] != MONSTER_KIND {
-                    continue;
-                }
-                let p = &t.props[r];
-                if truthy(p, "dead") || t.hidden(r) {
-                    continue;
-                }
-                // The player's allies: a shot passes them by, as a
-                // monster's does its own team (Rust only).
-                if !fio_ai::props::hunts_player(p) {
-                    continue;
-                }
-                let (centre, radius) = hit_sphere(t.pos[r].to_array(), p);
-                self.monsters.push(t.handle(r));
-                self.centres
-                    .push([centre[0] as f32, centre[1] as f32, centre[2] as f32]);
-                self.radii.push(radius);
-            }
+        self.targets.refresh(cx.parts.world);
+        // The player's allies: a shot passes them by, as a monster's does
+        // its own team (Rust only).
+        for t in self.targets.living(cx.parts.world).filter(|t| t.hostile) {
+            self.monsters.push(t.monster);
+            self.centres.push(t.centre.map(|x| x as f32));
+            self.radii.push(t.radius);
         }
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
         let player_at = {
@@ -1536,7 +1524,7 @@ fn jolt(world: &World, physics: &mut dyn BlastPush, prop: Handle, direction: Vec
     let Some(r) = world.things.row(prop) else {
         return;
     };
-    if &*world.things.kind[r] != crate::pickups::PROP_PHYSICS_KIND {
+    if world.things.kinds[r] != Kind::PropPhysics {
         return;
     }
     let push = SHOT_PUSH * damage.max(0.0);
@@ -2131,17 +2119,7 @@ impl Walls<'_> {
 /// `hit_sphere(pos, props)`: the sphere player shots and melee test for a
 /// monster at `pos` (the centre of its billboard).
 pub fn hit_sphere(pos: [f64; 3], props: &Map) -> ([f64; 3], f64) {
-    let get = |key: &str, default: f64| match props.get(key) {
-        None => default,
-        Some(v) => fio_ai::props::py_float(v).unwrap_or(default),
-    };
-    let sprite_width = get("sprite_width", 64.0);
-    let sprite_height = get("sprite_height", 128.0);
-    let feet_y = pos[1] - sprite_height * 0.5;
-    (
-        [pos[0], feet_y + sprite_height * 0.45, pos[2]],
-        (sprite_width * 0.75).max(sprite_height * 0.4).max(48.0),
-    )
+    crate::targets::Sphere::of(props).at(pos)
 }
 
 /// `_trace_monsters` for one ray: the monster rows it meets before its

@@ -79,5 +79,6 @@ pub mod items;
 pub mod pickups;
 pub mod pictures;
 pub mod streaming;
+mod targets;
 pub mod terrain;
 pub mod tidy;
