@@ -811,20 +811,16 @@ fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
     // Switched off by the streaming while editing: out of the 3D view and
     // of the shadows, and in the 2D views as it was.
     s.set_editing(true);
-    let mut seen = Default::default();
-    assert!(s.changed_casters(&mut seen).is_none());
+    let mut seen = s.caster_changes.version();
     let flat = s.view_2d(0);
     for (parked, n) in [(true, 12), (false, 24)] {
         ed.world.park_brushes([0], parked);
         s.sync(&mut ed.world, &[]);
         assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
         assert_eq!((s.triangle_count(), s.brushes_drawn), (n, n / 12));
-        let told: Vec<(u32, bool)> = s
-            .changed_casters(&mut seen)
-            .unwrap()
-            .map(|(slot, c)| (slot, c.is_some()))
-            .collect();
-        assert_eq!(told, [(wall.slot, !parked)]);
+        assert_eq!(s.caster_changes.since(seen), Some(&[wall.slot][..]));
+        assert_eq!(s.shadow_caster(wall.slot).is_some(), !parked);
+        seen = s.caster_changes.version();
         assert_eq!(s.view_2d(0), flat);
     }
     s.set_editing(false);
@@ -1258,8 +1254,7 @@ fn only_the_brushes_that_moved_are_looked_at() {
     .unwrap();
     let mut s = Scene::new();
     s.sync(&mut ed.world, &[]);
-    let mut seen = Seen::default();
-    assert!(s.changed_casters(&mut seen).is_none(), "a new reader: all");
+    let seen = s.caster_changes.version();
     let mut rt = Listed::default();
     let h = |i: usize| ed.world.brushes.handle(i);
     let (seven, nine) = (h(7), h(9));
@@ -1276,15 +1271,9 @@ fn only_the_brushes_that_moved_are_looked_at() {
         assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
         assert_eq!(rt.asked.take(), [nine.slot]);
     }
-    let slots: Vec<u32> = s
-        .changed_casters(&mut seen)
-        .unwrap()
-        .map(|(slot, c)| {
-            assert!(c.is_some());
-            slot
-        })
-        .collect();
-    assert_eq!(slots, [seven.slot, nine.slot, nine.slot]);
+    let told = s.caster_changes.since(seen).unwrap();
+    assert_eq!(told, [seven.slot, nine.slot]);
+    assert!(told.iter().all(|&slot| s.shadow_caster(slot).is_some()));
     // Written by the editor meanwhile: looked at once more, by itself.
     ed.world
         .brush_record_mut(seven)

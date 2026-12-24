@@ -543,6 +543,36 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### Lights, shadow maps, models and sprites (2026-12-24)
+
+What was changed: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The renderer's rows". The
+processor's part alone, on the main thread, in a cloud container (4 cores,
+software graphics: nothing here says what a graphics card would do). Release
+builds of before and after in turn, one run each, the same spans in both,
+median us a frame over 30 frames of Play standing still, Classic. The last
+frame's picture was the same to the byte in each of 15 pairs (still and
+walking, edited and played; Advanced on the two maps of lights).
+
+| | Office_1970s | 1,054 brushes, 200 lights | 9,461 brushes, 1,800 lights |
+|---|---|---|---|
+| entities: table, sprites, models, pick-ups' lights | 207 → 54 | 510 → 128 | 20,378 → 820 |
+| shadow maps | 4.4 → 4.2 | 393 → 63 | 3,439 → 109 |
+| model instances sent | 32 → 70 | 103 → 22 | 507 → 106 |
+| lights packed | under 3 | 39 → 38 | 103 → 45 |
+| glowing brushes and screens | 33 → 3.6 | 43 → 1.8 | 307 → 2.2 |
+| Advanced: caster boxes | not run | 40 → 4.9 | 468 → 5.3 |
+
+The two maps of lights are generated: rooms with a third of their ceiling lamps
+casting shadows, drums (one in sixteen turning), lit pick-ups, fires, and two
+lifts that never stop. Office_1970s has no light that casts a shadow.
+
+* "Model instances sent" now holds the test against the view distance, which
+  was made inside the draws, up to three times a view, where no span saw it;
+  hence the office map's rise.
+* `Scene::sync_brush_poses`, not touched, took longer on the large map (84 →
+  140 us): most likely because no scan before it brings the brushes into the
+  cache.
+
 ### Triggers as rows, kinds as numbers (2026-12-24)
 
 What and why: [DATA_LAYOUT.md](DATA_LAYOUT.md), "What was changed", 11 to 13.

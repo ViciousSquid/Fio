@@ -179,7 +179,7 @@ fn play_frames() {
         let on = session.stream_from_disk(&ed.world, &PagingOptions { store, map: None });
         println!("the far cells are on the disk: {on}");
     }
-    let (mut drawn, mut casters_seen) = (scene.generation, Default::default());
+    let (mut drawn, mut casters_seen) = (scene.generation, scene.caster_changes.version());
     let stops: Vec<[f64; 3]> = ed.world.things.pos.iter().map(|p| p.to_array()).collect();
     let frames: usize = std::env::var("FIO_FRAMES").map_or(1200, |v| v.parse().unwrap());
     let names = [
@@ -226,10 +226,15 @@ fn play_frames() {
         let entities = lap();
         // (When the shadow pass does.)
         if std::mem::replace(&mut drawn, scene.generation) != scene.generation {
-            match scene.changed_casters(&mut casters_seen) {
-                Some(changed) => casters.change_brushes(changed),
+            let changes = &scene.caster_changes;
+            match changes.since(casters_seen) {
+                Some(slots) => slots
+                    .iter()
+                    .for_each(|&slot| casters.sync_brush(slot, scene.shadow_caster(slot))),
                 None => casters.sync_brushes(scene.shadow_casters()),
             }
+            casters.tidy();
+            casters_seen = changes.version();
         }
         let shadows = lap();
         let made = scene.rebuilt_last;

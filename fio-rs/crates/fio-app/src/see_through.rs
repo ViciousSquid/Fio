@@ -8,7 +8,7 @@
 //! names are looked at again, and [`SeeThrough::version`] moves only when a
 //! glass, water or fog brush came, went or changed. GPU-free.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use fio_geometry::{brush, kinds};
 use fio_json::{Map, Value};
@@ -117,13 +117,16 @@ pub struct SeeThrough {
     pub glass: BTreeMap<u32, Pane>,
     pub water: BTreeMap<u32, Pane>,
     pub fog: BTreeMap<u32, Pane>,
-    /// Moves when a pane came, went or changed.
+    /// Moves when a pane came, went or changed, and each kind's own, by
+    /// [`Kind`]: a glass door that moves is no news of the water.
     pub version: u64,
+    pub versions: [u64; 3],
     /// The panes Play may move (a glass door, a water mover), as authored,
     /// with the centre their runtime transform carries them from.
     dynamic: BTreeMap<u32, (Kind, Pane, [f64; 3])>,
-    /// The dynamic panes drawn away from where they were authored.
-    posed: BTreeSet<u32>,
+    /// The dynamic panes drawn away from where they were authored, and the
+    /// transform each is drawn at.
+    posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
     /// Those of `dynamic` made since they were last posed.
     fresh: Vec<u32>,
 }
@@ -402,6 +405,7 @@ impl SeeThrough {
                     self.dynamic.clear();
                     self.posed.clear();
                     self.version += 1;
+                    self.versions = self.versions.map(|v| v + 1);
                     (0..world.brushes.len())
                         .map(|r| world.brushes.handle(r).slot)
                         .collect()
@@ -440,13 +444,14 @@ impl SeeThrough {
             }
             let of = |k: Kind| now.as_ref().filter(|n| n.0 == k).map(|n| n.1.clone());
             let (glass, water, fog) = (of(Kind::Glass), of(Kind::Water), of(Kind::Fog));
-            for (map, p) in [
-                (&mut self.glass, glass),
-                (&mut self.water, water),
-                (&mut self.fog, fog),
+            for (kind, map, p) in [
+                (Kind::Glass, &mut self.glass, glass),
+                (Kind::Water, &mut self.water, water),
+                (Kind::Fog, &mut self.fog, fog),
             ] {
                 if map.get(&s) != p.as_ref() {
                     changed = true;
+                    self.versions[kind as usize] += 1;
                     match p {
                         Some(p) => map.insert(s, p),
                         None => map.remove(&s),
@@ -480,7 +485,7 @@ impl SeeThrough {
     ) -> bool {
         let mut also = std::mem::take(&mut self.fresh);
         if runtime.is_none() {
-            also.extend(&self.posed);
+            also.extend(self.posed.keys());
         }
         let mut changed_any = false;
         for slot in also.iter().chain(changed) {
@@ -494,12 +499,14 @@ impl SeeThrough {
                 .filter(|_| world.brushes.row(h).is_some())
                 .and_then(|r| r.runtime(h));
             let now = match rt {
+                // At rest: as it was drawn last.
+                Some(rt) if self.posed.get(&slot) == Some(&rt) => continue,
                 Some(rt) => {
-                    self.posed.insert(slot);
+                    self.posed.insert(slot, rt);
                     authored.posed(&Pose::new(*home, &rt))
                 }
                 None => {
-                    if !self.posed.remove(&slot) {
+                    if self.posed.remove(&slot).is_none() {
                         continue;
                     }
                     authored.clone()
@@ -512,6 +519,7 @@ impl SeeThrough {
             };
             if map.get(&slot) != Some(&now) {
                 map.insert(slot, now);
+                self.versions[*kind as usize] += 1;
                 changed_any = true;
             }
         }

@@ -92,14 +92,9 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
     let lights = |side: &Side, s: &Scene| -> Vec<String> {
         let t = &side.ed.world.things;
         let hidden = fio_world::store::thing_flags::HIDDEN;
-        let on = |slot: usize| {
-            t.slot_row(slot as u32)
-                .is_some_and(|r| t.flags[r] & hidden == 0)
-        };
-        let rows = s.lights.iter().zip(&s.light_shadows).enumerate();
-        rows.filter(|(i, _)| on(*i))
-            .map(|(i, l)| format!("{i} {l:?}"))
-            .collect()
+        let on = |slot: u32| t.slot_row(slot).is_some_and(|r| t.flags[r] & hidden == 0);
+        let rows = s.lights.iter().filter(|l| on(l.slot));
+        rows.map(|l| format!("{l:?}")).collect()
     };
     assert_eq!(lights(a, x), lights(b, y), "{at}");
 }

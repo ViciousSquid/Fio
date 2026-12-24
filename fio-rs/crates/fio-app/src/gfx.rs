@@ -1402,7 +1402,7 @@ pub struct Gfx {
     hd_outdoor_exposure: f64,
     hd_sky: fio_app::hd::Sky,
     caster_boxes: Vec<Option<([f64; 3], [f64; 3])>>,
-    casters_seen: fio_world::changes::Seen,
+    caster_boxes_seen: Option<u64>,
     env_scene_seen: Option<(u64, fio_app::hd::Sky)>,
     /// The Lights' cookie images (cookies.rs), both renderers.
     cookies: crate::cookies::Cookies,
@@ -2750,7 +2750,7 @@ impl Gfx {
             hd_outdoor_exposure: 1.0,
             hd_sky: Default::default(),
             caster_boxes: Vec::new(),
-            casters_seen: Default::default(),
+            caster_boxes_seen: None,
             env_scene_seen: None,
             last_cam: [0.0; 3],
             look: Default::default(),
@@ -3042,18 +3042,13 @@ impl Gfx {
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
             // Effect's light is its thing slot's row, as in the entity
-            // table's light list).
-            let mut fx = scene.effects.lights.iter().peekable();
-            let mut rows: Vec<&[f32; 16]> = Vec::new();
-            for (slot, l) in scene.lights.iter().enumerate() {
-                while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
-                    rows.push(r);
-                }
-                if let Some(l) = l {
-                    rows.push(l);
-                }
-            }
-            rows.extend(fx.map(|(_, r)| r));
+            // table's light list): as many as are packed.
+            let own: Vec<_> = scene
+                .lights
+                .with(&scene.effects.lights)
+                .take(MAX_LIGHTS)
+                .collect();
+            let mut rows: Vec<&[f32; 16]> = own.iter().map(|l| &l.row).collect();
             // The armed projectiles' lights: session things, after the map's.
             rows.extend(rockets.iter());
             // Then the emissive brushes' and the screens' (aux_lights.rs), the
@@ -3079,7 +3074,7 @@ impl Gfx {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
                 // while their number and reach stand) and its ambient.
-                let lamps = scene.lights.iter().flatten().map(|r| {
+                let lamps = scene.lights.iter().map(|l| &l.row).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
@@ -3214,29 +3209,39 @@ impl Gfx {
             &scene.sky,
             ambient,
         );
-        let key = (scene.standing_version, self.hd_sky);
-        let fresh = self.env_scene_seen != Some(key);
-        self.env_scene_seen = Some(key);
-        let boxes = &mut self.caster_boxes;
-        let mut set = |slot: u32, c: Option<&std::sync::Arc<fio_app::shadow_maps::Caster>>| {
-            let slot = slot as usize;
-            if boxes.len() <= slot {
-                boxes.resize(slot + 1, None);
-            }
-            boxes[slot] = c.map(|c| (c.lo.map(f64::from), c.hi.map(f64::from)));
+        // Every caster's box, by slot: the changed ones'.
+        let slot_box = |slot: u32| {
+            scene
+                .shadow_caster(slot)
+                .map(|c| (c.lo.map(f64::from), c.hi.map(f64::from)))
         };
-        match scene.changed_casters(&mut self.casters_seen) {
-            Some(changed) => changed.for_each(|(slot, c)| set(slot, c)),
-            None => {
-                self.caster_boxes.clear();
-                let boxes = scene
-                    .shadow_casters()
-                    .map(|(slot, c)| (slot as usize, (c.lo.map(f64::from), c.hi.map(f64::from))));
-                for (slot, b) in boxes {
-                    self.caster_boxes.resize(slot, None);
-                    self.caster_boxes.push(Some(b));
+        let casters = &scene.caster_changes;
+        match self
+            .caster_boxes_seen
+            .replace(casters.version())
+            .and_then(|v| casters.since(v))
+        {
+            Some(slots) => {
+                for &slot in slots {
+                    let i = slot as usize;
+                    self.caster_boxes
+                        .resize(self.caster_boxes.len().max(i + 1), None);
+                    self.caster_boxes[i] = slot_box(slot);
                 }
             }
+            None => {
+                self.caster_boxes.clear();
+                for (slot, _) in scene.shadow_casters() {
+                    self.caster_boxes.resize(slot as usize, None);
+                    self.caster_boxes.push(slot_box(slot));
+                }
+            }
+        }
+        // The sky light's volume is of those that stand still.
+        let key = (scene.standing_version, self.hd_sky);
+        let fresh = self.env_scene_seen != Some(key);
+        if fresh {
+            self.env_scene_seen = Some(key);
         }
         if (fresh || self.hd_env.pending || self.hd_env.window_moved(self.last_cam))
             && self.hd_env.sync_volume(
@@ -4195,10 +4200,20 @@ impl Gfx {
                 device: &self.device,
                 queue: &self.queue,
             };
-            self.shadows.sun_models_key = self
-                .passes
-                .iter()
-                .fold(0u64, |h, p| h.rotate_left(7) ^ p.sun_casters_key());
+            // (One pass has such: the models'.)
+            let key = self.passes.iter().map(|p| p.sun_casters_key()).sum();
+            let sun = &mut self.shadows.sun;
+            let (seen, frame) = (sun.models_seen.replace(key), sun.frame);
+            self.shadows.sun_models_moved = match (seen, frame) {
+                (Some(seen), Some(f)) => {
+                    seen != key
+                        && self
+                            .passes
+                            .iter()
+                            .any(|p| p.sun_casters_moved(seen, &f.matrix))
+                }
+                _ => true,
+            };
             self.shadows.prepare(enc, &view);
             // The models' meshes over the sun's brushes, when it was drawn.
             if self.shadows.sun_redrawn {
