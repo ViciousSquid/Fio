@@ -2090,8 +2090,14 @@ fn light_bind_group(
                 resource: wgpu::BindingResource::TextureView(&shadows.sun.view),
             },
             // The light cookies (cookies.rs).
-            wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&cookies.view) },
-            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&env.clouds) },
+            wgpu::BindGroupEntry {
+                binding: 14,
+                resource: wgpu::BindingResource::TextureView(&cookies.view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 15,
+                resource: wgpu::BindingResource::TextureView(&env.clouds),
+            },
         ],
     })
 }
@@ -2240,11 +2246,20 @@ impl Card {
             ..Default::default()
         }))
         .expect("device");
-        Some(Card { instance, adapter, device, queue })
+        Some(Card {
+            instance,
+            adapter,
+            device,
+            queue,
+        })
     }
 
     /// `surface`, that of `window`, ready to be drawn to.
-    pub fn configure(&self, surface: &wgpu::Surface<'_>, window: &Window) -> wgpu::SurfaceConfiguration {
+    pub fn configure(
+        &self,
+        surface: &wgpu::Surface<'_>,
+        window: &Window,
+    ) -> wgpu::SurfaceConfiguration {
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&self.adapter, size.width.max(1), size.height.max(1))
@@ -2275,12 +2290,21 @@ impl Gfx {
     /// will be none (gfx_start.rs has the rest made before there is a window).
     pub fn make(
         card: Card,
-        seat: impl FnOnce(&crate::later::Device) -> Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
+        seat: impl FnOnce(
+            &crate::later::Device,
+        ) -> Option<(wgpu::Surface<'static>, wgpu::SurfaceConfiguration)>,
     ) -> Option<Self> {
-        let Card { instance, adapter, device, queue } = card;
+        let Card {
+            instance,
+            adapter,
+            device,
+            queue,
+        } = card;
         let queue = crate::uploads::Queue::new(&device, queue);
         let subgroups = device.features().contains(wgpu::Features::SUBGROUP);
-        let depth_clamp = device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
+        let depth_clamp = device
+            .features()
+            .contains(wgpu::Features::DEPTH_CLIP_CONTROL);
         let later = crate::later::Device::new(&device);
 
         // A view's uniform, then the faces' and the objects' rows the 3D
@@ -2536,41 +2560,52 @@ impl Gfx {
         });
         // `draw_triangle_overlay`: white, pulled towards the eye so a line
         // wins against its own surface.
-        let line_pipes = device.features().contains(wgpu::Features::POLYGON_MODE_LINE).then(|| {
-            [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
-                later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-                    label: Some("triangle overlay"),
-                    layout: Some(&layout3d),
-                    vertex: crate::later::VertexState {
-                        module: &shader,
-                        entry_point: Some("lines_vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &attrs,
-                        })],
-                    },
-                    fragment: Some(crate::later::FragmentState {
-                        module: &shader,
-                        entry_point: Some(fs),
-                        compilation_options: Default::default(),
-                        targets: &[Some(format.into())],
-                    }),
-                    primitive: wgpu::PrimitiveState { polygon_mode: wgpu::PolygonMode::Line, ..Default::default() },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(false),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: wgpu::DepthBiasState { constant: -1, slope_scale: -1.0, clamp: 0.0 },
-                    }),
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
+        let line_pipes = device
+            .features()
+            .contains(wgpu::Features::POLYGON_MODE_LINE)
+            .then(|| {
+                [("lines_fs", SCENE_FORMAT), ("lines_fs_hd", HDR_FORMAT)].map(|(fs, format)| {
+                    later.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                        label: Some("triangle overlay"),
+                        layout: Some(&layout3d),
+                        vertex: crate::later::VertexState {
+                            module: &shader,
+                            entry_point: Some("lines_vs"),
+                            compilation_options: Default::default(),
+                            buffers: &[Some(wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<fio_app::mesh_table::Corner>()
+                                    as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &attrs,
+                            })],
+                        },
+                        fragment: Some(crate::later::FragmentState {
+                            module: &shader,
+                            entry_point: Some(fs),
+                            compilation_options: Default::default(),
+                            targets: &[Some(format.into())],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            polygon_mode: wgpu::PolygonMode::Line,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: DEPTH_FORMAT,
+                            depth_write_enabled: Some(false),
+                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                            stencil: Default::default(),
+                            bias: wgpu::DepthBiasState {
+                                constant: -1,
+                                slope_scale: -1.0,
+                                clamp: 0.0,
+                            },
+                        }),
+                        multisample: Default::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    })
                 })
-            })
-        });
+            });
         let tint_shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("classic tint"),
             source: wgpu::ShaderSource::Wgsl(TINT_SHADER.into()),
@@ -2668,7 +2703,13 @@ impl Gfx {
             DEPTH_FORMAT,
             depth_clamp,
         );
-        let post = crate::hd_post::Post::new(&later, HDR_FORMAT, SCENE_FORMAT, hd_env.env_view.clone(), hd_env.noise.clone());
+        let post = crate::hd_post::Post::new(
+            &later,
+            HDR_FORMAT,
+            SCENE_FORMAT,
+            hd_env.env_view.clone(),
+            hd_env.noise.clone(),
+        );
         let blend = [Some(wgpu::ColorTargetState {
             format: SCENE_FORMAT,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -3168,7 +3209,16 @@ impl Gfx {
             .sync(d, &scene.probes, self.playing, scene.epoch);
         n += self.marks.sync(d, q, &mut scene.marks);
         let advanced = self.renderer == fio_app::renderers::Renderer::Advanced;
-        let mut s = crate::passes::Sync { device: d, queue: q, scene, materials: &self.hd_materials, advanced, probes: &self.probes, clouds: &self.hd_env.clouds, uploaded: 0 };
+        let mut s = crate::passes::Sync {
+            device: d,
+            queue: q,
+            scene,
+            materials: &self.hd_materials,
+            advanced,
+            probes: &self.probes,
+            clouds: &self.hd_env.clouds,
+            uploaded: 0,
+        };
         for pass in &mut self.passes {
             fio_prof::scope!(pass.name());
             pass.sync(&mut s);
@@ -4133,9 +4183,21 @@ impl Gfx {
         );
         let (_, own) = env.split_at_mut(7 * 4);
         let (sun, clouds) = own.split_at_mut(28);
-        sun.copy_from_slice(&self.shadows.sun.rows(self.look.sun, self.look.shadow_strength));
-        let drawn = self.look.clouds.filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
-        clouds.copy_from_slice(&crate::passes::atmosphere::cloud_rows(drawn.as_ref(), self.hd_preset.cloud_shadows, self.sky_time));
+        sun.copy_from_slice(
+            &self
+                .shadows
+                .sun
+                .rows(self.look.sun, self.look.shadow_strength),
+        );
+        let drawn = self
+            .look
+            .clouds
+            .filter(|c| c.set || self.renderer == fio_app::renderers::Renderer::Advanced);
+        clouds.copy_from_slice(&crate::passes::atmosphere::cloud_rows(
+            drawn.as_ref(),
+            self.hd_preset.cloud_shadows,
+            self.sky_time,
+        ));
         u.extend(env);
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK
