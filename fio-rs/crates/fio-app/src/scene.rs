@@ -596,8 +596,17 @@ pub struct Scene {
     standing_version: u64,
     /// The hidden brushes that keep the item they showed (`Item::shown`).
     kept: std::collections::BTreeSet<u32>,
+    #[cfg(debug_assertions)]
+    frames: u32,
     pose_seen: Option<(Option<u64>, u64)>,
 }
+
+/// Frames between two looks at what is kept (debug builds).
+#[cfg(debug_assertions)]
+const CHECK_EVERY: u32 = 97;
+/// The stage that is counted as (`fio_prof::count`).
+#[cfg(debug_assertions)]
+pub const CHECKS: &str = "checks (debug builds)";
 
 impl Default for Scene {
     fn default() -> Self {
@@ -712,6 +721,8 @@ impl Scene {
             standing_box: None,
             standing_version: 0,
             kept: Default::default(),
+            #[cfg(debug_assertions)]
+            frames: 0,
             pose_seen: None,
         };
         scene.count_afresh();
@@ -1621,6 +1632,39 @@ impl Scene {
         (crate::filters::entity_group(&class, bits), bits)
     }
 
+    /// What is kept by patches here, against everything gone over: now and
+    /// then in debug builds ([`Scene::sync_entities_picked`]), and by the
+    /// tests.
+    #[cfg(debug_assertions)]
+    pub fn check_tables(&mut self, world: &World) {
+        let _stage = fio_prof::count::stage(CHECKS);
+        self.entities.check();
+        self.sprites.check(&self.entities);
+        if let Some(m) = &self.models {
+            m.check(&self.entities);
+        }
+        let lit = self.lights.iter().zip(0u32..);
+        let lit: Vec<u32> = lit.filter(|(l, _)| l.is_some()).map(|(_, s)| s).collect();
+        assert_eq!(self.lit_slots, lit, "the lights' slots");
+        let items = || self.brushes.iter().flatten();
+        let drawn = items().filter(|i| !i.tris.is_empty() && !i.parked).count();
+        assert_eq!(self.brushes_drawn, drawn, "the brushes drawn");
+        let kept = items().filter(|i| i.shown.is_some()).count();
+        assert_eq!(self.kept.len(), kept, "the hidden brushes' items");
+        if let Some(kept) = self.standing_box {
+            self.standing_box = None;
+            assert_eq!(self.standing_box(), kept, "the box about what stands");
+        }
+        if self.probes_seen == Some(self.entities.version()) {
+            let kept = std::mem::take(&mut self.probe_rows);
+            let version = self.probes_version;
+            self.probes_seen = None;
+            self.sync_probes(world);
+            self.probes_version = version;
+            assert_eq!(self.probe_rows, kept, "the reflection probes");
+        }
+    }
+
     /// Bring the views' marks up to date (after [`Scene::sync_entities_picked`],
     /// whose table says where the models are). `groups` moves when the
     /// visgroups change.
@@ -1925,6 +1969,13 @@ impl Scene {
                 self.textures.as_mut(),
                 picked_slot,
             );
+        }
+        #[cfg(debug_assertions)]
+        {
+            self.frames += 1;
+            if self.frames % CHECK_EVERY == 0 {
+                self.check_tables(world);
+            }
         }
         sprites
     }

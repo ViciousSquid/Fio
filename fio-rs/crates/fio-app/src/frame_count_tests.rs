@@ -17,17 +17,45 @@ use std::collections::{BTreeMap, HashMap};
 /// Stage, the frames it is of (`""`: any), and why it still looks at more on
 /// the larger map.
 const UNMENDED: &[(&str, &str, &str)] = &[
-    ("aids", "", "as it was found"),
-    ("brush poses", "", "as it was found"),
-    ("draw", "", "as it was found"),
-    ("entity table", "", "as it was found"),
-    ("marks", "", "as it was found"),
-    ("portals", "", "as it was found"),
-    ("sky light", "", "as it was found"),
+    (
+        "brush poses",
+        "Play",
+        "goes over every brush for those Play may move, whenever anything is written to the pools",
+    ),
+    (
+        "marks",
+        "a light moves",
+        "the links are placed again, all of them, when an end of one moves",
+    ),
+    (
+        "aids",
+        "a light moves",
+        "the links' lines and the marks' are taken again, all of them, with the marks",
+    ),
+    (
+        "sky light",
+        "a brush moves",
+        "a wall that moved changes the light of the whole volume, worked out on a thread of its own from every wall",
+    ),
+    (
+        "draw",
+        "Advanced",
+        "the nearest reflection probe is looked for among them all: it counts however far off it is",
+    ),
+    (
+        "entity table",
+        "Play",
+        "the simulation's Rotates are one list, those that are parked with the others",
+    ),
     (
         "hud",
         "Play",
         "each Logic Timer's record is asked whether it is the one on screen (the simulation's screen_timer)",
+    ),
+    (
+        "portals",
+        "Play",
+        "the simulation's portals are one list, and a pair is two numbers in it: a row each, no record",
     ),
 ];
 
@@ -52,6 +80,12 @@ const FITTINGS: &str = r#"{"brushes": [
     {"type": "portal", "pos": [-160, 96, -400], "properties": {"id": "f-b", "name": "f-b", "portal_target": "f-a", "active": true, "fade_distance": 64}},
     {"type": "reflectionprobe", "pos": [120, 96, -400], "properties": {"id": "f-probe", "name": "f-probe", "radius": 256}}
 ]}"#;
+
+/// Not a frame's: debug builds look at what is kept, now and then.
+#[cfg(debug_assertions)]
+const CHECKS: &str = fio_app::scene::CHECKS;
+#[cfg(not(debug_assertions))]
+const CHECKS: &str = "";
 
 fn office() -> Value {
     let root = fio_sim::assets::default_project_root();
@@ -353,6 +387,9 @@ fn no_stage_looks_at_more_on_a_larger_map() {
             let l1 = one[what].get(stage).copied().unwrap_or_default();
             if l1.total() + l2.total() > 0 {
                 println!("{what} | {stage} | {l1:?} | {l2:?}");
+            }
+            if *stage == CHECKS {
+                continue;
             }
             let more = l2.rows > l1.rows || l2.keys > l1.keys || l2.handles > l1.handles;
             if !more {

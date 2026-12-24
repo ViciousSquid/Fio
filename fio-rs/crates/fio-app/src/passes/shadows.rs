@@ -42,6 +42,8 @@ pub struct Shadows {
     /// The models' casters, apart: the sun takes the brushes' whole.
     models: CasterPool,
     model_buf: wgpu::Buffer,
+    #[cfg(debug_assertions)]
+    looks: u32,
     /// What the pools and the lights were last taken at.
     scene_seen: Option<u64>,
     entities_seen: Option<u64>,
@@ -271,6 +273,8 @@ impl Shadows {
             pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
             models: CasterPool::default(),
             model_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
+            #[cfg(debug_assertions)]
+            looks: 0,
             scene_seen: None,
             entities_seen: None,
             lights_seen: None,
@@ -513,6 +517,18 @@ impl ScenePass for Shadows {
             }
         }
         self.entities_seen = Some(t.version());
+        #[cfg(debug_assertions)]
+        {
+            self.looks += 1;
+            if self.looks % 97 == 0 {
+                let _stage = fio_prof::count::stage(fio_app::scene::CHECKS);
+                let brushes = scene.shadow_casters();
+                self.pool.check(brushes.map(|(s, c)| (s as u64, c.center)));
+                let models = (0..t.count()).filter_map(|row| sm::model_caster(t, row));
+                self.models
+                    .check(models.map(|m| (sm::MODEL_KEY | m.0 as u64, m.1)));
+            }
+        }
         if (self.pool.version, self.models.version) != before {
             self.version += 1;
         }
