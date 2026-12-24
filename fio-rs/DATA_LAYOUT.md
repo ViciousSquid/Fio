@@ -1137,7 +1137,7 @@ moves:
 |---|---|---|---|
 | the rows, a tick and a frame | what is on its way | below | that is the work |
 | the lights, decals, Effects and table rows drawn on their way | the same, each looked up by slot | below, in "entities" | the same |
-| the moving brushes, for a monster that steps near one | brushes that moved this tick | 12 us a tick, with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick. A body is looked for in no list of brushes: the step says what went with which (`PropPhysics::rides`) |
+| the moving brushes, for a monster that steps near one | brushes that moved this tick | about 1 us a tick (0.2 to 2 over three runs), with 100 monsters stepping among 50 lifts (`smooth_motion many_at_once`) | a compare of two numbers each, and only inside the box round them all; a grid would be made anew each tick. A body is looked for in no list of brushes: the step says what went with which (`PropPhysics::rides`) |
 | the panels of a screen that moved | that screen's | | the screens' buffer is uploaded whole: one `write_buffer` |
 | the table's rows and brushes, once | the map | things: 240 us on the office map, 83 with a Big World's 6,000 (`tick_at_rest`); brushes: 22 to 26 us on the office map | at Play's first tick or frame, after a saved game, and when a log was overrun: where each is |
 
