@@ -812,7 +812,8 @@ impl PropPhysics {
                 continue;
             }
             self.refresh_flags(world);
-            self.board(world, log, grid, movers, field, true, &mut writes);
+            self.movers_that_moved(grid, movers);
+            self.board(world, log, grid, field, true, &mut writes);
             {
                 let things = &self.things;
                 let w: &World = world;
@@ -928,26 +929,28 @@ impl PropPhysics {
             self.movers_missed = true;
             return;
         }
+        self.movers_that_moved(grid, movers);
+        if self.moved.is_empty() {
+            return;
+        }
         let mut writes = std::mem::take(&mut self.writes);
         self.refresh_flags(world);
-        self.board(world, log, grid, movers, field, false, &mut writes);
+        self.board(world, log, grid, field, false, &mut writes);
         self.writes = writes;
     }
 
-    /// What the movers have on them, before a step (or, with `steps` false,
-    /// in place of one).
+    /// What the movers in `moved` have on them, before a step (or, with
+    /// `steps` false, in place of one).
     #[allow(clippy::too_many_arguments)]
     fn board(
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
         grid: &SpatialGrid,
-        movers: &dyn MoverRuntime,
         field: Option<&GravityVolumes>,
         steps: bool,
         writes: &mut Vec<SyncWrite>,
     ) {
-        self.movers_that_moved(grid, movers);
         let stowed = &self.stowed;
         let things = &world.things;
         // (One the map or an input has hidden or switched off is not there,
