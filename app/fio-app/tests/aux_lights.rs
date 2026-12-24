@@ -2,7 +2,9 @@
 //! (`tests/diff/fixtures/aux_lights`, written by
 //! `diff/python/emit_aux_light_fixtures.py`).
 
-use fio_app::aux_lights::{auto_radius, colour_class, group, light_colour, shape, AuxLights, ColourClass, Screen, Shows};
+use fio_app::aux_lights::{
+    auto_radius, colour_class, group, light_colour, shape, AuxLights, ColourClass, Screen, Shows,
+};
 use fio_app::gui_screens::{GuiScreens, GUI_DRAW_DISTANCE};
 use fio_app::scene::LightRow;
 use fio_json::Value;
@@ -40,7 +42,17 @@ fn ours((r, size): &(LightRow, f32)) -> Vec<f64> {
     let r = r.map(f64::from);
     let volume = r[15] > 0.0;
     let offset = [0, 1, 2].map(|k| if volume { r[k] - r[8 + k] } else { 0.0 });
-    let mut out = vec![r[0], r[1], r[2], r[4], r[5], r[6], r[3], r[7], f64::from(*size)];
+    let mut out = vec![
+        r[0],
+        r[1],
+        r[2],
+        r[4],
+        r[5],
+        r[6],
+        r[3],
+        r[7],
+        f64::from(*size),
+    ];
     out.extend(&r[12..]);
     out.extend(offset);
     out
@@ -54,11 +66,18 @@ fn compare(got: &[(LightRow, f32)], want: &[Value], colour: f64, at: &str) {
         let g = ours(g);
         let near = |w: &Vec<f64>| {
             g.iter().zip(w).enumerate().all(|(i, (a, b))| {
-                let most = if (3..6).contains(&i) { colour } else { 1e-3 + b.abs() * 1e-5 };
+                let most = if (3..6).contains(&i) {
+                    colour
+                } else {
+                    1e-3 + b.abs() * 1e-5
+                };
                 (a - b).abs() <= most
             })
         };
-        let i = left.iter().position(near).unwrap_or_else(|| panic!("{at}: {g:?} not in {left:#?}"));
+        let i = left
+            .iter()
+            .position(near)
+            .unwrap_or_else(|| panic!("{at}: {g:?} not in {left:#?}"));
         left.swap_remove(i);
     }
 }
@@ -99,12 +118,19 @@ fn screens_share_lights_as_pythons() {
                     width,
                     height,
                     intensity: num(&s[4]),
-                    radius: if setting > 0.0 { setting } else { auto_radius(width * height) },
+                    radius: if setting > 0.0 {
+                        setting
+                    } else {
+                        auto_radius(width * height)
+                    },
                     shows: Shows::Still(nums(&s[6])),
                 }
             })
             .collect();
-        let got: Vec<_> = group(&screens).iter().map(|g| shape(&screens, g, 0.0)).collect();
+        let got: Vec<_> = group(&screens)
+            .iter()
+            .map(|g| shape(&screens, g, 0.0))
+            .collect();
         compare(&got, list(&case[1]), 1e-5, &format!("case {i}"));
     }
 }
@@ -122,7 +148,13 @@ fn shipped_maps_are_lit_as_pythons() {
         let map = if &**name == "made" {
             doc.get("made").unwrap().clone()
         } else {
-            fio_json::parse_bytes(&fio_format::pack_maps::read(&fio_diff::map_file(&root.join(format!("maps/{}.json", &**name)))).unwrap()).unwrap()
+            fio_json::parse_bytes(
+                &fio_format::pack_maps::read(&fio_diff::map_file(
+                    &root.join(format!("maps/{}.json", &**name)),
+                ))
+                .unwrap(),
+            )
+            .unwrap()
         };
         let mut world = fio_editor::Editor::load_doc(
             &map,
@@ -135,18 +167,37 @@ fn shipped_maps_are_lit_as_pythons() {
         let mut screens = GuiScreens::new(&root);
         let mut lights = AuxLights::new();
         screens.sync(&mut world, None, [0.0; 3], GUI_DRAW_DISTANCE, 0.0);
-        lights.sync(&root, &mut world, None, &screens.emitters, screens.emitters_version, 0.0);
+        lights.sync(
+            &root,
+            &mut world,
+            None,
+            &screens.emitters,
+            screens.emitters_version,
+            0.0,
+        );
         let version = lights.version;
         let want = list(want);
         let brushes = list(&want[0]).len();
-        let got: Vec<_> = lights.rows.iter().copied().zip(lights.sizes.iter().copied()).collect();
+        let got: Vec<_> = lights
+            .rows
+            .iter()
+            .copied()
+            .zip(lights.sizes.iter().copied())
+            .collect();
         println!("{} {} {}", &**name, brushes, got.len());
         assert_eq!(got.len(), brushes + list(&want[1]).len(), "{}", &**name);
         compare(&got[..brushes], list(&want[0]), 1e-5, name);
         compare(&got[brushes..], list(&want[1]), 0.15, name);
         // Nothing changed: nothing to pack again.
         screens.sync(&mut world, None, [50.0; 3], GUI_DRAW_DISTANCE, 0.1);
-        lights.sync(&root, &mut world, None, &screens.emitters, screens.emitters_version, 0.0);
+        lights.sync(
+            &root,
+            &mut world,
+            None,
+            &screens.emitters,
+            screens.emitters_version,
+            0.0,
+        );
         assert_eq!(lights.version, version, "{}", &**name);
     }
 }

@@ -98,6 +98,15 @@ impl Report {
     }
 }
 
+/// What Python did and Fio does better, as Python did it, so that a Play can be
+/// compared with its recordings: monsters that miss the terrain, a player whom
+/// a wall that meets them throws up or down, leaves that stop for a box.
+pub fn rules_of_python(s: &mut PlaySession) {
+    s.grid.monsters_miss_terrain = true;
+    s.players.body.boxes_throw = true;
+    s.gameplay.state.movers.leaves_are_boxes = true;
+}
+
 /// The top of the repository (the workspace root), from this crate's manifest.
 pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -247,9 +256,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
         if t == 1 {
             session = PlaySession::start(&mut world);
             if let Some(s) = session.as_mut() {
-                // Python's monsters do not see the terrain; Rust's stand on
-                // it, a deliberate deviation (`monster_terrain.rs`).
-                s.grid.monsters_miss_terrain = true;
+                rules_of_python(s);
                 // Nor do they go by the streaming's tiers (`fio_ai::pace`).
                 s.monsters.ai.same_pace = true;
             }

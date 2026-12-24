@@ -203,10 +203,11 @@ impl Play {
 
     /// To compare with Python, whose monsters do not see the terrain: here
     /// they stand on it, a deliberate deviation
-    /// (`fio-sim/tests/monster_terrain.rs`), and for this they do not.
+    /// (`fio-sim/tests/monster_terrain.rs`), and for this they do not; nor is
+    /// the player kept out of walls (`fio-sim/tests/never_in_walls.rs`).
     fn start_as_python(name: &str) -> Play {
         let mut play = Play::start(name);
-        play.session.grid.monsters_miss_terrain = true;
+        fio_diff::rules_of_python(&mut play.session);
         play
     }
 

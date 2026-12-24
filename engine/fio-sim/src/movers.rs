@@ -414,6 +414,9 @@ pub trait MoverCtx {
 pub struct MoverTable {
     pub movers: Vec<MoverRow>,
     pub doors: Vec<DoorRow>,
+    /// A leaf that swings stops for whoever is in the box round it, as
+    /// Python had it: only to compare with its recordings.
+    pub leaves_are_boxes: bool,
     mover_of: HashMap<Handle, u32>,
     door_of: HashMap<Handle, u32>,
     /// Rows that take part in a tick, ascending (see the module docs).
@@ -2066,6 +2069,17 @@ fn in_the_way<C: MoverCtx>(
     if after == progress {
         return false;
     }
+    if t.is_swing(row) && after > 0.0 && !t.leaves_are_boxes {
+        // The leaf as it is turned, against the round the player is to what
+        // is turned: one that swings away from them is not stopped, however
+        // near they are, and neither is one that takes itself off them.
+        let half = t.doors[row].half;
+        let (now, next) = (t.swing_pose(row, progress), t.swing_pose(row, after));
+        return players.iter().any(|(p_lo, p_hi, ground)| {
+            let into = |pose| leaf_into(pose, half, p_lo, p_hi);
+            *ground != Some(brush) && into(next) > TOUCH.max(into(now))
+        });
+    }
     let (lo, hi) = if t.is_swing(row) {
         let (c, angle) = t.swing_pose(row, after);
         let h = turned_half_now(d.half[0], d.half[1], d.half[2], 0.0, 1.0, 0.0, angle);
@@ -2092,6 +2106,30 @@ fn in_the_way<C: MoverCtx>(
         }
     }
     false
+}
+
+/// How far a leaf at `(centre, angle°)` is into a player: as round as they
+/// are wide, to what is turned. Below 0: apart.
+fn leaf_into((c, angle): ([f64; 3], f64), half: [f64; 3], p_lo: &[f64; 3], p_hi: &[f64; 3]) -> f64 {
+    let up = f64::min(p_hi[1] - (c[1] - half[1]), c[1] + half[1] - p_lo[1]);
+    let radius = f64::min(p_hi[0] - p_lo[0], p_hi[2] - p_lo[2]) / 2.0;
+    let r = angle.to_radians();
+    let (cs, sn) = (det::cos(r), det::sin(r));
+    let (dx, dz) = (
+        (p_lo[0] + p_hi[0]) / 2.0 - c[0],
+        (p_lo[2] + p_hi[2]) / 2.0 - c[2],
+    );
+    // Turned back, as `swing_pose` turns.
+    let (x, z) = (
+        (dx * cs - dz * sn).abs() - half[0],
+        (dx * sn + dz * cs).abs() - half[2],
+    );
+    let apart = if x > 0.0 && z > 0.0 {
+        det::hypot(x, z)
+    } else {
+        f64::max(x, z)
+    };
+    f64::min(up, radius - apart)
 }
 
 /// `LogicMovers._trigger_door_open(door_idx, brush, at)`.

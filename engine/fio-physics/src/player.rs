@@ -293,6 +293,9 @@ pub struct Player {
     /// How much faster than usual it walks and swims (Rust only: the
     /// console's `speed`).
     pub speed_scale: f64,
+    /// What comes against the player's side throws them down or up as Python
+    /// had it, through a floor too: only to compare with its recordings.
+    pub boxes_throw: bool,
     /// The gravity frame the player stands in (`None`: the world's).
     pub gravity_frame: Option<GravityFrame>,
     /// The up its view shows while it rolls round to a new one (`None`:
@@ -363,6 +366,7 @@ impl Player {
             respawn_point: None,
             push_velocity: Vec3::ZERO,
             speed_scale: 1.0,
+            boxes_throw: false,
             gravity_frame: None,
             view_up: None,
             aim_level: false,
@@ -1343,9 +1347,11 @@ impl Player {
         &mut self,
         aabb: &[Collider],
         axis: Axis,
-        _delta: f64,
+        delta: f64,
         cover: Option<&Reach>,
     ) -> bool {
+        // As deep as a landing, a lift or a low ceiling can be in a tick.
+        let most = self.step_height + rd(self.velocity.y).abs() * delta;
         for c in aabb {
             let half = self.half;
             let (lo, hi) = (self.pos - half, self.pos + half);
@@ -1392,7 +1398,20 @@ impl Player {
                 }
                 Axis::Y => {
                     let (d1, d2) = (hy - b[1], b[4] - ly);
-                    if d1 < d2 {
+                    // A loose body that bumps the player goes under them.
+                    let old = self.boxes_throw;
+                    let under = body_of(c.handle).is_some()
+                        && d2 <= d1
+                        && !self.shut([0.0, d2, 0.0], c, aabb);
+                    if !old && py_min(d1, d2) > most && !under {
+                        // Met from the side (what moves came against the
+                        // player): down or up would be through the floor, or
+                        // onto the top of a wall.
+                        self.leave_box(c, aabb, true);
+                    } else if !old && d1 < d2 && self.shut([0.0, -(d1 + 0.001), 0.0], c, aabb) {
+                        // What comes down on the player does not put them
+                        // into what they stand on.
+                    } else if d1 < d2 {
                         self.pos.y = st(rd(self.pos.y) - (d1 + 0.001));
                         if self.velocity.y > 0.0 {
                             self.velocity.y = 0.0;
@@ -1412,6 +1431,90 @@ impl Player {
             }
         }
         false
+    }
+
+    /// How deep the player, `by` from where they are, is in the box.
+    fn depth_in(&self, b: &[f64; 6], by: [f64; 3]) -> f64 {
+        let mut least = f64::MAX;
+        for k in 0..3 {
+            let (p, h) = (rd(self.pos[k]) + by[k], rd(self.half[k]));
+            least = least.min(p + h - b[k]).min(b[k + 3] - (p - h));
+        }
+        least
+    }
+
+    /// Whether going `by` (along one axis) to be out of `from` leads the
+    /// player into another box, or deeper into one they are in.
+    fn shut(&self, by: [f64; 3], from: &Collider, aabb: &[Collider]) -> bool {
+        const TOUCH: f64 = 0.01;
+        aabb.iter().any(|o| {
+            if o.handle == from.handle {
+                return false;
+            }
+            let o = &o.aabb;
+            let was = self.depth_in(o, [0.0; 3]);
+            if was > TOUCH {
+                return self.depth_in(o, by) > was + 1e-6;
+            }
+            (0..3).all(|k| {
+                let (p, h) = (rd(self.pos[k]), rd(self.half[k]));
+                p + h + by[k].max(0.0) > o[k] + TOUCH && p - h + by[k].min(0.0) < o[k + 3] - TOUCH
+            })
+        })
+    }
+
+    /// Out of a box deeply overlapped, the shortest way that leads into and
+    /// through nothing else; where there is none the player stays. Never
+    /// down; `up` onto its top only as far as they are tall (who starts at
+    /// a floor's height is half in it).
+    fn leave_box(&mut self, c: &Collider, aabb: &[Collider], up: bool) {
+        let b = &c.aabb;
+        let (p, h) = (
+            [0, 1, 2].map(|k| rd(self.pos[k])),
+            [0, 1, 2].map(|k| rd(self.half[k])),
+        );
+        let mut ways = [
+            (p[0] + h[0] - b[0], 0, -1.0),
+            (b[3] - (p[0] - h[0]), 0, 1.0),
+            (p[2] + h[2] - b[2], 2, -1.0),
+            (b[5] - (p[2] - h[2]), 2, 1.0),
+            (b[4] - (p[1] - h[1]), 1, 1.0),
+        ];
+        ways.sort_by(|x, y| x.0.total_cmp(&y.0));
+        for (depth, axis, sign) in ways {
+            if axis == 1 && (!up || depth > 2.0 * h[1]) {
+                continue;
+            }
+            let mut by = [0.0; 3];
+            by[axis] = if axis == 1 {
+                depth
+            } else {
+                sign * (depth + 0.001)
+            };
+            if self.shut(by, c, aabb) {
+                continue;
+            }
+            self.pos[axis] = st(p[axis] + by[axis]);
+            self.velocity[axis] = 0.0;
+            if axis == 1 {
+                self.on_ground = true;
+                self.ground_object = Some(ground_of(c.handle));
+            }
+            return;
+        }
+    }
+
+    /// The first box the player is in the side of, more than a touch the
+    /// next tick puts right. (A floor or a ceiling a little way in is the
+    /// landing pass's.)
+    fn wall_in<'c>(&self, aabb: &'c [Collider]) -> Option<&'c Collider> {
+        let (y, h) = (rd(self.pos.y), rd(self.half.y));
+        aabb.iter().find(|c| {
+            let b = &c.aabb;
+            self.depth_in(b, [0.0; 3]) > 0.25
+                && y + h - b[1] > self.step_height
+                && b[4] - (y - h) > self.step_height
+        })
     }
 
     // ------------------------------------------------------------------
@@ -1521,6 +1624,33 @@ impl Player {
         if !shapes.is_empty() && self.convex_relax(&mut shapes, &offsets, radius, cover) {
             restore(self);
             return true;
+        }
+
+        // A push out of a turned brush may end in a box beside it: out of
+        // that too, and where both cannot be, back to where the tick began.
+        if models.is_empty()
+            && !self.boxes_throw
+            && self.pos != entry.0
+            && self.wall_in(aabb).is_some()
+        {
+            for _ in 0..4 {
+                let Some(c) = self.wall_in(aabb) else { break };
+                self.leave_box(c, aabb, false);
+                if self.convex_relax(&mut shapes, &offsets, radius, cover) {
+                    restore(self);
+                    return true;
+                }
+            }
+            if self.wall_in(aabb).is_some() {
+                let ended = self.pos;
+                self.pos = v3(sweep_start[0], sweep_start[1], sweep_start[2]);
+                if self.wall_in(aabb).is_some() {
+                    self.pos = ended;
+                } else {
+                    self.velocity.x = 0.0;
+                    self.velocity.z = 0.0;
+                }
+            }
         }
 
         // finish_model_constraints()

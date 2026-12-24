@@ -34,8 +34,8 @@ const STAYS: &[Stays] = &[
     },
     Stays {
         stage: "triggers",
-        most: [160, 984],
-        why: "every trigger's time to its next poll changes each poll: 0.5 us for 125, a queue 1.4, and the office has 123 (trigger_table.rs, Table::advance)",
+        most: [160, 1280],
+        why: "every trigger's time to its next poll changes each poll: 0.5 us for 125, a queue 1.4, and the office has 160 (trigger_table.rs, Table::advance)",
     },
     Stays {
         stage: "portals",

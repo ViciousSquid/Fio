@@ -43,9 +43,17 @@ doorways or wider; what stood in the way of a corridor or a doorway was moved. *
 grid of standing places, sight lines longer than 2,048: 2,971 places before, none now, a door being open included when one
 stands within 200 of it. Python's recordings are of the map as it was, kept in
 `tests/diff/fixtures/assets/recorded_maps.fiopak` (`fio_diff::map_file`). A door's `door_speed` is the way its free edge goes in
-a second, not degrees. **Found and not changed, being the engine:** a swinging leaf that stops against a player can push them
-sideways and through the floor (72 wide, `door_speed` 300, walked at straight); the map's leaves are quick enough to be out
-of the way.
+a second, not degrees.
+
+**Nothing that moves puts the player into a wall or through the floor (2026-12-24).** A door that swung or slid shut against
+the player squeezed them into the jamb, and the pass that lands them on floors then threw them the shorter way up or down:
+through the floor, or onto the top of what they stood beside. Now only what a tick's fall, a step or a lift explains is
+settled upwards or downwards; anything deeper came from the side and is left by the side, never into something else
+(`Player::leave_box`, `fio-physics::player`). What comes down on the player no longer pushes them into the floor. A leaf that
+swings is stopped by a player it would touch as it is turned, not by one in the box round it, so doors open that used to
+stand still in front of them (`movers::leaf_into`). `fio-sim/tests/never_in_walls.rs` plays 829 meetings: before, 452 of the
+576 with swinging doors and 12 of the 60 with sliding ones put the player through the floor; now none, and everybody gets through every
+swinging door. The recordings of Python are compared under its own rules (`fio_diff::rules_of_python`).
 
 **One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
 (`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s is open and playing sooner, for

@@ -60,6 +60,7 @@ fn first_divergence(name: &str) -> Result<[Option<(u64, String)>; 2], String> {
         return Ok(out);
     }
     let mut session = PlaySession::start(&mut world).ok_or("Rust did not start Play")?;
+    fio_diff::rules_of_python(&mut session);
     {
         let table = &session.gameplay.state.movers;
         let rows = |hs: Vec<fio_world::Handle>| -> Vec<usize> {

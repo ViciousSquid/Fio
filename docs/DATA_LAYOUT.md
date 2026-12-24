@@ -141,7 +141,7 @@ on purpose.
 11. **Triggers are rows** (`fio_logic`, `trigger_table.rs`). A poll cloned the
     list of triggers, read each one's filters, mode and interval from its
     record again, and looked its timer up by key text in a list, so the cost
-    went with the square of the triggers. The office map has 123. A row is
+    went with the square of the triggers. The office map has 160. A row is
     read again only when the journal names its brush (a mover's place is asked
     each time), a tick counts timers down, and only triggers that are due, on
     and wanted by somebody are tested. A debug build reads every kept row
