@@ -64,6 +64,8 @@ mod cutscene_wizard_ui;
 mod debug_tables_ui;
 mod edit_tools;
 #[cfg(test)]
+mod editor_cost_tests;
+#[cfg(test)]
 mod example_game_tests;
 mod file_dialog;
 #[cfg(test)]

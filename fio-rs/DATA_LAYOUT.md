@@ -128,6 +128,13 @@ on purpose.
     time it is owed. Leaving the parked ones out changes nothing in play; the
     slower steps do, and are listed in PARITY.md ("Monsters by tier").
 
+11. **The editor's lists follow the journals object by object**, and many
+    objects are removed or put back in one pass over the columns. The
+    hierarchy, "Targeted by" and the console's links were each made from the
+    whole map whenever a journal named anything. What each keeps is by slot,
+    so that a row that moves costs it nothing. See PERFORMANCE.md, "The editor
+    over a large map".
+
 Two faults of the port showed on the way, because the accidental work had
 hidden them:
 

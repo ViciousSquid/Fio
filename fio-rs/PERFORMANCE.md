@@ -493,6 +493,66 @@ with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
 
 Not measured: whole-program memory, file loading, and anything drawn.
 
+### The editor over a large map (2026-12-24)
+
+Editor code that went through every object of the map to act on a few of
+them. Same container (4 cores, software graphics), `Office_1970s` (9,406
+brushes, 10,165 things), release builds without LTO, old and new turn about,
+the middle of three runs. The whole window is laid out by egui with no window
+and no renderer behind it, so **nothing drawn is in these figures**. ms:
+
+| A frame of the editor | Before | After |
+|---|---|---|
+| At rest; flying the camera | 0.48; 0.48 | 0.48; 0.48 |
+| Dragging a brush, each mouse move | 23.0 | 1.6 |
+| Dragging 200 things | 25.2 | 3.2 |
+| A property written | 23.7 | 1.8 |
+| The same, of the object selected | 40.6 | 2.1 |
+| The same, with the console on show | 31.1 | 1.8 |
+| The same, with a search typed in the hierarchy | 19.8 | 1.7 |
+| A name written | 32.4 | 1.8 |
+| The same, the hierarchy A to Z | 39.0 | 16.4 |
+| A letter typed in the hierarchy's search | 19.9 | 9.3 |
+| Another object selected | 18.8 | 3.7 |
+| A property written, `showcollision all` on | 30.8 | 7.8 |
+
+| One call | Before | After |
+|---|---|---|
+| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.63 |
+| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.49, 0.07, 0.05 |
+| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.6, 2.4, 1.4 |
+| Delete, undo, redo of 1,000 things | 140, 137, 138 | 6.1, 3.3, 4.5 |
+| Delete, undo, redo of 4,000 things | 387, 410, 377 | 29, 16, 30 |
+
+What was done, each held by a test that makes edits at random and compares
+with everything read anew (or, for the stores, with one after another):
+
+* **The hierarchy** keeps what it reads of each object
+  (`hierarchy::Objects`) and reads again those the journals name. Only when
+  that is another is the tree built again, and a name alone is written into it.
+* **"Targeted by"** (`props::Targets`) keeps the objects that aim at something
+  and what at. It was made anew from the whole map at every command, a
+  selection among them.
+* **The console's links** (`console_text::LinkedNames`) are gathered again when
+  a name or a wire changed, not at every edit and spawn.
+* **The views' links** (`view_links`) are matched up again only when a name, id
+  or group a link was looked for by changed.
+* **The surface under a ray** goes along the bounds index's cells and stops
+  where it has met something (`BoundsIndex::along`); a prop's record is copied
+  only when the ray meets the ball round it, nearer than what it has met.
+* **Many objects removed or put back** move each column once
+  (`World::remove_brushes`, `insert_brushes_at` and their like for things).
+* **Movers** are posed from a list of the brushes that can move. This hardly
+  shows: 0.018 against 0.026 to 0.041 ms in the 99th of 100 Play frames.
+
+Looked at and left: a 2D click (1.2 ms) and a 3D one (0.9 ms) go through every
+thing once a click; Play's `pick` reads every wire once a pick (8 ms);
+`showcollision` makes its one buffer of lines anew at an edit; a rename in A to
+Z order and a search build the tree again.
+
+`cargo test --release -p fio-app --bin fio-app editor_cost -- --ignored
+--nocapture --test-threads=1`.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against

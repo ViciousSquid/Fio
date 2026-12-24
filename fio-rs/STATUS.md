@@ -1033,12 +1033,14 @@ without embedding a developer machine's absolute checkout path.
   convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
   pen, the grid colours above, no
   grid under 4px spacing, QPainter's aliased pixel convention and square caps.
-  The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
-  renames) or a filter change.
+  What the outliner shows of an object is read again on its STATE journal
+  entries, and the tree is built again only when that is another (adds,
+  removes, kinds, groups) or a filter changed; a new name is written into it.
 * fio-editor indices: `BoundsIndex` (journal-driven per-brush bounds and
   per-plane 512-unit cell grids) serves click picking, the 2D candidate list and
   marquee (`pick::*_indexed`, equal to the brute force over random points, rects
-  and rays through edits: `tests/indexed.rs`); undo keeps field deltas
+  and rays through edits: `tests/indexed.rs`), and the surface a ray meets
+  (`decal_edit::brush_surface_indexed`); undo keeps field deltas
   (`delta::Patch`), verified by replay in both directions, not whole records.
 * Verified by eye (screenshots) on conference_room: both layouts, selection
   highlight in all views and 3D, inspector, outliner, Debug Tables (idle: 0

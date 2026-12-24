@@ -99,7 +99,7 @@ pub(crate) struct UiState {
     pub last_status: String,
     /// The console's end when it was last told.
     console_mark: u64,
-    filter: String,
+    pub filter: String,
     pub(crate) dialog: Dialog,
     pub(crate) export: crate::packages_ui::ExportUi,
     pub quit: bool,
