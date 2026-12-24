@@ -170,9 +170,11 @@ on purpose.
     take the things their caller names instead: see "The renderer's rows".)
 16. **A brush hidden, shown or moved is put in its place in the grid**
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
-    which entries were made anew. More than sixteen, or anything but a solid
-    that never moves, and all are filed as before; so they are, once, for the
-    first brush after scenery was added on a Big World's approach (number 18).
+    which entries were made anew. Movers and doors too, also when one is only
+    written to (a speed), and from the first change of a session on. More than
+    sixteen, or water or a gravity volume, and all are filed as before; so they
+    are, once, for the first brush after scenery was added on a Big World's
+    approach (number 18).
 17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
     mover of the map.
 18. **What a Big World has yet to make waits in lists by cell**
@@ -653,6 +655,37 @@ drawn elsewhere. That was once a tick for a moving brush or light, and is now
 once a frame: the same at 60 Hz, up to 2.4 times as often at 144 Hz, and for as
 long as it moves. It is not held back to the ticks, for a shadow that steps
 under a lift that glides is the fault this is there to mend.
+
+## Streaming's waits
+
+What a tick on a Big World map waited for or went over, and does not now
+(2026-12-24; figures in PERFORMANCE.md, "Streaming's waits"):
+
+* **The disk, for a place that is known of** (`Paging::know`). Read ahead:
+  where a player starts again, once they are dead or have fallen below all
+  there is; the far side of a portal and the node of a teleport trigger, from
+  512 units off. The list of triggers is made as disk streaming begins. One
+  changed later, a jump by a script or the console, and a respawn of a living
+  player are waited for; there, what is switched on at once is read first.
+  Results never depend on it: what is late is waited for, as before.
+* **The phrases of the map, for each name with a space or a slash**
+  (`Names::holds`). They are found by a sorted list of their breaks.
+* **Every string of the map in one tick after a load** (`gather_names`): 2,048
+  objects a tick, and nothing goes to the disk until it is done.
+* **Every changed thing, for the few with a body** (`PropPhysics::
+  refresh_flags`): the journal is drained of the slots that have one, and the
+  places are numbered once for those that come and go together.
+
+The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
+--ignored --nocapture ways_and_names`, microseconds, cloud container.
+
+| Loop | Goes over | Cost | The other way, and why it stays |
+|---|---|---|---|
+| `Paging::know` | each linked portal and teleport trigger, when a player has moved 128 units, with the far cells on the disk | 0.02 for 10, 0.17 for 100, 1.7 for 1,000, 17 for 10,000 | Filed by cell: 0.07, 0.13, 0.10, 0.10. The loop holds up to about 80; at 1,000 it loses 1.6 us each 128 units walked, and a list by cell would have to follow portals that are carried. |
+| `Names::list` | the phrases' breaks, sorted, once a gathering | 26 for 100 phrases, 276 for 1,000, 3,189 for 10,000 | Reading the phrases through for each name: 2.6, 29 and 315 a name, against 0.14, 0.19 and 0.24. The list pays from some ten names on; the office map asks for 19,125. |
+| `SpatialGrid::refile_some` | every row and cell (`renumber`), every mover (`filed_as_now`) | 0.2 to 0.3 ms a refiling on the office map | Filing all of it: 6 to 7 ms. Rows that keep their numbers would make it less; not built, not timed. |
+| `Journal::drain_of` for the body flags | what a cell switched, up to 8,300 things | 0.2 ms, in the ticks that switch cells | A journal of bodies alone would be told by who parks; not built, not timed. |
+| `Soma::stow`, `unstow` | every row that is live, every row that is parked | 0.1 to 0.3 ms each | See "The stash of parked bodies". |
 
 ## Left, in the order they look worth doing
 

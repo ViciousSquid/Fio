@@ -968,12 +968,12 @@ impl PropPhysics {
         }
     }
 
-    /// Rows went from Soma: the columns beside its own follow.
+    /// Rows went from Soma: the columns beside its own follow. Then the
+    /// places are to be [`renumbered`](Self::renumbered).
     fn follow_rows(&mut self) {
         self.soma.follow_rows(&mut self.things);
         self.soma.follow_rows(&mut self.brushes);
         self.soma.follow_rows(&mut self.written);
-        self.renumbered();
     }
 
     /// Whether `place` says of every body what looking for it does.
@@ -1083,7 +1083,12 @@ impl PropPhysics {
         fio_prof::scope!("body flags");
         let mut changed = std::mem::take(&mut self.changed);
         changed.clear();
-        let all = match world.drain_things(cursor) {
+        // (Most of what a cell switches has no body.)
+        let body = |slot: u32| {
+            let place = self.place.get(slot as usize);
+            !matches!(place, None | Some(Place::None))
+        };
+        let all = match world.drain_things_of(cursor, body) {
             Drained::Overflow => true,
             Drained::Rows(rows) => {
                 changed.extend(rows.iter().filter_map(|&(slot, _)| {
@@ -1128,13 +1133,16 @@ impl PropPhysics {
         }
         self.unstow(&flags);
         self.stow(&parked);
+        if !(flags.is_empty() && parked.is_empty()) {
+            self.renumbered();
+        }
         self.parked = parked;
         self.changed = changed;
         self.flags = flags;
     }
 
     /// The bodies in `rows` parked, and their things with them, in that
-    /// order.
+    /// order. Their places are the caller's to renumber.
     fn stow(&mut self, rows: &[usize]) {
         if rows.is_empty() {
             return;
@@ -1145,7 +1153,8 @@ impl PropPhysics {
     }
 
     /// The parked bodies at `back` ([`stow`]'s `unstow`) and their things
-    /// back among the rows, in that order.
+    /// back among the rows, in that order. Their places are the caller's to
+    /// renumber.
     fn unstow(&mut self, back: &[(usize, bool, i8)]) {
         if back.is_empty() {
             return;
@@ -1160,7 +1169,6 @@ impl PropPhysics {
         }
         let mut stays = stays.into_iter();
         self.stowed.retain(|_| stays.next().unwrap_or(true));
-        self.renumbered();
     }
 
     /// Whether each row's entity is as `_sync` last wrote it: `(pos, rotation)`
@@ -1335,6 +1343,7 @@ impl PropPhysics {
     fn remove_row(&mut self, row: usize) -> bool {
         let cleared = self.soma.remove_body(row);
         self.follow_rows();
+        self.renumbered();
         cleared
     }
 
@@ -1380,6 +1389,7 @@ impl PropPhysics {
                 })
                 .collect();
             self.unstow(&out);
+            self.renumbered();
         }
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();
@@ -1391,6 +1401,7 @@ impl PropPhysics {
         if self.things.len() > parked_from {
             let back: Vec<usize> = (parked_from..self.things.len()).collect();
             self.stow(&back);
+            self.renumbered();
         }
     }
 

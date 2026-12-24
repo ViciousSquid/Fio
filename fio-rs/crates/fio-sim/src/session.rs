@@ -927,6 +927,7 @@ impl PlaySession {
         options: &crate::streaming::paging::PagingOptions,
     ) -> bool {
         let (at, n) = self.players.positions();
+        let teleports = self.teleport_ways(world);
         let Some(streaming) = self.streaming.as_mut().filter(|s| !s.config.keep_in_memory) else {
             return false;
         };
@@ -936,6 +937,7 @@ impl PlaySession {
             &self.root,
             options,
             &at[..n],
+            teleports,
         ) {
             Ok(paging) => {
                 streaming.paging = Some(paging);
