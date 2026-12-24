@@ -77,9 +77,10 @@ use fio_math::DVec3;
 use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
+use fio_prof::tally;
 use fio_world::fasthash::FastSet;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::combat::Arms;
 use crate::gameplay::Gameplay;
@@ -147,10 +148,6 @@ pub const SPRITE_CAMERA_FACING: f32 = -10000.0;
 /// The type tokens of `PROP_TYPES`.
 pub const PROP_KIND: &str = "prop";
 pub const PROP_PHYSICS_KIND: &str = "propphysics";
-
-fn is_prop_kind(kind: &str) -> bool {
-    kind == PROP_KIND || kind == PROP_PHYSICS_KIND
-}
 
 fn truthy(p: &Map, key: &str) -> bool {
     p.get(key).is_some_and(Value::truthy)
@@ -290,6 +287,11 @@ impl PropCells {
                 self.order.retain(|c| *c != coord);
             }
         }
+    }
+
+    /// Whether the Prop is filed: whether it is one of the session's.
+    fn holds(&self, h: Handle) -> bool {
+        self.filed.contains_key(&h)
     }
 
     /// `_file(prop)`.
@@ -443,8 +445,7 @@ pub struct Cx<'a> {
 /// body taken through needs to be put clear of the walls at the exit.
 pub struct PortalReach<'a> {
     pub portals: &'a mut crate::portals::Portals,
-    pub movers: &'a [Handle],
-    pub doors: &'a [Handle],
+    pub moving: &'a fio_physics::Moving,
     pub meshes: &'a fio_physics::MeshWorld,
 }
 
@@ -604,14 +605,14 @@ impl Hands {
 pub struct Pickups {
     /// `props`: every Prop, in thing order.
     props: Vec<Handle>,
-    /// The thing count `props` was read at.
-    thing_count: usize,
-    /// `World::thing_epoch` then: one thing gone and another come leave
-    /// the count as it was.
+    /// `World::thing_epoch` when `props` was last brought up to date.
     thing_epoch: u64,
     cells: PropCells,
     /// `_max_reach`.
     max_reach: f64,
+    /// The Props that reach further than [`DEFAULT_CARRY_REACH`], and how far:
+    /// all that `max_reach` has to be told of when one goes.
+    wide: Vec<(Handle, f64)>,
     /// `frozen`: the Props the console's `pick` holds where they are.
     pub frozen: crate::pick::Frozen,
     /// Tidy's receptacles and goals, while it is on (`crate::tidy`).
@@ -636,19 +637,33 @@ pub struct Pickups {
     found: Vec<Handle>,
 }
 
+/// `h`'s `collect_collected` as Play starts it.
+pub(crate) fn uncollected(world: &mut World, log: &mut WriteLog, h: Handle) {
+    let Some(r) = world.things.row(h) else { return };
+    let collected = world.things.props[r].get("collect_collected");
+    if collected != Some(&Value::Bool(false)) {
+        set_property(world, log, h, "collect_collected", Value::Bool(false));
+    }
+}
+
 impl Pickups {
     /// Play start: every Prop un-collected (`reset_collection`), then
-    /// `PropSession.start()`.
-    pub fn start(world: &mut World, log: &mut WriteLog) -> Pickups {
+    /// `PropSession.start()`. One `later` says is to be made as the player
+    /// comes near it is given its first value then, unless it has one
+    /// ([`uncollected`]).
+    pub fn start(
+        world: &mut World,
+        log: &mut WriteLog,
+        later: &dyn Fn(&World, usize) -> bool,
+    ) -> Pickups {
         for r in 0..world.things.len() {
             // Scenery (a plain Prop) is never collected.
-            if &*world.things.kind[r] != PROP_PHYSICS_KIND {
+            if world.things.kinds[r] != Kind::PropPhysics {
                 continue;
             }
-            let collected = world.things.props[r].get("collect_collected");
-            if collected != Some(&Value::Bool(false)) {
-                let h = world.things.handle(r);
-                set_property(world, log, h, "collect_collected", Value::Bool(false));
+            let has_one = world.things.props[r].contains_key("collect_collected");
+            if has_one || !later(world, r) {
+                uncollected(world, log, world.things.handle(r));
             }
         }
         let mut p = Pickups {
@@ -662,63 +677,106 @@ impl Pickups {
     /// `rebuild(things)` from scratch.
     fn rebuild(&mut self, world: &World) {
         let t = &world.things;
-        self.thing_count = t.len();
         self.thing_epoch = world.thing_epoch;
         self.props.clear();
         self.cells.clear();
         self.max_reach = DEFAULT_CARRY_REACH;
+        self.wide.clear();
         for r in 0..t.len() {
-            if is_prop_kind(&t.kind[r]) {
+            if t.kinds[r].is_prop() {
                 let h = t.handle(r);
                 self.props.push(h);
                 self.cells.file(h, t.pos[r].x, t.pos[r].z);
-                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
+                self.reach_of(h, &t.props[r]);
             }
         }
     }
 
+    /// How far the Prop `h` of these properties may be reached from.
+    fn reach_of(&mut self, h: Handle, p: &Map) {
+        let reach = interaction_reach(p);
+        if reach > DEFAULT_CARRY_REACH {
+            self.wide.push((h, reach));
+            self.max_reach = self.max_reach.max(reach);
+        }
+    }
+
+    /// The Prop `h` was written to from outside: it may reach further now.
+    /// (Each found within the reach is asked its own: one that reaches less
+    /// changes nothing.)
+    pub(crate) fn written(&mut self, world: &World, h: Handle) {
+        if let Some(r) = world.things.row(h).filter(|_| self.cells.holds(h)) {
+            self.wide.retain(|w| w.0 != h);
+            self.reach_of(h, &world.things.props[r]);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn listed(&self) -> &[Handle] {
+        &self.props
+    }
+
     /// `adopt_things` / `release_things`: follow the thing list when things
     /// came or went (a spawner, a projectile's light).
-    fn refresh(&mut self, world: &World, players: &mut Players) {
-        fio_prof::scope!("props listed");
-        let t = &world.things;
-        let same = t.len() == self.thing_count && world.thing_epoch == self.thing_epoch;
-        if same && self.props.iter().all(|&h| t.row(h).is_some()) {
+    pub(crate) fn refresh(&mut self, world: &World, players: &mut Players) {
+        if world.thing_epoch == self.thing_epoch {
+            debug_assert!(tally::aside(|| {
+                let is = |&h: &Handle| world.things.row(h).is_some();
+                self.props.iter().all(is)
+            }));
             return;
         }
-        self.thing_count = t.len();
+        fio_prof::scope!("props listed");
+        let t = &world.things;
+        // Those that went, then those that came: where too much has for
+        // that, every one there is.
+        let passed = world.things_since(self.thing_epoch);
         self.thing_epoch = world.thing_epoch;
-        let before = std::mem::take(&mut self.props);
-        let known: FastSet<Handle> = before.iter().copied().collect();
-        let mut shrink = false;
-        for &h in &before {
-            if t.row(h).is_none() {
-                self.cells.unfile(h);
-                self.collected.retain(|c| *c != h);
-                forget_thing(players, h);
-                shrink = true; // its reach is unknown now: recalculate
-            }
+        let mut gone: Vec<Handle> = match &passed {
+            Some(passed) => passed.iter().filter(|p| !p.1).map(|p| p.0).collect(),
+            None => self.props.clone(),
+        };
+        gone.retain(|h| self.cells.holds(*h) && t.row(*h).is_none());
+        for &h in &gone {
+            self.cells.unfile(h);
+            self.collected.retain(|c| *c != h);
+            forget_thing(players, h);
         }
-        for r in 0..t.len() {
-            if !is_prop_kind(&t.kind[r]) {
+        if !gone.is_empty() {
+            // (Most often one: quicker compared than looked up.)
+            if let [one] = gone[..] {
+                self.props.retain(|&h| h != one);
+            } else {
+                let gone: FastSet<Handle> = gone.iter().copied().collect();
+                self.props.retain(|h| !gone.contains(h));
+            }
+            self.wide.retain(|w| !gone.contains(&w.0));
+            let far = self.wide.iter().map(|w| w.1);
+            self.max_reach = far.fold(DEFAULT_CARRY_REACH, f64::max);
+        }
+        let came: Vec<usize> = match &passed {
+            // (After all there were.)
+            Some(passed) => {
+                let came = passed.iter().filter(|p| p.1);
+                came.filter_map(|p| t.row(p.0)).collect()
+            }
+            None => {
+                self.props.clear();
+                (0..t.len()).collect()
+            }
+        };
+        for r in came {
+            if !t.kinds[r].is_prop() {
                 continue;
             }
             let h = t.handle(r);
             self.props.push(h);
-            if !known.contains(&h) {
+            if !self.cells.holds(h) {
                 self.cells.file(h, t.pos[r].x, t.pos[r].z);
                 if truthy(&t.props[r], "collect_collected") && !self.collected.contains(&h) {
                     self.collected.push(h);
                 }
-                self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
-            }
-        }
-        if shrink {
-            self.max_reach = DEFAULT_CARRY_REACH;
-            for &h in &self.props {
-                if let Some(r) = t.row(h) {
-                    self.max_reach = self.max_reach.max(interaction_reach(&t.props[r]));
-                }
+                self.reach_of(h, &t.props[r]);
             }
         }
     }
@@ -1610,8 +1668,7 @@ impl Pickups {
             log: &mut *cx.parts.writes,
             props: &mut *cx.physics,
             grid: cx.grid,
-            movers: reach.movers,
-            doors: reach.doors,
+            moving: reach.moving,
             runtime: &cx.gameplay.state.movers,
             solver: cx.parts.solver,
             meshes: reach.meshes,
@@ -2140,7 +2197,7 @@ pub(crate) fn supply_at(
     let r = world
         .things
         .row(h)
-        .filter(|&r| is_prop_kind(&world.things.kind[r]))?;
+        .filter(|&r| world.things.kinds[r].is_prop())?;
     let lacks =
         |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
     let wanted = match supply_of(world, h, &players.arms)? {

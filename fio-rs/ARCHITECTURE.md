@@ -120,6 +120,14 @@ Dependency direction is strictly downward in the table above; no cycles.
   is still right, or copy what can be read in place. Results stay the same to
   the last bit. What each store holds, why it is shaped as it is and what is
   left to do is in DATA_LAYOUT.md.
+* **No two objects ever share a UUID: a hard rule (owner, 2026-12-24).** "It
+  must be impossible." The World keeps it, whoever adds or writes an object:
+  one that comes with an id another has is given one of its own
+  (`World::own_id`), and an object's id never changes (`store::hold_id`). A map
+  that breaks the rule is put right as it opens (`fio_world::ids::mend`),
+  terrains included. What is no object may have an object's id, to find it by:
+  a terrain's paint, a cutscene's list of its actors. Code may take it that an id leads to one
+  object, and need not look for a second.
 * **No reaching back: a hard rule, engine-wide (owner, 2026-12-24).** "There
   is never any reason to reach back and examine." What a tick or a frame needs
   is in dense tables, written once when the thing changes. A stage reads its
@@ -127,13 +135,16 @@ Dependency direction is strictly downward in the table above; no cycles.
   look a key up by name, or go over rows that have not changed, to find out
   whether there is something to do. This holds in the simulation, the physics,
   the renderer and the editor.
-  * With nothing changed, what a stage looks at does not grow with the map.
-    That is tested by counting, not by timing (`fio_prof::count`; a frame's
-    stages: `fio-app/src/frame_count_tests.rs`, and the table "What a frame
-    looks at" in DATA_LAYOUT.md).
-  * Such a loop is a fault to be mended, whatever it costs on the maps at
-    hand. Measuring says which to mend first and proves the mending; it does
-    not excuse one.
+  * With nothing changed, what a stage looks at does not grow with the map,
+    but for the loops listed as below. That is tested by counting.
+  * A loop that breaks this is mended, or shown by measurement to be the
+    faster way (below). Measuring also says which to mend first.
+  * It covers the loops that were there before the rule as well as new ones.
+    One that remains is listed in DATA_LAYOUT.md by name: what it goes over,
+    what it was measured to cost, and why it stays. A plain loop over a dense
+    column can be the better way: for a small N, or where keeping a list costs
+    more than the loop. That is a good reason when both ways were measured;
+    say up to what N it holds. "It looks cheap" is not one.
   * The World stays the one authority: a derived table has one writer and a
     check against a rebuild.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
@@ -154,8 +165,9 @@ Dependency direction is strictly downward in the table above; no cycles.
   value is current by the World's change journal or the file's stamp, and
   a test edits at random and compares the kept result with a fresh one.
   Done so far: the collision grid's per-brush data
-  (`fio_physics::grid_prep`) and the models' collision data
-  (`fio_sim::model_cache`); THREADING.md.
+  (`fio_physics::grid_prep`), the models' collision data
+  (`fio_sim::model_cache`) and the models' files, parsed once for drawing
+  and collision (`fio_sim::model_file`); THREADING.md.
 * **Threads (no GIL).** Python runs a logic thread, a 30 Hz
   `MonsterAIThread` and the Qt/render thread over one World behind locks,
   taking turns on the GIL. Rust gives each piece of state one owner per
@@ -197,6 +209,33 @@ Dependency direction is strictly downward in the table above; no cycles.
   7. Input latency: mouse look is applied to the camera on the render
      thread at once; the tick only consumes the accumulated turn, so the
      view never lags a tick behind the mouse.
+  8. One moment is drawn. The camera is drawn between the last two ticks, by
+     the unspent part of a tick, and so is all that moves
+     (`fio_sim::motion`, the one table of it): brushes and what they carry,
+     monsters, physics bodies, projectiles, lights, decals, portals, fires.
+     What stands on a moving brush is drawn from where the brush is *drawn*,
+     and what a player holds from that player's drawn eye. The simulation
+     does not know of it; only what moved in its last step has a row. A new
+     pass that draws something that moves takes its place from there
+     (`PlaySession::drawn_runtime`, `Motion::things`), not from the World;
+     and which brushes are drawn elsewhere than at its last frame it is told
+     (`MoverRuntime::moved_since`, by `fio_physics::inputs::Following`), so
+     it asks no other.
+* **Fit the machine (owner, 2026-12-24).** What may take much memory asks what
+  there is. Textures have one budget, worked out once at start from the kind of
+  graphics card and the memory it draws from (`fio-app/src/texture_budget.rs`):
+  4 GB for the map's where that can be spared, about 700 MB on a computer with
+  4 GB and integrated graphics. Past it the largest textures are drawn a step
+  smaller; none is left out. The table, what each system tells and what is
+  estimated: DATA_LAYOUT.md, "The textures' memory".
+* **One place knows the machine (owner, 2026-12-24):** `fio-app/src/machine.rs`
+  says whether it is a low-power one, and why, by the model of the processor (on
+  ARM) and of the graphics Fio draws with, never by a maker's name: an SQ3 is, an
+  M1 or a Snapdragon X Elite is not. Its two tables take a row for another model;
+  one that is in neither goes by the kind of card and the memory, and the reason
+  says so. Asked once; before the graphics are open the processor alone answers.
+  `FIO_ARM_MODE` forces it, a saved setting is never changed by it, and shadows
+  are not its business: they are on until the user switches them off.
 * **Errors.** Validation errors carry the Python's message text so tests can
   compare them.
 * **Tooling hazard.** When writing Rust test fixtures, do not put literal
@@ -228,12 +267,24 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   activation radius of the player are activated; objects spanning several cells
   are reference counted. Afterwards a tick costs one cell comparison until the player
   crosses a cell border; a crossing costs the cells entering and leaving the
-  radius and the objects in them. Parked is a flag of the object's column
+  radius and the objects in them. What is parked at the start is not set up
+  either (`fio-sim/src/approach.rs`): physics bodies, and the collision of
+  scenery that is made from its model's file, wait in lists by cell and are
+  made as a player (or a cutscene's camera) comes near, a few a tick, before
+  their cell is switched on; what is brought in some other way (a portal's far
+  side, a thing put beside the player) is made on that tick. Which are made in
+  a tick follows from where everything is, never from time taken. Parked is a flag of the object's column
   (`World::park_brushes`, `park_things`; `BrushStore::hidden`,
   `ThingStore::is_off` say what comes of it), and its cell's tier (near,
   active, distant, dormant) is a column too: no record is written, so a
   record says what the map says and Stop has nothing of it to put back. The
   journal is told `VISIBILITY` alone, when it hides or shows something.
+  What moves is filed again where it is (`streaming/play.rs`), told by who
+  knows: the mover table's list of what it moved (its rows give the box, no
+  record is read), the brush journal, and the thing journal's `WHILE_PARKED`
+  (what was written while it was parked). A resident thing that walked is
+  filed at the next crossing, as in Python. The cells follow the players, and
+  a cutscene's camera while it plays.
   Monsters go by the tier (`fio-ai::pace`): near ones
   step every AI step, active ones every second, distant ones every sixth,
   with the time they are owed; dormant ones are not read.
@@ -262,6 +313,83 @@ part of the engine: there is no plugin host for it and no `fio-plugin` seam.
   arrives: it compares the terrains with those it holds and marks the chunks
   that differ. The editor and Play share one parsed `TerrainSet`
   (`TerrainSet::shared`), so F5 and Stop mark nothing.
+
+## The figures Fio shows
+
+The System Monitor (F3) is where they are defined; whoever else shows one shows
+the same. Each is measured where the thing happens, in a frame that reached the
+window (owner, 2026-12-24: "the reliable source of truth for the information it
+displays").
+
+**One frame.** All that is written in the opened panel is of one frame. A frame
+is measured five times a second (`sysmon::Monitor`): chosen before it is drawn,
+its figures noted as it is presented, shown together when the card has told its
+part, one to three frames later. Nobody waits for the card. What is not known is a dash:
+until the first set after the panel is opened, and after another map, Play's
+start or stop, another renderer, a pause and its end. The graph alone moves
+with every frame.
+
+**The picture in the window.** A frame draws a view again only when it changed,
+and shows the picture it has of the others. Passes, draws, triangles and brushes
+are those that made the pictures the frame shows, and of the interface over
+them. Where the view moves or anything in it does, all of it was drawn in that
+very frame; while nothing does, in the editor or in Play, the panel tells of the
+last drawing of each view, not of a frame that only repaints the interface.
+
+| Figure | What it is | Where it is counted |
+|---|---|---|
+| FPS | Frames that the window presented in the last second, up to and with this one. In the first second, and where a frame takes longer than one: by the time between them | `present_stats::Rate`, as `Gfx::frame` has presented |
+| ms | 1000 / FPS: the mean frame time over that second | the same |
+| graph | The last sixty frames, each at the time since the one before it | the same (`PresentStats::times`) |
+| TPS | Ticks that Play ran in that second, dated by the frame that first shows them; 0 while paused and out of Play | the same `Rate`, of the session's tick number |
+| Brushes | `a / b`: brushes of which the card was given a triangle in the main 3D view itself (not in its mirrors, portals and shadow maps), of all that the World has, hidden ones too. The culling keeps or leaves 64 triangles at a time, so a brush out of view that shares them with one in view is drawn, and counts. One whose faces are all nodraw is given to the card, which throws it away | the culling's own draws, read back, over `cull::BrushChunks`; glass, water, fog, trigger, gravity and clip brushes by their passes (`drawn::brushes`) |
+| Culled | The brushes not drawn, in a hundred: 100 (b - a) / b | the two numbers above |
+| Tris | Triangles that draw commands gave the card: the views, their mirrors and portals, shadow maps, full-screen passes, the interface. Instances count each; those of no size (a table's filler) and those a shader throws away count; lines do not | `drawn.rs` as the draw is recorded; what the culling left: its draws, read back |
+| Things | Things that the World has, but its lights: hidden, dead and parked ones too, as `b` of Brushes | `ThingStore::len`, less the lights |
+| Lights | `a / b`: Lights and LightVolumes that are on and whose reach comes into the main 3D view, of all that the World has, hidden ones too. In view is exact (the reach's ball or box and the view's solid touch, within the view distance); a wall between is not looked at. The renderer takes 128 lights, and no more can be in view. Emissive decals, brushes and screens, Effects, rockets, what water casts and the sun shine too but are no light things: they are in neither number | `Gfx::count_lit`, over the packed light rows (`in_view.rs`); `ThingStore::count_of` |
+| Shadows | One for each pair of a light in view (`a` of Lights) that has a shadow map and an object, brush or model, that casts and is within its reach; and in Advanced one for each object that the sun's shadow map draws. At most eight lights have a map at a time, the nearest. None with shadows off or in Wireframe. The sun reaches everything, so all its casters count, also those beyond its map in a world wider than 18,000 units | the shadow pass: each map keeps the number with its list of casters, as they come and go (`shadow_maps::Drawn::shadows`); the sun's are the lengths of the tables it draws |
+| Passes | Render passes begun, one that only clears too. Compute passes and copies are none, nor those that wgpu begins of its own to clear a new texture | `drawn.rs` as the pass is begun |
+| GPU mem | Who tells depends on the API, and the line and its tooltip say which (`gpu_memory.rs`). Vulkan, DX12: `a / b`, Fio's own count: what its buffers and textures have, of what was taken from the driver to put them in. Upload and read-back buffers too, which a card of its own has in the computer's memory; not the window's own images, pipelines, the driver's needs or other programs. Metal: `a`, the driver's count of all that this program has of the card, with "shared" where the card has no memory of its own (Apple's chips): then it is part of the computer's, and no total is claimed. OpenGL tells nothing: the line is then "Textures", Fio's own count of those alone | wgpu's allocator; `MTLDevice.currentAllocatedSize`; `Textures::held` |
+
+**A rest is no frame.** The editor draws when something happens. The first
+frame after a quarter of a second in which nothing was to be drawn begins the
+FPS and the graph anew; until the next one the FPS is not known.
+
+**Every pass and draw is counted.** They go through `drawn::Begin` and
+`drawn::Draw` (`begin_counted`, `draw_list`, `draw_strip`, `draw_lines`,
+`draw_list_indexed`, `draw_written`, `draw_culled`), egui's through
+`drawn::draw_ui`; a test reads the source for one that does not. The count is a
+few additions and always on (about 20 ns a draw), but for the interface's
+meshes, which only a measured frame goes over; and only that copies the
+culling's draws (16 bytes a chunk) for reading. Measured on a map of 20,001
+brushes (lavapipe, 2026-12-24): 0.19 ms a measured frame, 0.12 of them the
+allocator's report; 1 ms a second with the panel open, about 1 us a frame with
+it shut.
+
+**Nothing is gone over to be counted.** `BrushChunks` is kept as the triangle
+table is written: for each chunk how many brushes begin in it and whether one
+goes on into it from the chunk before. Reading an answer is one walk over the
+chunks, the table the card itself culls by.
+
+**The FPS is said in one place.** While the 3D view has its FPS counter
+(`App::fps_counter_shows`: `show_fps`, and in Play once there is a camera) the
+opened panel leaves the FPS out; the frame time and TPS stay. The counter is
+painted over a panel that was moved there.
+
+**One count of textures.** `Textures::held` (the budget's places,
+`texture_budget.rs`) is what Settings > Advanced, `--frames` and the monitor's
+"Textures" line say. The memory that is taken in all is another figure, and
+`gpu_memory.rs` alone reads it.
+
+**Who else shows them.** The FPS counter shows the panel's number while the
+panel is open, else the same count taken anew five times a second.
+`r_presentation` reports on the last 1200 frames, not the last second, so its
+fps differs. Debug Tables (window and export) shows the measured draws and
+triangles; the export draws the views once more to count them. `--frames`
+prints the last 3D view's own passes and draws. `--bench` prints the triangles
+in the scene's table and `--bench-suite` milliseconds of work: neither is a
+frame that was presented. Terrain's Edit panel counts one terrain's chunks in view for
+whoever shapes it, on the CPU and not of a frame.
 
 ## Verification
 

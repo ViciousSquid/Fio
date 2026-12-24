@@ -21,7 +21,7 @@
 //! on the thread that handed it out ([`innermost`]), so a worker's spans
 //! read as the stage they belong to.
 
-pub mod count;
+pub mod tally;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -140,20 +140,16 @@ pub struct Scope {
     name: &'static str,
     start_ns: u64,
     live: bool,
-    /// What is looked at in it is its own ([`count`]; debug builds).
-    _counts: count::Stage,
 }
 
 impl Scope {
     #[inline]
     pub fn new(name: &'static str) -> Scope {
-        let _counts = count::stage(name);
         if !enabled() {
             return Scope {
                 name,
                 start_ns: 0,
                 live: false,
-                _counts,
             };
         }
         with_local(|l| l.open.push(name));
@@ -161,7 +157,6 @@ impl Scope {
             name,
             start_ns: now_ns(),
             live: true,
-            _counts,
         }
     }
 }

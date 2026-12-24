@@ -15,6 +15,7 @@
 //! a glass brush or the view's filters change; each vertex carries its
 //! pane's colour and values, so a pane is one draw.
 
+use fio_app::drawn::{self, Draw as _};
 use std::ops::Range;
 
 use fio_world::ObjectRef;
@@ -27,13 +28,14 @@ const FLOATS: usize = 14;
 
 pub struct Glass {
     /// `[classic, hd]` x `[box (far faces), convex (near faces)]`.
-    pipes: [[wgpu::RenderPipeline; 2]; 2],
+    pipes: [[crate::later::RenderPipeline; 2]; 2],
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
-    /// `(see_through.version, filtered_version)` taken.
+    /// The glass's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     version: u64,
+    order: super::Order,
 }
 
 impl Glass {
@@ -44,10 +46,10 @@ impl Glass {
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x4, 4 => Float32];
         let pipe = |entry: &str, format: wgpu::TextureFormat, cull: wgpu::Face| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("glass"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("glass_vs"),
                         compilation_options: Default::default(),
@@ -57,7 +59,7 @@ impl Glass {
                             attributes: &attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),
@@ -92,6 +94,7 @@ impl Glass {
             panes: Vec::new(),
             seen: None,
             version: 0,
+            order: Default::default(),
         }
     }
 }
@@ -102,7 +105,10 @@ impl ScenePass for Glass {
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
-        let key = (s.scene.see_through.version, s.scene.filtered_version);
+        let key = (
+            s.scene.see_through.versions[fio_app::see_through::Kind::Glass as usize],
+            s.scene.filtered_version,
+        );
         if self.seen == Some(key) {
             return;
         }
@@ -111,7 +117,6 @@ impl ScenePass for Glass {
         self.panes.clear();
         let mut data: Vec<f32> = Vec::new();
         let filtered = &s.scene.filtered;
-        fio_prof::count::rows(s.scene.see_through.glass.len());
         for p in s.scene.see_through.glass.values() {
             if filtered.contains(&ObjectRef::Brush(p.handle)) {
                 continue;
@@ -166,27 +171,26 @@ impl ScenePass for Glass {
         }
     }
 
+    /// `_sort_slots_by_distance`: back to front across the ground, ties in
+    /// slot order.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let (eye, panes) = (view.cam.pos, &self.panes);
+        self.order.make(eye, self.version, panes.len(), |i| {
+            super::across(panes[i].0, eye)
+        });
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(buf) = &self.buf else { return };
         if self.panes.is_empty() {
             return;
         }
-        // `_sort_slots_by_distance`: back to front across the ground, ties
-        // in slot order.
-        let cam = view.cam.pos.map(f64::from);
-        fio_prof::count::rows(self.panes.len());
-        let mut order: Vec<(f64, bool, &Range<u32>)> = self
-            .panes
-            .iter()
-            .map(|(c, convex, r)| {
-                let (dx, dz) = (c[0] - cam[0], c[2] - cam[2]);
-                (dx * dx + dz * dz, *convex, r)
-            })
-            .collect();
-        order.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        drawn::brushes(self.panes.len());
         let pipes = &self.pipes[view.hd as usize];
         let mut bound = None;
-        for (_, convex, r) in order {
+        for &i in self.order.of(view.cam.pos, self.version) {
+            let (_, convex, r) = &self.panes[i as usize];
+            let convex = *convex;
             if bound != Some(convex) {
                 pass.set_pipeline(&pipes[convex as usize]);
                 if bound.is_none() {
@@ -194,7 +198,7 @@ impl ScenePass for Glass {
                 }
                 bound = Some(convex);
             }
-            pass.draw(r.clone(), 0..1);
+            pass.draw_list(r.clone(), 0..1);
         }
     }
 }

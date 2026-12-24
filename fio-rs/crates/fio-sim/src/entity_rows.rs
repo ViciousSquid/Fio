@@ -631,64 +631,6 @@ pub fn neon_recipe(icon: usize) -> SpriteRecipe {
     vec![prop_sprite_candidate(WEAPON_ICONS[icon].2)]
 }
 
-/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
-pub fn spin_phase(id: &str) -> f32 {
-    let crc = fio_format::crc32::crc32(id.as_bytes());
-    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
-}
-
-/// `_flag(properties.get('collect_lit'), True)`.
-fn lit_flag(v: Option<&Value>) -> bool {
-    use Value;
-    match v {
-        None => true,
-        Some(Value::Str(s)) => matches!(
-            s.trim().to_lowercase().as_str(),
-            "1" | "true" | "yes" | "on"
-        ),
-        Some(v) => v.truthy(),
-    }
-}
-
-/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
-pub fn is_lit_pickup(props: &Map) -> bool {
-    props.get("collect_enabled").is_some_and(Value::truthy)
-        && props
-            .get("render_mode")
-            .map(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
-            .unwrap_or(false)
-        && lit_flag(props.get("collect_lit"))
-}
-
-/// A Prop row's pickup columns (`_resolve_pickup`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pickup {
-    /// `pickup_icon`.
-    pub icon: Option<u8>,
-    pub lit: bool,
-    /// [`spin_phase`] of its id.
-    pub phase: f32,
-}
-
-/// The pickup columns of a Prop with `props` (`None`: no weapon pickup, nor a
-/// lit one).
-pub fn pickup_of(props: &Map) -> Option<Pickup> {
-    let icon = icon_of(props).map(|i| i as u8);
-    let lit = is_lit_pickup(props);
-    if icon.is_none() && !lit {
-        return None;
-    }
-    let id = match props.get("id") {
-        Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
-        _ => String::new(),
-    };
-    Some(Pickup {
-        icon,
-        lit,
-        phase: spin_phase(&id),
-    })
-}
-
 /// `pickup_look.icon_of(properties)`: the weapon icon index, if any.
 pub fn icon_of(props: &Map) -> Option<usize> {
     if !truthy(props.get("collect_enabled")) {
@@ -706,6 +648,61 @@ pub fn icon_of(props: &Map) -> Option<usize> {
         None => String::new(),
     };
     (WEAPON_ICONS[index].1 == sprite).then_some(index)
+}
+
+/// `_flag(properties.get('collect_lit'), True)`.
+fn lit_flag(v: Option<&Value>) -> bool {
+    match v {
+        None => true,
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
+pub fn is_lit_pickup(props: &Map) -> bool {
+    props.get("collect_enabled").is_some_and(Value::truthy)
+        && props
+            .get("render_mode")
+            .is_some_and(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
+        && lit_flag(props.get("collect_lit"))
+}
+
+/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
+pub fn spin_phase(id: &str) -> f32 {
+    let crc = fio_format::crc32::crc32(id.as_bytes());
+    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
+}
+
+/// A Prop row's pickup columns (`_resolve_pickup`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickupRow {
+    /// `pickup_icon`.
+    pub icon: Option<u8>,
+    pub lit: bool,
+    pub phase: f32,
+}
+
+impl PickupRow {
+    /// Of a Prop's properties: `None` when it has no icon and is not lit.
+    pub fn of(props: &Map) -> Option<PickupRow> {
+        let icon = icon_of(props).map(|i| i as u8);
+        let lit = is_lit_pickup(props);
+        (icon.is_some() || lit).then(|| {
+            let id = match props.get("id") {
+                Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
+                _ => String::new(),
+            };
+            PickupRow {
+                icon,
+                lit,
+                phase: spin_phase(&id),
+            }
+        })
+    }
 }
 
 /// `sprite_size(thing)`, then an Effect's `(width, height)` over it
@@ -947,6 +944,21 @@ pub fn body_matrix(q: [f64; 4], scale: [f64; 3]) -> [f32; 16] {
         }
     }
     out[15] = 1.0;
+    out
+}
+
+/// A model matrix turned on by the unit quaternion `q`.
+pub fn turned_on(q: [f64; 4], m: [f32; 16]) -> [f32; 16] {
+    if q == [1.0, 0.0, 0.0, 0.0] {
+        return m;
+    }
+    let r = body_matrix(q, [1.0; 3]);
+    let mut out = m;
+    for col in 0..3 {
+        for row in 0..3 {
+            out[4 * col + row] = (0..3).map(|k| r[4 * k + row] * m[4 * col + k]).sum();
+        }
+    }
     out
 }
 

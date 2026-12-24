@@ -29,15 +29,14 @@
 use fio_ai::blow::{Blow, By};
 use fio_ai::constants::DEFAULT_GRAVITY;
 use fio_ai::host::{
-    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn, MONSTER_KIND,
-    PATH_NODE_KIND,
+    monster_handles, MonsterHost, NoiseEvent, NoiseLog, PlayerView, ProjectileSpawn,
 };
 use fio_ai::projectile::{owner_key, ProjectileStore};
 use fio_ai::rng::PyRandom;
 use fio_ai::{Cx, MonsterAi};
 use fio_json::{Map, Value};
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use std::path::Path;
 
@@ -386,8 +385,7 @@ impl MonsterHost for Host<'_> {
     }
     fn find_path_node(&self, world: &World, name: &str) -> Option<Handle> {
         let h = self.index.thing_handle(self.index.find_by_name(name)?)?;
-        let r = world.things.row(h)?;
-        (&*world.things.kind[r] == PATH_NODE_KIND).then_some(h)
+        world.things.is_a(h, Kind::PathNode).then_some(h)
     }
     fn find_entity(&self, _world: &World, name: &str) -> Option<Handle> {
         self.index.thing_handle(self.index.find_by_name(name)?)
@@ -411,6 +409,8 @@ pub struct Monsters {
     thing_count: usize,
     /// `World::thing_epoch` when the list was last read.
     thing_epoch: u64,
+    /// `ThingStore::rekinded` then.
+    rekinded: u64,
     /// Where in `handles` each monster is.
     places: fio_world::fasthash::FastMap<Handle, u32>,
     /// Room for the notes of a step.
@@ -431,15 +431,24 @@ impl Monsters {
             let Some(r) = world.things.row(h) else {
                 continue;
             };
-            let before = world.things.props[r].clone();
-            for key in ["is_shooting", "alert_icon", "_vel_y", "dead"] {
+            const RUNTIME: [&str; 4] = ["is_shooting", "alert_icon", "_vel_y", "dead"];
+            let before = &world.things.props[r];
+            let triggered = before.get("triggered").is_some_and(Value::truthy);
+            let wake_sight = before.get("wake_on_sight").map_or(true, Value::truthy);
+            let awake = Value::Bool(!(triggered || wake_sight));
+            // One that is as it is to be already, as after a Stop: nothing.
+            if before.get("awake") == Some(&awake)
+                && !RUNTIME.iter().any(|key| before.contains_key(key))
+            {
+                continue;
+            }
+            let before = before.clone();
+            for key in RUNTIME {
                 if before.contains_key(key) {
                     world.remove_thing_property(h, key);
                 }
             }
-            let triggered = before.get("triggered").is_some_and(Value::truthy);
-            let wake_sight = before.get("wake_on_sight").map_or(true, Value::truthy);
-            world.set_thing_property(h, "awake", Value::Bool(!(triggered || wake_sight)));
+            world.set_thing_property(h, "awake", awake);
             log.record_direct(world, ObjectRef::Thing(h), &before, false);
         }
         let mut m = Monsters {
@@ -449,6 +458,7 @@ impl Monsters {
             handles,
             thing_count: 0,
             thing_epoch: 0,
+            rekinded: 0,
             places: Default::default(),
             notes: Vec::new(),
             takers: None,
@@ -563,6 +573,7 @@ impl Monsters {
         fio_prof::scope!("monsters listed");
         self.thing_count = world.things.len();
         self.thing_epoch = world.thing_epoch;
+        self.rekinded = world.things.rekinded;
         (self.takers, self.droppers) = (None, None);
         let handles = monster_handles(world);
         if handles == self.handles && self.places.len() == handles.len() {
@@ -580,15 +591,29 @@ impl Monsters {
         world.things.len() != self.thing_count || world.thing_epoch != self.thing_epoch
     }
 
-    /// Re-read the monster list when things came or went.
+    /// Every monster there is, in things' order, as `monster_handles` finds
+    /// them: those listed, less any that went since, and with those that came.
+    pub(crate) fn listed(&self, world: &World) -> Vec<Handle> {
+        let passed = world.things_since(self.thing_epoch);
+        let same = self.rekinded == world.things.rekinded;
+        let Some(passed) = passed.filter(|_| same) else {
+            return monster_handles(world);
+        };
+        let mut listed = self.handles.clone();
+        for (h, came) in passed {
+            if !came {
+                listed.retain(|m| *m != h);
+            } else if world.things.is_a(h, Kind::Monster) {
+                listed.push(h);
+            }
+        }
+        listed
+    }
+
+    /// Re-read the monster list when things came, went or became others.
     fn refresh(&mut self, world: &World) {
-        let t = &world.things;
-        if !self.things_changed(world)
-            && self
-                .handles
-                .iter()
-                .all(|&h| t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND))
-        {
+        if !self.things_changed(world) && self.rekinded == world.things.rekinded {
+            debug_assert_eq!(self.handles, monster_handles(world));
             return;
         }
         self.relist(world);

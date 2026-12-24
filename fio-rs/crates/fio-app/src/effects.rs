@@ -410,11 +410,12 @@ pub struct Effects {
     pub lamps: Vec<(f64, f64, [f64; 3])>,
     pub lamps_version: u64,
     lamps_key: Option<(usize, i64)>,
-    /// The table's version they were last looked at.
-    lamps_seen: Option<u64>,
     /// What the instance rows were last made from.
     made: Option<(u64, u64, [i64; 2])>,
-    scorch_seen: Option<(usize, u64, bool, bool)>,
+    /// What the decals were last made of, and between which times they stand
+    /// as they are (one fading does not).
+    scorch_seen: Option<(usize, u64, bool)>,
+    scorch_stands: std::ops::Range<f64>,
     /// Explosions played from the Effect panel while editing.
     played: Option<fio_sim::explosions::effects::EffectStore>,
     /// When the editor's clock started (its Effects animate from it).
@@ -511,6 +512,7 @@ impl Effects {
             Some(&changes[..])
         };
         self.table.sync(world, store, changed);
+        self.table.place(world, session.map(|s| &s.motion));
         if self.table.rows.is_empty()
             && self.lights.is_empty()
             && self.explosions.is_empty()
@@ -525,7 +527,7 @@ impl Effects {
         }
         self.table.advance(now, play);
         self.time = self.table.shader_time(now);
-        self.sync_lights();
+        self.sync_lights(world);
 
         let camera = Some((eye[0], eye[2]));
         let key = (
@@ -533,11 +535,11 @@ impl Effects {
             self.table.alive_version,
             [eye[0].to_bits() as i64, eye[2].to_bits() as i64],
         );
-        let any_alive = self.table.live().any(|r| r.alive && !r.hidden);
+        let any_alive = self.table.rows.iter().any(|r| r.alive && !r.hidden);
         // An emitter's rows follow the clock too (a burst is drawn for a
         // while after its explosion): looked at every frame while one is
         // there (a handful of rows; uploaded only when they differ).
-        let bursting = self.table.live().any(|r| r.look.emitter != 0);
+        let bursting = self.table.rows.iter().any(|r| r.look.emitter != 0);
         if self.made != Some(key) || bursting {
             self.made = Some(key);
             let rows = self.table.explosion_rows(camera);
@@ -581,8 +583,8 @@ impl Effects {
         textures: &mut Option<&mut crate::textures::Textures>,
     ) {
         let mut drawn: Vec<(f64, usize, FireInstance)> = Vec::new();
-        let table = std::mem::take(&mut self.table);
-        for r in table.live() {
+        for i in 0..self.table.rows.len() {
+            let r = &self.table.rows[i];
             if !r.alive
                 || r.hidden
                 || r.family == FAMILY_EXPLOSION
@@ -622,7 +624,6 @@ impl Effects {
             let (dx, dz) = (pos[0] as f64 - eye[0], pos[2] as f64 - eye[2]);
             drawn.push((-(dx * dx + dz * dz), a, FireInstance { pos, size, frame }));
         }
-        self.table = table;
         drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
         let fires: Vec<FireInstance> = drawn.iter().map(|d| d.2).collect();
         let mut runs: Vec<(usize, u32, u32)> = Vec::new();
@@ -641,10 +642,11 @@ impl Effects {
 
     /// The Effects' lights (the entity table's Effect light rows), and the
     /// lamps Advanced's exposure counts.
-    fn sync_lights(&mut self) {
+    fn sync_lights(&mut self, world: &World) {
         let mut lights: Vec<(u32, [f32; 16])> = self
             .table
-            .live()
+            .rows
+            .iter()
             .filter_map(|r| r.light_row().map(|l| (r.thing.slot, l)))
             .collect();
         lights.sort_by_key(|l| l.0);
@@ -652,11 +654,7 @@ impl Effects {
             self.lights = lights;
             self.lights_version += 1;
         }
-        if self.lamps_seen == Some(self.table.version) {
-            return;
-        }
-        self.lamps_seen = Some(self.table.version);
-        fio_prof::count::rows(self.table.rows.len());
+        let _ = world;
         // `_env_lamps`: kept while the number of lamps and their reach
         // (rounded to a tenth) stand.
         let radius: f64 = self
@@ -715,7 +713,11 @@ impl Effects {
         let blood = session.map_or(&[][..], |s| &s.gunfire.blood[..]);
         let blood_version = session.map_or(0, |s| s.gunfire.blood_version);
         let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
-        fio_prof::count::rows(2 * (scorches.len() + blood.len()));
+        let key = (scorches.len(), blood_version, vivid);
+        if self.scorch_seen == Some(key) && self.scorch_stands.contains(&now) {
+            return;
+        }
+        self.scorch_seen = Some(key);
         let live_scorches: Vec<_> = scorches
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
@@ -724,17 +726,11 @@ impl Effects {
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)
             .collect();
-        let fading = live_scorches
-            .iter()
-            .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE)
-            || live_blood
-                .iter()
-                .any(|s| now - s.born > DECAL_LIFETIME - DECAL_FADE);
-        let key = (scorches.len(), blood_version, fading, vivid);
-        if self.scorch_seen == Some(key) && !fading {
-            return;
-        }
-        self.scorch_seen = Some(key);
+        // Until the first begins to fade.
+        let born = live_scorches.iter().map(|s| s.born);
+        let born = born.chain(live_blood.iter().map(|s| s.born));
+        let first = born.fold(f64::INFINITY, f64::min);
+        self.scorch_stands = now..first + DECAL_LIFETIME - DECAL_FADE;
 
         if !live_scorches.is_empty() && !self.scorch_tried {
             self.scorch_tried = true;

@@ -8,10 +8,11 @@
 //! names are looked at again, and [`SeeThrough::version`] moves only when a
 //! glass, water or fog brush came, went or changed. GPU-free.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use fio_geometry::{brush, kinds};
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::store::brush_flags as bf;
 use fio_world::{Handle, World};
@@ -117,13 +118,20 @@ pub struct SeeThrough {
     pub glass: BTreeMap<u32, Pane>,
     pub water: BTreeMap<u32, Pane>,
     pub fog: BTreeMap<u32, Pane>,
-    /// Moves when a pane came, went or changed.
+    /// Moves when a pane came, went or changed, and each kind's own, by
+    /// [`Kind`]: a glass door that moves is no news of the water.
     pub version: u64,
+    pub versions: [u64; 3],
     /// The panes Play may move (a glass door, a water mover), as authored,
     /// with the centre their runtime transform carries them from.
     dynamic: BTreeMap<u32, (Kind, Pane, [f64; 3])>,
-    /// The dynamic panes drawn away from where they were authored.
-    posed: BTreeSet<u32>,
+    /// The dynamic panes drawn away from where they were authored, and the
+    /// transform each is drawn at.
+    posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
+    /// Those of them made anew since the last [`SeeThrough::pose`], and how
+    /// far that has followed what moves.
+    due: Vec<u32>,
+    moved: Following,
 }
 
 /// A runtime transform as Python's renderer applies it to a dynamic
@@ -395,6 +403,7 @@ impl SeeThrough {
                     self.dynamic.clear();
                     self.posed.clear();
                     self.version += 1;
+                    self.versions = self.versions.map(|v| v + 1);
                     (0..world.brushes.len())
                         .map(|r| world.brushes.handle(r).slot)
                         .collect()
@@ -403,7 +412,6 @@ impl SeeThrough {
             },
         };
         let mut changed = false;
-        fio_prof::count::rows(slots.len());
         for s in slots {
             let now = world.brushes.slot_row(s).and_then(|row| {
                 pane(
@@ -426,6 +434,7 @@ impl SeeThrough {
                         &brush::Solve,
                     );
                     self.dynamic.insert(s, (*k, p.clone(), [b[0], b[1], b[2]]));
+                    self.due.push(s);
                 }
                 _ => {
                     self.dynamic.remove(&s);
@@ -433,13 +442,14 @@ impl SeeThrough {
             }
             let of = |k: Kind| now.as_ref().filter(|n| n.0 == k).map(|n| n.1.clone());
             let (glass, water, fog) = (of(Kind::Glass), of(Kind::Water), of(Kind::Fog));
-            for (map, p) in [
-                (&mut self.glass, glass),
-                (&mut self.water, water),
-                (&mut self.fog, fog),
+            for (kind, map, p) in [
+                (Kind::Glass, &mut self.glass, glass),
+                (Kind::Water, &mut self.water, water),
+                (Kind::Fog, &mut self.fog, fog),
             ] {
                 if map.get(&s) != p.as_ref() {
                     changed = true;
+                    self.versions[kind as usize] += 1;
                     match p {
                         Some(p) => map.insert(s, p),
                         None => map.remove(&s),
@@ -453,30 +463,34 @@ impl SeeThrough {
         changed
     }
 
-    /// Whether any pane is drawn away from where it was authored.
-    pub fn any_posed(&self) -> bool {
-        !self.posed.is_empty()
-    }
-
     /// Draw the glass, water and fog Play moves where they are now (`runtime`:
     /// `None` while editing, which puts every pane back as authored), as
     /// [`crate::scene::Scene::sync_brush_poses`] does the opaque brushes.
     /// Returns whether a pane changed.
     pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
         let mut changed = false;
-        fio_prof::count::rows(self.dynamic.len());
-        for (&slot, (kind, authored, home)) in &self.dynamic {
+        let mut slots = std::mem::take(&mut self.due);
+        match self.moved.look(runtime) {
+            Moved::These(moved) => slots.extend(moved.iter().map(|h| h.slot)),
+            Moved::Any => slots.extend(self.dynamic.keys()),
+        }
+        for slot in slots {
+            let Some((kind, authored, home)) = self.dynamic.get(&slot) else {
+                continue;
+            };
             let h = authored.handle;
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
                 .and_then(|r| r.runtime(h));
             let now = match rt {
+                // At rest: as it was drawn last.
+                Some(rt) if self.posed.get(&slot) == Some(&rt) => continue,
                 Some(rt) => {
-                    self.posed.insert(slot);
+                    self.posed.insert(slot, rt);
                     authored.posed(&Pose::new(*home, &rt))
                 }
                 None => {
-                    if !self.posed.remove(&slot) {
+                    if self.posed.remove(&slot).is_none() {
                         continue;
                     }
                     authored.clone()
@@ -489,6 +503,7 @@ impl SeeThrough {
             };
             if map.get(&slot) != Some(&now) {
                 map.insert(slot, now);
+                self.versions[*kind as usize] += 1;
                 changed = true;
             }
         }

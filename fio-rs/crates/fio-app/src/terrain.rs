@@ -211,10 +211,7 @@ impl TerrainView {
                 // screen may ask for less than the map does.
                 let config = s.streaming.as_ref().map(|st| {
                     let live = (0..s.players.len()).map(|p| st.cells.radii(p).0);
-                    Config {
-                        activation_radius: live.fold(0.0, f64::max),
-                        ..st.config
-                    }
+                    Config { activation_radius: live.fold(0.0, f64::max), ..st.config }
                 });
                 let set = s.terrain.clone();
                 let stream = set.as_deref().and_then(|t| radius(config.as_ref()?, t));
@@ -246,7 +243,6 @@ impl TerrainView {
             return false;
         };
         let far = fio_sim::terrain::grass::MAX_DISTANCE;
-        fio_prof::count::rows(self.chunks());
         src.set
             .terrains
             .iter()
@@ -488,7 +484,6 @@ impl TerrainView {
 
     fn advance(&mut self, eye: &Eye, stream: Option<f64>) {
         let at = [eye.pos[0], eye.pos[2]];
-        fio_prof::count::rows(self.chunks());
         let ([x, y, z], [a, b, c]) = (eye.pos, eye.forward);
         let ahead = [[a, b, c, -(a * x + b * y + c * z)]; 6];
         let planes = Some(&ahead);

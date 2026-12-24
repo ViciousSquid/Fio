@@ -8,6 +8,7 @@
 //! An [`EntityRef`] is handed out per world object once and stays valid for
 //! the session (a removed object's ref simply resolves to nothing).
 
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use fio_json::{Map, Value};
@@ -16,8 +17,10 @@ use fio_logic::groups::{Visgroup, GROUP_KEY};
 use fio_logic::pystr::py_str;
 use fio_logic::store::{apply_logic_state_defaults, LogicStateMut};
 use fio_logic::{EntityKind, EntityRef, OutputConnection, StateMap, StoreRegistry};
-use fio_world::fasthash::FastMap;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::fasthash::{FastMap, FastSet};
+use fio_world::{Handle, Kind, ObjectRef, World};
+
+use crate::writes::WriteLog;
 
 /// Rows from which [`EntityIndex::rebuild`] reads the records on every core.
 const REBUILD_PARALLEL_MIN: usize = 512;
@@ -40,16 +43,48 @@ impl KeptStores {
     }
 }
 
+/// The refs of one store's objects, by slot: whose (the generation) and
+/// which.
+#[derive(Clone, Debug, Default)]
+struct Slots {
+    now: Vec<Option<(u32, EntityRef)>>,
+    /// Those of removed objects whose slots others have now.
+    before: FastMap<Handle, EntityRef>,
+}
+
+impl Slots {
+    fn get(&self, h: Handle) -> Option<EntityRef> {
+        match self.now.get(h.slot as usize) {
+            Some(&Some((gen, e))) if gen == h.gen => Some(e),
+            _ => self.before.get(&h).copied(),
+        }
+    }
+
+    fn insert(&mut self, h: Handle, e: EntityRef) {
+        let slot = h.slot as usize;
+        if self.now.len() <= slot {
+            self.now.resize(slot + 1, None);
+        }
+        if let Some((gen, was)) = self.now[slot].replace((h.gen, e)) {
+            self.before.insert(Handle { slot: h.slot, gen }, was);
+        }
+    }
+}
+
 /// The I/O view of the world's objects for one session.
 #[derive(Debug, Default)]
 pub struct EntityIndex {
     refs: Vec<ObjectRef>,
-    of: FastMap<ObjectRef, EntityRef>,
+    of_brush: Slots,
+    of_thing: Slots,
     /// `name_cache`: brushes first, then things, the last holder of a name
     /// winning (a Python dict assigned in that order). What finds an object
     /// by its UUID asks the World ([`EntityIndex::find_by_id`]): there is one
     /// table of them.
     pub name_cache: HashMap<String, EntityRef>,
+    /// Names that more than one object has been filed under: when one of
+    /// those goes, the name may be another's.
+    shared: FastSet<String>,
     conns: Vec<Vec<OutputConnection>>,
     /// The authored connection lists the runtime ones were parsed from, to
     /// tell an editor's change to them from nothing.
@@ -67,6 +102,10 @@ pub struct EntityIndex {
     pub monsters: Vec<EntityRef>,
     pub player_starts: Vec<EntityRef>,
     pub visgroups: Vec<Visgroup>,
+    /// `World::groups_stamp` they were read at.
+    groups_stamp: u64,
+    /// `WriteLog::renames` when the names were last known to be right.
+    renames: u64,
     /// The world epoch the index was built at.
     pub epoch: u64,
     /// Brush and thing rows the index was built over (`indexed_brushes`).
@@ -85,18 +124,24 @@ fn kind_token(world: &World, h: Handle) -> &str {
 impl EntityIndex {
     /// The ref for a world object, allocating one the first time.
     pub fn ref_of(&mut self, o: ObjectRef) -> EntityRef {
-        if let Some(e) = self.of.get(&o) {
-            return *e;
+        if let Some(e) = self.lookup(o) {
+            return e;
         }
         let e = EntityRef(self.refs.len() as u32);
         self.refs.push(o);
-        self.of.insert(o, e);
+        match o {
+            ObjectRef::Brush(h) => self.of_brush.insert(h, e),
+            ObjectRef::Thing(h) => self.of_thing.insert(h, e),
+        }
         self.conns.push(Vec::new());
         self.conn_source.push(Vec::new());
         e
     }
     pub fn lookup(&self, o: ObjectRef) -> Option<EntityRef> {
-        self.of.get(&o).copied()
+        match o {
+            ObjectRef::Brush(h) => self.of_brush.get(h),
+            ObjectRef::Thing(h) => self.of_thing.get(h),
+        }
     }
     pub fn object(&self, e: EntityRef) -> Option<ObjectRef> {
         self.refs.get(e.0 as usize).copied()
@@ -208,6 +253,7 @@ impl EntityIndex {
     /// already indexed are kept (a rebuild mid-session is not a new session).
     pub fn rebuild(&mut self, world: &World) {
         self.name_cache.clear();
+        self.shared.clear();
         self.timer_things.clear();
         self.path_nodes.clear();
         self.levelchangers.clear();
@@ -221,7 +267,6 @@ impl EntityIndex {
             .extend((0..nb).map(|r| world.brushes.handle(r)));
         self.thing_order
             .extend((0..nt).map(|r| world.things.handle(r)));
-        self.of.reserve((nb + nt).saturating_sub(self.of.len()));
         fio_prof::scope!("index rebuilt");
         let mut refs = Vec::with_capacity(nb + nt);
         for r in 0..nb {
@@ -233,22 +278,19 @@ impl EntityIndex {
         // Each record read on its own, on every core; filed in that order.
         let this = &*self;
         let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
-            let props = if i < nb {
-                &world.brushes.records[i]
-            } else {
-                &world.things.props[i - nb]
-            };
             // (One that is away, `crate::paging`, left its name here.)
-            let name = props
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(String::from);
+            let name = match i.checked_sub(nb) {
+                Some(r) => &*world.things.names[r],
+                None => {
+                    let name = world.brushes.records[i].get("name");
+                    name.and_then(Value::as_str).unwrap_or("")
+                }
+            };
             (name, this.changed_connections(world, refs[i]))
         });
         for (&e, (name, conns)) in refs.iter().zip(read) {
-            if let Some(n) = name {
-                self.name_cache.insert(n, e);
+            if !name.is_empty() {
+                self.file_name(name.to_string(), e);
             }
             if let Some((authored, conns)) = conns {
                 self.conns[e.0 as usize] = conns;
@@ -262,19 +304,33 @@ impl EntityIndex {
             .level_value("visgroups")
             .map(fio_logic::groups::visgroups_from_json)
             .unwrap_or_default();
+        self.groups_stamp = world.groups_stamp();
         self.epoch = world.epoch;
+    }
+
+    fn file_name(&mut self, name: String, e: EntityRef) {
+        match self.name_cache.entry(name) {
+            Entry::Vacant(v) => {
+                v.insert(e);
+            }
+            Entry::Occupied(mut o) => {
+                if o.insert(e) != e {
+                    self.shared.insert(o.key().clone());
+                }
+            }
+        }
     }
 
     /// The thing of row `r` in the lists of its kind; a LogicState made in
     /// Play has its values from then on, as in Python's constructor.
     fn list(&mut self, world: &World, r: usize, e: EntityRef) {
-        match &*world.things.kind[r] {
-            "logictimer" => self.timer_things.push(e),
-            "pathnode" => self.path_nodes.push(e),
-            "levelchanger" => self.levelchangers.push(e),
-            "monster" => self.monsters.push(e),
-            "playerstart" => self.player_starts.push(e),
-            "logicstate" if self.states_ready && !self.logic_data.contains_key(&e) => {
+        match world.things.kinds[r] {
+            Kind::LogicTimer => self.timer_things.push(e),
+            Kind::PathNode => self.path_nodes.push(e),
+            Kind::LevelChanger => self.levelchangers.push(e),
+            Kind::Monster => self.monsters.push(e),
+            Kind::PlayerStart => self.player_starts.push(e),
+            Kind::LogicState if self.states_ready && !self.logic_data.contains_key(&e) => {
                 self.open_store(&world.things.props[r], e, None);
             }
             _ => {}
@@ -317,11 +373,101 @@ impl EntityIndex {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
-            self.name_cache.insert(n.to_string(), e);
+            self.file_name(n.to_string(), e);
         }
         self.refresh_connections(world, e);
         self.list(world, r, e);
         self.epoch = world.epoch;
+    }
+
+    /// Take the things `gone` out of the world, and out of the index:
+    /// [`EntityIndex::rebuild`] for them alone, when they are all that has
+    /// changed. `log`: what says whether a name was written to since.
+    pub fn remove_things(&mut self, world: &mut World, log: &WriteLog, gone: &[Handle]) {
+        let alone = world.epoch == self.epoch
+            && world.groups_stamp() == self.groups_stamp
+            && log.renames == self.renames
+            && !log.has_pending();
+        let mut refs = Vec::new();
+        // The names that are another's now, if any has them.
+        let mut orphans: Vec<String> = Vec::new();
+        for &h in gone {
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
+            if let Some(e) = self.lookup(ObjectRef::Thing(h)).filter(|_| alone) {
+                refs.push(e);
+                let name = &*world.things.names[r];
+                if !name.is_empty() && self.name_cache.get(name) == Some(&e) {
+                    self.name_cache.remove(name);
+                    if self.shared.contains(name) {
+                        orphans.push(name.to_string());
+                    }
+                }
+            }
+            world.remove_thing(h);
+        }
+        if !alone || self.thing_order.len() - refs.len() != world.things.len() {
+            self.renames = log.renames;
+            return self.rebuild(world);
+        }
+        self.thing_order.retain(|h| !gone.contains(h));
+        for list in [
+            &mut self.timer_things,
+            &mut self.path_nodes,
+            &mut self.levelchangers,
+            &mut self.monsters,
+            &mut self.player_starts,
+        ] {
+            list.retain(|e| !refs.contains(e));
+        }
+        // The last holder of each has it: things before brushes, from the end.
+        if !orphans.is_empty() {
+            let names = world.things.names.iter().zip(&self.thing_order).rev();
+            let things = names.map(|(n, &h)| (Some(&**n), ObjectRef::Thing(h)));
+            let recs = world.brushes.records.iter().zip(&self.brush_order).rev();
+            let brushes = recs.map(|(rec, &h)| {
+                let n = rec.get("name").and_then(Value::as_str);
+                (n, ObjectRef::Brush(h))
+            });
+            for (n, o) in things.chain(brushes) {
+                let Some(i) = n.and_then(|n| orphans.iter().position(|o| o == n)) else {
+                    continue;
+                };
+                let name = orphans.swap_remove(i);
+                if let Some(e) = self.lookup(o) {
+                    self.name_cache.insert(name, e);
+                }
+                if orphans.is_empty() {
+                    break;
+                }
+            }
+        }
+        self.epoch = world.epoch;
+    }
+
+    /// Whether what is found by name and by kind is what `other` finds (each
+    /// has refs of its own).
+    #[cfg(test)]
+    pub(crate) fn same_as(&self, other: &EntityIndex) {
+        let names = |i: &EntityIndex| {
+            let names = i.name_cache.iter().map(|(n, &e)| (n.clone(), i.object(e)));
+            names.collect::<std::collections::BTreeMap<_, _>>()
+        };
+        assert_eq!(names(self), names(other));
+        assert_eq!(self.thing_order, other.thing_order);
+        assert_eq!(self.brush_order, other.brush_order);
+        let lists = |i: &EntityIndex| {
+            [
+                &i.timer_things,
+                &i.path_nodes,
+                &i.levelchangers,
+                &i.monsters,
+                &i.player_starts,
+            ]
+            .map(|l| l.iter().map(|&e| i.object(e)).collect::<Vec<_>>())
+        };
+        assert_eq!(lists(self), lists(other));
     }
 
     /// Reset every connection's `fired` flag (`conn.reset()` at Play start).
@@ -337,10 +483,7 @@ impl EntityIndex {
     pub fn init_logic_states(&mut self, world: &World, kept: &KeptStores) {
         self.registry = kept.registry.clone();
         self.logic_data.clear();
-        for r in 0..world.things.len() {
-            if &*world.things.kind[r] != "logicstate" {
-                continue;
-            }
+        for r in world.things.of_kind(Kind::LogicState) {
             let e = self.thing(world.things.handle(r));
             let props = &world.things.props[r];
             let id = props.get("id").and_then(Value::as_str);
@@ -477,12 +620,20 @@ impl EntityIndex {
                 }
             }
         }
-        (0..world.things.len()).find_map(|r| {
-            let p = &world.things.props[r];
-            (&*world.things.kind[r] == "pathnode"
-                && p.get("name").and_then(Value::as_str).unwrap_or("") == name)
-                .then(|| world.things.handle(r))
-        })
+        // (Another object has the name.)
+        let named = |r: usize| {
+            let name_of = world.things.props[r].get("name").and_then(Value::as_str);
+            name_of == Some(name)
+        };
+        if self.epoch == world.epoch {
+            let nodes = self.path_nodes.iter().filter_map(|&e| self.thing_handle(e));
+            return nodes
+                .filter(|&h| world.things.row(h).is_some_and(named))
+                .next();
+        }
+        (0..world.things.len())
+            .find(|&r| world.things.kinds[r] == Kind::PathNode && named(r))
+            .map(|r| world.things.handle(r))
     }
 
     /// `scan_entity` (outside play): the last thing, else the last brush,

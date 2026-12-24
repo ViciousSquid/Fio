@@ -11,6 +11,7 @@
 //! never taken. It waits for the textures and models still loading, so that
 //! it holds no stand-ins (Python loads those before its first frame).
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::water_joins::Probe;
 
 /// `PROBE_FACE_SIZE`.
@@ -43,7 +44,6 @@ pub struct Probes {
     /// Whether the world can be drawn as it is meant to look.
     pub ready: bool,
     seen: Option<(bool, u64)>,
-    probes_seen: Option<u64>,
     gpu: Option<Pipes>,
 }
 
@@ -63,7 +63,7 @@ fn same(a: &Probe, b: &Probe) -> bool {
 impl Probes {
     /// The map's probes now; all taken again when `playing` or the map's
     /// `epoch` changed.
-    pub fn sync(&mut self, d: &wgpu::Device, probes: (&[Probe], u64), playing: bool, epoch: u64) {
+    pub fn sync(&mut self, d: &wgpu::Device, probes: &[Probe], playing: bool, epoch: u64) {
         if self.seen != Some((playing, epoch)) {
             self.seen = Some((playing, epoch));
             if !self.held.is_empty() {
@@ -71,12 +71,6 @@ impl Probes {
             }
             self.held.iter_mut().for_each(|h| h.taken = false);
         }
-        // (With the version they were last read at.)
-        let (probes, version) = probes;
-        if self.probes_seen.replace(version) == Some(version) {
-            return;
-        }
-        fio_prof::count::rows(probes.len());
         if self.held.len() == probes.len()
             && self.held.iter().zip(probes).all(|(h, p)| same(&h.probe, p))
         {
@@ -129,7 +123,6 @@ impl Probes {
 
     /// Advanced's: the one nearest `eye`, once it has its picture.
     pub fn nearest(&self, eye: [f32; 3]) -> Option<&Held> {
-        fio_prof::count::rows(self.held.len());
         let d2 = |h: &Held| {
             (0..3)
                 .map(|k| (h.probe.pos[k] - f64::from(eye[k])).powi(2))
@@ -195,7 +188,7 @@ impl Probes {
                 },
             ],
         });
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("reflection probe"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &held.view,
@@ -210,7 +203,7 @@ impl Probes {
         });
         pass.set_pipeline(&gpu.pipe);
         pass.set_bind_group(0, &bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

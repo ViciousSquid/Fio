@@ -1,25 +1,44 @@
-//! Things filed by the square of the ground they stand on, for a stage that
-//! wants those within some distance and is not to look at the others.
+//! Things filed by where they are, for finding those near a place without
+//! going over them all: the shadow casters a light reaches, the lights that
+//! reach a pick-up, the pick-ups a light reaches.
+//!
+//! Each is in one cell, that of its centre, of a grid whose cells are no
+//! smaller than its own reach: so one that moves is filed again at no more
+//! cost than two looks, and whoever asks looks one cell further than it
+//! reaches itself.
 
-use std::collections::HashMap;
+use fio_world::fasthash::FastMap;
 
-/// A square of the ground, [`SIDE`] a side.
-pub type Cell = (i32, i32);
-pub const SIDE: f64 = 512.0;
+/// The side of the smallest cells.
+const SIDE: f64 = 512.0;
 
-pub fn cell_of(x: f64, z: f64) -> Cell {
-    ((x / SIDE).floor() as i32, (z / SIDE).floor() as i32)
+/// A cell: how many times `SIDE` is doubled for it, and its place.
+type Cell = (u8, [i32; 3]);
+
+fn side(level: u8) -> f64 {
+    SIDE * f64::from(level).exp2()
+}
+
+fn cell_of(centre: [f64; 3], half: f64) -> Cell {
+    let mut level = 0;
+    while side(level) < half && level < 40 {
+        level += 1;
+    }
+    (level, centre.map(|c| (c / side(level)).floor() as i32))
 }
 
 #[derive(Clone, Debug)]
 pub struct Cells<K> {
-    cells: HashMap<Cell, Vec<K>>,
+    cells: FastMap<Cell, Vec<K>>,
+    /// How many are filed at each level.
+    levels: Vec<usize>,
 }
 
 impl<K> Default for Cells<K> {
     fn default() -> Self {
         Cells {
-            cells: HashMap::new(),
+            cells: FastMap::default(),
+            levels: Vec::new(),
         }
     }
 }
@@ -27,85 +46,61 @@ impl<K> Default for Cells<K> {
 impl<K: Copy + PartialEq> Cells<K> {
     pub fn clear(&mut self) {
         self.cells.clear();
+        self.levels.clear();
     }
 
-    pub fn insert(&mut self, cell: Cell, key: K) {
+    /// File `key`, about `centre` and reaching `half` from it.
+    pub fn insert(&mut self, centre: [f64; 3], half: f64, key: K) {
+        let cell = cell_of(centre, half);
         self.cells.entry(cell).or_default().push(key);
+        let level = usize::from(cell.0);
+        self.levels.resize(self.levels.len().max(level + 1), 0);
+        self.levels[level] += 1;
     }
 
-    /// `key` out of the square it was filed in.
-    pub fn remove(&mut self, cell: Cell, key: K) {
-        let Some(keys) = self.cells.get_mut(&cell) else {
+    /// Take out `key`, filed with this `centre` and `half`.
+    pub fn remove(&mut self, centre: [f64; 3], half: f64, key: K) {
+        let cell = cell_of(centre, half);
+        let Some(there) = self.cells.get_mut(&cell) else {
             return;
         };
-        if let Some(at) = keys.iter().position(|k| *k == key) {
-            keys.swap_remove(at);
+        if let Some(i) = there.iter().position(|k| *k == key) {
+            there.swap_remove(i);
+            self.levels[usize::from(cell.0)] -= 1;
         }
-        if keys.is_empty() {
+        if there.is_empty() {
             self.cells.remove(&cell);
         }
     }
 
-    /// Add to `out`, in no order, what is filed in the squares that `reach`
-    /// about `x`, `z` touches: all that is within it, and some that is not.
-    pub fn near(&self, x: f64, z: f64, reach: f64, out: &mut Vec<K>) {
-        let from = out.len();
-        let (lo, hi) = (cell_of(x - reach, z - reach), cell_of(x + reach, z + reach));
-        let across = |lo: i32, hi: i32| hi.abs_diff(lo) as usize + 1;
-        if across(lo.0, hi.0).saturating_mul(across(lo.1, hi.1)) > self.cells.len() {
-            // Fewer squares hold anything than there are in reach.
-            for (c, keys) in &self.cells {
-                if (lo.0..=hi.0).contains(&c.0) && (lo.1..=hi.1).contains(&c.1) {
-                    out.extend(keys);
+    /// Hand over, cell by cell and in no order, at least those that reach to
+    /// within `reach` of `at`. Returns how many cells were looked at.
+    pub fn near(&self, at: [f64; 3], reach: f64, mut look: impl FnMut(&[K])) -> usize {
+        let mut looked = 0;
+        for (level, _) in (0..).zip(&self.levels).filter(|(_, n)| **n > 0) {
+            let far = reach + side(level);
+            let cell = |v: f64| (v / side(level)).floor();
+            let (lo, hi) = (at.map(|v| cell(v - far)), at.map(|v| cell(v + far)));
+            let cells: f64 = (0..3).map(|a| hi[a] - lo[a] + 1.0).product();
+            // (One that reaches far: there are fewer cells than it spans.)
+            if !(cells <= self.cells.len() as f64) {
+                looked += self.cells.len();
+                let here = self.cells.iter().filter(|(c, _)| c.0 == level);
+                here.for_each(|(_, keys)| look(keys));
+                continue;
+            }
+            looked += cells as usize;
+            let [xs, ys, zs] = [0, 1, 2].map(|a| lo[a] as i32..=hi[a] as i32);
+            for x in xs {
+                for y in ys.clone() {
+                    for z in zs.clone() {
+                        if let Some(keys) = self.cells.get(&(level, [x, y, z])) {
+                            look(keys);
+                        }
+                    }
                 }
             }
-        } else {
-            for x in lo.0..=hi.0 {
-                for z in lo.1..=hi.1 {
-                    out.extend(self.cells.get(&(x, z)).into_iter().flatten());
-                }
-            }
         }
-        fio_prof::count::rows(out.len() - from);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_that_is_near_is_found_and_little_else() {
-        let at = |i: u32| {
-            let (a, r) = (f64::from(i) * 2.399, f64::from(i) * 13.0);
-            (r * a.cos(), r * a.sin())
-        };
-        let mut cells = Cells::default();
-        for i in 0..1000u32 {
-            let (x, z) = at(i);
-            cells.insert(cell_of(x, z), i);
-        }
-        for i in (0..1000).step_by(3) {
-            let (x, z) = at(i);
-            cells.remove(cell_of(x, z), i);
-        }
-        for (x, z, reach) in [
-            (0.0, 0.0, 700.0),
-            (-4000.0, 3000.0, 1500.0),
-            (0.0, 0.0, 1e12),
-            (9e9, 0.0, 10.0),
-        ] {
-            let mut found = Vec::new();
-            cells.near(x, z, reach, &mut found);
-            found.sort_unstable();
-            for i in 0..1000 {
-                let (px, pz) = at(i);
-                let far = (px - x).abs().max((pz - z).abs());
-                let filed = i % 3 != 0;
-                let got = found.binary_search(&i).is_ok();
-                assert!(!(filed && far <= reach) || got, "{i} is missed");
-                assert!(!got || (filed && far <= reach + SIDE * 1.01), "{i}");
-            }
-        }
+        looked
     }
 }

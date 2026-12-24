@@ -69,19 +69,40 @@ pub struct TargetIndex {
 }
 
 fn output_label(c: &OutputConnection) -> String {
-    format!("I/O: {}", if c.output_name.is_empty() { "?" } else { &c.output_name })
+    format!(
+        "I/O: {}",
+        if c.output_name.is_empty() {
+            "?"
+        } else {
+            &c.output_name
+        }
+    )
 }
 
 impl TargetIndex {
     pub fn build(brushes: &[SceneEntity<'_>], things: &[SceneEntity<'_>]) -> TargetIndex {
+        let ids: std::collections::HashSet<&str> = brushes
+            .iter()
+            .chain(things)
+            .filter_map(|s| s.props.get("id").and_then(Value::as_str))
+            .filter(|i| !i.is_empty())
+            .collect();
+        Self::build_of(brushes, things, |id| ids.contains(id))
+    }
+
+    /// [`TargetIndex::build`] from the entities that aim at something alone;
+    /// `known`: whether any entity of the scene has that id.
+    pub fn build_of(
+        brushes: &[SceneEntity<'_>],
+        things: &[SceneEntity<'_>],
+        known: impl Fn(&str) -> bool,
+    ) -> TargetIndex {
         let mut map: HashMap<String, Vec<IndexEntry>> = HashMap::new();
         let mut add = |key: &str, entry: IndexEntry| {
             if !key.is_empty() {
                 map.entry(key.to_string()).or_default().push(entry);
             }
         };
-        let ids: std::collections::HashSet<&str> =
-            brushes.iter().chain(things).filter_map(|s| s.props.get("id").and_then(Value::as_str)).filter(|i| !i.is_empty()).collect();
         for (is_brush, list) in [(true, brushes), (false, things)] {
             for s in list {
                 if is_brush {
@@ -97,7 +118,13 @@ impl TargetIndex {
                         if let Some(t) = src_type {
                             add(
                                 &py_str(legacy),
-                                IndexEntry { source: s.entity, label: t.into(), connection: None, input_name: String::new(), elsewhere: false },
+                                IndexEntry {
+                                    source: s.entity,
+                                    label: t.into(),
+                                    connection: None,
+                                    input_name: String::new(),
+                                    elsewhere: false,
+                                },
                             );
                         }
                     }
@@ -112,7 +139,7 @@ impl TargetIndex {
                     };
                     add(&c.target_id, entry.clone());
                     if !c.target_name.is_empty() && c.target_name != c.target_id {
-                        let elsewhere = ids.contains(c.target_id.as_str());
+                        let elsewhere = known(&c.target_id);
                         add(&c.target_name, IndexEntry { elsewhere, ..entry });
                     }
                 }
@@ -163,12 +190,20 @@ impl TargetIndex {
         target_id: &str,
         name_of: impl Fn(EntityRef) -> String,
     ) -> Vec<(String, String)> {
-        self.incoming(target_name, target_id).into_iter().map(|e| (name_of(e.source), e.label.clone())).collect()
+        self.incoming(target_name, target_id)
+            .into_iter()
+            .map(|e| (name_of(e.source), e.label.clone()))
+            .collect()
     }
 
     /// `count_incoming_connections(...)`: connections calling `input_name`
     /// (any input when empty) on one entity.
-    pub fn count_incoming_connections(&self, target_name: &str, target_id: &str, input_name: &str) -> usize {
+    pub fn count_incoming_connections(
+        &self,
+        target_name: &str,
+        target_id: &str,
+        input_name: &str,
+    ) -> usize {
         let wanted = input_name.to_lowercase();
         self.incoming(target_name, target_id)
             .into_iter()
@@ -191,7 +226,12 @@ pub struct TargetIndexCache {
 }
 
 impl TargetIndexCache {
-    pub fn get(&mut self, brushes: &[SceneEntity<'_>], things: &[SceneEntity<'_>], scene_epoch: u64) -> &TargetIndex {
+    pub fn get(
+        &mut self,
+        brushes: &[SceneEntity<'_>],
+        things: &[SceneEntity<'_>],
+        scene_epoch: u64,
+    ) -> &TargetIndex {
         let key = (io_revision(), brushes.len(), things.len(), scene_epoch);
         if self.key != Some(key) {
             self.index = TargetIndex::build(brushes, things);
@@ -202,7 +242,11 @@ impl TargetIndexCache {
 }
 
 /// `linked_entity_names(brushes, things)`: names of entities that are wired.
-pub fn linked_entity_names(index: &TargetIndex, brushes: &[SceneEntity<'_>], things: &[SceneEntity<'_>]) -> BTreeSet<String> {
+pub fn linked_entity_names(
+    index: &TargetIndex,
+    brushes: &[SceneEntity<'_>],
+    things: &[SceneEntity<'_>],
+) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for b in brushes {
         if let Some(name) = b.name() {
@@ -241,9 +285,15 @@ pub const PROBLEM_UNKNOWN_OUTPUT: &str = "unknown_output";
 pub enum ResolvedTarget {
     Missing,
     /// An entity: its I/O type and the inputs it has of its own.
-    Entity { io_type: String, own_inputs: Vec<IoDef> },
+    Entity {
+        io_type: String,
+        own_inputs: Vec<IoDef>,
+    },
     /// `GroupTarget`: the group's name and its members' I/O types.
-    Group { name: String, member_types: Vec<String> },
+    Group {
+        name: String,
+        member_types: Vec<String>,
+    },
 }
 
 fn lower_set<'a>(names: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
@@ -267,29 +317,43 @@ pub fn validate_connection(
             PROBLEM_MISSING_TARGET,
             format!(
                 "targets '{}', which is not in this map",
-                if conn.target_name.is_empty() { "<unnamed>" } else { &conn.target_name }
+                if conn.target_name.is_empty() {
+                    "<unnamed>"
+                } else {
+                    &conn.target_name
+                }
             ),
         )),
         ResolvedTarget::Group { name, member_types } => {
-            if !member_types.is_empty() && member_types.iter().all(|t| registry.is_registered_type(t)) {
-                let mut accepted: BTreeSet<String> =
-                    if member_types.iter().any(|t| !SOLID_TOOL_TYPES.contains(&t.as_str())) {
-                        GENERIC_INPUTS.iter().map(|s| s.to_string()).collect()
-                    } else {
-                        BTreeSet::new()
-                    };
+            if !member_types.is_empty()
+                && member_types.iter().all(|t| registry.is_registered_type(t))
+            {
+                let mut accepted: BTreeSet<String> = if member_types
+                    .iter()
+                    .any(|t| !SOLID_TOOL_TYPES.contains(&t.as_str()))
+                {
+                    GENERIC_INPUTS.iter().map(|s| s.to_string()).collect()
+                } else {
+                    BTreeSet::new()
+                };
                 for t in member_types {
                     accepted.extend(registry.get_inputs(t).iter().map(|d| d.name.to_lowercase()));
                 }
                 if !accepted.contains(&input.to_lowercase()) {
                     problems.push((
                         PROBLEM_UNKNOWN_INPUT,
-                        format!("calls '{}', which no member of group '{}' accepts", input, name),
+                        format!(
+                            "calls '{}', which no member of group '{}' accepts",
+                            input, name
+                        ),
                     ));
                 }
             }
         }
-        ResolvedTarget::Entity { io_type, own_inputs } => {
+        ResolvedTarget::Entity {
+            io_type,
+            own_inputs,
+        } => {
             if registry.is_registered_type(io_type) {
                 let defs = registry.entity_inputs(io_type, own_inputs);
                 let mut accepted = lower_set(defs.iter().map(|d| d.name.as_str()));
@@ -299,7 +363,10 @@ pub fn validate_connection(
                 if !accepted.contains(&input.to_lowercase()) {
                     problems.push((
                         PROBLEM_UNKNOWN_INPUT,
-                        format!("calls '{}', which {} entities do not accept", input, io_type),
+                        format!(
+                            "calls '{}', which {} entities do not accept",
+                            input, io_type
+                        ),
                     ));
                 }
             }
@@ -312,7 +379,10 @@ pub fn validate_connection(
             if !declared.contains(&conn.output_name.to_lowercase()) {
                 problems.push((
                     PROBLEM_UNKNOWN_OUTPUT,
-                    format!("fires '{}', which {} entities do not have", conn.output_name, st),
+                    format!(
+                        "fires '{}', which {} entities do not have",
+                        conn.output_name, st
+                    ),
                 ));
             }
         }
@@ -363,13 +433,29 @@ pub fn validate_scene_connections(
     }
     let brush_pairs: Vec<(EntityRef, &Map)> = brushes.iter().map(|s| (s.entity, s.props)).collect();
     let thing_pairs: Vec<(EntityRef, &Map)> = things.iter().map(|s| (s.entity, s.props)).collect();
-    let default_groups = GroupScene { visgroups: &[], brushes: &brush_pairs, things: &thing_pairs };
+    let default_groups = GroupScene {
+        visgroups: &[],
+        brushes: &brush_pairs,
+        things: &thing_pairs,
+    };
     let gs = groups.copied().unwrap_or(default_groups);
-    let rows: HashMap<EntityRef, usize> = all.iter().enumerate().map(|(i, s)| (s.entity, i)).collect();
-    let type_of = |e: EntityRef| -> String { rows.get(&e).map(|&i| all[i].io_type()).unwrap_or_else(|| "unknown".into()) };
-    let entity = |i: usize| ResolvedTarget::Entity { io_type: all[i].io_type(), own_inputs: own_io(all[i].entity).0 };
+    let rows: HashMap<EntityRef, usize> =
+        all.iter().enumerate().map(|(i, s)| (s.entity, i)).collect();
+    let type_of = |e: EntityRef| -> String {
+        rows.get(&e)
+            .map(|&i| all[i].io_type())
+            .unwrap_or_else(|| "unknown".into())
+    };
+    let entity = |i: usize| ResolvedTarget::Entity {
+        io_type: all[i].io_type(),
+        own_inputs: own_io(all[i].entity).0,
+    };
     let group_target = |name: &str, gid: &str| -> Option<ResolvedTarget> {
-        let members = if gid.is_empty() { gs.members_by_name(name)? } else { gs.members_by_id(gid)? };
+        let members = if gid.is_empty() {
+            gs.members_by_name(name)?
+        } else {
+            gs.members_by_id(gid)?
+        };
         let gname = if gid.is_empty() {
             name.to_string()
         } else {
@@ -380,7 +466,10 @@ pub fn validate_scene_connections(
                 n
             }
         };
-        Some(ResolvedTarget::Group { name: gname, member_types: members.into_iter().map(type_of).collect() })
+        Some(ResolvedTarget::Group {
+            name: gname,
+            member_types: members.into_iter().map(type_of).collect(),
+        })
     };
     let resolve = |c: &OutputConnection| -> ResolvedTarget {
         if !c.target_id.is_empty() {
@@ -410,8 +499,15 @@ pub fn validate_scene_connections(
         let own_outputs = own_io(s.entity).1;
         for (i, c) in s.connections.iter().enumerate() {
             let target = resolve(c);
-            for (code, message) in validate_connection(registry, c, Some(&st), &own_outputs, &target) {
-                report.push(SceneProblem { source: s.entity, connection: i, code, message });
+            for (code, message) in
+                validate_connection(registry, c, Some(&st), &own_outputs, &target)
+            {
+                report.push(SceneProblem {
+                    source: s.entity,
+                    connection: i,
+                    code,
+                    message,
+                });
             }
         }
     }
@@ -443,7 +539,12 @@ impl GraphReport {
 }
 
 fn squashed_type(props: &Map) -> String {
-    props.get("type").map(py_str).unwrap_or_default().replace('_', "").to_lowercase()
+    props
+        .get("type")
+        .map(py_str)
+        .unwrap_or_default()
+        .replace('_', "")
+        .to_lowercase()
 }
 
 pub fn validate_all_scene_connections(
@@ -454,7 +555,11 @@ pub fn validate_all_scene_connections(
     own_io: OwnIo<'_>,
 ) -> GraphReport {
     let io_problems = validate_scene_connections(registry, brushes, things, groups, own_io);
-    let io_count = brushes.iter().chain(things.iter()).map(|s| s.connections.len()).sum();
+    let io_count = brushes
+        .iter()
+        .chain(things.iter())
+        .map(|s| s.connections.len())
+        .sum();
     let mut by_name: HashMap<String, &SceneEntity<'_>> = HashMap::new();
     for s in brushes.iter().chain(things.iter()) {
         if let Some(n) = s.name() {
@@ -472,24 +577,41 @@ pub fn validate_all_scene_connections(
             _ => continue,
         };
         pathnode_count += 1;
-        let source_name = t.props.get("name").map(py_str).unwrap_or_else(|| "<unnamed>".into());
+        let source_name = t
+            .props
+            .get("name")
+            .map(py_str)
+            .unwrap_or_else(|| "<unnamed>".into());
         match by_name.get(&next) {
             None => pathnode_problems.push(PathNodeProblem {
                 source: t.entity,
                 next_node: next.clone(),
                 code: "missing_pathnode_target",
-                message: format!("PathNode '{}' points to missing PathNode '{}'.", source_name, next),
+                message: format!(
+                    "PathNode '{}' points to missing PathNode '{}'.",
+                    source_name, next
+                ),
             }),
-            Some(target) if squashed_type(target.props) != "pathnode" => pathnode_problems.push(PathNodeProblem {
-                source: t.entity,
-                next_node: next.clone(),
-                code: "invalid_pathnode_target",
-                message: format!("PathNode '{}' points to '{}', which is not a PathNode.", source_name, next),
-            }),
+            Some(target) if squashed_type(target.props) != "pathnode" => {
+                pathnode_problems.push(PathNodeProblem {
+                    source: t.entity,
+                    next_node: next.clone(),
+                    code: "invalid_pathnode_target",
+                    message: format!(
+                        "PathNode '{}' points to '{}', which is not a PathNode.",
+                        source_name, next
+                    ),
+                })
+            }
             _ => {}
         }
     }
-    GraphReport { io_count, pathnode_count, io_problems, pathnode_problems }
+    GraphReport {
+        io_count,
+        pathnode_count,
+        io_problems,
+        pathnode_problems,
+    }
 }
 
 /// `IOLink`: one wire between two live entities.
@@ -517,7 +639,11 @@ pub fn resolve_entity_links(
     for c in entity.connections {
         let (tid, tname) = (&c.target_id, &c.target_name);
         let mut targets: Option<Vec<EntityRef>> = None;
-        let mut target = if !tid.is_empty() { find_by_id(tid) } else { None };
+        let mut target = if !tid.is_empty() {
+            find_by_id(tid)
+        } else {
+            None
+        };
         if target.is_none() && !tid.is_empty() {
             targets = find_group("", tid);
         }
@@ -530,10 +656,19 @@ pub fn resolve_entity_links(
         if let Some(t) = target {
             targets = Some(vec![t]);
         }
-        let out = if c.output_name.is_empty() { "?".to_string() } else { c.output_name.clone() };
+        let out = if c.output_name.is_empty() {
+            "?".to_string()
+        } else {
+            c.output_name.clone()
+        };
         for m in targets.unwrap_or_default() {
             if m != entity.entity {
-                links.push(IoLink { source: entity.entity, target: m, output_name: out.clone(), input_name: c.input_name.clone() });
+                links.push(IoLink {
+                    source: entity.entity,
+                    target: m,
+                    output_name: out.clone(),
+                    input_name: c.input_name.clone(),
+                });
             }
         }
     }

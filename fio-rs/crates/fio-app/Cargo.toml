@@ -55,7 +55,7 @@ egui-wgpu = { version = "0.38", default-features = false, features = ["winit"] }
 # the local time a save slot shows (local_time.rs); where a crash was
 # (crash_log.rs).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Time"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Time"] }
 
 # Fio.exe's icon (build.rs, packaged builds only).
 [target.'cfg(windows)'.build-dependencies]
@@ -83,6 +83,8 @@ gilrs = "0.11"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSArray", "NSGeometry"] }
+# How much graphics memory is in use (gpu_memory.rs); wgpu's own version.
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLDevice"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder", "objc2-core-foundation"] }
 
 # Runs on the main thread, which the system's menus need.

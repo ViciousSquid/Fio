@@ -9,7 +9,7 @@
 //! read) and `warm_level_collision` (the open map's models read on a
 //! background thread, so Play reads none).
 //!
-//! Each value is keyed by the model's path and its file's
+//! Each value is keyed by the model file's
 //! [`Stamp`](crate::assets::Stamp) (for simplified collision, the collision
 //! file's too), so an edited model or a saved `.collision.json` is read
 //! afresh and what was read of the old version is dropped. A value is a
@@ -17,6 +17,12 @@
 //! (the background warm and F5) wait for one reading, never read it twice.
 //! Every value depends only on the files' bytes, so who fills it, on which
 //! core and in which order, cannot change it.
+//!
+//! The files themselves are read through [`crate::model_file`], which the
+//! renderer's loader reads them through too: a model wanted for its
+//! triangles is parsed whole, once for all of them, and its bounds come of
+//! that; one wanted for its bounds alone, that no one else is reading, is
+//! only looked through for them.
 //!
 //! [`prefetch`] reads what a list of [`Want`]s needs: the files in turn,
 //! then inflating, parsing and simplifying on every core.
@@ -26,7 +32,7 @@
 //! nothing is dropped but older versions and [`clear`], so nothing is read
 //! twice (owner rule, ARCHITECTURE.md).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -37,6 +43,7 @@ use fio_physics::model_mesh::{self, ModelMesh, SimpleCollision, SimpleSource};
 
 use crate::assets::{Assets, Deferred, Stamp};
 use crate::model_collision::Shape;
+use crate::model_file::{self, Reader, Reading};
 use crate::obj_bounds::{model_file_path, Bounds, ModelBounds};
 
 /// What one model's collision needs read (Python's `read_key`, then
@@ -54,7 +61,7 @@ impl Want {
     /// `LogicCollision.read_key(thing)`: what building the thing's
     /// collision reads from its model file, or `None` (no model, an
     /// authored `collision_size`, a billboard).
-    pub fn of(kind: &str, props: &Map) -> Option<Want> {
+    pub fn of(kind: fio_world::Kind, props: &Map) -> Option<Want> {
         let path = model_file_path(
             &props
                 .get("model_path")
@@ -83,7 +90,7 @@ impl Want {
         if sized {
             return None;
         }
-        let body = kind == "propphysics"
+        let body = kind == fio_world::Kind::PropPhysics
             || props.get("type").and_then(fio_json::Value::as_str) == Some("prop_physics");
         Some(Want {
             path,
@@ -96,7 +103,7 @@ impl Want {
     pub fn of_world(world: &fio_world::World) -> Vec<Want> {
         let t = &world.things;
         let mut wants: Vec<Want> =
-            fio_par::map_range(t.len(), 512, |r| Want::of(&t.kind[r], &t.props[r]))
+            fio_par::map_range(t.len(), 512, |r| Want::of(t.kinds[r], &t.props[r]))
                 .into_iter()
                 .flatten()
                 .collect();
@@ -107,12 +114,9 @@ impl Want {
         wants
     }
 
-    /// Python's `_read_for` reads bounds for `'aabb'` and bodies only;
-    /// Rust's scenery build asks every model's bounds (its fallback box),
-    /// so they are all read ahead.
-    fn bounds(&self) -> bool {
-        true
-    }
+    /// Whether its triangles are read. (Python's `_read_for` reads bounds
+    /// for `'aabb'` and bodies only; Rust's scenery build asks every
+    /// model's bounds, its fallback box, so they are all read ahead.)
     fn mesh(&self) -> bool {
         self.shape != Shape::Aabb
     }
@@ -152,9 +156,9 @@ impl<K: Clone + Eq + Hash, V> Table<K, V> {
 
 #[derive(Default)]
 struct Tables {
-    bounds: Table<(String, Stamp), Option<Bounds>>,
-    meshes: Table<(String, Stamp), Option<Arc<ModelMesh>>>,
-    simple: Table<(String, Stamp, Option<Stamp>), SimpleCollision>,
+    bounds: Table<Stamp, Option<Bounds>>,
+    meshes: Table<Stamp, Option<Arc<ModelMesh>>>,
+    simple: Table<(Stamp, Option<Stamp>), SimpleCollision>,
 }
 
 fn tables() -> std::sync::MutexGuard<'static, Tables> {
@@ -205,13 +209,63 @@ pub fn clear() {
 
 // -- bounds -----------------------------------------------------------------
 
+/// A slot, the file its value is read from and that file's version.
+struct Place<V> {
+    slot: Slot<V>,
+    file: String,
+    stamp: Stamp,
+}
+
 /// The bounds slot of `path` (`None`: neither an OBJ nor a GLB, or no
-/// such asset), with where its bytes are.
-fn bounds_slot(assets: &mut Assets, path: &str) -> Option<(Slot<Option<Bounds>>, String)> {
-    let full = ModelBounds::locate(assets, path)?;
-    let stamp = assets.stamp(&full)?;
-    let at = location(&stamp);
-    Some((tables().bounds.slot(at, (path.to_string(), stamp)), full))
+/// such asset).
+fn bounds_place(assets: &mut Assets, path: &str) -> Option<Place<Option<Bounds>>> {
+    let file = ModelBounds::locate(assets, path)?;
+    let stamp = assets.stamp(&file)?;
+    let slot = tables().bounds.slot(location(&stamp), stamp.clone());
+    Some(Place { slot, file, stamp })
+}
+
+/// Keep the bounds of a model parsed whole, for whoever asks next.
+fn note_bounds(file: &Reading) {
+    let bounds = file.parsed().bounds;
+    if bounds.is_some() {
+        let stamp = file.stamp();
+        let slot = tables().bounds.slot(location(stamp), stamp.clone());
+        let _ = slot.set(bounds);
+    }
+}
+
+/// The models whose triangles the open map collides with ([`want`]).
+fn wanted() -> std::sync::MutexGuard<'static, HashSet<String>> {
+    static WANTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    WANTED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// A map is opened with these wants: whoever parses one of its models, the
+/// renderer first of all, makes what collision needs of it too ([`note`]).
+pub fn want(wants: &[Want]) {
+    let meshes = wants.iter().filter(|w| w.mesh()).map(|w| w.path.clone());
+    *wanted() = meshes.collect();
+}
+
+/// The renderer has parsed a model, and will drop it: keep its bounds and,
+/// where the open map collides with them, its triangles.
+pub fn note(file: &Reading) {
+    note_bounds(file);
+    let path = file.path();
+    let short = path.strip_prefix("assets/models/").unwrap_or(path);
+    let collides = {
+        let w = wanted();
+        w.contains(path) || w.contains(short)
+    };
+    if collides && model_mesh::is_model(path) {
+        let stamp = file.stamp();
+        let slot = tables().meshes.slot(location(stamp), stamp.clone());
+        slot.get_or_init(|| file.parsed().mesh().map(Arc::new));
+    }
 }
 
 /// `compute_model_bounds(model_path)`: the model file's bounds, read once
@@ -221,12 +275,18 @@ pub fn bounds(assets: &mut Assets, model_path: &str) -> Option<Bounds> {
     if path.is_empty() {
         return None;
     }
-    let (slot, full) = bounds_slot(assets, &path)?;
-    if let Some(found) = slot.get() {
+    let at = bounds_place(assets, &path)?;
+    if let Some(found) = at.slot.get() {
         return *found;
     }
-    let bytes = assets.bytes(&full);
-    *slot.get_or_init(|| bytes.and_then(|b| ModelBounds::parse(&path, &b)))
+    if model_file::is_open(&at.stamp) {
+        let file = model_file::open_as(&at.file, at.stamp, Reader::Collision);
+        file.read(assets);
+        return *at.slot.get_or_init(|| file.parsed().bounds);
+    }
+    let bytes = assets.bytes(&at.file);
+    *at.slot
+        .get_or_init(|| bytes.and_then(|b| ModelBounds::parse(&path, &b)))
 }
 
 // -- triangles --------------------------------------------------------------
@@ -242,11 +302,16 @@ pub fn resolved(assets: &mut Assets, path: &str) -> String {
     }
 }
 
-fn mesh_slot(assets: &mut Assets, path: &str) -> Option<(Slot<Option<Arc<ModelMesh>>>, String)> {
-    let full = resolved(assets, path);
-    let stamp = assets.stamp(&full)?;
-    let at = location(&stamp);
-    Some((tables().meshes.slot(at, (path.to_string(), stamp)), full))
+/// The slot of `path`'s triangles (`None`: a file of another kind has
+/// none, or no such asset).
+fn mesh_place(assets: &mut Assets, path: &str) -> Option<Place<Option<Arc<ModelMesh>>>> {
+    if !model_mesh::is_model(path) {
+        return None;
+    }
+    let file = resolved(assets, path);
+    let stamp = assets.stamp(&file)?;
+    let slot = tables().meshes.slot(location(&stamp), stamp.clone());
+    Some(Place { slot, file, stamp })
 }
 
 /// `_model_file_mesh(model_path)`: the model's triangles in its own space,
@@ -256,17 +321,16 @@ pub fn mesh(assets: &mut Assets, model_path: &str) -> Option<Arc<ModelMesh>> {
     if path.is_empty() {
         return None;
     }
-    let (slot, full) = mesh_slot(assets, &path)?;
-    if let Some(found) = slot.get() {
+    let at = mesh_place(assets, &path)?;
+    if let Some(found) = at.slot.get() {
         return found.clone();
     }
-    let bytes = assets.bytes(&full);
-    slot.get_or_init(|| {
-        bytes
-            .and_then(|b| model_mesh::model_mesh(&path, &b))
-            .map(Arc::new)
-    })
-    .clone()
+    let file = model_file::open_as(&at.file, at.stamp, Reader::Collision);
+    file.read(assets);
+    note_bounds(&file);
+    at.slot
+        .get_or_init(|| file.parsed().mesh().map(Arc::new))
+        .clone()
 }
 
 // -- simplified collision ---------------------------------------------------
@@ -287,10 +351,7 @@ fn simple_slot(assets: &mut Assets, path: &str) -> Option<(Slot<SimpleCollision>
     let cpath = cf::collision_path_of(&full);
     let cstamp = assets.stamp(&cpath);
     let at = location(&stamp);
-    Some((
-        tables().simple.slot(at, (path.to_string(), stamp, cstamp)),
-        cpath,
-    ))
+    Some((tables().simple.slot(at, (stamp, cstamp)), cpath))
 }
 
 /// `load_pieces`: the collision file's pieces (a file that cannot be read
@@ -302,7 +363,10 @@ fn pieces_of(
     match bytes.map(|b| cf::parse_pieces(&b)) {
         Some(Ok(p)) => p,
         Some(Err(e)) => {
-            eprintln!("[Collision] Cannot read {}: {e}", fio_format::user_files::said(&cpath));
+            eprintln!(
+                "[Collision] Cannot read {}: {e}",
+                fio_format::user_files::said(&cpath)
+            );
             None
         }
         None => None,
@@ -352,97 +416,149 @@ pub fn simple(assets: &mut Assets, model_path: &str) -> SimpleCollision {
 
 // -- reading ahead ----------------------------------------------------------
 
+/// What one model still needs read, and the file held for it.
+#[derive(Default)]
+struct Job {
+    path: String,
+    bounds: Option<Slot<Option<Bounds>>>,
+    mesh: Option<Slot<Option<Arc<ModelMesh>>>>,
+    /// Its simplified collision, and its collision file: the path and what
+    /// it holds.
+    simple: Option<(Slot<SimpleCollision>, String, Option<Vec<u8>>)>,
+    /// The model file, to be parsed whole.
+    file: Option<Reading>,
+    /// Its bytes, to be looked through for its bounds alone.
+    bytes: Option<Deferred>,
+}
+
+impl Job {
+    /// What `path` needs that is not read yet; `None`: nothing. `whole`:
+    /// the file is parsed for the renderer anyway.
+    fn of(assets: &mut Assets, path: &str, shape: (bool, bool), whole: bool) -> Option<Job> {
+        let (mesh, simple) = shape;
+        let mut job = Job::default();
+        let mut file = None;
+        if let Some(at) = bounds_place(assets, path).filter(|at| at.slot.get().is_none()) {
+            job.bounds = Some(at.slot);
+            file = Some((at.file, at.stamp, whole));
+        }
+        if mesh {
+            if let Some(at) = mesh_place(assets, path).filter(|at| at.slot.get().is_none()) {
+                job.mesh = Some(at.slot);
+                file = Some((at.file, at.stamp, true));
+            }
+        }
+        if simple {
+            job.simple = simple_slot(assets, path)
+                .filter(|(slot, _)| slot.get().is_none())
+                .map(|(slot, cpath)| {
+                    let bytes = assets.bytes(&cpath);
+                    (slot, cpath, bytes)
+                });
+        }
+        if let Some((file, stamp, whole)) = file {
+            if whole || model_file::is_open(&stamp) {
+                job.file = Some(model_file::open_as(&file, stamp, Reader::Collision));
+            } else {
+                job.bytes = assets.bytes_deferred(&file);
+            }
+        } else if job.simple.is_none() {
+            return None;
+        }
+        job.path = path.to_string();
+        Some(job)
+    }
+
+    /// Inflate, parse and simplify it. `read`: its triangles, where they
+    /// were read before.
+    fn finish(self, read: Option<Arc<ModelMesh>>) {
+        if let Some(file) = &self.file {
+            note_bounds(file);
+        }
+        if let Some(slot) = self.bounds {
+            slot.get_or_init(|| match &self.file {
+                Some(file) => file.parsed().bounds,
+                None => {
+                    let bytes = self.bytes.and_then(Deferred::finish);
+                    bytes.and_then(|b| ModelBounds::parse(&self.path, &b))
+                }
+            });
+        }
+        let model = match (&self.mesh, &self.file) {
+            (Some(slot), Some(file)) => slot
+                .get_or_init(|| file.parsed().mesh().map(Arc::new))
+                .clone(),
+            _ => read,
+        };
+        // The parsed form is done with before the slowest part.
+        drop(self.file);
+        if let Some((slot, cpath, bytes)) = self.simple {
+            slot.get_or_init(|| read_simple(pieces_of(&cpath, bytes), || model));
+        }
+    }
+}
+
 /// Read everything `wants` needs that is not read yet: the files one after
 /// another (one archive reader), then inflating, parsing and simplifying
 /// on every core. What [`bounds`], [`mesh`] and [`simple`] answer is
 /// unchanged; they find it read.
 pub fn prefetch(assets: &mut Assets, wants: &[Want]) {
+    read_ahead(assets, wants, false, || {});
+}
+
+/// [`prefetch`]; `drawn`: the renderer reads the same models. `taken` is
+/// called when every file is held.
+fn read_ahead(assets: &mut Assets, wants: &[Want], drawn: bool, taken: impl FnOnce()) {
     fio_prof::scope!("model prefetch");
-    let paths = |f: fn(&Want) -> bool| {
-        let mut v: Vec<&str> = wants
-            .iter()
-            .filter(|w| f(w))
-            .map(|w| w.path.as_str())
-            .collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    };
-    let bounds_paths = paths(Want::bounds);
-    let mesh_paths = paths(Want::mesh);
-    let simple_paths = paths(|w| w.shape == Shape::Simple);
-
-    // Bounds.
-    let jobs: Vec<(String, Slot<Option<Bounds>>, Option<Deferred>)> = bounds_paths
-        .iter()
-        .filter_map(|p| {
-            let (slot, full) = bounds_slot(assets, p)?;
-            (slot.get().is_none()).then(|| (p.to_string(), slot, assets.bytes_deferred(&full)))
-        })
+    // Each model once: whether its triangles are wanted, and simplified.
+    let mut models: BTreeMap<&str, (bool, bool)> = BTreeMap::new();
+    for w in wants {
+        let shape = models.entry(&w.path).or_default();
+        shape.0 |= w.mesh();
+        shape.1 |= w.shape == Shape::Simple;
+    }
+    let jobs: Vec<Job> = models
+        .into_iter()
+        .filter_map(|(path, shape)| Job::of(assets, path, shape, drawn))
         .collect();
-    fio_par::map_owned(jobs, 2, |(p, slot, raw)| {
-        slot.get_or_init(|| {
-            raw.and_then(Deferred::finish)
-                .and_then(|b| ModelBounds::parse(&p, &b))
-        });
-    });
-
-    // Triangles (Mesh and Simplified both may read them).
-    let jobs: Vec<(String, Slot<Option<Arc<ModelMesh>>>, Option<Deferred>)> = mesh_paths
-        .iter()
-        .filter_map(|p| {
-            let (slot, full) = mesh_slot(assets, p)?;
-            (slot.get().is_none()).then(|| (p.to_string(), slot, assets.bytes_deferred(&full)))
-        })
-        .collect();
-    fio_par::map_owned(jobs, 2, |(p, slot, raw)| {
-        slot.get_or_init(|| {
-            raw.and_then(Deferred::finish)
-                .and_then(|b| model_mesh::model_mesh(&p, &b))
-                .map(Arc::new)
-        });
-    });
-
-    // Simplified collision, from the triangles just read.
-    type SimpleJob = (
-        Slot<SimpleCollision>,
-        String,
-        Option<Vec<u8>>,
-        Option<Arc<ModelMesh>>,
-    );
-    let jobs: Vec<SimpleJob> = simple_paths
-        .iter()
-        .filter_map(|p| {
-            let (slot, cpath) = simple_slot(assets, p)?;
-            if slot.get().is_some() {
-                return None;
+    taken();
+    let jobs: Vec<(Job, Option<Arc<ModelMesh>>)> = jobs
+        .into_iter()
+        .map(|job| {
+            if let Some(file) = &job.file {
+                file.read(assets);
             }
-            let model = mesh(assets, p);
-            let bytes = assets.bytes(&cpath);
-            Some((slot, cpath, bytes, model))
+            let read =
+                (job.simple.is_some() && job.mesh.is_none()).then(|| mesh(assets, &job.path));
+            (job, read.flatten())
         })
         .collect();
-    fio_par::map_owned(jobs, 2, |(slot, cpath, bytes, model)| {
-        slot.get_or_init(|| read_simple(pieces_of(&cpath, bytes), || model));
-    });
+    fio_par::map_owned(jobs, 2, |(job, read)| job.finish(read));
 }
 
 /// `warm_level_collision(things)`: read what `wants` needs on the
 /// background pool, without waiting (the editor, as a map opens). Play
 /// started meanwhile waits only for the models being read when it asks.
+/// The map is drawn too, by a loader that reads the same models at the same
+/// time: each file is parsed for both ([`model_file::expect`]). To be called
+/// before the renderer sees the map, or what it has read by then is parsed
+/// again.
 pub fn warm(root: PathBuf, wants: Vec<Want>) {
     if wants.is_empty() {
         return;
     }
+    want(&wants);
+    model_file::expect();
     let spawned = std::thread::Builder::new()
         .name("fio-model-warm".into())
         .spawn(move || {
             fio_par::background(|| {
                 let mut assets = Assets::new(&root);
-                prefetch(&mut assets, &wants);
+                read_ahead(&mut assets, &wants, true, model_file::all_taken);
             })
         });
     if let Err(e) = spawned {
+        model_file::all_taken();
         eprintln!("[Collision] model collision not read ahead: {e}");
     }
 }
@@ -459,8 +575,10 @@ mod tests {
     fn world(map: &str) -> fio_world::World {
         let mut r = fio_entities::Registry::core(fio_entities::EntityEnv::default());
         fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&project().join("maps").join(map)).unwrap())
-            .unwrap();
+        let doc = fio_json::parse_bytes(
+            &fio_format::pack_maps::read(&project().join("maps").join(map)).unwrap(),
+        )
+        .unwrap();
         let mut cx = fio_entities::EntityContext::deterministic();
         let mut ids = fio_format::ids::SeqUuids { next: 0 };
         fio_world::load::load_map(&doc, &r, &mut cx, &mut ids, || "2026-01-01T00:00:00".into())
@@ -597,7 +715,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&m1, &m2) && *m1 != *m2);
         {
             let t = tables();
-            let mine = |k: &(String, Stamp)| k.0 == path;
+            let mine = |k: &Stamp| location(k).0.ends_with(path);
             assert_eq!(
                 t.meshes.slots.keys().filter(|k| mine(k)).count(),
                 1,

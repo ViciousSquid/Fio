@@ -5,6 +5,7 @@
 //! Gameplay systems (I/O dispatch, movers, triggers, monster updates and
 //! render-table publication) are integrated in later milestones.
 
+mod approach;
 pub mod assets;
 mod base64;
 pub mod body_transit;
@@ -34,31 +35,38 @@ pub mod index;
 pub mod input;
 pub mod interact;
 pub mod io_host;
-mod live_values;
 mod io_sounds;
 pub mod io_world_inputs;
+#[cfg(test)]
+mod kept_lists;
 pub mod light_paths;
+mod live_values;
+#[cfg(test)]
+mod loop_cost;
 pub mod map_edits;
 pub mod model_bounds;
 pub mod model_cache;
 pub mod model_collision;
-pub mod placed_cache;
+pub mod model_file;
 pub mod model_rotate;
-pub mod monster_physics;
 pub mod monster_arms;
+pub mod monster_physics;
 pub mod monsters;
+pub mod motion;
 pub mod movers;
 pub mod nav;
 pub mod obj_bounds;
 pub mod parenting;
 pub mod phys_console;
 pub mod pick;
+pub mod placed_cache;
 pub mod play_camera;
-pub mod plugin_events;
 pub mod players;
+pub mod plugin_events;
 pub mod portals;
 pub mod props;
 pub mod publish;
+pub mod reach;
 pub mod ride_spin;
 pub mod runner;
 pub mod savegame;
@@ -67,9 +75,10 @@ pub mod session;
 pub use fio_format::sha256;
 pub mod pil_resize;
 pub mod sky_cycle;
-pub mod texture_light;
 pub mod sounds;
 pub mod splitflap;
+pub mod texture_light;
+pub mod watch;
 pub mod writes;
 
 pub use session::{Eye, Held, PlaySession, Start, TICK_DT, TICK_HZ};
@@ -79,5 +88,6 @@ pub mod items;
 pub mod pickups;
 pub mod pictures;
 pub mod streaming;
+mod targets;
 pub mod terrain;
 pub mod tidy;

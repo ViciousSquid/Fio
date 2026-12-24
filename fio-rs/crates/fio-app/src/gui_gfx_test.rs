@@ -27,7 +27,10 @@ struct Setup {
 fn setup() -> Option<Setup> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    let desc = wgpu::DeviceDescriptor { required_limits: crate::hd_env::limits(&adapter), ..Default::default() };
+    let desc = wgpu::DeviceDescriptor {
+        required_limits: crate::hd_env::limits(&adapter),
+        ..Default::default()
+    };
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
@@ -42,22 +45,33 @@ fn setup() -> Option<Setup> {
             count: None,
         }],
     });
-    let ubuf = buffer(&device, 224 + (crate::hd_env::U_FLOATS * 4) as u64, wgpu::BufferUsages::UNIFORM);
+    let ubuf = buffer(
+        &device,
+        224 + (crate::hd_env::U_FLOATS * 4) as u64,
+        wgpu::BufferUsages::UNIFORM,
+    );
     let ubind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &bgl,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: ubuf.as_entire_binding(),
+        }],
     });
     let tex_layout = TexArray::layout(&device);
     let textures = TexArray::new(&device, &tex_layout);
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+        ty: wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
         count: None,
     };
     let [s2, s3, s4] = crate::passes::shadows::layout_entries();
-    let [e10, e11, e15, e12] = crate::hd_env::layout_entries();
+    let [e10, e11, e15, e16, e12] = crate::hd_env::layout_entries();
     let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("lights"),
         entries: &[
@@ -97,32 +111,56 @@ fn setup() -> Option<Setup> {
             e11,
             e12,
             e15,
+            e16,
             crate::passes::sun_map::layout_entry(),
             crate::cookies::layout_entry(),
         ],
     });
-    let light_buf = buffer(&device, (MAX_LIGHTS * 96) as u64, wgpu::BufferUsages::UNIFORM);
+    let light_buf = buffer(
+        &device,
+        (MAX_LIGHTS * 96) as u64,
+        wgpu::BufferUsages::UNIFORM,
+    );
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
-    let shadows = crate::passes::shadows::Shadows::new(&device, &queue);
+    let later = crate::later::Device::new(&device);
+    let shadows = crate::passes::shadows::Shadows::new(&later, &queue);
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());
     let env = crate::hd_env::HdEnv::new(&device, &queue);
     let cookies = crate::cookies::Cookies::new(&device);
-    let light_bind = light_bind_group(&device, &light_layout, &light_buf, &cluster_buf, &shadows, [&frame_colour, &frame_depth], &frame_samp, &env, &cookies);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let light_bind = light_bind_group(
+        &device,
+        &light_layout,
+        &light_buf,
+        &cluster_buf,
+        &shadows,
+        [&frame_colour, &frame_depth],
+        &frame_samp,
+        &env,
+        &cookies,
+    );
+    let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("map"),
         source: wgpu::ShaderSource::Wgsl((shader_3d(false) + crate::gui_gfx::GUI_WGSL).into()),
     });
     let gui = crate::gui_gfx::GuiPass::new(
-        &device,
+        &later,
         &shader,
         [&bgl, &tex_layout, &light_layout],
         SCENE_FORMAT,
         HDR_FORMAT,
         DEPTH_FORMAT,
     );
-    Some(Setup { device, queue, ubuf, ubind, textures, light_bind, gui })
+    Some(Setup {
+        device,
+        queue,
+        ubuf,
+        ubind,
+        textures,
+        light_bind,
+        gui,
+    })
 }
 
 /// The target's side in pixels.
@@ -134,7 +172,11 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
     let format = if hd { HDR_FORMAT } else { SCENE_FORMAT };
     let target = s.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -144,7 +186,11 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
     });
     let depth = s.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -174,11 +220,17 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &dview,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
                 stencil_ops: None,
             }),
             ..Default::default()
@@ -198,9 +250,17 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
         target.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
             buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) },
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bpr),
+                rows_per_image: Some(h),
+            },
         },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
     );
     s.queue.submit([enc.finish()]);
     let slice = buf.slice(..);
@@ -212,7 +272,9 @@ fn draw(s: &Setup, hd: bool) -> Vec<[f32; 4]> {
         for x in 0..w as usize {
             let i = y * bpr as usize + x * texel as usize;
             out.push(if hd {
-                let c = |k: usize| f16_to_f32(u16::from_le_bytes([data[i + 2 * k], data[i + 2 * k + 1]]));
+                let c = |k: usize| {
+                    f16_to_f32(u16::from_le_bytes([data[i + 2 * k], data[i + 2 * k + 1]]))
+                };
                 [c(0), c(1), c(2), c(3)]
             } else {
                 [0, 1, 2, 3].map(|k| data[i + k] as f32 / 255.0)
@@ -255,7 +317,10 @@ fn the_gui_pass_draws_a_screen_with_its_hover_and_cursor() {
     let at = |px: &[[f32; 4]], x: usize, y: usize| px[y * SIDE as usize + x];
     // The middle: the button's blue fill; outside the panel: the clear.
     let mid = at(&px, 128, 128);
-    assert!((mid[2] - 200.0 / 255.0).abs() < 0.03 && mid[0] < 0.15, "{mid:?}");
+    assert!(
+        (mid[2] - 200.0 / 255.0).abs() < 0.03 && mid[0] < 0.15,
+        "{mid:?}"
+    );
     assert_eq!(at(&px, 1, 1), [0.0, 0.0, 0.0, 1.0]);
     // Hovered: 18 % toward white; the cursor's dot at the middle.
     screens.draws[0].uniform.hover = [0.0, 0.0, 1.0, 1.0];
@@ -265,7 +330,10 @@ fn the_gui_pass_draws_a_screen_with_its_hover_and_cursor() {
     let px = draw(&s, false);
     let lit = at(&px, 80, 80);
     let want = 200.0 / 255.0 * 0.82 + 0.18;
-    assert!((lit[2] - want).abs() < 0.03 && lit[0] > 0.15, "{lit:?} want blue {want}");
+    assert!(
+        (lit[2] - want).abs() < 0.03 && lit[0] > 0.15,
+        "{lit:?} want blue {want}"
+    );
     let dot = at(&px, 128, 128);
     assert!(dot[0] > 0.95 && dot[1] > 0.95 && dot[2] > 0.95, "{dot:?}");
     // Advanced: the same screen, as scene light (blue the strongest).

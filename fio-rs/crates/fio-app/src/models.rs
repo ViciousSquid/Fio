@@ -6,8 +6,9 @@
 //! table's columns, its model loaded once per path in the background.
 //!
 //! * **Models** ([`ModelCache`]): a recipe's `model_path` is read, parsed
-//!   and laid out on a loader thread (its files read in turn, parsed on the
-//!   background pool), once per path for the session, as
+//!   and laid out on the background pool, each model by itself from its file
+//!   to its mesh (its file parsed once for this and for collision:
+//!   `fio_sim::model_file`), once per path for the session, as
 //!   `ResourcesMixin.load_model` caches them (OBJ by `model_obj`, glTF by
 //!   `model_glb`); the GPU copy is made once
 //!   (`passes/models.rs`), and the CPU vertices dropped with it.
@@ -18,12 +19,13 @@
 //! * **Instances**: the rows of each class -- opaque, the editor's own
 //!   (drawn after them, never from inside), fading (`render_alpha` below
 //!   1, drawn blended later) -- sorted into runs of one recipe
-//!   (`sort_into_runs`), one [`ModelInstance`] each. A frame re-plans only
-//!   when a row joins or leaves a class or changes recipe, a model arrives
-//!   or Edit/Play toggles; otherwise only the rows the entity table says it
-//!   wrote (`EntityTable::changes_since`: the things journal's rows, a
-//!   body's blended pose, a fade) are rewritten, and only they are
-//!   uploaded. An idle frame does three compares.
+//!   (`sort_into_runs`), one [`ModelInstance`] each. Only the rows the
+//!   entity table says it wrote (`EntityTable::changes_since`: the things
+//!   journal's rows, a body's blended pose, a fade) are looked at, and only
+//!   they are uploaded. One that joins or leaves a class or changes recipe
+//!   has the runs it leaves and joins laid out again, and no other. All are
+//!   planned again when a model arrives, things come or go or Edit/Play
+//!   toggles. An idle frame does three compares.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -31,9 +33,10 @@ use std::sync::mpsc;
 
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
+use fio_sim::model_file::{self, Model as Model3d, Parsed, Reader};
 
 use crate::model_glb;
-use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
+use crate::model_obj::{self, Mesh, ModelVertex, TexRef};
 use crate::model_wire::Wire;
 
 /// One model instance as the shader reads it: the model matrix (its
@@ -89,6 +92,10 @@ const NONE: u8 = u8::MAX;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub class: u8,
+    /// The recipe of its rows; the runs of a class are in recipe order.
+    recipe: i32,
+    /// The room it has from its first instance on.
+    room: u32,
     /// [`ModelCache`] id of its model.
     pub model: u32,
     /// Its instances in [`Models::instances`].
@@ -96,6 +103,23 @@ pub struct Run {
     /// Vertices drawn opaque, then those drawn blended (clear groups).
     pub opaque: Range<u32>,
     pub clear: Range<u32>,
+}
+
+/// What an instance is of: its model ([`ModelCache`] id), and whether it is
+/// a monster (which a reflection probe leaves out).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Kind {
+    pub model: u32,
+    pub monster: bool,
+}
+
+impl Kind {
+    fn of(table: &EntityTable, row: usize, model: u32) -> Kind {
+        Kind {
+            model,
+            monster: table.class_bits(row) & ENT_MONSTER != 0,
+        }
+    }
 }
 
 /// `PLAYER_HULL_SIZE / 2`: the spawn sign's world half size.
@@ -131,8 +155,15 @@ pub struct ModelCache {
     /// Each model's edges for the 2D views (None: loading, or it has none
     /// to draw).
     pub wires: Vec<Option<std::sync::Arc<Wire>>>,
-    tx: Option<mpsc::Sender<(u32, String)>>,
+    tx: Option<mpsc::Sender<Vec<(u32, String)>>>,
     rx: Option<mpsc::Receiver<Loaded>>,
+    /// Asked for together, and not sent to the loader yet ([`Self::send`]).
+    batch: Vec<(u32, String)>,
+    /// Models with an id that may wait ([`Self::load_rest`]): nothing that
+    /// is seen when the map opens is drawn with them.
+    waiting: Vec<(u32, String)>,
+    /// As `Textures::wake`.
+    pub wake: Option<mpsc::Sender<()>>,
     loading: usize,
     /// Of those loading: how many were asked for, and the last that came.
     asked: usize,
@@ -153,6 +184,9 @@ impl ModelCache {
             wires: Vec::new(),
             tx: None,
             rx: None,
+            batch: Vec::new(),
+            waiting: Vec::new(),
+            wake: None,
             loading: 0,
             asked: 0,
             last: 0,
@@ -163,42 +197,76 @@ impl ModelCache {
 
     /// The id of the model at `path`, starting its load the first time.
     pub fn request(&mut self, path: &str) -> u32 {
+        let id = self.ask(path, true);
+        self.send();
+        id
+    }
+
+    /// The id of the model at `path`; if it is new, or was left waiting and
+    /// is wanted `now`, its load starts at the next [`Self::send`].
+    fn ask(&mut self, path: &str, now: bool) -> u32 {
         if let Some(&id) = self.ids.get(path) {
+            let at = self.waiting.iter().position(|w| now && w.0 == id);
+            self.batch.extend(at.map(|i| self.waiting.remove(i)));
             return id;
         }
         let id = self.models.len() as u32;
         self.ids.insert(path.to_string(), id);
         self.models.push(Model::Loading);
         self.wires.push(None);
+        let to = if now {
+            &mut self.batch
+        } else {
+            &mut self.waiting
+        };
+        to.push((id, path.to_string()));
+        id
+    }
+
+    /// Load what was left waiting.
+    pub fn load_rest(&mut self) {
+        self.batch.append(&mut self.waiting);
+        self.send();
+    }
+
+    /// Start the loads asked for.
+    fn send(&mut self) {
+        let batch = std::mem::take(&mut self.batch);
+        if batch.is_empty() {
+            return;
+        }
         if self.tx.is_none() {
             let (tx, jobs) = mpsc::channel();
             let (done, rx) = mpsc::channel();
             let root = self.root.clone();
             let missed = self.missed.clone();
+            let wake = self.wake.clone();
             std::thread::Builder::new()
                 .name("fio-models".into())
-                .spawn(move || loader(root, jobs, done, missed))
+                .spawn(move || loader(root, jobs, done, wake, missed))
                 .expect("spawn the model loader");
             self.tx = Some(tx);
             self.rx = Some(rx);
         }
-        let sent = self
-            .tx
-            .as_ref()
-            .is_some_and(|tx| tx.send((id, path.to_string())).is_ok());
-        if sent {
-            self.asked = if self.loading == 0 { 1 } else { self.asked + 1 };
-            self.loading += 1;
-        } else {
-            self.models[id as usize] = Model::Failed;
+        let n = batch.len();
+        match self.tx.as_ref().map(|tx| tx.send(batch)) {
+            Some(Err(mpsc::SendError(batch))) => {
+                for (id, _) in batch {
+                    self.models[id as usize] = Model::Failed;
+                }
+            }
+            _ => {
+                self.asked = if self.loading == 0 { n } else { self.asked + n };
+                self.loading += n;
+            }
         }
-        id
     }
 
     /// As `Textures::forget`: read again when next asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
         let models = &self.models;
-        self.ids.retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
+        self.ids
+            .retain(|path, id| !gone(path) && !matches!(models[*id as usize], Model::Failed));
     }
 
     /// Take the models that finished; whether any did.
@@ -231,6 +299,7 @@ impl ModelCache {
     /// Wait for every model requested (scripted runs draw the same frame
     /// every time).
     pub fn wait(&mut self) {
+        self.load_rest();
         let mut got = Vec::new();
         if let Some(rx) = &self.rx {
             while self.loading > 0 {
@@ -262,14 +331,20 @@ impl ModelCache {
     /// As `Textures::progress`.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let come = self.asked - self.loading.min(self.asked);
-        let name = self.ids.iter().find(|(_, id)| come > 0 && **id == self.last);
-        self.loading().then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
+        let name = self
+            .ids
+            .iter()
+            .find(|(_, id)| come > 0 && **id == self.last);
+        self.loading()
+            .then(|| (come, self.asked, name.map_or("", |(p, _)| p.as_str())))
     }
 
     /// Every model read: its path and, unless it has too much of one, its
     /// wireframe.
     pub fn paths(&self) -> impl Iterator<Item = (&str, Option<&std::sync::Arc<Wire>>)> {
-        self.ids.iter().map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
+        self.ids
+            .iter()
+            .map(|(p, &id)| (p.as_str(), self.wires[id as usize].as_ref()))
     }
 
     fn finish(&mut self, id: u32, mesh: Option<Mesh>) {
@@ -305,142 +380,140 @@ impl Drop for ModelCache {
 /// What the loader sends back: the model, and its edges.
 type Loaded = (u32, Option<Mesh>, Option<std::sync::Arc<Wire>>);
 
-/// A model read on the loader thread, before its mesh is laid out.
-enum Staged {
-    /// An OBJ: its file, parsed text, materials and their textures.
-    Obj(
-        model_obj::ObjData,
-        Vec<(String, model_obj::MtlMaterial)>,
-        Vec<Option<TexRef>>,
-    ),
-    /// A glTF: parsed (its buffers read), its materials' textures resolved.
-    Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
+/// What a model's materials are drawn with.
+enum Looks {
+    /// An OBJ's materials and their textures.
+    Obj(Vec<(String, model_obj::MtlMaterial)>, Vec<Option<TexRef>>),
+    /// A glTF's materials' textures; the model itself where it was read
+    /// again, with the files beside it.
+    Gltf(Vec<Option<TexRef>>, Option<fio_format::gltf::Gltf>),
 }
 
-/// The loader thread: takes the paths asked for in batches; reads each
-/// model's files in turn (the archives are indexed once, here), parses and
-/// lays out the batch on the background pool. A glTF is parsed as it is
-/// read (the buffers and images it names are read beside it); an OBJ's
-/// text is parsed on the pool, then its material library read.
+/// The loader thread: takes the paths asked for in batches, and hands each
+/// model to a core of the background pool, which takes it from its file to
+/// its mesh and sends it: none waits for another.
 fn loader(
     root: std::path::PathBuf,
-    jobs: mpsc::Receiver<(u32, String)>,
+    jobs: mpsc::Receiver<Vec<(u32, String)>>,
     done: mpsc::Sender<Loaded>,
+    wake: Option<mpsc::Sender<()>>,
     missed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {
-    enum Read {
-        Obj(String, String),
-        Gltf(fio_format::gltf::Gltf, Vec<Option<TexRef>>),
-    }
     let mut assets = fio_sim::assets::Assets::new(&root);
-    while let Ok(first) = jobs.recv() {
-        let mut batch = vec![first];
-        batch.extend(jobs.try_iter());
-        // The files, read in turn.
-        let read: Vec<(u32, Option<Read>)> = batch
+    // One reader for each core that is reading, kept for the next model (it
+    // holds the archives open; their indexes are shared).
+    let readers = std::sync::Mutex::new(Vec::new());
+    while let Ok(batch) = jobs.recv() {
+        // Looked for in turn: the Missing list is in the order asked.
+        let files: Vec<(u32, Option<String>)> = batch
             .into_iter()
             .map(|(id, path)| {
                 let file = model_obj::model_file(&mut assets, &root, &path);
                 if file.is_none() {
-                    missed
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(path.clone());
+                    missed.lock().unwrap_or_else(|e| e.into_inner()).push(path);
                 }
-                let read = file.and_then(|f| {
-                    let bytes = assets.bytes(&f)?;
-                    if model_glb::is_gltf(&f) {
-                        let g = model_glb::parse(&mut assets, &f, &bytes)?;
-                        let tex = model_glb::textures(&mut assets, &f, &g);
-                        return Some(Read::Gltf(g, tex));
-                    }
-                    (bytes.len() <= model_obj::MAX_OBJ_FILE_BYTES).then_some(())?;
-                    Some(Read::Obj(f, String::from_utf8(bytes).ok()?))
-                });
-                (id, read)
+                (id, file)
             })
             .collect();
-        // The OBJ text parsed on every core.
-        let parsed = fio_par::background(|| {
-            fio_par::map_owned(read, 1, |(id, read)| {
-                let parsed = read.and_then(|r| match r {
-                    Read::Obj(file, text) => Some(Ok((file, model_obj::parse_obj(&text)?))),
-                    Read::Gltf(g, tex) => Some(Err((g, tex))),
-                });
-                (id, parsed)
-            })
-        });
-        // The OBJ material libraries and textures, read in turn.
-        let staged: Vec<(u32, Option<Staged>)> = parsed
-            .into_iter()
-            .map(|(id, parsed)| {
-                let staged = parsed.map(|p| match p {
-                    Err((g, tex)) => Staged::Gltf(g, tex),
-                    Ok((file, d)) => {
-                        let materials = model_obj::load_materials(&mut assets, &file, &d);
-                        let refs: Vec<Option<TexRef>> = materials
-                            .iter()
-                            .map(|(_, m)| {
-                                m.texture
-                                    .as_deref()
-                                    .map(|t| model_obj::resolve_texture(&mut assets, &m.mtl_dir, t))
-                            })
-                            .collect();
-                        Staged::Obj(d, materials, refs)
-                    }
-                });
-                (id, staged)
-            })
-            .collect();
-        // Laid out on every core.
-        let meshes = fio_par::background(|| {
-            fio_par::map_owned(staged, 1, |(id, staged)| {
-                let mesh = staged.and_then(|staged| {
-                    let mesh = match staged {
-                        Staged::Gltf(g, tex) => model_glb::build_mesh(&g, &tex),
-                        Staged::Obj(d, materials, refs) => {
-                            model_obj::build_mesh(&d, &materials, |dir, name| {
-                                materials
-                                    .iter()
-                                    .zip(&refs)
-                                    .find_map(|((_, m), r)| {
-                                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name))
-                                            .then(|| r.clone())
-                                    })
-                                    .flatten()
-                                    .unwrap_or(TexRef {
-                                        direct: None,
-                                        name: name.to_string(),
-                                        embedded: None,
-                                    })
-                            })
-                        }
-                    };
-                    (!mesh.vertices.is_empty()).then_some(mesh)
+        fio_par::background(|| {
+            fio_par::map_owned(files, 1, |(id, file)| {
+                let mesh = file.and_then(|file| {
+                    let lock = || readers.lock().unwrap_or_else(|e| e.into_inner());
+                    let kept = lock().pop();
+                    let mut assets = kept.unwrap_or_else(|| fio_sim::assets::Assets::new(&root));
+                    let mesh = load_file(&mut assets, &file);
+                    lock().push(assets);
+                    mesh
                 });
                 let wire = mesh.as_ref().and_then(Wire::of).map(std::sync::Arc::new);
-                (id, mesh, wire)
+                let _ = done.send((id, mesh, wire));
+                if let Some(w) = &wake {
+                    let _ = w.send(());
+                }
             })
         });
-        for m in meshes {
-            if done.send(m).is_err() {
-                return;
+    }
+}
+
+/// Read what the model at `file` is drawn with; None for one not drawn.
+fn looks(assets: &mut fio_sim::assets::Assets, file: &str, parsed: &Parsed) -> Option<Looks> {
+    match parsed.model.as_ref()? {
+        Model3d::Obj(d) => {
+            if d.too_many_materials {
+                return None;
             }
+            let materials = model_obj::load_materials(assets, file, d);
+            let refs = materials
+                .iter()
+                .map(|(_, m)| {
+                    let name = m.texture.as_deref()?;
+                    Some(model_obj::resolve_texture(assets, &m.mtl_dir, name))
+                })
+                .collect();
+            Some(Looks::Obj(materials, refs))
+        }
+        Model3d::Gltf { model, beside } => {
+            let whole = if *beside {
+                let bytes = assets.bytes(file)?;
+                Some(model_glb::parse(assets, file, &bytes)?)
+            } else {
+                None
+            };
+            let textures = model_glb::textures(assets, file, whole.as_ref().unwrap_or(model));
+            Some(Looks::Gltf(textures, whole))
         }
     }
 }
 
-/// [`AssetSource`] for loads made on this thread (tests, tools).
+/// The model's vertices and draw groups; None when it draws nothing.
+fn lay_out(parsed: &Parsed, looks: Looks) -> Option<Mesh> {
+    let mesh = match (parsed.model.as_ref()?, looks) {
+        (Model3d::Gltf { model, .. }, Looks::Gltf(textures, whole)) => {
+            model_glb::build_mesh(whole.as_ref().unwrap_or(model), &textures)
+        }
+        (Model3d::Obj(d), Looks::Obj(materials, refs)) => {
+            model_obj::build_mesh(d, &materials, |dir, name| {
+                materials
+                    .iter()
+                    .zip(&refs)
+                    .find_map(|((_, m), r)| {
+                        (m.mtl_dir == dir && m.texture.as_deref() == Some(name)).then(|| r.clone())
+                    })
+                    .flatten()
+                    .unwrap_or(TexRef {
+                        direct: None,
+                        name: name.to_string(),
+                        embedded: None,
+                    })
+            })
+        }
+        _ => return None,
+    };
+    (!mesh.vertices.is_empty()).then_some(mesh)
+}
+
+/// [`crate::model_obj::AssetSource`] for loads made on this thread (tests, tools).
 pub fn load_now(
     assets: &mut fio_sim::assets::Assets,
     root: &std::path::Path,
     path: &str,
 ) -> Option<Mesh> {
     let file = model_obj::model_file(assets, root, path)?;
-    if model_glb::is_gltf(&file) {
-        return model_glb::load_glb(assets, &file);
+    load_file(assets, &file)
+}
+
+/// The model in the project file `file`.
+fn load_file(assets: &mut fio_sim::assets::Assets, file: &str) -> Option<Mesh> {
+    let held = model_file::open(assets, file, Reader::Drawing)?;
+    // (A glTF's size is its parser's to refuse.)
+    if !model_glb::is_gltf(file) && held.stamp().size() > model_obj::MAX_OBJ_FILE_BYTES as u64 {
+        return None;
     }
-    model_obj::load_obj(assets as &mut dyn AssetSource, &file)
+    held.read(assets);
+    // Collision comes later, when this is dropped: what it wants is made now.
+    fio_sim::model_cache::note(&held);
+    let looks = looks(assets, file, held.parsed())?;
+    lay_out(held.parsed(), looks)
 }
 
 // -- the pass's data ------------------------------------------------------------
@@ -473,6 +546,10 @@ pub struct Models {
     /// Scripted runs: wait for every model (and its textures) as soon as
     /// it is asked for, so every run draws the same frame.
     pub blocking: bool,
+    /// Models only what is not shown is drawn with wait for
+    /// [`ModelCache::load_rest`] (a map being opened: what is parked by the
+    /// streaming, or hidden, is seen later or never).
+    pub shown_first: bool,
     /// Per model recipe: its model id (requested when first seen).
     recipe_model: Vec<u32>,
     /// Per recipe: how it draws, once its model is loaded and its
@@ -497,16 +574,24 @@ pub struct Models {
     row_class: Vec<u8>,
     row_recipe: Vec<i32>,
     row_instance: Vec<u32>,
-    /// The rows of some class, in order: all a plan goes over.
-    live: Vec<u32>,
-    /// The row of each instance.
-    instance_row: Vec<u32>,
+    /// By class and recipe, in draw order.
     pub runs: Vec<Run>,
+    /// By run, each with the room it once needed; one that outgrew its room
+    /// left it empty. `live`: how many are drawn.
     pub instances: Vec<ModelInstance>,
-    /// Which instances are monsters (a reflection probe leaves them out).
-    pub monsters: Vec<bool>,
-    /// Bumped when the runs (and with them every instance) are rebuilt.
+    /// Each instance's row.
+    rows: Vec<u32>,
+    live: usize,
+    #[cfg(debug_assertions)]
+    checks: crate::light_table::Checks,
+    /// Scratch: the rows that change runs.
+    moved: Vec<u32>,
+    /// What each instance is of.
+    pub kinds: Vec<Kind>,
+    /// Bumped when the runs and every instance are rebuilt.
     pub plan_version: u64,
+    /// Bumped when some runs are laid out again.
+    pub runs_version: u64,
     /// Instances rewritten since the GPU last took them (a plan rebuild
     /// uploads all of them instead).
     pub dirty: Vec<u32>,
@@ -521,6 +606,7 @@ impl Models {
         Models {
             cache: ModelCache::new(root),
             blocking: false,
+            shown_first: false,
             recipe_model: Vec::new(),
             recipe_draw: Vec::new(),
             materials: Vec::new(),
@@ -533,12 +619,16 @@ impl Models {
             row_class: Vec::new(),
             row_recipe: Vec::new(),
             row_instance: Vec::new(),
-            live: Vec::new(),
-            instance_row: Vec::new(),
             runs: Vec::new(),
-            monsters: Vec::new(),
+            kinds: Vec::new(),
             instances: Vec::new(),
+            rows: Vec::new(),
+            live: 0,
+            #[cfg(debug_assertions)]
+            checks: Default::default(),
+            moved: Vec::new(),
             plan_version: 0,
+            runs_version: 0,
             dirty: Vec::new(),
             version: 0,
             rows_read: 0,
@@ -558,10 +648,11 @@ impl Models {
         self.row_class.clear();
         self.row_recipe.clear();
         self.row_instance.clear();
-        self.live.clear();
-        self.instance_row.clear();
         self.runs.clear();
         self.instances.clear();
+        self.rows.clear();
+        self.kinds.clear();
+        self.live = 0;
         self.dirty.clear();
         self.plan_version += 1;
         self.version += 1;
@@ -569,7 +660,9 @@ impl Models {
 
     /// The model a recipe draws (`EntityTable::model_recipe_id`).
     pub fn model_of(&self, recipe: i32) -> Option<u32> {
-        self.recipe_model.get(usize::try_from(recipe).ok()?).copied()
+        self.recipe_model
+            .get(usize::try_from(recipe).ok()?)
+            .copied()
     }
 
     /// Bring the runs and instances up to date with `table` (Play or Edit)
@@ -596,44 +689,82 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
         picked_slot: Option<u32>,
     ) -> bool {
-        let _stage = fio_prof::count::stage("models (scene)");
         self.rows_read = 0;
         // Recipes seen for the first time: their models are asked for.
         let recipes = table.model_recipes();
-        while self.recipe_model.len() < recipes.len() {
-            let r = &recipes[self.recipe_model.len()];
-            let id = self.cache.request(&r.path);
-            self.recipe_model.push(id);
-            self.recipe_draw.push(None);
+        if self.recipe_model.len() < recipes.len() {
+            let mut shown = vec![!self.shown_first; recipes.len()];
+            let slots = table.visible_slots().take_while(|_| self.shown_first);
+            for row in slots.filter(|&row| !table.hidden(row)) {
+                if let Some(s) = shown.get_mut(table.model_recipe_id(row) as usize) {
+                    *s = true;
+                }
+            }
+            for r in self.recipe_model.len()..recipes.len() {
+                let id = self.cache.ask(&recipes[r].path, shown[r]);
+                self.recipe_model.push(id);
+                self.recipe_draw.push(None);
+            }
+            self.cache.send();
         }
         if self.blocking && self.cache.loading() {
             self.cache.wait();
         }
         self.cache.poll();
+        if !self.cache.loading() && self.cache.waiting.is_empty() {
+            // Every model of this map is here: none is kept for it.
+            model_file::drawing_settled();
+        }
         let cache_version = self.cache.version;
+        let replan = match self.seen {
+            Some((_, p, c, picked)) => p != play || c != cache_version || picked != picked_slot,
+            None => true,
+        };
         let version = table.version();
-        // The rows written since the last plan; every one the first time, or
-        // when Play starts or ends (another set of kinds is drawn).
-        let seen = self.seen.filter(|s| s.1 == play);
-        let mut full = seen.is_none_or(|(_, _, c, picked)| c != cache_version || picked != picked_slot);
-        match seen.and_then(|s| table.changes_since(s.0)) {
-            None => {
-                self.find_rows(table, play);
-                full = true;
-            }
-            Some(rows) => {
-                fio_prof::count::rows(rows.len());
-                for &row in rows {
-                    let row = row as usize;
-                    self.rows_read += 1;
-                    full |= self.file_row(table, row, play);
-                    let at = self.row_instance[row];
-                    if at != u32::MAX && !full {
-                        let mat = self.instances[at as usize].mat;
-                        let inst = instance(table, row, mat, picked_slot == Some(row as u32));
-                        if self.instances[at as usize] != inst {
-                            self.instances[at as usize] = inst;
-                            self.dirty.push(at);
+        let mut full = replan;
+        // The runs that rows leave or join, by class and recipe.
+        let mut stale: Vec<(u8, i32)> = Vec::new();
+        if !full {
+            let (seen_version, _, _, _) = self.seen.expect("seen");
+            match table.changes_since(seen_version) {
+                None => full = true,
+                // (Quicker planned again than run by run.)
+                Some(rows) if rows.len() > table.count().max(1024) => full = true,
+                Some(rows) => {
+                    // (Those of things that came.)
+                    self.row_class.resize(table.count(), NONE);
+                    self.row_recipe.resize(table.count(), -1);
+                    self.row_instance.resize(table.count(), u32::MAX);
+                    for &row in rows {
+                        let row = row as usize;
+                        self.rows_read += 1;
+                        let class = self.classify(table, row, play);
+                        let recipe = table.model_recipe_id(row);
+                        let was = (self.row_class[row], self.row_recipe[row]);
+                        if (class, recipe) != was {
+                            // The editor's own are found by the eye too, and
+                            // a new recipe has no materials yet.
+                            let ready =
+                                |r: i32| matches!(self.recipe_draw.get(r as usize), Some(Some(_)));
+                            if was.0 == EDITOR || class == EDITOR || class != NONE && !ready(recipe)
+                            {
+                                full = true;
+                                break;
+                            }
+                            let keys = [was, (class, recipe)].into_iter();
+                            stale.extend(keys.filter(|k| k.0 != NONE && ready(k.1)));
+                            (self.row_class[row], self.row_recipe[row]) = (class, recipe);
+                            self.moved.push(row as u32);
+                            continue;
+                        }
+                        let at = self.row_instance[row];
+                        if at != u32::MAX {
+                            let mat = self.instances[at as usize].mat;
+                            let inst = instance(table, row, mat, picked_slot == Some(row as u32));
+                            if self.instances[at as usize] != inst {
+                                self.instances[at as usize] = inst;
+                                self.dirty.push(at);
+                            }
                         }
                     }
                 }
@@ -652,7 +783,30 @@ impl Models {
             // Recipes whose model has arrived (or that are new) get their
             // materials before the runs are made.
             self.resolve_recipes(table, textures.as_deref_mut());
-            self.plan(table, eye, picked_slot);
+            self.plan(table, play, eye, picked_slot);
+            self.version += 1;
+            return true;
+        }
+        if !stale.is_empty() {
+            stale.sort_unstable();
+            stale.dedup();
+            let mut moved = std::mem::take(&mut self.moved);
+            moved.sort_unstable();
+            moved.dedup();
+            for (class, recipe) in stale {
+                self.lay_out(table, class, recipe, &moved, picked_slot);
+            }
+            moved.clear();
+            self.moved = moved;
+            self.runs_version += 1;
+            // (More room than rows: laid out tightly.)
+            if self.instances.len() > 1024 + 2 * self.live {
+                self.plan(table, play, eye, picked_slot);
+            }
+            #[cfg(debug_assertions)]
+            if self.checks.due() {
+                self.check(table, play, picked_slot);
+            }
             self.version += 1;
             return true;
         }
@@ -663,8 +817,127 @@ impl Models {
         false
     }
 
-    /// `_entity_visible`'s class of one visible row: not a model row
-    /// (`classify_slots`), no recipe, or fading / editor / opaque.
+    /// Take the models that have come since the last update, and have their
+    /// pictures loaded; the next update draws them. With none: a compare.
+    pub fn take(&mut self, table: &EntityTable, textures: Option<&mut crate::textures::Textures>) {
+        if self.cache.loading() && self.cache.poll() {
+            self.resolve_recipes(table, textures);
+        }
+    }
+
+    /// The runs and instances are what a plan would make them (but for where
+    /// each run lies).
+    #[cfg(debug_assertions)]
+    fn check(&self, table: &EntityTable, play: bool, picked_slot: Option<u32>) {
+        let mut want: Vec<(u8, i32, u32)> = (0..table.count())
+            .map(|row| {
+                (
+                    self.classify(table, row, play),
+                    table.model_recipe_id(row),
+                    row as u32,
+                )
+            })
+            .filter(|k| k.0 < EDITOR || k.0 == FADING)
+            .filter(|k| matches!(self.recipe_draw.get(k.1 as usize), Some(Some(_))))
+            .collect();
+        want.sort_unstable();
+        let runs = self.runs.iter().filter(|r| r.class != EDITOR);
+        let have: Vec<_> = runs
+            .flat_map(|r| {
+                r.instances
+                    .clone()
+                    .map(|i| (r.class, r.recipe, self.rows[i as usize]))
+            })
+            .collect();
+        assert_eq!(have, want, "the models' runs");
+        for &(_, recipe, row) in &want {
+            let at = self.row_instance[row as usize] as usize;
+            let mat = self.recipe_draw[recipe as usize]
+                .as_ref()
+                .expect("drawn")
+                .mat;
+            let fresh = instance(table, row as usize, mat, picked_slot == Some(row));
+            assert_eq!(self.instances[at], fresh, "row {row}'s instance");
+        }
+    }
+
+    /// Lay out one run again: its rows but those of `moved` that left it, and
+    /// those that joined it, in table order. In its old place where it fits;
+    /// what lies before the first change stands.
+    fn lay_out(
+        &mut self,
+        table: &EntityTable,
+        class: u8,
+        recipe: i32,
+        moved: &[u32],
+        picked_slot: Option<u32>,
+    ) {
+        let key = |r: &Run| (r.class, r.recipe);
+        let found = self.runs.binary_search_by(|r| key(r).cmp(&(class, recipe)));
+        let (old, room) = found.map_or((0..0, 0), |i| {
+            (self.runs[i].instances.clone(), self.runs[i].room)
+        });
+        let of = |row: &u32| {
+            let row = *row as usize;
+            (self.row_class[row], self.row_recipe[row]) == (class, recipe)
+        };
+        let gone = |row: &u32| moved.binary_search(row).is_ok();
+        let stays = self.rows[old.start as usize..old.end as usize].iter();
+        let mut rows: Vec<u32> = stays.filter(|r| !gone(r)).copied().collect();
+        rows.extend(moved.iter().filter(|r| of(r)));
+        rows.sort_unstable();
+        self.rows_read += rows.len();
+        let n = rows.len() as u32;
+        let (start, room) = if n <= room {
+            (old.start, room)
+        } else {
+            (self.instances.len() as u32, n + n / 4)
+        };
+        self.live = self.live + rows.len() - old.len();
+        for &row in moved.iter().filter(|r| !of(r)) {
+            let at = self.row_instance[row as usize];
+            if old.contains(&at) {
+                self.row_instance[row as usize] = u32::MAX;
+            }
+        }
+        let draw = self.recipe_draw[recipe as usize].clone().expect("drawn");
+        let place = |i: u32| (start + i) as usize;
+        if place(room) > self.instances.len() {
+            let blank = bytemuck::Zeroable::zeroed();
+            self.instances.resize(place(room), blank);
+            self.rows.resize(place(room), u32::MAX);
+            self.kinds.resize(place(room), Kind::default());
+        }
+        for (i, &row) in (0..n).zip(&rows) {
+            let at = place(i);
+            if self.rows[at] == row && self.row_instance[row as usize] == at as u32 && !gone(&row) {
+                continue;
+            }
+            self.rows[at] = row;
+            self.row_instance[row as usize] = at as u32;
+            self.kinds[at] = Kind::of(table, row as usize, draw.model);
+            self.instances[at] = instance(table, row as usize, draw.mat, picked_slot == Some(row));
+            self.dirty.push(at as u32);
+        }
+        let run = Run {
+            class,
+            recipe,
+            room,
+            model: draw.model,
+            instances: start..start + n,
+            opaque: draw.opaque,
+            clear: draw.clear,
+        };
+        match found {
+            Ok(i) if n == 0 => {
+                self.runs.remove(i);
+            }
+            Ok(i) => self.runs[i] = run,
+            Err(i) if n > 0 => self.runs.insert(i, run),
+            Err(_) => {}
+        }
+    }
+
     /// Draw none of `rows`: what the editor's view filters hide.
     pub fn leave_out(&mut self, rows: &std::collections::HashSet<u32>) {
         if self.left_out != *rows {
@@ -673,68 +946,10 @@ impl Models {
         }
     }
 
-    /// Every row's class and recipe, and the live ones.
-    fn find_rows(&mut self, table: &EntityTable, play: bool) {
-        let n = table.count();
-        fio_prof::count::rows(n);
-        self.live.clear();
-        self.instance_row.clear();
-        self.row_class.clear();
-        self.row_recipe.clear();
-        self.row_instance.clear();
-        self.row_instance.resize(n, u32::MAX);
-        for row in 0..n {
-            let class = self.classify(table, row, play);
-            self.row_class.push(class);
-            self.row_recipe.push(table.model_recipe_id(row));
-            if class != NONE {
-                self.live.push(row as u32);
-            }
-        }
-    }
-
-    /// The rows as filed, against every row gone over.
-    #[cfg(debug_assertions)]
-    pub(crate) fn check(&self, table: &EntityTable) {
-        let Some((version, play, _, _)) = self.seen.filter(|s| s.0 == table.version()) else {
-            return;
-        };
-        let mut live = Vec::new();
-        for row in 0..table.count() {
-            let class = self.classify(table, row, play);
-            assert_eq!(self.row_class[row], class, "row {row} at {version}");
-            assert_eq!(self.row_recipe[row], table.model_recipe_id(row));
-            if class != NONE {
-                live.push(row as u32);
-            }
-            let at = self.row_instance[row];
-            assert!(at == u32::MAX || self.instance_row[at as usize] == row as u32);
-        }
-        assert_eq!(self.live, live, "the model rows");
-        assert_eq!(self.instances.len(), self.instance_row.len());
-        for (i, &row) in self.instances.iter().zip(&self.instance_row) {
-            let row = row as usize;
-            assert_eq!(*i, instance(table, row, i.mat, i.pick != [0.0; 4]), "row {row}");
-        }
-    }
-
-    /// A written row's class and recipe; whether that is another run's.
-    fn file_row(&mut self, table: &EntityTable, row: usize, play: bool) -> bool {
-        let now = (self.classify(table, row, play), table.model_recipe_id(row));
-        if now == (self.row_class[row], self.row_recipe[row]) {
-            return false;
-        }
-        (self.row_class[row], self.row_recipe[row]) = now;
-        match self.live.binary_search(&(row as u32)) {
-            Ok(at) if now.0 == NONE => drop(self.live.remove(at)),
-            Err(at) if now.0 != NONE => self.live.insert(at, row as u32),
-            _ => {}
-        }
-        true
-    }
-
+    /// `_entity_visible`'s class of one visible row: not a model row
+    /// (`classify_slots`), no recipe, or fading / editor / opaque.
     fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
-        if !table.is_visible(row) || self.left_out.contains(&(row as u32)) {
+        if !table.visible(row) || self.left_out.contains(&(row as u32)) {
             return NONE;
         }
         let bits = table.class_bits(row);
@@ -753,7 +968,6 @@ impl Models {
     }
 
     fn editor_inside(&self, table: &EntityTable, eye: [f64; 3]) -> Vec<u32> {
-        fio_prof::count::rows(self.editor_rows.len());
         let around = |row: &&u32| editor_model_around(table.pos(**row as usize), eye);
         self.editor_rows.iter().filter(around).copied().collect()
     }
@@ -767,7 +981,6 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
     ) {
         let recipes = table.model_recipes();
-        fio_prof::count::rows(recipes.len());
         let grown_from = self.materials.len();
         // The groups' image files, decoded together in the background.
         if let Some(t) = textures.as_deref_mut() {
@@ -909,28 +1122,36 @@ impl Models {
     /// The runs and every instance, from scratch (`_entity_visible` +
     /// `_model_plan`): each class's rows sorted into runs by recipe
     /// (stable: table order within a run), runs in recipe order.
-    fn plan(&mut self, table: &EntityTable, eye: [f64; 3], picked_slot: Option<u32>) {
-        fio_prof::count::rows(self.live.len());
-        for row in self.instance_row.drain(..) {
-            self.row_instance[row as usize] = u32::MAX;
-        }
+    fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3], picked_slot: Option<u32>) {
+        let n = table.count();
+        self.rows_read += n;
+        self.moved.clear();
+        self.row_class.clear();
+        self.row_recipe.clear();
+        self.row_instance.clear();
+        self.row_instance.resize(n, u32::MAX);
         self.editor_rows.clear();
         let mut classes: [Vec<(i32, usize)>; 3] = Default::default();
-        for &row in &self.live {
-            let row = row as usize;
-            let class = self.row_class[row];
+        for row in 0..n {
+            let class = self.classify(table, row, play);
+            self.row_class.push(class);
+            self.row_recipe.push(table.model_recipe_id(row));
             if class == EDITOR {
                 self.editor_rows.push(row as u32);
                 if editor_model_around(table.pos(row), eye) {
                     continue;
                 }
             }
-            classes[class as usize].push((self.row_recipe[row], row));
+            if class != NONE {
+                classes[class as usize].push((table.model_recipe_id(row), row));
+            }
         }
         self.inside = self.editor_inside(table, eye);
         self.runs.clear();
         self.instances.clear();
-        self.monsters.clear();
+        self.kinds.clear();
+        self.rows.clear();
+        self.live = 0;
         self.dirty.clear();
         for (class, rows) in classes.iter_mut().enumerate() {
             rows.sort_by_key(|&(recipe, _)| recipe);
@@ -945,8 +1166,8 @@ impl Models {
                     let first = self.instances.len() as u32;
                     for &(_, row) in &rows[i..j] {
                         self.row_instance[row] = self.instances.len() as u32;
-                        self.instance_row.push(row as u32);
-                        self.monsters.push(table.class_bits(row) & ENT_MONSTER != 0);
+                        self.rows.push(row as u32);
+                        self.kinds.push(Kind::of(table, row, draw.model));
                         self.instances.push(instance(
                             table,
                             row,
@@ -956,6 +1177,8 @@ impl Models {
                     }
                     self.runs.push(Run {
                         class: class as u8,
+                        recipe,
+                        room: self.instances.len() as u32 - first,
                         model: draw.model,
                         instances: first..self.instances.len() as u32,
                         opaque: draw.opaque.clone(),
@@ -965,6 +1188,7 @@ impl Models {
                 i = j;
             }
         }
+        self.live = self.instances.len();
         self.plan_version += 1;
     }
 }

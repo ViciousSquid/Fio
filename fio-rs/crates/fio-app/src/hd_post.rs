@@ -20,6 +20,7 @@
 //! bottom left): `gl_uv`, `gl_frag` and `depth_at` convert, so dithers,
 //! spirals and the grain land on the same pixels as Python's.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::hd::Effects;
 
 /// The surfaces' data beside the HDR colour (`postfx._postfx_allocate`:
@@ -151,15 +152,24 @@ fn tone(x: vec3<f32>) -> vec3<f32> {
     colour = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(colour, select(dot(colour, vec3<f32>(0.299, 0.587, 0.114)), 1.0, u.fxaa.w > 0.5));
 }
-fn at(uv: vec2<f32>) -> vec4<f32> { return textureSampleLevel(t0, lin, uv, 0.0); }
+// Whether t0 has its luma in alpha, as compose_fs leaves it. Classic's
+// picture has not (`EdgeFilter`): worked out here, its own alpha kept.
+const LUMA_IN_ALPHA: bool = true;
+fn with_luma(t: vec4<f32>) -> vec4<f32> {
+    if (LUMA_IN_ALPHA) { return t; }
+    return vec4<f32>(t.rgb, dot(t.rgb, vec3<f32>(0.299, 0.587, 0.114)));
+}
+fn at(uv: vec2<f32>) -> vec4<f32> { return with_luma(textureSampleLevel(t0, lin, uv, 0.0)); }
 // A pixel exactly (clamped to the picture, as the clamp sampler is).
 fn px(q: vec2<i32>) -> vec4<f32> {
-    return textureLoad(t0, clamp(q, vec2<i32>(0), vec2<i32>(textureDimensions(t0)) - 1), 0);
+    return with_luma(textureLoad(t0, clamp(q, vec2<i32>(0), vec2<i32>(textureDimensions(t0)) - 1), 0));
 }
 @fragment fn fxaa_fs(i: FO) -> @location(0) vec4<f32> {
     let q = vec2<i32>(i.pos.xy);
     let centre = px(q);
-    if (u.fxaa.z < 0.5) { return vec4<f32>(centre.rgb, 1.0); }
+    var alpha = 1.0;
+    if (!LUMA_IN_ALPHA) { alpha = textureLoad(t0, q, 0).a; }
+    if (u.fxaa.z < 0.5) { return vec4<f32>(centre.rgb, alpha); }
     let tx = u.fxaa.xy;
     let luma_nw = px(q + vec2<i32>(-1, -1)).a;
     let luma_ne = px(q + vec2<i32>(1, -1)).a;
@@ -168,15 +178,15 @@ fn px(q: vec2<i32>) -> vec4<f32> {
     let luma_m = centre.a;
     let luma_min = min(luma_m, min(min(luma_nw, luma_ne), min(luma_sw, luma_se)));
     let luma_max = max(luma_m, max(max(luma_nw, luma_ne), max(luma_sw, luma_se)));
-    if (luma_max - luma_min < max(0.0312, luma_max * 0.125)) { return vec4<f32>(centre.rgb, 1.0); }
+    if (luma_max - luma_min < max(0.0312, luma_max * 0.125)) { return vec4<f32>(centre.rgb, alpha); }
     var dir = vec2<f32>(-((luma_nw + luma_ne) - (luma_sw + luma_se)), (luma_nw + luma_sw) - (luma_ne + luma_se));
     let reduce = max((luma_nw + luma_ne + luma_sw + luma_se) * 0.03125, 0.0078125);
     let scale = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
     dir = clamp(dir * scale, vec2<f32>(-8.0), vec2<f32>(8.0)) * tx;
     let a = 0.5 * (at(i.uv + dir * (1.0 / 3.0 - 0.5)) + at(i.uv + dir * (2.0 / 3.0 - 0.5)));
     let b = a * 0.5 + 0.25 * (at(i.uv - dir * 0.5) + at(i.uv + dir * 0.5));
-    if (b.a < luma_min || b.a > luma_max) { return vec4<f32>(a.rgb, 1.0); }
-    return vec4<f32>(b.rgb, 1.0);
+    if (b.a < luma_min || b.a > luma_max) { return vec4<f32>(a.rgb, alpha); }
+    return vec4<f32>(b.rgb, alpha);
 }
 "#;
 
@@ -255,7 +265,11 @@ impl Frame {
                 (512f64.log2() - if self.probe > 0.0 { 3.0 } else { 2.0 }) as f32,
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
             ],
-            if self.probe > 0.0 { [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0] } else { [0.0, fx.ssr_steps as f32, 1.0, 0.0] },
+            if self.probe > 0.0 {
+                [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0]
+            } else {
+                [0.0, fx.ssr_steps as f32, 1.0, 0.0]
+            },
             [indoor[0], indoor[1], indoor[2], 0.0],
             [fallback[0], fallback[1], fallback[2], 0.0],
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
@@ -299,18 +313,18 @@ impl Frame {
 }
 
 struct Pipes {
-    ao: wgpu::RenderPipeline,
-    ao_blur: wgpu::RenderPipeline,
-    mip0: wgpu::RenderPipeline,
-    mip: wgpu::RenderPipeline,
-    resolve: wgpu::RenderPipeline,
-    bloom_down0: wgpu::RenderPipeline,
-    bloom_down: wgpu::RenderPipeline,
-    bloom_up: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
-    compose_ldr: wgpu::RenderPipeline,
-    compose_out: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
+    ao: crate::later::RenderPipeline,
+    ao_blur: crate::later::RenderPipeline,
+    mip0: crate::later::RenderPipeline,
+    mip: crate::later::RenderPipeline,
+    resolve: crate::later::RenderPipeline,
+    bloom_down0: crate::later::RenderPipeline,
+    bloom_down: crate::later::RenderPipeline,
+    bloom_up: crate::later::RenderPipeline,
+    shafts: crate::later::RenderPipeline,
+    compose_ldr: crate::later::RenderPipeline,
+    compose_out: crate::later::RenderPipeline,
+    fxaa: crate::later::RenderPipeline,
 }
 
 /// Advanced's full-screen passes and what they share.
@@ -363,7 +377,7 @@ fn level_view(t: &wgpu::Texture, level: u32) -> wgpu::TextureView {
 
 impl Post {
     pub fn new(
-        device: &wgpu::Device,
+        device: &crate::later::Device,
         hdr_format: wgpu::TextureFormat,
         out_format: wgpu::TextureFormat,
         env: wgpu::TextureView,
@@ -435,16 +449,16 @@ impl Post {
             immediate_size: 0,
         });
         let pipe = |fs: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some(fs),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("full_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
@@ -497,12 +511,7 @@ impl Post {
         Post {
             layout,
             pipes,
-            ubuf: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("hd post"),
-                size: (PU_FLOATS * 4) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            ubuf: uniform_buffer(device),
             lin: sampler(wgpu::AddressMode::ClampToEdge),
             rep: sampler(wgpu::AddressMode::Repeat),
             noise,
@@ -518,6 +527,16 @@ impl Post {
         t: [Option<&wgpu::TextureView>; 5],
         depth: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
+        self.bind_with(device, &self.ubuf, t, depth)
+    }
+
+    fn bind_with(
+        &self,
+        device: &wgpu::Device,
+        ubuf: &wgpu::Buffer,
+        t: [Option<&wgpu::TextureView>; 5],
+        depth: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         let tv = |k: usize| wgpu::BindingResource::TextureView(t[k].unwrap_or(&self.dummy));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hd post"),
@@ -525,7 +544,7 @@ impl Post {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: self.ubuf.as_entire_binding(),
+                    resource: ubuf.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -719,7 +738,7 @@ impl Post {
                 full(enc, "hd bloom up", &x.bloom[k - 1], None, |pass| {
                     pass.set_pipeline(&p.bloom_up);
                     pass.set_bind_group(0, &x.bg.bloom[k], &[]);
-                    pass.draw(0..3, 0..1);
+                    pass.draw_list(0..3, 0..1);
                 });
             }
         }
@@ -741,6 +760,94 @@ impl Post {
     }
 }
 
+/// FXAA over Classic's finished picture (the console's `antialiasing 1`):
+/// [`Post`]'s own shader, reading a picture without luma in its alpha. Made
+/// when first asked for.
+pub struct EdgeFilter {
+    pipe: crate::later::RenderPipeline,
+    format: wgpu::TextureFormat,
+}
+
+/// The picture Classic draws into while the filter is on, and its reading.
+pub struct EdgeTarget {
+    pub view: wgpu::TextureView,
+    bind: wgpu::BindGroup,
+}
+
+impl EdgeFilter {
+    pub fn new(device: &wgpu::Device, post: &Post, format: wgpu::TextureFormat) -> EdgeFilter {
+        let own = "const LUMA_IN_ALPHA: bool = ";
+        let wgsl = [POST_COMMON, FINISH_WGSL]
+            .concat()
+            .replace(&format!("{own}true"), &format!("{own}false"));
+        let device = crate::later::Device::new(device);
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("edge filter"),
+            source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("edge filter"),
+            bind_group_layouts: &[Some(&post.layout)],
+            immediate_size: 0,
+        });
+        let pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("edge filter"),
+            layout: Some(&layout),
+            vertex: crate::later::VertexState {
+                module: &module,
+                entry_point: Some("full_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: &module,
+                entry_point: Some("fxaa_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        EdgeFilter { pipe, format }
+    }
+
+    /// A picture of `size` for the view whose depth is `depth` (bound, not
+    /// read).
+    pub fn target(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        post: &Post,
+        size: [u32; 2],
+        depth: &wgpu::TextureView,
+    ) -> EdgeTarget {
+        let view = texture(device, size, self.format, 1).create_view(&Default::default());
+        // Of the block the shader reads `fxaa` alone, the last row.
+        let mut u = [0.0f32; PU_FLOATS];
+        u[PU_FLOATS - 4..].copy_from_slice(&[1.0 / size[0] as f32, 1.0 / size[1] as f32, 1.0, 0.0]);
+        let ubuf = uniform_buffer(device);
+        queue.write_buffer(&ubuf, 0, bytemuck::cast_slice(&u));
+        let bind = post.bind_with(device, &ubuf, [Some(&view), None, None, None, None], depth);
+        EdgeTarget { view, bind }
+    }
+
+    pub fn draw(&self, enc: &mut wgpu::CommandEncoder, from: &EdgeTarget, out: &wgpu::TextureView) {
+        draw(enc, "edge filter", out, &self.pipe, &from.bind);
+    }
+}
+
+fn uniform_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("hd post"),
+        size: (PU_FLOATS * 4) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 /// One full-screen pass into `view`: cleared to `clear`, or loaded.
 fn full(
     enc: &mut wgpu::CommandEncoder,
@@ -749,7 +856,7 @@ fn full(
     clear: Option<wgpu::Color>,
     body: impl FnOnce(&mut wgpu::RenderPass<'_>),
 ) {
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,
@@ -776,7 +883,7 @@ fn draw(
     full(enc, label, view, Some(wgpu::Color::BLACK), |pass| {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     });
 }
 
@@ -901,7 +1008,7 @@ mod tests {
         let mut enc = device.create_command_encoder(&Default::default());
         post.begin(queue, &frame);
         {
-            let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let _pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {
@@ -985,7 +1092,14 @@ mod tests {
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
-        let mut post = Post::new(&device, HDR, OUT, env, crate::hd_env::noise_texture(&device, &queue));
+        let later = crate::later::Device::new(&device);
+        let mut post = Post::new(
+            &later,
+            HDR,
+            OUT,
+            env,
+            crate::hd_env::noise_texture(&device, &queue),
+        );
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
         let none = Effects {
             bloom: 0.0,

@@ -98,7 +98,8 @@ impl App {
 
     /// What the app adds to the snapshot: the renderer, the timings, the
     /// GPU pools and work counters.
-    pub(crate) fn debug_tables_extras(&self) -> Extras {
+    /// `drawn`: the last frame's figures, if they are known.
+    pub(crate) fn debug_tables_extras(&self, drawn: Option<fio_app::drawn::Drawn>) -> Extras {
         let mut lines: Vec<String> = self
             .scene
             .stats()
@@ -134,8 +135,8 @@ impl App {
         ]);
         Extras {
             renderer: self.renderer.name().to_string(),
-            draw_calls: 0,
-            visible_triangles: self.scene.triangle_count() as u64,
+            draw_calls: drawn.map(|d| d.draws.into()),
+            visible_triangles: drawn.map(|d| d.tris),
             timings: vec![
                 ("tick".into(), self.ui.sim_ms),
                 ("paint".into(), self.ui.render_ms),
@@ -158,7 +159,14 @@ impl App {
         self.whole_world();
         self.debug_tables_copy();
         let snap = self.ui.tables.snap.clone().ok_or("no tables copied")?;
-        let bytes = fio_sim::debug_tables::export_zip(&snap, &self.debug_tables_extras())?;
+        // The views as they were drawn last, drawn once more to be counted.
+        let (views, chunks) = (
+            self.last_views.clone(),
+            self.scene.pools.brush_chunks.clone(),
+        );
+        let drawn = self.gfx_home().and_then(|g| g.figures_now(&views, &chunks));
+        let extras = self.debug_tables_extras(drawn.map(|f| f.drawn));
+        let bytes = fio_sim::debug_tables::export_zip(&snap, &extras)?;
         std::fs::write(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(bytes.len())
     }
@@ -175,7 +183,7 @@ impl App {
         }
         // Keep refreshing while open (Python's timer).
         ctx.request_repaint_after(Duration::from_millis(250));
-        let extras = self.debug_tables_extras();
+        let extras = self.debug_tables_extras(self.sysmon.monitor.shown().map(|c| c.drawn));
         let mut open = true;
         let mut export = false;
         let at = self.beside_3d(ctx, egui::vec2(900.0, 560.0));

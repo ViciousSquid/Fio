@@ -30,10 +30,13 @@ use fio_geometry::placement::{authored_box, rotation_matrix, Rot3, Runtime};
 use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
+use crate::model_rotate::Rotations;
 use crate::movers::MoverTable;
 use crate::players::Players;
+use crate::watch::{Watch, CARRIED};
 use crate::writes::WriteLog;
 
 pub const GROUP_KEY: &str = "brush_group";
@@ -144,6 +147,13 @@ struct Link {
 #[derive(Clone, Debug, Default)]
 pub struct Groups {
     links: Vec<Link>,
+    /// Each leader's link.
+    link_of: FastMap<Handle, u32>,
+    /// The mover table's generation when it was last asked who moved.
+    asked: Option<u64>,
+    /// Scratch: the leaders that moved, and their links.
+    moved: Vec<Handle>,
+    due: Vec<u32>,
     /// `_leader_of`: each carried entity's leader.
     leader_of: Vec<(Handle, Handle)>,
     /// The collision proxies of the carried or turning solid models.
@@ -258,9 +268,11 @@ impl Groups {
             leader_of.push((th, world.brushes.handle(leader)));
         }
         Groups {
+            link_of: links.iter().zip(0..).map(|(l, i)| (l.leader, i)).collect(),
             links,
             leader_of,
             models: CarriedModels::default(),
+            ..Groups::default()
         }
     }
 
@@ -268,8 +280,14 @@ impl Groups {
         self.links.is_empty() && self.models.items.is_empty()
     }
 
+    /// The entities a leader carries.
+    pub fn carried_things(&self) -> std::collections::HashSet<Handle> {
+        self.leader_of.iter().map(|&(t, _)| t).collect()
+    }
+
     /// `carry_models(proxies)` (`CarriedModels.carry`): the solid scenery
-    /// proxies of a carried entity, or of a model turning by Rotate, become
+    /// proxies of a carried entity, or of a model turning by Rotate
+    /// (`scenery.carried`), become
     /// movers: their records (`scenery.records`) get `is_mover` and the
     /// `_carried_travel` the grid files them for. Before the grid takes them.
     pub fn carry_models(
@@ -280,7 +298,9 @@ impl Groups {
         solver: &dyn Solver,
     ) {
         self.models.items.clear();
-        for (i, &thing) in scenery.things.iter().enumerate() {
+        self.models.all = true;
+        for &i in &scenery.carried {
+            let thing = scenery.things[i];
             let Some(row) = world.things.row(thing) else {
                 continue;
             };
@@ -359,7 +379,18 @@ impl Groups {
         players: &mut Players,
     ) {
         use fio_physics::MoverRuntime;
-        for link in &mut self.links {
+        self.due.clear();
+        if table.take_moved_since(&mut self.asked, &mut self.moved) {
+            let links = self.moved.iter().filter_map(|h| self.link_of.get(h));
+            self.due.extend(links);
+        } else {
+            self.due.extend(0..self.links.len() as u32);
+        }
+        self.due.sort_unstable();
+        self.due.dedup();
+        for &i in &self.due {
+            let link = &mut self.links[i as usize];
+            fio_prof::tally::rows(1);
             let Some(now) = table.position_of(link.leader) else {
                 continue;
             };
@@ -401,10 +432,15 @@ impl Groups {
     }
 }
 
+/// Whether the thing's model turns by Rotate.
+pub(crate) fn turns(props: &Map) -> bool {
+    truthy(props, "rotate_enabled") && truthy(props, "model_path")
+}
+
 /// `_turn_basis(thing)`: the rows of a Rotate model's authored rotation, or
 /// `None` for one that does not turn.
 fn turn_basis(props: &Map) -> Option<Rot3> {
-    if !truthy(props, "rotate_enabled") || !truthy(props, "model_path") {
+    if !turns(props) {
         return None;
     }
     let rotation = props.get("rotation").and_then(Value::as_vec3);
@@ -497,13 +533,25 @@ pub struct CarriedModel {
 #[derive(Clone, Debug, Default)]
 pub struct CarriedModels {
     pub items: Vec<CarriedModel>,
+    /// The items were made or put back: all of them are looked at next.
+    pub all: bool,
+    of: FastMap<Handle, u32>,
+    /// Scratch: what was moved or turned, and its items.
+    told: Vec<Handle>,
+    due: Vec<u32>,
 }
 
 impl CarriedModels {
     /// The things that left the world are carried no more; the mesh proxies
     /// now are `meshes`, the first of them at `base` in the mesh world.
-    pub fn forget(&mut self, gone: impl Fn(Handle) -> bool, meshes: &[fio_physics::MeshProxy], base: usize) {
+    pub fn forget(
+        &mut self,
+        gone: impl Fn(Handle) -> bool,
+        meshes: &[fio_physics::MeshProxy],
+        base: usize,
+    ) {
         self.items.retain(|i| !gone(i.thing));
+        self.all = true;
         for item in &mut self.items {
             if let Some((at, _)) = &mut item.mesh {
                 if let Some(now) = meshes.iter().position(|m| m.source == item.handle) {
@@ -513,6 +561,26 @@ impl CarriedModels {
         }
     }
 
+    /// Which items are to be looked at: those whose model has moved or
+    /// turned since the last call, or all of them.
+    fn find(&mut self, watch: &mut Watch, rotations: &mut Rotations) {
+        self.due.clear();
+        let told = watch.take(CARRIED, &mut self.told);
+        let filed = |h: &Handle| self.of.get(h).copied();
+        self.due.extend(self.told.iter().filter_map(filed));
+        rotations.take_turned(&mut self.told);
+        self.due.extend(self.told.iter().filter_map(filed));
+        if !told || std::mem::take(&mut self.all) {
+            let items = self.items.iter().zip(0..);
+            self.of = items.map(|(m, i)| (m.thing, i)).collect();
+            self.items.iter().for_each(|m| watch.add(CARRIED, m.thing));
+            self.due = (0..self.items.len() as u32).collect();
+        }
+        self.due.sort_unstable();
+        self.due.dedup();
+        fio_prof::tally::rows(self.due.len());
+    }
+
     /// `follow(players)`: place each proxy where its model is drawn
     /// now (its thing's position; its Rotate angle, `angle_of`); a player
     /// standing on one goes with the surface under them. Whether any moved.
@@ -520,20 +588,25 @@ impl CarriedModels {
         &mut self,
         table: &mut MoverTable,
         world: &World,
-        angle_of: impl Fn(Handle) -> Option<(f64, u8)>,
+        watch: &mut Watch,
+        rotations: &mut Rotations,
         meshes: &mut fio_physics::MeshWorld,
         grid: &mut fio_physics::SpatialGrid,
         players: &mut Players,
     ) -> bool {
         let mut changed = false;
-        for item in &mut self.items {
+        self.find(watch, rotations);
+        for &i in &self.due {
+            let item = &mut self.items[i as usize];
             let Some(row) = world.things.row(item.thing) else {
                 continue;
             };
             let p = world.things.pos[row];
             let pos = [p.x, p.y, p.z];
             let (angle, axis_index) = match item.basis {
-                Some(_) => angle_of(item.thing)
+                Some(_) => rotations
+                    .of(item.thing)
+                    .map(|r| (r.motion.angle, r.axis))
                     .map(|(a, x)| (if a.is_finite() { a } else { 0.0 }, x))
                     .unwrap_or((0.0, item.axis)),
                 None => (0.0, item.axis),
@@ -587,8 +660,17 @@ impl CarriedModels {
                     )
                 }
             };
-            for rider in players.iter_mut().filter(|r| r.ground() == Some(item.handle)) {
-                carry_rider(&mut rider.body, was.0, item.was_turn.as_ref(), pos, turn.as_ref());
+            for rider in players
+                .iter_mut()
+                .filter(|r| r.ground() == Some(item.handle))
+            {
+                carry_rider(
+                    &mut rider.body,
+                    was.0,
+                    item.was_turn.as_ref(),
+                    pos,
+                    turn.as_ref(),
+                );
             }
             item.was_turn = turn;
             changed = true;

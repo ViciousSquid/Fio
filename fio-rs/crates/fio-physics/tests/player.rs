@@ -60,7 +60,12 @@ fn a_solid_wall_stops_horizontal_movement() {
 #[test]
 fn a_non_solid_brush_never_stops_horizontal_movement() {
     for grid in [false, true] {
-        for props in [vec![("is_water", t())], vec![("hidden", t())], vec![("disabled", t())], vec![("is_trigger", t())]] {
+        for props in [
+            vec![("is_water", t())],
+            vec![("hidden", t())],
+            vec![("disabled", t())],
+            vec![("is_trigger", t())],
+        ] {
             assert!(walked_into(&props, grid) > 80.0, "{props:?} grid={grid}");
         }
     }
@@ -69,13 +74,27 @@ fn a_non_solid_brush_never_stops_horizontal_movement() {
 // test_a_hidden_mover_blocks_neither_axis
 #[test]
 fn a_hidden_mover_blocks_neither_axis() {
-    let mover = box_brush("lift", [100.0, 0.0, 0.0], [40.0, 200.0, 400.0], &[("is_mover", t()), ("hidden", t())]);
+    let mover = box_brush(
+        "lift",
+        [100.0, 0.0, 0.0],
+        [40.0, 200.0, 400.0],
+        &[("is_mover", t()), ("hidden", t())],
+    );
     let w = world_of(vec![mover]);
     let grid = SpatialGrid::new(); // an empty grid, as the Python test passes
     let mut p = player_at(0.0, 0.0, 0.0);
     p.physics_enabled = false;
     let movers = vec![handle(&w, "lift")];
-    let scene = Scene { world: &w, grid: Some(&grid), movers: &movers, doors: &[], runtime: &Still, terrain: None, solver: &Solve, gravity: None, zero_g: false };
+    let scene = Scene {
+        world: &w,
+        grid: Some(&grid),
+        moving: &fio_physics::Moving::new(&movers, &[]),
+        runtime: &Still,
+        terrain: None,
+        solver: &Solve,
+        gravity: None,
+        zero_g: false,
+    };
     for _ in 0..30 {
         p.update(DT, mv(1.0, 0.0), &scene);
     }
@@ -105,9 +124,19 @@ fn the_player_lands_on_a_floor() {
 // test_the_player_falls_through_a_non_solid_floor
 #[test]
 fn the_player_falls_through_a_non_solid_floor() {
-    for props in [vec![("is_water", t())], vec![("hidden", t())], vec![("is_trigger", t())]] {
+    for props in [
+        vec![("is_water", t())],
+        vec![("hidden", t())],
+        vec![("is_trigger", t())],
+    ] {
         let mut p = player_at(0.0, 200.0, 0.0);
-        run(&mut p, &[floor_brush(&props)], 60, MoveInput::default(), false);
+        run(
+            &mut p,
+            &[floor_brush(&props)],
+            60,
+            MoveInput::default(),
+            false,
+        );
         assert!(!p.on_ground);
         assert!((p.pos.y as f64) < 100.0);
     }
@@ -118,9 +147,20 @@ fn the_player_falls_through_a_non_solid_floor() {
 fn a_step_is_climbed_and_a_wall_is_not() {
     let top = -100.0 + 20.0;
     let walk_into = |height: f64| {
-        let obstacle = box_brush("step", [120.0, top + height * 0.5 - 20.0, 0.0], [60.0, height, 400.0], &[]);
+        let obstacle = box_brush(
+            "step",
+            [120.0, top + height * 0.5 - 20.0, 0.0],
+            [60.0, height, 400.0],
+            &[],
+        );
         let mut p = player_at(0.0, 0.0, 0.0);
-        run(&mut p, &[floor_brush(&[]), obstacle], 120, mv(1.0, 0.0), false);
+        run(
+            &mut p,
+            &[floor_brush(&[]), obstacle],
+            120,
+            mv(1.0, 0.0),
+            false,
+        );
         p
     };
     assert!(walk_into(24.0).pos.x as f64 > 100.0);
@@ -130,17 +170,35 @@ fn a_step_is_climbed_and_a_wall_is_not() {
 // --- Waterjump ----------------------------------------------------------------------------
 
 fn waterjump_rise(ledge: Option<&[(&str, Value)]>) -> f64 {
-    let pool = box_brush("pool", [0.0; 3], [400.0, 200.0, 400.0], &[("is_water", t())]);
+    let pool = box_brush(
+        "pool",
+        [0.0; 3],
+        [400.0, 200.0, 400.0],
+        &[("is_water", t())],
+    );
     let mut brushes = vec![pool];
     if let Some(props) = ledge {
-        brushes.push(box_brush("ledge", [260.0, -90.0, 0.0], [120.0, 260.0, 400.0], props));
+        brushes.push(box_brush(
+            "ledge",
+            [260.0, -90.0, 0.0],
+            [120.0, 260.0, 400.0],
+            props,
+        ));
     }
     let w = world_of(brushes);
     let r = Run::new(&w);
     let mut p = player_at(150.0, 0.0, 0.0);
     r.frames(&mut p, 1, MoveInput::default());
     assert!(p.in_water);
-    r.frames(&mut p, 1, MoveInput { x: 1.0, jump: true, ..Default::default() });
+    r.frames(
+        &mut p,
+        1,
+        MoveInput {
+            x: 1.0,
+            jump: true,
+            ..Default::default()
+        },
+    );
     p.velocity.y as f64
 }
 
@@ -149,7 +207,11 @@ fn waterjump_rise(ledge: Option<&[(&str, Value)]>) -> f64 {
 #[test]
 fn waterjump() {
     assert!(waterjump_rise(Some(&[])) > waterjump_rise(None) + 100.0);
-    for props in [vec![("hidden", t())], vec![("is_trigger", t())], vec![("is_water", t())]] {
+    for props in [
+        vec![("hidden", t())],
+        vec![("is_trigger", t())],
+        vec![("is_water", t())],
+    ] {
         assert_eq!(waterjump_rise(Some(&props)), waterjump_rise(None));
     }
 }
@@ -162,7 +224,9 @@ struct Fixture {
 
 impl Fixture {
     fn floor() -> Self {
-        Fixture { w: world_of(vec![floor_brush(&[])]) }
+        Fixture {
+            w: world_of(vec![floor_brush(&[])]),
+        }
     }
     fn run(&self, p: &mut Player, n: usize, input: MoveInput) {
         Run::new(&self.w).frames(p, n, input);
@@ -183,7 +247,15 @@ fn held_sprint() {
     f.run(&mut p, 60, mv(0.0, 1.0));
     let normal = hspeed(&p);
     assert!(normal > p.speed * 0.9);
-    f.run(&mut p, 60, MoveInput { z: 1.0, sprint: true, ..Default::default() });
+    f.run(
+        &mut p,
+        60,
+        MoveInput {
+            z: 1.0,
+            sprint: true,
+            ..Default::default()
+        },
+    );
     let sprint = hspeed(&p);
     assert!(sprint > normal * 1.4);
     assert!(sprint <= p.speed * 1.5 + 1.0);
@@ -222,7 +294,15 @@ fn air_movement_keeps_momentum() {
     let mut p = f.settled();
     f.run(&mut p, 60, mv(0.0, 1.0));
     let fwd = hspeed(&p);
-    f.run(&mut p, 1, MoveInput { z: 1.0, jump: true, ..Default::default() });
+    f.run(
+        &mut p,
+        1,
+        MoveInput {
+            z: 1.0,
+            jump: true,
+            ..Default::default()
+        },
+    );
     assert!(!p.on_ground);
     f.run(&mut p, 6, mv(1.0, 0.0));
     assert!(p.velocity.x > 0.0);
@@ -234,7 +314,10 @@ fn air_movement_keeps_momentum() {
 fn holding_jump_does_not_bunny_hop() {
     let f = Fixture::floor();
     let mut p = f.settled();
-    let jump = MoveInput { jump: true, ..Default::default() };
+    let jump = MoveInput {
+        jump: true,
+        ..Default::default()
+    };
     f.run(&mut p, 1, jump);
     assert!(!p.on_ground);
     f.run(&mut p, 120, jump);
@@ -260,7 +343,10 @@ struct Q2 {
 
 impl Q2 {
     fn new(brushes: Vec<Map>) -> Self {
-        Q2 { w: world_of(brushes), gravity: None }
+        Q2 {
+            w: world_of(brushes),
+            gravity: None,
+        }
     }
     fn frames(&self, p: &mut Player, n: usize, input: MoveInput) {
         let mut r = Run::new(&self.w);
@@ -305,8 +391,21 @@ fn ground_speeds() {
     ] {
         let q = Q2::new(vec![q2_floor(0.0)]);
         let mut p = q.standing(0.0);
-        q.frames(&mut p, 120, MoveInput { x: m.0, z: m.1, sprint, ..Default::default() });
-        assert!(close(hspeed(&p), expected, 1e-3), "{m:?} {sprint}: {}", hspeed(&p));
+        q.frames(
+            &mut p,
+            120,
+            MoveInput {
+                x: m.0,
+                z: m.1,
+                sprint,
+                ..Default::default()
+            },
+        );
+        assert!(
+            close(hspeed(&p), expected, 1e-3),
+            "{m:?} {sprint}: {}",
+            hspeed(&p)
+        );
     }
 }
 
@@ -319,10 +418,22 @@ fn acceleration_and_friction_rules() {
     let q = Q2::new(vec![q2_floor(0.0)]);
     let mut p = q.standing(0.0);
     q.frames(&mut p, 1, mv(0.0, 1.0));
-    assert!(close(hspeed(&p), PM_ACCELERATE * DT * CL_FORWARDSPEED, 1e-3));
+    assert!(close(
+        hspeed(&p),
+        PM_ACCELERATE * DT * CL_FORWARDSPEED,
+        1e-3
+    ));
 
     let mut p = q.standing(0.0);
-    q.frames(&mut p, 120, MoveInput { z: 1.0, sprint: true, ..Default::default() });
+    q.frames(
+        &mut p,
+        120,
+        MoveInput {
+            z: 1.0,
+            sprint: true,
+            ..Default::default()
+        },
+    );
     let before = hspeed(&p);
     q.frames(&mut p, 1, MoveInput::default());
     assert!(close(hspeed(&p), before * (1.0 - PM_FRICTION * DT), 1e-3));
@@ -330,7 +441,11 @@ fn acceleration_and_friction_rules() {
     let mut p = q.standing(0.0);
     p.velocity.z = 50.0;
     q.frames(&mut p, 1, MoveInput::default());
-    assert!(close(hspeed(&p), 50.0 - PM_STOPSPEED * PM_FRICTION * DT, 1e-3));
+    assert!(close(
+        hspeed(&p),
+        50.0 - PM_STOPSPEED * PM_FRICTION * DT,
+        1e-3
+    ));
 
     let mut p = q.standing(0.0);
     p.pitch = -1.2;
@@ -345,7 +460,10 @@ fn a_jump_peaks_about_46_up() {
     let mut p = q.standing(0.0);
     let start = feet(&p);
     let mut peak = start;
-    let jump = MoveInput { jump: true, ..Default::default() };
+    let jump = MoveInput {
+        jump: true,
+        ..Default::default()
+    };
     q.frames(&mut p, 1, jump);
     for _ in 0..60 {
         q.frames(&mut p, 1, jump);
@@ -369,11 +487,18 @@ fn landing_lockout_and_air_press() {
         }
     }
     assert!(p.landing);
-    let jump = MoveInput { jump: true, ..Default::default() };
+    let jump = MoveInput {
+        jump: true,
+        ..Default::default()
+    };
     q.frames(&mut p, 1, jump);
     assert!(p.velocity.y <= 0.0);
     q.frames(&mut p, 1, MoveInput::default());
-    q.frames(&mut p, (PM_LAND_TIME * 2.0 / DT) as usize + 1, MoveInput::default());
+    q.frames(
+        &mut p,
+        (PM_LAND_TIME * 2.0 / DT) as usize + 1,
+        MoveInput::default(),
+    );
     q.frames(&mut p, 1, jump);
     assert!(p.velocity.y > 0.0);
 
@@ -394,12 +519,25 @@ fn landing_lockout_and_air_press() {
 }
 
 fn walk_at_ledge(height: f64, jump: bool) -> (Player, f64) {
-    let ledge = box_brush("ledge", [1100.0, height * 0.5, 0.0], [2000.0, height, 400.0], &[]);
+    let ledge = box_brush(
+        "ledge",
+        [1100.0, height * 0.5, 0.0],
+        [2000.0, height, 400.0],
+        &[],
+    );
     let q = Q2::new(vec![q2_floor(0.0), ledge]);
     let mut p = q.standing(0.0);
     q.frames(&mut p, 90, mv(0.0, 1.0));
     if jump {
-        q.frames(&mut p, 90, MoveInput { z: 1.0, jump: true, ..Default::default() });
+        q.frames(
+            &mut p,
+            90,
+            MoveInput {
+                z: 1.0,
+                jump: true,
+                ..Default::default()
+            },
+        );
     }
     (p, height)
 }
@@ -420,7 +558,13 @@ fn steps_and_ledges() {
 
 fn ramp(degrees: f64) -> Map {
     let rad = degrees.to_radians();
-    let mut b = angled_brush("ramp", [200.0, 100.0, 0.0], [400.0, 200.0, 400.0], [-rad.sin(), rad.cos(), 0.0], Some(0.0));
+    let mut b = angled_brush(
+        "ramp",
+        [200.0, 100.0, 0.0],
+        [400.0, 200.0, 400.0],
+        [-rad.sin(), rad.cos(), 0.0],
+        Some(0.0),
+    );
     assert!(fio_geometry::build_collision_mesh(&mut b, &Solve).is_some());
     b
 }
@@ -443,7 +587,11 @@ fn a_steep_slope_is_not_ground() {
     p.pos.y = 300.0;
     for _ in 0..120 {
         q.frames(&mut p, 1, MoveInput::default());
-        assert_ne!(p.ground_object, Some(Ground::Brush(ramp_h)), "a 60 degree slope counted as ground");
+        assert_ne!(
+            p.ground_object,
+            Some(Ground::Brush(ramp_h)),
+            "a 60 degree slope counted as ground"
+        );
     }
 }
 
@@ -453,7 +601,16 @@ fn ducking_halves_hull_and_speed() {
     let q = Q2::new(vec![q2_floor(0.0)]);
     let mut p = q.standing(0.0);
     let before = feet(&p);
-    q.frames(&mut p, 120, MoveInput { z: 1.0, crouch: true, sprint: true, ..Default::default() });
+    q.frames(
+        &mut p,
+        120,
+        MoveInput {
+            z: 1.0,
+            crouch: true,
+            sprint: true,
+            ..Default::default()
+        },
+    );
     assert!(p.ducked);
     assert!((p.height - p.stand_height * 0.5).abs() < 1e-9);
     assert!((feet(&p) - before).abs() <= 1.0);
@@ -473,7 +630,10 @@ fn view_follows_a_duck_over_half_a_second() {
     let q = Q2::new(vec![q2_floor(0.0)]);
     let mut p = q.standing(0.0);
     let stand_eye = eye(&p);
-    let crouch = MoveInput { crouch: true, ..Default::default() };
+    let crouch = MoveInput {
+        crouch: true,
+        ..Default::default()
+    };
     q.frames(&mut p, 1, crouch);
     assert!(p.ducked);
     let duck_eye = p.pos.y as f64 + p.camera_height;
@@ -500,7 +660,10 @@ fn view_follows_a_duck_over_half_a_second() {
 #[test]
 fn standing_up_eases_back() {
     let q = Q2::new(vec![q2_floor(0.0)]);
-    let crouch = MoveInput { crouch: true, ..Default::default() };
+    let crouch = MoveInput {
+        crouch: true,
+        ..Default::default()
+    };
     let mut p = q.standing(0.0);
     let stand_eye = eye(&p);
     q.frames(&mut p, 40, crouch);
@@ -526,7 +689,14 @@ fn standing_up_eases_back() {
 fn the_camera_is_the_eased_eye() {
     let q = Q2::new(vec![q2_floor(0.0)]);
     let mut p = q.standing(0.0);
-    q.frames(&mut p, 10, MoveInput { crouch: true, ..Default::default() });
+    q.frames(
+        &mut p,
+        10,
+        MoveInput {
+            crouch: true,
+            ..Default::default()
+        },
+    );
     // The view matrix's eye: -R^T t of a rigid view matrix.
     let m = p.view_matrix().cols;
     let t = [m[3][0], m[3][1], m[3][2]];
@@ -544,7 +714,15 @@ fn ducked_player_fits_under_a_low_ceiling() {
     q.frames(&mut p, 240, mv(0.0, 1.0));
     assert!((p.pos.x as f64) < 200.0 - 25.0 + 0.5);
     let mut p = q.standing(0.0);
-    q.frames(&mut p, 180, MoveInput { z: 1.0, crouch: true, ..Default::default() });
+    q.frames(
+        &mut p,
+        180,
+        MoveInput {
+            z: 1.0,
+            crouch: true,
+            ..Default::default()
+        },
+    );
     assert!(200.0 < p.pos.x as f64 && (p.pos.x as f64) < 400.0);
     q.frames(&mut p, 2, MoveInput::default());
     assert!(p.ducked, "stood up into the ceiling");
@@ -573,10 +751,22 @@ fn leaving_the_void_respawns() {
 fn the_player_stands_on_solid_terrain() {
     for (solid, expect) in [(true, true), (false, false)] {
         let w = world_of(vec![]);
-        let terrain = FlatTerrain { height: 10.0, solid };
+        let terrain = FlatTerrain {
+            height: 10.0,
+            solid,
+        };
         let mut p = Player::new(0.0, 0.0, 0.0, true);
         p.pos.y = 200.0;
-        let scene = Scene { world: &w, grid: None, movers: &[], doors: &[], runtime: &Still, terrain: Some(&terrain), solver: &Solve, gravity: None, zero_g: false };
+        let scene = Scene {
+            world: &w,
+            grid: None,
+            moving: &fio_physics::Moving::NONE,
+            runtime: &Still,
+            terrain: Some(&terrain),
+            solver: &Solve,
+            gravity: None,
+            zero_g: false,
+        };
         for _ in 0..120 {
             p.update(DT, MoveInput::default(), &scene);
         }
@@ -594,13 +784,29 @@ fn zero_g_floats() {
     let w = world_of(vec![]);
     let mut p = Player::new(0.0, 0.0, 0.0, true);
     p.pos.y = 100.0;
-    let scene = Scene { world: &w, grid: None, movers: &[], doors: &[], runtime: &Still, terrain: None, solver: &Solve, gravity: Some(0.0), zero_g: true };
+    let scene = Scene {
+        world: &w,
+        grid: None,
+        moving: &fio_physics::Moving::NONE,
+        runtime: &Still,
+        terrain: None,
+        solver: &Solve,
+        gravity: Some(0.0),
+        zero_g: true,
+    };
     for _ in 0..60 {
         p.update(DT, MoveInput::default(), &scene);
     }
     assert!((p.pos.y - 100.0).abs() < 1e-3);
     for _ in 0..60 {
-        p.update(DT, MoveInput { jump: true, ..Default::default() }, &scene);
+        p.update(
+            DT,
+            MoveInput {
+                jump: true,
+                ..Default::default()
+            },
+            &scene,
+        );
     }
     assert!(p.velocity.y > 100.0 && p.velocity.y < ZERO_G_MAX_SPEED as f32);
 }
@@ -613,7 +819,12 @@ fn riding_a_lift_and_the_reach_broad_phase_agree() {
     use fio_physics::RuntimeTable;
     let mut brushes = vec![q2_floor(0.0)];
     for i in 0..4 {
-        brushes.push(box_brush(&format!("lift{i}"), [i as f64 * 1500.0, 8.0, 0.0], [200.0, 16.0, 200.0], &[("is_mover", t()), ("distance", Value::Float(256.0))]));
+        brushes.push(box_brush(
+            &format!("lift{i}"),
+            [i as f64 * 1500.0, 8.0, 0.0],
+            [200.0, 16.0, 200.0],
+            &[("is_mover", t()), ("distance", Value::Float(256.0))],
+        ));
     }
     let mut w = world_of(brushes);
     let lifts: Vec<_> = (0..4).map(|i| handle(&w, &format!("lift{i}"))).collect();
@@ -628,23 +839,44 @@ fn riding_a_lift_and_the_reach_broad_phase_agree() {
         rt.set(lifts[0], Runtime::moved([0.0, y, 0.0]));
         g.sync(&mut w, &rt, &Solve);
         for (p, grid) in [(&mut with_grid, Some(&g)), (&mut without, None)] {
-            let scene = Scene { world: &w, grid, movers: &lifts, doors: &[], runtime: &rt, terrain: None, solver: &Solve, gravity: None, zero_g: false };
+            let scene = Scene {
+                world: &w,
+                grid,
+                moving: &fio_physics::Moving::new(&lifts, &[]),
+                runtime: &rt,
+                terrain: None,
+                solver: &Solve,
+                gravity: None,
+                zero_g: false,
+            };
             p.update(DT, MoveInput::default(), &scene);
         }
         assert_eq!(with_grid.pos, without.pos, "tick {tick}");
     }
     assert!(with_grid.on_ground);
     assert_eq!(with_grid.ground_object, Some(Ground::Brush(lifts[0])));
-    assert!((feet(&with_grid) - (8.0 + 120.0 + 8.0)).abs() < 1e-3, "{}", feet(&with_grid));
+    assert!(
+        (feet(&with_grid) - (8.0 + 120.0 + 8.0)).abs() < 1e-3,
+        "{}",
+        feet(&with_grid)
+    );
 }
 
 #[test]
 fn reach_pads_and_holds() {
     let (pad, turned, allowed) = fio_physics::player::reach_pads(50.0, 100.0, 50.0, 18.0, 80.0);
-    assert_eq!(pad, [25.0 + 25.0 + 80.0, 50.0 + 25.0 + 80.0, 25.0 + 25.0 + 80.0]);
+    assert_eq!(
+        pad,
+        [25.0 + 25.0 + 80.0, 50.0 + 25.0 + 80.0, 25.0 + 25.0 + 80.0]
+    );
     let r = (25.0f64 * 25.0 + 50.0 * 50.0 + 25.0 * 25.0).sqrt();
     assert_eq!(turned[0], (r + 25.0) * 3f64.sqrt() + 80.0);
     assert_eq!(allowed, 80.0 - 18.001 - 1.0);
-    let c = fio_physics::Reach { x: 0.0, y: 0.0, z: 0.0, room: 10.0 };
+    let c = fio_physics::Reach {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        room: 10.0,
+    };
     assert!(c.holds(10.0, -10.0, 0.0) && !c.holds(10.0001, 0.0, 0.0));
 }

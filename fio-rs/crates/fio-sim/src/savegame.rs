@@ -594,7 +594,7 @@ impl PlaySession {
             }
         }
         out.insert("timer_states", Value::Object(timers));
-        let pending = io.pending_events().iter().map(|e| {
+        let pending = io.pending_events().into_iter().map(|e| {
             let mut m = Map::new();
             m.insert(
                 "remaining",
@@ -1097,6 +1097,7 @@ impl PlaySession {
                 }
             }
         }
+        self.make_moved_bodies(world, &placed);
         self.restore_saved_placements(world, &placed);
         let live: HashMap<String, Handle> = world
             .brushes
@@ -1554,26 +1555,15 @@ impl PlaySession {
         self.monsters.resync(world);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
+        self.props.movers_loaded = true;
         self.portals.rebuild_links(world);
         self.portals.sync(world);
-        let (at, n) = self.players.positions();
-        self.fit_streaming();
-        if let Some(streaming) = self.streaming.as_mut() {
-            // Everything is filed where it was put, then the cells round
-            // the player are switched on.
-            let all: Vec<Handle> = (0..world.things.len())
-                .map(|r| world.things.handle(r))
-                .collect();
-            streaming.refile_things(world, &mut self.write_log, &all, &at[..n]);
-            streaming.tick(world, &mut self.write_log, &at[..n]);
-            self.write_log.flush(world);
-            self.grid
-                .sync(world, &self.gameplay.state.movers, &self.solver);
-        }
+        self.stream_restored(world);
         self.explosions
             .effects
             .project(world, &mut self.monsters.combat.rng);
         // Drawn where it is, not on its way there.
+        self.motion.reset();
         for p in self.players.iter_mut() {
             p.prev_eye_pos = crate::session::eye_of(&p.body).pos;
             p.last = Default::default();

@@ -7,9 +7,10 @@
 //! The data is `fio_app::models` (made only when the entity table or a
 //! model changed). Here, each frame: a model loaded since is uploaded once
 //! (its own vertex buffer; the CPU copy is dropped), the materials when
-//! they grew, and the instances -- all of them when the runs were re-made,
+//! they grew, and the instances -- all of them when all were planned again,
 //! else only those rewritten (coalesced ranges). An idle frame uploads
-//! nothing.
+//! nothing. Which instances are within the view distance is found once a
+//! view ([`Near`]), and again only when its eye or an instance moved.
 //!
 //! Classic shades as `lit.frag` / `textured.frag` (the instanced
 //! variants): `(0.1 + ambient) * base` plus the lamps and light volumes as
@@ -28,19 +29,23 @@
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use fio_app::brush_shapes::Display;
-use fio_app::cells::{cell_of, Cells};
-use fio_app::models::{GpuMaterial, ModelInstance, Run, EDITOR, FADING};
+use fio_app::models::{GpuMaterial, Kind, ModelInstance, Run, EDITOR, FADING};
+use fio_world::change_log::ChangeLog;
 
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
     /// opaque one writes the surfaces' data as well.
-    pipes: [[wgpu::RenderPipeline; 2]; 2],
+    pipes: [[crate::later::RenderPipeline; 2]; 2],
+    /// The same at the view's samples a pixel, made when first drawn.
+    many: [[OnceLock<crate::later::RenderPipeline>; 2]; 2],
     /// The Wireframe display's, Classic's and Advanced's, made when first
-    /// drawn.
-    wire: [OnceLock<wgpu::RenderPipeline>; 2],
+    /// drawn; at one sample a pixel, at the view's.
+    wire: [[OnceLock<crate::later::RenderPipeline>; 2]; 2],
     maker: Maker,
     mat_layout: wgpu::BindGroupLayout,
     mat_buf: wgpu::Buffer,
@@ -50,21 +55,47 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
-    /// Each mesh's sphere ([`ball_of`]); the instances by where theirs are
-    /// in the world; and by run, those within the view distance of the view
-    /// that is drawn now.
+    /// Each mesh's sphere ([`ball_of`]) and each instance's, in the world:
+    /// what is within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
-    placed: Placed,
-    near: Vec<Vec<std::ops::Range<u32>>>,
-    /// `Models::monsters`.
-    monsters: Vec<bool>,
+    places: Vec<[f32; 4]>,
+    near: Near,
+    /// Instances moved, for the sun's map: where they were and are, each
+    /// with a version ([`ScenePass::sun_casters_moved`]).
+    sun: ChangeLog<[u32; 4]>,
+    /// `Models::kinds`.
+    kinds: Vec<Kind>,
     /// The runs as last taken (a copy: the pass draws from it).
     runs: Vec<Run>,
     seen_plan: Option<u64>,
+    seen_runs: u64,
     seen_materials: Option<u64>,
     /// Bumped by every upload; the redraw key.
     key: u64,
 }
+
+/// What the last views drawn have within their view distance.
+#[derive(Default)]
+struct Near {
+    views: Vec<NearView>,
+}
+
+/// One view's: of the runs in turn, the ranges of instances to draw.
+struct NearView {
+    /// The eye and view distance, whether monsters are left out (a probe's),
+    /// and the instances' version.
+    of: ([u32; 4], bool, u64),
+    /// Each run's ranges, in `ranges`.
+    runs: Vec<Range<usize>>,
+    ranges: Vec<Range<u32>>,
+}
+
+/// Instances changed this near each other are written in one go, with those
+/// between: a write is dearer than the bytes it carries.
+const NEXT_TO: u32 = 16;
+
+/// As many views as a frame draws, or thereabouts.
+const NEAR_VIEWS: usize = 8;
 
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
@@ -111,7 +142,7 @@ fn bind(
 
 /// What the pipelines are made from.
 struct Maker {
-    module: wgpu::ShaderModule,
+    module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
     /// Classic's target's, Advanced's.
     formats: [wgpu::TextureFormat; 2],
@@ -120,25 +151,44 @@ struct Maker {
 }
 
 impl Maker {
+    /// The opaque groups', or the blended ones'. (Advanced's opaque rows are
+    /// drawn in the world's pass, `draw_surfaces`.)
+    fn surface(
+        &self,
+        device: &crate::later::Device,
+        hd: bool,
+        blended: bool,
+        samples: u32,
+    ) -> crate::later::RenderPipeline {
+        let entry = match (hd, blended) {
+            (false, false) => "model_fs",
+            (false, true) => "model_fs_blend",
+            (true, false) => "model_fs_hd",
+            (true, true) => "model_fs_hd_blend",
+        };
+        self.pipe(device, entry, hd, blended, hd && !blended, false, samples)
+    }
+
     /// `lines`: the triangles as lines, where the adapter has them.
     fn pipe(
         &self,
-        device: &wgpu::Device,
+        device: &crate::later::Device,
         entry: &str,
         hd: bool,
         blended: bool,
         surface: bool,
         lines: bool,
-    ) -> wgpu::RenderPipeline {
+        samples: u32,
+    ) -> crate::later::RenderPipeline {
         let format = self.formats[usize::from(hd)];
         let lines = lines
             && device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE);
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("models"),
             layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &self.module,
                 entry_point: Some("model_vs"),
                 compilation_options: Default::default(),
@@ -155,7 +205,7 @@ impl Maker {
                     }),
                 ],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &self.module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
@@ -180,7 +230,7 @@ impl Maker {
                 ..Default::default()
             },
             depth_stencil: Some(self.depth[usize::from(blended)].clone()),
-            multisample: Default::default(),
+            multisample: crate::multisample::state(samples),
             multiview_mask: None,
             cache: None,
         })
@@ -227,18 +277,10 @@ impl Models {
         let mat_buf = storage(b.device, "model materials", 1024);
         let mat_bind = bind(b.device, &mat_layout, &mat_buf, b.materials);
         Models {
-            pipes: [
-                [
-                    maker.pipe(b.device, "model_fs", false, false, false, false),
-                    maker.pipe(b.device, "model_fs_blend", false, true, false, false),
-                ],
-                // The opaque rows drawn in the world's pass (`draw_surfaces`).
-                [
-                    maker.pipe(b.device, "model_fs_hd", true, false, true, false),
-                    maker.pipe(b.device, "model_fs_hd_blend", true, true, false, false),
-                ],
-            ],
-            wire: [OnceLock::new(), OnceLock::new()],
+            pipes: [false, true]
+                .map(|hd| [false, true].map(|blended| maker.surface(b.device, hd, blended, 1))),
+            many: Default::default(),
+            wire: Default::default(),
             maker,
             mat_layout,
             mat_buf,
@@ -247,13 +289,36 @@ impl Models {
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
             balls: Vec::new(),
-            placed: Placed::default(),
-            near: Vec::new(),
-            monsters: Vec::new(),
+            places: Vec::new(),
+            near: Near::default(),
+            sun: ChangeLog::default(),
+            kinds: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
+            seen_runs: 0,
             seen_materials: None,
             key: 0,
+        }
+    }
+
+    fn near_key(&self, view: &View<'_>) -> ([u32; 4], bool, u64) {
+        let [x, y, z] = view.cam.pos;
+        ([x, y, z, view.far].map(f32::to_bits), view.probe, self.key)
+    }
+
+    /// Take instance `i` as `models` has it: its sphere, and where it was and
+    /// is for the sun's map.
+    fn place(&mut self, i: usize, models: &fio_app::models::Models) {
+        self.kinds[i] = models.kinds[i];
+        let ball = self
+            .balls
+            .get(self.kinds[i].model as usize)
+            .copied()
+            .unwrap_or_default();
+        let now = placed(&models.instances[i].model, ball);
+        let was = std::mem::replace(&mut self.places[i], now);
+        for sphere in [was, now] {
+            self.sun.note(sphere.map(f32::to_bits));
         }
     }
 
@@ -267,7 +332,20 @@ impl Models {
         opaque: bool,
         clear: bool,
     ) {
-        let pipes = &self.pipes[usize::from(view.hd)];
+        // (The fading rows are drawn after the sky.)
+        let samples = if fading { 1 } else { view.samples };
+        let hd = usize::from(view.hd);
+        let pipe = |blended: usize| match samples {
+            1 => &self.pipes[hd][blended],
+            _ => self.many[hd][blended].get_or_init(|| {
+                let device = crate::later::Device::new(view.device);
+                self.maker.surface(&device, view.hd, blended == 1, samples)
+            }),
+        };
+        let of = self.near_key(view);
+        let Some(near) = self.near.views.iter().find(|n| n.of == of) else {
+            return;
+        };
         let mut bound: Option<usize> = None;
         // Wireframe: one pipeline for every group, writing depth.
         let wire = (view.display == Display::Wireframe).then(|| {
@@ -276,28 +354,22 @@ impl Models {
             } else {
                 "model_wire_fs"
             };
-            self.wire[usize::from(view.hd)].get_or_init(|| {
+            self.wire[usize::from(samples > 1)][hd].get_or_init(|| {
+                let device = crate::later::Device::new(view.device);
                 self.maker
-                    .pipe(view.device, entry, view.hd, false, false, true)
+                    .pipe(&device, entry, view.hd, false, false, true, samples)
             })
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
-        let runs = self.runs.iter().zip(&self.near);
-        for (run, near) in runs.filter(|(r, near)| {
-            !near.is_empty() && (r.class == FADING) == fading && !(view.probe && r.class == EDITOR)
-        }) {
+        for (run, ranges) in self.runs.iter().zip(&near.runs) {
+            if (run.class == FADING) != fading || ranges.is_empty() {
+                continue;
+            }
             let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
                 continue;
             };
             pass.set_vertex_buffer(0, buf.slice(..));
-            // The instances within the view distance, in runs.
-            let mut near = std::borrow::Cow::Borrowed(near);
-            if view.probe {
-                let still = |i: &u32| !self.monsters.get(*i as usize).is_some_and(|m| *m);
-                let all = near.iter().cloned().flatten().filter(still);
-                near = std::borrow::Cow::Owned(all.map(|i| i..i + 1).collect());
-            }
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
             for (range, blended, wanted) in
@@ -308,11 +380,11 @@ impl Models {
                 }
                 let p = usize::from(blended);
                 if bound != Some(p) {
-                    pass.set_pipeline(wire.unwrap_or(&pipes[p]));
+                    pass.set_pipeline(wire.unwrap_or_else(|| pipe(p)));
                     bound = Some(p);
                 }
-                for n in near.iter() {
-                    pass.draw(range.clone(), n.clone());
+                for n in &near.ranges[ranges.clone()] {
+                    pass.draw_list(range.clone(), n.clone());
                 }
             }
         }
@@ -336,9 +408,8 @@ fn ball_of(v: &[fio_app::model_obj::ModelVertex]) -> [f32; 4] {
     [c[0], c[1], c[2], r2.sqrt()]
 }
 
-/// The sphere about an instance (centre, radius): its mesh's (`ball`) as its
-/// matrix `m` places it.
-fn sphere_of(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
+/// A model's sphere `ball` where the matrix `m` places it.
+fn placed(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
     let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
     // The most the matrix can stretch it (its columns' lengths, summed
     // in squares: never less than the true stretch).
@@ -349,77 +420,25 @@ fn sphere_of(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
     [at(0), at(1), at(2), ball[3] * grow]
 }
 
-/// The instances by where they are, so that a view goes over those near it
-/// alone.
-#[derive(Default)]
-struct Placed {
-    spheres: Vec<[f32; 4]>,
-    cells: Cells<u32>,
-    /// The widest sphere there has been since they were laid out.
-    widest: f32,
-}
-
-impl Placed {
-    fn clear(&mut self) {
-        self.spheres.clear();
-        self.cells.clear();
-        self.widest = 0.0;
-    }
-
-    fn cell(s: [f32; 4]) -> fio_app::cells::Cell {
-        cell_of(f64::from(s[0]), f64::from(s[2]))
-    }
-
-    /// Instance `i` (the next one, or one there is) is where `sphere` is.
-    fn set(&mut self, i: u32, sphere: [f32; 4]) {
-        let at = i as usize;
-        let was = self.spheres.get(at).map(|s| Self::cell(*s));
-        let cell = Self::cell(sphere);
-        if was.is_some() {
-            self.spheres[at] = sphere;
-        } else {
-            self.spheres.push(sphere);
+/// The parts of `instances` whose sphere (`places`) has anything within the
+/// view distance `eye[3]` of the camera, less those `leave` names, onto `out`.
+fn near_runs(
+    places: &[[f32; 4]],
+    instances: Range<u32>,
+    eye: [f32; 4],
+    leave: impl Fn(u32) -> bool,
+    out: &mut Vec<Range<u32>>,
+) {
+    let first = out.len();
+    for i in instances {
+        let b = &places[i as usize];
+        let d = (0..3).map(|k| (b[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
+        if d - b[3] > eye[3] || leave(i) {
+            continue;
         }
-        if was != Some(cell) {
-            if let Some(c) = was {
-                self.cells.remove(c, i);
-            }
-            self.cells.insert(cell, i);
-        }
-        self.widest = self.widest.max(sphere[3]);
-    }
-
-    /// Of each of `runs` (one after the other), the parts with anything
-    /// within the view distance `eye[3]` of the camera.
-    fn near<'a>(
-        &self,
-        runs: impl Iterator<Item = &'a std::ops::Range<u32>>,
-        eye: [f32; 4],
-        out: &mut Vec<Vec<std::ops::Range<u32>>>,
-    ) {
-        let [x, _, z, far] = eye.map(f64::from);
-        let mut ids = Vec::new();
-        // (A little more, for what a distance in f32 is out by.)
-        let reach = far + f64::from(self.widest);
-        self.cells.near(x, z, reach * 1.0001 + 1.0, &mut ids);
-        ids.retain(|&i| {
-            let s = self.spheres[i as usize];
-            let d = (0..3).map(|k| (s[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
-            // (One that is nowhere is not left out.)
-            !(d - s[3] > eye[3])
-        });
-        ids.sort_unstable();
-        let mut ids = ids.into_iter().peekable();
-        out.clear();
-        for run in runs {
-            let mut parts: Vec<std::ops::Range<u32>> = Vec::new();
-            while let Some(i) = ids.next_if(|i| *i < run.end) {
-                match parts.last_mut() {
-                    Some(r) if r.end == i => r.end = i + 1,
-                    _ => parts.push(i..i + 1),
-                }
-            }
-            out.push(parts);
+        match out[first..].last_mut() {
+            Some(r) if r.end == i => r.end = i + 1,
+            _ => out.push(i..i + 1),
         }
     }
 }
@@ -433,10 +452,15 @@ impl ScenePass for Models {
         let Some(models) = s.scene.models.as_mut() else {
             return;
         };
-        // Models loaded since: uploaded once each.
-        fio_prof::count::rows(models.runs.len());
-        let mut came = false;
-        for run in &models.runs {
+        // Models loaded since: uploaded once each. (Runs come with them.)
+        let runs = if self.seen_plan == Some(models.plan_version)
+            && self.seen_runs == models.runs_version
+        {
+            &[][..]
+        } else {
+            &models.runs[..]
+        };
+        for run in runs {
             let id = run.model as usize;
             if self.meshes.len() <= id {
                 self.meshes.resize_with(id + 1, || None);
@@ -457,7 +481,6 @@ impl ScenePass for Models {
                 self.meshes[id] = Some(buf);
                 self.balls.resize(self.meshes.len(), [0.0; 4]);
                 self.balls[id] = ball_of(&v);
-                came = true;
                 self.key += 1;
             }
         }
@@ -490,8 +513,15 @@ impl ScenePass for Models {
             // The runs were re-made: every instance.
             self.seen_plan = Some(models.plan_version);
             self.runs.clone_from(&models.runs);
-            self.monsters.clone_from(&models.monsters);
-            came = true;
+            self.seen_runs = models.runs_version;
+            self.kinds.clear();
+            self.kinds.resize(models.instances.len(), Kind::default());
+            self.places.clear();
+            self.places.resize(models.instances.len(), [0.0; 4]);
+            for i in 0..models.instances.len() {
+                self.place(i, models);
+            }
+            self.sun.all();
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
             if data.len() as u64 > self.inst_buf.size() {
                 self.inst_buf = instances(s.device, (data.len() as u64).next_power_of_two());
@@ -502,59 +532,85 @@ impl ScenePass for Models {
             }
             models.dirty.clear();
             self.key += 1;
-        } else if !models.dirty.is_empty() {
+        } else if self.seen_runs != models.runs_version || !models.dirty.is_empty() {
+            if self.seen_runs != models.runs_version {
+                self.seen_runs = models.runs_version;
+                self.runs.clone_from(&models.runs);
+                self.kinds.resize(models.instances.len(), Kind::default());
+                self.places.resize(models.instances.len(), [0.0; 4]);
+                // (What left a run casts no more, and is in no list.)
+                self.sun.all();
+            }
+            let need = (models.instances.len() * size) as u64;
+            if need > self.inst_buf.size() {
+                self.inst_buf = instances(s.device, need.next_power_of_two());
+                models.dirty.clear();
+                models.dirty.extend(0..models.instances.len() as u32);
+            }
             // Only the instances rewritten, in coalesced ranges.
             let mut dirty = std::mem::take(&mut models.dirty);
             dirty.sort_unstable();
             dirty.dedup();
+            for &k in &dirty {
+                self.place(k as usize, models);
+            }
             let mut i = 0;
             while i < dirty.len() {
                 let mut j = i + 1;
-                while j < dirty.len() && dirty[j] == dirty[j - 1] + 1 {
+                while j < dirty.len() && dirty[j] - dirty[j - 1] <= NEXT_TO {
                     j += 1;
                 }
                 let (a, b) = (dirty[i] as usize, dirty[j - 1] as usize + 1);
                 let data: &[u8] = bytemuck::cast_slice(&models.instances[a..b]);
                 s.queue
                     .write_buffer(&self.inst_buf, (a * size) as u64, data);
-                for k in a..b {
-                    let run = self.runs.partition_point(|r| r.instances.end <= k as u32);
-                    let ball = self.balls[self.runs[run].model as usize];
-                    self.placed
-                        .set(k as u32, sphere_of(&models.instances[k].model, ball));
-                }
                 s.uploaded += data.len();
                 i = j;
             }
             dirty.clear();
             models.dirty = dirty;
+            self.sun.trim(0);
             self.key += 1;
         }
-        if came {
-            // New runs, or a mesh that says how large its instances are.
-            fio_prof::count::rows(models.instances.len());
-            self.balls
-                .resize(self.meshes.len().max(self.balls.len()), [0.0; 4]);
-            self.placed.clear();
-            for run in &self.runs {
-                let ball = self.balls[run.model as usize];
-                for k in run.instances.clone() {
-                    let m = &models.instances[k as usize].model;
-                    self.placed.set(k, sphere_of(m, ball));
-                }
-            }
+    }
+
+    /// What of each run is within the view distance, once for the stages the
+    /// view is drawn in; kept while the eye and every instance stand.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let of = self.near_key(view);
+        let views = &mut self.near.views;
+        views.retain(|n| n.of.2 == of.2);
+        if views.iter().any(|n| n.of == of) {
+            return;
         }
+        if views.len() == NEAR_VIEWS {
+            views.remove(0);
+        }
+        let [x, y, z] = view.cam.pos;
+        let mut near = NearView {
+            of,
+            runs: Vec::with_capacity(self.runs.len()),
+            ranges: Vec::new(),
+        };
+        for run in &self.runs {
+            let first = near.ranges.len();
+            if !(view.probe && run.class == EDITOR) {
+                let leave = |i: u32| view.probe && self.kinds[i as usize].monster;
+                near_runs(
+                    &self.places,
+                    run.instances.clone(),
+                    [x, y, z, view.far],
+                    leave,
+                    &mut near.ranges,
+                );
+            }
+            near.runs.push(first..near.ranges.len());
+        }
+        views.push(near);
     }
 
     fn key(&self) -> u64 {
         self.key
-    }
-
-    /// The instances the view may show.
-    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
-        let [x, y, z] = view.cam.pos;
-        let runs = self.runs.iter().map(|r| &r.instances);
-        self.placed.near(runs, [x, y, z, view.far], &mut self.near);
     }
 
     /// The opaque groups of every row that does not fade, as Python's sun
@@ -570,12 +626,30 @@ impl ScenePass for Models {
                 continue;
             };
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(run.opaque.clone(), run.instances.clone());
+            pass.draw_list(run.opaque.clone(), run.instances.clone());
         }
     }
 
+    fn sun_casters(&self) -> usize {
+        let drawn = |r: &&Run| {
+            let mesh = self.meshes.get(r.model as usize);
+            r.class != FADING && !r.opaque.is_empty() && mesh.is_some_and(Option::is_some)
+        };
+        let runs = self.runs.iter().filter(drawn);
+        runs.map(|r| r.instances.len()).sum()
+    }
+
     fn sun_casters_key(&self) -> u64 {
-        self.key
+        self.sun.version()
+    }
+
+    fn sun_casters_moved(&self, since: u64, frame: &[f32; 16]) -> bool {
+        self.sun.since(since).is_none_or(|spheres| {
+            spheres.iter().any(|s| {
+                let [x, y, z, r] = s.map(f32::from_bits);
+                super::sun_map::reaches(frame, [x, y, z], [r; 3])
+            })
+        })
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -591,6 +665,11 @@ impl ScenePass for Models {
         // world's pass (`draw_surfaces`); their clear ones are drawn here.
         let opaque = fading || !view.hd || view.display == Display::Wireframe;
         self.draw_runs(pass, view, fading, opaque, true);
+    }
+
+    fn free_samples(&mut self) {
+        self.many = Default::default();
+        self.wire[1] = Default::default();
     }
 
     fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
@@ -892,22 +971,17 @@ mod tests {
             ]
         };
         let ball = [10.0, 0.0, 0.0, 5.0];
-        let mut placed = Placed::default();
-        for (i, x) in (0..).zip([0.0, 100.0, 970.0, 0.0, 1200.0, 50.0]) {
-            placed.set(i, sphere_of(&at(x), ball));
-        }
-        placed.set(3, sphere_of(&at(985.0), ball));
-        let near = |runs: &[std::ops::Range<u32>], eye| {
+        let places = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(|x| placed(&at(x), ball));
+        let eye = [0.0, 0.0, 0.0, 1000.0];
+        let near = |instances, eye, leave: &dyn Fn(u32) -> bool| {
             let mut out = Vec::new();
-            placed.near(runs.iter(), eye, &mut out);
+            near_runs(&places, instances, eye, leave, &mut out);
             out
         };
-        let eye = [0.0, 0.0, 0.0, 1000.0];
-        assert_eq!(near(&[0..6], eye), [vec![0..4, 5..6]]);
-        // Each run has its own.
-        let parts = near(&[0..2, 2..3, 3..5, 5..6], eye);
-        assert_eq!(parts, [vec![0..2], vec![2..3], vec![3..4], vec![5..6]]);
-        let parts = near(&[0..4, 4..6], [1100.0, 0.0, 0.0, 1000.0]);
-        assert_eq!(parts, [vec![1..4], vec![4..5]]);
+        let none = |_| false;
+        assert_eq!(near(0..6, eye, &none), [0..4, 5..6]);
+        assert_eq!(near(4..5, eye, &none), []);
+        assert_eq!(near(4..5, [1100.0, 0.0, 0.0, 1000.0], &none), [4..5]);
+        assert_eq!(near(0..6, eye, &|i| i == 1), [0..1, 2..4, 5..6]);
     }
 }

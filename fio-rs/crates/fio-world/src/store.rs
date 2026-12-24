@@ -6,9 +6,11 @@
 //! the fields the engine reads every tick (position, size, flags), kept in
 //! step by [`BrushStore::set`] / [`ThingStore::set`], the only write paths.
 
+use crate::filed::Filed;
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
+use crate::kind::Kind;
 use crate::reach::{hold, in_world, into_world};
-use crate::slots::{Handle, Slots};
+use crate::slots::{place_last, take_rows, Handle, Slots};
 use crate::spatial::NO_TIER;
 use fio_json::{Key, Map, Value};
 use fio_math::DVec3;
@@ -30,7 +32,37 @@ pub mod brush_flags {
     pub const PARKED: u16 = 1 << 8;
     /// Its record says `hidden`.
     pub const HIDDEN_ITSELF: u16 = 1 << 9;
+    /// Its record says `lock`.
+    pub const LOCKED: u16 = 1 << 10;
+    /// A piece of a model's collision being edited (`collision_of`).
+    pub const PIECE: u16 = 1 << 11;
 }
+
+/// The word `rec` has under `key`, as it is filed: a text's, with no space
+/// round a group's. A value that is no text is filed under [`ODD`].
+fn word<'a>(rec: &'a Map, key: &str) -> &'a str {
+    match rec.get(key) {
+        Some(Value::Str(s)) if key == GROUP => s.trim(),
+        Some(Value::Str(s)) => s,
+        Some(v) if v.truthy() => ODD,
+        _ => "",
+    }
+}
+
+/// A look at one row's kind is this many times quicker than one entry of a
+/// list of slots, sorted into rows (`editor_cost_loops`: 0.5 and 8 ns).
+const LIST_PAYS: usize = 16;
+
+/// The word a kind is filed under.
+fn kind_word(kind: Kind) -> &'static str {
+    kind.token().unwrap_or(ODD)
+}
+
+/// The key of an object's group (`brush_groups.GROUP_KEY`).
+const GROUP: &str = "brush_group";
+/// Where names and groups that are no text are filed, and kinds the engine
+/// has no name for.
+const ODD: &str = "\0";
 
 fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).map(Value::truthy).unwrap_or(false)
@@ -42,6 +74,12 @@ pub fn brush_flags_of(rec: &Map) -> u16 {
     let mut f = 0;
     if flag(rec, "hidden") {
         f |= HIDDEN | HIDDEN_ITSELF;
+    }
+    if flag(rec, "lock") {
+        f |= LOCKED;
+    }
+    if flag(rec, "collision_of") {
+        f |= PIECE;
     }
     if flag(rec, "disabled") {
         f |= DISABLED;
@@ -66,6 +104,20 @@ pub fn brush_flags_of(rec: &Map) -> u16 {
     }
     f
 }
+
+/// The keys [`brush_flags_of`] reads.
+const FLAGGED: [&str; 10] = [
+    "hidden",
+    "lock",
+    "collision_of",
+    "disabled",
+    "is_trigger",
+    "is_water",
+    "geometry",
+    "is_mover",
+    "is_door",
+    "patch",
+];
 
 /// `flags`, parked or not.
 fn brush_parked(flags: u16, parked: bool) -> u16 {
@@ -109,9 +161,53 @@ pub struct BrushStore {
     /// The record is away (`World::page_out_brush`): `records[row]` is a
     /// stand-in, and the columns still say what the whole record says.
     pub(crate) away: Vec<bool>,
+    names: Filed,
+    groups: Filed,
 }
 
 impl BrushStore {
+    /// Its record says `hidden` ([`BrushStore::hidden`]: or it is parked).
+    pub fn hidden_itself(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::HIDDEN_ITSELF != 0
+    }
+    /// Its record says `lock`.
+    pub fn locked(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::LOCKED != 0
+    }
+    /// The rows named `name`, ascending.
+    pub fn named(&self, name: &str) -> Vec<usize> {
+        self.under(&self.names, "name", name)
+    }
+    /// The rows in the group `group`, ascending, and any whose group is no
+    /// text: for the caller to look at.
+    pub fn grouped(&self, group: &str) -> Vec<usize> {
+        let mut rows = self.under(&self.groups, GROUP, group);
+        rows.extend(self.under(&self.groups, GROUP, ODD));
+        rows.sort_unstable();
+        rows
+    }
+    /// The rows in any group, ascending.
+    pub fn in_groups(&self) -> Vec<usize> {
+        let all = self.records.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, GROUP)));
+        self.rows_of(self.groups.any(all))
+    }
+    fn under(&self, filed: &Filed, key: &str, name: &str) -> Vec<usize> {
+        let all = self.records.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, key)));
+        self.rows_of(filed.under(name, all))
+    }
+    fn rows_of(&self, slots: impl Iterator<Item = u32>) -> Vec<usize> {
+        let mut rows: Vec<usize> = slots.filter_map(|s| self.slot_row(s)).collect();
+        rows.sort_unstable();
+        rows
+    }
+    /// Row `r`'s words after a write.
+    pub(crate) fn file(&mut self, r: usize) {
+        let (slot, rec) = (self.slots.handle(r).slot, &self.records[r]);
+        self.names.note(slot, || word(rec, "name"));
+        self.groups.note(slot, || word(rec, GROUP));
+    }
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & brush_flags::HIDDEN != 0
@@ -176,48 +272,46 @@ impl BrushStore {
         self.revision.push(0);
         self.away.push(false);
         self.records.push(record);
+        self.file(self.records.len() - 1);
         journal.record(h.slot, STATE | MOVED);
         h
     }
 
-    /// Remove preserving authored order (O(n), editor-rate operation).
-    pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> Option<Map> {
-        let row = self.slots.row(h)?;
-        // Bubble the row to the end so swap-remove keeps everyone else's order.
-        for r in row..self.len() - 1 {
-            self.swap_rows(r, r + 1);
+    /// Take the brushes `hs` out, at `rows` ascending, the others' order
+    /// kept: one pass over the columns, however many go. Their records, in
+    /// the order of `rows`.
+    pub(crate) fn remove_rows(
+        &mut self,
+        hs: &[Handle],
+        rows: &[usize],
+        journal: &mut Journal,
+    ) -> Vec<Map> {
+        for h in hs {
+            self.names.note(h.slot, || "");
+            self.groups.note(h.slot, || "");
         }
-        let (removed, _) = self.slots.free(h)?;
-        debug_assert_eq!(removed, self.len() - 1);
-        self.ids.pop();
-        self.pos.pop();
-        self.size.pop();
-        self.flags.pop();
-        self.revision.pop();
-        self.away.pop();
-        journal.record(h.slot, STATE);
-        self.records.pop()
+        self.slots.free_rows(hs, rows);
+        take_rows(&mut self.ids, rows);
+        take_rows(&mut self.pos, rows);
+        take_rows(&mut self.size, rows);
+        take_rows(&mut self.flags, rows);
+        take_rows(&mut self.revision, rows);
+        take_rows(&mut self.away, rows);
+        journal.record_many(hs.iter().map(|h| h.slot), STATE);
+        take_rows(&mut self.records, rows)
     }
 
-    /// Move the last row to `row`, shifting later rows down one (the
-    /// inverse of [`BrushStore::remove_ordered`]; O(n), editor rate).
-    pub(crate) fn move_last_to(&mut self, row: usize) {
-        let mut r = self.len() - 1;
-        while r > row {
-            self.swap_rows(r - 1, r);
-            r -= 1;
-        }
-    }
-
-    fn swap_rows(&mut self, a: usize, b: usize) {
-        self.slots.swap_rows(a, b);
-        self.records.swap(a, b);
-        self.ids.swap(a, b);
-        self.pos.swap(a, b);
-        self.size.swap(a, b);
-        self.flags.swap(a, b);
-        self.revision.swap(a, b);
-        self.away.swap(a, b);
+    /// The last rows, pushed in the order of `to`, each to its row there,
+    /// the others' order kept (the inverse of [`BrushStore::remove_rows`]).
+    pub(crate) fn place_last(&mut self, to: &[usize]) {
+        self.slots.place_last(to);
+        place_last(&mut self.records, to);
+        place_last(&mut self.ids, to);
+        place_last(&mut self.pos, to);
+        place_last(&mut self.size, to);
+        place_last(&mut self.flags, to);
+        place_last(&mut self.revision, to);
+        place_last(&mut self.away, to);
     }
 
     /// Write one authored field and keep the hot columns in step.
@@ -234,7 +328,7 @@ impl BrushStore {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let rec = &mut self.records[r];
         rec.insert(key, value);
-        self.refresh_row(r);
+        self.refresh_key(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         true
@@ -249,7 +343,7 @@ impl BrushStore {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         let old = self.records[r].remove(key);
-        self.refresh_row(r);
+        self.refresh_key(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         old
@@ -268,12 +362,46 @@ impl BrushStore {
         true
     }
 
+    /// [`BrushStore::commit`] where only `keys` were written.
+    pub(crate) fn commit_keys(
+        &mut self,
+        h: Handle,
+        keys: &[&str],
+        flags: u8,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
+        debug_assert!(!self.away[r], "a write to a brush whose record is away");
+        keys.iter().for_each(|key| self.refresh_key(r, key));
+        self.revision[r] = self.revision[r].wrapping_add(1);
+        journal.record(h.slot, flags);
+        true
+    }
+
     fn refresh_row(&mut self, r: usize) {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         hold_id(&mut self.ids[r], &mut self.records[r]);
         self.hold_place(r);
         let parked = self.is_parked(r);
         self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
+        self.file(r);
+    }
+
+    /// [`BrushStore::refresh_row`] after a write of `key` alone: no look at
+    /// the record for what another key says.
+    fn refresh_key(&mut self, r: usize, key: &str) {
+        match key {
+            "id" => hold_id(&mut self.ids[r], &mut self.records[r]),
+            "pos" | "size" => self.hold_place(r),
+            _ if FLAGGED.contains(&key) => {
+                let parked = self.is_parked(r);
+                self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
+            }
+            _ if key == "name" || key == GROUP => self.file(r),
+            _ => {}
+        }
     }
 
     /// Where the record puts row `r`; put out of the world, it stays where
@@ -291,7 +419,8 @@ impl BrushStore {
 /// object, the editor's, a session's or an input's, ends here.
 fn hold_id(held: &mut Box<str>, rec: &mut Map) {
     if held.is_empty() {
-        return mirror_str(held, rec.get("id"));
+        mirror_str(held, rec.get("id"));
+        return;
     }
     if rec.get("id").and_then(Value::as_str) != Some(held) {
         rec.insert("id", Value::Str(held.to_string()));
@@ -299,12 +428,14 @@ fn hold_id(held: &mut Box<str>, rec: &mut Map) {
 }
 
 /// Mirror a string property into its column, allocating only when it
-/// changed (most commits change neither the id nor the name).
-fn mirror_str(col: &mut Box<str>, v: Option<&Value>) {
+/// changed (most commits change neither the id nor the name). Whether it did.
+fn mirror_str(col: &mut Box<str>, v: Option<&Value>) -> bool {
     let now = v.and_then(Value::as_str).unwrap_or("");
-    if &**col != now {
+    let changed = &**col != now;
+    if changed {
         *col = now.into();
     }
+    changed
 }
 
 /// Entity flags mirrored from properties.
@@ -319,6 +450,8 @@ pub mod thing_flags {
     /// Its record says `hidden`, `disabled`.
     pub const HIDDEN_ITSELF: u16 = 1 << 5;
     pub const DISABLED_ITSELF: u16 = 1 << 6;
+    /// Its record says `lock`.
+    pub const LOCKED: u16 = 1 << 7;
 }
 
 /// How the streaming has switched a thing off.
@@ -341,6 +474,9 @@ pub fn thing_flags_of(props: &Map) -> u16 {
     }
     if flag(props, "disabled") {
         f |= DISABLED | DISABLED_ITSELF;
+    }
+    if flag(props, "lock") {
+        f |= LOCKED;
     }
     if props.get("io_enabled").map(Value::truthy).unwrap_or(true) {
         f |= IO_ENABLED;
@@ -374,6 +510,17 @@ pub struct ThingStore {
     pub(crate) slots: Slots,
     /// Normalised type token (`replace('_','').lower()`).
     pub kind: Vec<Box<str>>,
+    /// The same as a number, for whoever goes over many of them.
+    pub kinds: Vec<Kind>,
+    /// The things of each, by the kind's token ([`ThingStore::of_kind`]).
+    of_kinds: Filed,
+    /// Counts the things that have been made another kind where they stand
+    /// (the editor's Convert): with `World::thing_epoch`, whether a list of
+    /// the things of one kind is still right.
+    pub rekinded: u64,
+    /// Counts the things given another name where they stand: with
+    /// `World::thing_epoch`, whether what was found by name is still right.
+    pub renamed: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
@@ -390,6 +537,8 @@ pub struct ThingStore {
     pub tier: Vec<u8>,
     /// Bumped on every write of the record; parking and tiers write none.
     pub revision: Vec<u32>,
+    named: Filed,
+    groups: Filed,
     /// The record's own layout: its keys in file order with `properties` /
     /// `io_connections` as placeholders, the authored `type` and `pos`
     /// spellings, and any extra keys. Used only to write the record back.
@@ -422,6 +571,48 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// Its record says `hidden` ([`ThingStore::hidden`]: or it is parked).
+    pub fn hidden_itself(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::HIDDEN_ITSELF != 0
+    }
+    /// Its record says `lock`.
+    pub fn locked(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::LOCKED != 0
+    }
+    /// The rows named `name`, ascending.
+    pub fn named(&self, name: &str) -> Vec<usize> {
+        self.under(&self.named, "name", name)
+    }
+    /// The rows in the group `group`, ascending, and any whose group is no
+    /// text: for the caller to look at.
+    pub fn grouped(&self, group: &str) -> Vec<usize> {
+        let mut rows = self.under(&self.groups, GROUP, group);
+        rows.extend(self.under(&self.groups, GROUP, ODD));
+        rows.sort_unstable();
+        rows
+    }
+    /// The rows in any group, ascending.
+    pub fn in_groups(&self) -> Vec<usize> {
+        let all = self.props.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, GROUP)));
+        self.rows_of(self.groups.any(all))
+    }
+    fn under(&self, filed: &Filed, key: &str, name: &str) -> Vec<usize> {
+        let all = self.props.iter().enumerate();
+        let all = all.map(|(r, rec)| (self.slots.handle(r).slot, word(rec, key)));
+        self.rows_of(filed.under(name, all))
+    }
+    fn rows_of(&self, slots: impl Iterator<Item = u32>) -> Vec<usize> {
+        let mut rows: Vec<usize> = slots.filter_map(|s| self.slot_row(s)).collect();
+        rows.sort_unstable();
+        rows
+    }
+    /// Row `r`'s words after a write.
+    pub(crate) fn file(&mut self, r: usize) {
+        let (slot, rec) = (self.slots.handle(r).slot, &self.props[r]);
+        self.named.note(slot, || word(rec, "name"));
+        self.groups.note(slot, || word(rec, GROUP));
+    }
     /// From here to [`ThingStore::noted`], every write of one property and
     /// every move notes what it replaced, in the order they are made: how who
     /// lets the monsters' AI write to the World learns what to undo, without a
@@ -499,6 +690,42 @@ impl ThingStore {
         };
         thing_parked(thing_flags_of(&self.props[row]), parked)
     }
+    /// The rows of the things of a kind the engine knows, ascending: from
+    /// the list of them, or, when they are many of the things there are, by
+    /// a look at every row's kind ([`LIST_PAYS`]).
+    pub fn of_kind(&self, kind: Kind) -> impl DoubleEndedIterator<Item = usize> {
+        let all = || {
+            let all = self.kinds.iter().enumerate();
+            all.map(|(r, k)| (self.slots.handle(r).slot, kind_word(*k)))
+        };
+        let word = kind_word(kind);
+        let rows = match self.of_kinds.count(word, all()) * LIST_PAYS > self.len() {
+            true => (0..self.len()).filter(|&r| self.kinds[r] == kind).collect(),
+            false => self.rows_of(self.of_kinds.under(word, all())),
+        };
+        rows.into_iter()
+    }
+    /// How many things are of that kind, as the list of them says.
+    pub fn count_of(&self, kind: Kind) -> usize {
+        let all = self.kinds.iter().enumerate();
+        let all = all.map(|(r, k)| (self.slots.handle(r).slot, kind_word(*k)));
+        self.of_kinds.count(kind_word(kind), all)
+    }
+    /// Whether `h` is there, and of that kind.
+    pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
+        self.row(h).is_some_and(|r| self.kinds[r] == kind)
+    }
+    pub(crate) fn set_kind(&mut self, row: usize, kind: &str) {
+        let token = type_token(kind);
+        if *self.kind[row] != *token {
+            let kind = Kind::of(&token);
+            let slot = self.slots.handle(row).slot;
+            self.of_kinds.note(slot, || kind_word(kind));
+            self.kinds[row] = kind;
+            self.kind[row] = token.into();
+            self.rekinded += 1;
+        }
+    }
     /// Whether the row's properties are away, a stand-in in their place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -532,7 +759,11 @@ impl ThingStore {
         let h = self.slots.alloc();
         self.shape.push(shape);
         self.away.push(false);
-        self.kind.push(type_token(kind).into());
+        let kind = type_token(kind);
+        let of = Kind::of(&kind);
+        self.of_kinds.note(h.slot, || kind_word(of));
+        self.kinds.push(of);
+        self.kind.push(kind.into());
         self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
             .push(props.get("id").and_then(Value::as_str).unwrap_or("").into());
@@ -548,59 +779,50 @@ impl ThingStore {
         self.revision.push(0);
         self.props.push(props);
         self.io.push(io);
+        self.file(self.props.len() - 1);
         journal.record(h.slot, STATE | MOVED);
         h
     }
 
-    fn swap_rows(&mut self, a: usize, b: usize) {
-        self.slots.swap_rows(a, b);
-        self.shape.swap(a, b);
-        self.away.swap(a, b);
-        self.kind.swap(a, b);
-        self.pos.swap(a, b);
-        self.props.swap(a, b);
-        self.io.swap(a, b);
-        self.ids.swap(a, b);
-        self.names.swap(a, b);
-        self.flags.swap(a, b);
-        self.tier.swap(a, b);
-        self.revision.swap(a, b);
+    /// [`BrushStore::place_last`].
+    pub(crate) fn place_last(&mut self, to: &[usize]) {
+        self.slots.place_last(to);
+        place_last(&mut self.shape, to);
+        place_last(&mut self.away, to);
+        place_last(&mut self.kind, to);
+        place_last(&mut self.kinds, to);
+        place_last(&mut self.pos, to);
+        place_last(&mut self.props, to);
+        place_last(&mut self.io, to);
+        place_last(&mut self.ids, to);
+        place_last(&mut self.names, to);
+        place_last(&mut self.flags, to);
+        place_last(&mut self.tier, to);
+        place_last(&mut self.revision, to);
     }
 
-    /// Move the last row to `row`, shifting later rows down one.
-    pub(crate) fn move_last_to(&mut self, row: usize) {
-        let mut r = self.len() - 1;
-        while r > row {
-            self.swap_rows(r - 1, r);
-            r -= 1;
+    /// [`BrushStore::remove_rows`]; the caller has already read the records
+    /// it needs.
+    pub(crate) fn remove_rows(&mut self, hs: &[Handle], rows: &[usize], journal: &mut Journal) {
+        for h in hs {
+            self.of_kinds.note(h.slot, || "");
+            self.named.note(h.slot, || "");
+            self.groups.note(h.slot, || "");
         }
-    }
-
-    /// Remove preserving authored order (O(n), editor-rate operation).
-    /// The caller has already read the record it needs.
-    pub(crate) fn remove_ordered(&mut self, h: Handle, journal: &mut Journal) -> bool {
-        let Some(row) = self.slots.row(h) else {
-            return false;
-        };
-        for r in row..self.len() - 1 {
-            self.swap_rows(r, r + 1);
-        }
-        if self.slots.free(h).is_none() {
-            return false;
-        }
-        self.shape.pop();
-        self.away.pop();
-        self.kind.pop();
-        self.pos.pop();
-        self.props.pop();
-        self.io.pop();
-        self.ids.pop();
-        self.names.pop();
-        self.flags.pop();
-        self.tier.pop();
-        self.revision.pop();
-        journal.record(h.slot, STATE);
-        true
+        self.slots.free_rows(hs, rows);
+        take_rows(&mut self.shape, rows);
+        take_rows(&mut self.away, rows);
+        take_rows(&mut self.kind, rows);
+        take_rows(&mut self.kinds, rows);
+        take_rows(&mut self.pos, rows);
+        take_rows(&mut self.props, rows);
+        take_rows(&mut self.io, rows);
+        take_rows(&mut self.ids, rows);
+        take_rows(&mut self.names, rows);
+        take_rows(&mut self.flags, rows);
+        take_rows(&mut self.tier, rows);
+        take_rows(&mut self.revision, rows);
+        journal.record_many(hs.iter().map(|h| h.slot), STATE);
     }
 
     /// Replace the `io_connections` list.
@@ -612,6 +834,49 @@ impl ThingStore {
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, STATE);
         true
+    }
+
+    /// [`ThingStore::commit`] where only `keys` were written.
+    pub(crate) fn commit_keys(
+        &mut self,
+        h: Handle,
+        keys: &[&str],
+        flags: u8,
+        journal: &mut Journal,
+    ) -> bool {
+        let Some(r) = self.slots.row(h) else {
+            return false;
+        };
+        debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        keys.iter().for_each(|key| self.mirror(r, key));
+        self.revision[r] = self.revision[r].wrapping_add(1);
+        journal.record(h.slot, self.written(r, flags));
+        true
+    }
+
+    /// After `key` of row `r` was written: the columns that mirror it, and
+    /// no look at the record for any other key.
+    fn mirror(&mut self, r: usize, key: &str) {
+        match key {
+            "id" => hold_id(&mut self.ids[r], &mut self.props[r]),
+            "name" => {
+                let now = self.props[r].get(key);
+                self.renamed += u64::from(mirror_str(&mut self.names[r], now));
+            }
+            "hidden" | "disabled" | "lock" | "io_enabled" => self.flags[r] = self.flags_now(r),
+            _ => {}
+        }
+        if key == "name" || key == GROUP {
+            self.file(r);
+        }
+    }
+
+    /// `flags`, and that the row is parked if it is.
+    fn written(&self, row: usize, flags: u8) -> u8 {
+        match self.is_parked(row) {
+            true => flags | crate::journal::WHILE_PARKED,
+            false => flags,
+        }
     }
 
     /// False, and it stays where it is: gone, or `pos` is out of the world.
@@ -626,7 +891,7 @@ impl ThingStore {
                 was: Was::Pos(was),
             });
         }
-        journal.record(h.slot, MOVED);
+        journal.record(h.slot, self.written(r, MOVED));
         true
     }
 
@@ -639,10 +904,11 @@ impl ThingStore {
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
+        self.renamed += u64::from(mirror_str(&mut self.names[r], p.get("name")));
         self.flags[r] = self.flags_now(r);
+        self.file(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, flags);
+        journal.record(h.slot, self.written(r, flags));
         true
     }
 
@@ -667,12 +933,9 @@ impl ThingStore {
             }
         }
         self.props[r].insert(key, value);
-        hold_id(&mut self.ids[r], &mut self.props[r]);
-        let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = self.flags_now(r);
+        self.mirror(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         true
     }
 
@@ -689,12 +952,9 @@ impl ThingStore {
             let was = Was::Value(key.into(), Some(old.clone()), keys);
             notes.push(Note { thing: h, was });
         }
-        hold_id(&mut self.ids[r], &mut self.props[r]);
-        let p = &self.props[r];
-        mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = self.flags_now(r);
+        self.mirror(r, key);
         self.revision[r] = self.revision[r].wrapping_add(1);
-        journal.record(h.slot, change_kind(key));
+        journal.record(h.slot, self.written(r, change_kind(key)));
         Some(old)
     }
 }

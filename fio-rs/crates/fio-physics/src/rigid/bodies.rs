@@ -146,7 +146,13 @@ pub fn gemm_row(a: [f64; 3], b: [f64; 3], transposed: bool, m: usize) -> f64 {
 /// ([`gemm_row`]).
 #[inline]
 pub fn matmul_row(a: [f64; 3], m: &Mat3, transposed: bool, rows: usize) -> [f64; 3] {
-    let col = |j: usize| if transposed { m[j] } else { [m[0][j], m[1][j], m[2][j]] };
+    let col = |j: usize| {
+        if transposed {
+            m[j]
+        } else {
+            [m[0][j], m[1][j], m[2][j]]
+        }
+    };
     [
         gemm_row(a, col(0), transposed, rows),
         gemm_row(a, col(1), transposed, rows),
@@ -169,6 +175,20 @@ impl Bodies {
         self.awake[i] && self.moves[i] && !self.fixed[i]
     }
 
+    /// `qmat(orientation)` of `rows` alone, into `out` by row; what `out`
+    /// holds for any other row is of no account (nothing, in a debug build).
+    pub fn rotations_of(&self, rows: impl IntoIterator<Item = usize>, out: &mut Vec<Mat3>) {
+        if cfg!(debug_assertions) {
+            out.clear();
+        }
+        if out.len() < self.len() {
+            out.resize(self.len(), [[f64::NAN; 3]; 3]);
+        }
+        for r in rows {
+            out[r] = super::qmat(self.orientation[r]);
+        }
+    }
+
     /// `qmat(orientation)` of every body, into `out`.
     pub fn rotations(&self, out: &mut Vec<Mat3>) {
         out.clear();
@@ -188,6 +208,9 @@ pub struct Contacts {
     pub speed: Vec<f64>,
     /// Depth: as found, then what separation left.
     pub depth: Vec<f64>,
+    /// The velocity of what the world has at the point ([`super::carry`]);
+    /// shorter than the rest, or empty: it stands still.
+    pub surface: Vec<[f64; 3]>,
 }
 
 impl Contacts {
@@ -206,6 +229,7 @@ impl Contacts {
         self.normal.clear();
         self.speed.clear();
         self.depth.clear();
+        self.surface.clear();
     }
 
     /// The contacts `range` of `from`, appended in order.

@@ -18,12 +18,13 @@
 //!   by those deliveries if they are already due. (A queue position, not
 //!   the due time, orders events that fall due in the same update.)
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use fio_json::{Map, Value};
 
 use crate::connection::{OutputConnection, VALUE_TOKEN};
+use crate::due::Due;
 use crate::pystr::{py_int_parse, py_str, PyInt};
 use crate::registry::{io_type, IoRegistry, SOLID_TOOL_INPUTS, SOLID_TOOL_TYPES};
 use crate::store::{LogicStateMut, StoreRegistry};
@@ -146,6 +147,11 @@ pub trait IoHost {
     }
     /// `engine.change_journal.touch(entity)`.
     fn touch(&mut self, _e: EntityRef) {}
+    /// The logic_timers written since the last call, into `out`. False: it
+    /// is not known which, and every one is to be read again.
+    fn written_timers(&mut self, _out: &mut Vec<EntityRef>) -> bool {
+        false
+    }
     /// `engine.brush_placement.settle(brush)` before an input on a brush.
     fn settle_parked(&mut self, _e: EntityRef) {}
     /// `logic.collision_runtime.mark_dirty()`.
@@ -497,15 +503,57 @@ pub fn entity_type_for_io(
     }
 }
 
+/// `pending_events`: the delayed inputs, by the order they were sent in, and
+/// when each is due. Only those whose time has come are looked at.
+#[derive(Clone, Debug, Default)]
+struct Pending {
+    events: BTreeMap<u64, PendingEvent>,
+    due: Due,
+    sent: u64,
+}
+
+impl Pending {
+    fn push(&mut self, event: PendingEvent) {
+        self.due.push(event.fire_time, self.sent);
+        self.events.insert(self.sent, event);
+        self.sent += 1;
+    }
+
+    fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// One that is gone is passed over when it is due; but they are not left
+    /// to pile up until then.
+    fn forget_gone(&mut self) {
+        if self.due.len() > 2 * self.events.len() + 64 {
+            self.due.clear();
+            for (&n, e) in &self.events {
+                self.due.push(e.fire_time, n);
+            }
+        }
+    }
+}
+
+impl FromIterator<PendingEvent> for Pending {
+    fn from_iter<T: IntoIterator<Item = PendingEvent>>(events: T) -> Self {
+        let mut out = Pending::default();
+        events.into_iter().for_each(|e| out.push(e));
+        out
+    }
+}
+
 /// The dispatcher.
 pub struct IoManager {
-    pending: Vec<PendingEvent>,
-    /// Bumped whenever `pending_events` is rebound to a new list.
-    pending_generation: u64,
+    pending: Pending,
     /// The list an `update` is iterating, once a handler rebound
     /// `pending_events` underneath it (Python keeps iterating the old list).
-    detached: Option<Vec<PendingEvent>>,
-    updating: Option<u64>,
+    detached: Option<Pending>,
+    updating: bool,
+    /// Scratch: the events an `update` delivers.
+    due: Vec<u64>,
+    /// How many delayed inputs [`IoManager::update`] has looked at.
+    pub looked: u64,
     pub current_time: f64,
     handlers: HashMap<(String, String), Handler>,
     source_entity: Option<EntityRef>,
@@ -553,10 +601,11 @@ impl IoManager {
     /// Python `IOManager()`); see [`crate::handlers::register_all_input_handlers`].
     pub fn new() -> Self {
         IoManager {
-            pending: Vec::new(),
-            pending_generation: 0,
+            pending: Pending::default(),
             detached: None,
-            updating: None,
+            updating: false,
+            due: Vec::new(),
+            looked: 0,
             current_time: 0.0,
             handlers: HashMap::new(),
             source_entity: None,
@@ -583,22 +632,31 @@ impl IoManager {
 
     // -- the pending queue -----------------------------------------------------
 
-    /// `pending_events`, in queue order.
-    pub fn pending_events(&self) -> &[PendingEvent] {
-        &self.pending
+    /// `pending_events`, in queue order (a list made for the asking).
+    pub fn pending_events(&self) -> Vec<&PendingEvent> {
+        self.pending.events.values().collect()
     }
     /// `pending_events = events` (rebinding: an update in progress goes on
     /// iterating the list it started with).
     pub fn set_pending_events(&mut self, events: Vec<PendingEvent>) {
-        if let Some(gen) = self.updating {
-            if gen == self.pending_generation && self.detached.is_none() {
-                self.detached = Some(std::mem::replace(&mut self.pending, events));
-                self.pending_generation += 1;
-                return;
-            }
+        let old = std::mem::replace(&mut self.pending, events.into_iter().collect());
+        if self.updating && self.detached.is_none() {
+            self.detached = Some(old);
         }
-        self.pending = events;
-        self.pending_generation += 1;
+    }
+    /// Take the events that are `own` out of the queue (`CancelPending`: a
+    /// new list bound); how many they were.
+    pub fn cancel_pending(&mut self, own: impl Fn(&PendingEvent) -> bool) -> usize {
+        let before = self.pending.len();
+        if self.updating && self.detached.is_none() {
+            let events = self.pending.events.values();
+            let kept = events.filter(|e| !own(e)).cloned().collect();
+            self.set_pending_events(kept);
+        } else {
+            self.pending.events.retain(|_, e| !own(e));
+            self.pending.forget_gone();
+        }
+        before - self.pending.len()
     }
     /// `pending_events.append(event)`.
     pub fn push_pending(&mut self, event: PendingEvent) {
@@ -822,7 +880,7 @@ impl IoManager {
 
     /// `reset()`: a new play session.
     pub fn reset(&mut self) {
-        self.pending.clear();
+        self.pending = Pending::default();
         self.foreign_outputs.clear();
         self.gate_inputs.clear();
         self.interrupted = false;
@@ -1174,60 +1232,57 @@ impl IoManager {
         }
         self.current_time += delta;
 
-        let outer = self.updating.take();
-        let outer_detached = self.detached.take();
-        let gen = self.pending_generation;
-        self.updating = Some(gen);
-        let mut still = Vec::new();
-        let mut i = 0;
-        loop {
-            let event = {
-                let list = if self.pending_generation == gen {
-                    &self.pending
-                } else {
-                    self.detached.as_ref().unwrap_or(&self.pending)
-                };
-                match list.get(i) {
-                    Some(e) => e.clone(),
-                    None => break,
+        let mut due = std::mem::take(&mut self.due);
+        if self.pending.due.take(self.current_time, &mut due) {
+            self.updating = true;
+            self.looked += due.len() as u64;
+            fio_prof::tally::rows(due.len());
+            for n in &due {
+                // (They stay in the list until the last is delivered, as
+                // Python's do.)
+                let list = self.detached.as_ref().unwrap_or(&self.pending);
+                if let Some(event) = list.events.get(n).cloned() {
+                    self.deliver_delayed(host, event);
                 }
-            };
-            i += 1;
-            if self.current_time >= event.fire_time {
-                let more = self.explained(
-                    host,
-                    &event.parameter,
-                    &event.source_id,
-                    &event.activator_id,
-                );
-                self.io_log(
-                    host,
-                    &format!(
-                        "[Delayed] {}.{} (from {}){}",
-                        event.target_name, event.input_name, event.source_name, more
-                    ),
-                );
-                host.act_as_player(event.player);
-                self.execute_input(
-                    host,
-                    &event.target_name,
-                    &event.input_name,
-                    &event.parameter,
-                    &event.source_name,
-                    &event.target_id,
-                    None,
-                    &event.source_id,
-                    &event.activator_id,
-                );
-                host.act_as_player(0);
-            } else {
-                still.push(event);
+            }
+            self.updating = false;
+            if let Some(list) = self.detached.take() {
+                self.pending = list;
+            }
+            for n in &due {
+                self.pending.events.remove(n);
             }
         }
-        self.updating = outer;
-        self.detached = outer_detached;
-        self.pending = still;
-        self.pending_generation += 1;
+        self.due = due;
+    }
+
+    fn deliver_delayed(&mut self, host: &mut dyn IoHost, event: PendingEvent) {
+        let more = self.explained(
+            host,
+            &event.parameter,
+            &event.source_id,
+            &event.activator_id,
+        );
+        self.io_log(
+            host,
+            &format!(
+                "[Delayed] {}.{} (from {}){}",
+                event.target_name, event.input_name, event.source_name, more
+            ),
+        );
+        host.act_as_player(event.player);
+        self.execute_input(
+            host,
+            &event.target_name,
+            &event.input_name,
+            &event.parameter,
+            &event.source_name,
+            &event.target_id,
+            None,
+            &event.source_id,
+            &event.activator_id,
+        );
+        host.act_as_player(0);
     }
 
     /// `_execute_input(...)`: resolve the target now (id, group id, name,

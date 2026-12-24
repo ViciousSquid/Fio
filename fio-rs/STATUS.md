@@ -19,6 +19,30 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Antialiasing (owner, 2026-12-24), Rust only:** the console's `antialiasing 0|1|2|4|8|default` (`aa`): PARITY.md,
+"Antialiasing". 2 and 8 samples a pixel have not been drawn yet: the software renderer they were made on has only 4.
+
+**Moving things drawn smoothly (owner, 2026-12-24; Rust only):** "moving objects look wrong and weirdly juddery". Monsters
+went 30 times a second, loose bodies in 60ths, movers by the tick and held Props by the hands' tick, under a camera that
+glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for
+its cost). `fio-sim/tests/smooth_motion.rs` drives uneven frames at 60, 75, 120 and 144 Hz over each kind at a constant speed:
+a frame's step was off by up to 1.6 ticks of the thing's movement, and is by less than 0.02. `fio-app/tests/
+smooth_scene.rs` holds each pass to it. The passes that follow what changed look at what is drawn elsewhere than the frame before
+(`drawn_runtime().moved_since`) and at no other brush; `frame_rows.rs` counts it with things moving. Found on the way and **not** changed, being the simulation: a body that falls asleep on a
+rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
+steps it is put back.
+
+**One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
+(`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s is open and playing sooner, for
+a third less processor time; every bound, triangle and drawn vertex is the same bits. THREADING.md has the numbers.
+
+**Save As, to a Quake-type `.map` (owner, 2026-12-24), Rust only:** picking Quake, Half-Life, Quake 3 or Doom 3 as the
+kind in Save As opens a small window that asks only for the type and writes `<map>_Qconverted.map` (`_HLconverted`,
+`_Q3converted`, `_D3converted`) into the maps folder (`fio-app::quake_map`, `convert_ui.rs`). Brushes, point lights and
+PlayerStarts go in; curves for Quake 3 alone, light volumes for Doom 3 alone; everything else is left out. Textures lie as
+Fio draws them (exactly in Half-Life and Doom 3; on slopes without shear in the other two), under names of their own: the
+pictures are not converted. Not yet opened in the games' own editors.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
@@ -376,8 +400,9 @@ generated for textures without any, models' and terrain's maps.
 * World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
   camera fit and visual-horizon widening (headless Python keeps the authored
   radii, which is what the traces exercise), deferred model collision, `sync_world`
-  for objects created during Play, the debug overlay, terrain chunk
-  streaming, and aliasing of duplicate ids. The streaming tick runs after
+  for objects created during Play, the debug overlay, and terrain chunk
+  streaming. (Python's aliasing of duplicate ids has nothing to do here: no
+  two objects share one.) The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
   triggers and portals. No trace distinguishes the two yet.
 * Terrain (`fio-sim/src/terrain.rs` and `terrain/`) is what Python's
@@ -1033,12 +1058,14 @@ without embedding a developer machine's absolute checkout path.
   convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
   pen, the grid colours above, no
   grid under 4px spacing, QPainter's aliased pixel convention and square caps.
-  The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
-  renames) or a filter change.
+  What the outliner shows of an object is read again on its STATE journal
+  entries, and the tree is built again only when that is another (adds,
+  removes, kinds, groups) or a filter changed; a new name is written into it.
 * fio-editor indices: `BoundsIndex` (journal-driven per-brush bounds and
   per-plane 512-unit cell grids) serves click picking, the 2D candidate list and
   marquee (`pick::*_indexed`, equal to the brute force over random points, rects
-  and rays through edits: `tests/indexed.rs`); undo keeps field deltas
+  and rays through edits: `tests/indexed.rs`), and the surface a ray meets
+  (`decal_edit::brush_surface_indexed`); undo keeps field deltas
   (`delta::Patch`), verified by replay in both directions, not whole records.
 * Verified by eye (screenshots) on conference_room: both layouts, selection
   highlight in all views and 3D, inspector, outliner, Debug Tables (idle: 0
@@ -1460,7 +1487,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   the one `primary` flag moves, the sky cycle moves when the new start has
   none, and the sky image and HD sky (`hd_graphics.KEYS`, recovered and
   canonicalised as `canonicalize_hd_sky_ownership`) go to it), Starting
-  Weapon, and on the primary only Sky image (None, Clouds, Space or a
+  Weapon, and on the primary only Sky image (None, Cloudy sky, Space or a
   custom panorama from `assets/backgrounds`, Clear for a custom one) and
   Sky cycle (its summary, Clear, and Edit... as a JSON dialog that will not
   store text with a problem).
@@ -1797,11 +1824,12 @@ leaves the Prop untouched where Python keeps its new id/shape.
   it lasts (`runtime_pending`).
 * `Sprites::update` re-splits rows (`render_kind`, a port of
   `_render_kind_words`; fixture `diff/fixtures/entities/render_kind.json`
-  over all 65536 cases) when the table's version or Play changes, and
-  rebuilds the sorted instance list when the version or the eye moves.
+  over all 65536 cases) that the table wrote, and takes each out of the
+  sorted instance list and puts it back; the whole list is made again when
+  the eye moves or Play changes.
   Recipes are resolved once per recipe id (Python's candidate order;
   `assets/<subfolder>/<name>`), monsters pick one of 8 rotations by view.
-* The GPU buffer is rewritten only when the instance version changes; the
+* Only the instances that changed are written to the GPU buffer; the
   pass draws one instanced strip after the opaque world (Classic: `fog_col`;
   HD_High: `display_to_scene` and `hd_fog`).
 * Checked under Xvfb on MonsterTest: editor shows Light, LogicCommand and
@@ -2291,8 +2319,9 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
   Classic shades as `lit.frag`/`textured.frag` (same lamps, volumes, fog);
   Advanced through `fioShade` (MTL Pr/Pm, Ke emission). Lane H's material
   maps for models: hook in `model_hd`.
-* Journal: `EntityTable::changes_since(version)` lists the rows written by
-  the last refresh; the pass rewrites only those rows' instances (an idle
+* Journal: `EntityTable::changes_since(version)` lists the rows written
+  since; the pass rewrites only those rows' instances, and lays out again
+  only the runs a row left or joined (an idle
   frame reads no row and uploads nothing; test
   `idle_frames_do_nothing_and_a_move_rewrites_one_instance`).
 * Compared with Python captures (`diff/python/capture_editor.py`-style, both
@@ -2312,7 +2341,7 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
   vector. `[Renderer] shadows_enabled` / `shadow_map_size` from Settings,
   console `r_shadows` (session only, as Python).
 * Casters (brushes by `brush_drawn` and Python's class filter, model things
-  by the entity mask) live in one pooled vertex buffer; a light's map is
+  by the entity mask) live in two pooled vertex buffers; a light's map is
   redrawn only when the light, its size or a caster in its reach changed,
   and then only the cube faces a changed caster reaches. Quiet frames draw
   and upload nothing; the pass key changes only when the maps do.
@@ -2324,8 +2353,7 @@ cache generated simplified meshes on disk. Big World deferral of far Props' coll
 
 ## Effects pass (`fio-sim::effect_render`, `fio-app::effects`, `passes/effects.rs`) — 2026-12-16
 * `EffectTable` holds the entity table's Effect columns: resolved from the
-  World where the things journal names an Effect (a full read when one
-  comes or goes), the execution state copied from `EffectStore` when its
+  World where the things journal names an Effect, the execution state copied from `EffectStore` when its
   generation moves, `advance(now)` per frame (alive, flash, flicker). Its
   instance rows (`explosion_rows`, `particle_rows`, `haze_rows`) and
   lights are exact against Python (fio-diff `effect_render`, 4 explosion
@@ -2460,7 +2488,7 @@ capture is time-based, not tick-aligned).
   Advanced frame has no break there. Advanced's depth is now kept when its shafts
   read it at the finish (it was discarded when nothing split).
 * Tools: `--view-shot FILE.ppm` (the 3D target, no UI), `ViewWork` counters printed
-  by `--frames` ("render passes, colour copies, depth copies, hooks"), scripted
+  by `--frames` ("render passes, draws, colour copies, depth copies, hooks"), scripted
   render clocks (`fio_app::clock`; Advanced's frame clock read on the main thread)
   so captures repeat exactly.
 * Checked (Xvfb, lavapipe; `mesa-vulkan-drivers` had to be installed): before vs
@@ -3033,7 +3061,9 @@ mostly dead. Rows, handles and order never change, so `World` gained
 `page_out_*` / `page_in_*` and `is_away(row)`: a debug build stops at any write
 to, or whole-map read of, a record that is away. After a tick, up to 512
 parked objects go; reading is asked for 512 units ahead of the largest radius,
-and a second ahead along a fast player's way. `Paging::bring` waits if an
+and a second ahead along a fast player's way; the places a player may be put
+(a respawn, a portal's far side, a teleport trigger's node) are read ahead too
+(`Paging::know`). `Paging::bring` waits if an
 object is needed before it has come, so the disk's speed can cost time but
 never change a result. Code that reads records outside the tick calls
 `App::whole_world` (console commands, edits in Play, picking, the export) or
@@ -3370,24 +3400,59 @@ the table's rows change whenever one is parked.
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
 
-## What a frame looks at (2026-12-24)
+**Things come and go (2026-12-24):** the entity table's rows keep their place. One that goes leaves a gap, one that comes takes a
+new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
+table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
+read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
+**A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).
 
-Every stage of a frame, in Play and in the 3D view, now goes by what changed or is near (`ARCHITECTURE.md`, "No reaching back"). The
-table of the stages, what tells each that something changed, what bounds the culling and the counts before and after are in
-`DATA_LAYOUT.md`, "What a frame looks at". `fio_prof::count` counts rows and records by stage, in debug builds alone;
-`fio-app/src/frame_count_tests.rs` holds the counts on `Office_1970s` to those on a map with the office twice. Its `UNMENDED` lists
-the eight stages that still grow, each with its reason, and may only shrink. `fio-app/tests/frame_tables.rs` holds what is kept by
-patches to what the whole gives, over random edits, and debug builds do so every 97th frame.
+## The System Monitor measures (owner, 2026-12-24)
 
-**Changed on purpose:** an Effect that the streaming parked gives no light, as a parked Light gives none; a hidden one still does.
+What each figure is, where it is counted and what it costs: ARCHITECTURE.md, "The figures Fio shows". Every render pass and draw goes
+through `fio_app::drawn` (`begin_counted`, `draw_list`, ...); a new one that does not fails `drawn::tests::every_pass_and_draw_is_counted`.
+`frame_figures.rs` keeps them by view and reads the culling's answer back; `sysmon.rs` (`Monitor`) says which frame is measured and what
+is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no window), `cull.rs`, `sysmon.rs`, `present_stats.rs`.
+Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
+the triangles by its pipeline statistics: 255 measured frames on DevTest, Portal_Test and _SHOWCASE, all equal but for the passes of the first one or two of a run, in which wgpu
+clears new textures with passes of its own.
 
-**A deadlock, fixed:** the screen lights' worker looped inside a job of the background pool. A loader that waited for the pool could
-take that job up and never come back, so that textures and models did not arrive (`aux_lights.rs`, THREADING.md).
+**More of it (owner, 2026-12-24):** lines for Lights and Shadows, Things without the lights, the FPS in one place only, and GPU memory
+on Metal (it said "N/A" on an Apple M5: wgpu has no allocator report there). Chosen where it was open: a shadow is a light in view with a
+map and an object in its reach, and the sun's are all that its map draws; only Light and LightVolume things are Lights; Apple's memory is
+shown without a total, marked "shared". Read safely: `MTLCopyAllDevices`, the device of wgpu's adapter name, `currentAllocatedSize`; no
+`unsafe`, no new crate (objc2-metal 0.3.2 was in the lock). It compiles for aarch64-apple-darwin; it has **not been run on a Mac**. To look
+at there: the line reads "GPU mem N MB shared" and not "Textures N MB" (then the device was not found, or said 0), N grows with a
+larger map or window or in Advanced, and is near what Metal's HUD (`MTL_HUD_ENABLED=1`) says.
 
-**Pictures** (cloud container, software graphics, release builds, before and after): the 32 maps and `Office_1970s` in both renderers,
-editing and in Play, `--frames 20 --view-shot`: the same byte for byte, but that `Office_1970s` in Advanced, editing, now and then
-gives another picture, in the old build as in the new. 15 maps walked and turned through in Play, both renderers: the same.
+## What rests on a mover goes with it (2026-12-24)
 
-**Times** (same container, `scene_cost play_frames`, 1,200 frames of Play on `Office_1970s`, three runs each): the entities' stages
-0.08 to 0.09 ms a frame before and 0.01 after (median), 0.10 and 0.02 (mean). `sync_brush_poses` 0.007 before and 0.014 after (mean).
-The other stages are as they were, within the noise.
+A body asleep on a lift was not woken by it and the lift went up through it. `fio_physics::soma::aboard` now asks, before each step of the
+bodies, what the movers that moved have on them and against them, and nothing else; `rigid::carry` is their part of the step, `soma::cells`
+the grid of the bodies' boxes that finds them. `Soma::board` must be called before every `fixed_step` (`PropPhysics::board` does). What plays
+otherwise than in Python, and the two recordings in which bodies ride (`play_inputs`, `io_table`, listed there with where they have to be):
+`PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
+whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
+
+## Radiosity (owner, 2026-12-24)
+
+Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
+(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. Never saved (as `reflections`); a map may run it, and what it set goes
+with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded
+with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
+
+* **Light sent through the volume** along 26 directions, on cells of twice the size: first the sky's (and the sun's on what it
+  reaches), then what the surfaces give back, bounce by bounce, at the surfaces only; what they give together goes out once more to
+  every cell. It stops when no more of a bounce can be seen.
+* **Six ways a cell** in one small texture of its own (`Rg11b10Ufloat`): what falls on a surface facing each. So a box has red on
+  the side of a red wall and green on the other. A brush's flat side reads it once a pixel, a slanted or curved one two or three
+  times. Its size and its reads are the same however many bounces.
+* **What is there stays.** The sky light volume and its light are as before; that lets more grey light into a room than truly gets
+  there, so the bounces are added to it with the hue all the true light would have (`shown`).
+* **Against the true answer**: `radiosity_truth.rs` follows rays in two scenes of boxes and holds the volume to them. At 15 places
+  the hue is off by 5 to 12 %, and the bounces add as much light within a tenth (0.39 for 0.39, 0.64 for 0.65, .. of the sky's).
+* **Relative to the sky's light**, so a sky cycle remakes nothing. The sun is held against the sky the exposure goes by.
+* **Brushes only** give light back: terrain, models and what moves are lit by it and give none (they are not in the volume). A
+  brush's side has the mean colour of the texture most of it has, times its tint. Lamps do not bounce.
+* **The window on a large map** moves with the view: of a street grid, one place in a hundred changes by up to 0.03 of the sky's light.
+
+Tests: `radiosity_truth.rs`, `radiosity_tests.rs`, `skylight.rs`. Figures: `PERFORMANCE.md`.

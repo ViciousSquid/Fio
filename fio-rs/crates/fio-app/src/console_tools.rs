@@ -31,9 +31,11 @@ pub(crate) struct Tools {
     /// `pos`'s window is open.
     pub(crate) pos: bool,
     pub(crate) stats: PresentStats,
-    /// The frame being drawn: when it began, and Play's tick in it.
-    frame: Option<(Instant, u64)>,
-    epoch: Instant,
+    /// The frame being drawn: when it began, and what it shows of Play.
+    frame: Option<(Instant, present_stats::Frame)>,
+    /// Nothing was to be drawn after the last frame.
+    pub(crate) rest: bool,
+    pub(crate) epoch: Instant,
     /// `sg`, `hitboxes` (Play's: off when it ends) and `debugsounds`.
     pub(crate) grid: bool,
     pub(crate) hitboxes: bool,
@@ -51,6 +53,7 @@ impl Tools {
             pos: false,
             stats: Default::default(),
             frame: None,
+            rest: false,
             epoch: Instant::now(),
             grid: false,
             hitboxes: false,
@@ -610,21 +613,31 @@ impl App {
 
     /// A frame went to the renderer, begun at `now`.
     pub(crate) fn frame_sent(&mut self, now: Instant) {
-        self.tools.frame = Some((now, self.hud.map_or(0, |(_, ticks)| ticks)));
+        let running = self.playing() && !self.world_paused();
+        let shows = present_stats::Frame {
+            serial: self.hud.map_or(0, |(_, ticks)| ticks),
+            running,
+            rested: std::mem::take(&mut self.tools.rest),
+            ..Default::default()
+        };
+        self.tools.frame = Some((now, shows));
     }
 
     /// The renderer came back from it, `ms` after taking it.
     pub(crate) fn frame_done(&mut self, ms: f64) {
         let sent = self.tools.frame.take();
         let shown = self.gfx.as_mut().and_then(|g| g.presented.take());
-        if let (Some((began, serial)), Some((present_ms, at))) = (sent, shown) {
+        if let (Some((began, shows)), Some((present_ms, at))) = (sent, shown) {
             self.tools.stats.record(present_stats::Frame {
                 at: (at - self.tools.epoch).as_secs_f64(),
                 render_ms: (ms - present_ms).max(0.0),
                 present_ms,
                 latency_ms: (at - began).as_secs_f64() * 1000.0,
-                serial,
+                ..shows
             });
+        }
+        if sent.is_some() {
+            self.figures_home(shown.is_some());
         }
     }
 
@@ -692,6 +705,28 @@ impl App {
             "Info",
             format!("Screen-space reflections set to {}", on_off(on)),
         );
+        self.request_redraw();
+    }
+
+    /// `radiosity [1|0]` (`fio_app::radiosity`): alone it is on; never saved.
+    /// Where it does not show, it says so.
+    pub(crate) fn cmd_radiosity(&mut self, a: &str) {
+        use fio_app::{hd::Sky, renderers::Renderer};
+        let on = match a.trim().to_lowercase().as_str() {
+            "" | "1" | "on" => true,
+            "0" | "off" => false,
+            _ => return self.log("Error", "Usage: radiosity [1|0]"),
+        };
+        self.scene.set_radiosity(on);
+        let now = format!("Radiosity: {}", if on { "on" } else { "off" });
+        let shows = self.renderer == Renderer::Advanced && self.scene.look.sky != Sky::None;
+        let only = if shows {
+            ""
+        } else {
+            " (it shows only in the Advanced renderer, under a sky)"
+        };
+        self.log("Info", format!("{now}{only}"));
+        self.ui.status = now;
         self.request_redraw();
     }
 
@@ -775,7 +810,6 @@ impl App {
     /// The scene's debug drawing as the World (home here) now is. Off,
     /// or out of Play: nothing, a few checks.
     pub(crate) fn sync_debug_draw(&mut self) {
-        let _stage = fio_prof::count::stage("debug drawing");
         let mut over = Vec::new();
         self.sync_ai_debug(&mut over);
         self.sync_inspectors();
@@ -821,7 +855,6 @@ impl App {
         }
         if t.hitboxes {
             let w = &self.ed.world;
-            fio_prof::count::rows(w.things.len());
             for r in (0..w.things.len())
                 .filter(|&r| matches!(&*w.things.kind[r], "monster" | "deathmatchbot"))
             {

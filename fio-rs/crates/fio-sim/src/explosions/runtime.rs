@@ -96,8 +96,12 @@ pub struct Explosions {
     clock: Option<f64>,
     /// `_serial`: the debris', husks' and scorches' fixed sequence.
     pub serial: u64,
-    /// `_explosives`: the thing count it was read at, and the standing ones.
-    standing: Option<(usize, Vec<Handle>)>,
+    /// `_explosives`: the `World::thing_epoch` and the thing count it was
+    /// read at, and the standing ones. (Python goes by the count alone: one
+    /// gone and another come in one step left it stale.)
+    standing: Option<(u64, usize, Vec<Handle>)>,
+    /// The husks and debris: none is to go before this.
+    wrecks_due: f64,
     /// `scans`, `sight_tests`.
     pub scans: u64,
     pub sight_tests: u64,
@@ -149,6 +153,7 @@ impl Default for Explosions {
             clock: None,
             serial: 0,
             standing: None,
+            wrecks_due: f64::INFINITY,
             scans: 0,
             sight_tests: 0,
             transient: Vec::new(),
@@ -259,6 +264,7 @@ impl Explosions {
         self.clock = None;
         self.serial = 0;
         self.standing = None;
+        self.wrecks_due = f64::INFINITY;
         self.transient.clear();
         self.transient_due.clear();
     }
@@ -392,36 +398,48 @@ impl Explosions {
 
     // -- which Props ------------------------------------------------------
 
-    /// `explosives()`: the explosive Props still standing, read again only
-    /// when the thing count changed.
+    /// `explosives()`: the explosive Props still standing. All things are
+    /// read once; when things have come or gone since, those that came.
     pub fn explosives(&mut self, world: &World) -> &[Handle] {
-        let key = world.things.len();
-        if self.standing.as_ref().is_none_or(|s| s.0 != key) {
-            self.scans += 1;
-            let t = &world.things;
-            let standing = (0..t.len())
-                .filter(|&r| is_explosive(&t.kind[r], &t.props[r]))
-                .map(|r| t.handle(r))
-                .filter(|h| !self.exploded.iter().any(|e| e.0 == *h))
-                .collect();
-            self.standing = Some((key, standing));
+        let t = &world.things;
+        let now = (world.thing_epoch, t.len());
+        let (from, mut standing) = match self.standing.take() {
+            Some((epoch, _, list)) if epoch == now.0 => (now.1, list),
+            Some((epoch, count, mut list)) => {
+                match world.things_since(epoch) {
+                    Some(passed) => passed
+                        .iter()
+                        .filter(|p| !p.1)
+                        .for_each(|gone| list.retain(|&h| h != gone.0)),
+                    None => list.retain(|&h| t.row(h).is_some()),
+                }
+                // Every one that comes and every one that goes is counted
+                // once, and what comes is put last.
+                let changes = now.0.wrapping_sub(epoch) as usize;
+                let came = (changes + now.1).saturating_sub(count) / 2;
+                (now.1 - came.min(now.1), list)
+            }
+            None => {
+                self.scans += 1;
+                (0, Vec::new())
+            }
+        };
+        let known = standing.len();
+        for r in from..now.1 {
+            let h = t.handle(r);
+            if is_explosive(&t.kind[r], &t.props[r])
+                && !standing[..known].contains(&h)
+                && !self.exploded.iter().any(|e| e.0 == h)
+            {
+                standing.push(h);
+            }
         }
-        &self.standing.as_ref().unwrap().1
+        &self.standing.insert((now.0, now.1, standing)).2
     }
 
     /// Whether any explosive Prop stands (`bool(explosives())`).
     pub fn any_standing(&mut self, world: &World) -> bool {
         !self.explosives(world).is_empty()
-    }
-
-    /// `_after_membership(before, changed)`: the thing list changed by
-    /// things that are not explosive; the standing list carries over.
-    fn after_membership(&mut self, before: usize, now: usize) {
-        if let Some(s) = self.standing.as_mut() {
-            if s.0 == before {
-                s.0 = now;
-            }
-        }
     }
 
     /// Things left the world at the console's word: the standing explosives
@@ -433,8 +451,8 @@ impl Explosions {
     /// `_drop_explosive(prop)`.
     fn drop_explosive(&mut self, h: Handle) {
         if let Some(s) = self.standing.as_mut() {
-            if let Some(i) = s.1.iter().position(|x| *x == h) {
-                s.1.remove(i);
+            if let Some(i) = s.2.iter().position(|x| *x == h) {
+                s.2.remove(i);
             }
         }
     }
@@ -978,9 +996,7 @@ impl Explosions {
         }
         let rec = self.build(cx, class, pos, props);
         let world = &mut *cx.parts.world;
-        let before = world.things.len();
         let h = world.add_thing_record(&rec);
-        self.after_membership(before, world.things.len());
         cx.gameplay.state.session_things.push(h);
         cx.gameplay.state.things_touched = true;
         // `world_runtime.add_things`: indexed, so an output may name it.
@@ -1017,16 +1033,11 @@ impl Explosions {
             return;
         }
         let world = &mut *cx.parts.world;
-        let before = world.things.len();
-        for &h in gone {
-            world.remove_thing(h);
-        }
+        cx.parts.index.remove_things(world, cx.parts.writes, gone);
         cx.gameplay
             .state
             .session_things
             .retain(|t| !gone.contains(t));
-        self.after_membership(before, world.things.len());
-        cx.parts.index.rebuild(cx.parts.world);
     }
 
     fn physics<'b>(&self, cx: &'b mut Cx<'_>) -> Option<&'b mut dyn BlastPush> {
@@ -1056,7 +1067,7 @@ impl Explosions {
         } else {
             self.scald_due = None;
         }
-        if !self.husks.is_empty() || !self.debris.is_empty() {
+        if self.wrecks_due <= now {
             self.clear_wrecks(cx);
         }
         if !self.transient_due.is_empty() {
@@ -1172,10 +1183,11 @@ impl Explosions {
                     );
                 }
             }
+            let monsters = cx.monsters.listed(cx.parts.world);
             let parts = cx.parts.reborrow();
             cx.monsters
                 .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                    for m in fio_ai::host::monster_handles(ax.world) {
+                    for m in monsters {
                         let Some(r) = ax.world.things.row(m) else {
                             continue;
                         };
@@ -1235,6 +1247,9 @@ impl Explosions {
         if !hidden.is_empty() {
             cx.gameplay.state.things_touched = true;
         }
+        let left = self.husks.iter().map(|k| k.when);
+        let left = left.chain(self.debris.iter().map(|d| d.1));
+        self.wrecks_due = left.fold(f64::INFINITY, f64::min);
         if !hidden.is_empty() || !expired.is_empty() {
             self.sync_bodies(cx, &hidden, &expired);
         }
@@ -1253,6 +1268,7 @@ impl Explosions {
         let launched = wreck_of(props) == "launched";
         let launch = setting(props, "husk_launch");
         let when = cx.now + setting(props, "husk_time").max(0.0);
+        self.wrecks_due = self.wrecks_due.min(when);
         self.husks.push(Husk {
             prop: h,
             when,
@@ -1425,8 +1441,9 @@ impl Explosions {
             ];
             let spin = [(b - 0.5) * 24.0, (c - 0.5) * 12.0, (0.5 - c) * 24.0];
             cx.physics.wake(piece, velocity, Some(spin));
-            self.debris
-                .push((piece, now + DEBRIS_TIME * (0.8 + 0.4 * c)));
+            let when = now + DEBRIS_TIME * (0.8 + 0.4 * c);
+            self.wrecks_due = self.wrecks_due.min(when);
+            self.debris.push((piece, when));
         }
         made
     }
@@ -1752,10 +1769,11 @@ impl Explosions {
 
         // Monsters.
         let gibbed = &mut self.gibbed;
+        let monsters = cx.monsters.listed(cx.parts.world);
         let parts = cx.parts.reborrow();
         cx.monsters
             .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
-                for m in fio_ai::host::monster_handles(ax.world) {
+                for m in monsters {
                     let Some(r) = ax.world.things.row(m) else {
                         continue;
                     };
@@ -1994,9 +2012,11 @@ impl Explosions {
                     .get("tint")
                     .cloned()
                     .filter(|v| !matches!(v, Value::Null));
+                let when = now + finite(saved.get("left"), 0.0);
+                self.wrecks_due = self.wrecks_due.min(when);
                 self.husks.push(Husk {
                     prop: h,
-                    when: now + finite(saved.get("left"), 0.0),
+                    when,
                     tint: tint.clone(),
                 });
                 self.tinted.push((h, tint));

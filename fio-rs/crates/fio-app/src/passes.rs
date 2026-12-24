@@ -42,6 +42,12 @@
 //! read-only and the same texture is bound for sampling. **A pass drawing
 //! after `Opaque` must not write depth** (`Build::depth(false)`).
 //!
+//! With the console's `antialiasing 2`, 4 or 8 the stages up to `Sky` (and
+//! [`ScenePass::draw_surfaces`]) are drawn at that many samples a pixel
+//! ([`View::samples`], `multisample.rs`), resolved before `Decals`. Nothing
+//! may be read before `Decals`, and a pass drawing that early holds its
+//! pipelines as [`Sampled`](crate::multisample::Sampled).
+//!
 //! Every pass reads the frame through the view's group 2, the lights'
 //! group, whose layout holds the frame's bindings beside the lights (the
 //! prelude declares them):
@@ -69,20 +75,20 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
-pub mod atmosphere;
 mod aids;
+pub mod atmosphere;
 mod collision;
 mod debug_draw;
 mod effects;
-mod models;
-mod placed_decals;
-mod shapes;
-pub mod shadows;
-pub mod sun_map;
 mod fog_volumes;
 mod glass;
+mod models;
+mod placed_decals;
+pub mod shadows;
+mod shapes;
 mod sky;
 mod sprites;
+pub mod sun_map;
 mod terrain;
 mod water;
 
@@ -107,6 +113,50 @@ pub fn mark_blend(b: &Build<'_>, format: wgpu::TextureFormat) -> wgpu::BlendStat
     } else {
         wgpu::BlendState::ALPHA_BLENDING
     }
+}
+
+/// What a pass draws back to front, as each view sees it: put in order when a
+/// view is made ready, and kept while neither the eye nor the rows moved.
+#[derive(Default)]
+pub struct Order {
+    views: Vec<(OrderOf, Vec<u32>)>,
+}
+
+/// The eye, and the version of the rows.
+type OrderOf = ([u32; 3], u64);
+
+/// As many views as a frame draws, or thereabouts.
+const KEPT_VIEWS: usize = 8;
+
+impl Order {
+    /// Order `rows` rows of `version` for the eye at `eye`, the farthest first
+    /// (`depth`: how far each is), ties in row order.
+    pub fn make(&mut self, eye: [f32; 3], version: u64, rows: usize, depth: impl Fn(usize) -> f64) {
+        let of = (eye.map(f32::to_bits), version);
+        self.views.retain(|v| v.0 .1 == version);
+        if self.views.iter().any(|v| v.0 == of) {
+            return;
+        }
+        if self.views.len() == KEPT_VIEWS {
+            self.views.remove(0);
+        }
+        let mut order: Vec<(f64, u32)> = (0..rows).map(|i| (depth(i), i as u32)).collect();
+        order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.views
+            .push((of, order.into_iter().map(|o| o.1).collect()));
+    }
+
+    /// The order made for `eye`.
+    pub fn of(&self, eye: [f32; 3], version: u64) -> &[u32] {
+        let of = (eye.map(f32::to_bits), version);
+        self.views.iter().find(|v| v.0 == of).map_or(&[], |v| &v.1)
+    }
+}
+
+/// How far `at` is from `eye` across the ground, squared.
+pub fn across(at: [f64; 3], eye: [f32; 3]) -> f64 {
+    let (dx, dz) = (at[0] - f64::from(eye[0]), at[2] - f64::from(eye[2]));
+    dx * dx + dz * dz
 }
 
 /// Where in the 3D view's pass a pass draws, in draw order (the order of
@@ -163,9 +213,21 @@ pub struct Read {
 }
 
 impl Read {
-    pub const COLOUR: Read = Read { colour: true, depth: false, hook: false };
-    pub const DEPTH: Read = Read { colour: false, depth: true, hook: false };
-    pub const HOOK: Read = Read { colour: false, depth: false, hook: true };
+    pub const COLOUR: Read = Read {
+        colour: true,
+        depth: false,
+        hook: false,
+    };
+    pub const DEPTH: Read = Read {
+        colour: false,
+        depth: true,
+        hook: false,
+    };
+    pub const HOOK: Read = Read {
+        colour: false,
+        depth: false,
+        hook: true,
+    };
 
     pub fn any(self) -> bool {
         self.colour || self.depth || self.hook
@@ -175,7 +237,11 @@ impl Read {
 impl std::ops::BitOr for Read {
     type Output = Read;
     fn bitor(self, o: Read) -> Read {
-        Read { colour: self.colour || o.colour, depth: self.depth || o.depth, hook: self.hook || o.hook }
+        Read {
+            colour: self.colour || o.colour,
+            depth: self.depth || o.depth,
+            hook: self.hook || o.hook,
+        }
     }
 }
 
@@ -220,12 +286,18 @@ impl Plan {
         let mut fresh = false;
         for st in Stage::ALL {
             let r = reads.at(st);
-            debug_assert!(st != Stage::Opaque || !r.any(), "nothing is read before the opaque passes");
+            debug_assert!(
+                st != Stage::Opaque || !r.any(),
+                "nothing is read before the opaque passes"
+            );
             if r.hook || (r.colour && !fresh) || (r.depth && !split) {
                 // A hook may draw over the colour (the fog) or move it to
                 // another target (Advanced's resolve): a copy after it is new.
                 let copy_colour = r.colour && (r.hook || !fresh);
-                plan.0[st as usize] = Some(Split { hooks: r.hook, copy_colour });
+                plan.0[st as usize] = Some(Split {
+                    hooks: r.hook,
+                    copy_colour,
+                });
                 split = true;
                 fresh = copy_colour || (fresh && !r.hook);
             }
@@ -258,7 +330,7 @@ impl Plan {
 /// What a pass builds its pipelines from (once, at start).
 #[allow(dead_code)] // `queue`: for passes that upload at start (models, sky images).
 pub struct Build<'a> {
-    pub device: &'a wgpu::Device,
+    pub device: &'a crate::later::Device,
     pub queue: &'a wgpu::Queue,
     /// The 3D view's bind group layouts: 0 the view's uniform (`U`), 1 the
     /// brush texture array (`texel`), 2 the lights and their grid.
@@ -278,22 +350,39 @@ pub struct Build<'a> {
 
 impl Build<'_> {
     /// The pass's shader module: the prelude and `wgsl`.
-    pub fn module(&self, label: &str, wgsl: &str) -> wgpu::ShaderModule {
-        self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
-        })
+    pub fn module(&self, label: &'static str, wgsl: &str) -> crate::later::ShaderModule {
+        self.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
+            })
+    }
+
+    /// The same shader again, for a [`Sampled`](crate::multisample::Sampled).
+    pub fn again(
+        &self,
+        label: &'static str,
+        wgsl: fn() -> String,
+    ) -> impl Fn(u32) -> crate::later::ShaderModule {
+        again(
+            self.device,
+            self.prelude.contains("subgroupOr("),
+            label,
+            wgsl,
+        )
     }
 
     /// A pipeline layout of the view's three groups and the pass's own.
     pub fn layout(&self, label: &str, own: &[&wgpu::BindGroupLayout]) -> wgpu::PipelineLayout {
-        let mut groups: Vec<Option<&wgpu::BindGroupLayout>> = self.groups.iter().map(|g| Some(*g)).collect();
+        let mut groups: Vec<Option<&wgpu::BindGroupLayout>> =
+            self.groups.iter().map(|g| Some(*g)).collect();
         groups.extend(own.iter().map(|g| Some(*g)));
-        self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &groups,
-            immediate_size: 0,
-        })
+        self.device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            })
     }
 
     /// The depth state of an opaque pass (tests and writes) or a blended one
@@ -309,6 +398,24 @@ impl Build<'_> {
     }
 }
 
+/// A shader of the 3D prelude and `wgsl`, made when asked for.
+pub fn again(
+    device: &crate::later::Device,
+    subgroups: bool,
+    label: &'static str,
+    wgsl: fn() -> String,
+) -> impl Fn(u32) -> crate::later::ShaderModule {
+    let device: wgpu::Device = (**device).clone();
+    move |_| {
+        let device = crate::later::Device::new(&device);
+        let prelude = crate::gfx::shader_3d(subgroups);
+        device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(format!("{prelude}\n{}", wgsl()).into()),
+        })
+    }
+}
+
 /// What a pass takes its data from each frame.
 pub struct Sync<'a> {
     pub device: &'a wgpu::Device,
@@ -320,6 +427,8 @@ pub struct Sync<'a> {
     pub advanced: bool,
     /// The reflection probes and their pictures.
     pub probes: &'a crate::probe_gfx::Probes,
+    /// The clouds' noise (one texel until a map has clouds).
+    pub clouds: &'a wgpu::TextureView,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }
@@ -341,6 +450,9 @@ pub struct View<'a> {
     pub probes: &'a crate::probe_gfx::Probes,
     /// The target's size in pixels.
     pub size: [u32; 2],
+    /// How many samples a pixel the stages up to [`Stage::Sky`] are drawn
+    /// with (multisample.rs); the later ones always with 1.
+    pub samples: u32,
     /// The projection's far plane (the view distance).
     pub far: f32,
     /// The view's bind groups 0..2 (as [`Build::groups`]); group 2 with
@@ -384,6 +496,10 @@ pub trait ScenePass: Send {
     /// The stages it draws at.
     fn stages(&self) -> &'static [Stage];
 
+    /// Let go of the pipelines made for `View::samples` above 1: another
+    /// count, or none, was chosen. For a pass drawing up to [`Stage::Sky`].
+    fn free_samples(&mut self) {}
+
     /// Draw at `stage`. Groups 0..2 are bound when it is called; a pass
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
@@ -403,9 +519,20 @@ pub trait ScenePass: Send {
     /// the pipeline and group 0 are bound. Nothing, the default.
     fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
 
+    /// How many objects `draw_sun_casters` draws.
+    fn sun_casters(&self) -> usize {
+        0
+    }
+
     /// Moves when what `draw_sun_casters` draws may have.
     fn sun_casters_key(&self) -> u64 {
         0
+    }
+
+    /// Whether any of it that moved since the key was `since` shows in the
+    /// sun's map drawn with the matrix `frame`.
+    fn sun_casters_moved(&self, _since: u64, _frame: &[f32; 16]) -> bool {
+        false
     }
 
     /// What it reads from the frame drawn so far, this frame, before
@@ -420,7 +547,14 @@ pub trait ScenePass: Send {
     /// over `colour`.
     ///
     /// [`reads`]: ScenePass::reads
-    fn hook(&self, _stage: Stage, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>, _colour: &wgpu::TextureView) {}
+    fn hook(
+        &self,
+        _stage: Stage,
+        _enc: &mut wgpu::CommandEncoder,
+        _view: &View<'_>,
+        _colour: &wgpu::TextureView,
+    ) {
+    }
 }
 
 /// The map's sky panorama as the sky pass holds it, for the passes that
@@ -493,35 +627,104 @@ mod tests {
     fn one_split_serves_every_depth_read() {
         // Decals, the fog, water's depth: the first split makes the depth
         // readable for the rest of the frame.
-        let p = plan(&[(Stage::Decals, Read::DEPTH), (Stage::Blended, Read::DEPTH), (Stage::Translucent, Read::DEPTH)], &EVERY);
-        assert_eq!(p.at(Stage::Decals), Some(Split { hooks: false, copy_colour: false }));
+        let p = plan(
+            &[
+                (Stage::Decals, Read::DEPTH),
+                (Stage::Blended, Read::DEPTH),
+                (Stage::Translucent, Read::DEPTH),
+            ],
+            &EVERY,
+        );
+        assert_eq!(
+            p.at(Stage::Decals),
+            Some(Split {
+                hooks: false,
+                copy_colour: false
+            })
+        );
         assert_eq!(p.counts(), (1, 0));
     }
 
     #[test]
     fn a_copy_is_made_again_only_when_stale() {
         // The haze, water and glass, with every stage drawing: a copy each.
-        let all = [(Stage::Decals, Read::DEPTH), (Stage::Haze, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH), (Stage::Translucent, Read::COLOUR)];
+        let all = [
+            (Stage::Decals, Read::DEPTH),
+            (Stage::Haze, Read::COLOUR),
+            (Stage::Blended, Read::COLOUR | Read::DEPTH),
+            (Stage::Translucent, Read::COLOUR),
+        ];
         assert_eq!(plan(&all, &EVERY).counts(), (4, 3));
         // Nothing drawn at Haze or Blended or Sprites: the haze's copy
         // serves the water and the glass too.
-        let p = plan(&all, &[Stage::Opaque, Stage::Sky, Stage::Decals, Stage::Effects, Stage::Overlay]);
+        let p = plan(
+            &all,
+            &[
+                Stage::Opaque,
+                Stage::Sky,
+                Stage::Decals,
+                Stage::Effects,
+                Stage::Overlay,
+            ],
+        );
         assert_eq!(p.counts(), (2, 1));
-        assert_eq!(p.at(Stage::Haze), Some(Split { hooks: false, copy_colour: true }));
+        assert_eq!(
+            p.at(Stage::Haze),
+            Some(Split {
+                hooks: false,
+                copy_colour: true
+            })
+        );
         assert_eq!(p.at(Stage::Blended), None);
         // Two readers at one stage share one copy.
-        assert_eq!(plan(&[(Stage::Blended, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH)], &EVERY).counts(), (1, 1));
+        assert_eq!(
+            plan(
+                &[
+                    (Stage::Blended, Read::COLOUR),
+                    (Stage::Blended, Read::COLOUR | Read::DEPTH)
+                ],
+                &EVERY
+            )
+            .counts(),
+            (1, 1)
+        );
     }
 
     #[test]
     fn hooks_split_and_stale_the_copy() {
         // A hook always splits; a copy asked with it is taken after it.
         let p = plan(&[(Stage::Effects, Read::DEPTH | Read::HOOK)], &EVERY);
-        assert_eq!(p.at(Stage::Effects), Some(Split { hooks: true, copy_colour: false }));
-        let p = plan(&[(Stage::Haze, Read::COLOUR), (Stage::Blended, Read::HOOK | Read::COLOUR)], &[]);
-        assert_eq!(p.at(Stage::Blended), Some(Split { hooks: true, copy_colour: true }));
+        assert_eq!(
+            p.at(Stage::Effects),
+            Some(Split {
+                hooks: true,
+                copy_colour: false
+            })
+        );
+        let p = plan(
+            &[
+                (Stage::Haze, Read::COLOUR),
+                (Stage::Blended, Read::HOOK | Read::COLOUR),
+            ],
+            &[],
+        );
+        assert_eq!(
+            p.at(Stage::Blended),
+            Some(Split {
+                hooks: true,
+                copy_colour: true
+            })
+        );
         // A copy before a hook is stale after it, even with nothing drawn.
-        let p = plan(&[(Stage::Decals, Read::HOOK), (Stage::Effects, Read::COLOUR), (Stage::Haze, Read::HOOK), (Stage::Blended, Read::COLOUR)], &[]);
+        let p = plan(
+            &[
+                (Stage::Decals, Read::HOOK),
+                (Stage::Effects, Read::COLOUR),
+                (Stage::Haze, Read::HOOK),
+                (Stage::Blended, Read::COLOUR),
+            ],
+            &[],
+        );
         assert_eq!(p.counts(), (4, 2));
     }
 

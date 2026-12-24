@@ -4,6 +4,7 @@
 //! brushes, in `View2D.paintEvent`'s order. Panning and zooming only move
 //! the camera: the instances are in world space, their sizes in pixels.
 
+use fio_app::drawn::Draw as _;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,8 +27,8 @@ struct Placed {
 }
 
 pub struct Marks2D {
-    pipe: wgpu::RenderPipeline,
-    wire_pipe: wgpu::RenderPipeline,
+    pipe: crate::later::RenderPipeline,
+    wire_pipe: crate::later::RenderPipeline,
     layers: [GpuPool; 3],
     links: GpuPool,
     pairs: GpuPool,
@@ -44,7 +45,7 @@ pub struct Marks2D {
     pub travel: Option<f32>,
     /// The ground each view shows, with the version it was uploaded at.
     ground: [(wgpu::Buffer, u32, u64); 3],
-    travel_pipe: wgpu::RenderPipeline,
+    travel_pipe: crate::later::RenderPipeline,
     version: u64,
 }
 
@@ -59,28 +60,53 @@ fn vertices(d: &wgpu::Device, size: u64) -> wgpu::Buffer {
 
 impl Marks2D {
     /// `groups`: the view's uniform, the texture arrays.
-    pub fn new(d: &wgpu::Device, groups: [&wgpu::BindGroupLayout; 2], format: wgpu::TextureFormat) -> Marks2D {
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("marks"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+    pub fn new(
+        d: &crate::later::Device,
+        groups: [&wgpu::BindGroupLayout; 2],
+        format: wgpu::TextureFormat,
+    ) -> Marks2D {
+        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("marks"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("marks"),
             bind_group_layouts: &groups.map(Some),
             immediate_size: 0,
         });
-        let target = [Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
+        let target = [Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
         let pipe = |vs: &str, fs: &str, buffers: &[Option<wgpu::VertexBufferLayout>], topology| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("marks"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some(vs), compilation_options: Default::default(), buffers },
-                fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &target }),
-                primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &target,
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    ..Default::default()
+                },
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let mark = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x2];
+        let mark =
+            wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Uint32x2];
         let end = wgpu::vertex_attr_array![0 => Float32x3];
         let at = wgpu::vertex_attr_array![1 => Float32x3, 2 => Float32x3, 3 => Float32x3, 4 => Float32x3];
         let (vertex, instance) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
@@ -89,15 +115,27 @@ impl Marks2D {
             pipe: pipe(
                 "mark_vs",
                 "mark_fs",
-                &[Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: instance, attributes: &mark })],
+                &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 64,
+                    step_mode: instance,
+                    attributes: &mark,
+                })],
                 wgpu::PrimitiveTopology::TriangleStrip,
             ),
             wire_pipe: pipe(
                 "wire_vs",
                 "wire_fs",
                 &[
-                    Some(wgpu::VertexBufferLayout { array_stride: 12, step_mode: vertex, attributes: &end }),
-                    Some(wgpu::VertexBufferLayout { array_stride: 48, step_mode: instance, attributes: &at }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: vertex,
+                        attributes: &end,
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 48,
+                        step_mode: instance,
+                        attributes: &at,
+                    }),
                 ],
                 wgpu::PrimitiveTopology::LineList,
             ),
@@ -114,7 +152,11 @@ impl Marks2D {
             travel_pipe: pipe(
                 "travel_vs",
                 "mark_fs",
-                &[Some(wgpu::VertexBufferLayout { array_stride: 64, step_mode: instance, attributes: &mark })],
+                &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 64,
+                    step_mode: instance,
+                    attributes: &mark,
+                })],
                 wgpu::PrimitiveTopology::TriangleList,
             ),
             version: 0,
@@ -151,7 +193,10 @@ impl Marks2D {
             self.placed.clear();
             for p in m.wires() {
                 // The same model read again (another project) is another wire.
-                let held = self.edges.get(&p.model).is_some_and(|(_, w)| Arc::ptr_eq(w, &p.wire));
+                let held = self
+                    .edges
+                    .get(&p.model)
+                    .is_some_and(|(_, w)| Arc::ptr_eq(w, &p.wire));
                 if !held {
                     let data: &[u8] = bytemuck::cast_slice(&p.wire.ends);
                     let buf = vertices(d, data.len() as u64);
@@ -160,8 +205,16 @@ impl Marks2D {
                     self.edges.insert(p.model, (buf, p.wire.clone()));
                 }
                 let (centre, half) = p.reach([0.0; 3]);
-                let scale = (0..3).map(|i| p.at[i].iter().map(|v| v * v).sum::<f32>().sqrt()).fold(0.0, f32::max);
-                self.placed.push(Placed { model: p.model, at: p.at, centre, half, scale });
+                let scale = (0..3)
+                    .map(|i| p.at[i].iter().map(|v| v * v).sum::<f32>().sqrt())
+                    .fold(0.0, f32::max);
+                self.placed.push(Placed {
+                    model: p.model,
+                    at: p.at,
+                    centre,
+                    half,
+                    scale,
+                });
             }
             self.placed.sort_by_key(|p| p.model);
         }
@@ -177,23 +230,37 @@ impl Marks2D {
         if p.len > 0 {
             pass.set_pipeline(&self.pipe);
             pass.set_vertex_buffer(0, p.buf.slice(..));
-            pass.draw(0..4, 0..p.len);
+            pass.draw_strip(0..4, 0..p.len);
         }
     }
 
     /// A view's ground, under its brushes (group 0 is bound).
-    pub fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup, view: usize) {
+    pub fn draw_ground(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        textures: &wgpu::BindGroup,
+        view: usize,
+    ) {
         let g = &self.ground[view];
         if g.1 > 0 {
             pass.set_bind_group(1, textures, &[]);
             pass.set_pipeline(&self.pipe);
             pass.set_vertex_buffer(0, g.0.slice(..));
-            pass.draw(0..4, 0..g.1);
+            pass.draw_strip(0..4, 0..g.1);
         }
     }
 
     /// Draw them into a 2D view of `size` pixels (group 0 is bound).
-    pub fn draw(&mut self, d: &wgpu::Device, q: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup, view: usize, u: &View2DUniform, size: [u32; 2]) {
+    pub fn draw(
+        &mut self,
+        d: &wgpu::Device,
+        q: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'_>,
+        textures: &wgpu::BindGroup,
+        view: usize,
+        u: &View2DUniform,
+        size: [u32; 2],
+    ) {
         pass.set_bind_group(1, textures, &[]);
         self.pool(pass, &self.layers[UNDER]);
         // The wireframes in view, each with the edges big enough to see.
@@ -202,7 +269,9 @@ impl Marks2D {
         let mut visible: Vec<At> = Vec::new();
         let mut runs: Vec<(u32, usize, std::ops::Range<u32>)> = Vec::new();
         for p in &self.placed {
-            if (p.centre[a1] - u.center[0]).abs() > reach[0] + p.half[a1] || (p.centre[a2] - u.center[1]).abs() > reach[1] + p.half[a2] {
+            if (p.centre[a1] - u.center[0]).abs() > reach[0] + p.half[a1]
+                || (p.centre[a2] - u.center[1]).abs() > reach[1] + p.half[a2]
+            {
                 continue;
             }
             let (_, wire) = &self.edges[&p.model];
@@ -225,7 +294,7 @@ impl Marks2D {
             pass.set_vertex_buffer(1, self.seen_in[view].slice(..));
             for (model, shown, r) in runs {
                 pass.set_vertex_buffer(0, self.edges[&model].0.slice(..));
-                pass.draw(0..shown as u32 * 2, r);
+                pass.draw_lines(0..shown as u32 * 2, r);
             }
         }
         self.pool(pass, &self.layers[BODY]);
@@ -235,7 +304,7 @@ impl Marks2D {
             self.pool(pass, &self.links);
             if self.travel.is_some() && self.links.len > 0 {
                 pass.set_pipeline(&self.travel_pipe);
-                pass.draw(0..12, 0..self.links.len);
+                pass.draw_list(0..12, 0..self.links.len);
             }
         }
     }

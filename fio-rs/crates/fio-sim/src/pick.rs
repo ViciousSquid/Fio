@@ -15,7 +15,7 @@ use fio_geometry::kinds;
 use fio_geometry::placement::rotation_matrix;
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::brush_table::{resolve_row, Row};
 use crate::props::PropPhysics;
@@ -140,7 +140,7 @@ pub fn target_at(
     let mut actor: Option<(ObjectRef, f64)> = None;
     for r in 0..things.len() {
         let p = &things.props[r];
-        if !matches!(&*things.kind[r], "monster" | "deathmatchbot") || things.hidden(r) {
+        if !matches!(things.kinds[r], Kind::Monster | Kind::DeathmatchBot) || things.hidden(r) {
             continue;
         }
         let side = |k: &str| crate::entity_rows::float_property(p, k, 128.0);
@@ -176,7 +176,7 @@ impl crate::session::PlaySession {
     /// picks: a monster, a door, a mover, or the physics Prop before them.
     /// `d` is of length 1.
     pub fn pick_at(&mut self, world: &World, o: [f64; 3], d: [f64; 3]) -> Option<ObjectRef> {
-        let (target, limit) = target_at(world, &self.solver, &self.brush_runtime(), o, d);
+        let (target, limit) = target_at(world, &self.solver, &self.drawn_runtime(), o, d);
         let body = physics_body_at(&mut self.props, world, o, d, limit);
         body.map(ObjectRef::Thing).or(target)
     }
@@ -194,7 +194,7 @@ impl crate::session::PlaySession {
                 }
                 let rec = &world.brushes.records[row];
                 let b =
-                    resolve_row(rec, &self.solver, self.brush_runtime().runtime(h).as_ref()).bounds;
+                    resolve_row(rec, &self.solver, self.drawn_runtime().runtime(h).as_ref()).bounds;
                 Some([b[0], b[1], b[2]])
             }
         }

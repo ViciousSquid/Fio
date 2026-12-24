@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fio_json::{Map, Value};
+use fio_physics::inputs::{Following, Moved};
 use fio_sim::gui::{self, ElementView, FaceFrame};
 use fio_sim::gui_edit;
 use fio_sim::gui_models::{self, ModelScreens};
@@ -141,33 +142,12 @@ enum Shows {
     Dark,
 }
 
-/// The values a face shows ([`fixed_views`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Fixed {
-    Own,
-    None,
-    Lock,
-}
-
-/// What a frame reads of a layout, read once for as long as the layout and
-/// the values are the same.
-struct Read {
-    layout: Arc<Map>,
-    views: Arc<Vec<ElementView>>,
-    /// [`screen_uniform`] with nobody aiming at it.
-    uniform: ScreenUniform,
-    /// In Play, which image fills it (`gui::FULL_IMAGE_SERIAL`).
-    showing: Option<i64>,
-}
-
 struct Face {
     carrier: ObjectRef,
     face: String,
     shows: Shows,
-    /// The layout as the face was derived (its own GUI only), and the values
-    /// it has whatever the GUI's are.
+    /// The layout as the face was derived (its own GUI only).
     layout: Option<Arc<Map>>,
-    fixed: Fixed,
     frame: FaceFrame,
     /// An emissive screen's light: its strength and reach (`aux_lights`).
     light: Option<(f64, f64)>,
@@ -185,20 +165,6 @@ struct Over {
     boards: Vec<u32>,
     /// The face again, in front of those: for the cursor.
     front: (u32, u32),
-}
-
-impl Read {
-    fn of(layout: &Arc<Map>, views: &Arc<Vec<ElementView>>, play: bool) -> Read {
-        let filled = play && gui::full_image(layout).is_some();
-        Read {
-            layout: layout.clone(),
-            views: views.clone(),
-            uniform: screen_uniform(layout, views, None),
-            showing: filled
-                .then(|| layout.get(gui::FULL_IMAGE_SERIAL)?.as_i64())
-                .flatten(),
-        }
-    }
 }
 
 impl Over {
@@ -252,8 +218,8 @@ pub struct GuiScreens {
     thing_cursor: Option<Cursor>,
     /// Whether the faces were derived for Play (bare model screens dark).
     play: bool,
-    /// The Play movers' generation the brush faces were placed for.
-    moved: Option<u64>,
+    /// How far the brush faces have followed Play's movers.
+    moved: Following,
     solver: fio_geometry::brush::GeoCache,
     assets: fio_sim::assets::Assets,
     models: ModelScreens,
@@ -265,6 +231,8 @@ pub struct GuiScreens {
     poses_seen: Option<u64>,
     /// Draw order of the carriers (stable between rebuilds).
     order: Vec<Slot>,
+    /// Where each one's triangles are in `verts`.
+    laid: HashMap<Slot, std::ops::Range<usize>>,
     /// Every screen's triangles; `verts_version` moves when they change.
     pub verts: Vec<GuiVertex>,
     pub verts_version: u64,
@@ -274,11 +242,6 @@ pub struct GuiScreens {
     boards: Vec<(BoardState, (u32, u32))>,
     /// The boards' characters: whether each colour's atlas is made yet.
     atlases: HashMap<PictureKey, bool>,
-    /// What was read of each picture's layout.
-    reads: HashMap<PictureKey, Read>,
-    /// The time a sync has for its pictures ([`BAKE_BUDGET`]; a test that
-    /// counts gives it no end, so that nothing hangs on the clock).
-    pub bake_budget: Duration,
     /// The elements with a picture of their own, by their screen's picture.
     elements: HashMap<PictureKey, Vec<u32>>,
     /// The editor's values (authored stores); Play's come from the session.
@@ -297,6 +260,9 @@ pub struct GuiScreens {
     /// The screens with GIFs on them, and whether one in view plays.
     films: Films,
     pub animating: bool,
+    /// Where the editor last looked from, once nothing was left to do there:
+    /// until something changes there is nothing to look at.
+    settled: Option<([f64; 3], Option<[f64; 3]>, f64)>,
     /// Which showing of a full image each screen is at, and when it began.
     began: HashMap<PictureKey, (i64, f64)>,
     /// Pictures no screen shows any more, for the renderer to free.
@@ -317,12 +283,13 @@ impl GuiScreens {
         GuiScreens {
             films: Films::new(baker.sharing()),
             animating: false,
+            settled: None,
             began: HashMap::new(),
             eye2: None,
             brush_cursor: None,
             thing_cursor: None,
             play: false,
-            moved: None,
+            moved: Following::default(),
             solver: Default::default(),
             assets: fio_sim::assets::Assets::new(root),
             models: ModelScreens::default(),
@@ -331,14 +298,13 @@ impl GuiScreens {
             posed: Vec::new(),
             poses_seen: None,
             order: Vec::new(),
+            laid: HashMap::new(),
             verts: Vec::new(),
             verts_version: 0,
             flap_verts: Vec::new(),
             flaps_version: 0,
             boards: Vec::new(),
             atlases: HashMap::new(),
-            reads: HashMap::new(),
-            bake_budget: BAKE_BUDGET,
             elements: HashMap::new(),
             editor_views: GuiViews::default(),
             baker,
@@ -423,7 +389,6 @@ impl GuiScreens {
                                 face: face.into(),
                                 shows: Shows::Dark,
                                 layout: None,
-                                fixed: Fixed::Own,
                                 frame,
                                 light: None,
                                 range: (0, 0),
@@ -453,10 +418,9 @@ impl GuiScreens {
                         face,
                         shows: Shows::Own,
                         over: Over::of(layout.as_ref(), self.play),
-                        fixed: fixed_views(layout.as_deref(), self.play),
-                        light: light.filter(|_| layout.as_deref().is_none_or(enabled)),
                         layout,
                         frame,
+                        light,
                         range: (0, 0),
                     });
                 }
@@ -504,17 +468,15 @@ impl GuiScreens {
                         continue;
                     };
                     let layout = layout.map(|l| shown_layout(l, self.play));
-                    let light = aux_lights::prop_emits(props, s.emissive)
-                        .then(|| aux_lights::screen_settings(props));
                     out.push(Face {
                         carrier,
                         face: s.material.clone(),
                         shows,
                         over: Over::of(layout.as_ref(), self.play),
-                        fixed: fixed_views(layout.as_deref(), self.play),
-                        light: light.filter(|_| layout.as_deref().is_none_or(enabled)),
                         layout,
                         frame,
+                        light: aux_lights::prop_emits(props, s.emissive)
+                            .then(|| aux_lights::screen_settings(props)),
                         range: (0, 0),
                     });
                 }
@@ -527,7 +489,7 @@ impl GuiScreens {
     /// table, brought up to date for this frame (before [`sync`](Self::sync)).
     pub fn pose(&mut self, world: &World, table: &fio_sim::entity_table::EntityTable) {
         let things = &world.things;
-        if table.count() != things.len() {
+        if table.len() != things.len() {
             self.poses.clear();
             self.poses_seen = None;
             return;
@@ -537,7 +499,9 @@ impl GuiScreens {
             return;
         }
         let mut look = |row: usize| {
-            let slot = things.handle(row).slot;
+            let Some(slot) = table.handle(row).map(|h| h.slot) else {
+                return;
+            };
             if !self.carriers.contains_key(&Slot::Thing(slot)) {
                 return;
             }
@@ -549,14 +513,8 @@ impl GuiScreens {
             }
         };
         match self.poses_seen.and_then(|seen| table.changes_since(seen)) {
-            Some(rows) => {
-                fio_prof::count::rows(rows.len());
-                rows.iter().for_each(|&r| look(r as usize));
-            }
-            None => {
-                fio_prof::count::rows(things.len());
-                (0..things.len()).for_each(look);
-            }
+            Some(rows) => rows.iter().for_each(|&r| look(r as usize)),
+            None => (0..table.count()).for_each(look),
         }
         self.poses_seen = Some(version);
     }
@@ -569,22 +527,18 @@ impl GuiScreens {
         play: bool,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
-        let _stage = fio_prof::count::stage("gui screens: follow");
         let mut full = play != self.play;
         self.play = play;
         let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
-        // Play moved a brush: every brush carrier placed again (a lift's
-        // panel is drawn on its face where the lift is now).
-        let moved = runtime.map(|r| r.generation());
-        if moved != self.moved {
-            self.moved = moved;
-            fio_prof::count::rows(self.carriers.len());
-            touched.extend(
-                self.carriers
-                    .keys()
-                    .filter(|s| matches!(s, Slot::Brush(_)))
-                    .copied(),
-            );
+        // Play moved a brush: a carrier that is drawn elsewhere now is placed
+        // again (a lift's panel is drawn on its face where the lift is).
+        let brushes = |s: &Slot| matches!(s, Slot::Brush(_));
+        match self.moved.look(runtime) {
+            Moved::These(moved) => {
+                let slots = moved.iter().map(|h| Slot::Brush(h.slot));
+                touched.extend(slots.filter(|s| self.carriers.contains_key(s)));
+            }
+            Moved::Any => touched.extend(self.carriers.keys().filter(|s| brushes(s))),
         }
         // (These screens outlive a map: the cursor of the last one's World
         // is none on this one, which would answer "everything" for ever.)
@@ -638,11 +592,13 @@ impl GuiScreens {
                     self.carriers.insert(slot, faces);
                 }
             }
+            let carriers = &self.carriers;
+            let shows = |s: u32| carriers.contains_key(&Slot::Thing(s));
+            self.poses.retain(|&s, _| shows(s));
         } else if touched.is_empty() {
             return false;
         } else {
-            let mut changed = false;
-            fio_prof::count::rows(touched.len());
+            let (mut changed, mut again) = (false, false);
             touched.sort_unstable_by_key(|s| match *s {
                 Slot::Brush(i) => (0, i),
                 Slot::Thing(i) => (1, i),
@@ -650,21 +606,39 @@ impl GuiScreens {
             touched.dedup();
             for slot in touched {
                 let before = self.carriers.remove(&slot);
-                let faces = match refs(world, slot) {
+                let mut faces = match refs(world, slot) {
                     Some(carrier) => self.derive(world, carrier, runtime),
                     None => Vec::new(),
                 };
                 changed |= before.is_some() || !faces.is_empty();
+                // (One that moved has as many triangles as it had: in their
+                // place. Else all are laid out again.)
+                if let Some(at) = self.laid.get(&slot).filter(|_| !again) {
+                    let mut verts = Vec::with_capacity(at.len());
+                    lay(&mut verts, at.start, &mut faces);
+                    again = verts.len() != at.len();
+                    if !again {
+                        self.verts[at.clone()].copy_from_slice(&verts);
+                    }
+                } else {
+                    again |= !faces.is_empty();
+                }
                 if !faces.is_empty() {
                     self.carriers.insert(slot, faces);
+                } else if let Slot::Thing(s) = slot {
+                    // (What takes its slot later is not where it was.)
+                    self.poses.remove(&s);
                 }
             }
             if !changed {
                 return false;
             }
+            if !again {
+                self.verts_version += 1;
+                return true;
+            }
         }
         // The triangles, carriers in a stable order.
-        fio_prof::count::rows(3 * self.carriers.len());
         self.order.retain(|s| self.carriers.contains_key(s));
         for s in self.carriers.keys() {
             if !self.order.contains(s) {
@@ -672,27 +646,13 @@ impl GuiScreens {
             }
         }
         self.verts.clear();
+        self.laid.clear();
         for slot in &self.order {
-            for f in self.carriers.get_mut(slot).into_iter().flatten() {
-                let first = self.verts.len() as u32;
-                push_fan(&mut self.verts, &f.frame, LIFT);
-                let count = self.verts.len() as u32 - first;
-                f.range = (first, count);
-                if f.over.is_empty() {
-                    continue;
-                }
-                let layout = f.layout.as_deref();
-                for (i, range) in &mut f.over.moving {
-                    let e = layout
-                        .and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
-                    if let Some((l, e)) = e {
-                        *range = (self.verts.len() as u32, 6);
-                        push_quad(&mut self.verts, &f.frame, element_uv(l, e));
-                    }
-                }
-                f.over.front = (self.verts.len() as u32, count);
-                push_fan(&mut self.verts, &f.frame, LIFT * 4.0);
+            let first = self.verts.len();
+            if let Some(faces) = self.carriers.get_mut(slot) {
+                lay(&mut self.verts, 0, faces);
             }
+            self.laid.insert(*slot, first..self.verts.len());
         }
         self.verts_version += 1;
         true
@@ -722,7 +682,6 @@ impl GuiScreens {
     }
 
     fn faces(&self) -> impl Iterator<Item = &Face> {
-        fio_prof::count::rows(self.order.len());
         self.order
             .iter()
             .filter_map(|s| self.carriers.get(s))
@@ -741,10 +700,9 @@ impl GuiScreens {
         near: f64,
         now: f64,
     ) {
-        let _stage = fio_prof::count::stage("gui screens");
         let play = session.is_some();
         let changed = {
-            let runtime = session.as_deref().map(|s| s.brush_runtime());
+            let runtime = session.as_deref().map(|s| s.drawn_runtime());
             self.follow(
                 world,
                 play,
@@ -753,29 +711,23 @@ impl GuiScreens {
                     .map(|r| r as &dyn fio_physics::MoverRuntime),
             )
         };
+        let place = (eye, self.eye2, near);
+        if !play && !changed && self.settled == Some(place) {
+            return;
+        }
         let world: &World = world;
         let clock = now;
         let board_eye = eye;
-        // How far off a face is, squared (split screen: from whichever player
-        // is nearer), and whether that is near enough for its GUI.
-        let eyes = [Some(eye), self.eye2];
-        let far2 = |f: &Face| {
-            let to = |eye: [f64; 3]| {
-                let d = sub(f.frame.centre(), eye);
-                dot(d, d)
-            };
-            let all = eyes.into_iter().flatten().map(to);
-            all.fold(f64::INFINITY, f64::min)
-        };
-        let within = |f: &Face| {
-            let reach = near + 0.5 * (f.frame.width + f.frame.height);
-            near <= 0.0 || far2(f) <= reach * reach
-        };
+        let own: Vec<(ObjectRef, String)> = self
+            .faces()
+            .filter(|f| f.shows == Shows::Own)
+            .map(|f| (f.carrier, f.face.clone()))
+            .collect();
         // The split-flap boards' motions (`draw_boards` wants them while the
         // session's values are borrowed).
         let mut motions: HashMap<(ObjectRef, String, u32), BoardMotion> = HashMap::new();
         if let Some(s) = session.as_deref() {
-            for f in self.faces().filter(|f| within(f)) {
+            for f in self.faces() {
                 for &i in &f.over.boards {
                     if let Some(b) = s.gui_board(f.carrier, &f.face, i as usize) {
                         motions.insert((f.carrier, f.face.clone(), i), b.clone());
@@ -786,23 +738,10 @@ impl GuiScreens {
         let (views, focus): (&GuiViews, Option<Published>) = match session {
             Some(s) => {
                 let focus = s.gui_focus();
-                // The values of those near enough to be read, and of those
-                // that give light by what they show.
-                let own: Vec<(ObjectRef, String)> = self
-                    .faces()
-                    .filter(|f| f.shows == Shows::Own && f.fixed == Fixed::Own)
-                    .filter(|f| f.light.is_some() || within(f))
-                    .map(|f| (f.carrier, f.face.clone()))
-                    .collect();
-                (s.refresh_gui_views_of(world, &own), focus)
+                (s.refresh_gui_views(world), focus)
             }
             None => {
                 if changed {
-                    let own: Vec<(ObjectRef, String)> = self
-                        .faces()
-                        .filter(|f| f.shows == Shows::Own)
-                        .map(|f| (f.carrier, f.face.clone()))
-                        .collect();
                     let lookup = gui::WorldLookup {
                         world,
                         stores: None,
@@ -815,16 +754,7 @@ impl GuiScreens {
                 (&self.editor_views, None)
             }
         };
-        let shown = |f: &Face| match f.fixed {
-            Fixed::None => self.empty.clone(),
-            Fixed::Lock => self.lock_views.clone(),
-            Fixed::Own => {
-                let held = views.faces.get(&(f.carrier, f.face.clone()));
-                held.map_or_else(|| self.empty.clone(), |v| v.views.clone())
-            }
-        };
         // The emissive ones, for the light they give.
-        fio_prof::count::rows(self.order.len());
         let mut seen = 0;
         let mut fresh = changed;
         for f in self
@@ -841,10 +771,18 @@ impl GuiScreens {
                     let Some(layout) = f.layout.clone() else {
                         continue;
                     };
-                    let views = shown(f);
+                    let views = shown_views(&layout, play, &self.empty, &self.lock_views, || {
+                        views
+                            .faces
+                            .get(&(f.carrier, f.face.clone()))
+                            .map(|v| v.views.clone())
+                    });
                     (layout, views)
                 }
             };
+            if !layout.get("enabled").is_none_or(Value::truthy) {
+                continue;
+            }
             let kept = self.emitters.get_mut(seen).filter(|_| !changed);
             match kept {
                 Some(e) if Arc::ptr_eq(&e.layout, &layout) => {
@@ -888,10 +826,12 @@ impl GuiScreens {
             let fr = &f.frame;
             // (Split screen: whichever player is before it, or nearer.)
             let mut facing = false;
-            for eye in eyes.into_iter().flatten() {
+            let mut distance2 = f64::INFINITY;
+            for eye in std::iter::once(eye).chain(self.eye2) {
                 facing |= dot(sub(eye, fr.origin), fr.normal) > 0.0;
+                let d = sub(fr.centre(), eye);
+                distance2 = distance2.min(dot(d, d));
             }
-            let distance2 = far2(f);
             let (key, layout, views) = match f.shows {
                 Shows::Dark => (PictureKey::Dark, self.dark.clone(), self.empty.clone()),
                 Shows::Terminal => (
@@ -900,13 +840,19 @@ impl GuiScreens {
                     self.terminal_views.clone(),
                 ),
                 Shows::Own => {
-                    if !within(f) {
+                    let reach = near + 0.5 * (fr.width + fr.height);
+                    if near > 0.0 && distance2 > reach * reach {
                         (PictureKey::Dark, self.dark.clone(), self.empty.clone())
                     } else {
                         let Some(layout) = f.layout.clone() else {
                             continue;
                         };
-                        let v = shown(f);
+                        let v = shown_views(&layout, play, &self.empty, &self.lock_views, || {
+                            views
+                                .faces
+                                .get(&(f.carrier, f.face.clone()))
+                                .map(|v| v.views.clone())
+                        });
                         (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
                     }
                 }
@@ -941,20 +887,16 @@ impl GuiScreens {
             baked_any = true;
         }
         self.animating = false;
-        // What is read of the layouts, read again for those that are new.
-        let mut reads = std::mem::take(&mut self.reads);
-        for w in &list {
-            let same =
-                |r: &Read| Arc::ptr_eq(&r.layout, &w.layout) && Arc::ptr_eq(&r.views, &w.views);
-            if !reads.get(&w.key).is_some_and(same) {
-                reads.insert(w.key.clone(), Read::of(&w.layout, &w.views, play));
-            }
-        }
+        let mut all_baked = true;
         for i in order {
             let w = &list[i];
             // A full image's GIF plays from when it was shown (or from when
             // it is decoded: it is the first frame until then).
-            let now = match reads[&w.key].showing {
+            let showing = play
+                .then(|| gui::full_image(&w.layout))
+                .flatten()
+                .and_then(|_| w.layout.get(gui::FULL_IMAGE_SERIAL)?.as_i64());
+            let now = match showing {
                 Some(n) => {
                     let at = self.began.entry(w.key.clone()).or_insert((n, now));
                     if at.0 != n || self.films.decoding(&w.key) {
@@ -990,11 +932,10 @@ impl GuiScreens {
                 }
                 continue;
             }
-            if baked_any && started.elapsed() >= self.bake_budget {
+            if baked_any && started.elapsed() >= BAKE_BUDGET {
+                all_baked = false;
                 break;
             }
-            // (As many a frame as there is time for.)
-            let _stage = fio_prof::count::stage("gui pictures made");
             let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
             let made: Vec<u32> = pictures.elements.iter().map(|(i, _)| *i).collect();
             let before = if made.is_empty() {
@@ -1025,10 +966,11 @@ impl GuiScreens {
             if !w.facing || !self.baked.contains_key(&w.key) {
                 continue;
             }
-            let mut uniform = match &focus {
-                Some(p) if w.focused => screen_uniform(&w.layout, &w.views, Some(p)),
-                _ => reads[&w.key].uniform,
-            };
+            let mut uniform = screen_uniform(
+                &w.layout,
+                &w.views,
+                if w.focused { focus.as_ref() } else { None },
+            );
             let draw = |picture, (first, count), flaps, uniform| Draw {
                 picture,
                 first,
@@ -1134,10 +1076,7 @@ impl GuiScreens {
             let end = self.boards.last().map_or(0, |(_, (f, c))| f + c);
             self.flap_verts.truncate(end as usize);
         }
-        reads.retain(|k, _| shown.contains(k));
-        self.reads = reads;
         // Pictures nothing in range shows any more.
-        fio_prof::count::rows(2 * list.len() + self.baked.len());
         let gone: Vec<PictureKey> = self
             .baked
             .keys()
@@ -1161,6 +1100,8 @@ impl GuiScreens {
             self.draws = draws;
             self.version += 1;
         }
+        let done = !play && all_baked && !self.animating && self.films.idle();
+        self.settled = done.then_some(place);
     }
 }
 
@@ -1233,18 +1174,22 @@ fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> b
         && without(a) == without(b)
 }
 
-/// Which values a face with [`shown_layout`]'s `layout` shows: its own unless
-/// an image fills it or it is locked.
-fn fixed_views(layout: Option<&Map>, play: bool) -> Fixed {
-    match layout.filter(|_| play) {
-        Some(l) if gui::full_image(l).is_some() => Fixed::None,
-        Some(l) if gui::key_needed(l).is_some() => Fixed::Lock,
-        _ => Fixed::Own,
+/// The values a face with [`shown_layout`]'s `layout` shows: `own` unless an
+/// image fills it or it is locked.
+fn shown_views(
+    layout: &Map,
+    play: bool,
+    empty: &Arc<Vec<ElementView>>,
+    lock: &Arc<Vec<ElementView>>,
+    own: impl FnOnce() -> Option<Arc<Vec<ElementView>>>,
+) -> Arc<Vec<ElementView>> {
+    if play && gui::full_image(layout).is_some() {
+        empty.clone()
+    } else if play && gui::key_needed(layout).is_some() {
+        lock.clone()
+    } else {
+        own().unwrap_or_else(|| empty.clone())
     }
-}
-
-fn enabled(layout: &Map) -> bool {
-    layout.get("enabled").is_none_or(Value::truthy)
 }
 
 /// What a face with `layout` shows: in Play the image filling it, else a
@@ -1293,6 +1238,30 @@ fn push_quad(out: &mut Vec<GuiVertex>, frame: &FaceFrame, [u0, v0, u1, v1]: [f64
         corner(u0, v1, [0.0, 1.0]),
     ];
     out.extend([c[0], c[1], c[2], c[0], c[2], c[3]]);
+}
+
+/// Lay a carrier's `faces` onto `verts`, whose first is vertex `base`.
+fn lay(verts: &mut Vec<GuiVertex>, base: usize, faces: &mut [Face]) {
+    let next = |verts: &Vec<GuiVertex>| (base + verts.len()) as u32;
+    for f in faces {
+        let first = next(verts);
+        push_fan(verts, &f.frame, LIFT);
+        let count = next(verts) - first;
+        f.range = (first, count);
+        if f.over.is_empty() {
+            continue;
+        }
+        let layout = f.layout.as_deref();
+        for (i, range) in &mut f.over.moving {
+            let e = layout.and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
+            if let Some((l, e)) = e {
+                *range = (next(verts), 6);
+                push_quad(verts, &f.frame, element_uv(l, e));
+            }
+        }
+        f.over.front = (next(verts), count);
+        push_fan(verts, &f.frame, LIFT * 4.0);
+    }
 }
 
 /// `_polygon(frame)` as triangles: the face's fan, `by` off it.

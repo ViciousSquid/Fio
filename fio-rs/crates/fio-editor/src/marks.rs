@@ -37,8 +37,15 @@ pub struct ModelShape {
 impl ModelShape {
     /// The corners' box.
     pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
-        let at = |f: fn(f32, f32) -> f32, i: usize| f64::from(self.points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0));
-        (!self.points.is_empty()).then(|| (std::array::from_fn(|i| at(f32::min, i)), std::array::from_fn(|i| at(f32::max, i))))
+        let at = |f: fn(f32, f32) -> f32, i: usize| {
+            f64::from(self.points.iter().map(|p| p[i]).reduce(f).unwrap_or(0.0))
+        };
+        (!self.points.is_empty()).then(|| {
+            (
+                std::array::from_fn(|i| at(f32::min, i)),
+                std::array::from_fn(|i| at(f32::max, i)),
+            )
+        })
     }
 }
 
@@ -47,6 +54,8 @@ impl ModelShape {
 pub struct Shapes {
     pub models: HashMap<Box<str>, Option<Arc<ModelShape>>>,
     pub icons: HashMap<Box<str>, [f64; 2]>,
+    /// Moves when either is another.
+    pub version: u64,
 }
 
 fn text<'a>(p: &'a Map, k: &str) -> &'a str {
@@ -54,7 +63,10 @@ fn text<'a>(p: &'a Map, k: &str) -> &'a str {
 }
 
 fn num(p: &Map, k: &str, d: f64) -> f64 {
-    p.get(k).and_then(float).filter(|v| v.is_finite()).unwrap_or(d)
+    p.get(k)
+        .and_then(float)
+        .filter(|v| v.is_finite())
+        .unwrap_or(d)
 }
 
 /// The image of an entity's icon in the 2D views; none for what draws as a
@@ -112,7 +124,10 @@ pub fn drawn_model<'a>(kind: &str, props: &'a Map) -> Option<(&'a str, [f64; 3],
         return Some((SPAWN_SIGN, [fit, 1.0, fit], [0.0, yaw, 0.0]));
     }
     let path = text(props, "model_path");
-    let mode = props.get("render_mode").and_then(Value::as_str).unwrap_or("model");
+    let mode = props
+        .get("render_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("model");
     if path.is_empty() || !mode.eq_ignore_ascii_case("model") {
         return None;
     }
@@ -128,7 +143,12 @@ pub fn drawn_model<'a>(kind: &str, props: &'a Map) -> Option<(&'a str, [f64; 3],
 }
 
 /// The rectangle a model's corners cover in a view, about its origin.
-pub fn model_rect(shape: &ModelShape, scale: [f64; 3], rotation: [f64; 3], (u, v): (usize, usize)) -> Option<([f64; 2], [f64; 2])> {
+pub fn model_rect(
+    shape: &ModelShape,
+    scale: [f64; 3],
+    rotation: [f64; 3],
+    (u, v): (usize, usize),
+) -> Option<([f64; 2], [f64; 2])> {
     let m = crate::gizmo::model_matrix(rotation);
     let row = |k: usize| [m[k][0] * scale[0], m[k][1] * scale[1], m[k][2] * scale[2]];
     let (a, b) = (row(u), row(v));
@@ -148,8 +168,16 @@ pub fn model_rect(shape: &ModelShape, scale: [f64; 3], rotation: [f64; 3], (u, v
 /// `Portal.get_yaw_radians()`, width and height.
 pub fn portal_size(props: &Map) -> (f64, f64, f64) {
     // A portal's rotation is [yaw, pitch, roll].
-    let yaw = props.get("rotation").and_then(Value::as_array).and_then(|a| float(a.first()?)).unwrap_or(0.0);
-    (yaw.to_radians(), num(props, "width", 128.0).max(16.0), num(props, "height", 256.0).max(16.0))
+    let yaw = props
+        .get("rotation")
+        .and_then(Value::as_array)
+        .and_then(|a| float(a.first()?))
+        .unwrap_or(0.0);
+    (
+        yaw.to_radians(),
+        num(props, "width", 128.0).max(16.0),
+        num(props, "height", 256.0).max(16.0),
+    )
 }
 
 /// `_portal_gizmo_hit_test`: on the centre handle or the aperture; `px` is
@@ -182,9 +210,52 @@ pub fn icon_half(shapes: &Shapes, icon: Option<&str>) -> [f64; 2] {
     }
 }
 
+/// The most pixels an entity is hit beyond its [`reach`]: half an icon, and
+/// the margins of a portal's and a light volume's shapes.
+pub(crate) const REACH_PX: f64 = ICON_PX / 2.0;
+
+/// How far from its place an entity's shape goes, along any axis and in any
+/// view: beyond that and [`REACH_PX`] pixels no click is on it.
+pub(crate) fn reach(kind: &str, props: &Map, shapes: &Shapes) -> f64 {
+    let far = |v: [f64; 3]| v.into_iter().fold(0.0, |a: f64, b| a.max(b.abs()));
+    match kind {
+        "portal" => {
+            let (_, w, h) = portal_size(props);
+            w.max(h) / 2.0
+        }
+        "lightvolume" => {
+            let (lo, hi) = crate::pick::light_volume_box([0.0; 3], props);
+            let source = crate::pick::light_volume_source([0.0; 3], props);
+            far(lo).max(far(hi)).max(far(source))
+        }
+        _ => {
+            let Some((path, scale, rotation)) = drawn_model(kind, props) else {
+                return 0.0;
+            };
+            let Some(Some(shape)) = shapes.models.get(path) else {
+                return 0.0;
+            };
+            let rects = ViewKind::ALL.map(|v| model_rect(shape, scale, rotation, v.axes()));
+            let ends = rects
+                .into_iter()
+                .flatten()
+                .flat_map(|(lo, hi)| [lo, hi])
+                .flatten();
+            ends.fold(0.0, |a: f64, b| a.max(b.abs()))
+        }
+    }
+}
+
 /// Whether a click at `p` in `view` is on entity row `r` (not a light
 /// volume); `px` is a pixel in world units.
-pub(crate) fn hit_2d(world: &World, shapes: &Shapes, r: usize, view: ViewKind, p: [f64; 2], px: f64) -> bool {
+pub(crate) fn hit_2d(
+    world: &World,
+    shapes: &Shapes,
+    r: usize,
+    view: ViewKind,
+    p: [f64; 2],
+    px: f64,
+) -> bool {
     let q = world.things.pos[r];
     let kind = &*world.things.kind[r];
     let props = &world.things.props[r];
@@ -202,27 +273,44 @@ pub(crate) fn hit_2d(world: &World, shapes: &Shapes, r: usize, view: ViewKind, p
             }
         }
     }
-    let half = if kind == "pathnode" { [10.0; 2] } else { icon_half(shapes, icon_path(kind, props).as_deref()) };
+    let half = if kind == "pathnode" {
+        [10.0; 2]
+    } else {
+        icon_half(shapes, icon_path(kind, props).as_deref())
+    };
     d[0].abs() <= half[0] * px && d[1].abs() <= half[1] * px
 }
 
 /// How far along a ray entity row `r` is hit in the 3D view: a light volume
 /// by its source's marker, the spawn sign by its bounds, the rest by a
 /// sphere. `eye` is the view and the pixel clicked.
-pub(crate) fn hit_3d(world: &World, r: usize, o: DVec3, d: DVec3, eye: Option<(&Camera, [f64; 2])>) -> Option<f64> {
+pub(crate) fn hit_3d(
+    world: &World,
+    r: usize,
+    o: DVec3,
+    d: DVec3,
+    eye: Option<(&Camera, [f64; 2])>,
+) -> Option<f64> {
     let q = world.things.pos[r];
     let props = &world.things.props[r];
     match (&*world.things.kind[r], eye) {
         ("lightvolume", Some((cam, at))) => {
             let s = DVec3::from_array(crate::pick::light_volume_source(q.into(), props));
             let p = cam.project(s)?;
-            let on = (p[0] - at[0]).abs() <= SOURCE_PICK_3D_PX && (p[1] - at[1]).abs() <= SOURCE_PICK_3D_PX;
+            let on = (p[0] - at[0]).abs() <= SOURCE_PICK_3D_PX
+                && (p[1] - at[1]).abs() <= SOURCE_PICK_3D_PX;
             on.then(|| ((s - o).dot(d) / d.dot(d)).max(0.0))
         }
         ("playerstart", _) => {
             let (_, scale, rot) = drawn_model("playerstart", props)?;
             let (s, c) = det::sin_cos(rot[1].to_radians());
-            let turn = |v: DVec3| [(c * v.x - s * v.z) / scale[0], v.y / scale[1], (s * v.x + c * v.z) / scale[2]];
+            let turn = |v: DVec3| {
+                [
+                    (c * v.x - s * v.z) / scale[0],
+                    v.y / scale[1],
+                    (s * v.x + c * v.z) / scale[2],
+                ]
+            };
             let (o, d) = (turn(o - q), turn(d));
             let (mut near, mut far) = (0.0f64, f64::INFINITY);
             for k in 0..3 {
@@ -251,12 +339,22 @@ mod tests {
 
     #[test]
     fn a_models_rect_turns_with_it() {
-        let s = ModelShape { points: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 0.0]] };
+        let s = ModelShape {
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [4.0, 0.0, 0.0],
+                [4.0, 2.0, 0.0],
+                [0.0, 2.0, 0.0],
+            ],
+        };
         let (lo, hi) = model_rect(&s, [2.0, 1.0, 1.0], [0.0; 3], (0, 1)).unwrap();
         assert_eq!((lo, hi), ([0.0, 0.0], [8.0, 2.0]));
         // Turned a quarter about Y, its length lies along Z.
         let (lo, hi) = model_rect(&s, [2.0, 1.0, 1.0], [0.0, 90.0, 0.0], (0, 2)).unwrap();
-        assert!((hi[0] - lo[0]).abs() < 1e-9 && (hi[1] - lo[1] - 8.0).abs() < 1e-9, "{lo:?} {hi:?}");
+        assert!(
+            (hi[0] - lo[0]).abs() < 1e-9 && (hi[1] - lo[1] - 8.0).abs() < 1e-9,
+            "{lo:?} {hi:?}"
+        );
     }
 
     #[test]

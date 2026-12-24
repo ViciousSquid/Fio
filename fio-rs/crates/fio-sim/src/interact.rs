@@ -10,7 +10,7 @@
 //! door order, first match winning, exactly as the Python loop does; the
 //! brush record is read only for the one door found.
 
-use fio_geometry::py::{py_float, py_str};
+use fio_geometry::py::py_float;
 use fio_json::Value;
 use fio_logic::EntityRef;
 use fio_math::det;
@@ -56,6 +56,8 @@ pub struct Interaction {
 /// `_eligible`), float32 as NumPy packs it.
 #[derive(Debug, Default)]
 pub struct LevelChangers {
+    /// The rows a player may be near, by cell.
+    lc_near: crate::reach::Reach,
     lc_things: Vec<Handle>,
     lc_centres: Vec<[f32; 3]>,
     lc_radii: Vec<f32>,
@@ -100,6 +102,7 @@ impl Interaction {
 impl LevelChangers {
     /// `refresh_levelchanger_table()`.
     pub fn refresh_levelchangers(&mut self, world: &World, index: &EntityIndex) {
+        self.lc_near = Default::default();
         self.lc_things.clear();
         self.lc_centres.clear();
         self.lc_radii.clear();
@@ -121,16 +124,25 @@ impl LevelChangers {
             let disabled = world.things.disabled(r);
             let usable = p.get("usable").map(Value::truthy).unwrap_or(true);
             self.lc_eligible.push(!disabled && usable);
+            self.file(self.lc_centres.len() - 1);
         }
     }
 
+    fn file(&mut self, row: usize) {
+        let c = self.lc_centres[row];
+        let half = f64::from(self.lc_radii[row]).abs();
+        self.lc_near
+            .file(row as u32, [c[0].into(), c[2].into()], [half; 2]);
+    }
+
     /// `facing_levelchanger_row(centres, radii, eligible, pos, angle)`.
-    pub fn facing_levelchanger_row(&self, pos: [f64; 3], angle: f64) -> Option<usize> {
+    pub fn facing_levelchanger_row(&mut self, pos: [f64; 3], angle: f64) -> Option<usize> {
         if self.lc_centres.is_empty() {
             return None;
         }
         let (fx, fz) = (det::sin(angle), det::cos(angle));
-        for row in 0..self.lc_centres.len() {
+        for &row in self.lc_near.at(pos[0], pos[2]) {
+            let row = row as usize;
             if !self.lc_eligible[row] {
                 continue;
             }
@@ -167,7 +179,8 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
 
     // The first door in reach, in door order.
     let mut found: Option<(usize, Handle)> = None;
-    for (row, d) in cx.host.state.movers.doors.iter().enumerate() {
+    for (row, d) in cx.host.state.movers.doors_near(px, pz) {
+        fio_prof::tally::rows(1);
         let (pos, size) = (d.reach_pos, d.reach_size);
         let dx = (pos[0] - px).abs();
         let dy = (pos[1] - py).abs();
@@ -186,11 +199,23 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
         let d = &cx.host.state.movers.doors[row];
         let closed = !d.has_state || d.code == CLOSED;
         if closed {
-            let rec = cx.host.world.brushes.record(brush);
-            let get = |k: &str| rec.and_then(|r| r.get(k)).is_some_and(Value::truthy);
-            let auto_open = get("door_auto_open");
-            let is_locked = get("door_locked");
-            let needs_key = get("door_needs_key");
+            // (The row is the brush as of the last walk: what has written it
+            // since counts already.)
+            let read;
+            let d = match cx.host.brushes_told() {
+                true => d,
+                false => {
+                    let rec = cx.host.world.brushes.record(brush);
+                    read = rec.map_or_else(|| d.clone(), |r| d.as_used(r));
+                    &read
+                }
+            };
+            let (auto_open, is_locked, needs_key) = (d.auto_open, d.locked, d.needs_key);
+            let key_name = if needs_key {
+                d.key_name.to_string()
+            } else {
+                String::new()
+            };
             if auto_open {
                 if !is_locked && !needs_key {
                     movers::trigger_door_open(cx, brush, None);
@@ -206,10 +231,6 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                 }
                 door_consumed_use = use_key_pressed;
             } else if needs_key {
-                let key_name = rec
-                    .and_then(|r| r.get("door_key_name"))
-                    .map(py_str)
-                    .unwrap_or_default();
                 let key = (!key_name.is_empty()).then_some(key_name.as_str());
                 if cx.host.players.keys.contains(&key_name) {
                     cx.host.players.hud.hint(Hint::Door, "[RMB] Use", key);
@@ -312,13 +333,14 @@ mod tests {
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(radius);
         it.lc_eligible.push(eligible);
+        it.file(0);
         it
     }
 
     #[test]
     fn the_levelchanger_radius_boundary_is_squared() {
         use std::f64::consts::PI;
-        let it = one(100.0, true);
+        let mut it = one(100.0, true);
         let angle = PI + PI / 4.0;
         // 80, 80: 12800 >= 10000, outside. 60, 60: 7200, inside and faced.
         assert_eq!(it.facing_levelchanger_row([80.0, 0.0, 80.0], angle), None);
@@ -347,9 +369,11 @@ mod tests {
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(128.0);
         it.lc_eligible.push(true);
+        it.file(1);
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(128.0);
         it.lc_eligible.push(true);
+        it.file(2);
         assert_eq!(
             it.facing_levelchanger_row([0.0, 0.0, 96.0], std::f64::consts::PI),
             Some(1)

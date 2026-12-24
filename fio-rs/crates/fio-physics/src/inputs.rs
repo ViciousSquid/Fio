@@ -20,6 +20,38 @@ pub trait MoverRuntime {
     fn runtime(&self, brush: Handle) -> Option<Runtime>;
     /// Bumped by every change of any transform.
     fn generation(&self) -> u64;
+    /// The brushes whose transforms have changed since `generation` was
+    /// this, some more than once. `None`: any may have.
+    fn moved_since(&self, _generation: u64) -> Option<Vec<Handle>> {
+        None
+    }
+}
+
+/// Which brushes may stand elsewhere than they did at a reader's last look.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Moved {
+    /// These, some perhaps more than once.
+    These(Vec<Handle>),
+    /// Any: there is another runtime, or none any more, or the list of what
+    /// moved does not go back that far.
+    Any,
+}
+
+/// How far a reader has followed a runtime ([`MoverRuntime::moved_since`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Following(Option<u64>);
+
+impl Following {
+    /// What moved since the last call. `None`: every brush stands as authored.
+    pub fn look(&mut self, runtime: Option<&dyn MoverRuntime>) -> Moved {
+        let now = runtime.map(MoverRuntime::generation);
+        let was = std::mem::replace(&mut self.0, now);
+        match (was, runtime) {
+            _ if was == now => Moved::These(Vec::new()),
+            (Some(was), Some(r)) => r.moved_since(was).map_or(Moved::Any, Moved::These),
+            _ => Moved::Any,
+        }
+    }
 }
 
 /// No mover has moved: every dynamic brush stands where it was authored.
@@ -87,7 +119,10 @@ pub trait Terrain: Send + Sync {
     }
     /// Heights at many points, NaN outside (`get_heights_at_safe`).
     fn heights(&self, x: &[f64], z: &[f64]) -> Vec<f64> {
-        x.iter().zip(z).map(|(&x, &z)| self.height_in_batch(x, z)).collect()
+        x.iter()
+            .zip(z)
+            .map(|(&x, &z)| self.height_in_batch(x, z))
+            .collect()
     }
     /// Whether it has solid walls round it (Rust-only: the strata at a
     /// terrain's edge, a terrain on top of another).

@@ -6,14 +6,15 @@
 //! `Form` and written to settings.ini only by OK, which puts it all in
 //! force at once (Python restarts for some of it).
 
-use crate::sysmon_ui::SysMon;
 use crate::qt::ShowDialog;
 use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LEFT, GROUP_TOP};
+use crate::sysmon_ui::SysMon;
 use crate::App;
-use fio_entities::core_types::{helmets_of, HELMETS};
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::monster_looks::{Look, CHARACTERS};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
+use fio_app::texture_budget::{by_hand, size, Budget, MB};
+use fio_entities::core_types::{helmets_of, HELMETS};
 
 /// The Python window's size (618 x 553), plus the Layout group.
 const W: f32 = 618.0;
@@ -22,13 +23,28 @@ const H: f32 = 553.0 + LAYOUT_GROUP_H + 8.0 + CHECK_H + 6.0;
 const COMBO_H: f32 = 30.0;
 const SPIN_H: f32 = 28.0;
 const CHECK_H: f32 = 22.0;
+const NOTE_H: f32 = 18.0;
+/// "Texture Memory": two boxes and two lines.
+const TEXTURES_H: f32 = 2.0 * COMBO_H + 2.0 * NOTE_H + 3.0 * 6.0;
 const CACHE_BORDER: Color32 = Color32::from_rgb(0xC8, 0x50, 0x3C);
+/// One change Auto-Detect suggests: `value` for `[Renderer] key`.
+#[derive(Clone)]
+struct Offer {
+    key: &'static str,
+    value: String,
+    name: &'static str,
+    /// Its value now, and the one suggested, in words.
+    now: String,
+    then: String,
+    why: &'static str,
+}
+
 enum Prompt {
     /// Auto-Detect: one Yes/No per suggested change, as Python asks.
     Offer {
-        offers: Vec<(&'static str, bool, &'static str, &'static str)>,
+        offers: Vec<Offer>,
         at: usize,
-        reason: &'static str,
+        reason: String,
     },
     Info {
         title: &'static str,
@@ -259,7 +275,10 @@ impl App {
                     2 => play_modes_tab(ui, page, &mut win),
                     3 => mouse_tab(ui, page, &mut win),
                     4 => appearance_tab(ui, page, &mut win, &self.root),
-                    _ => advanced_tab(ui, page, &mut win),
+                    _ => {
+                        let textures = self.scene.textures.as_ref().map(TextureUse::of);
+                        advanced_tab(ui, page, &mut win, textures.as_ref());
+                    }
                 }
                 let cancel = Rect::from_min_size(
                     pos2(o.x + W - 10.0 - 82.0, o.y + H - 42.0),
@@ -295,14 +314,24 @@ impl App {
                 self.ui.status = format!("Saved {}", self.ui.settings.path.display());
                 // The HUD's `[Display]` settings, its runtime style kept.
                 let fresh = crate::hud::Look::from_ini(&self.ui.settings.read_text());
-                self.scene.sprites.look = fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
+                self.scene.sprites.look =
+                    fio_app::sprites::PickupLook::from_ini(&self.ui.settings.read_text());
                 self.scene.looks = self.player_looks();
                 if self.ui.settings.prefs.preload_assets {
                     self.scene.precache(&self.ed.world);
                 }
                 let look = &mut self.play_hud.look;
-                (look.show_hud, look.show_fps, look.damage_indicators, look.opacity) =
-                    (fresh.show_hud, fresh.show_fps, fresh.damage_indicators, fresh.opacity);
+                (
+                    look.show_hud,
+                    look.show_fps,
+                    look.damage_indicators,
+                    look.opacity,
+                ) = (
+                    fresh.show_hud,
+                    fresh.show_fps,
+                    fresh.damage_indicators,
+                    fresh.opacity,
+                );
                 if self.ui.settings.layout != layout_was {
                     self.layout_changed();
                 }
@@ -311,6 +340,9 @@ impl App {
                 self.apply_audio_volumes();
                 self.apply_kiosk_window();
                 self.apply_vsync();
+                if let Some(t) = self.scene.textures.as_mut() {
+                    t.set_budget(t.budget.chosen(&self.ui.settings.read_text()));
+                }
                 self.apply_prefs();
                 self.read_autosave_settings();
                 let text = self.ui.settings.read_text();
@@ -318,7 +350,8 @@ impl App {
                 self.split.read_turn(&text);
                 let sysmon = SysMon::from_ini(&text);
                 if sysmon.on != sysmon_was {
-                    self.sysmon = sysmon;
+                    let was = std::mem::replace(&mut self.sysmon, sysmon);
+                    self.sysmon.memory = was.memory;
                 }
             }
             Err(e) => self.ui.status = format!("Settings not saved: {e}"),
@@ -333,16 +366,20 @@ impl App {
         let mut keep = true;
         let (title, text) = match &prompt {
             Prompt::Offer { offers, at, reason } => {
-                let (key, value, name, why) = offers[*at];
-                let now = if win.form.checked(field("Renderer", key)) {
-                    "ON"
-                } else {
-                    "OFF"
+                let Offer {
+                    name,
+                    now,
+                    then,
+                    why,
+                    ..
+                } = &offers[*at];
+                let ask = match offers[*at].key {
+                    "texture_memory" => format!("Set {name} to {then}?"),
+                    _ => format!("Turn {name} {then}?"),
                 };
-                let then = if value { "ON" } else { "OFF" };
                 (
                     format!("Auto-Detect Best Settings ({} of {})", at + 1, offers.len()),
-                    format!("Detected: {reason}\n\nSuggested: {name} {then} (now {now})\nWhy: {why}.\n\nTurn {name} {then}?"),
+                    format!("Detected: {reason}\n\nSuggested: {name} {then} (now {now})\nWhy: {why}.\n\n{ask}"),
                 )
             }
             Prompt::Info { title, text } => (title.to_string(), text.clone()),
@@ -392,14 +429,14 @@ impl App {
                     match &prompt {
                         Prompt::Offer { offers, at, reason } => {
                             if i == 0 {
-                                win.form
-                                    .set_checked(field("Renderer", offers[*at].0), offers[*at].1);
+                                let offer = &offers[*at];
+                                win.form.set("Renderer", offer.key, offer.value.clone());
                             }
                             if at + 1 < offers.len() {
                                 win.prompt = Some(Prompt::Offer {
                                     offers: offers.clone(),
                                     at: at + 1,
-                                    reason,
+                                    reason: reason.clone(),
                                 });
                             }
                         }
@@ -486,14 +523,11 @@ impl App {
         b.check(row, "Editor", "preload_assets");
         let tip = "Off: a map opens at once, and what it shows is loaded as it is seen. For very large maps or textures.\n\
                    Until a picture has loaded it is a question mark.";
-        b.ui.interact(row, sid("settings-preload-tip"), Sense::hover()).on_hover_text(tip);
+        b.ui.interact(row, sid("settings-preload-tip"), Sense::hover())
+            .on_hover_text(tip);
         let row = r.row(COMBO_H);
         let cache_lw = b.text_w("Max size:") + 6.0;
-        let c = columns(
-            row,
-            &[None, Some(cache_lw), Some(117.0), Some(100.0)],
-            6.0,
-        );
+        let c = columns(row, &[None, Some(cache_lw), Some(117.0), Some(100.0)], 6.0);
         qt::label(b.ui, c[0], &win.cache_text, qt::p().text);
         qt::label(b.ui, c[1], "Max size:", qt::p().text);
         b.spin(c[2], "Editor", "cache_limit_mb", 256);
@@ -586,13 +620,18 @@ fn draw_layout_thumb(p: &egui::Painter, r: Rect, layout: ViewLayout) {
             let views = Rect::from_min_max(r.min, pos2(side - 2.0, r.max.y));
             let c = views.center();
             let row = |y0: f32, y1: f32| {
-                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)].map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
+                [(views.min.x, c.x - 1.0), (c.x + 1.0, views.max.x)]
+                    .map(|(a, b)| Rect::from_min_max(pos2(a, y0), pos2(b, y1)))
             };
             let [a, b] = row(views.min.y, c.y - 1.0);
             let [d, e] = row(c.y + 1.0, views.max.y);
             let panes = [a, b, d, e];
             for (y0, y1) in [(r.min.y, c.y - 1.0), (c.y + 1.0, r.max.y)] {
-                p.rect_filled(Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)), 0.0, bar);
+                p.rect_filled(
+                    Rect::from_min_max(pos2(side, y0), pos2(r.max.x, y1)),
+                    0.0,
+                    bar,
+                );
             }
             for (i, w) in panes.into_iter().enumerate() {
                 p.rect_filled(
@@ -683,7 +722,14 @@ fn display_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         if let Some(f) = ui.style_mut().text_styles.get_mut(&egui::TextStyle::Body) {
             f.size *= 1.2;
         }
-        qt::button(ui, adv, sid("settings-advanced"), "Advanced Graphics Settings...", false).clicked()
+        qt::button(
+            ui,
+            adv,
+            sid("settings-advanced"),
+            "Advanced Graphics Settings...",
+            false,
+        )
+        .clicked()
     });
     if clicked.inner {
         win.tab = 5;
@@ -763,13 +809,24 @@ fn mouse_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
 fn player_colours(player: usize) -> [Color32; 2] {
     match player {
         0 => [qt::p().accent, qt::p().accent_hover],
-        _ => [Color32::from_rgb(0x3F, 0xA3, 0x48), Color32::from_rgb(0x4C, 0xB5, 0x55)],
+        _ => [
+            Color32::from_rgb(0x3F, 0xA3, 0x48),
+            Color32::from_rgb(0x4C, 0xB5, 0x55),
+        ],
     }
 }
 
 /// One picture to choose by, its name under it; those not chosen are faint,
 /// less so under the pointer. `mark` frames the chosen. Whether it was clicked.
-fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::TextureHandle>, name: &str, chosen: bool, mark: Color32) -> bool {
+fn look_choice(
+    ui: &mut egui::Ui,
+    r: Rect,
+    id: Id,
+    picture: Option<&egui::TextureHandle>,
+    name: &str,
+    chosen: bool,
+    mark: Color32,
+) -> bool {
     let resp = ui.interact(r, id, Sense::click());
     let mut p = ui.painter().clone();
     if !chosen {
@@ -781,10 +838,21 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
         let size = t.resolution_vec2();
         let k = (area.width() / size.x).min(area.height() / size.y);
         let img = Rect::from_center_size(area.center(), size * k);
-        p.image(t.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        p.image(
+            t.id(),
+            img,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
     let font = if chosen { qt::bold(ui) } else { qt::font(ui) };
-    p.text(pos2(r.center().x, r.max.y - 11.0), egui::Align2::CENTER_CENTER, name, font, Color32::WHITE);
+    p.text(
+        pos2(r.center().x, r.max.y - 11.0),
+        egui::Align2::CENTER_CENTER,
+        name,
+        font,
+        Color32::WHITE,
+    );
     let (w, c) = if chosen {
         (3.0, mark)
     } else if resp.hovered() {
@@ -798,17 +866,36 @@ fn look_choice(ui: &mut egui::Ui, r: Rect, id: Id, picture: Option<&egui::Textur
 
 /// Settings > Appearance > Character (Rust only, for Python's glasses): who
 /// each player is.
-fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, root: &std::path::Path) {
+fn character_group(
+    ui: &mut egui::Ui,
+    rows: &mut Rows,
+    win: &mut SettingsWin,
+    root: &std::path::Path,
+) {
     let g = rows.row(group_h(26.0 + 6.0 + 146.0 + 6.0 + 92.0));
     group_frame(ui, g, "Character", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let top = columns(r.row(26.0), &[Some(90.0), Some(90.0), Some(4.0), None], 4.0);
     for (i, name) in ["Player 1", "Player 2"].into_iter().enumerate() {
-        if qt::button_in(ui, top[i], sid(("character-player", i)), name, win.player == i, player_colours(i)).clicked() {
+        if qt::button_in(
+            ui,
+            top[i],
+            sid(("character-player", i)),
+            name,
+            win.player == i,
+            player_colours(i),
+        )
+        .clicked()
+        {
             win.player = i;
         }
     }
-    qt::label(ui, top[3], "How others, mirrors and the outside cameras see you.", qt::p().note);
+    qt::label(
+        ui,
+        top[3],
+        "How others, mirrors and the outside cameras see you.",
+        qt::p().note,
+    );
     let [mark, _] = player_colours(win.player);
     let keys = Look::keys(win.player);
     let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
@@ -817,11 +904,17 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];
         if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
-            *slot = shown.portrait(root, pose, size, size[0] == size[1]).map(|img| {
-                let size = [img.width() as usize, img.height() as usize];
-                let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
-                (shown, ui.ctx().load_texture("character", img, egui::TextureOptions::LINEAR))
-            });
+            *slot = shown
+                .portrait(root, pose, size, size[0] == size[1])
+                .map(|img| {
+                    let size = [img.width() as usize, img.height() as usize];
+                    let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
+                    (
+                        shown,
+                        ui.ctx()
+                            .load_texture("character", img, egui::TextureOptions::LINEAR),
+                    )
+                });
         }
         slot.as_ref().map(|(_, t)| t.clone())
     };
@@ -829,7 +922,10 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
     // walking at the game's pace).
     let cells = columns(r.row(146.0), &[None; 3], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
-    let shown = |i: usize| Look { tint: look.tint, ..Look::new(who(i), "", "") };
+    let shown = |i: usize| Look {
+        tint: look.tint,
+        ..Look::new(who(i), "", "")
+    };
     let at = ui.input(|i| i.time) * fio_sim::play_camera::WALK_FPS;
     let step = at as usize % 4;
     let men: Vec<_> = (0..CHARACTERS.len())
@@ -838,36 +934,73 @@ fn character_group(ui: &mut egui::Ui, rows: &mut Rows, win: &mut SettingsWin, ro
             false => picture(i, shown(i), "idle", [160, 240]),
         })
         .collect();
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01)));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(
+            ((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01),
+        ));
     let can = helmets_of(look.variant);
-    let cells2 = columns(r.row(92.0), &[Some(92.0), Some(92.0), Some(92.0), None], 6.0);
+    let cells2 = columns(
+        r.row(92.0),
+        &[Some(92.0), Some(92.0), Some(92.0), None],
+        6.0,
+    );
     let mut heads = Vec::new();
     for (i, (helmet, _)) in HELMETS.iter().enumerate() {
         if can.len() > 1 && can.contains(helmet) {
-            heads.push((*helmet, picture(4 + i, Look { helmet, ..look }, "idle", [140, 140])));
+            heads.push((
+                *helmet,
+                picture(4 + i, Look { helmet, ..look }, "idle", [140, 140]),
+            ));
         }
     }
     for (i, cell) in cells.iter().enumerate() {
-        if look_choice(ui, *cell, sid(("character", i)), men[i].as_ref(), CHARACTERS[i].1, who(i) == look.variant, mark) {
+        if look_choice(
+            ui,
+            *cell,
+            sid(("character", i)),
+            men[i].as_ref(),
+            CHARACTERS[i].1,
+            who(i) == look.variant,
+            mark,
+        ) {
             win.form.set("Appearance", keys[0], who(i).to_string());
-            win.form.set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
+            win.form
+                .set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
-        let name = if *helmet == "<None>" { "No helmet" } else { helmet };
-        if look_choice(ui, cells2[i], sid(("helmet", i)), tex.as_ref(), name, *helmet == look.helmet, mark) {
+        let name = if *helmet == "<None>" {
+            "No helmet"
+        } else {
+            helmet
+        };
+        if look_choice(
+            ui,
+            cells2[i],
+            sid(("helmet", i)),
+            tex.as_ref(),
+            name,
+            *helmet == look.helmet,
+            mark,
+        ) {
             win.form.set("Appearance", keys[1], helmet.to_string());
         }
     }
     if look.colour().is_some() {
-        let side = Rows::new(cells2[3], 6.0).row(26.0).translate(vec2(10.0, 8.0));
+        let side = Rows::new(cells2[3], 6.0)
+            .row(26.0)
+            .translate(vec2(10.0, 8.0));
         qt::label(ui, side, "Suit Colour:", qt::p().text);
         let at = Rect::from_min_size(side.min + vec2(0.0, 30.0), vec2(200.0, 32.0));
         let mut rgb = look.tint;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt("suit-colour"));
         qt::colour_button(&mut child, &mut rgb, true);
         if rgb != look.tint {
-            win.form.set("Appearance", keys[2], format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]));
+            win.form.set(
+                "Appearance",
+                keys[2],
+                format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]),
+            );
         }
     }
 }
@@ -907,7 +1040,119 @@ fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin, root: &s
     b.spin(c[1], "Controls", "p2_turn_sensitivity", 1);
 }
 
-fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
+/// What the Advanced tab tells of the textures' memory.
+struct TextureUse {
+    budget: Budget,
+    /// Bytes: the map's textures, and Advanced's material maps.
+    held: [u64; 2],
+    /// Textures and material maps, and those kept smaller than they are.
+    count: usize,
+    smaller: [usize; 2],
+}
+
+impl TextureUse {
+    fn of(t: &fio_app::textures::Textures) -> TextureUse {
+        let (count, smaller) = t.how_many();
+        TextureUse {
+            budget: t.budget.clone(),
+            held: t.held(),
+            count,
+            smaller: [smaller, t.maps_use.1],
+        }
+    }
+
+    fn line(&self) -> String {
+        let ([textures, maps], [small, maps_small]) = (self.held, self.smaller);
+        let mut line = format!("In use: {}", size(textures));
+        if maps > 0 {
+            line += &format!(", material maps {}", size(maps));
+        }
+        line += &format!(". Shrunk: {small} of {} textures", self.count);
+        if maps_small > 0 {
+            line += &format!(", {maps_small} maps");
+        }
+        line + "."
+    }
+}
+
+/// The sizes offered, in MB.
+const BUDGETS: [u64; 9] = [256, 512, 1024, 1536, 2048, 3072, 4096, 6144, 8192];
+
+/// The budget's choices, as stored and as shown: automatic, some sizes, and
+/// the one in the file if it is another.
+fn budgets(stored: &str, budget: Option<&Budget>) -> Vec<(String, String)> {
+    let auto = match budget {
+        Some(b) => format!("Automatic: {} ({})", size(b.auto), b.found),
+        None => "Automatic".to_string(),
+    };
+    let mut sizes = BUDGETS.to_vec();
+    if let Some(bytes) = by_hand(stored) {
+        sizes.push(bytes / MB);
+        sizes.sort_unstable();
+        sizes.dedup();
+    }
+    let sizes = sizes.into_iter().map(|mb| (mb.to_string(), size(mb * MB)));
+    std::iter::once(("auto".to_string(), auto))
+        .chain(sizes)
+        .collect()
+}
+
+/// The place in `choices` of the budget `stored`.
+fn budget_at(choices: &[(String, String)], stored: &str) -> usize {
+    let mb = by_hand(stored).map(|b| (b / MB).to_string());
+    let at = choices.iter().position(|(v, _)| Some(v) == mb.as_ref());
+    at.unwrap_or(0)
+}
+
+/// "Texture Memory": the budget, how small textures may get for it, and what
+/// the open map makes of it.
+fn texture_memory_group(b: &mut Bound, g: Rect, textures: Option<&TextureUse>) {
+    group_frame(b.ui, g, "Texture Memory", qt::p().border);
+    let mut r = Rows::new(inner(g), 6.0);
+    let smallest = "Shrink to no less than:";
+    let lw = b.text_w(smallest) + 6.0;
+    let rest = b.form_row(r.row(COMBO_H), lw, "Budget:");
+    let stored = b.form.get("Renderer", "texture_memory").to_string();
+    let choices = budgets(&stored, textures.map(|t| &t.budget));
+    let mut i = budget_at(&choices, &stored);
+    let labels: Vec<&str> = choices.iter().map(|c| c.1.as_str()).collect();
+    let id = b.id("Renderer", "texture_memory");
+    if qt::combo(b.ui, rest, id, &mut i, &labels) {
+        b.form
+            .set("Renderer", "texture_memory", choices[i].0.clone());
+    }
+    let rest = b.form_row(r.row(COMBO_H), lw, smallest);
+    b.combo(rest, "Renderer", "texture_smallest");
+    let Some(t) = textures else { return };
+    qt::label(b.ui, r.row(NOTE_H), &t.line(), qt::p().text);
+    // Detail that is gone is read again only at the next start.
+    let ini = format!(
+        "[Renderer]\ntexture_memory = {}\ntexture_smallest = {}\n",
+        b.form.get("Renderer", "texture_memory"),
+        b.form.get("Renderer", "texture_smallest"),
+    );
+    let new = t.budget.chosen(&ini);
+    let more = new.total > t.budget.total || new.smallest > t.budget.smallest;
+    let (note, colour) = if more && t.smaller != [0, 0] {
+        (
+            "What is shrunk now gets its detail back when Fio is started again.",
+            Color32::from_rgb(0xFF, 0xA5, 0x00),
+        )
+    } else {
+        (
+            "When the budget is full the largest textures are shrunk first, step by step.",
+            qt::p().text,
+        )
+    };
+    qt::label(b.ui, r.row(NOTE_H), note, colour);
+}
+
+fn advanced_tab(
+    ui: &mut egui::Ui,
+    page: Rect,
+    win: &mut SettingsWin,
+    textures: Option<&TextureUse>,
+) {
     let mut rows = Rows::new(page, 8.0);
     let (low_power, reason) = st::detect_low_power();
     let mut b = Bound {
@@ -920,11 +1165,11 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     let rest = b.form_row(inner(g), lw, "Anisotropy:");
     b.combo(rest, "Renderer", "anisotropy");
 
+    let g = rows.row(group_h(TEXTURES_H));
+    texture_memory_group(&mut b, g, textures);
+
     let row = rows.row(CHECK_H);
-    let vw = 22.0 + 6.0 + b.text_w("Enable V-Sync") + 8.0;
-    let c = columns(row, &[Some(vw), None], 0.0);
-    b.check(c[0], "Display", "vsync");
-    b.check(c[1], "Kiosk", "native_surface");
+    b.check(row, "Display", "vsync");
 
     let g = rows.row(group_h(COMBO_H));
     group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);
@@ -998,41 +1243,50 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     .clicked()
     {
         // `_auto_detect_settings_for`: offer only what differs.
-        let all: [(&'static str, bool, &'static str, &'static str); 2] = if low_power {
-            [
-                (
-                    "lowpower_mode",
-                    true,
-                    "Low-power Mode",
-                    "a smaller light budget, for low-power hardware",
-                ),
-                (
-                    "shadows_enabled",
-                    false,
-                    "Dynamic Shadows",
-                    "shadow maps cost the most on low-power hardware",
-                ),
-            ]
+        // (Shadows are never offered off: `shadow_maps::read_settings`.)
+        let light = if low_power {
+            "a smaller light budget, for low-power hardware"
         } else {
-            [
-                (
-                    "lowpower_mode",
-                    false,
-                    "Low-power Mode",
-                    "the full light budget",
-                ),
-                (
-                    "shadows_enabled",
-                    true,
-                    "Dynamic Shadows",
-                    "this hardware can afford shadow maps",
-                ),
-            ]
+            "the full light budget"
         };
-        let offers: Vec<_> = all
+        let all = [
+            ("lowpower_mode", low_power, "Low-power Mode", light),
+            (
+                "shadows_enabled",
+                true,
+                "Dynamic Shadows",
+                "shadows are part of the picture on any hardware",
+            ),
+        ];
+        let word = |on: bool| if on { "ON" } else { "OFF" }.to_string();
+        let mut offers: Vec<Offer> = all
             .into_iter()
             .filter(|o| win_checked(b.form, o.0) != o.1)
+            .map(|(key, on, name, why)| Offer {
+                key,
+                value: if on { "True" } else { "False" }.into(),
+                name,
+                now: word(!on),
+                then: word(on),
+                why,
+            })
             .collect();
+        // What was found at start; a budget chosen by hand stays unless the
+        // answer is Yes.
+        let mut reason = reason.to_string();
+        if let Some(t) = textures {
+            reason += &format!("; {}", t.budget.found);
+            if let Some(now) = by_hand(b.form.get("Renderer", "texture_memory")) {
+                offers.push(Offer {
+                    key: "texture_memory",
+                    value: "auto".into(),
+                    name: "Texture budget",
+                    now: size(now),
+                    then: format!("Automatic, {}", size(t.budget.auto)),
+                    why: "what this machine can give",
+                });
+            }
+        }
         win.prompt = Some(if offers.is_empty() {
             Prompt::Info { title: "Auto-Detect Best Settings", text: format!("Detected: {reason}\n\nThe current settings already suit it; nothing to change.") }
         } else {
@@ -1052,4 +1306,57 @@ fn win_checked(form: &Form, key: &str) -> bool {
 /// A fixed id for this window's widgets.
 fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::NULL.with(egui::IdSalt::new(salt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The budget in settings.ini is shown and kept whatever it is, and
+    /// "Automatic" says what that comes to here.
+    #[test]
+    fn a_budget_chosen_by_hand_is_kept() {
+        let budget = Budget {
+            found: "integrated graphics, 16 GB memory".into(),
+            ..Budget::of(2731 * MB)
+        };
+        let choices = budgets("auto", Some(&budget));
+        assert_eq!(
+            choices[0],
+            (
+                "auto".into(),
+                "Automatic: 2.7 GB (integrated graphics, 16 GB memory)".into()
+            )
+        );
+        assert_eq!(choices.len(), 1 + BUDGETS.len());
+        assert_eq!(budget_at(&choices, "auto"), 0);
+        assert_eq!(choices[budget_at(&choices, "512")].1, "512 MB");
+        let choices = budgets("700", Some(&budget));
+        assert_eq!(
+            choices[budget_at(&choices, "700")],
+            ("700".into(), "700 MB".into())
+        );
+        // Written again as it was, by OK on another tab.
+        let ini = "[Renderer]\ntexture_memory = 700\ntexture_smallest = 128\n";
+        let out = Form::load(ini).apply(ini);
+        assert!(out.starts_with(ini), "{out}");
+        assert_eq!(Form::load("").get("Renderer", "texture_memory"), "auto");
+        assert_eq!(Form::load("").get("Renderer", "texture_smallest"), "256");
+    }
+
+    #[test]
+    fn what_the_map_uses_is_told() {
+        let mut t = TextureUse {
+            budget: Budget::default(),
+            held: [225 * MB, 0],
+            count: 220,
+            smaller: [0, 0],
+        };
+        assert_eq!(t.line(), "In use: 225 MB. Shrunk: 0 of 220 textures.");
+        (t.held[1], t.smaller) = (60 * MB, [12, 30]);
+        assert_eq!(
+            t.line(),
+            "In use: 225 MB, material maps 60 MB. Shrunk: 12 of 220 textures, 30 maps."
+        );
+    }
 }

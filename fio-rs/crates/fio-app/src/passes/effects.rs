@@ -20,6 +20,7 @@
 //! haze a copy of the frame; Advanced converts each classic program's
 //! output from a display colour to scene light (`hdr.classic_source`).
 
+use fio_app::drawn::Draw as _;
 use fio_app::effects::{DecalInstance, FireInstance};
 use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
@@ -81,16 +82,16 @@ struct Anim {
 }
 
 struct Pipes {
-    fire: wgpu::RenderPipeline,
-    explosion: wgpu::RenderPipeline,
-    explosion_haze: wgpu::RenderPipeline,
-    heat_haze: wgpu::RenderPipeline,
-    particle: wgpu::RenderPipeline,
-    decal: wgpu::RenderPipeline,
+    fire: crate::later::RenderPipeline,
+    explosion: crate::later::RenderPipeline,
+    explosion_haze: crate::later::RenderPipeline,
+    heat_haze: crate::later::RenderPipeline,
+    particle: crate::later::RenderPipeline,
+    decal: crate::later::RenderPipeline,
     /// Additive wet reflection/specular response, rendered after the stain.
-    blood_gloss: wgpu::RenderPipeline,
+    blood_gloss: crate::later::RenderPipeline,
     /// Blood in the air.
-    drop: wgpu::RenderPipeline,
+    drop: crate::later::RenderPipeline,
 }
 
 pub struct Effects {
@@ -410,7 +411,7 @@ impl Effects {
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
         ];
         struct P<'a> {
-            module: &'a wgpu::ShaderModule,
+            module: &'a crate::later::ShaderModule,
             layout: &'a wgpu::PipelineLayout,
             vs: &'a str,
             fs: &'a str,
@@ -421,16 +422,16 @@ impl Effects {
             depth: Option<wgpu::CompareFunction>,
         }
         let pipe = |p: P<'_>, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("effects"),
                 layout: Some(p.layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: p.module,
                     entry_point: Some(p.vs),
                     compilation_options: Default::default(),
                     buffers: &p.buffers,
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: p.module,
                     entry_point: Some(p.fs),
                     compilation_options: Default::default(),
@@ -599,7 +600,7 @@ impl Effects {
         let storage = wgpu::BufferUsages::STORAGE;
         let vertex = wgpu::BufferUsages::VERTEX;
         Effects {
-            device: d.clone(),
+            device: wgpu::Device::clone(d),
             queue: b.queue.clone(),
             classic: pipes(false, b.scene_format),
             hd: pipes(true, b.hdr_format),
@@ -890,7 +891,12 @@ impl ScenePass for Effects {
     }
 
     fn stages(&self) -> &'static [Stage] {
-        &[Stage::Decals, Stage::Effects, Stage::Haze, Stage::Translucent]
+        &[
+            Stage::Decals,
+            Stage::Effects,
+            Stage::Haze,
+            Stage::Translucent,
+        ]
     }
 
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
@@ -906,10 +912,10 @@ impl ScenePass for Effects {
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.decals.buf.slice(..));
                     pass.set_pipeline(&p.decal);
-                    pass.draw(0..36, 0..self.decals.count);
+                    pass.draw_list(0..36, 0..self.decals.count);
                     if self.blood_set {
                         pass.set_pipeline(&p.blood_gloss);
-                        pass.draw(0..36, 0..self.decals.count);
+                        pass.draw_list(0..36, 0..self.decals.count);
                     }
                 }
             }
@@ -927,14 +933,14 @@ impl ScenePass for Effects {
                             continue;
                         }
                         pass.set_bind_group(3, &a.bind, &[]);
-                        pass.draw(0..4, first..first + count);
+                        pass.draw_strip(0..4, first..first + count);
                     }
                 }
                 if let (Some(fx), true) = (fx, self.explosions.count > 0) {
                     pass.set_pipeline(&p.explosion);
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
-                    pass.draw(0..4, 0..self.explosions.count);
+                    pass.draw_strip(0..4, 0..self.explosions.count);
                 }
             }
             // Blood in the air: after the sprites, in front of whose it flies.
@@ -943,7 +949,7 @@ impl ScenePass for Effects {
                     pass.set_pipeline(&p.drop);
                     pass.set_bind_group(3, fx, &[]);
                     pass.set_vertex_buffer(0, self.drops.buf.slice(..));
-                    pass.draw(0..4, 0..self.drops.count);
+                    pass.draw_strip(0..4, 0..self.drops.count);
                 }
             }
             Stage::Haze => {
@@ -952,16 +958,16 @@ impl ScenePass for Effects {
                 if self.explosions.count > 0 && self.explosion_haze {
                     pass.set_pipeline(&p.explosion_haze);
                     pass.set_vertex_buffer(0, self.explosions.buf.slice(..));
-                    pass.draw(0..4, 0..self.explosions.count);
+                    pass.draw_strip(0..4, 0..self.explosions.count);
                 }
                 if self.hazes.count > 0 {
                     pass.set_pipeline(&p.heat_haze);
                     pass.set_vertex_buffer(0, self.hazes.buf.slice(..));
-                    pass.draw(0..4, 0..self.hazes.count);
+                    pass.draw_strip(0..4, 0..self.hazes.count);
                 }
                 if self.particles.count > 0 {
                     pass.set_pipeline(&p.particle);
-                    pass.draw(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
+                    pass.draw_strip(0..4, 0..self.particles.count * PARTICLES_PER_EMITTER);
                 }
             }
             _ => {}

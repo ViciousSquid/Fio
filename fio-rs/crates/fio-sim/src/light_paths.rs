@@ -14,14 +14,16 @@
 //!
 //! Every place it is put goes through the session's write log, so Stop puts
 //! the light back where it was authored; the journeys are saved with a saved
-//! game (`runtime.light_paths`). A map without a path-following light costs
-//! one empty-list check a tick.
+//! game (`runtime.light_paths`). Only the lights on their way are gone over,
+//! and a node or a light's speed is read from its record again when a PathNode
+//! or the light has been written (`crate::watch`).
 
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::IoManager;
 use fio_math::DVec3;
 use fio_physics::num::py_norm3;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, World};
 
 use crate::index::EntityIndex;
@@ -57,7 +59,7 @@ pub fn first_node(props: &Map) -> Option<String> {
 }
 
 /// One light's journey (`LightPaths.journeys[id(light)]`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Journey {
     pub light: Handle,
     /// Where this leg set off from.
@@ -68,12 +70,21 @@ pub struct Journey {
     pub waiting: f64,
     pub running: bool,
     pub ended: bool,
+    /// The node as it was read, and [`Host::nodes_version`] then.
+    seen: Option<(u64, PathNodeView)>,
+    /// `path_speed`, until the light is written.
+    speed: Option<f64>,
 }
 
 /// `LightPaths`: every path-following light's journey, in thing order.
 #[derive(Clone, Debug, Default)]
 pub struct LightPaths {
     pub journeys: Vec<Journey>,
+    of: FastMap<Handle, u32>,
+    /// The journeys that run and have not ended, ascending.
+    going: Vec<u32>,
+    /// Scratch.
+    told: Vec<Handle>,
 }
 
 impl LightPaths {
@@ -93,7 +104,9 @@ impl LightPaths {
                 eprintln!(
                     "[Light] Warning: path node '{}' not found for light '{}'",
                     fio_format::user_files::said(&node),
-                    fio_format::user_files::said(&props.get("name").map(py_str).unwrap_or_default())
+                    fio_format::user_files::said(
+                        &props.get("name").map(py_str).unwrap_or_default()
+                    )
                 );
                 continue;
             }
@@ -105,33 +118,70 @@ impl LightPaths {
                 waiting: 0.0,
                 running: props.get("path_start_on").is_none_or(Value::truthy),
                 ended: false,
+                seen: None,
+                speed: None,
             });
         }
-        LightPaths { journeys }
+        let of = journeys
+            .iter()
+            .zip(0..)
+            .map(|(j, i)| (j.light, i))
+            .collect();
+        let mut out = LightPaths {
+            journeys,
+            of,
+            ..LightPaths::default()
+        };
+        (0..out.journeys.len()).for_each(|i| out.set_out(i));
+        out
     }
 
-    fn of(&mut self, light: Handle) -> Option<&mut Journey> {
-        self.journeys.iter_mut().find(|j| j.light == light)
+    /// The lights that follow a path.
+    pub fn lights(&self) -> impl Iterator<Item = Handle> + '_ {
+        self.journeys.iter().map(|j| j.light)
+    }
+
+    fn of(&mut self, light: Handle) -> Option<usize> {
+        self.of.get(&light).map(|&i| i as usize)
+    }
+
+    /// Journey `i`'s `running` or `ended` was written: it is among those that
+    /// go, or not.
+    fn set_out(&mut self, i: usize) {
+        let j = &self.journeys[i];
+        let going = j.running && !j.ended;
+        match (self.going.binary_search(&(i as u32)), going) {
+            (Err(at), true) => self.going.insert(at, i as u32),
+            (Ok(at), false) => {
+                self.going.remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    fn run(&mut self, i: usize, running: bool) {
+        self.journeys[i].running = running;
+        self.set_out(i);
     }
 
     /// `start_path(light)`: a path that has ended stays ended.
     pub fn start_path(&mut self, light: Handle) {
-        if let Some(j) = self.of(light).filter(|j| !j.ended) {
-            j.running = true;
+        if let Some(i) = self.of(light).filter(|&i| !self.journeys[i].ended) {
+            self.run(i, true);
         }
     }
 
     /// `stop_path(light)`: pause where it is.
     pub fn stop_path(&mut self, light: Handle) {
-        if let Some(j) = self.of(light) {
-            j.running = false;
+        if let Some(i) = self.of(light) {
+            self.run(i, false);
         }
     }
 
     /// `toggle_path(light)`.
     pub fn toggle_path(&mut self, light: Handle) {
         match self.of(light) {
-            Some(j) if j.running => j.running = false,
+            Some(i) if self.journeys[i].running => self.run(i, false),
             Some(_) => self.start_path(light),
             None => {}
         }
@@ -180,6 +230,7 @@ impl LightPaths {
                 *j = read;
             }
         }
+        (0..self.journeys.len()).for_each(|i| self.set_out(i));
     }
 }
 
@@ -195,22 +246,71 @@ fn read_journey(light: Handle, e: &Map) -> Option<Journey> {
         waiting: number("waiting")?,
         running: e.get("running")?.truthy(),
         ended: e.get("ended")?.truthy(),
+        seen: None,
+        speed: None,
     })
 }
 
 /// `update(delta)`: every running journey a tick further. Its outputs run in
 /// their chain at once, so one that stops the light stops it there.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
-    for i in 0..host.state.light_paths.journeys.len() {
-        let j = &host.state.light_paths.journeys[i];
-        if j.running && !j.ended && host.world.things.row(j.light).is_some() {
-            advance(io, host, i, delta.max(0.0));
+    if host.state.light_paths.journeys.is_empty() {
+        return;
+    }
+    let mut from = 0;
+    // (An output may start or stop those after this one.)
+    while let Some(&i) = {
+        let going = &host.state.light_paths.going;
+        going.get(going.partition_point(|&i| i < from))
+    } {
+        from = i + 1;
+        fio_prof::tally::rows(1);
+        let light = host.state.light_paths.journeys[i as usize].light;
+        if host.world.things.row(light).is_some() {
+            advance(io, host, i as usize, delta.max(0.0));
         }
     }
 }
 
-fn node_of(host: &Host<'_>, i: usize) -> Option<PathNodeView> {
-    host.path_node_view(&host.state.light_paths.journeys[i].node)
+/// The node journey `i` is going to, and its light's `path_speed`: from the
+/// records where they may have been written since they were last read.
+fn node_of(host: &mut Host<'_>, i: usize) -> Option<PathNodeView> {
+    let version = host.nodes_version();
+    let paths = &mut host.state.light_paths;
+    if !host
+        .state
+        .watch
+        .take(crate::watch::TRAVELS, &mut paths.told)
+    {
+        paths.journeys.iter_mut().for_each(|j| j.speed = None);
+    }
+    for h in std::mem::take(&mut paths.told) {
+        if let Some(i) = paths.of(h) {
+            paths.journeys[i].speed = None;
+        }
+    }
+    let j = &paths.journeys[i];
+    if let (Some(v), Some((was, node))) = (version, &j.seen) {
+        if *was == v {
+            return Some(node.clone());
+        }
+    }
+    let name = j.node.clone();
+    let node = host.path_node_view(&name)?;
+    host.state.light_paths.journeys[i].seen = version.map(|v| (v, node.clone()));
+    Some(node)
+}
+
+fn own_speed(host: &mut Host<'_>, i: usize) -> Option<f64> {
+    let known = !host.writes.has_pending();
+    let j = &mut host.state.light_paths.journeys[i];
+    let row = host.world.things.row(j.light)?;
+    if let Some(speed) = j.speed.filter(|_| known) {
+        return Some(speed);
+    }
+    let speed = path_speed(&host.world.things.props[row]);
+    j.speed = Some(speed).filter(|_| known);
+    Some(speed)
 }
 
 fn put(host: &mut Host<'_>, light: Handle, pos: [f64; 3]) {
@@ -243,15 +343,15 @@ fn advance(io: &mut IoManager, host: &mut Host<'_>, i: usize, mut delta: f64) {
         let origin = j.origin;
         let Some(node) = node_of(host, i) else {
             host.state.light_paths.journeys[i].ended = true;
+            host.state.light_paths.set_out(i);
             return;
         };
         let target = node.pos;
         let length = py_norm3(std::array::from_fn(|k| origin[k] - target[k]));
         let standing = length < 1e-6;
         if !standing {
-            let own = match host.world.things.row(light) {
-                Some(r) => path_speed(&host.world.things.props[r]),
-                None => return,
+            let Some(own) = own_speed(host, i) else {
+                return;
             };
             let speed = own * node.speed;
             if speed <= 0.0 {
@@ -296,8 +396,8 @@ fn next(io: &mut IoManager, host: &mut Host<'_>, i: usize) -> bool {
     let light = host.state.light_paths.journeys[i].light;
     if following.is_empty() || host.path_node_view(&following).is_none() {
         let j = &mut host.state.light_paths.journeys[i];
-        j.ended = true;
-        j.running = false;
+        (j.ended, j.running) = (true, false);
+        host.state.light_paths.set_out(i);
         fire(io, host, light, "OnPathEnd", None);
         return false;
     }
@@ -307,6 +407,7 @@ fn next(io: &mut IoManager, host: &mut Host<'_>, i: usize) -> bool {
     let origin = host.world.things.pos[row].to_array();
     let j = &mut host.state.light_paths.journeys[i];
     j.origin = origin;
+    j.seen = None;
     j.node = following;
     j.travelled = 0.0;
     true

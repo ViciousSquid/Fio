@@ -192,6 +192,119 @@ fn every_maps_links_are_the_runtimes_and_an_idle_frame_derives_nothing() {
     assert!(links > 1_000, "{links}");
 }
 
+/// Links kept over any edits are those of a whole reading; a name no link was
+/// looked for by does not have them matched up again.
+#[test]
+fn links_kept_are_those_read_anew() {
+    let mut seed = 0x9E3779B97F4A7C15u64;
+    let mut below = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as usize % n
+    };
+    let obj = |text: &str| fio_json::parse(text).unwrap().as_object().unwrap().clone();
+    let kinds = [
+        "light",
+        "pathnode",
+        "portal",
+        "deathmatchnode",
+        "monster",
+        "logicgate",
+    ];
+    let mut w = World::new();
+    let mut kept = Links::default();
+    let (mut groups, mut seen, mut spared) = (0, 0, 0);
+    for step in 0..4000 {
+        // (Names, ids and groups out of one small hat, so that they meet.)
+        let word = |n: usize| {
+            Value::Str(if n > 7 {
+                String::new()
+            } else {
+                format!("n{n}")
+            })
+        };
+        let (a, b) = (word(below(9)), word(below(9)));
+        let text = |v: &Value| v.as_str().unwrap().to_string();
+        let wire = format!(
+            r#"[{{"output":"O","target_id":"{}","target":"{}","input":"I"}}]"#,
+            text(&a),
+            text(&b)
+        );
+        let wire = fio_json::parse(&wire).unwrap();
+        let brush = (!w.brushes.is_empty()).then(|| w.brushes.handle(below(w.brushes.len())));
+        let thing = (!w.things.is_empty()).then(|| w.things.handle(below(w.things.len())));
+        let id = below(12);
+        match (below(14), brush, thing) {
+            (0, ..) => {
+                let rec = obj(&format!(
+                    r#"{{"id":"n{id}","pos":[0,0,0],"size":[8,8,8],"is_trigger":true}}"#
+                ));
+                w.insert_brush_at(below(20), rec);
+            }
+            (1 | 2, ..) => {
+                let kind = kinds[below(kinds.len())];
+                let rec = obj(&format!(
+                    r#"{{"type":"{kind}","pos":[0,0,0],"properties":{{"id":"n{id}","patrol":true}}}}"#
+                ));
+                w.insert_thing_record_at(below(20), &rec);
+            }
+            (3, Some(h), _) if below(2) == 0 => {
+                let _ = w.remove_brush(h);
+            }
+            (4, _, Some(h)) if below(2) == 0 => {
+                let _ = w.remove_thing(h);
+            }
+            (5, Some(h), _) => {
+                let _ = w.set_brush_field(h, ["name", "brush_group"][below(2)], a);
+            }
+            (6, _, Some(h)) => {
+                let _ = w.set_thing_property(h, ["name", "brush_group"][below(2)], a);
+            }
+            (7, Some(h), _) => {
+                let _ = w.set_brush_field(h, "io_connections", wire);
+            }
+            (8, _, Some(h)) => {
+                let _ = w.set_thing_io(h, wire.as_array().unwrap().clone());
+            }
+            (9 | 10, _, Some(h)) => {
+                let key = [
+                    "next_node",
+                    "portal_target",
+                    "links",
+                    "patrol_target",
+                    "path_target",
+                ][below(5)];
+                w.set_thing_property(h, key, a);
+            }
+            (11, ..) if below(4) == 0 => {
+                let g = format!(
+                    r#"[{{"id":"n{id}","name":"{}","ids":["n1","n9"]}}]"#,
+                    text(&b)
+                );
+                w.set_level_value("visgroups", Some(fio_json::parse(&g).unwrap()));
+                groups += 1;
+            }
+            (12, _, Some(h)) => {
+                kept.sync(&mut w, groups);
+                let before = kept.resolved;
+                w.set_thing_property(h, "name", Value::Str(format!("nobody {step}")));
+                w.set_thing_property(h, "radius", Value::Int(step));
+                kept.sync(&mut w, groups);
+                spared += usize::from(kept.resolved == before);
+            }
+            _ => {}
+        }
+        kept.sync(&mut w, groups);
+        let mut fresh = Links::default();
+        fresh.sync(&mut w, groups);
+        assert_eq!(kept.links, fresh.links, "{step}");
+        assert!(kept.portals().eq(fresh.portals()));
+        seen += fresh.links.len();
+    }
+    assert!(seen > 10_000 && spared > 20, "{seen} {spared}");
+}
+
 /// `cargo test --release -p fio-app --test view_marks -- --ignored --nocapture`
 #[test]
 #[ignore = "a measurement"]
@@ -240,13 +353,27 @@ fn a_picked_objects_wires_are_pythons() {
         let things = (0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)));
         // Of a big map some objects, those with wires among them.
         let step = (w.brushes.len() + w.things.len()) / 60 + 1;
-        let wired = want.as_object().unwrap().iter().step_by(step / 8 + 1).filter_map(|(id, _)| w.lookup_id(id));
+        let wired = want
+            .as_object()
+            .unwrap()
+            .iter()
+            .step_by(step / 8 + 1)
+            .filter_map(|(id, _)| w.lookup_id(id));
         for o in brushes.chain(things).step_by(step).chain(wired) {
             let wires = fio_app::view_links::wires_of(&w, o);
-            let mut got: Vec<[String; 3]> = wires.into_iter().map(|l| [id(l.from), id(l.to), l.text]).collect();
+            let mut got: Vec<[String; 3]> = wires
+                .into_iter()
+                .map(|l| [id(l.from), id(l.to), l.text])
+                .collect();
             got.sort();
-            let list = want.get(&id(o)).and_then(Value::as_array).map_or(&[][..], |l| l);
-            let want: Vec<[String; 3]> = list.iter().map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into())).collect();
+            let list = want
+                .get(&id(o))
+                .and_then(Value::as_array)
+                .map_or(&[][..], |l| l);
+            let want: Vec<[String; 3]> = list
+                .iter()
+                .map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into()))
+                .collect();
             assert_eq!(got, want, "{map} {}", id(o));
             seen += got.len();
         }
@@ -263,16 +390,29 @@ fn the_inspect_window_shows_pythons_rows() {
     for (map, want) in fixture.as_object().unwrap().iter() {
         let w = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
         for (id, want) in want.as_object().unwrap().iter() {
-            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else { panic!("{map} {id}") };
+            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else {
+                panic!("{map} {id}")
+            };
             let d = fio_app::inspect::Inspected::new(&w, h).unwrap();
             let text = |s: &str| Value::Str(s.into());
             let sections = d.sections.iter().map(|(heading, rows)| {
-                let rows = rows.iter().map(|(a, b)| Value::Array(vec![text(a), text(b)])).collect();
+                let rows = rows
+                    .iter()
+                    .map(|(a, b)| Value::Array(vec![text(a), text(b)]))
+                    .collect();
                 Value::Array(vec![text(heading), Value::Array(rows)])
             });
             // Python's name of the class here called `bigworld`.
-            let kind = if d.subtitle == "bigworld" { "bigworldsettings" } else { &d.subtitle };
-            let got = Value::Array(vec![text(&d.title), text(kind), Value::Array(sections.collect())]);
+            let kind = if d.subtitle == "bigworld" {
+                "bigworldsettings"
+            } else {
+                &d.subtitle
+            };
+            let got = Value::Array(vec![
+                text(&d.title),
+                text(kind),
+                Value::Array(sections.collect()),
+            ]);
             assert_eq!(&got, want, "{map} {id}");
             seen += 1;
         }

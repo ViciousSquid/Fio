@@ -56,7 +56,8 @@ const fn f(key: &'static str, default: f64, low: f64, high: f64) -> Field {
 }
 
 /// `hd_graphics.FIELDS`, in order (Levitate's `Environment` defaults).
-pub const FIELDS: [Field; 27] = [
+/// `hd_clouds` is Rust's own: Python's clouds are the procedural sky's alone.
+pub const FIELDS: [Field; 28] = [
     Field {
         key: "hd_sky",
         kind: Kind::Choice,
@@ -86,6 +87,13 @@ pub const FIELDS: [Field; 27] = [
     f("hd_rayleigh", 1.4, 0.0, 4.0),
     f("hd_mie", 0.005, 0.0, 0.1),
     f("hd_mie_g", 0.8, 0.0, 0.999),
+    Field {
+        key: "hd_clouds",
+        kind: Kind::Bool,
+        default: Default::None,
+        low: 0.0,
+        high: 1.0,
+    },
     f("hd_cloud_cover", 0.42, 0.0, 1.0),
     f("hd_cloud_softness", 0.22, 0.01, 1.0),
     f("hd_wind_x", 26.0, -200.0, 200.0),
@@ -258,6 +266,9 @@ pub struct HdSky {
     pub rayleigh: f64,
     pub mie: f64,
     pub mie_g: f64,
+    /// The cloud layer as its author set it, for both renderers; `None`: a
+    /// map that never said ([`HdSky::has_clouds`]).
+    pub clouds: Option<bool>,
     pub cloud_cover: f64,
     pub cloud_softness: f64,
     pub wind_x: f64,
@@ -277,6 +288,12 @@ pub struct HdSky {
 }
 
 impl HdSky {
+    /// Whether clouds are drawn: as set, else as Python draws them, over a
+    /// procedural sky (which only Advanced shows) and no other.
+    pub fn has_clouds(&self) -> bool {
+        self.clouds.unwrap_or(self.sky == SKY_PROCEDURAL)
+    }
+
     /// The settings as Python's dict holds them (keys in `FIELDS` order,
     /// colours as lists, `None` as null): for comparing and showing.
     pub fn to_value(&self) -> Value {
@@ -297,6 +314,10 @@ impl HdSky {
         m.insert("rayleigh", n(self.rayleigh));
         m.insert("mie", n(self.mie));
         m.insert("mie_g", n(self.mie_g));
+        // (Not a key Python's has.)
+        if let Some(on) = self.clouds {
+            m.insert("clouds", Value::Bool(on));
+        }
         m.insert("cloud_cover", n(self.cloud_cover));
         m.insert("cloud_softness", n(self.cloud_softness));
         m.insert("wind_x", n(self.wind_x));
@@ -360,6 +381,7 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
         v @ Some(_) if present(v) => truth(v, sun_default),
         _ => sun_default,
     };
+    let clouds = props.get("hd_clouds").filter(|v| present(Some(v)));
     HdSky {
         sky,
         sun: sun && sky != SKY_NONE,
@@ -372,6 +394,7 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
         rayleigh: num("hd_rayleigh"),
         mie: num("hd_mie"),
         mie_g: num("hd_mie_g"),
+        clouds: clouds.map(|v| truth(Some(v), sky == SKY_PROCEDURAL)),
         cloud_cover: num("hd_cloud_cover"),
         cloud_softness: num("hd_cloud_softness"),
         wind_x: num("hd_wind_x"),
@@ -391,14 +414,23 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
     }
 }
 
+/// The PlayerStart's property that has the map loaded with `radiosity` on.
+pub const RADIOSITY: &str = "radiosity";
+
+/// Whether the map has `radiosity` on. Only its primary PlayerStart says so.
+pub fn map_radiosity(world: &fio_world::World) -> bool {
+    let start = crate::session::pick_start(world).map(|s| &world.things.props[s.row]);
+    start.is_some_and(|p| truth(p.get("primary"), false) && truth(p.get(RADIOSITY), false))
+}
+
 /// The map's HD sky as the editor's view holds it (`hd_sky_settings`):
 /// the primary PlayerStart's values, else the other starts', and the map's
 /// sky image (the primary's, else the first start's that has one).
 pub fn map_sky(world: &fio_world::World) -> HdSky {
     let t = &world.things;
     let primary = crate::session::pick_start(world).map(|s| s.row);
-    let others: Vec<&Map> = (0..t.len())
-        .filter(|&r| Some(r) != primary && &*t.kind[r] == "playerstart")
+    let others: Vec<&Map> = (t.of_kind(fio_world::Kind::PlayerStart))
+        .filter(|&r| Some(r) != primary)
         .map(|r| &t.props[r])
         .collect();
     let primary_props = primary.map(|r| &t.props[r]);
@@ -435,6 +467,32 @@ mod tests {
         assert_eq!((s.sky, s.sun), (SKY_PROCEDURAL, true));
         let s = sky_settings(&map(r#"{"hd_sky": "panorama", "hd_sun": "yes"}"#), "");
         assert_eq!((s.sky, s.sun), (SKY_NONE, false));
+    }
+
+    /// Maps from before the clouds had a switch keep what they show: clouds
+    /// with a procedural sky, none with any other.
+    #[test]
+    fn clouds_are_the_procedural_skys_until_they_are_set() {
+        let of = |props: &str, image: &str| sky_settings(&map(props), image);
+        for (props, image, has) in [
+            ("{}", "", false),
+            ("{}", "sky.webp", false),
+            (r#"{"hd_cloud_cover": 0.9}"#, "sky.webp", false),
+            (r#"{"hd_sky": "procedural"}"#, "", true),
+            (r#"{"hd_sky": "procedural", "hd_clouds": ""}"#, "", true),
+        ] {
+            let s = of(props, image);
+            assert_eq!((s.clouds, s.has_clouds()), (None, has), "{props} {image}");
+            assert_eq!(s.to_value().get("clouds"), None);
+        }
+        let s = of(r#"{"hd_sky": "procedural", "hd_clouds": false}"#, "");
+        assert_eq!((s.clouds, s.has_clouds()), (Some(false), false));
+        for (props, image) in [
+            (r#"{"hd_clouds": true}"#, ""),
+            (r#"{"hd_clouds": "on"}"#, "sky.webp"),
+        ] {
+            assert!(of(props, image).has_clouds(), "{props}");
+        }
     }
 
     /// `python3 -I -c "from engine import hd_graphics as h; print(h.sky_settings(

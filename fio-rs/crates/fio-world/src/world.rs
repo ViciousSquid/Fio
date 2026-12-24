@@ -1,11 +1,12 @@
 //! The `World`: one live world shared by editor, simulation and renderer.
 
 use crate::journal::{Cursor, Drained, Journal};
-use crate::slots::Handle;
+use crate::slots::{Handle, Turns};
 use crate::store::{BrushStore, Parked, ThingStore};
+use fio_format::ids::{is_official, official};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// What an id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,11 +38,8 @@ pub struct World {
     terrain_stamp: u64,
     /// How often `visgroups` or `cordon` has changed.
     groups_stamp: u64,
+    /// Whose each id is: one object's, always ([`World::own_id`]).
     id_index: HashMap<Box<str>, ObjectRef>,
-    /// How many times an id was filed while another object already held it.
-    /// While zero no id is shared, so an object losing its id never has to
-    /// look for another holder.
-    id_collisions: usize,
     pub mode: Mode,
     /// `[Settings] physics_mode = off`, for the Play that starts next: no
     /// body is made, and a prop_physics is scenery (`session_runtime.
@@ -58,6 +56,11 @@ pub struct World {
     /// Bumped whenever a thing is added or removed. A count of things cannot
     /// tell that one left and another came in the same tick.
     pub thing_epoch: u64,
+    /// The last things that came (`true`) or went, one for each step of
+    /// `thing_epoch` ([`World::things_since`]).
+    passed: VecDeque<(Handle, bool)>,
+    /// `thing_epoch` at the last change those do not tell.
+    untold: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
 }
@@ -65,35 +68,88 @@ pub struct World {
 /// A raw entity record taken apart into the store's columns: type, pos,
 /// properties, io_connections, and the record's own layout (key order, pos
 /// spelling, extra keys) with `properties`/`io_connections` as placeholders.
-fn split_thing_record(rec: &Map) -> (&str, DVec3, Map, Vec<Value>, Map) {
-    let kind = rec.get("type").and_then(Value::as_str).unwrap_or("");
+fn split_thing_record(mut rec: Map) -> (String, DVec3, Map, Vec<Value>, Map) {
+    let kind = rec
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let pos = rec
         .get("pos")
         .and_then(Value::as_vec3)
         .map(DVec3::from_array)
         .unwrap_or(DVec3::ZERO);
-    let props = rec
-        .get("properties")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let io = rec
-        .get("io_connections")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let shape: Map = rec
-        .iter()
-        .map(|(k, v)| match k.as_str() {
-            "properties" | "io_connections" => (k.clone(), Value::Null),
-            _ => (k.clone(), v.clone()),
-        })
-        .collect();
-    (kind, pos, props, io, shape)
+    let mut take = |key: &str| rec.get_mut(key).map(std::mem::take);
+    let props = match take("properties") {
+        Some(Value::Object(p)) => p,
+        _ => Map::new(),
+    };
+    let io = match take("io_connections") {
+        Some(Value::Array(io)) => io,
+        _ => Vec::new(),
+    };
+    (kind, pos, props, io, rec)
+}
+
+/// Objects about to be removed together.
+struct Going {
+    /// In the order they were named, each once.
+    hs: Vec<Handle>,
+    /// Their rows, ascending.
+    rows: Vec<usize>,
+    /// For each of `hs`: which of `rows` is its, and the row it has when its
+    /// turn comes.
+    turns: Vec<(usize, usize)>,
+}
+
+impl Going {
+    /// Those of `hs` that `row` finds among `len`.
+    fn of(hs: &[Handle], len: usize, row: impl Fn(Handle) -> Option<usize>) -> Going {
+        let named = hs.iter().filter_map(|&h| Some((h, row(h)?)));
+        if let [_] = hs {
+            let (hs, rows): (Vec<_>, Vec<_>) = named.unzip();
+            let turns = rows.iter().map(|&r| (0, r)).collect();
+            return Going { hs, rows, turns };
+        }
+        let mut seen = std::collections::HashSet::new();
+        let (hs, at): (Vec<_>, Vec<_>) = named.filter(|n| seen.insert(n.1)).unzip();
+        let mut rows = at.clone();
+        rows.sort_unstable();
+        let mut left = Turns::new(len);
+        let turns = at
+            .into_iter()
+            .map(|r| (rows.partition_point(|&x| x < r), left.take_row(r)))
+            .collect();
+        Going { hs, rows, turns }
+    }
+
+    /// `recs`, in the order of `rows`, in the order of `hs`: each with the
+    /// row it had when its turn came.
+    fn in_turn(&self, recs: Vec<Map>) -> Vec<(usize, Map)> {
+        let mut recs: Vec<Option<Map>> = recs.into_iter().map(Some).collect();
+        (self.turns.iter())
+            .map(|&(i, row)| (row, recs[i].take().expect("each once")))
+            .collect()
+    }
+}
+
+/// Where rows inserted at `rows` one after another into `len` end up.
+fn settled(len: usize, rows: impl ExactSizeIterator<Item = usize>) -> Vec<usize> {
+    let mut to: Vec<usize> = rows.enumerate().map(|(i, r)| r.min(len + i)).collect();
+    // Nothing moves the last one again; the one before it only the last ...
+    let mut left = Turns::new(len + to.len());
+    for r in to.iter_mut().rev() {
+        *r = left.take_nth(*r);
+    }
+    to
 }
 
 const BRUSHES: &str = "brushes";
 const THINGS: &str = "things";
+/// How many comings and goings of things are remembered: more than a tick
+/// has, unless a map is put in or taken out, and then all are looked at.
+const PASSED_KEPT: usize = 256;
+
 /// The keys [`World::terrain_stamp`] names.
 const TERRAIN_KEYS: [&str; 2] = ["terrain_data", "additional_terrains"];
 
@@ -166,7 +222,7 @@ impl World {
                         if let Some(p) = rec.get_mut("properties").and_then(Value::as_object_mut) {
                             crate::spatial::forget_streaming(p);
                         }
-                        w.add_thing_record(&rec);
+                        w.add_thing(rec);
                     }
                     w.level_extra.insert(THINGS, Value::Null);
                 }
@@ -247,6 +303,7 @@ impl World {
         self.brushes.away[r] = false;
         self.away -= 1;
         self.brushes.records[r] = rec;
+        self.brushes.file(r);
         true
     }
 
@@ -273,13 +330,14 @@ impl World {
         self.away -= 1;
         self.things.props[r] = props;
         self.things.shape[r] = shape;
+        self.things.file(r);
         true
     }
 
     /// A thing's raw record taken apart as [`World::page_out_thing`] gives
     /// it: its properties, and its layout.
     pub fn split_record(rec: &Map) -> (Map, Map) {
-        let (_, _, props, _, shape) = split_thing_record(rec);
+        let (_, _, props, _, shape) = split_thing_record(rec.clone());
         (props, shape)
     }
 
@@ -355,7 +413,31 @@ impl World {
         rec
     }
 
-    pub fn add_brush(&mut self, record: Map) -> Handle {
+    /// `id`, if nobody has it; another object's, or its UUID written another
+    /// way: `Some`, one made from it that nobody has. No two objects of a World
+    /// ever share an id, whoever puts them there: two would be one to all that
+    /// goes by it (a connection, a saved game, the streaming's file).
+    fn own_id(&self, id: &str) -> Option<String> {
+        let held = |id: &str| self.id_index.contains_key(id);
+        let taken = !id.is_empty()
+            && (held(id) || !is_official(id) && official(id).is_some_and(|other| held(&other)));
+        taken.then(|| crate::ids::free(id, 1, held))
+    }
+
+    /// [`World::own_id`] for a record about to join, or whose object has had
+    /// no id until now.
+    fn own_id_in(&self, rec: &mut Map) {
+        let own = rec
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| self.own_id(id));
+        if let Some(own) = own {
+            rec.insert("id", Value::Str(own));
+        }
+    }
+
+    pub fn add_brush(&mut self, mut record: Map) -> Handle {
+        self.own_id_in(&mut record);
         let id: Option<Box<str>> = record.get("id").and_then(Value::as_str).map(Into::into);
         let h = self.brushes.push(record, &mut self.brush_journal);
         if let Some(id) = id {
@@ -367,28 +449,71 @@ impl World {
 
     /// Add an entity from its raw map record (`type`/`pos`/`properties`/...).
     pub fn add_thing_record(&mut self, rec: &Map) -> Handle {
-        let (kind, pos, props, io, shape) = split_thing_record(rec);
+        self.add_thing(rec.clone())
+    }
+
+    /// [`World::add_thing_record`] taking the record.
+    pub fn add_thing(&mut self, rec: Map) -> Handle {
+        let (kind, pos, mut props, io, shape) = split_thing_record(rec);
+        self.own_id_in(&mut props);
         let id: Option<Box<str>> = props.get("id").and_then(Value::as_str).map(Into::into);
         let h = self
             .things
-            .push(kind, pos, props, io, shape, &mut self.thing_journal);
+            .push(&kind, pos, props, io, shape, &mut self.thing_journal);
         if let Some(id) = id {
             self.file_id(&id, ObjectRef::Thing(h));
         }
-        self.epoch += 1;
-        self.thing_epoch += 1;
+        self.passed(h, true);
         h
     }
 
-    pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
-        let r = self.brushes.row(h)?;
-        assert!(!self.brushes.away[r], "the brush's record is away");
-        let rec = self.brushes.remove_ordered(h, &mut self.brush_journal)?;
-        if let Some(id) = rec.get("id").and_then(Value::as_str) {
-            self.unfile_id(id, ObjectRef::Brush(h));
-        }
+    fn passed(&mut self, h: Handle, came: bool) {
         self.epoch += 1;
-        Some(rec)
+        self.thing_epoch += 1;
+        if self.passed.len() == PASSED_KEPT {
+            self.passed.pop_front();
+        }
+        self.passed.push_back((h, came));
+    }
+
+    /// The things that came (`true`: after all there were) or went, in
+    /// order, since `thing_epoch` was `epoch`: who keeps a list of some of
+    /// them brings it up to date by these, and need not look at every thing
+    /// there is. One that came may have gone again. `None`: they were too
+    /// many, or one was put in between others or made another kind.
+    pub fn things_since(&self, epoch: u64) -> Option<Vec<(Handle, bool)>> {
+        if epoch < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.thing_epoch.checked_sub(epoch)?).ok()?;
+        let from = self.passed.len().checked_sub(n)?;
+        Some(self.passed.range(from..).copied().collect())
+    }
+
+    pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
+        self.remove_brushes(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// Remove brushes, the others' order kept: the same as one after another,
+    /// in one pass over the store. Each with the row it had when its turn
+    /// came (what an undo step keeps); one already gone is passed over.
+    pub fn remove_brushes(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.brushes.len(), |h| self.brushes.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.brushes.away[r]),
+            "the brush's record is away"
+        );
+        let recs = self
+            .brushes
+            .remove_rows(&going.hs, &going.rows, &mut self.brush_journal);
+        let recs = going.in_turn(recs);
+        for (&h, (_, rec)) in going.hs.iter().zip(&recs) {
+            if let Some(id) = rec.get("id").and_then(Value::as_str) {
+                self.unfile_id(id, ObjectRef::Brush(h));
+            }
+        }
+        self.epoch += recs.len() as u64;
+        recs
     }
 
     /// Insert a brush at `row` (clamped to the end), keeping the order of
@@ -396,8 +521,17 @@ impl World {
     pub fn insert_brush_at(&mut self, row: usize, record: Map) -> Handle {
         let h = self.add_brush(record);
         let row = row.min(self.brushes.len() - 1);
-        self.brushes.move_last_to(row);
+        self.brushes.place_last(&[row]);
         h
+    }
+
+    /// [`World::insert_brush_at`] one after another, in one pass over the
+    /// store: the inverse of [`World::remove_brushes`], last removed first.
+    pub fn insert_brushes_at(&mut self, records: Vec<(usize, Map)>) -> Vec<Handle> {
+        let rows = settled(self.brushes.len(), records.iter().map(|r| r.0));
+        let hs = records.into_iter().map(|r| self.add_brush(r.1)).collect();
+        self.brushes.place_last(&rows);
+        hs
     }
 
     /// Insert an entity record at `row` (clamped), keeping the order of every
@@ -405,23 +539,71 @@ impl World {
     pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
         let h = self.add_thing_record(rec);
         let row = row.min(self.things.len() - 1);
-        self.things.move_last_to(row);
+        self.put_in(&[row]);
         h
+    }
+
+    /// [`World::insert_brushes_at`] for entities.
+    pub fn insert_thing_records_at(&mut self, records: &[(usize, &Map)]) -> Vec<Handle> {
+        let rows = settled(self.things.len(), records.iter().map(|r| r.0));
+        let hs = records.iter().map(|r| self.add_thing_record(r.1)).collect();
+        self.put_in(&rows);
+        hs
+    }
+
+    /// The last things there are, to `rows`. If that puts one before another
+    /// that was there, [`World::things_since`] cannot tell it.
+    fn put_in(&mut self, rows: &[usize]) {
+        self.things.place_last(rows);
+        let first = self.things.len() - rows.len();
+        if rows.iter().enumerate().any(|(i, &r)| r != first + i) {
+            self.untold = self.thing_epoch;
+        }
     }
 
     /// Remove an entity preserving authored order; returns its map record.
     pub fn remove_thing(&mut self, h: Handle) -> Option<Map> {
-        let row = self.things.row(h)?;
-        assert!(!self.things.away[row], "the thing's record is away");
-        let rec = self.thing_record(row);
-        let id = self.things.ids[row].clone();
-        if !self.things.remove_ordered(h, &mut self.thing_journal) {
-            return None;
+        self.remove_things(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// [`World::remove_brushes`] for entities.
+    pub fn remove_things(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.things.len(), |h| self.things.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.things.away[r]),
+            "the thing's record is away"
+        );
+        let recs = going.rows.iter().map(|&r| self.thing_record(r)).collect();
+        let recs = going.in_turn(recs);
+        let ids: Vec<Box<str>> = (going.hs.iter())
+            .map(|&h| {
+                self.things
+                    .row(h)
+                    .map_or("".into(), |r| self.things.ids[r].clone())
+            })
+            .collect();
+        self.things
+            .remove_rows(&going.hs, &going.rows, &mut self.thing_journal);
+        for (&h, id) in going.hs.iter().zip(&ids) {
+            self.unfile_id(id, ObjectRef::Thing(h));
+            self.passed(h, false);
         }
-        self.unfile_id(&id, ObjectRef::Thing(h));
-        self.epoch += 1;
-        self.thing_epoch += 1;
-        Some(rec)
+        recs
+    }
+
+    /// The brushes at `rows`, each as the rows stand once those before it
+    /// are gone (an undo step's removals, done again).
+    pub fn brushes_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.brushes.len());
+        rows.map(|r| self.brushes.handle(turns.take_nth(r)))
+            .collect()
+    }
+
+    /// [`World::brushes_in_turn`] for entities.
+    pub fn things_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.things.len());
+        rows.map(|r| self.things.handle(turns.take_nth(r)))
+            .collect()
     }
 
     /// Replace an entity's whole record in place (type, pos, properties,
@@ -433,13 +615,17 @@ impl World {
         };
         assert!(!self.things.away[r], "the thing's record is away");
         let given = self.things.ids[r].is_empty();
-        let (kind, pos, props, io, shape) = split_thing_record(rec);
+        let (kind, pos, mut props, io, shape) = split_thing_record(rec.clone());
+        if given {
+            self.own_id_in(&mut props);
+        }
         let t = &mut self.things;
-        t.kind[r] = crate::store::type_token(kind).into();
+        t.set_kind(r, &kind);
         t.pos[r] = DVec3::from_array(crate::reach::into_world(pos.to_array()));
         t.props[r] = props;
         t.io[r] = io;
         t.shape[r] = shape;
+        self.untold = self.thing_epoch + 1;
         let ok = self
             .things
             .commit(h, crate::journal::ALL, &mut self.thing_journal);
@@ -464,68 +650,55 @@ impl World {
         self.things.set_io(h, io, &mut self.thing_journal)
     }
 
-    /// The object holding `id` (`EditorState.find_entity_by_id`): brushes
-    /// first, then things, in row order, when an id is shared.
+    /// The object whose id is `id` (`EditorState.find_entity_by_id`): there is
+    /// one, or none.
     pub fn lookup_id(&self, id: &str) -> Option<ObjectRef> {
         self.id_index.get(id).copied()
     }
 
-    /// File `id` under `o` unless another object already holds it (the
-    /// first holder keeps it, as `_dedupe_loaded_ids` does).
+    /// `o` has `id` from now on, which nobody has ([`World::own_id`]).
     fn file_id(&mut self, id: &str, o: ObjectRef) {
         if id.is_empty() {
             return;
         }
-        match self.id_index.get(id) {
-            None => {
-                self.id_index.insert(id.into(), o);
-            }
-            Some(&held) if held != o => self.id_collisions += 1,
-            Some(_) => {}
-        }
+        let other = self.id_index.insert(id.into(), o);
+        assert!(
+            other.is_none_or(|h| h == o),
+            "two objects share the id {id}"
+        );
     }
 
-    /// `o` no longer holds `id` (removed, or its id changed): if it was the
-    /// indexed holder, another object sharing the id takes it, brushes first
-    /// then things in row order, the order `find_entity_by_id` searches.
+    /// `o` is gone, and its id with it.
     fn unfile_id(&mut self, id: &str, o: ObjectRef) {
-        if id.is_empty() || self.id_index.get(id) != Some(&o) {
-            return;
-        }
-        self.id_index.remove(id);
-        if self.id_collisions == 0 {
-            return;
-        }
-        let brush = self
-            .brushes
-            .ids
-            .iter()
-            .enumerate()
-            .find(|(r, x)| ***x == *id && ObjectRef::Brush(self.brushes.handle(*r)) != o);
-        if let Some((r, _)) = brush {
-            self.id_index
-                .insert(id.into(), ObjectRef::Brush(self.brushes.handle(r)));
-            return;
-        }
-        let thing = self
-            .things
-            .ids
-            .iter()
-            .enumerate()
-            .find(|(r, x)| ***x == *id && ObjectRef::Thing(self.things.handle(*r)) != o);
-        if let Some((r, _)) = thing {
-            self.id_index
-                .insert(id.into(), ObjectRef::Thing(self.things.handle(r)));
-        }
+        let held = self.id_index.remove(id);
+        debug_assert!(id.is_empty() || held == Some(o), "{id} was {o:?}'s");
     }
 
     /// Set a brush field (the one write path for brushes).
-    pub fn set_brush_field(&mut self, h: Handle, key: &str, value: Value) -> bool {
+    pub fn set_brush_field(&mut self, h: Handle, key: &str, mut value: Value) -> bool {
+        if key == "id" {
+            let none = self
+                .brushes
+                .row(h)
+                .is_some_and(|r| self.brushes.ids[r].is_empty());
+            self.own_given(none, &mut value);
+        }
         let ok = self.brushes.set(h, key, value, &mut self.brush_journal);
         if ok && key == "id" {
             self.file_brush(h);
         }
         ok
+    }
+
+    /// The id an object that had `none` is about to be given.
+    fn own_given(&self, none: bool, value: &mut Value) {
+        if let Some(own) = value
+            .as_str()
+            .filter(|_| none)
+            .and_then(|id| self.own_id(id))
+        {
+            *value = Value::Str(own);
+        }
     }
 
     /// File a brush that has just been given its id (it never changes).
@@ -548,7 +721,14 @@ impl World {
         self.brushes.remove_field(h, key, &mut self.brush_journal)
     }
 
-    pub fn set_thing_property(&mut self, h: Handle, key: &str, value: Value) -> bool {
+    pub fn set_thing_property(&mut self, h: Handle, key: &str, mut value: Value) -> bool {
+        if key == "id" {
+            let none = self
+                .things
+                .row(h)
+                .is_some_and(|r| self.things.ids[r].is_empty());
+            self.own_given(none, &mut value);
+        }
         let ok = self.things.set(h, key, value, &mut self.thing_journal);
         if ok && key == "id" {
             self.file_thing(h);
@@ -597,11 +777,26 @@ impl World {
             return false;
         };
         let given = self.brushes.ids[r].is_empty();
+        if given {
+            let id = self.brushes.records[r].get("id").and_then(Value::as_str);
+            if let Some(own) = id.and_then(|id| self.own_id(id)) {
+                self.brushes.records[r].insert("id", Value::Str(own));
+            }
+        }
         let ok = self.brushes.commit(h, flags, &mut self.brush_journal);
         if given {
             self.file_brush(h);
         }
         ok
+    }
+
+    /// [`World::commit_brush`] where only `keys` were written in place.
+    pub fn commit_brush_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_brush(h, flags);
+        }
+        self.brushes
+            .commit_keys(h, keys, flags, &mut self.brush_journal)
     }
 
     /// Bumped when a brush comes, goes or is put in another place: `epoch`
@@ -666,11 +861,26 @@ impl World {
             return false;
         };
         let given = self.things.ids[r].is_empty();
+        if given {
+            let id = self.things.props[r].get("id").and_then(Value::as_str);
+            if let Some(own) = id.and_then(|id| self.own_id(id)) {
+                self.things.props[r].insert("id", Value::Str(own));
+            }
+        }
         let ok = self.things.commit(h, flags, &mut self.thing_journal);
         if given {
             self.file_thing(h);
         }
         ok
+    }
+
+    /// [`World::commit_thing`] where only `keys` were written in place.
+    pub fn commit_thing_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_thing(h, flags);
+        }
+        self.things
+            .commit_keys(h, keys, flags, &mut self.thing_journal)
     }
 
     /// A top-level map key other than `brushes`/`things` (`visgroups`,
@@ -738,6 +948,10 @@ impl World {
     pub fn brush_cursor_caught_up(&self, c: Cursor) -> bool {
         self.brush_journal.caught_up(c)
     }
+    /// The brush changes `c` has yet to drain ([`Journal::pending`]).
+    pub fn pending_brushes(&self, c: Cursor) -> Option<&[(crate::journal::Row, u8)]> {
+        self.brush_journal.pending(c)
+    }
     pub fn unsubscribe_brushes(&mut self, c: Cursor) {
         self.brush_journal.unsubscribe(c)
     }
@@ -754,6 +968,20 @@ impl World {
     pub fn drain_things(&mut self, c: Cursor) -> Drained {
         self.thing_journal.drain(c)
     }
+    /// [`World::drain_things`], of the slots `of` says are asked for.
+    pub fn drain_things_of(&mut self, c: Cursor, of: impl Fn(u32) -> bool) -> Drained {
+        self.thing_journal.drain_of(c, of)
+    }
+    /// Each record of the thing journal `c` has not seen, given to `see`
+    /// with the thing that now has its slot (`crate::journal::Journal::visit`).
+    pub fn visit_things(&mut self, c: Cursor, mut see: impl FnMut(&ThingStore, u32, u8)) -> bool {
+        let (journal, things) = (&mut self.thing_journal, &self.things);
+        journal.visit(c, |slot, flags| see(things, slot, flags))
+    }
+    /// [`World::visit_things`], `c` left where it is.
+    pub fn peek_things(&self, c: Cursor, mut see: impl FnMut(u32, u8)) -> bool {
+        self.thing_journal.peek(c, |slot, flags| see(slot, flags))
+    }
 }
 
 #[cfg(test)]
@@ -763,43 +991,321 @@ mod tests {
     use fio_json::parse;
 
     #[test]
-    fn a_shared_id_passes_to_the_next_holder() {
+    fn who_came_and_went_is_told_or_said_not_to_be_known() {
+        let lamp = || {
+            let rec =
+                r#"{"type": "light", "pos": [0, 0, 0], "properties": {}, "io_connections": []}"#;
+            parse(rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        let from = w.thing_epoch;
+        let (a, b) = (w.add_thing_record(&lamp()), w.add_thing_record(&lamp()));
+        w.remove_thing(a);
+        let told = w.things_since(from).unwrap();
+        assert_eq!(told, [(a, true), (b, true), (a, false)]);
+        assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        // Put in between the others: a list in their order is made anew.
+        let before = w.thing_epoch;
+        w.insert_thing_record_at(0, &lamp());
+        assert_eq!(w.things_since(before), None);
+        // Many at once: told if they are the last, in their order.
+        let lamp = lamp();
+        let (before, end) = (w.thing_epoch, w.things.len());
+        let hs = w.insert_thing_records_at(&[(end, &lamp), (end + 1, &lamp)]);
+        w.remove_things(&[hs[1], hs[0]]);
+        let told = [(hs[0], true), (hs[1], true), (hs[1], false), (hs[0], false)];
+        assert_eq!(w.things_since(before).unwrap(), told);
+        for rows in [[end, end], [0, 1]] {
+            let before = w.thing_epoch;
+            w.insert_thing_records_at(&[(rows[0], &lamp), (rows[1], &lamp)]);
+            assert_eq!(w.things_since(before), None);
+            assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        }
+        // More than are kept.
+        let before = w.thing_epoch;
+        for _ in 0..=PASSED_KEPT {
+            w.add_thing_record(&lamp);
+        }
+        assert_eq!(w.things_since(before), None);
+        assert_eq!(w.things_since(before + 1).unwrap().len(), PASSED_KEPT);
+    }
+
+    /// Every object's id is its own, and leads to it.
+    fn all_apart(w: &World) {
+        let brushes = (0..w.brushes.len()).map(|r| {
+            let id = w.brushes.records[r].get("id").and_then(Value::as_str);
+            assert_eq!(id.unwrap_or(""), &*w.brushes.ids[r]);
+            (&w.brushes.ids[r], ObjectRef::Brush(w.brushes.handle(r)))
+        });
+        let things = (0..w.things.len()).map(|r| {
+            let id = w.things.props[r].get("id").and_then(Value::as_str);
+            assert_eq!(id.unwrap_or(""), &*w.things.ids[r]);
+            (&w.things.ids[r], ObjectRef::Thing(w.things.handle(r)))
+        });
+        let mut n = 0;
+        for (id, o) in brushes.chain(things).filter(|(id, _)| !id.is_empty()) {
+            assert_eq!(w.lookup_id(id), Some(o), "{id} is another's too");
+            n += 1;
+        }
+        assert_eq!(w.id_index.len(), n);
+    }
+
+    #[test]
+    fn a_write_of_one_key_keeps_every_column_in_step() {
+        let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "t"}, "io_connections": []}]}"#;
+        let mut w = World::from_level(&parse(src).unwrap()).unwrap();
+        let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+        let some = |key: &str| match key {
+            "geometry" => parse("{}").unwrap(),
+            "pos" | "size" => Value::vec3([16.0, 24.0, 32.0]),
+            "name" | "brush_group" => Value::Str("hall".into()),
+            _ => Value::Bool(true),
+        };
+        let columns = |w: &World| {
+            let (b, t) = (&w.brushes, &w.things);
+            let brush = (b.flags[0], b.pos[0], b.size[0], b.ids[0].clone());
+            let brush = (brush, b.named("hall"), b.grouped("hall"));
+            let thing = (t.flags[0], t.names[0].clone(), t.ids[0].clone());
+            (brush, (thing, t.named("hall"), t.grouped("hall")))
+        };
+        columns(&w);
+        let keys = [
+            "hidden",
+            "lock",
+            "collision_of",
+            "disabled",
+            "is_trigger",
+            "is_water",
+            "geometry",
+            "is_mover",
+            "is_door",
+            "patch",
+            "pos",
+            "size",
+            "name",
+            "brush_group",
+            "io_enabled",
+            "id",
+            "speed",
+        ];
+        for round in 0..3 {
+            for key in keys {
+                match round {
+                    0 | 2 => {
+                        w.set_brush_field(b, key, some(key));
+                        w.set_thing_property(t, key, some(key));
+                    }
+                    _ => {
+                        w.remove_brush_field(b, key);
+                        w.remove_thing_property(t, key);
+                    }
+                }
+                if round == 2 {
+                    // Written in place.
+                    w.brush_record_mut(b).unwrap().remove(key);
+                    w.commit_brush_keys(b, &[key], crate::journal::ALL);
+                    w.thing_props_mut(t).unwrap().remove(key);
+                    w.commit_thing_keys(t, &[key], crate::journal::ALL);
+                }
+                let now = columns(&w);
+                assert_eq!(
+                    w.brushes.flags[0],
+                    crate::store::brush_flags_of(&w.brushes.records[0])
+                );
+                // Everything read again.
+                w.commit_brush(b, crate::journal::ALL);
+                w.commit_thing(t, crate::journal::ALL);
+                assert_eq!(now, columns(&w), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_kind_few_things_are_of_is_found_by_its_list() {
+        let rec = |kind: &str| {
+            let rec = format!(r#"{{"type": "{kind}", "pos": [0, 0, 0], "properties": {{}}}}"#);
+            parse(&rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        for i in 0..200 {
+            w.add_thing_record(&rec(if i % 70 == 5 { "path_node" } else { "light" }));
+        }
+        let check = |w: &World| {
+            for kind in [
+                crate::Kind::PathNode,
+                crate::Kind::Light,
+                crate::Kind::Other,
+            ] {
+                let t = &w.things;
+                let rows: Vec<usize> = (0..t.len()).filter(|&r| t.kinds[r] == kind).collect();
+                assert_eq!(t.of_kind(kind).collect::<Vec<_>>(), rows, "{kind:?}");
+            }
+        };
+        check(&w);
+        assert_eq!(w.things.of_kind(crate::Kind::PathNode).count(), 3);
+        w.insert_thing_record_at(20, &rec("path_node"));
+        check(&w);
+        w.replace_thing_record(w.things.handle(20), &rec("somebodys_own"));
+        w.replace_thing_record(w.things.handle(90), &rec("path_node"));
+        check(&w);
+        w.remove_things(&[w.things.handle(5), w.things.handle(3), w.things.handle(90)]);
+        check(&w);
+    }
+
+    #[test]
+    fn a_map_that_shares_an_id_is_taken_in_without() {
         let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}, {"pos": [9, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "a"}, "io_connections": []}]}"#;
         let mut w = World::from_level(&parse(src).unwrap()).unwrap();
-        let (b0, b1) = (w.brushes.handle(0), w.brushes.handle(1));
-        let t0 = w.things.handle(0);
-        // The first holder keeps the id.
+        all_apart(&w);
+        // The first keeps it; when it goes, the id is nobody's.
+        let b0 = w.brushes.handle(0);
         assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b0)));
-        // Removing a brush hands it on: the next brush, then the thing.
-        w.remove_brush(b0);
-        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b1)));
-        w.remove_brush(b1);
-        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Thing(t0)));
-        w.remove_thing(t0);
+        let rec = w.remove_brush(b0).unwrap();
         assert_eq!(w.lookup_id("a"), None);
-        let b1 = w.add_brush(
-            parse(r#"{"pos": [0, 0, 0], "size": [8, 8, 8]}"#)
-                .unwrap()
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        w.set_brush_field(b1, "id", Value::Str("b".into()));
-        assert_eq!(
-            w.lookup_id("b"),
-            Some(ObjectRef::Brush(b1)),
-            "one that had none is filed"
-        );
-        // Setting an id another object holds does not steal it.
-        let t1 = w.add_thing_record(
-            parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#)
-                .unwrap()
-                .as_object()
-                .unwrap(),
-        );
-        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)));
-        w.remove_brush(b1);
-        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Thing(t1)));
+        all_apart(&w);
+        // Undone, it is there again under its own id.
+        let b0 = w.insert_brush_at(0, rec);
+        assert_eq!(w.lookup_id("a"), Some(ObjectRef::Brush(b0)));
+        all_apart(&w);
+    }
+
+    #[test]
+    fn a_uuid_written_another_way_is_the_same_uuid() {
+        let id = "0a1b2c3d-0000-4000-8000-00000000abcd";
+        let thing = |id: &str| {
+            let rec =
+                format!(r#"{{"type": "light", "pos": [0, 0, 0], "properties": {{"id": "{id}"}}}}"#);
+            parse(&rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        let first = w.add_thing(thing(id));
+        for other in [id.to_uppercase(), id.replace('-', ""), format!("{{{id}}}")] {
+            let h = w.add_thing(thing(&other));
+            let has = &w.things.ids[w.things.row(h).unwrap()];
+            assert!(is_official(has) && **has != *id, "{other}: {has}");
+        }
+        assert_eq!(w.lookup_id(id), Some(ObjectRef::Thing(first)));
+        all_apart(&w);
+    }
+
+    /// Every way there is to put an object in or to give it an id, in any
+    /// order, with a handful of ids to clash over.
+    #[test]
+    fn no_way_in_lets_two_objects_share_an_id() {
+        let ids = [
+            "",
+            "a",
+            "b",
+            "c",
+            "0a1b2c3d-0000-4000-8000-00000000abcd",
+            "0A1B2C3D-0000-4000-8000-00000000ABCD",
+        ];
+        let map = |id: &str, thing: bool| {
+            let id = if id.is_empty() {
+                String::new()
+            } else {
+                format!(r#""id": "{id}""#)
+            };
+            let rec = if thing {
+                format!(r#"{{"type": "light", "pos": [0, 0, 0], "properties": {{{id}}}}}"#)
+            } else {
+                let comma = if id.is_empty() { "" } else { ", " };
+                format!(r#"{{"pos": [0, 0, 0], "size": [8, 8, 8]{comma}{id}}}"#)
+            };
+            parse(&rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut roll = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut w = World::new();
+        let mut gone: Vec<(bool, Map)> = Vec::new();
+        for step in 0..4000 {
+            let (id, thing) = (ids[roll(ids.len())], roll(2) == 0);
+            let len = if thing {
+                w.things.len()
+            } else {
+                w.brushes.len()
+            };
+            let row = roll(len.max(1));
+            let what = if len == 0 { 0 } else { roll(12) };
+            let more = [ids[roll(ids.len())], id, ids[roll(ids.len())]];
+            let new = Value::Str(id.into());
+            let brush = |w: &World| w.brushes.handle(row);
+            let a_thing = |w: &World| w.things.handle(row);
+            match (what, thing) {
+                (0, true) => drop(w.add_thing(map(id, true))),
+                (0, false) => drop(w.add_brush(map(id, false))),
+                (1, true) => drop(w.insert_thing_record_at(row, &map(id, true))),
+                (1, false) => drop(w.insert_brush_at(row, map(id, false))),
+                (2 | 3, true) => gone.push((true, w.remove_thing(a_thing(&w)).unwrap())),
+                (2 | 3, false) => gone.push((false, w.remove_brush(brush(&w)).unwrap())),
+                (4, true) => drop(w.replace_thing_record(a_thing(&w), &map(id, true))),
+                (4, false) => drop(w.replace_brush_record(brush(&w), map(id, false))),
+                (5, true) => drop(w.set_thing_property(a_thing(&w), "id", new)),
+                (5, false) => drop(w.set_brush_field(brush(&w), "id", new)),
+                (6, true) => {
+                    let h = a_thing(&w);
+                    w.thing_props_mut(h).unwrap().insert("id", new);
+                    w.commit_thing(h, crate::journal::ALL);
+                }
+                (6, false) => {
+                    let h = brush(&w);
+                    w.brush_record_mut(h).unwrap().insert("id", new);
+                    w.commit_brush(h, crate::journal::ALL);
+                }
+                (7, true) => drop(w.remove_thing_property(a_thing(&w), "id")),
+                // Many at once.
+                (9, true) => {
+                    let recs = more.map(|id| map(id, true));
+                    let recs: Vec<(usize, &Map)> = recs.iter().map(|r| (row, r)).collect();
+                    w.insert_thing_records_at(&recs);
+                }
+                (9, false) => {
+                    let recs = more.iter().map(|id| (row, map(id, false)));
+                    w.insert_brushes_at(recs.collect());
+                }
+                (10, true) => {
+                    let hs: Vec<_> = (row..len.min(row + 3))
+                        .map(|r| w.things.handle(r))
+                        .collect();
+                    gone.extend(w.remove_things(&hs).into_iter().map(|r| (true, r.1)));
+                }
+                (10, false) => {
+                    let hs: Vec<_> = (row..len.min(row + 3))
+                        .map(|r| w.brushes.handle(r))
+                        .collect();
+                    gone.extend(w.remove_brushes(&hs).into_iter().map(|r| (false, r.1)));
+                }
+                (11, true) => {
+                    let h = a_thing(&w);
+                    w.thing_props_mut(h).unwrap().insert("id", new);
+                    w.commit_thing_keys(h, &["id"], crate::journal::ALL);
+                }
+                (11, false) => {
+                    let h = brush(&w);
+                    w.brush_record_mut(h).unwrap().insert("id", new);
+                    w.commit_brush_keys(h, &["id"], crate::journal::ALL);
+                }
+                (7, false) => drop(w.remove_brush_field(brush(&w), "id")),
+                _ => match gone.pop() {
+                    Some((true, rec)) => drop(w.insert_thing_record_at(row, &rec)),
+                    Some((false, rec)) => drop(w.insert_brush_at(row, rec)),
+                    None => {}
+                },
+            }
+            if step % 40 == 0 {
+                all_apart(&w);
+            }
+        }
+        all_apart(&w);
+        let part = w.subset(&[0], &[0]);
+        all_apart(&part);
+        assert_eq!(part.things.ids[0], w.things.ids[0]);
+        all_apart(&World::from_level(&w.to_level()).unwrap());
     }
 
     #[test]
@@ -930,6 +1436,41 @@ mod tests {
             "its id stays"
         );
         assert_eq!(w.lookup_id("t9"), None);
+    }
+
+    /// Whatever comes, goes, moves or is made another, each row's number is
+    /// that of its token, and an unknown kind keeps its text.
+    #[test]
+    fn a_things_number_goes_with_its_kind() {
+        use crate::Kind;
+        let v = parse(r#"{"brushes": [], "things": [{"type": "Monster", "pos": [0,0,0]}, {"type": "prop_physics", "pos": [0,0,0]}, {"type": "Some_Bodys_Own", "pos": [0,0,0]}, {"type": "PathNode", "pos": [0,0,0]}]}"#).unwrap();
+        let mut w = World::from_level(&v).unwrap();
+        fn check(w: &World, want: &[Kind]) {
+            assert_eq!(w.things.kinds, want);
+            let of: Vec<Kind> = w.things.kind.iter().map(|k| Kind::of(k)).collect();
+            assert_eq!(of, want);
+        }
+        use Kind::{Monster, Other, PathNode, PropPhysics};
+        check(&w, &[Monster, PropPhysics, Other, PathNode]);
+        assert_eq!(&*w.things.kind[2], "somebodysown");
+        assert_eq!(w.things.of_kind(PathNode).collect::<Vec<_>>(), [3]);
+
+        let (monster, prop) = (w.things.handle(0), w.things.handle(1));
+        let rec = w.remove_thing(monster).unwrap();
+        check(&w, &[PropPhysics, Other, PathNode]);
+        assert!(!w.things.is_a(monster, Monster), "it is gone");
+        w.insert_thing_record_at(1, &rec);
+        check(&w, &[PropPhysics, Monster, Other, PathNode]);
+
+        // Made another where it stands: counted, and only then.
+        assert_eq!(w.things.rekinded, 0);
+        let same = w.thing_record(0);
+        w.replace_thing_record(prop, &same);
+        assert_eq!(w.things.rekinded, 0);
+        w.replace_thing_record(prop, &rec);
+        check(&w, &[Monster, Monster, Other, PathNode]);
+        assert_eq!(w.things.rekinded, 1);
+        assert!(w.things.is_a(prop, Monster));
     }
 
     /// Whatever writes to an object, by whichever way in, its id stays.

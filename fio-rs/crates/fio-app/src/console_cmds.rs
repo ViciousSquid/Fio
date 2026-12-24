@@ -20,24 +20,84 @@ use std::time::Duration;
 /// How long one frame runs what a map asked for before it shows itself.
 const MAP_COMMANDS_LAST: Duration = Duration::from_millis(100);
 
-
 /// Commands that read and write no object's record but through the session
 /// (which brings in what it is told to act on): with the far objects on the
 /// disk (`fio_sim::streaming::paging`) they need not come back for these,
 /// which a map's own logic may run often.
 fn leaves_objects_alone(cmd: &str) -> bool {
     cmd.starts_with("phys_")
-        || (cmd.starts_with("r_") && !matches!(cmd, "r_list" | "r_info" | "r_shadows" | "r_wireframe"))
+        || (cmd.starts_with("r_")
+            && !matches!(cmd, "r_list" | "r_info" | "r_shadows" | "r_wireframe"))
         || matches!(
             cmd,
-            "help" | "clear" | "condump" | "play" | "stop" | "quit" | "quitgame" | "map" | "fire" | "ent_fire" | "send"
-                | "toggle" | "trigger" | "save" | "savegame" | "quicksave" | "qs" | "load" | "loadgame"
-                | "quickload" | "ql" | "saves" | "listsaves" | "viewdistance" | "culldistance" | "cullfogdist"
-                | "cullfogdistance" | "farplane" | "distancefog" | "fogdistance" | "fogdist" | "fogstart" | "fogend"
-                | "fogdensity" | "fogcolor" | "fogcolour" | "fogvolumetric" | "ambient" | "noclip" | "cam" | "camera" | "phys" | "god"
-                | "buddha" | "notarget" | "setpos" | "teleport" | "image_lodbias" | "tip" | "pick" | "hudstyle"
-                | "hudtext" | "hudopacity" | "hudfade" | "fps" | "message" | "message2" | "message3" | "bind"
-                | "pos" | "vsync" | "waterquality" | "reflections" | "decalfade" | "debugsounds"
+            "help"
+                | "clear"
+                | "condump"
+                | "play"
+                | "stop"
+                | "quit"
+                | "quitgame"
+                | "map"
+                | "fire"
+                | "ent_fire"
+                | "send"
+                | "toggle"
+                | "trigger"
+                | "save"
+                | "savegame"
+                | "quicksave"
+                | "qs"
+                | "load"
+                | "loadgame"
+                | "quickload"
+                | "ql"
+                | "saves"
+                | "listsaves"
+                | "viewdistance"
+                | "culldistance"
+                | "cullfogdist"
+                | "cullfogdistance"
+                | "farplane"
+                | "distancefog"
+                | "fogdistance"
+                | "fogdist"
+                | "fogstart"
+                | "fogend"
+                | "fogdensity"
+                | "fogcolor"
+                | "fogcolour"
+                | "fogvolumetric"
+                | "ambient"
+                | "noclip"
+                | "cam"
+                | "camera"
+                | "phys"
+                | "god"
+                | "buddha"
+                | "notarget"
+                | "setpos"
+                | "teleport"
+                | "image_lodbias"
+                | "tip"
+                | "pick"
+                | "hudstyle"
+                | "hudtext"
+                | "hudopacity"
+                | "hudfade"
+                | "fps"
+                | "message"
+                | "message2"
+                | "message3"
+                | "bind"
+                | "pos"
+                | "vsync"
+                | "waterquality"
+                | "reflections"
+                | "antialiasing"
+                | "aa"
+                | "radiosity"
+                | "decalfade"
+                | "debugsounds"
         )
 }
 
@@ -76,7 +136,9 @@ impl App {
     }
 
     fn run_console_command(&mut self, line: &str, from_map: bool) {
-        let Some((cmd, args)) = parse(line) else { return };
+        let Some((cmd, args)) = parse(line) else {
+            return;
+        };
         // A load is under way: what comes after it acts on the session it
         // brings back.
         if self.saves.loading() {
@@ -94,15 +156,23 @@ impl App {
         }
         if !ACCEPTED.contains(&cmd.as_str()) {
             match console::unavailable(&cmd) {
-                Some(why) => self.log("Warning", format!("'{cmd}' is not in this version of Fio: {why}.")),
-                None => self.log("Error", format!("Unknown command: {cmd}. Type 'help' for list.")),
+                Some(why) => self.log(
+                    "Warning",
+                    format!("'{cmd}' is not in this version of Fio: {why}."),
+                ),
+                None => self.log(
+                    "Error",
+                    format!("Unknown command: {cmd}. Type 'help' for list."),
+                ),
             }
             return;
         }
         // The World is read or changed below: bring it home, queued edits
         // applied; and all of it, for a command that may name anything.
         let moves_the_player = args.split_whitespace().count() == 3;
-        if leaves_objects_alone(&cmd) && (moves_the_player || !matches!(cmd.as_str(), "setpos" | "teleport")) {
+        if leaves_objects_alone(&cmd)
+            && (moves_the_player || !matches!(cmd.as_str(), "setpos" | "teleport"))
+        {
             self.sim_home();
         } else {
             self.whole_world();
@@ -160,15 +230,17 @@ impl App {
             "portal_enable" => self.cmd_portal_active(a, true),
             "portal_disable" => self.cmd_portal_active(a, false),
             "portal_delete" => self.cmd_portal_delete(a),
-            "showcollision" | "collisionvis" | "collision" | "collisions" => self.cmd_show_collision(a),
+            "showcollision" | "collisionvis" | "collision" | "collisions" => {
+                self.cmd_show_collision(a)
+            }
             "cam" | "camera" => self.cmd_cam(a),
             "noclip" => self.cmd_noclip(),
             "nav_record" => self.cmd_nav_record(a),
             "nav_show" => self.cmd_nav_show(a),
             "physics" => self.cmd_physics(a),
             "phys_mode" => self.cmd_phys_mode(a),
-            "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep" | "phys_info"
-            | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
+            "phys_gravity" | "phys_timescale" | "phys_friction" | "phys_damping" | "phys_sleep"
+            | "phys_info" | "phys" | "phys_reset" => self.cmd_phys(&cmd, a),
             "save" | "savegame" => {
                 self.cmd_save(a, from_map, Origin::Console);
             }
@@ -182,18 +254,26 @@ impl App {
                 self.cmd_load(QUICKSAVE_NAME, from_map, Origin::Console);
             }
             "saves" | "listsaves" => self.cmd_list_saves(),
-            "r_viewdistance" | "r_culldistance" | "r_cullfogdist" | "r_cullfogdistance" | "viewdistance"
-            | "culldistance" | "cullfogdist" | "cullfogdistance" | "farplane" => self.cmd_view_distance(a),
+            "r_viewdistance" | "r_culldistance" | "r_cullfogdist" | "r_cullfogdistance"
+            | "viewdistance" | "culldistance" | "cullfogdist" | "cullfogdistance" | "farplane" => {
+                self.cmd_view_distance(a)
+            }
             "r_distancefog" | "distancefog" => self.cmd_distance_fog(a),
             "r_fogdistance" | "fogdistance" | "fogdist" => self.cmd_fog_distance(a),
             "r_fogstart" | "fogstart" => self.cmd_fog_start(a),
             "r_fogend" | "fogend" => self.cmd_fog_end(a),
             "r_fogdensity" | "fogdensity" => self.cmd_fog_density(a),
-            "r_fogcolor" | "r_fogcolour" | "fogcolor" | "fogcolour" | "r_clearcolor" => self.cmd_fog_color(a),
+            "r_fogcolor" | "r_fogcolour" | "fogcolor" | "fogcolour" | "r_clearcolor" => {
+                self.cmd_fog_color(a)
+            }
             "r_ambient" | "ambient" => self.cmd_ambient(a),
             "monster_kill" | "kill_monster" => self.cmd_monster_kill(a),
             // Their old names, and where they brought one back: where it lay.
-            "monster_revive" => self.cmd_respawn(&if a.is_empty() { String::new() } else { format!("{a} {a}") }),
+            "monster_revive" => self.cmd_respawn(&if a.is_empty() {
+                String::new()
+            } else {
+                format!("{a} {a}")
+            }),
             "monster_revive_all" => self.cmd_each("monster monster_revive", from_map),
             "god" | "buddha" | "notarget" => self.cmd_cheat(&cmd),
             "setpos" | "teleport" => self.cmd_setpos(a),
@@ -212,6 +292,7 @@ impl App {
             "r_renderer" => self.cmd_renderer(a),
             "r_parallax" => self.cmd_parallax(a, from_map),
             "r_lodbias" | "image_lodbias" => self.cmd_lod_bias(&cmd, a, from_map),
+            "antialiasing" | "aa" => self.cmd_antialiasing(&cmd, a, from_map),
             "skycycle" | "r_skycycle" => self.cmd_sky_cycle(a),
             "r_list" | "r_info" => self.cmd_render_list(),
             "r_shadows" | "shadows" => self.cmd_render_shadows(),
@@ -228,11 +309,11 @@ impl App {
             "bind" => self.cmd_bind(a),
             "missing" => self.cmd_missing(a),
             "pos" => self.cmd_pos(),
-            "r_nativekiosk" => self.cmd_native_kiosk(a),
             "r_presentation" => self.cmd_presentation(a),
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
             "reflections" => self.cmd_reflections(a),
+            "radiosity" => self.cmd_radiosity(a),
             "decalfade" => self.cmd_decalfade(a),
             "sg" => self.cmd_spatial_grid(),
             "hitboxes" => self.cmd_hitboxes(a),
@@ -252,10 +333,14 @@ impl App {
     /// with the editor's World home.
     pub(crate) fn drain_load_notices(&mut self) {
         for line in std::mem::take(&mut self.ed.load_notices) {
-            self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+            self.ui
+                .console
+                .toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
         }
         for line in std::mem::take(&mut self.ed.load_errors) {
-            self.ui.console.toast(fio_app::console::ToastLevel::Error, line, None);
+            self.ui
+                .console
+                .toast(fio_app::console::ToastLevel::Error, line, None);
         }
     }
 
@@ -265,7 +350,9 @@ impl App {
     /// is over, whether this comes again before it or not: so a play is the
     /// same at any frame rate.
     pub(crate) fn run_map_commands(&mut self) {
-        let Some(s) = self.session.as_mut() else { return };
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
         // The logic's `debug_log` lines first: they came before.
         if let Some(lines) = s.gameplay.state.log.as_mut() {
             for (category, text) in lines.drain(..) {
@@ -278,11 +365,15 @@ impl App {
         }
         // The physics world's toasts (a body given the standard mass).
         for line in s.take_notices() {
-            self.ui.console.toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
+            self.ui
+                .console
+                .toast(fio_app::console::ToastLevel::Warning, line, Some("Soma"));
         }
         self.drain_load_notices();
         self.drain_missing();
-        let Some(s) = self.session.as_mut() else { return };
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
         let (ticks, state) = (s.ticks, &mut s.gameplay.state);
         let mut queued = std::mem::take(&mut state.console_commands);
         if state.commands_held.0 == ticks {
@@ -321,7 +412,10 @@ impl App {
             state.console_commands.splice(0..0, queued);
         }
         // A LevelChanger's ChangeLevel or Trigger input.
-        let change = self.session.as_mut().and_then(|s| s.gameplay.state.level_change.take());
+        let change = self
+            .session
+            .as_mut()
+            .and_then(|s| s.gameplay.state.level_change.take());
         if let Some(change) = change {
             self.follow_level_change(change);
         }
@@ -342,8 +436,12 @@ impl App {
             self.keys.clear();
             self.grab(false);
             self.want_grab = false;
-            self.ui.status = "Pick: click a monster, door, mover or physics Prop (Esc cancels)".into();
-            self.log("Info", "pick: click a monster, door, mover or physics Prop (Esc cancels)");
+            self.ui.status =
+                "Pick: click a monster, door, mover or physics Prop (Esc cancels)".into();
+            self.log(
+                "Info",
+                "pick: click a monster, door, mover or physics Prop (Esc cancels)",
+            );
         }
         self.request_redraw();
     }
@@ -360,10 +458,18 @@ impl App {
             }
             "off" => false,
             "soma" => true,
-            _ => return self.log("Warning", format!("No physics setting '{wanted}': off or soma")),
+            _ => {
+                return self.log(
+                    "Warning",
+                    format!("No physics setting '{wanted}': off or soma"),
+                )
+            }
         };
         match self.ui.settings.set_physics(on) {
-            Ok(()) => self.log("Info", format!("Physics: {} (from the next Play)", label(on))),
+            Ok(()) => self.log(
+                "Info",
+                format!("Physics: {} (from the next Play)", label(on)),
+            ),
             Err(e) => self.log("Error", format!("Settings not saved: {e}")),
         }
     }
@@ -374,8 +480,12 @@ impl App {
         if !self.require_play(name) {
             return;
         }
-        let Some(s) = self.session.as_mut() else { return };
-        let Some(reply) = fio_sim::phys_console::run(&mut s.props.soma, cmd, a) else { return };
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
+        let Some(reply) = fio_sim::phys_console::run(&mut s.props.soma, cmd, a) else {
+            return;
+        };
         if let Some(toast) = reply.toast {
             self.ui.status = toast;
         }
@@ -386,14 +496,18 @@ impl App {
 
     pub(crate) fn require_play(&mut self, name: &str) -> bool {
         if self.session.is_none() {
-            self.log("Error", format!("Command '{name}' can only be used in Play Mode."));
+            self.log(
+                "Error",
+                format!("Command '{name}' can only be used in Play Mode."),
+            );
             return false;
         }
         true
     }
 
     fn cmd_condump(&mut self, a: &str) {
-        let usage = "Usage: condump [N]  (N: how many of the latest messages, a whole number above 0)";
+        let usage =
+            "Usage: condump [N]  (N: how many of the latest messages, a whole number above 0)";
         let last = if a.is_empty() {
             None
         } else {
@@ -404,22 +518,36 @@ impl App {
         };
         let entries = self.ui.console.dump_entries(last);
         if entries.is_empty() {
-            return self.log("Warning", "condump: the console history is empty; nothing written.");
+            return self.log(
+                "Warning",
+                "condump: the console history is empty; nothing written.",
+            );
         }
         let dir = fio_app::user_paths::writable_dir(&self.root, "logs");
         match console::write_dump(&dir, &entries) {
-            Err(e) => self.log("Error", format!("condump: could not write the console log: {e}")),
+            Err(e) => self.log(
+                "Error",
+                format!("condump: could not write the console log: {e}"),
+            ),
             Ok(path) => {
                 let count = entries.len();
                 let noun = if count == 1 { "message" } else { "messages" };
                 let note = match last {
-                    Some(n) if n > count => format!(" (asked for {n}; the history held only {count})"),
+                    Some(n) if n > count => {
+                        format!(" (asked for {n}; the history held only {count})")
+                    }
                     None if self.ui.console.entries().len() >= console::HISTORY_LIMIT => {
-                        format!(" (the console keeps only its last {} messages)", console::HISTORY_LIMIT)
+                        format!(
+                            " (the console keeps only its last {} messages)",
+                            console::HISTORY_LIMIT
+                        )
                     }
                     _ => String::new(),
                 };
-                self.log("Info", format!("Dumped {count} console {noun} to {}{note}", path.display()));
+                self.log(
+                    "Info",
+                    format!("Dumped {count} console {noun} to {}{note}", path.display()),
+                );
             }
         }
     }
@@ -448,7 +576,8 @@ impl App {
         };
         // (By a link in it, too.)
         let packed = || fio_format::pack_maps::pack_of(&path).is_some();
-        let inside = std::fs::canonicalize(&path).map_or_else(|_| packed(), |p| p.starts_with(&maps_real));
+        let inside =
+            std::fs::canonicalize(&path).map_or_else(|_| packed(), |p| p.starts_with(&maps_real));
         if !inside {
             return self.log("Error", format!("map: '{name}' not found"));
         }
@@ -471,7 +600,10 @@ impl App {
         let mut lines = vec![format!("--- BRUSHES ({}) ---", w.brushes.len())];
         for r in 0..w.brushes.len() {
             let b = &w.brushes.records[r];
-            let name = b.get("name").map(py_str).unwrap_or_else(|| format!("unnamed_brush_{r}"));
+            let name = b
+                .get("name")
+                .map(py_str)
+                .unwrap_or_else(|| format!("unnamed_brush_{r}"));
             let flag = |k: &str| b.get(k).is_some_and(Value::truthy);
             let typ = if flag("is_gravity_volume") {
                 "Gravity Volume"
@@ -489,8 +621,14 @@ impl App {
         lines.push(format!("--- THINGS ({}) ---", w.things.len()));
         for r in 0..w.things.len() {
             let p = &w.things.props[r];
-            let name = p.get("name").map(py_str).unwrap_or_else(|| "unnamed".into());
-            let typ = p.get("type").map(py_str).unwrap_or_else(|| "unknown".into());
+            let name = p
+                .get("name")
+                .map(py_str)
+                .unwrap_or_else(|| "unnamed".into());
+            let typ = p
+                .get("type")
+                .map(py_str)
+                .unwrap_or_else(|| "unknown".into());
             lines.push(format!("  {name}  (type={typ})"));
         }
         for l in lines {
@@ -530,7 +668,11 @@ impl App {
             ObjectRef::Brush(_) => {
                 // The record's first 20 keys, without its links (Python
                 // holds them as `_io_connections`, here `io_connections`).
-                for (k, v) in rec.iter().filter(|(k, _)| !matches!(k.as_str(), "_io_connections" | "io_connections")).take(20) {
+                for (k, v) in rec
+                    .iter()
+                    .filter(|(k, _)| !matches!(k.as_str(), "_io_connections" | "io_connections"))
+                    .take(20)
+                {
                     lines.push(format!("  {k}: {}", py_str(v)));
                 }
                 let conns = self.connection_records(o);
@@ -560,7 +702,11 @@ impl App {
         let Some(o) = find_object(&self.ed.world, name) else {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
-        let val = self.record_of(o).and_then(|r| r.get(key)).map(py_str).unwrap_or_else(|| "<not found>".into());
+        let val = self
+            .record_of(o)
+            .and_then(|r| r.get(key))
+            .map(py_str)
+            .unwrap_or_else(|| "<not found>".into());
         self.log("Info", format!("{name}.{key} = {val}"));
     }
 
@@ -569,15 +715,20 @@ impl App {
     /// as it puts back every other play-time write.
     pub(crate) fn write_prop(&mut self, o: ObjectRef, key: &str, value: Value) {
         if let Some(s) = self.session.as_mut() {
-            s.write_log_mut().write_keys(&mut self.ed.world, o, &[key], false, |r| {
-                r.insert(key, value);
-            });
+            s.write_log_mut()
+                .write_keys(&mut self.ed.world, o, &[key], false, |r| {
+                    r.insert(key, value);
+                });
             return;
         }
         let key = key.to_string();
         match o {
-            ObjectRef::Brush(brush) => self.edit_object(Command::SetBrushField { brush, key, value }),
-            ObjectRef::Thing(thing) => self.edit_object(Command::SetThingProperty { thing, key, value }),
+            ObjectRef::Brush(brush) => {
+                self.edit_object(Command::SetBrushField { brush, key, value })
+            }
+            ObjectRef::Thing(thing) => {
+                self.edit_object(Command::SetThingProperty { thing, key, value })
+            }
         }
     }
 
@@ -591,20 +742,31 @@ impl App {
             return self.log("Error", format!("Entity '{name}' not found"));
         };
         if key == "id" {
-            return self.log("Error", "An object's UUID never changes: connections go by it");
+            return self.log(
+                "Error",
+                "An object's UUID never changes: connections go by it",
+            );
         }
         if from_map && fio_sim::game_host::protected(key) {
             return self.log("Error", format!("setprop: '{key}' is not for a map to set"));
         }
         let current = self.record_of(o).and_then(|r| r.get(key)).cloned();
         let v = fio_sim::game_host::as_stored(current.as_ref(), value);
-        let shown = if matches!(v, Value::Bool(_)) { py_str(&v) } else { value.to_string() };
+        let shown = if matches!(v, Value::Bool(_)) {
+            py_str(&v)
+        } else {
+            value.to_string()
+        };
         self.write_prop(o, key, v);
         self.log("Info", format!("Set {name}.{key} = {shown}"));
     }
 
     fn cmd_hidden(&mut self, a: &str, hidden: bool) {
-        let usage = if hidden { "Usage: hide <entity_name>" } else { "Usage: show <entity_name>" };
+        let usage = if hidden {
+            "Usage: hide <entity_name>"
+        } else {
+            "Usage: show <entity_name>"
+        };
         let name = a.trim();
         if name.is_empty() {
             return self.log("Error", usage);
@@ -620,7 +782,10 @@ impl App {
     fn cmd_fire(&mut self, a: &str) {
         let parts: Vec<&str> = a.split_whitespace().collect();
         if parts.len() < 2 {
-            return self.log("Error", "Usage: ent_fire <entity_name> <input_name> [parameter]");
+            return self.log(
+                "Error",
+                "Usage: ent_fire <entity_name> <input_name> [parameter]",
+            );
         }
         let (name, input, param) = (parts[0], parts[1], parts[2..].join(" "));
         let Some(o) = find_object(&self.ed.world, name) else {
@@ -654,7 +819,9 @@ impl App {
     /// An input to what `word` names, or to the one object whose UUID it is.
     pub(crate) fn input_to(&mut self, word: &str, input: &str, param: &str) {
         let named = console::find_by_name(&self.ed.world, word).is_some();
-        let Some(s) = self.session.as_mut() else { return };
+        let Some(s) = self.session.as_mut() else {
+            return;
+        };
         match named {
             true => s.fire_input(&mut self.ed.world, word, input, param),
             false => s.fire_input_to(&mut self.ed.world, word, word, input, param),
@@ -684,7 +851,8 @@ impl App {
         };
         let door_or_mover = matches!(o, ObjectRef::Brush(_))
             && self.record_of(o).is_some_and(|r| {
-                r.get("is_door").is_some_and(Value::truthy) || r.get("is_mover").is_some_and(Value::truthy)
+                r.get("is_door").is_some_and(Value::truthy)
+                    || r.get("is_mover").is_some_and(Value::truthy)
             });
         if door_or_mover {
             self.log("Info", format!("🔄 Toggling {name}"));
@@ -708,25 +876,47 @@ impl App {
         };
         let w = &self.ed.world;
         match o {
-            ObjectRef::Thing(h) if w.things.row(h).is_some_and(|r| &*w.things.kind[r] == "monster") => {
+            ObjectRef::Thing(h)
+                if w.things
+                    .row(h)
+                    .is_some_and(|r| &*w.things.kind[r] == "monster") =>
+            {
                 Some((name.to_string(), h))
             }
             ObjectRef::Thing(h) => {
-                let kind = w.things.row(h).map(|r| w.things.kind[r].to_string()).unwrap_or_default();
-                self.log("Error", format!("Entity '{name}' is not a Monster (type: {})", fio_app::props::shown_kind(&kind)));
+                let kind = w
+                    .things
+                    .row(h)
+                    .map(|r| w.things.kind[r].to_string())
+                    .unwrap_or_default();
+                self.log(
+                    "Error",
+                    format!(
+                        "Entity '{name}' is not a Monster (type: {})",
+                        fio_app::props::shown_kind(&kind)
+                    ),
+                );
                 None
             }
             ObjectRef::Brush(_) => {
-                self.log("Error", format!("Entity '{name}' is not a Monster (type: dict)"));
+                self.log(
+                    "Error",
+                    format!("Entity '{name}' is not a Monster (type: dict)"),
+                );
                 None
             }
         }
     }
 
     fn cmd_monster_kill(&mut self, a: &str) {
-        let Some((name, h)) = self.monster(a, "Usage: monster_kill <monster_name>") else { return };
+        let Some((name, h)) = self.monster(a, "Usage: monster_kill <monster_name>") else {
+            return;
+        };
         self.kill_monster(h);
-        self.log("Info", format!("Monster '{name}' killed (health set to 0, dead=True)"));
+        self.log(
+            "Info",
+            format!("Monster '{name}' killed (health set to 0, dead=True)"),
+        );
     }
 
     /// `_kill_monster`: health 0, dead, its OnDeath fired.
@@ -805,11 +995,18 @@ impl App {
             return;
         }
         // (Rust only: `<entity> <place>` moves that.)
-        if let Some((who, place)) = a.split_once(char::is_whitespace).filter(|_| a.split_whitespace().count() != 3) {
+        if let Some((who, place)) = a
+            .split_once(char::is_whitespace)
+            .filter(|_| a.split_whitespace().count() != 3)
+        {
             return self.put_at(who, place.trim());
         }
-        let xyz: Vec<f64> = a.split_whitespace().filter_map(|s| s.parse().ok()).collect();
-        if a.split_whitespace().count() != 3 || xyz.len() != 3 || !xyz.iter().all(|c| c.is_finite()) {
+        let xyz: Vec<f64> = a
+            .split_whitespace()
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        if a.split_whitespace().count() != 3 || xyz.len() != 3 || !xyz.iter().all(|c| c.is_finite())
+        {
             return self.log("Error", "Usage: setpos x y z   (example: setpos 0 50 100)");
         }
         if !fio_world::reach::in_world([xyz[0], xyz[1], xyz[2]]) {
@@ -818,7 +1015,13 @@ impl App {
         let s = self.session.as_mut().unwrap();
         s.players.body.pos = fio_math::Vec3::new(xyz[0] as f32, xyz[1] as f32, xyz[2] as f32);
         s.players.body.velocity = fio_math::Vec3::ZERO;
-        self.log("Info", format!("Player teleported to [{:.1}, {:.1}, {:.1}]", xyz[0], xyz[1], xyz[2]));
+        self.log(
+            "Info",
+            format!(
+                "Player teleported to [{:.1}, {:.1}, {:.1}]",
+                xyz[0], xyz[1], xyz[2]
+            ),
+        );
         self.ui.status = format!("Teleported to {:.1}, {:.1}, {:.1}", xyz[0], xyz[1], xyz[2]);
     }
 
@@ -834,7 +1037,10 @@ impl App {
             }),
         };
         if found.is_none() {
-            self.log("Error", format!("'{word}' is no place in the world: an object, !player or x y z"));
+            self.log(
+                "Error",
+                format!("'{word}' is no place in the world: an object, !player or x y z"),
+            );
         }
         found
     }
@@ -847,17 +1053,31 @@ impl App {
                 let n = if id == 0 { 0 } else { s.players.place(id)? };
                 s.players.get_mut(n)
             });
-            let Some(p) = slot else { return self.log("Error", format!("There is no player '{who}'")) };
+            let Some(p) = slot else {
+                return self.log("Error", format!("There is no player '{who}'"));
+            };
             p.body.pos = fio_math::Vec3::new(x as f32, y as f32, z as f32);
             p.body.velocity = fio_math::Vec3::ZERO;
-            return self.log("Info", format!("Player teleported to [{x:.1}, {y:.1}, {z:.1}]"));
+            return self.log(
+                "Info",
+                format!("Player teleported to [{x:.1}, {y:.1}, {z:.1}]"),
+            );
         }
         match find_object(&self.ed.world, who) {
             Some(ObjectRef::Thing(h)) => {
-                self.session.as_mut().unwrap().place_thing(&mut self.ed.world, h, at);
-                self.log("Info", format!("'{who}' is now at [{x:.1}, {y:.1}, {z:.1}]"));
+                self.session
+                    .as_mut()
+                    .unwrap()
+                    .place_thing(&mut self.ed.world, h, at);
+                self.log(
+                    "Info",
+                    format!("'{who}' is now at [{x:.1}, {y:.1}, {z:.1}]"),
+                );
             }
-            Some(ObjectRef::Brush(_)) => self.log("Error", format!("'{who}' is a brush: make it a mover to move it")),
+            Some(ObjectRef::Brush(_)) => self.log(
+                "Error",
+                format!("'{who}' is a brush: make it a mover to move it"),
+            ),
             None => self.log("Error", format!("Entity '{who}' not found")),
         }
     }
@@ -872,15 +1092,25 @@ impl App {
         }
         let (who, place) = a.split_once(char::is_whitespace).unwrap_or((a, ""));
         let place = place.trim();
-        let Some((name, h)) = self.monster(who, USAGE) else { return };
+        let Some((name, h)) = self.monster(who, USAGE) else {
+            return;
+        };
         let o = ObjectRef::Thing(h);
         if place.is_empty() {
-            self.session.as_mut().unwrap().write_log_mut().write_keys(&mut self.ed.world, o, &[WALK_TO], false, |r| {
-                r.remove(WALK_TO);
-            });
+            self.session.as_mut().unwrap().write_log_mut().write_keys(
+                &mut self.ed.world,
+                o,
+                &[WALK_TO],
+                false,
+                |r| {
+                    r.remove(WALK_TO);
+                },
+            );
             return self.log("Info", format!("'{name}' stays where it is"));
         }
-        let Some([x, y, z]) = self.place(place) else { return };
+        let Some([x, y, z]) = self.place(place) else {
+            return;
+        };
         let to = match find_object(&self.ed.world, place) {
             // (Another player than the first: where they are now.)
             _ if fio_logic::player_word(place) == Some(0) => fio_logic::PLAYER_TOKEN.to_string(),
@@ -889,7 +1119,10 @@ impl App {
         };
         self.write_prop(o, WALK_TO, Value::Str(to));
         // Sent somewhere, it is awake.
-        if !self.record_of(o).is_some_and(|r| r.get("awake").is_some_and(Value::truthy)) {
+        if !self
+            .record_of(o)
+            .is_some_and(|r| r.get("awake").is_some_and(Value::truthy))
+        {
             self.write_prop(o, "awake", Value::Bool(true));
         }
         self.log("Info", format!("'{name}' walks to {place}"));
@@ -900,7 +1133,12 @@ impl App {
     pub(crate) fn cmd_wireframe(&mut self, a: &str) {
         use fio_app::brush_shapes::Display::Wireframe;
         let on = self.ui.display == Wireframe;
-        let wanted = match a.split_whitespace().next().map(str::to_lowercase).as_deref() {
+        let wanted = match a
+            .split_whitespace()
+            .next()
+            .map(str::to_lowercase)
+            .as_deref()
+        {
             Some("1" | "on" | "true" | "yes") => true,
             Some("0" | "off" | "false" | "no") => false,
             None => !on,
@@ -926,7 +1164,8 @@ impl App {
         if !self.session.as_ref().is_some_and(|s| s.sky_cycle.active()) {
             return self.log("Info", "This map has no sky cycle.");
         }
-        let usage = "Usage: skycycle [speed <x> | stage <n> | seek <seconds> | hold | go | restart]";
+        let usage =
+            "Usage: skycycle [speed <x> | stage <n> | seek <seconds> | hold | go | restart]";
         let parts: Vec<&str> = a.split_whitespace().collect();
         let world = &mut self.ed.world;
         let s = self.session.as_mut().unwrap();
@@ -981,27 +1220,48 @@ impl App {
     /// `hudstyle 0|1|2|3|4 [font]`: hide the HUD or set it in a style's
     /// font (4 may name one of the bundled fonts), for this Play only.
     fn cmd_hudstyle(&mut self, a: &str) {
-        let parts: Vec<&str> = a.trim().splitn(2, char::is_whitespace).filter(|p| !p.is_empty()).collect();
+        let parts: Vec<&str> = a
+            .trim()
+            .splitn(2, char::is_whitespace)
+            .filter(|p| !p.is_empty())
+            .collect();
         let Some(first) = parts.first() else {
             let style = self.play_hud.look.style;
             return self.log("Info", format!("HUD style: {style}"));
         };
         let usage = "Usage: hudstyle 0|1|2|3|4 [font]";
-        let Ok(style) = first.parse::<i64>() else { return self.log("Error", usage) };
+        let Ok(style) = first.parse::<i64>() else {
+            return self.log("Error", usage);
+        };
         if !(0..=4).contains(&style) || (parts.len() > 1 && style != 4) {
             return self.log("Error", usage);
         }
-        let font = parts.get(1).map(|f| f.trim().trim_matches(|c| c == '"' || c == '\''));
+        let font = parts
+            .get(1)
+            .map(|f| f.trim().trim_matches(|c| c == '"' || c == '\''));
         if !self.play_hud.set_style(style as u8, font) {
-            return self.log("Error", format!("HUD font/style {style} could not be loaded."));
+            return self.log(
+                "Error",
+                format!("HUD font/style {style} could not be loaded."),
+            );
         }
-        let label = ["hidden", "Rushford", "O.K. Retro", "HornetDisplay", "LCD/custom"][style as usize];
+        let label = [
+            "hidden",
+            "Rushford",
+            "O.K. Retro",
+            "HornetDisplay",
+            "LCD/custom",
+        ][style as usize];
         self.log("Info", format!("HUD style set to {style} ({label})"));
     }
 
     /// Python's `f"{value:g}"` for the opacities the HUD takes.
     pub(crate) fn g(v: f64) -> String {
-        if v == v.trunc() && v.abs() < 1e16 { format!("{}", v as i64) } else { format!("{v}") }
+        if v == v.trunc() && v.abs() < 1e16 {
+            format!("{}", v as i64)
+        } else {
+            format!("{v}")
+        }
     }
 
     /// `hudopacity 0..100`: saved as `[Display] hudopacity` (not when map
@@ -1012,13 +1272,19 @@ impl App {
             let v = Self::g(self.play_hud.look.opacity);
             return self.log("Info", format!("HUD opacity: {v}%"));
         }
-        let Ok(v) = text.parse::<f64>() else { return self.log("Error", "Usage: hudopacity 0..100") };
+        let Ok(v) = text.parse::<f64>() else {
+            return self.log("Error", "Usage: hudopacity 0..100");
+        };
         if !v.is_finite() || !(0.0..=100.0).contains(&v) {
             return self.log("Error", "HUD opacity must be a number between 0 and 100.");
         }
         self.play_hud.look.opacity = v;
         if !from_map {
-            if let Err(e) = self.ui.settings.save_key("Display", "hudopacity", &Self::g(v)) {
+            if let Err(e) = self
+                .ui
+                .settings
+                .save_key("Display", "hudopacity", &Self::g(v))
+            {
                 self.ui.status = format!("Could not save the HUD opacity: {e}");
             }
         }
@@ -1038,9 +1304,18 @@ impl App {
         let on = text == "1";
         self.play_hud.set_fade(on);
         if !from_map {
-            let _ = self.ui.settings.save_key("Display", "hudfade", if on { "True" } else { "False" });
+            let _ =
+                self.ui
+                    .settings
+                    .save_key("Display", "hudfade", if on { "True" } else { "False" });
         }
-        self.log("Info", format!("HUD damage fade {}", if on { "enabled" } else { "disabled" }));
+        self.log(
+            "Info",
+            format!(
+                "HUD damage fade {}",
+                if on { "enabled" } else { "disabled" }
+            ),
+        );
     }
 
     /// `fps`: the FPS counter on or off (`[Display] show_fps`).
@@ -1048,9 +1323,16 @@ impl App {
         let show = !self.play_hud.look.show_fps;
         self.play_hud.look.show_fps = show;
         if !from_map {
-            let _ = self.ui.settings.save_key("Display", "show_fps", if show { "True" } else { "False" });
+            let _ = self.ui.settings.save_key(
+                "Display",
+                "show_fps",
+                if show { "True" } else { "False" },
+            );
         }
-        self.log("Info", format!("FPS display {}", if show { "ON" } else { "OFF" }));
+        self.log(
+            "Info",
+            format!("FPS display {}", if show { "ON" } else { "OFF" }),
+        );
     }
 
     /// `message "text"`, `message2`, `message3` (`_cmd_view_message`): a
@@ -1063,12 +1345,19 @@ impl App {
                 text = text[1..text.len() - 1].trim();
             }
         }
-        let name = if line == 1 { String::new() } else { line.to_string() };
+        let name = if line == 1 {
+            String::new()
+        } else {
+            line.to_string()
+        };
         if text.is_empty() {
             return self.log("Error", format!("Usage: message{name} \"text\""));
         }
         if self.session.is_none() {
-            return self.log("Error", format!("message{name} is only available in Play Mode."));
+            return self.log(
+                "Error",
+                format!("message{name} is only available in Play Mode."),
+            );
         }
         let now = self.play_hud.now();
         let text: String = text.chars().take(50).collect();
@@ -1082,19 +1371,32 @@ impl App {
     /// map, for its Play alone.
     fn cmd_parallax(&mut self, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, PARALLAX_MAX};
-        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
+        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced {
+            ""
+        } else {
+            " (Advanced only; the renderer is Classic)"
+        };
         let Some(word) = a.split_whitespace().next() else {
             let now = self.ui.settings.parallax;
             return self.log("Info", format!("Parallax scale: {}{advanced}", show(now)));
         };
         let Some(v) = word.parse::<f32>().ok().filter(|v| v.is_finite()) else {
-            return self.log("Error", "Usage: r_parallax <scale>   (0 = off, 1 = default, at most 4)");
+            return self.log(
+                "Error",
+                "Usage: r_parallax <scale>   (0 = off, 1 = default, at most 4)",
+            );
         };
         if v < 0.0 {
-            return self.log("Error", "Parallax scale cannot be negative (0 turns it off).");
+            return self.log(
+                "Error",
+                "Parallax scale cannot be negative (0 turns it off).",
+            );
         }
         if v > PARALLAX_MAX {
-            self.log("Warning", format!("Parallax scale clamped to {}.", show(PARALLAX_MAX)));
+            self.log(
+                "Warning",
+                format!("Parallax scale clamped to {}.", show(PARALLAX_MAX)),
+            );
         }
         let v = v.min(PARALLAX_MAX);
         if !from_map {
@@ -1103,7 +1405,15 @@ impl App {
         if let Some(g) = self.gfx_home() {
             g.set_parallax(v);
         }
-        if let Some(e) = (!from_map).then(|| self.ui.settings.save_key("Renderer", "parallax", &show(v)).err()).flatten() {
+        if let Some(e) = (!from_map)
+            .then(|| {
+                self.ui
+                    .settings
+                    .save_key("Renderer", "parallax", &show(v))
+                    .err()
+            })
+            .flatten()
+        {
             self.log("Warning", format!("Parallax scale not saved: {e}"));
         }
         let what = if v == 0.0 { "off".to_string() } else { show(v) };
@@ -1118,17 +1428,27 @@ impl App {
     /// alone.
     fn cmd_lod_bias(&mut self, cmd: &str, a: &str, from_map: bool) {
         use fio_app::hd_material::{show, LOD_BIAS_MAX};
-        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced { "" } else { " (Advanced only; the renderer is Classic)" };
+        let advanced = if self.renderer == fio_app::renderers::Renderer::Advanced {
+            ""
+        } else {
+            " (Advanced only; the renderer is Classic)"
+        };
         let Some(word) = a.split_whitespace().next() else {
             let now = self.ui.settings.lod_bias;
             return self.log("Info", format!("Texture LOD bias: {}{advanced}", show(now)));
         };
         let Some(v) = word.parse::<f32>().ok().filter(|v| v.is_finite()) else {
-            return self.log("Error", format!("Usage: {cmd} <bias>   (negative sharper, positive blurrier, -16..16)"));
+            return self.log(
+                "Error",
+                format!("Usage: {cmd} <bias>   (negative sharper, positive blurrier, -16..16)"),
+            );
         };
         let clamped = v.clamp(-LOD_BIAS_MAX, LOD_BIAS_MAX);
         if clamped != v {
-            self.log("Warning", format!("Texture LOD bias clamped to {}.", show(clamped)));
+            self.log(
+                "Warning",
+                format!("Texture LOD bias clamped to {}.", show(clamped)),
+            );
         }
         if !from_map {
             self.ui.settings.lod_bias = clamped;
@@ -1136,10 +1456,55 @@ impl App {
         if let Some(g) = self.gfx_home() {
             g.set_lod_bias(clamped);
         }
-        if let Some(e) = (!from_map).then(|| self.ui.settings.save_key("Renderer", "lodbias", &show(clamped)).err()).flatten() {
+        if let Some(e) = (!from_map)
+            .then(|| {
+                self.ui
+                    .settings
+                    .save_key("Renderer", "lodbias", &show(clamped))
+                    .err()
+            })
+            .flatten()
+        {
             self.log("Warning", format!("Texture LOD bias not saved: {e}"));
         }
-        self.log("Info", format!("Texture LOD bias: {}{advanced}", show(clamped)));
+        self.log(
+            "Info",
+            format!("Texture LOD bias: {}{advanced}", show(clamped)),
+        );
+    }
+
+    /// `antialiasing [0|1|2|4|8|default]` / `aa` (owner addition): how both
+    /// renderers smooth edges ([`fio_app::antialias`]); no number is 1. A
+    /// count the graphics card cannot draw becomes the next lower one. Live
+    /// and saved as `[Renderer] antialiasing`; asked by a map, for its Play
+    /// alone.
+    fn cmd_antialiasing(&mut self, cmd: &str, a: &str, from_map: bool) {
+        use fio_app::antialias::Antialias;
+        let a = a.trim();
+        let Some(wanted) = Antialias::parse(if a.is_empty() { "1" } else { a }) else {
+            return self.log(
+                "Error",
+                format!("Usage: {cmd} [0|1|2|4|8|default]   (0 or off = none, 1 = edge filter, 2, 4, 8 = samples a pixel)"),
+            );
+        };
+        let now = self.gfx_home().map_or(wanted, |g| g.set_antialias(wanted));
+        if !from_map {
+            self.ui.settings.antialias = now;
+            if let Err(e) = self
+                .ui
+                .settings
+                .save_key("Renderer", "antialiasing", &now.word())
+            {
+                self.log("Warning", format!("Antialiasing not saved: {e}"));
+            }
+        }
+        self.request_redraw();
+        let said = if now == wanted {
+            format!("Antialiasing: {}", now.describe())
+        } else {
+            now.instead_of(wanted)
+        };
+        self.log("Info", said);
     }
 
     fn cmd_renderer(&mut self, a: &str) {
@@ -1148,16 +1513,32 @@ impl App {
         let Some(wanted) = a.split_whitespace().next() else {
             let listing: Vec<String> = RENDERERS
                 .iter()
-                .map(|&r| if r == self.renderer { format!("{} (active)", r.name()) } else { r.name().to_string() })
+                .map(|&r| {
+                    if r == self.renderer {
+                        format!("{} (active)", r.name())
+                    } else {
+                        r.name().to_string()
+                    }
+                })
                 .collect();
             return self.log("Info", format!("Renderers: {}", listing.join(", ")));
         };
         // A renderer's other name counts too: Classic is Forward.
-        let wanted = if wanted.eq_ignore_ascii_case("forward") { "Classic" } else { wanted };
-        let Some(&r) = RENDERERS.iter().find(|r| r.name().eq_ignore_ascii_case(wanted)) else {
+        let wanted = if wanted.eq_ignore_ascii_case("forward") {
+            "Classic"
+        } else {
+            wanted
+        };
+        let Some(&r) = RENDERERS
+            .iter()
+            .find(|r| r.name().eq_ignore_ascii_case(wanted))
+        else {
             return self.log(
                 "Warning",
-                format!("No renderer '{wanted}'. Registered: {}; also Forward (Classic)", names.join(", ")),
+                format!(
+                    "No renderer '{wanted}'. Registered: {}; also Forward (Classic)",
+                    names.join(", ")
+                ),
             );
         };
         let _: Renderer = r;

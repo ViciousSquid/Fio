@@ -27,6 +27,7 @@
 //! returns fresh vectors.)
 
 use super::bodies::{add, dot_c, norm_rows, sub, to_world, Bodies, Contacts};
+use super::carry::{Carry, Part};
 use super::edges::{world_edges, WorldEdges};
 use super::ledges::{world_ledges, WorldLedges};
 use super::pairs::{balls_met, body_pairs, pair_contacts_meshed, PairScratch, Substep};
@@ -36,7 +37,7 @@ use super::solve::{closing, separate, solve, Along, SolveScratch};
 use super::sweep::{sweep, Sweep};
 use super::tangent::{tangent, Tangent};
 use super::world::{world_contacts, world_contacts_with, Query, WorldContacts, SEAM};
-use super::{turn, Mat3, Quat, SLOP};
+use super::{qmat, turn, Mat3, Quat, SLOP};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use fio_geometry::kinds::PASS_PROPS;
 use fio_math::det;
@@ -71,6 +72,14 @@ enum Wake<'a> {
 enum Length<'a> {
     One(f64),
     Each(&'a [f64]),
+}
+
+/// When in the step a substep is: the step's length, and the share of it
+/// before (for the bodies that take more than one).
+#[derive(Debug, Clone, Copy)]
+struct At {
+    dt: f64,
+    done: f64,
 }
 
 /// Reusable buffers of one substep.
@@ -119,6 +128,8 @@ pub struct SubstepScratch {
     w_world: Vec<[f64; 3]>,
     along: Vec<[f64; 2]>,
     solve: SolveScratch,
+    /// Per point: how much of a mover's way was ahead of it.
+    left: Vec<f64>,
 }
 
 /// Reusable buffers of [`step`].
@@ -129,6 +140,8 @@ pub struct StepScratch {
     pub hear: bool,
     /// They, while [`hear`](Self::hear): the contacts that closed, in order.
     pub knocks: Contacts,
+    /// The movers that move in this step, and who rides them (Rust only).
+    pub carry: Carry,
     rows: Vec<usize>,
     fast_rows: Vec<usize>,
     each: Vec<f64>,
@@ -268,6 +281,8 @@ fn step_rows(
         }
     }
 
+    s.carry.board(b, dt);
+
     // Substeps: nothing moves more than its smallest half-size at once.
     s.speed.clear();
     s.own.clear();
@@ -315,7 +330,25 @@ fn step_rows(
         let all_fast = s.need.iter().all(|&v| v > 1.0);
         if all_fast {
             for k in 0..substeps {
-                substep(b, grid, &s.rows, Length::One(h), wake, up, out, &mut s.sub);
+                let (at, carry) = (
+                    At {
+                        dt,
+                        done: k as f64 / substeps as f64,
+                    },
+                    &mut s.carry,
+                );
+                substep(
+                    b,
+                    grid,
+                    &s.rows,
+                    Length::One(h),
+                    wake,
+                    up,
+                    at,
+                    carry,
+                    out,
+                    &mut s.sub,
+                );
                 if s.hear && k + 1 < substeps {
                     s.knocks.extend_closing(out);
                 }
@@ -330,7 +363,7 @@ fn step_rows(
                 }
                 s.each.push(if fast { h } else { dt });
             }
-            for _ in 0..substeps - 1 {
+            for k in 0..substeps - 1 {
                 substep(
                     b,
                     grid,
@@ -338,6 +371,11 @@ fn step_rows(
                     Length::One(h),
                     wake,
                     up,
+                    At {
+                        dt,
+                        done: k as f64 / substeps as f64,
+                    },
+                    &mut s.carry,
                     out,
                     &mut s.sub,
                 );
@@ -352,13 +390,32 @@ fn step_rows(
                 Length::Each(&s.each),
                 wake,
                 up,
+                At {
+                    dt,
+                    done: (substeps - 1) as f64 / substeps as f64,
+                },
+                &mut s.carry,
                 out,
                 &mut s.sub,
             );
         }
     } else {
-        substep(b, grid, &s.rows, Length::One(h), wake, up, out, &mut s.sub);
+        let at = At { dt, done: 0.0 };
+        substep(
+            b,
+            grid,
+            &s.rows,
+            Length::One(h),
+            wake,
+            up,
+            at,
+            &mut s.carry,
+            out,
+            &mut s.sub,
+        );
     }
+    s.carry.alight(b);
+    s.carry.land(b, out, dt, up);
     fio_prof::scope!("soma rest");
     if own {
         s.slowing.clear();
@@ -499,14 +556,28 @@ fn substep(
     h: Length,
     wake: Wake,
     up: Option<&[[f64; 3]]>,
+    at: At,
+    carry: &mut Carry,
     out: &mut Contacts,
     s: &mut SubstepScratch,
 ) {
     out.clear();
+    carry.meet();
+    let longest = match h {
+        Length::One(h) => h,
+        // (The last, with every body: as long as the fast ones' is.)
+        Length::Each(_) => at.dt * (1.0 - at.done),
+    };
+    carry.advance(b, longest / at.dt);
     let n = b.len();
-    s.before_x.clear();
-    s.before_x.extend_from_slice(&b.position);
-    b.rotations(&mut s.before_rot);
+    // (Of what moves alone: what rests is where it was.)
+    if s.before_x.len() < n {
+        s.before_x.resize(n, [0.0; 3]);
+    }
+    for &r in rows {
+        s.before_x[r] = b.position[r];
+    }
+    b.rotations_of(rows.iter().copied(), &mut s.before_rot);
     match h {
         Length::Each(each) => {
             // Each distinct length in turn, ascending (np.unique).
@@ -538,7 +609,23 @@ fn substep(
         Length::One(h) => Substep::One(h),
         Length::Each(_) => Substep::Each(&s.by_body),
     };
-    b.rotations(&mut s.rotation);
+    b.rotations_of(rows.iter().copied(), &mut s.rotation);
+    // How much of the step was before a body's substep, and is after it.
+    let each = &s.by_body;
+    let part = |r: usize| match h {
+        Length::Each(_) if each[r] == at.dt || each[r] == 0.0 => Part {
+            begun: 0.0,
+            ahead: 0.0,
+        },
+        Length::Each(_) => Part {
+            begun: at.done,
+            ahead: (1.0 - at.done - each[r] / at.dt).max(0.0),
+        },
+        Length::One(h) => Part {
+            begun: at.done,
+            ahead: (1.0 - at.done - h / at.dt).max(0.0),
+        },
+    };
 
     // The points of the moving bodies against the world.
     let world_span = fio_prof::Scope::new("soma world contacts");
@@ -574,7 +661,7 @@ fn substep(
                 s.when[o] = t;
             }
         }
-        for r in 0..n {
+        for &r in rows {
             let when = s.when[r];
             if when < 1.0 {
                 let (x0, x) = (s.before_x[r], b.position[r]);
@@ -595,6 +682,11 @@ fn substep(
         s.centres.push(b.position[o]);
         s.centres_before.push(s.before_x[o]);
     }
+    s.left.clear();
+    if !carry.is_empty() {
+        s.left
+            .extend(s.owner_us.iter().map(|&o| 1.0 - part(o).begun));
+    }
     world_contacts_with(
         grid,
         &s.world,
@@ -603,6 +695,8 @@ fn substep(
             sides: true,
             centres: Some(&s.centres),
             centres_before: Some(&s.centres_before),
+            moved: &carry.motions,
+            left: &s.left,
         },
         &mut s.wc,
     );
@@ -633,8 +727,13 @@ fn substep(
         &s.h_depth,
         &mut s.tangent,
     );
+    let mut met = s.wc.met.iter().peekable();
     for (j, &q) in s.hit.iter().enumerate() {
+        while met.next_if(|m| (m.0 as usize) < q).is_some() {}
         if s.tangent.keep[j] {
+            if let Some(m) = met.peek().filter(|m| m.0 as usize == q) {
+                carry.meets(out.len(), m.1);
+            }
             out.push(
                 s.owner_us[q],
                 -1,
@@ -653,6 +752,7 @@ fn substep(
             s.wc.s_depth[k],
         );
     }
+    let edges_from = out.len();
     world_ledges(
         grid,
         &b.kind,
@@ -692,6 +792,8 @@ fn substep(
         );
     }
 
+    carry.find(grid, out, edges_from);
+
     drop(world_span);
     // Bodies against bodies: any solid one near a moving one.
     let pairs_span = fio_prof::Scope::new("soma body pairs");
@@ -729,6 +831,9 @@ fn substep(
         }
         s.everyone.clear();
         s.everyone.extend((0..n).filter(|&r| s.marked[r]));
+        for &r in s.everyone.iter().filter(|&&r| !s.moving[r]) {
+            s.rotation[r] = qmat(b.orientation[r]);
+        }
         points_of(b, &s.rotation, &s.everyone, up, &mut s.owner, &mut s.local);
         s.world.clear();
         for (&o, &l) in s.owner.iter().zip(&s.local) {
@@ -844,6 +949,7 @@ fn substep(
                     });
                     s.centres.push(b.position[o]);
                 }
+                let woken_from = out.len();
                 world_contacts(grid, &s.probe, &s.w_world, Some(&s.centres), &mut s.wc);
                 for q in 0..s.owner.len() {
                     let o = s.owner[q] as usize;
@@ -856,9 +962,12 @@ fn substep(
                         out.push(o, -1, s.w_world[q], nrm, (d - SLOP * along).max(0.0));
                     }
                 }
+                carry.find(grid, out, woken_from);
             }
         }
     }
+
+    carry.surfaces(b, out, at.dt, part);
 
     // Each normal along both its bodies' own ups: which of two rests on
     // the other is the one whose gravity presses it into the other.

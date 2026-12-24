@@ -32,7 +32,8 @@
 //! ## How it follows Python
 //!
 //! * One row per thing, in `world.things` row order (`EditorState.things`
-//!   order); `count` is the number of things.
+//!   order). Python's are packed; here a row stays its thing's while others
+//!   come and go (next part).
 //! * A row is resolved when it enters the table and again when its thing
 //!   changes. Python learns of changes from `engine.change_journal`; here a
 //!   row remembers its thing's `(Handle, revision)` and position, so a
@@ -49,6 +50,18 @@
 //!   that has one onwards (`EntityTable._light_offsets`): rows resolved
 //!   before it keep their position exactly, later writes add the offset
 //!   (`+ 0.0` for a row without one, which turns `-0.0` into `0.0`).
+//!
+//! ## Rows that keep their place
+//!
+//! A thing that comes takes a row after all the others, as it does in the
+//! World, and one that goes leaves a gap: a blank row, not visible, of no
+//! class. So each costs its own row and the lists it is in, and the rows are
+//! in the map's order all the same. A row is no other thing's until the gaps
+//! are squeezed out ([`EntityTable::rows_version`]): when they are a quarter
+//! of the rows and more than [`MOST_GAPS`], when something was put in between
+//! others (the editor's undo), or at a whole [`EntityTable::begin_frame`],
+//! whose table is always packed: row for row the World's and Python's.
+//! Which way was chosen, and by what figures: `DATA_LAYOUT.md`.
 //!
 //! ## Double buffering
 //!
@@ -73,17 +86,17 @@
 //! (`logic_render.overlay_body_positions`) are
 //! `EntityTable::overlay_bodies`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use fio_entities::class::Registry;
 use fio_entities::EntityEnv;
 use fio_json::{Map, Value};
-use fio_world::rowlog::RowLog;
-use fio_world::{Handle, World};
+use fio_world::change_log::ChangeLog;
+use fio_world::{Handle, Kind, World};
 
 use crate::entity_rows::{
-    self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, Pickup, SpriteRecipe,
+    self as rows, ClassFacts, ModelRecipe, ModelTurn, MonsterState, PickupRow, SpriteRecipe,
     ENT_MONSTER, ENT_PROP, SPRITE_NONE,
 };
 use crate::session::PlaySession;
@@ -125,6 +138,8 @@ struct SpriteRow {
     wound: f32,
     /// The row's [`Look`], for a live monster's eight views.
     look: u32,
+    /// What a Prop's pickup is drawn with.
+    pickup: Option<PickupRow>,
 }
 
 /// `sprite_fixed_yaw` of a sprite that faces the camera.
@@ -145,6 +160,7 @@ impl SpriteRow {
         fixed_yaw: 0.0,
         wound: 0.0,
         look: NO_LOOK,
+        pickup: None,
     };
 }
 
@@ -156,6 +172,8 @@ struct RowState {
     /// `Prop._rotate_angle` / `_rotate_axis` as last drawn.
     turn: ModelTurn,
     light_offset: [f64; 3],
+    /// A gap: its thing went.
+    gone: bool,
     /// A Prop row whose `collect_collected` is set.
     collected: bool,
     /// The flag was already set in the editor's frame. Python un-collects
@@ -270,8 +288,7 @@ macro_rules! same_bits_by_eq {
         }
     })*};
 }
-// (A pickup's phase is no NaN.)
-same_bits_by_eq!(bool, u8, u16, u32, i32, Option<Pickup>);
+same_bits_by_eq!(bool, u8, u16, u32, i32);
 
 /// Dense ids in first-sight order (`dict` + `list` in Python).
 #[derive(Clone, Debug)]
@@ -313,19 +330,23 @@ impl<K: Eq + std::hash::Hash + Clone> Interner<K> {
 struct Classes {
     registry: Option<Arc<Registry>>,
     facts: Vec<Arc<ClassFacts>>,
-    /// type token -> index into `facts`, for tokens whose class does not
-    /// depend on the properties.
-    by_kind: HashMap<Box<str>, u32>,
+    /// Kind -> index into `facts`, for those whose class does not depend on
+    /// the properties.
+    by_kind: [Option<u32>; Kind::COUNT],
+    /// The same by type token, of [`Kind::Other`].
+    by_token: HashMap<Box<str>, u32>,
 }
 
 impl Classes {
-    fn index(&mut self, kind: &str, props: &Map) -> u32 {
-        // A plain Prop may be adopted as prop_physics by its properties.
-        let adoptable = kind == "prop";
-        if !adoptable {
-            if let Some(&i) = self.by_kind.get(kind) {
-                return i;
-            }
+    fn index(&mut self, kind: Kind, token: &str, props: &Map) -> u32 {
+        // (A plain Prop may be adopted as prop_physics by its properties.)
+        let known = match kind {
+            Kind::Prop => None,
+            Kind::Other => self.by_token.get(token).copied(),
+            _ => self.by_kind[kind as usize],
+        };
+        if let Some(i) = known {
+            return i;
         }
         let registry = self.registry.get_or_insert_with(|| {
             let mut registry = Registry::core(EntityEnv::default());
@@ -333,7 +354,7 @@ impl Classes {
             let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
             Arc::new(registry)
         });
-        let facts = rows::class_of(registry, kind, props);
+        let facts = rows::class_of(registry, token, props);
         let i = match self.facts.iter().position(|f| **f == facts) {
             Some(i) => i as u32,
             None => {
@@ -341,8 +362,10 @@ impl Classes {
                 (self.facts.len() - 1) as u32
             }
         };
-        if !adoptable {
-            self.by_kind.insert(kind.into(), i);
+        match kind {
+            Kind::Prop => {}
+            Kind::Other => _ = self.by_token.insert(token.into(), i),
+            _ => self.by_kind[kind as usize] = Some(i),
         }
         i
     }
@@ -357,10 +380,38 @@ struct Source {
     pos: [u64; 3],
 }
 
+/// No thing's.
+const NO_SOURCE: Source = Source {
+    handle: Handle {
+        slot: u32::MAX,
+        gen: u32::MAX,
+    },
+    revision: 0,
+    pos: [0; 3],
+};
+
+/// No row.
+const NO_ROW: u32 = u32::MAX;
+
+/// So many gaps are left whatever the size of the map: squeezing them out has
+/// every reader look at everything, and a loop over a blank row is a
+/// nanosecond or two.
+pub const MOST_GAPS: usize = 1024;
+
 /// The entity table and its change-detection state.
 #[derive(Clone, Default)]
 pub struct EntityTable {
+    /// Rows, gaps included.
     count: usize,
+    /// The gaps, in order.
+    gaps: Vec<u32>,
+    /// The row of each thing, by its slot in the World ([`NO_ROW`]: none).
+    /// Whose row it is, `sources` says.
+    place: Vec<u32>,
+    /// Where the rows went when they were last numbered anew.
+    renumbered: Vec<u32>,
+    /// `World::thing_epoch` as of the last frame.
+    thing_epoch: u64,
     // -- what the renderer reads, by row --
     class_bits: Vec<u16>,
     hidden: Vec<bool>,
@@ -371,25 +422,22 @@ pub struct EntityTable {
     /// `model_base_matrix`, column-major.
     matrix: Vec<[f32; 16]>,
     sprite: Vec<SpriteRow>,
-    /// `monster_alert`: the icon over each row's head (0: none), and the
-    /// rows that have one, in order.
-    alert: Vec<u8>,
-    alerted: Vec<u32>,
-    /// `_resolve_pickup`'s columns: a weapon pickup's icon and spin, whether
-    /// the world lights it.
-    pickup: Vec<Option<Pickup>>,
-    /// `visible_thing_slots`.
-    visible: Vec<u32>,
-    /// `visible` is to be made again.
-    visible_stale: bool,
+    /// The rows with an icon over their heads (`monster_alert`), by row.
+    alerts: BTreeMap<u32, u8>,
+    /// The rows written, for readers that patch what they built rather than
+    /// rebuild it: see [`EntityTable::changes_since`]. Its version moves with
+    /// every change to a row or to which are visible.
+    changes: ChangeLog<u32>,
+    /// Moves when the rows are numbered anew.
+    rows_version: u64,
     // -- what resolving a row reads --
     sources: Vec<Source>,
     /// The world they are of (`World::identity`).
     world: u64,
     state: Vec<RowState>,
     looks: Looks,
-    /// Whether any row is drawn turned (so leaving Play can put them back).
-    any_turned: bool,
+    /// The things drawn turned (so leaving Play can put them back).
+    turned: Vec<Handle>,
     /// A model turned while editing: the panel's Rotate preview.
     preview: Option<(Handle, ModelTurn)>,
     /// The Props drawn with a runtime alpha or sprite yaw (`crate::pickups`).
@@ -399,7 +447,6 @@ pub struct EntityTable {
     blended: Vec<Handle>,
     /// Scratch for [`EntityTable::overlay_bodies`].
     poses: Poses,
-    any_collected: bool,
     /// `EntityTable._light_offsets`.
     light_offsets: bool,
     sprites: Interner<SpriteRecipe>,
@@ -412,13 +459,6 @@ pub struct EntityTable {
     rows_read: usize,
     /// Whether the last frame was of Play.
     play: bool,
-    old_slots: HashMap<Handle, u32>,
-    /// The rows written, for readers that patch what they built rather than
-    /// rebuild it: see [`EntityTable::changes_since`]. The table's version is
-    /// the log's: it moves with every change to a row or the visible slots.
-    changes: RowLog,
-    /// Moves when a row comes to be another thing's.
-    rows_version: u64,
 }
 
 impl std::fmt::Debug for EntityTable {
@@ -441,8 +481,8 @@ struct Poses {
 }
 
 #[inline]
-fn pos_bits(world: &World, row: usize) -> [u64; 3] {
-    world.things.pos[row].to_array().map(f64::to_bits)
+fn pos_bits(world: &World, at: usize) -> [u64; 3] {
+    world.things.pos[at].to_array().map(f64::to_bits)
 }
 
 /// Write a value of `row`, noting the row when its bits change.
@@ -457,9 +497,47 @@ macro_rules! put {
 }
 
 impl EntityTable {
-    /// `EntityTable.count`.
+    /// How many rows there are to go over, the gaps among them (which are of
+    /// no class, hidden and not [`visible`](Self::visible)). After a whole
+    /// [`EntityTable::begin_frame`], `EntityTable.count`: the things.
     pub fn count(&self) -> usize {
         self.count
+    }
+
+    /// How many things it has.
+    pub fn len(&self) -> usize {
+        self.count - self.gaps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The row of a thing, if it has one.
+    #[inline]
+    pub fn row(&self, thing: Handle) -> Option<usize> {
+        let row = *self.place.get(thing.slot as usize)? as usize;
+        (self.sources.get(row)?.handle == thing).then_some(row)
+    }
+
+    /// Whose row it is (None: a gap).
+    #[inline]
+    pub fn handle(&self, row: usize) -> Option<Handle> {
+        let gone = self.state.get(row)?.gone;
+        (!gone).then(|| self.sources[row].handle)
+    }
+
+    /// The place of `row`'s thing among the things of the map: its row, were
+    /// there no gaps.
+    pub fn rank(&self, row: usize) -> usize {
+        row - self.gaps.partition_point(|&gap| (gap as usize) < row)
+    }
+
+    /// The row that was `row` before the rows were last numbered anew
+    /// ([`EntityTable::rows_version`]); None: its thing had gone.
+    pub fn renumbered(&self, row: u32) -> Option<u32> {
+        let now = *self.renumbered.get(row as usize)?;
+        (now != NO_ROW).then_some(now)
     }
 
     /// Rows read from their things by the last frame.
@@ -483,8 +561,9 @@ impl EntityTable {
         self.changes.version()
     }
 
-    /// Moves when a row comes to be another thing's: who keeps rows by their
-    /// number looks them up again then, not when one is written.
+    /// Moves when the rows are numbered anew. Until then a row is its own
+    /// thing's, or once that has gone nobody's: who keeps something by row
+    /// drops it with a row that has no [`handle`](Self::handle).
     pub fn rows_version(&self) -> u64 {
         self.rows_version
     }
@@ -560,46 +639,28 @@ impl EntityTable {
     /// their heads (1 heard, 2 seen, 3 investigating, 4 lost). Nothing is
     /// read while there is none.
     pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
-        fio_prof::count::rows(self.alerted.len());
-        let rows = self.alerted.iter().map(|&row| row as usize);
-        rows.map(|row| (row, self.alert[row]))
+        self.alerts.iter().map(|(&row, &a)| (row as usize, a))
     }
-    /// Its pickup columns (`None`: no pickup).
+    /// What the pickup in `slot` is drawn with (None: not one).
     #[inline]
-    pub fn pickup(&self, slot: usize) -> Option<Pickup> {
-        self.pickup[slot]
+    pub fn pickup(&self, slot: usize) -> Option<PickupRow> {
+        self.sprite[slot].pickup
     }
     /// `model_recipe_id[slot]` (-1: none).
     #[inline]
     pub fn model_recipe_id(&self, slot: usize) -> i32 {
         self.model_recipe[slot]
     }
-    /// The visible slots (`visible_thing_slots`).
-    pub fn visible_slots(&self) -> impl Iterator<Item = usize> + '_ {
-        fio_prof::count::rows(self.visible.len());
-        self.visible.iter().map(|&slot| slot as usize)
-    }
-
-    /// Whether `row` is among the visible slots (`visible_thing_slots`): in
-    /// Play a collected Prop is not.
+    /// Whether `slot` is one of the visible slots (`visible_thing_slots`):
+    /// all are, but the Props collected in Play (and the gaps).
     #[inline]
-    pub fn is_visible(&self, row: usize) -> bool {
-        let s = &self.state[row];
-        !(self.play && s.collected && !s.authored_collected)
+    pub fn visible(&self, slot: usize) -> bool {
+        let s = &self.state[slot];
+        !s.gone && !(self.play && s.collected && !s.authored_collected)
     }
-
-    /// The lists kept by the row's writes, against the rows gone over (debug
-    /// builds, now and then: `Scene::check_tables`).
-    #[cfg(debug_assertions)]
-    pub fn check(&self) {
-        let rows = 0..self.count as u32;
-        let shown: Vec<u32> = rows
-            .clone()
-            .filter(|&r| self.is_visible(r as usize))
-            .collect();
-        assert_eq!(self.visible, shown, "the visible slots");
-        let alerted: Vec<u32> = rows.filter(|&r| self.alert[r as usize] != 0).collect();
-        assert_eq!(self.alerted, alerted, "the alerted monsters");
+    /// The visible slots, in order.
+    pub fn visible_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.count).filter(|&slot| self.visible(slot))
     }
 
     /// Note that `row` was written.
@@ -608,18 +669,18 @@ impl EntityTable {
         self.changes.note(row as u32);
     }
 
-    /// The rows written since the table was at `version`, when the table
-    /// can say: `Some(rows)` (possibly repeated, never missing one); `None`
-    /// when the reader must look at every row (it is far behind, or the row
-    /// set or the visible slots changed).
+    /// The rows written since the table was at `version`: `Some(rows)`
+    /// (possibly repeated, never missing one), or `None` when the reader must
+    /// look at every row (it is too far behind, or the rows were numbered
+    /// anew). A thing that came or went is a row written.
     pub fn changes_since(&self, version: u64) -> Option<&[u32]> {
         self.changes.since(version)
     }
 
     /// `self.pos[slot] = thing.pos`, plus the row's light offset once any
     /// row has had one.
-    fn write_pos(&mut self, world: &World, row: usize) {
-        let mut pos = world.things.pos[row].to_array();
+    fn write_pos(&mut self, world: &World, row: usize, at: usize) {
+        let mut pos = world.things.pos[at].to_array();
         if self.light_offsets {
             let offset = self.state[row].light_offset;
             for (p, o) in pos.iter_mut().zip(offset) {
@@ -636,25 +697,25 @@ impl EntityTable {
             _ if self.hidden[row] || props.get("dead").is_some_and(Value::truthy) => 0,
             _ => props.get("alert_icon").and_then(Value::as_i64).unwrap_or(0) as u8,
         };
-        self.alert[row] = alert;
-        match self.alerted.binary_search(&(row as u32)) {
-            Ok(at) if alert == 0 => drop(self.alerted.remove(at)),
-            Err(at) if alert != 0 => self.alerted.insert(at, row as u32),
-            _ => {}
-        }
+        match alert {
+            0 => self.alerts.remove(&(row as u32)),
+            _ => self.alerts.insert(row as u32, alert),
+        };
     }
 
-    /// `refresh_rows` for one slot: `_resolve_row`, then the position.
-    fn resolve_row(&mut self, world: &World, row: usize) {
-        let props = &world.things.props[row];
-        let class_index = self.classes.index(&world.things.kind[row], props);
+    /// `refresh_rows` for one slot: `_resolve_row`, then the position. `at`:
+    /// where its thing is in the World.
+    fn resolve_row(&mut self, world: &World, row: usize, at: usize) {
+        let props = &world.things.props[at];
+        let class_index =
+            (self.classes).index(world.things.kinds[at], &world.things.kind[at], props);
         self.state[row].class = class_index;
         let class = Arc::clone(&self.classes.facts[class_index as usize]);
         let class = &*class;
 
         let bits = rows::class_bits(class, props);
         put!(self, row, self.class_bits[row], bits);
-        put!(self, row, self.hidden[row], world.things.hidden(row));
+        put!(self, row, self.hidden[row], world.things.hidden(at));
         put!(
             self,
             row,
@@ -682,7 +743,7 @@ impl EntityTable {
             .and_then(Value::as_i64)
             .unwrap_or(0)
             .clamp(0, 15);
-        let handle = world.things.handle(row);
+        let handle = world.things.handle(at);
         let pattern = (handle.slot.wrapping_mul(0x9e37_79b9) ^ handle.gen.rotate_left(13)) % 16;
         let packed_wound = if wounds > 0 {
             2.0 * (wounds as f32 + 16.0 * pattern as f32)
@@ -699,6 +760,14 @@ impl EntityTable {
             self.wrote(row);
         }
         self.sprite[row].look = look;
+        let pickup = match bits & ENT_PROP {
+            0 => None,
+            _ => PickupRow::of(props),
+        };
+        if self.sprite[row].pickup != pickup {
+            self.sprite[row].pickup = pickup;
+            self.wrote(row);
+        }
         put!(
             self,
             row,
@@ -712,12 +781,6 @@ impl EntityTable {
             rows::float_property(props, "angle", 0.0)
         );
 
-        let pickup = match bits & ENT_PROP {
-            0 => None,
-            _ => rows::pickup_of(props),
-        };
-        put!(self, row, self.pickup[row], pickup);
-
         // -- model --
         let (recipe, matrix) = match rows::model_recipe(class, props) {
             Some(recipe) => (
@@ -729,48 +792,25 @@ impl EntityTable {
         put!(self, row, self.model_recipe[row], recipe);
         put!(self, row, self.matrix[row], matrix);
 
-        if bits & rows::ENT_PROBE != 0 {
-            // What it reaches is in no column: whoever keeps the probes reads
-            // its record again.
-            self.wrote(row);
-        }
-
         // -- light offset, then the position --
         let offset = rows::light_offset(class, bits, props);
         self.light_offsets |= offset.is_some();
         self.state[row].light_offset = offset.unwrap_or([0.0; 3]);
-        self.write_pos(world, row);
+        self.write_pos(world, row, at);
 
         let collected =
             bits & ENT_PROP != 0 && props.get("collect_collected").is_some_and(Value::truthy);
+        let was = self.visible(row);
         let state = &mut self.state[row];
         if !self.play {
             state.authored_collected = collected;
         } else if !collected {
             state.authored_collected = false;
         }
-        if collected != state.collected {
-            state.collected = collected;
-            self.any_collected |= collected;
+        state.collected = collected;
+        if self.visible(row) != was {
             self.wrote(row);
-            self.show(row);
         }
-    }
-
-    /// `row` into the visible slots, or out of them.
-    fn show(&mut self, row: usize) {
-        let on = self.is_visible(row);
-        match self.visible.binary_search(&(row as u32)) {
-            Ok(at) if !on => drop(self.visible.remove(at)),
-            Err(at) if on => self.visible.insert(at, row as u32),
-            _ => {}
-        }
-    }
-
-    /// The visible slots are to be made again, and every row looked at.
-    fn visible_changed(&mut self) {
-        self.visible_stale = true;
-        self.changes.all();
     }
 
     /// The [`Look`] of `row`: the one it has while its class and inputs
@@ -848,42 +888,48 @@ impl EntityTable {
     }
 
     /// The model matrix of a row as its thing has it.
-    fn placed_matrix(&self, world: &World, row: usize) -> [f32; 16] {
+    fn placed_matrix(&self, world: &World, row: usize, at: usize) -> [f32; 16] {
         let state = &self.state[row];
         rows::model_matrix(
             &self.classes.facts[state.class as usize],
-            &world.things.props[row],
+            &world.things.props[at],
             state.turn,
         )
     }
 
     /// A model whose Rotate turn moved: its matrix alone
     /// (`_model_transform_columns` with the new `_rotate_angle`).
-    fn turn_row(&mut self, world: &World, row: usize, turn: ModelTurn) {
+    fn turn(&mut self, world: &World, thing: Handle, turn: ModelTurn) {
+        let (Some(row), Some(at)) = (self.row(thing), world.things.row(thing)) else {
+            return;
+        };
         if self.state[row].turn == turn {
             return;
         }
         self.state[row].turn = turn;
         if self.model_recipe[row] >= 0 {
-            put!(self, row, self.matrix[row], self.placed_matrix(world, row));
+            let placed = self.placed_matrix(world, row, at);
+            put!(self, row, self.matrix[row], placed);
         }
     }
 
-    /// Resize every per-row buffer to `n` rows, carrying the rows whose
-    /// thing is still in the world to their new slots (`_reconcile`: a
-    /// survivor keeps its resolved columns). Returns nothing; rows that did
-    /// not survive are left with a source no thing matches.
+    /// Every row numbered anew as the World's are, with no gaps, carrying the
+    /// rows whose thing is still in the world to their new slots
+    /// (`_reconcile`: a survivor keeps its resolved columns). The others are
+    /// left to be read.
     fn reconcile(&mut self, world: &World) {
         let n = world.things.len();
-        fio_prof::count::rows(n);
-        self.old_slots.clear();
-        for (slot, source) in self.sources.iter().enumerate() {
-            self.old_slots.insert(source.handle, slot as u32);
-        }
         // new slot -> old slot
         let from: Vec<Option<u32>> = (0..n)
-            .map(|row| self.old_slots.get(&world.things.handle(row)).copied())
+            .map(|at| self.row(world.things.handle(at)).map(|row| row as u32))
             .collect();
+        self.renumbered.clear();
+        self.renumbered.resize(self.count, NO_ROW);
+        for (src, row) in from.iter().zip(0..) {
+            if let Some(src) = src {
+                self.renumbered[*src as usize] = row;
+            }
+        }
         fn carry<T: Copy>(rows: &mut Vec<T>, from: &[Option<u32>], new: T) {
             *rows = from
                 .iter()
@@ -897,42 +943,96 @@ impl EntityTable {
         carry(&mut self.alpha, &from, 0.0);
         carry(&mut self.matrix, &from, [0.0; 16]);
         carry(&mut self.sprite, &from, SpriteRow::NEW);
-        carry(&mut self.alert, &from, 0);
-        self.alerted.clear();
-        let rows = self.alert.iter().zip(0u32..);
-        self.alerted
-            .extend(rows.filter(|(&a, _)| a != 0).map(|(_, row)| row));
-        carry(&mut self.pickup, &from, None);
+        let alerts = std::mem::take(&mut self.alerts);
+        let renumbered = |(row, alert)| Some((self.renumbered(row)?, alert));
+        self.alerts = alerts.into_iter().filter_map(renumbered).collect();
         carry(&mut self.state, &from, RowState::default());
-        let no_source = Source {
-            handle: Handle {
-                slot: u32::MAX,
-                gen: u32::MAX,
-            },
-            revision: 0,
-            pos: [0; 3],
-        };
-        carry(&mut self.sources, &from, no_source);
+        carry(&mut self.sources, &from, NO_SOURCE);
+        self.place.clear();
+        for row in 0..n {
+            self.take_place(world.things.handle(row), row);
+        }
+        self.gaps.clear();
         self.count = n;
         self.rows_version += 1;
-        self.visible_changed();
+        self.changes.all();
+    }
+
+    /// `row` is `thing`'s: one it does not have yet is still to be read.
+    fn take_place(&mut self, thing: Handle, row: usize) {
+        let slot = thing.slot as usize;
+        if self.place.len() <= slot {
+            self.place.resize(slot + 1, NO_ROW);
+        }
+        self.place[slot] = row as u32;
+        let source = &mut self.sources[row];
+        if source.handle != thing {
+            // (No row was ever read at this revision.)
+            (source.handle, source.revision) = (thing, u32::MAX);
+        }
+    }
+
+    /// A thing that came, put last in the World: a row of its own, still to
+    /// be read.
+    fn come(&mut self, thing: Handle) -> usize {
+        let row = self.count;
+        self.class_bits.push(0);
+        self.hidden.push(false);
+        self.model_recipe.push(0);
+        self.pos.push([0.0; 3]);
+        self.alpha.push(0.0);
+        self.matrix.push([0.0; 16]);
+        self.sprite.push(SpriteRow::NEW);
+        self.state.push(RowState::default());
+        self.sources.push(NO_SOURCE);
+        self.count += 1;
+        self.take_place(thing, row);
+        self.wrote(row);
+        row
+    }
+
+    /// A thing that went: its row is a gap.
+    fn go(&mut self, thing: Handle) {
+        let Some(row) = self.row(thing) else {
+            return;
+        };
+        self.place[thing.slot as usize] = NO_ROW;
+        self.class_bits[row] = 0;
+        self.hidden[row] = true;
+        self.model_recipe[row] = -1;
+        self.matrix[row] = NO_MODEL;
+        self.sprite[row] = SpriteRow {
+            key: SPRITE_NONE,
+            ..SpriteRow::NEW
+        };
+        self.alerts.remove(&(row as u32));
+        self.state[row] = RowState {
+            gone: true,
+            ..RowState::default()
+        };
+        self.sources[row] = NO_SOURCE;
+        let at = self.gaps.partition_point(|&gap| (gap as usize) < row);
+        self.gaps.insert(at, row as u32);
+        self.wrote(row);
     }
 
     /// `EntityTable.begin_frame` for this frame's things, then the visible
-    /// slots of `prepare_render_state`.
+    /// slots of `prepare_render_state`. The table is packed after it: its rows
+    /// are the World's.
     pub fn begin_frame(&mut self, world: &World, session: Option<&PlaySession>) {
         let things = &world.things;
         let n = things.len();
-        fio_prof::count::rows(n);
         self.rows_read = 0;
-        self.changes.begin(self.count);
+        self.changes.trim(self.count);
         self.note_play(session.is_some());
+        self.thing_epoch = world.thing_epoch;
         if self.world != world.identity() {
             self.world = world.identity();
             // (No row was ever read at this revision.)
             self.sources.iter_mut().for_each(|s| s.revision = u32::MAX);
         }
         let same_rows = n == self.count
+            && self.gaps.is_empty()
             && self
                 .sources
                 .iter()
@@ -942,15 +1042,15 @@ impl EntityTable {
             self.reconcile(world);
         }
         for row in 0..n {
-            self.refresh_row(world, row);
+            self.refresh_row(world, row, row);
         }
         self.runtime_rows(world, session);
     }
 
     /// [`EntityTable::begin_frame`] for a frame in which only the things in
     /// `slots` changed (the World's things journal: `_apply_changes`): only
-    /// those rows are read. A change to the row set (a thing added or
-    /// removed) reconciles the whole table.
+    /// those rows are read, and those of the things that came. The rest keep
+    /// their rows, and those that went leave gaps.
     pub fn begin_frame_changes(
         &mut self,
         world: &World,
@@ -958,22 +1058,54 @@ impl EntityTable {
         slots: &[u32],
     ) {
         let things = &world.things;
-        let structural = self.world != world.identity()
-            || things.len() != self.count
-            || slots.iter().any(|&s| match things.slot_row(s) {
-                Some(row) => self.sources[row].handle != things.handle(row),
-                None => true,
-            });
-        if structural {
+        let passed = match self.world == world.identity() {
+            true if self.thing_epoch == world.thing_epoch => Some(Vec::new()),
+            true => world.things_since(self.thing_epoch),
+            false => None,
+        };
+        let Some(passed) = passed else {
+            return self.begin_frame(world, session);
+        };
+        self.thing_epoch = world.thing_epoch;
+        let mut came: Vec<(usize, usize)> = Vec::new();
+        for &(thing, here) in &passed {
+            match things.row(thing) {
+                _ if !here => self.go(thing),
+                Some(at) => came.push((self.come(thing), at)),
+                // (Gone again since.)
+                None => {}
+            }
+        }
+        let squeeze = self.gaps.len() > MOST_GAPS.max(self.count / 4);
+        if squeeze || self.len() != things.len() {
             return self.begin_frame(world, session);
         }
         self.rows_read = 0;
-        fio_prof::count::rows(slots.len());
-        self.changes.begin(self.count);
+        self.changes.trim(self.count);
         self.note_play(session.is_some());
-        for &s in slots {
-            if let Some(row) = things.slot_row(s) {
-                self.refresh_row(world, row);
+        let changed = |table: &Self, slot: u32| {
+            let at = things.slot_row(slot)?;
+            Some((table.row(things.handle(at))?, at))
+        };
+        if passed.is_empty() {
+            for &slot in slots {
+                if let Some((row, at)) = changed(self, slot) {
+                    self.refresh_row(world, row, at);
+                }
+            }
+        } else {
+            // In the map's order, as a whole frame reads them: recipes are
+            // numbered as they are first seen.
+            came.extend(slots.iter().filter_map(|&slot| changed(self, slot)));
+            came.sort_unstable();
+            came.dedup();
+            for (row, at) in came {
+                self.refresh_row(world, row, at);
+            }
+            #[cfg(debug_assertions)]
+            {
+                let rows = (0..self.count).filter_map(|row| self.handle(row));
+                debug_assert!(rows.eq((0..things.len()).map(|at| things.handle(at))));
             }
         }
         self.runtime_rows(world, session);
@@ -983,40 +1115,44 @@ impl EntityTable {
     /// collected Props are visible.
     fn note_play(&mut self, play: bool) {
         if play != self.play {
-            self.play = play;
-            if self.any_collected {
-                self.visible_changed();
+            // (Once at Play's start and once at its end.)
+            for row in 0..self.count {
+                let s = &self.state[row];
+                if s.collected && !s.authored_collected {
+                    self.wrote(row);
+                }
             }
+            self.play = play;
         }
     }
 
     /// Re-read one row from its thing if it changed (`refresh_rows`): the
     /// whole row on a property write, the position alone on a bare move.
-    fn refresh_row(&mut self, world: &World, row: usize) {
+    fn refresh_row(&mut self, world: &World, row: usize, at: usize) {
         let things = &world.things;
         let source = self.sources[row];
-        let handle = things.handle(row);
-        let revision = things.revision[row];
+        let handle = things.handle(at);
+        let revision = things.revision[at];
         if source.handle != handle || source.revision != revision {
             self.rows_read += 1;
-            self.resolve_row(world, row);
+            self.resolve_row(world, row, at);
             self.sources[row] = Source {
                 handle,
                 revision,
-                pos: pos_bits(world, row),
+                pos: pos_bits(world, at),
             };
         } else {
-            if self.hidden[row] != things.hidden(row) {
+            if self.hidden[row] != things.hidden(at) {
                 // Parked or brought back, which its record says nothing of.
                 self.rows_read += 1;
-                self.hidden[row] = things.hidden(row);
+                self.hidden[row] = things.hidden(at);
                 self.wrote(row);
-                self.show_alert(&things.props[row], row);
+                self.show_alert(&things.props[at], row);
             }
-            let pos = pos_bits(world, row);
+            let pos = pos_bits(world, at);
             if source.pos != pos {
                 self.rows_read += 1;
-                self.write_pos(world, row);
+                self.write_pos(world, row, at);
                 self.sources[row].pos = pos;
             }
         }
@@ -1027,29 +1163,57 @@ impl EntityTable {
     /// (`Soma::render_poses`) -- `pos` and `model_base_matrix` only, never
     /// the thing -- and the rows blended last frame and not this one put
     /// back where their things are.
+    ///
+    /// Between ticks (the app's frames) it is all that is on its way, as
+    /// [`crate::motion`] has it.
     fn overlay_bodies(&mut self, world: &World, session: Option<&PlaySession>) {
         let things = &world.things;
         let mut poses = std::mem::take(&mut self.poses);
         poses.now.clear();
         match session {
+            Some(s) if s.motion.on() => {
+                for (handle, d) in s.motion.things() {
+                    let (Some(row), Some(at)) = (self.row(handle), things.row(handle)) else {
+                        continue;
+                    };
+                    poses.now.push(handle);
+                    let mut pos = d.at;
+                    if self.light_offsets {
+                        let offset = self.state[row].light_offset;
+                        pos = std::array::from_fn(|k| pos[k] + offset[k]);
+                    }
+                    put!(self, row, self.pos[row], pos);
+                    if self.model_recipe[row] < 0 {
+                        continue;
+                    }
+                    let state = &self.state[row];
+                    let matrix = if d.body {
+                        let facts = &self.classes.facts[state.class as usize];
+                        let scale = rows::turnable_scale(facts, &things.props[at], state.turn);
+                        rows::body_matrix(d.q, scale.unwrap_or([1.0; 3]))
+                    } else {
+                        rows::turned_on(d.q, self.placed_matrix(world, row, at))
+                    };
+                    put!(self, row, self.matrix[row], matrix);
+                }
+            }
             Some(s) => {
                 let props = &s.props;
                 props
                     .soma
                     .render_poses(&mut poses.rows, &mut poses.origins, &mut poses.turns);
-                fio_prof::count::rows(poses.rows.len());
                 for k in 0..poses.rows.len() {
                     let Some(&handle) = props.things.get(poses.rows[k]) else {
                         continue;
                     };
-                    let Some(row) = things.row(handle) else {
+                    let (Some(row), Some(at)) = (self.row(handle), things.row(handle)) else {
                         continue;
                     };
                     poses.now.push(handle);
                     put!(self, row, self.pos[row], poses.origins[k]);
                     let state = &self.state[row];
                     let facts = &self.classes.facts[state.class as usize];
-                    let scale = rows::turnable_scale(facts, &things.props[row], state.turn);
+                    let scale = rows::turnable_scale(facts, &things.props[at], state.turn);
                     let matrix = rows::body_matrix(poses.turns[k], scale.unwrap_or([1.0; 3]));
                     put!(self, row, self.matrix[row], matrix);
                 }
@@ -1064,14 +1228,18 @@ impl EntityTable {
             if poses.now.binary_search(&handle).is_ok() {
                 continue;
             }
-            let Some(row) = things.row(handle) else {
+            let (Some(row), Some(at)) = (self.row(handle), things.row(handle)) else {
                 continue;
             };
             // `pos[slot] = entity.pos`, then `_model_transform_columns`.
-            put!(self, row, self.pos[row], things.pos[row].to_array());
+            if self.light_offsets && self.state[row].light_offset != [0.0; 3] {
+                self.write_pos(world, row, at);
+            } else {
+                put!(self, row, self.pos[row], things.pos[at].to_array());
+            }
             let facts = &self.classes.facts[self.state[row].class as usize];
-            let matrix = match rows::model_recipe(facts, &things.props[row]) {
-                Some(_) => self.placed_matrix(world, row),
+            let matrix = match rows::model_recipe(facts, &things.props[at]) {
+                Some(_) => self.placed_matrix(world, row, at),
                 None => NO_MODEL,
             };
             put!(self, row, self.matrix[row], matrix);
@@ -1093,9 +1261,12 @@ impl EntityTable {
         let busy = session.is_some_and(|s| {
             !s.gameplay.state.rotations.items().is_empty() || !s.pickups.render_states().is_empty()
         });
-        let bodies = session.is_some_and(|s| !s.props.soma.stepped.is_empty());
+        let bodies = session.is_some_and(|s| match s.motion.on() {
+            true => !s.motion.is_empty(),
+            false => !s.props.soma.stepped.is_empty(),
+        });
         busy || bodies
-            || self.any_turned
+            || !self.turned.is_empty()
             || self.preview.is_some()
             || !self.prop_states.is_empty()
             || !self.blended.is_empty()
@@ -1103,42 +1274,44 @@ impl EntityTable {
 
     /// The runtime state's columns, then the visible slots.
     fn runtime_rows(&mut self, world: &World, session: Option<&PlaySession>) {
-        let play = session.is_some();
-        let things = &world.things;
-        let n = things.len();
-        // The Rotate animation's turns (runtime state, not a property).
+        // The Rotate animation's turns (runtime state, not a property). What
+        // was turned and is no more is put back as it was placed
+        // (`_stop_rotations`).
+        let was = std::mem::take(&mut self.turned);
         match session.map(|s| s.gameplay.state.rotations.items()) {
             Some(items) if !items.is_empty() => {
                 for item in items {
-                    if let Some(row) = things.row(item.handle) {
-                        self.turn_row(world, row, item.turn());
+                    // (One that is hidden is turned when it shows.)
+                    if self.row(item.handle).is_some_and(|row| !self.hidden[row]) {
+                        let mut turn = item.turn();
+                        let motion = session.map(|s| &s.motion);
+                        turn.angle = motion.map_or(turn.angle, |m| m.spin(item.was, turn.angle));
+                        self.turn(world, item.handle, turn);
+                    }
+                    self.turned.push(item.handle);
+                }
+                if self.turned != was {
+                    for h in was
+                        .into_iter()
+                        .filter(|h| !self.turned.contains(h))
+                        .collect::<Vec<_>>()
+                    {
+                        self.turn(world, h, ModelTurn::default());
                     }
                 }
-                self.any_turned = true;
             }
-            None if self.preview.is_some() => {
-                let (h, turn) = self.preview.unwrap();
-                let at = things.row(h);
-                fio_prof::count::rows(n);
-                for row in 0..n {
-                    let turn = if Some(row) == at {
-                        turn
-                    } else {
-                        ModelTurn::default()
-                    };
-                    self.turn_row(world, row, turn);
+            rest => {
+                let preview = self.preview.filter(|_| rest.is_none());
+                for &h in &was {
+                    if preview.is_none_or(|(turning, _)| turning != h) {
+                        self.turn(world, h, ModelTurn::default());
+                    }
                 }
-                self.any_turned = true;
-            }
-            _ if self.any_turned => {
-                // `_stop_rotations`: every model back as it was placed.
-                fio_prof::count::rows(n);
-                for row in 0..n {
-                    self.turn_row(world, row, ModelTurn::default());
+                if let Some((h, turn)) = preview {
+                    self.turn(world, h, turn);
+                    self.turned.push(h);
                 }
-                self.any_turned = false;
             }
-            _ => {}
         }
         // A Prop's respawn fade and its yaw in the hands (`_render_alpha`,
         // `_carry_sprite_yaw`: runtime state too).
@@ -1149,14 +1322,14 @@ impl EntityTable {
                 if states.iter().any(|s| s.handle == handle) {
                     continue;
                 }
-                if let Some(row) = things.row(handle) {
+                if let Some(row) = self.row(handle) {
                     put!(self, row, self.alpha[row], 1.0);
                     put!(self, row, self.sprite[row].fixed_yaw, FACES_CAMERA);
                 }
             }
             self.prop_states.clear();
             for state in states {
-                if let Some(row) = things.row(state.handle) {
+                if let Some(row) = self.row(state.handle) {
                     put!(self, row, self.alpha[row], state.alpha);
                     put!(self, row, self.sprite[row].fixed_yaw, state.fixed_yaw);
                 }
@@ -1164,15 +1337,6 @@ impl EntityTable {
             }
         }
         self.overlay_bodies(world, session);
-        if std::mem::take(&mut self.visible_stale) {
-            // `etable.all_slots`, or `things_without_collected` in Play.
-            fio_prof::count::rows(n);
-            self.any_collected = self.state.iter().any(|s| s.collected);
-            self.visible.clear();
-            let shown = self.state.iter().zip(0u32..);
-            let shown = shown.filter(|(s, _)| !(play && s.collected && !s.authored_collected));
-            self.visible.extend(shown.map(|(_, slot)| slot));
-        }
     }
 }
 
@@ -1218,22 +1382,6 @@ mod tests {
     /// What a row draws, by name (`{:?}` tells `-0.0` from `0.0`): the names
     /// of the fields in which two tables differ, over all rows.
     fn differs(a: &EntityTable, b: &EntityTable) -> Vec<&'static str> {
-        let fields = |t: &EntityTable, r: usize| {
-            [
-                ("pos", format!("{:?}", t.pos(r))),
-                ("hidden", format!("{:?}", t.hidden(r))),
-                ("class_bits", format!("{:?}", t.class_bits(r))),
-                ("sprite_key", format!("{:?}", t.sprite_key(r))),
-                ("sprite_size", format!("{:?}", t.sprite_size(r))),
-                ("monster_angle", format!("{:?}", t.monster_angle(r))),
-                ("matrix", format!("{:?}", t.model_base_matrix(r))),
-                ("alpha", format!("{:?}", t.render_alpha(r))),
-                ("fixed_yaw", format!("{:?}", t.sprite_fixed_yaw(r))),
-                ("model_recipe", format!("{:?}", t.model_recipe_id(r))),
-                ("directions", format!("{:?}", t.sprite_directions(r))),
-                ("wound", format!("{:?}", t.sprite_wound(r))),
-            ]
-        };
         assert_eq!(a.count(), b.count());
         let mut names = Vec::new();
         for r in 0..a.count() {
@@ -1247,6 +1395,23 @@ mod tests {
             names.push("visible");
         }
         names
+    }
+
+    fn fields(t: &EntityTable, r: usize) -> [(&'static str, String); 12] {
+        [
+            ("pos", format!("{:?}", t.pos(r))),
+            ("hidden", format!("{:?}", t.hidden(r))),
+            ("class_bits", format!("{:?}", t.class_bits(r))),
+            ("sprite_key", format!("{:?}", t.sprite_key(r))),
+            ("sprite_size", format!("{:?}", t.sprite_size(r))),
+            ("monster_angle", format!("{:?}", t.monster_angle(r))),
+            ("matrix", format!("{:?}", t.model_base_matrix(r))),
+            ("alpha", format!("{:?}", t.render_alpha(r))),
+            ("fixed_yaw", format!("{:?}", t.sprite_fixed_yaw(r))),
+            ("model_recipe", format!("{:?}", t.model_recipe_id(r))),
+            ("directions", format!("{:?}", t.sprite_directions(r))),
+            ("wound", format!("{:?}", t.sprite_wound(r))),
+        ]
     }
 
     /// The row layout and intern order the oracle shows for Key_Test:
@@ -1313,11 +1478,137 @@ mod tests {
             "a live monster has eight views"
         );
         assert!(changes.sprite_directions(0).is_none());
-        // A thing added changes the row set: the whole table is reconciled.
+        // A thing added: its row alone.
         let rec = w.thing_record(0);
         let added = w.add_thing_record(&rec);
         changes.begin_frame_changes(&w, None, &[added.slot]);
-        assert_eq!(changes.count(), 4);
+        assert_eq!((changes.count(), changes.rows_read()), (4, 1));
+        assert_eq!(changes.row(added), Some(3));
+    }
+
+    /// One that goes leaves a gap, one that comes is put last, and every
+    /// other keeps its row, until the gaps are squeezed out.
+    #[test]
+    fn a_thing_that_comes_or_goes_leaves_the_other_rows_alone() {
+        let mut w = world(&[LIGHT, MONSTER, KEY, START].join(","));
+        let mut t = of(&w, None);
+        let (monster, start) = (w.things.handle(1), w.things.handle(3));
+        let (seen, numbered) = (t.version(), t.rows_version());
+        w.remove_thing(monster);
+        t.begin_frame_changes(&w, None, &[monster.slot]);
+        assert_eq!((t.count(), t.len(), t.rows_read()), (4, 3, 0));
+        assert_eq!(t.changes_since(seen), Some(&[1][..]));
+        assert_eq!((t.handle(1), t.row(monster)), (None, None));
+        assert!(!t.visible(1) && t.hidden(1) && t.class_bits(1) == 0);
+        assert_eq!((t.row(start), t.rank(3)), (Some(3), 2));
+        // The next takes its slot in the World, and no other's row.
+        let seen = t.version();
+        let new = w.add_thing_record(fio_json::parse(GUN).unwrap().as_object().unwrap());
+        assert_eq!(new.slot, monster.slot);
+        t.begin_frame_changes(&w, None, &[new.slot]);
+        assert_eq!(
+            (t.row(new), t.row(monster), t.rows_read()),
+            (Some(4), None, 1)
+        );
+        assert_eq!(t.changes_since(seen), Some(&[4][..]));
+        assert_eq!(visible(&t), [0, 2, 3, 4]);
+        assert_eq!(t.rows_version(), numbered);
+        // Read whole, it is packed.
+        t.begin_frame(&w, None);
+        assert_eq!((t.count(), t.rows_version()), (4, numbered + 1));
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|row| t.renumbered(row)),
+            [Some(0), None, Some(1), Some(2), Some(3)]
+        );
+        assert_eq!(
+            differs(&t, &of(&w, None)),
+            ["sprite_key"],
+            "but for the monster's recipes"
+        );
+    }
+
+    /// Things come, go, move and change at random, few and many in a frame:
+    /// the table that is told of them has, thing for thing and number for
+    /// number, what one read whole in every frame has.
+    #[test]
+    fn rows_that_stay_hold_what_a_table_made_afresh_holds() {
+        let kinds = [LIGHT, MONSTER, KEY, GUN, START];
+        let mut w = world(&kinds.repeat(8).join(","));
+        let (mut kept, mut whole) = (of(&w, None), of(&w, None));
+        let mut seed = 5u64;
+        let mut roll = move |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        let (mut squeezed, mut numbered) = (0, kept.rows_version());
+        for frame in 0..500 {
+            // (Now and then nearly all go, so that the gaps are squeezed out;
+            // or more pass than the World tells of.)
+            let many = [1, 2, 5, 400][if frame % 50 == 49 { 3 } else { roll(3) }];
+            let mut slots = Vec::new();
+            for _ in 0..many {
+                let n = w.things.len();
+                let what = if n < 2 { 0 } else { roll(7) };
+                let h = (n > 0).then(|| w.things.handle(roll(n)));
+                match (what, h) {
+                    (0 | 1, _) => {
+                        let rec = fio_json::parse(kinds[roll(5)]).unwrap();
+                        let mut rec = rec.as_object().unwrap().clone();
+                        rec.insert("pos", Value::vec3([roll(500) as f64, 1.0, 2.0]));
+                        slots.push(w.add_thing_record(&rec).slot);
+                    }
+                    (2 | 3, Some(h)) => {
+                        w.remove_thing(h);
+                        slots.push(h.slot);
+                    }
+                    (4, Some(h)) => {
+                        w.set_thing_pos(h, DVec3::from_array([roll(500) as f64, 3.0, 4.0]));
+                        slots.push(h.slot);
+                    }
+                    (5, Some(h)) => {
+                        w.set_thing_property(h, "hidden", Value::Bool(roll(2) == 0));
+                        slots.push(h.slot);
+                    }
+                    (_, Some(h)) => {
+                        w.set_thing_property(h, "alert_icon", Value::Int(roll(5) as i64));
+                        slots.push(h.slot);
+                    }
+                    _ => {}
+                }
+            }
+            if frame % 97 == 96 {
+                // Put in between the others, as the editor's undo does.
+                let rec = fio_json::parse(KEY).unwrap();
+                slots.push(w.insert_thing_record_at(1, rec.as_object().unwrap()).slot);
+            }
+            kept.begin_frame_changes(&w, None, &slots);
+            whole.begin_frame(&w, None);
+            squeezed += usize::from(kept.rows_version() != numbered);
+            numbered = kept.rows_version();
+            let rows: Vec<usize> = (0..kept.count())
+                .filter(|&r| kept.handle(r).is_some())
+                .collect();
+            assert_eq!(rows.len(), w.things.len(), "frame {frame}");
+            assert_eq!(rows.len(), kept.len(), "frame {frame}");
+            for (at, &row) in rows.iter().enumerate() {
+                assert_eq!(kept.handle(row), Some(w.things.handle(at)), "frame {frame}");
+                assert_eq!(
+                    (kept.row(w.things.handle(at)), kept.rank(row)),
+                    (Some(row), at)
+                );
+                assert_eq!(
+                    fields(&kept, row),
+                    fields(&whole, at),
+                    "frame {frame}, row {row}"
+                );
+                assert_eq!(kept.visible(row), whole.visible(at));
+            }
+            let ranked = kept.alerts().map(|(row, a)| (kept.rank(row), a));
+            assert!(ranked.eq(whole.alerts()), "frame {frame}");
+        }
+        assert!((3..60).contains(&squeezed), "{squeezed}");
     }
 
     /// A monster stood along another up by a gravity volume
@@ -1367,14 +1658,16 @@ mod tests {
         let v1 = t.version();
         w.set_thing_pos(monster, DVec3::from_array([11.0, 0.0, -5.0]));
         t.begin_frame_changes(&w, None, &[monster.slot]);
-        let rows = t.changes_since(v0).expect("two refreshes behind");
-        assert!(!rows.is_empty() && rows.iter().all(|&r| r == 1), "{rows:?}");
-        assert!(t.changes_since(v1).is_some());
-        // A thing added: every row.
+        assert_eq!(t.changes_since(v0), Some(&[1][..]), "two refreshes behind");
+        assert_eq!(t.changes_since(v1), Some(&[1][..]));
+        // A thing added: its row. The rows numbered anew: every one.
         let v2 = t.version();
         let rec = w.thing_record(0);
         let added = w.add_thing_record(&rec);
         t.begin_frame_changes(&w, None, &[added.slot]);
+        assert_eq!(t.changes_since(v2), Some(&[3][..]));
+        w.remove_thing(added);
+        t.begin_frame(&w, None);
         assert_eq!(t.changes_since(v2), None);
         assert_eq!(t.clone().changes_since(t.version()), Some(&[][..]));
     }

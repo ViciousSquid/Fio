@@ -54,14 +54,30 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
             let tol = 1.0 + rng.f() * 40.0;
             assert_eq!(
                 pick::candidates_2d(&ed.world, &ed.shapes, view, p, tol),
-                pick::candidates_2d_indexed(&ed.world, &ed.shapes, &mut ed.bounds, view, p, tol, |_| false),
+                pick::candidates_2d_indexed(
+                    &ed.world,
+                    &ed.shapes,
+                    &mut ed.bounds,
+                    view,
+                    p,
+                    tol,
+                    |_| false
+                ),
                 "candidates {view:?} {p:?}"
             );
             let q = [at(rng, i1), at(rng, i2)];
             for enclosed in [false, true] {
                 assert_eq!(
                     pick::objects_in_rect(&ed.world, view, p, q, enclosed),
-                    pick::objects_in_rect_indexed(&ed.world, &mut idx, view, p, q, enclosed, |_| false),
+                    pick::objects_in_rect_indexed(
+                        &ed.world,
+                        &mut idx,
+                        view,
+                        p,
+                        q,
+                        enclosed,
+                        |_| false
+                    ),
                     "rect {view:?} {p:?} {q:?} {enclosed}"
                 );
             }
@@ -71,9 +87,45 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
         let d = t - o;
         assert_eq!(
             pick::pick_ray(&ed.world, o, d, |_| false),
-            pick::pick_ray_indexed(&ed.world, &ed.bounds, o, d, |_| false),
+            pick::pick_ray_indexed(&ed.world, &mut ed.bounds, o, d, |_| false),
             "ray {o:?} {d:?}"
         );
+        // The surface a ray meets: across the map, along an axis, from far
+        // out and away from it, and past a corner of a cell.
+        let axis =
+            |k: usize| DVec3::from_array(std::array::from_fn(|i| f64::from(u8::from(i == k))));
+        let corner = DVec3::new(
+            (o.x / 512.0).round() * 512.0,
+            o.y,
+            (o.z / 512.0).round() * 512.0,
+        );
+        let rays = [
+            (o, d),
+            (o, d / d.length()),
+            (o, axis(0)),
+            (o, axis(1)),
+            (o, -axis(1)),
+            (o, -axis(2)),
+            (corner, DVec3::new(1.0, 0.0, 1.0)),
+            (corner, -axis(0)),
+            (corner, -axis(1)),
+            (o - d * 9.0, d),
+            (o + d * 9.0, d),
+            (o, d * 1e-3 - axis(1) * 100.0),
+        ];
+        let skip = |r: fio_world::ObjectRef| matches!(r, fio_world::ObjectRef::Brush(h) if h.slot % 5 == 0);
+        for (o, d) in rays {
+            assert_eq!(
+                fio_editor::decal_edit::brush_surface(&ed.world, o, d, skip),
+                fio_editor::decal_edit::brush_surface_indexed(&ed.world, &mut idx, o, d, skip),
+                "surface {o:?} {d:?}"
+            );
+            assert_eq!(
+                pick::pick_face(&ed.world, o, d, skip),
+                pick::pick_face_indexed(&ed.world, &mut idx, o, d, skip),
+                "face {o:?} {d:?}"
+            );
+        }
     }
 }
 
@@ -87,6 +139,21 @@ fn indexed_picking_equals_brute_force() {
     ] {
         let mut ed = editor(map);
         let mut rng = Rng(0x9E3779B97F4A7C15);
+        check(&mut ed, &mut rng, 40);
+        // Models decoded: an entity is hit over all its model covers.
+        for p in &ed.world.things.props {
+            let Some(path) = p.get("model_path").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let points = (0..5).map(|_| [0; 3].map(|_| (rng.f() * 300.0 - 90.0) as f32));
+            let shape = fio_editor::marks::ModelShape {
+                points: points.collect(),
+            };
+            ed.shapes
+                .models
+                .insert(path.into(), Some(std::sync::Arc::new(shape)));
+        }
+        ed.shapes.version += 1;
         check(&mut ed, &mut rng, 40);
         // Edit: draw, nudge, delete, undo, redo; the index follows.
         ed.press_2d(

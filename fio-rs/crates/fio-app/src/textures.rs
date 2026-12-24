@@ -26,6 +26,7 @@
 //! textures (an edit naming a new one) load on first use, at once.
 
 use crate::monster_looks;
+use crate::texture_budget::{trim, Budget, Places};
 use std::collections::{BTreeSet, HashMap};
 
 /// The size classes, in pixels (one texture array each).
@@ -33,18 +34,6 @@ pub const BUCKETS: [u32; 6] = [64, 128, 256, 512, 1024, 2048];
 /// Layers a bucket may hold. (A graphics card that holds fewer draws those
 /// past its own limit as still loading; none of the last decade does.)
 pub const MAX_LAYERS: u32 = 2048;
-
-/// What the layers may take together, in bytes (about 180 of the largest or
-/// 750 of 1024 pixels). Past it a texture is kept no larger than
-/// [`SMALL`]: it shows, less sharp, and the console says so.
-const MOST_BYTES: u64 = 4 << 30;
-/// The bucket of 256 pixels.
-const SMALL: usize = 2;
-
-/// What a layer of `bucket` takes, with its mips.
-fn layer_bytes(bucket: usize) -> u64 {
-    u64::from(BUCKETS[bucket]).pow(2) * 16 / 3
-}
 
 /// The texture id of `layer` in `bucket`.
 pub fn texture_id(bucket: usize, layer: u32) -> u32 {
@@ -58,7 +47,9 @@ pub fn texture_id(bucket: usize, layer: u32) -> u32 {
 /// (`fit_grad` in gfx.rs), where the stretched side alone would blur the
 /// other.
 pub fn stretch_bits(w: u32, h: u32) -> u32 {
-    let n = ((f64::from(w.max(1)) / f64::from(h.max(1))).log2() * 16.0).round().clamp(-127.0, 127.0);
+    let n = ((f64::from(w.max(1)) / f64::from(h.max(1))).log2() * 16.0)
+        .round()
+        .clamp(-127.0, 127.0);
     (n as i8 as u8 as u32) << 24
 }
 
@@ -67,11 +58,8 @@ pub fn mips_of(side: u32) -> u32 {
     32 - side.leading_zeros()
 }
 
-/// One decoded texture.
+/// One decoded texture (where it is kept: [`Textures::places`]).
 pub struct Layer {
-    pub bucket: usize,
-    /// Its layer in its bucket's array.
-    pub index: u32,
     /// Each mip level's RGBA8 pixels, level 0 first (emptied once uploaded).
     pub mips: Vec<Vec<u8>>,
 }
@@ -94,10 +82,15 @@ pub struct Textures {
     pub map: Vec<u32>,
     /// Bumped whenever `map` changes (the renderer rewrites its copy).
     pub map_version: u64,
-    /// Layers per bucket so far.
-    counts: [u32; BUCKETS.len()],
-    /// What they take together ([`MOST_BYTES`]).
-    held: u64,
+    /// The bucket and the layer of each, by what they may take together: past
+    /// it the largest are kept smaller, and the console says so.
+    pub places: Places,
+    /// What this machine can give ([`Textures::set_budget`]).
+    pub budget: Budget,
+    /// Advanced has drawn: its material maps have a share.
+    with_maps: bool,
+    /// What those take, and how many are kept smaller than they are.
+    pub maps_use: (u64, usize),
     /// Every layer, in the order allocated (pixels may still be decoding).
     pub layers: Vec<Layer>,
     /// Layers whose pixels are ready to upload, with the texture id each
@@ -105,6 +98,14 @@ pub struct Textures {
     pub ready: Vec<(usize, u32)>,
     /// Background decode batches not fully received yet.
     pending: Vec<Pending>,
+    /// Pictures that have an id and may wait for their pixels
+    /// ([`Textures::load_rest`]): what nobody sees when a map opens.
+    waiting: Vec<Job>,
+    /// While a map opens: the pictures of what is not shown yet wait
+    /// ([`Textures::preload_some_now`]; whoever asks says which those are).
+    pub shown_first: bool,
+    /// Told as each picture comes, for a thread that has nothing else to do.
+    pub wake: Option<std::sync::mpsc::Sender<()>>,
     /// Of those loading: how many were asked for, how many have come, and
     /// the last that came.
     asked: usize,
@@ -144,6 +145,74 @@ pub const LOADING: u32 = 1;
 /// The icon of [`LOADING`]: `ui/controls/question.svg`, whose 64 pixel file
 /// lacks the dot. (Nothing is drawn should it be missing.)
 const QUESTION: &str = "assets/sprites/pickup.png";
+
+/// A picture's file, or the two that one is put together from
+/// (`monster_looks`), read but not decoded.
+enum File {
+    Plain(Vec<u8>),
+    Made {
+        body: Vec<u8>,
+        head: Option<(Vec<u8>, u32)>,
+        colour: bool,
+    },
+}
+
+impl File {
+    /// The picture's size in pixels, by the headers.
+    fn size(&self) -> Option<(u32, u32)> {
+        match self {
+            File::Plain(b) => image_size(b),
+            File::Made { body, head, .. } => {
+                let size = image_size(body)?;
+                // (A head as tall as the body is the whole picture.)
+                match head {
+                    Some((h, _)) => image_size(h).map(|h| if h.1 == size.1 { h } else { size }),
+                    None => Some(size),
+                }
+            }
+        }
+    }
+
+    fn image(&self) -> Option<image::RgbaImage> {
+        match self {
+            File::Plain(b) => Some(fio_sim::pictures::load(b).ok()?.into_rgba8()),
+            File::Made { body, head, colour } => {
+                let head = head.as_ref().map(|(h, up)| (h.as_slice(), *up));
+                monster_looks::compose(body, head, *colour)
+            }
+        }
+    }
+
+    fn is_gif(&self) -> bool {
+        matches!(self, File::Plain(b) if crate::gif_textures::is_gif(b))
+    }
+}
+
+/// A [`File`] whose archive members are not inflated yet.
+enum Raw {
+    Plain(fio_sim::assets::Deferred),
+    Made {
+        body: fio_sim::assets::Deferred,
+        head: Option<(fio_sim::assets::Deferred, u32)>,
+        colour: bool,
+    },
+}
+
+impl Raw {
+    fn finish(self) -> Option<File> {
+        Some(match self {
+            Raw::Plain(d) => File::Plain(d.finish()?),
+            Raw::Made { body, head, colour } => File::Made {
+                body: body.finish()?,
+                head: head.and_then(|(h, up)| Some((h.finish()?, up))),
+                colour,
+            },
+        })
+    }
+}
+
+/// A decode to do: `(layer, id, file, its own bucket, the one it is kept in)`.
+type Job = (usize, u32, File, usize, usize);
 
 /// A decoded texture before it has a layer.
 struct Decoded {
@@ -186,11 +255,16 @@ impl Textures {
             means: Vec::new(),
             map: Vec::new(),
             map_version: 0,
-            counts: [0; BUCKETS.len()],
-            held: 0,
+            places: Places::new(1, MAX_LAYERS),
+            budget: Budget::default(),
+            with_maps: false,
+            maps_use: (0, 0),
             layers: Vec::new(),
             ready: Vec::new(),
             pending: Vec::new(),
+            waiting: Vec::new(),
+            shown_first: false,
+            wake: None,
             asked: 0,
             come: 0,
             last: 0,
@@ -210,7 +284,11 @@ impl Textures {
         };
         let id = t.add_decoded(white, MISSING);
         debug_assert_eq!(id, MISSING);
-        let icon = t.assets.bytes(QUESTION).and_then(|b| decode(&b, 0)).filter(|d| d.bucket == 0);
+        let icon = t
+            .assets
+            .bytes(QUESTION)
+            .and_then(|b| decode(&File::Plain(b), 0, 0))
+            .filter(|d| d.bucket == 0);
         let icon = icon.unwrap_or_else(|| Decoded {
             bucket: 0,
             mips: mip_chain(vec![0; (side * side * 4) as usize], side),
@@ -237,12 +315,13 @@ impl Textures {
                 if let (None, Some(p)) = (&bytes, &path) {
                     self.missed.push((name.to_string(), p.clone()));
                 }
-                let decoded = bytes.as_ref().and_then(|b| self.decode(b));
+                let file = bytes.map(File::Plain);
+                let decoded = file.as_ref().and_then(decode_whole);
                 let id = match decoded {
-                    Some(d) if self.counts[d.bucket] < MAX_LAYERS => self.add_decoded(d, LOADING),
+                    Some(d) if !self.places.full(d.bucket) => self.add_decoded(d, LOADING),
                     _ => MISSING,
                 };
-                if let (true, Some(b)) = (id != MISSING, bytes) {
+                if let (true, Some(File::Plain(b))) = (id != MISSING, file) {
                     self.note_gif(id, self.layers.len() - 1, b);
                 }
                 self.by_name.insert(name.to_string(), id);
@@ -262,12 +341,12 @@ impl Textures {
         if let Some(&id) = self.by_path.get(path) {
             return id;
         }
-        let bytes = self.deferred(path).and_then(|d| d.finish());
-        if bytes.is_none() {
+        let file = self.deferred(path).and_then(Raw::finish);
+        if file.is_none() {
             self.absent.insert(path.to_string());
         }
-        let id = match bytes.and_then(|b| self.decode(&b)) {
-            Some(d) if self.counts[d.bucket] < MAX_LAYERS => Some(self.add_decoded(d, LOADING)),
+        let id = match file.and_then(|f| decode_whole(&f)) {
+            Some(d) if !self.places.full(d.bucket) => Some(self.add_decoded(d, LOADING)),
             _ => None,
         };
         self.by_path.insert(path.to_string(), id);
@@ -285,7 +364,8 @@ impl Textures {
             .filter_map(|folder| crate::model_obj::join_confined(&["assets", folder, name]))
             .any(|p| self.has(&p));
         if !in_assets {
-            let path = crate::model_obj::project_path(name).filter(|p| !p.starts_with("assets") && self.has(p));
+            let path = crate::model_obj::project_path(name)
+                .filter(|p| !p.starts_with("assets") && self.has(p));
             if let Some((id, p)) = path.and_then(|p| Some((self.resolve_path(&p)?, p))) {
                 self.note_model(id, &p, None);
                 return id;
@@ -325,7 +405,8 @@ impl Textures {
     /// came or went), and what was missing may be there: read when next
     /// asked for.
     pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
-        self.by_name.retain(|name, _| !asset_path(name).is_some_and(|p| gone(&p)));
+        self.by_name
+            .retain(|name, _| !asset_path(name).is_some_and(|p| gone(&p)));
         self.by_path.retain(|path, _| !gone(path));
         self.forget_missing();
     }
@@ -343,15 +424,31 @@ impl Textures {
     /// decoded on the background pool and drawn as a question mark until they arrive
     /// ([`Textures::poll`]).
     pub fn preload<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
-        let todo: Vec<&str> = names
+        self.preload_some_now(names, |_| true);
+    }
+
+    /// [`Textures::preload`], the pixels of what is not wanted `now` left
+    /// for [`Textures::load_rest`]. Ids are given in the same order whatever
+    /// is wanted, so what each picture is given does not depend on it.
+    pub fn preload_some_now<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = &'a str>,
+        now: impl Fn(&str) -> bool,
+    ) {
+        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = names
             .into_iter()
-            .filter(|n| !self.by_name.contains_key(*n))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+            .partition(|n| self.by_name.contains_key(*n));
+        self.load_now(
+            known
+                .into_iter()
+                .filter(|n| now(n))
+                .map(|n| self.by_name[n])
+                .collect(),
+        );
         if todo.is_empty() {
             return;
         }
+        let todo: Vec<&str> = todo.into_iter().collect();
         let paths: Vec<Option<String>> = todo.iter().map(|n| asset_path(n)).collect();
         let raw = self.read(&paths);
         for ((name, path), read) in todo.iter().zip(&paths).zip(&raw) {
@@ -359,7 +456,7 @@ impl Textures {
                 self.missed.push((name.to_string(), p.clone()));
             }
         }
-        let ids = self.start_raw(raw, LOADING);
+        let ids = self.start_raw(raw, LOADING, |i| now(todo[i]));
         for ((name, id), path) in todo.into_iter().zip(ids).zip(paths) {
             self.by_name.insert(name.to_string(), id.unwrap_or(MISSING));
             if let (Some(id), Some(p)) = (id, path) {
@@ -383,15 +480,29 @@ impl Textures {
     /// [`Textures::resolve_path`] for many images at once (a map's sprites):
     /// each gets its id now and draws nothing until its pixels arrive.
     pub fn preload_paths<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
-        let todo: Vec<&str> = paths
+        self.preload_paths_some_now(paths, |_| true);
+    }
+
+    /// As [`Textures::preload_some_now`].
+    pub fn preload_paths_some_now<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+        now: impl Fn(&str) -> bool,
+    ) {
+        let (known, todo): (BTreeSet<&str>, BTreeSet<&str>) = paths
             .into_iter()
-            .filter(|p| !self.by_path.contains_key(*p))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+            .partition(|p| self.by_path.contains_key(*p));
+        self.load_now(
+            known
+                .into_iter()
+                .filter(|p| now(p))
+                .filter_map(|p| self.by_path[p])
+                .collect(),
+        );
         if todo.is_empty() {
             return;
         }
+        let todo: Vec<&str> = todo.into_iter().collect();
         let paths: Vec<Option<String>> = todo.iter().map(|p| Some(p.to_string())).collect();
         let raw = self.read(&paths);
         for (path, read) in todo.iter().zip(&raw) {
@@ -399,7 +510,7 @@ impl Textures {
                 self.absent.insert(path.to_string());
             }
         }
-        let ids = self.start_raw(raw, LOADING);
+        let ids = self.start_raw(raw, LOADING, |i| now(todo[i]));
         for (path, id) in todo.into_iter().zip(ids) {
             self.by_path.insert(path.to_string(), id);
         }
@@ -407,16 +518,16 @@ impl Textures {
 
     /// Read `paths` in turn (None: the file is not there), for
     /// [`Textures::start_raw`].
-    fn read(&mut self, paths: &[Option<String>]) -> Vec<Option<fio_sim::assets::Deferred>> {
+    fn read(&mut self, paths: &[Option<String>]) -> Vec<Option<Raw>> {
         paths
             .iter()
             .map(|p| p.as_deref().and_then(|p| self.deferred(p)))
             .collect()
     }
 
-    fn deferred(&mut self, path: &str) -> Option<fio_sim::assets::Deferred> {
+    fn deferred(&mut self, path: &str) -> Option<Raw> {
         if !monster_looks::is_made(path) {
-            return self.assets.bytes_deferred(path);
+            return self.assets.bytes_deferred(path).map(Raw::Plain);
         }
         let parts = monster_looks::parts(path);
         let body = self.assets.bytes_deferred(&parts.body)?;
@@ -424,11 +535,7 @@ impl Textures {
         let head = parts.head.filter(|(p, _)| self.assets.exists(p));
         let head = head.and_then(|(p, up)| Some((self.assets.bytes_deferred(&p)?, up)));
         let colour = monster_looks::takes_colour(path);
-        Some(fio_sim::assets::Deferred::Made(Box::new(move || {
-            let body = body.finish()?;
-            let head = head.and_then(|(h, up)| Some((h.finish()?, up)));
-            monster_looks::make(&body, head.as_ref().map(|(h, up)| (h.as_slice(), *up)), colour)
-        })))
+        Some(Raw::Made { body, head, colour })
     }
 
     /// [`Textures::preload_paths`] for images already in memory (a GLB's
@@ -445,9 +552,9 @@ impl Textures {
         }
         let (keys, raw): (Vec<String>, Vec<_>) = todo
             .into_iter()
-            .map(|(k, b)| (k, Some(fio_sim::assets::Deferred::Ready(b))))
+            .map(|(k, b)| (k, Some(Raw::Plain(fio_sim::assets::Deferred::Ready(b)))))
             .unzip();
-        let ids = self.start_raw(raw, LOADING);
+        let ids = self.start_raw(raw, LOADING, |_| true);
         for (key, id) in keys.into_iter().zip(ids) {
             self.by_path.insert(key, id);
         }
@@ -460,39 +567,76 @@ impl Textures {
 
     /// Parse the headers of files read ([`Textures::read`], not yet
     /// inflated) on every core, give each that reads an id (drawn as
-    /// `placeholder` meanwhile) and decode them on the background pool.
-    /// None: the file is missing, unreadable, or its bucket is full.
+    /// `placeholder` meanwhile) and decode them on the background pool, those
+    /// that are wanted `now`. None: the file is missing, unreadable, or its
+    /// bucket is full.
     fn start_raw(
         &mut self,
-        raw: Vec<Option<fio_sim::assets::Deferred>>,
+        raw: Vec<Option<Raw>>,
         placeholder: u32,
+        now: impl Fn(usize) -> bool,
     ) -> Vec<Option<u32>> {
-        // Inflate and read each header on every core: (bytes, pixel size).
+        // Inflate and read each header on every core: (file, pixel size).
         let headed = fio_par::map_owned(raw, 2, |r| {
-            let bytes = r?.finish()?;
-            let size = image_size(&bytes)?;
-            Some((bytes, size))
+            let file = r?.finish()?;
+            let size = file.size()?;
+            Some((file, size))
         });
-        let mut jobs: Vec<(usize, u32, Vec<u8>, usize)> = Vec::new();
+        let mut asked: Vec<(bool, usize, u32, File, usize)> = Vec::new();
         let mut gifs: Vec<(usize, u32, Vec<u8>)> = Vec::new();
         let ids = headed
             .into_iter()
-            .map(|h| {
-                let (bytes, size) = h?;
-                let bucket = self.bucket_for(size);
-                if self.counts[bucket] >= MAX_LAYERS {
+            .enumerate()
+            .map(|(i, h)| {
+                let (file, size) = h?;
+                let bucket = bucket_of(size.0, size.1);
+                if self.places.full(bucket) {
                     return None;
                 }
                 let (layer, id) = self.allocate(bucket, size, placeholder);
-                if crate::gif_textures::is_gif(&bytes) {
-                    gifs.push((layer, id, bytes.clone()));
+                match &file {
+                    File::Plain(bytes) if file.is_gif() => gifs.push((layer, id, bytes.clone())),
+                    _ => {}
                 }
-                jobs.push((layer, id, bytes, bucket));
+                asked.push((now(i), layer, id, file, bucket));
                 Some(id)
             })
             .collect();
+        // All of them have a place before any is decoded for it.
+        self.settle();
+        let mut jobs: Vec<Job> = Vec::new();
+        for (now, layer, id, file, own) in asked {
+            let to = if now { &mut jobs } else { &mut self.waiting };
+            to.push((layer, id, file, own, self.places.at(layer).bucket));
+        }
+        self.start(jobs);
+        for (layer, id, bytes) in gifs {
+            self.note_gif(id, layer, bytes);
+        }
+        ids
+    }
+
+    /// Decode what was left waiting, now that nothing is waited for.
+    pub fn load_rest(&mut self) {
+        let jobs = std::mem::take(&mut self.waiting);
+        self.start(jobs);
+    }
+
+    /// Decode those of `ids` that were left waiting: they are wanted now.
+    fn load_now(&mut self, ids: std::collections::HashSet<u32>) {
+        if !self.waiting.is_empty() && !ids.is_empty() {
+            let (jobs, waiting) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|j| ids.contains(&j.1));
+            self.waiting = waiting;
+            self.start(jobs);
+        }
+    }
+
+    /// Decode `jobs` on the background pool.
+    fn start(&mut self, jobs: Vec<Job>) {
         if jobs.is_empty() {
-            return ids;
+            return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let left = jobs.len();
@@ -502,17 +646,21 @@ impl Textures {
         self.asked += left;
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stop = cancel.clone();
+        let wake = self.wake.clone();
         std::thread::Builder::new()
             .name("fio-textures".into())
             .spawn(move || {
                 // On the background pool: the editor's own stages (brushes,
                 // headers of the next map) never wait behind these.
                 fio_par::background(|| {
-                    fio_par::map_owned(jobs, 2, |(layer, id, bytes, bucket)| {
+                    fio_par::map_owned(jobs, 2, |(layer, id, file, own, bucket)| {
                         if stop.load(std::sync::atomic::Ordering::Relaxed) {
                             return;
                         }
-                        let _ = tx.send((layer, id, decode(&bytes, bucket)));
+                        let _ = tx.send((layer, id, decode(&file, own, bucket)));
+                        if let Some(w) = &wake {
+                            let _ = w.send(());
+                        }
                     })
                 });
             })
@@ -522,16 +670,12 @@ impl Textures {
             left,
             cancel,
         });
-        for (layer, id, bytes) in gifs {
-            self.note_gif(id, layer, bytes);
-        }
-        ids
     }
 
     /// Texture `id` was just given `layer`: if `bytes` are a GIF's, it plays.
     fn note_gif(&mut self, id: u32, layer: usize, bytes: Vec<u8>) {
         if crate::gif_textures::is_gif(&bytes) {
-            let side = BUCKETS[self.layers[layer].bucket];
+            let side = BUCKETS[self.places.at(layer).bucket];
             self.gifs.add(id, layer, side, std::sync::Arc::new(bytes));
         }
     }
@@ -539,7 +683,8 @@ impl Textures {
     /// Show each animated texture's frame at `clock` seconds of unpaused
     /// Play; `None` (not playing): its first.
     pub fn animate(&mut self, clock: Option<f64>) {
-        for (layer, id, mips) in self.gifs.animate(clock) {
+        for (layer, id, mut mips) in self.gifs.animate(clock) {
+            trim(&mut mips, self.places.at(layer).bucket);
             // Its still has to be uploaded first.
             self.layers[layer].mips = mips;
             if !self.ready.contains(&(layer, id)) {
@@ -587,6 +732,7 @@ impl Textures {
     /// Wait for every background decode (scripted runs, which must draw
     /// the same frame every time).
     pub fn wait(&mut self) {
+        self.load_rest();
         let mut got = Vec::new();
         for p in &mut self.pending {
             let rx = p.rx.get_mut().unwrap_or_else(|e| e.into_inner());
@@ -615,17 +761,30 @@ impl Textures {
     /// file. None: nothing is.
     pub fn progress(&self) -> Option<(usize, usize, &str)> {
         let last = (self.come > 0).then_some(self.last);
-        let named = self.by_name.iter().find(|(_, id)| Some(**id) == last).map(|(n, _)| n.as_str());
-        let name = named.or_else(|| self.by_path.iter().find(|(_, id)| id.is_some() && **id == last).map(|(p, _)| p.as_str()));
-        self.loading().then(|| (self.come, self.asked, name.unwrap_or_default()))
+        let named = self
+            .by_name
+            .iter()
+            .find(|(_, id)| Some(**id) == last)
+            .map(|(n, _)| n.as_str());
+        let name = named.or_else(|| {
+            self.by_path
+                .iter()
+                .find(|(_, id)| id.is_some() && **id == last)
+                .map(|(p, _)| p.as_str())
+        });
+        self.loading()
+            .then(|| (self.come, self.asked, name.unwrap_or_default()))
     }
 
     fn receive(&mut self, (layer, id, d): (usize, u32, Option<Decoded>)) {
         // A header that read but pixels that did not decode: it stays a question mark (and
         // its layer unused), as a texture that does not load.
-        let Some(d) = d.filter(|d| d.bucket == self.layers[layer].bucket) else {
+        let bucket = self.places.at(layer).bucket;
+        let Some(mut d) = d.filter(|d| d.bucket >= bucket) else {
             return;
         };
+        // (It may have been given a smaller place meanwhile.)
+        trim(&mut d.mips, bucket);
         self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
@@ -642,31 +801,94 @@ impl Textures {
         self.means.get(id as usize).copied().flatten()
     }
 
-    /// The bucket a picture of `size` goes in: its own while there is room.
-    fn bucket_for(&self, size: (u32, u32)) -> usize {
-        let bucket = bucket_of(size.0, size.1);
-        if bucket <= SMALL || self.held + layer_bytes(bucket) <= MOST_BYTES {
-            return bucket;
-        }
-        fio_sim::pictures::tell(format!("Textures take {} MB, the most they may: the rest are shown no larger than {} pixels", MOST_BYTES >> 20, BUCKETS[SMALL]));
-        SMALL
+    /// [`Textures::mean`] of every texture, by id.
+    pub fn means(&self) -> &[Option<[f64; 3]>] {
+        &self.means
     }
 
-    fn decode(&self, bytes: &[u8]) -> Option<Decoded> {
-        decode(bytes, self.bucket_for(image_size(bytes)?))
+    /// What this machine can give, once it is known, or when it is less than
+    /// was thought. (More, once a texture has been made smaller, is for the
+    /// next start.)
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+        self.share();
+    }
+
+    /// Bytes: what the map's textures take, and Advanced's material maps. The
+    /// one count of textures' memory, by the budget's places.
+    pub fn held(&self) -> [u64; 2] {
+        [self.places.held(), self.maps_use.0]
+    }
+
+    /// How many there are, and how many are kept smaller than they are.
+    pub fn how_many(&self) -> (usize, usize) {
+        // (Less the white and the question mark.)
+        (self.places.len().saturating_sub(2), self.places.smaller())
+    }
+
+    /// Advanced draws: from now on its material maps have a share.
+    pub fn share_with_maps(&mut self) {
+        if !self.with_maps {
+            self.with_maps = true;
+            self.share();
+        }
+    }
+
+    fn share(&mut self) {
+        let most = self.budget.for_the_map(self.with_maps);
+        self.places.allow(most, self.budget.smallest);
+        self.settle();
+    }
+
+    /// The driver refused the room for `places`: less for all, and whether it
+    /// is worth asking again.
+    pub fn refused(&mut self) -> bool {
+        let Some(most) = self.places.refused() else {
+            return false;
+        };
+        self.lower_to(most);
+        self.settle();
+        true
+    }
+
+    /// The driver gives no more than `most` to the map's textures, or none
+    /// to Advanced's maps past what makes `most` in all.
+    pub fn lower_to(&mut self, most: u64) {
+        self.budget.total = self.budget.total.min(most);
+        self.budget.lowered = true;
+        fio_sim::pictures::tell(
+            "The graphics driver refused the memory for the textures: they are kept smaller".into(),
+        );
+    }
+
+    /// Fit the textures in what they may take, those added last included:
+    /// nothing when they do. Those on the GPU already are cut down there
+    /// (`tex_arrays.rs`), the rest here.
+    fn settle(&mut self) {
+        let before = self.places.smaller();
+        if !self.places.settle() {
+            return;
+        }
+        for (layer, at) in self.layers.iter_mut().zip(self.places.all()) {
+            trim(&mut layer.mips, at.bucket);
+        }
+        for gif in self.gifs.sides() {
+            *gif.1 = BUCKETS[self.places.at(gif.0).bucket];
+        }
+        if before == 0 {
+            fio_sim::pictures::tell(format!(
+                "The textures take the {} they may: the largest are shown smaller than they are (Settings > Advanced)",
+                crate::texture_budget::size(self.places.most()),
+            ));
+        }
     }
 
     /// A texture id for a new layer of `bucket` (pixels to come), drawn as
-    /// `placeholder`'s layer until they are uploaded.
+    /// `placeholder`'s layer until they are uploaded. [`Textures::settle`] is
+    /// to follow.
     fn allocate(&mut self, bucket: usize, size: (u32, u32), placeholder: u32) -> (usize, u32) {
-        let index = self.counts[bucket];
-        self.counts[bucket] += 1;
-        self.held += layer_bytes(bucket);
-        self.layers.push(Layer {
-            bucket,
-            index,
-            mips: Vec::new(),
-        });
+        self.places.add(bucket);
+        self.layers.push(Layer { mips: Vec::new() });
         let id = self.map.len() as u32;
         let shown = self
             .map
@@ -685,6 +907,8 @@ impl Textures {
         let (layer, id) = self.allocate(d.bucket, d.size, until);
         self.means[id as usize] = Some(d.mean);
         self.layers[layer].mips = d.mips;
+        self.settle();
+        trim(&mut self.layers[layer].mips, self.places.at(layer).bucket);
         self.ready.push((layer, id));
         id
     }
@@ -697,9 +921,8 @@ impl Textures {
         // (A layer is made with each id, and only then.)
         let layer = id as usize;
         if !self.is_shown(id) && !self.ready.contains(&(layer, id)) {
-            let bytes = self.deferred(path).and_then(|d| d.finish());
-            let bucket = self.layers[layer].bucket;
-            self.receive((layer, id, bytes.and_then(|b| decode(&b, bucket))));
+            let file = self.deferred(path).and_then(Raw::finish);
+            self.receive((layer, id, file.and_then(|f| decode_whole(&f))));
         }
         Some(id)
     }
@@ -713,15 +936,15 @@ impl Textures {
 
     /// The renderer uploaded `layer` for texture `id`: draw it from now on.
     pub fn uploaded(&mut self, layer: usize, id: u32) {
-        let l = &self.layers[layer];
+        let at = self.places.at(layer);
         let (w, h) = self.sizes[id as usize];
-        self.map[id as usize] = texture_id(l.bucket, l.index) | stretch_bits(w, h);
+        self.map[id as usize] = texture_id(at.bucket, at.index) | stretch_bits(w, h);
         self.map_version += 1;
     }
 }
 
 /// An image's pixel size from its header, without decoding it.
-fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?
@@ -738,21 +961,34 @@ pub fn bucket_of(w: u32, h: u32) -> usize {
     (exp - first).clamp(0, BUCKETS.len() as i32 - 1) as usize
 }
 
-/// Decode one image into `bucket`'s square, with mips.
-fn decode(bytes: &[u8], bucket: usize) -> Option<Decoded> {
-    let _large = fio_sim::pictures::one_at_a_time(&[bytes]);
-    let img = fio_sim::pictures::load(bytes).ok()?.into_rgba8();
+/// [`decode`] at the picture's own size.
+fn decode_whole(file: &File) -> Option<Decoded> {
+    let (w, h) = file.size()?;
+    let own = bucket_of(w, h);
+    decode(file, own, own)
+}
+
+/// Decode one image into the square of its `own` bucket, with mips, less the
+/// levels larger than the bucket it is `kept` in: the same pixels, whenever
+/// it is made smaller.
+fn decode(file: &File, own: usize, kept: usize) -> Option<Decoded> {
+    let _large = match file {
+        File::Plain(b) => fio_sim::pictures::one_at_a_time(&[b]),
+        File::Made { .. } => None,
+    };
+    let img = file.image()?;
     let size = img.dimensions();
-    let side = BUCKETS[bucket];
+    let side = BUCKETS[own];
     let img = if size == (side, side) {
         img
     } else {
-        image::imageops::resize(&img, side, side, image::imageops::FilterType::Triangle)
+        crate::resample::resize(&img, side, side, crate::resample::Kernel::Triangle)
     };
     let mut mips = mip_chain(img.into_raw(), side);
     unstretch(&mut mips, side, size);
+    trim(&mut mips, kept);
     Some(Decoded {
-        bucket,
+        bucket: own.min(kept),
         mean: mean_of(&mips),
         mips,
         size,
@@ -851,7 +1087,8 @@ pub fn unstretch(mips: &mut [Vec<u8>], side: u32, size: (u32, u32)) {
                 let r = whole as isize;
                 let mut sum: f32 = (-r..=r).map(near).sum();
                 for i in 0..n as isize {
-                    let v = (sum + part * (near(i - r - 1) + near(i + r + 1))) / (2.0 * reach + 1.0);
+                    let v =
+                        (sum + part * (near(i - r - 1) + near(i + r + 1))) / (2.0 * reach + 1.0);
                     level[at(i as usize)] = (v + 0.5) as u8;
                     sum += near(i + r + 1) - near(i - r);
                 }
@@ -864,25 +1101,79 @@ pub fn unstretch(mips: &mut [Vec<u8>], side: u32, size: (u32, u32)) {
 mod tests {
     use super::*;
 
+    fn png(side: u32, seed: u8) -> Vec<u8> {
+        let mut png = Vec::new();
+        image::GrayImage::from_fn(side, side, |x, y| {
+            image::Luma([(x as u8).wrapping_mul(7) ^ (y as u8).wrapping_add(seed)])
+        })
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        png
+    }
+
     /// A map of many large pictures does not take all the memory: those past
-    /// the limit are kept small, and show.
+    /// the limit are kept smaller, step by step, and show.
     #[test]
     fn textures_have_a_total() {
-        let mut png = Vec::new();
-        image::GrayImage::new(1024, 1024).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let mut t = Textures::new(&std::env::temp_dir());
-        t.held = MOST_BYTES - layer_bytes(4);
-        t.preload_bytes((0..5).map(|i| (format!("{i}"), png.clone())).collect());
-        t.wait();
-        let side = |t: &Textures, i: u32| {
-            let id = t.lookup_path(&i.to_string()).unwrap();
-            assert_eq!(t.size_of(id), (1024, 1024), "laid out by its own size");
-            let l = &t.layers[id as usize];
-            assert_eq!(l.mips[0].len(), (BUCKETS[l.bucket] as usize).pow(2) * 4);
-            BUCKETS[l.bucket]
+        use crate::texture_budget::layer_bytes;
+        let png = png(1024, 0);
+        // The white and the question mark, then `n` of 1024 pixels, the rest
+        // of 512, then of 256.
+        let sides = |most: u64| {
+            let mut t = Textures::new(&std::env::temp_dir());
+            t.set_budget(Budget::of(most + 2 * layer_bytes(0)));
+            t.preload_bytes((0..5).map(|i| (format!("{i}"), png.clone())).collect());
+            t.wait();
+            [0, 1, 2, 3, 4].map(|i| {
+                let id = t.lookup_path(&i.to_string()).unwrap();
+                assert_eq!(t.size_of(id), (1024, 1024), "laid out by its own size");
+                let side = BUCKETS[t.places.at(id as usize).bucket];
+                let l = &t.layers[id as usize];
+                assert_eq!(l.mips[0].len(), (side as usize).pow(2) * 4);
+                assert!(t.ready.contains(&(id as usize, id)), "it shows");
+                side
+            })
         };
-        assert_eq!([0, 1, 4].map(|i| side(&t, i)), [1024, 256, 256]);
-        assert!(fio_sim::pictures::told().iter().any(|l| l.contains("no larger than 256 pixels")));
+        let [small, middle, large] = [2, 3, 4].map(layer_bytes);
+        assert_eq!(sides(5 * large), [1024; 5]);
+        assert_eq!(sides(2 * large + 3 * middle), [1024, 1024, 512, 512, 512]);
+        assert_eq!(sides(middle + 4 * small), [512, 256, 256, 256, 256]);
+        assert_eq!(sides(0), [256; 5], "none below 256 pixels");
+        assert!(fio_sim::pictures::told()
+            .iter()
+            .any(|l| l.contains("are shown smaller than they are")));
+    }
+
+    /// The budget falls after the pictures were asked for, or decoded, or is
+    /// small from the start: the same pixels in the same places.
+    #[test]
+    fn it_does_not_matter_when_the_budget_is_known() {
+        let of = |when: usize| {
+            let mut t = Textures::new(&std::env::temp_dir());
+            let small = || Budget::of(14 << 20);
+            if when == 0 {
+                t.set_budget(small());
+            }
+            let sides = [1024, 256, 2000, 512, 100, 1024];
+            let files = sides.iter().enumerate();
+            t.preload_bytes(
+                files
+                    .map(|(i, &s)| (format!("{i}"), png(s, i as u8)))
+                    .collect(),
+            );
+            if when == 1 {
+                t.set_budget(small());
+            }
+            t.wait();
+            if when == 2 {
+                t.set_budget(small());
+            }
+            let mips: Vec<_> = t.layers.iter().map(|l| l.mips.clone()).collect();
+            (t.places.all().to_vec(), mips)
+        };
+        let first = of(0);
+        assert!(first.0.iter().any(|p| p.bucket == 4) && first.0.iter().any(|p| p.bucket == 3));
+        assert!(of(1) == first && of(2) == first);
     }
 
     /// A strip's smaller levels are averaged along its stretched side and
@@ -894,7 +1185,9 @@ mod tests {
         assert_eq!(stretch_bits(300, 300), 0);
         // 64 x 64 from 64 x 8: columns black and white by eights, rows by ones.
         let px = |f: &dyn Fn(usize, usize) -> bool| -> Vec<u8> {
-            (0..64 * 64).flat_map(|i| [if f(i % 64, i / 64) { 200 } else { 0 }, 0, 0, 255]).collect()
+            (0..64 * 64)
+                .flat_map(|i| [if f(i % 64, i / 64) { 200 } else { 0 }, 0, 0, 255])
+                .collect()
         };
         let mut m = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
         let whole = m.clone();
@@ -903,7 +1196,9 @@ mod tests {
         let mut m = mip_chain(px(&|_, y| y / 8 % 2 == 0), 64);
         unstretch(&mut m, 64, (64, 8));
         assert_eq!(m[0][0], 200, "the largest level stands");
-        assert!(m[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0]) && p[3] == 255));
+        assert!(m[1]
+            .chunks_exact(4)
+            .all(|p| (75..=125).contains(&p[0]) && p[3] == 255));
         let mut t = mip_chain(px(&|x, _| x / 8 % 2 == 0), 64);
         unstretch(&mut t, 64, (8, 64));
         assert!(t[1].chunks_exact(4).all(|p| (75..=125).contains(&p[0])));
@@ -990,7 +1285,7 @@ mod tests {
     fn a_picture_loading_is_a_question_mark_even_before_the_first_upload() {
         let root = std::path::PathBuf::from(format!("{}/../../..", env!("CARGO_MANIFEST_DIR")));
         let mut t = Textures::new(&root);
-        let l = &t.layers[LOADING as usize];
+        let l = t.places.at(LOADING as usize);
         assert_eq!(t.map[LOADING as usize], texture_id(l.bucket, l.index));
         let path = "assets/sprites/monsters/human/idle_1.png";
         t.preload_paths([path]);
@@ -1007,18 +1302,24 @@ mod tests {
         let (id, size) = t.lookup("Dev/256.jpg").unwrap();
         assert_ne!(id, MISSING);
         assert_eq!(size, (256, 256));
-        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "while decoding");
+        assert_eq!(
+            t.map[id as usize], t.map[LOADING as usize],
+            "while decoding"
+        );
         t.wait();
         // The renderer drains `ready`, uploads, then maps the id.
         let ready = std::mem::take(&mut t.ready);
         let &(layer, rid) = ready.iter().find(|(_, r)| *r == id).expect("decoded");
         assert!(!t.layers[layer].mips.is_empty());
-        assert_eq!(t.map[id as usize], t.map[LOADING as usize], "until uploaded");
+        assert_eq!(
+            t.map[id as usize], t.map[LOADING as usize],
+            "until uploaded"
+        );
         let v = t.map_version;
         t.uploaded(layer, rid);
         assert_eq!(
             t.map[id as usize],
-            texture_id(t.layers[layer].bucket, t.layers[layer].index)
+            texture_id(t.places.at(layer).bucket, t.places.at(layer).index)
         );
         assert!(t.map_version > v);
     }

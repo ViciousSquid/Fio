@@ -19,6 +19,7 @@
 //! Both fade into the distance fog and are not drawn past the view distance.
 //! While a volume is shown its clock moves every drawn frame, as water's.
 
+use fio_app::drawn::{self, Begin as _, Draw as _};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -58,9 +59,9 @@ struct Volume {
 
 pub struct FogVolumes {
     /// `[classic, hd]`, as every pair here.
-    standard: [wgpu::RenderPipeline; 2],
-    volumetric: [wgpu::RenderPipeline; 2],
-    bake: wgpu::RenderPipeline,
+    standard: [crate::later::RenderPipeline; 2],
+    volumetric: [crate::later::RenderPipeline; 2],
+    bake: crate::later::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     bake_layout: wgpu::BindGroupLayout,
     bake_bind: Option<wgpu::BindGroup>,
@@ -75,10 +76,13 @@ pub struct FogVolumes {
     volumes: Vec<Volume>,
     lit: BTreeMap<u32, Lit>,
     lights_seen: (u64, u64, u64),
-    /// `(see_through.version, filtered_version)` taken.
+    /// The fog's version and `filtered_version` taken.
     seen: Option<(u64, u64)>,
     started: std::time::Instant,
     version: u64,
+    /// Moves when `volumes` are made again, and their order back to front.
+    made: u64,
+    order: super::Order,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -214,10 +218,10 @@ impl FogVolumes {
         over.depth_compare = Some(wgpu::CompareFunction::Always);
         let pipe = |fs: &str, format: wgpu::TextureFormat| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("fog volume"),
                     layout: Some(&pl),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("fog_vs"),
                         compilation_options: Default::default(),
@@ -227,7 +231,7 @@ impl FogVolumes {
                             attributes: &wgpu::vertex_attr_array![0 => Float32x3],
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(fs),
                         compilation_options: Default::default(),
@@ -251,16 +255,16 @@ impl FogVolumes {
         let bake_pl = b.layout("fog bake", &[&bake_layout]);
         let bake = b
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("fog bake"),
                 layout: Some(&bake_pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &bake_module,
                     entry_point: Some("fog_bake_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &bake_module,
                     entry_point: Some("fog_bake_fs"),
                     compilation_options: Default::default(),
@@ -314,6 +318,8 @@ impl FogVolumes {
             seen: None,
             started: std::time::Instant::now(),
             version: 0,
+            made: 0,
+            order: Default::default(),
         }
     }
 
@@ -433,10 +439,14 @@ impl ScenePass for FogVolumes {
             s.scene.effects.lights_version,
             s.scene.effects.lamps_version,
         );
-        let key = (s.scene.see_through.version, s.scene.filtered_version);
+        let key = (
+            s.scene.see_through.versions[fio_app::see_through::Kind::Fog as usize],
+            s.scene.filtered_version,
+        );
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.version += 1;
+            self.made += 1;
             self.rebuild(s);
         }
         if self.volumes.is_empty() {
@@ -472,10 +482,18 @@ impl ScenePass for FogVolumes {
     /// Bake the lamps into the volumes a light, their box or the renderer
     /// changed for: one slice a pass, the instance naming volume and slice.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        // Python draws them in row order; a volume seen through another
+        // blends right only behind it, so: back to front, ties in row order.
+        let (eye, volumes) = (view.cam.pos, &self.volumes);
+        let far = |i: usize| {
+            (0..3)
+                .map(|k| (volumes[i].centre[k] - f64::from(eye[k])).powi(2))
+                .sum()
+        };
+        self.order.make(eye, self.made, volumes.len(), far);
         let (Some(bind), Some(table)) = (self.bake_bind.as_ref(), self.table.as_ref()) else {
             return;
         };
-        fio_prof::count::rows(self.volumes.len());
         for (i, v) in self.volumes.iter().enumerate() {
             let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else {
                 continue;
@@ -510,7 +528,7 @@ impl ScenePass for FogVolumes {
                         },
                     })
                 };
-                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("fog bake"),
                     color_attachments: &[attach(&lit.views[0]), attach(&lit.views[1])],
                     ..Default::default()
@@ -521,31 +539,17 @@ impl ScenePass for FogVolumes {
                 }
                 pass.set_bind_group(3, bind, &[]);
                 let at = i as u32 * NZ as u32 + z;
-                pass.draw(0..3, at..at + 1);
+                pass.draw_list(0..3, at..at + 1);
             }
         }
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         let Some(verts) = &self.verts else { return };
+        drawn::brushes(self.volumes.len());
         pass.set_vertex_buffer(0, verts.slice(..));
-        // Python draws them in row order; a volume seen through another
-        // blends right only behind it, so: back to front, ties in row order.
-        let cam = view.cam.pos.map(f64::from);
-        let mut order: Vec<(f64, u32, &Volume)> = self
-            .volumes
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                (
-                    (0..3).map(|k| (v.centre[k] - cam[k]).powi(2)).sum(),
-                    i as u32,
-                    v,
-                )
-            })
-            .collect();
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
-        for (_, i, v) in order {
+        for &i in self.order.of(view.cam.pos, self.made) {
+            let v = &self.volumes[i as usize];
             pass.set_bind_group(3, &v.bind, &[]);
             let pipes = if v.volumetric {
                 &self.volumetric
@@ -553,7 +557,7 @@ impl ScenePass for FogVolumes {
                 &self.standard
             };
             pass.set_pipeline(&pipes[view.hd as usize]);
-            pass.draw(v.verts.clone(), i..i + 1);
+            pass.draw_list(v.verts.clone(), i..i + 1);
         }
     }
 }

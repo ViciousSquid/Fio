@@ -14,10 +14,11 @@
 //! simulation changed it.
 
 use super::{Build, ScenePass, Stage, Sync, View};
+use fio_app::drawn::Draw as _;
 
 pub struct Sprites {
-    classic: wgpu::RenderPipeline,
-    hd: wgpu::RenderPipeline,
+    classic: crate::later::RenderPipeline,
+    hd: crate::later::RenderPipeline,
     buf: wgpu::Buffer,
     count: u32,
     /// `scene.sprites.version` uploaded.
@@ -28,15 +29,15 @@ pub struct Sprites {
     mirror_ranges: Vec<std::ops::Range<u32>>,
     mirror_seen: Option<u64>,
     /// Play's billboards: rockets (additive), then projectiles (blended).
-    add_classic: wgpu::RenderPipeline,
-    add_hd: wgpu::RenderPipeline,
+    add_classic: crate::later::RenderPipeline,
+    add_hd: crate::later::RenderPipeline,
     play_buf: wgpu::Buffer,
     rockets: u32,
     play_count: u32,
     play_seen: Option<u64>,
     /// The bullet marks' cubes.
-    mark_classic: wgpu::RenderPipeline,
-    mark_hd: wgpu::RenderPipeline,
+    mark_classic: crate::later::RenderPipeline,
+    mark_hd: crate::later::RenderPipeline,
     mark_buf: wgpu::Buffer,
     mark_vertices: u32,
     marks_seen: Option<u64>,
@@ -87,10 +88,10 @@ impl Sprites {
         ];
         let pipe = |entry: &str, format: wgpu::TextureFormat, blend: wgpu::BlendState| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("sprites"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("sprite_vs"),
                         compilation_options: Default::default(),
@@ -101,7 +102,7 @@ impl Sprites {
                             attributes: &attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),
@@ -131,10 +132,10 @@ impl Sprites {
         let mark_attrs = wgpu::vertex_attr_array![0 => Float32x3];
         let mark_pipe = |entry: &str, format: wgpu::TextureFormat| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("bullet marks"),
                     layout: Some(&layout),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("mark_vs"),
                         compilation_options: Default::default(),
@@ -144,7 +145,7 @@ impl Sprites {
                             attributes: &mark_attrs,
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),
@@ -208,15 +209,29 @@ impl ScenePass for Sprites {
         );
         if self.seen != Some(version) {
             self.seen = Some(version);
-            let instances = std::mem::take(&mut s.scene.sprites.instances);
-            upload(
-                s,
-                &mut self.buf,
-                "sprites",
-                bytemuck::cast_slice(&instances),
-            );
+            let sprites = &mut s.scene.sprites;
+            let changed = sprites.take_changed();
+            let instances = sprites.instances();
             self.count = instances.len() as u32;
-            s.scene.sprites.instances = instances;
+            let data: &[u8] = bytemuck::cast_slice(instances);
+            let size = std::mem::size_of::<fio_app::sprites::SpriteInstance>();
+            let whole = data.len() as u64 > self.buf.size();
+            if whole {
+                self.buf =
+                    vertex_buffer(s.device, "sprites", (data.len() as u64).next_power_of_two());
+            }
+            // Those written since; all into a new buffer.
+            let (a, b) = match whole {
+                true => (0, data.len()),
+                false => (
+                    changed.start.min(instances.len()) * size,
+                    changed.end.min(instances.len()) * size,
+                ),
+            };
+            if a < b {
+                s.queue.write_buffer(&self.buf, a as u64, &data[a..b]);
+                s.uploaded += b - a;
+            }
         }
         let mirrored = s.scene.sprites.mirrored_version;
         if self.mirror_seen != Some(mirrored) {
@@ -283,7 +298,7 @@ impl ScenePass for Sprites {
         if !rows.is_empty() {
             pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(0..4, rows);
+            pass.draw_strip(0..4, rows);
         }
         if self.mark_vertices > 0 {
             pass.set_pipeline(if view.hd {
@@ -292,7 +307,7 @@ impl ScenePass for Sprites {
                 &self.mark_classic
             });
             pass.set_vertex_buffer(0, self.mark_buf.slice(..));
-            pass.draw(0..self.mark_vertices, 0..1);
+            pass.draw_list(0..self.mark_vertices, 0..1);
         }
         if self.play_count > 0 {
             pass.set_vertex_buffer(0, self.play_buf.slice(..));
@@ -302,11 +317,11 @@ impl ScenePass for Sprites {
                 } else {
                     &self.add_classic
                 });
-                pass.draw(0..4, 0..self.rockets);
+                pass.draw_strip(0..4, 0..self.rockets);
             }
             if self.play_count > self.rockets {
                 pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
-                pass.draw(0..4, self.rockets..self.play_count);
+                pass.draw_strip(0..4, self.rockets..self.play_count);
             }
         }
     }

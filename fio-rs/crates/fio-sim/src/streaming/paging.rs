@@ -32,6 +32,13 @@
 //!   that is late is waited for. What a tick computes does not depend on
 //!   when the disk answered.
 //!
+//! A player who is put elsewhere in one tick would have to wait, so what is
+//! round the places known of beforehand is read ahead ([`Paging::know`]):
+//! where one who is dead or falling out of the map starts again, and the far
+//! side of each portal and teleport trigger a player is near. Only a jump
+//! nobody could tell of (a script's, the console's) is waited for, and what
+//! is switched on at once is read before what is further off.
+//!
 //! The rows stay because the editor's World is the one Play runs on: Stop
 //! puts every record back.
 
@@ -42,7 +49,7 @@ use std::sync::atomic::Ordering;
 use fio_json::{Key, Map, Value};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::{FastMap, FastSet};
-use fio_world::spatial::{cells_within, Cell};
+use fio_world::spatial::{cells_in, cells_within, Cell};
 use fio_world::{ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
@@ -76,6 +83,8 @@ const TELEPORT: f64 = 12_000.0;
 /// Objects looked at to be taken out a tick: the world empties over the
 /// first seconds of Play, not in one long tick.
 const OUT_PER_TICK: usize = 512;
+/// Objects whose strings are read a tick when `names` is gathered again.
+const NAMED_PER_TICK: usize = 2048;
 /// Objects asked for in one request.
 const ASK: usize = 1024;
 
@@ -86,6 +95,16 @@ pub struct PagingOptions {
     /// The map's file: where a record the store cannot give back is read
     /// again.
     pub map: Option<PathBuf>,
+}
+
+/// The ground `[x0, z0, x1, z1]` from which a player may be put at a place.
+pub(crate) type Way = ([f64; 4], [f64; 2]);
+
+/// Whether `p` is over the ground `from`, or no further than `reach` from it.
+fn within(from: [f64; 4], p: &[f64; 3], reach: f64) -> bool {
+    let dx = (from[0] - p[0]).max(p[0] - from[2]).max(0.0);
+    let dz = (from[1] - p[2]).max(p[2] - from[3]).max(0.0);
+    dx * dx + dz * dz <= reach * reach
 }
 
 /// Where a record is.
@@ -134,6 +153,10 @@ pub(crate) struct Paging {
     /// The World has been edited from outside: `names` is gathered again
     /// before anything more goes.
     stale: bool,
+    /// That, some objects a tick: the names so far, how many objects have
+    /// been read, and the World's epoch, in which their rows stay theirs.
+    /// (What the simulation writes meanwhile it might write after, too.)
+    gathering: Option<(Names, usize, u64)>,
     /// Objects someone outside the simulation holds (the editor's
     /// selection), and names it has used: they stay.
     held: FastSet<ObjectRef>,
@@ -142,10 +165,19 @@ pub(crate) struct Paging {
     lights_stay: bool,
     brushes: Vec<State>,
     things: Vec<State>,
-    /// How many of the wanted cells each brush is filed in, by slot.
-    brush_want: Vec<u16>,
-    /// The cells whose objects are kept or brought to memory.
+    /// The cells whose objects are kept or brought to memory: those round
+    /// the players, and those round the places they may be put.
     wanted: FastSet<Cell>,
+    round: FastSet<Cell>,
+    known: FastSet<Cell>,
+    /// Where players are about to start again, as `known` was worked out for.
+    starts: Vec<[f64; 3]>,
+    /// The teleport triggers: the ground each covers and where it leads.
+    teleports: Vec<Way>,
+    /// Where the portals and triggers lead that a player was near.
+    leads: Vec<[f64; 2]>,
+    /// A player has moved since `known` was worked out.
+    strode: bool,
     near: f64,
     far: f64,
     /// Where `wanted` was worked out for.
@@ -170,6 +202,11 @@ struct Names {
     words: FastSet<Box<str>>,
     /// Strings of more than one word, for names that have spaces.
     phrases: Vec<Box<str>>,
+    /// Where each of the first `listed` phrases has a character that is no
+    /// word's, by what it says from there on: `(phrase, byte)`. A name with
+    /// such a character is found by its first, not by reading the phrases.
+    breaks: Vec<(u32, u32)>,
+    listed: usize,
 }
 
 fn is_word(c: char) -> bool {
@@ -193,10 +230,40 @@ impl Names {
         self.phrases.push(s.into());
     }
 
-    fn holds(&self, name: &str) -> bool {
-        !name.is_empty()
-            && (self.words.contains(name)
-                || name.contains(|c| !is_word(c)) && self.phrases.iter().any(|p| p.contains(name)))
+    /// Whether a string is `name`, has it for a word, or (a name that is more
+    /// than a word) has it anywhere in it.
+    fn holds(&mut self, name: &str) -> bool {
+        if name.is_empty() || self.words.contains(name) {
+            return !name.is_empty();
+        }
+        let Some(at) = name.find(|c| !is_word(c)) else {
+            return false;
+        };
+        self.list();
+        let (head, tail) = name.split_at(at);
+        let from = |&(p, i): &(u32, u32)| self.phrases[p as usize].split_at(i as usize);
+        let first = self.breaks.partition_point(|b| from(b).1 < tail);
+        self.breaks[first..]
+            .iter()
+            .map(from)
+            .take_while(|(_, after)| after.starts_with(tail))
+            .any(|(before, _)| before.ends_with(head))
+    }
+
+    /// The phrases that came since the last look, in `breaks`.
+    fn list(&mut self) {
+        if self.listed == self.phrases.len() {
+            return;
+        }
+        for (p, phrase) in self.phrases.iter().enumerate().skip(self.listed) {
+            let breaks = phrase.char_indices().filter(|c| !is_word(c.1));
+            self.breaks
+                .extend(breaks.map(|(i, _)| (p as u32, i as u32)));
+        }
+        self.listed = self.phrases.len();
+        let phrases = &self.phrases;
+        let after = |&(p, i): &(u32, u32)| &phrases[p as usize][i as usize..];
+        self.breaks.sort_unstable_by(|a, b| after(a).cmp(after(b)));
     }
 }
 
@@ -365,6 +432,7 @@ impl Paging {
         root: &Path,
         options: &PagingOptions,
         players: Players,
+        teleports: Vec<Way>,
     ) -> std::io::Result<Paging> {
         fio_prof::scope!("paging start");
         let store = PageStore::new(&options.store)?;
@@ -373,13 +441,19 @@ impl Paging {
             map: options.map.clone(),
             names: Names::default(),
             stale: false,
+            gathering: None,
             held: FastSet::default(),
             kept: Vec::new(),
             lights_stay: false,
             brushes: vec![State::default(); cells.brush_handles.len()],
             things: vec![State::default(); cells.thing_handles.len()],
-            brush_want: vec![0; cells.brush_handles.len()],
             wanted: FastSet::default(),
+            round: FastSet::default(),
+            known: FastSet::default(),
+            starts: Vec::new(),
+            teleports,
+            leads: Vec::new(),
+            strode: true,
             near: 0.0,
             far: 0.0,
             at: Vec::new(),
@@ -394,30 +468,39 @@ impl Paging {
         };
         p.near = cells.deactivation_radius.max(0.0) + AHEAD;
         p.far = p.near + SLACK;
-        p.gather_names(world, root);
+        p.gather_names(world, root, usize::MAX);
         p.look(cells, players);
         p.queue_all(cells);
         Ok(p)
     }
 
-    /// Everything the map's strings may mean, with the whole World here.
-    fn gather_names(&mut self, world: &World, root: &Path) {
+    /// Everything the map's strings may mean, with the whole World here:
+    /// the strings of the next `most` objects. Whether that was all of them.
+    fn gather_names(&mut self, world: &World, root: &Path, most: usize) -> bool {
         fio_prof::scope!("paging names");
-        let mut names = Names::default();
-        // What any record says, but a thing's own name, id and kind. A
-        // brush that may go names nothing.
-        let mut found = Vec::new();
-        for v in world.level_values() {
-            strings(v, &mut found);
-        }
-        // Read on every core, a run of rows at a time.
-        const RUN: usize = 2048;
-        let (nt, nb) = (world.things.len(), world.brushes.len());
-        let runs = |n: usize| n.div_ceil(RUN);
-        let read = fio_par::map_range(runs(nt) + runs(nb), 2, |i| {
+        let begun = self.gathering.take().filter(|g| g.2 == world.epoch);
+        let (mut names, from, epoch) = begun.unwrap_or_else(|| {
+            let mut names = Names::default();
+            // What any record says, but a thing's own name, id and kind. A
+            // brush that may go names nothing.
             let mut found = Vec::new();
-            if let Some(i) = i.checked_sub(runs(nt)) {
-                for rec in &world.brushes.records[i * RUN..nb.min((i + 1) * RUN)] {
+            for v in world.level_values() {
+                strings(v, &mut found);
+            }
+            found.into_iter().for_each(|s| names.add(s));
+            (names, 0, world.epoch)
+        });
+        // Read on every core, a run of objects at a time: the things, then
+        // the brushes.
+        const RUN: usize = 512;
+        let (nt, nb) = (world.things.len(), world.brushes.len());
+        let to = from.saturating_add(most).min(nt + nb);
+        let read = fio_par::map_range((to - from).div_ceil(RUN), 2, |i| {
+            let mut found = Vec::new();
+            let first = from + i * RUN;
+            for o in first..to.min(first + RUN) {
+                if let Some(r) = o.checked_sub(nt) {
+                    let rec = &world.brushes.records[r];
                     if plain_brush(rec) {
                         continue;
                     }
@@ -426,15 +509,13 @@ impl Paging {
                             strings(v, &mut found);
                         }
                     }
-                }
-            } else {
-                for r in i * RUN..nt.min((i + 1) * RUN) {
-                    for (k, v) in world.things.props[r].iter() {
+                } else {
+                    for (k, v) in world.things.props[o].iter() {
                         if !matches!(k.as_str(), "name" | "id" | "type") {
                             strings(v, &mut found);
                         }
                     }
-                    let io = world.things.io[r].iter();
+                    let io = world.things.io[o].iter();
                     io.for_each(|v| strings(v, &mut found));
                 }
             }
@@ -442,16 +523,18 @@ impl Paging {
             found.dedup();
             found
         });
-        found.extend(read.into_iter().flatten());
-        found.sort_unstable();
-        found.dedup();
-        found.into_iter().for_each(|s| names.add(s));
+        read.into_iter().flatten().for_each(|s| names.add(s));
+        if to < nt + nb {
+            self.gathering = Some((names, to, epoch));
+            return false;
+        }
         add_cutscenes(&mut names, root);
         let sky = |r: usize| world.things.props[r].contains_key(crate::sky_cycle::PROPERTY);
         self.lights_stay = (0..world.things.len()).any(sky);
         self.kept.iter().for_each(|k| names.add(k));
         self.names = names;
         self.stale = false;
+        true
     }
 
     /// Queue every object no wanted cell holds, a cell's objects together
@@ -491,7 +574,17 @@ impl Paging {
     /// Whether some wanted cell holds `o`.
     fn is_wanted(&self, cells: &Cells, o: ObjectRef) -> bool {
         match o {
-            ObjectRef::Brush(h) => self.brush_want.get(h.slot as usize).is_none_or(|&n| n > 0),
+            ObjectRef::Brush(h) => match cells.brush_range.get(h.slot as usize) {
+                Some(&range) => {
+                    let (x0, z0, x1, z1) = range;
+                    let many = (x1 - x0 + 1).saturating_mul(z1 - z0 + 1);
+                    match many > self.wanted.len() as i64 {
+                        true => self.wanted.iter().any(|&c| super::in_range(range, c)),
+                        false => cells_in(range).any(|c| self.wanted.contains(&c)),
+                    }
+                }
+                None => true,
+            },
             ObjectRef::Thing(h) => match cells.filing.get(h.slot as usize) {
                 Some(Filing::Point) => {
                     let id = cells.thing_cell[h.slot as usize];
@@ -552,11 +645,12 @@ impl Paging {
     /// Once a tick: when a player has moved, work out again which cells
     /// are wanted; what comes into them is asked for, what leaves is queued.
     pub fn look(&mut self, cells: &Cells, players: Players) {
+        fio_prof::scope!("paging look");
         while let Some(reply) = self.store.poll() {
             self.take(reply);
         }
         // Where each is, and where a fast one will be in a second.
-        let mut ahead = [[0.0f64; 4]; crate::players::MAX_PLAYERS];
+        let mut ahead = [[0.0f64; 4]; super::play::MOST_PLACES];
         let ahead = &mut ahead[..players.len()];
         for (i, (to, p)) in ahead.iter_mut().zip(players).enumerate() {
             let (px, pz) = (p[0], p[2]);
@@ -592,33 +686,76 @@ impl Paging {
             now.extend(
                 within(px, pz, self.far)
                     .into_iter()
-                    .filter(|c| self.wanted.contains(c)),
+                    .filter(|c| self.round.contains(c)),
             );
         }
+        self.round = now;
+        self.strode = true;
+        self.want(cells, players);
+    }
+
+    /// After [`Paging::look`]: players are about to start again at `starts`,
+    /// and the portals lead as `portals` says. What a player would find
+    /// there is read ahead. A compare until somebody has moved.
+    pub fn know(
+        &mut self,
+        cells: &Cells,
+        players: Players,
+        starts: &[[f64; 3]],
+        portals: impl Iterator<Item = Way>,
+    ) {
+        let moved = std::mem::take(&mut self.strode);
+        if self.failed || !(moved || self.starts != starts) {
+            return;
+        }
+        if self.starts != starts {
+            self.starts = starts.to_vec();
+        }
+        let mut leads = Vec::new();
+        for (from, to) in self.teleports.iter().copied().chain(portals) {
+            let reach = match self.leads.contains(&to) {
+                true => AHEAD + SLACK,
+                false => AHEAD,
+            };
+            let near = players.iter().any(|p| within(from, p, reach));
+            if near && !leads.contains(&to) {
+                leads.push(to);
+            }
+        }
+        self.leads = leads;
+        // As far as cells are switched on round whoever sees furthest.
+        let far = (0..players.len()).map(|i| cells.radii(i).0);
+        // (Nobody lands on the spot to a unit.)
+        let far = far.fold(0.0, f64::max) + STRIDE;
+        let places = self.starts.iter().map(|s| [s[0], s[2]]);
+        let known: FastSet<Cell> = places
+            .chain(self.leads.iter().copied())
+            .flat_map(|[x, z]| cells_within(&cells.ids, x, z, far, cells.cell_size))
+            .collect();
+        if known != self.known {
+            self.known = known;
+            self.want(cells, players);
+        }
+    }
+
+    /// `wanted` is `round` and `known`: what comes into it is asked for,
+    /// what leaves it is queued.
+    fn want(&mut self, cells: &Cells, players: Players) {
+        let now: FastSet<Cell> = self.round.union(&self.known).copied().collect();
         let mut coming: Vec<Cell> = now.difference(&self.wanted).copied().collect();
         let mut going: Vec<Cell> = self.wanted.difference(&now).copied().collect();
         coming.sort_unstable();
         going.sort_unstable();
         self.wanted = now;
-        let mut ask = Vec::new();
-        for c in coming {
-            let id = cells.ids[&c] as usize;
-            for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] += 1;
-                ask.extend(cells.brush_handle(s).map(ObjectRef::Brush));
-            }
-            let things = cells.cell_things[id].iter().chain(&cells.cell_lights[id]);
-            ask.extend(
-                things
-                    .filter_map(|&s| cells.thing_handle(s))
-                    .map(ObjectRef::Thing),
-            );
-        }
-        self.ask(ask);
+        // What this very tick may switch on is read first.
+        let (first, rest): (Vec<Cell>, Vec<Cell>) = coming
+            .into_iter()
+            .partition(|&c| cells.in_reach(c, players));
+        self.ask_cells(cells, first);
+        self.ask_cells(cells, rest);
         for c in going {
             let id = cells.ids[&c] as usize;
             for &s in &cells.cell_brushes[id] {
-                self.brush_want[s as usize] -= 1;
                 if let Some(h) = cells.brush_handle(s) {
                     self.left(cells, ObjectRef::Brush(h));
                 }
@@ -629,6 +766,23 @@ impl Paging {
                 }
             }
         }
+    }
+
+    fn ask_cells(&mut self, cells: &Cells, coming: Vec<Cell>) {
+        let mut ask = Vec::new();
+        for c in coming {
+            let id = cells.ids[&c] as usize;
+            for &s in &cells.cell_brushes[id] {
+                ask.extend(cells.brush_handle(s).map(ObjectRef::Brush));
+            }
+            let things = cells.cell_things[id].iter().chain(&cells.cell_lights[id]);
+            ask.extend(
+                things
+                    .filter_map(|&s| cells.thing_handle(s))
+                    .map(ObjectRef::Thing),
+            );
+        }
+        self.ask(ask);
     }
 
     /// What is called `name` (or has it for its id) stays from now on.
@@ -653,6 +807,7 @@ impl Paging {
     /// simulation, all of it here.
     pub fn edited(&mut self) {
         self.stale = true;
+        self.gathering = None;
     }
 
     /// The streaming has parked `o`, wherever it went.
@@ -693,7 +848,7 @@ impl Paging {
 
     /// Whether the record of the parked object `o` says nothing to anyone
     /// until it is switched on again.
-    fn may_go(&self, world: &World, o: ObjectRef) -> bool {
+    fn may_go(&mut self, world: &World, o: ObjectRef) -> bool {
         if self.held.contains(&o) {
             return false;
         }
@@ -747,7 +902,9 @@ impl Paging {
             if world.away() > 0 {
                 return; // the next change from outside brings them back
             }
-            self.gather_names(world, root);
+            if !self.gather_names(world, root, NAMED_PER_TICK) {
+                return;
+            }
         }
         fio_prof::scope!("page out");
         let mut batch = Vec::new();
@@ -1036,6 +1193,109 @@ mod tests {
     use super::*;
 
     /// Letters of more than one byte where a file's ending would be.
+    #[test]
+    fn a_name_with_spaces_is_found_wherever_a_phrase_has_it() {
+        let mut names = Names::default();
+        names.add("open the old gate now");
+        assert!(names.holds("old gate") && names.holds("gate") && !names.holds(""));
+        assert!(!names.holds("red lamp") && !names.holds("red lamp"));
+        assert_eq!(names.listed, 1);
+        names.add("light the red lamp");
+        assert!(names.holds("red lamp") && names.holds("old gate"));
+        assert_eq!(names.listed, 2);
+        // As reading every phrase through would have it.
+        let said = [
+            "Rooms/Halls/D5EA_InTray",
+            "Rooms/Halls/Col_4_-476",
+            "a.b.c",
+            "é 漢 🙂 x",
+            "!player",
+            "  two  spaces ",
+            "gate.",
+        ];
+        said.iter().for_each(|s| names.add(s));
+        let phrases = names.phrases.clone();
+        let mut found = 0;
+        for s in phrases
+            .iter()
+            .map(|p| &**p)
+            .chain(["D5EA/Halls", "c.b", " é"])
+        {
+            let ends: Vec<usize> = s.char_indices().map(|c| c.0).chain([s.len()]).collect();
+            for (i, &from) in ends.iter().enumerate() {
+                for &to in &ends[i + 1..] {
+                    for name in [s[from..to].to_string(), format!("{}/", &s[from..to])] {
+                        let read = names.words.contains(&*name)
+                            || name.contains(|c| !is_word(c))
+                                && phrases.iter().any(|p| p.contains(&*name));
+                        assert_eq!(names.holds(&name), read, "{name:?}");
+                        found += usize::from(read);
+                    }
+                }
+            }
+        }
+        assert!(found > 500, "{found}");
+    }
+
+    /// What the loops left here cost beside the other way, microseconds
+    /// (DATA_LAYOUT.md, "Streaming's waits"). Built for release:
+    /// `cargo test --release -p fio-sim --lib -- --ignored --nocapture ways_and_names`.
+    #[test]
+    #[ignore]
+    fn what_the_ways_and_names_cost() {
+        let time = |f: &mut dyn FnMut() -> usize| {
+            let mut took: Vec<f64> = (0..41)
+                .map(|_| {
+                    let from = std::time::Instant::now();
+                    (0..100).for_each(|_| _ = std::hint::black_box(f()));
+                    from.elapsed().as_secs_f64() * 1e4
+                })
+                .collect();
+            took.sort_by(f64::total_cmp);
+            took[20]
+        };
+        println!("ways: | all looked at | filed by cell");
+        for n in [10, 100, 1000, 10_000] {
+            let ways: Vec<Way> = (0..n)
+                .map(|i| {
+                    let (x, z) = ((i % 100) as f64 * 700.0, (i / 100) as f64 * 700.0);
+                    ([x, z, x + 64.0, z + 64.0], [x, z])
+                })
+                .collect();
+            let mut filed: FastMap<Cell, Vec<usize>> = FastMap::default();
+            for (i, w) in ways.iter().enumerate() {
+                let cell = fio_world::spatial::cell_of_point(w.0[0], w.0[1], 512.0);
+                filed.entry(cell).or_default().push(i);
+            }
+            let p = [350.0, 0.0, 350.0];
+            let mut all = || ways.iter().filter(|w| within(w.0, &p, AHEAD)).count();
+            let mut some = || {
+                let round = (-1..=2).flat_map(|x| (-1..=2).map(move |z| (x, z)));
+                let near = round.filter_map(|c| filed.get(&c)).flatten();
+                near.filter(|&&i| within(ways[i].0, &p, AHEAD)).count()
+            };
+            println!(
+                "{n:>6} | {:>8.3} | {:>8.3}",
+                time(&mut all),
+                time(&mut some)
+            );
+        }
+        println!("phrases: | read through | found by a break | listing them, once");
+        for n in [10, 100, 1000, 10_000] {
+            let mut names = Names::default();
+            (0..n).for_each(|i| names.add(&format!("Rooms/Halls/D{i}_Light Dark")));
+            let from = std::time::Instant::now();
+            names.list();
+            let listed = from.elapsed().as_secs_f64() * 1e6;
+            let phrases = names.phrases.clone();
+            let name = "Rooms/Office/Desk_7";
+            let mut read = || phrases.iter().filter(|p| p.contains(name)).count();
+            let read = time(&mut read);
+            let found = time(&mut || usize::from(names.holds(name)));
+            println!("{n:>6} | {read:>8.3} | {found:>8.3} | {listed:>8.1}");
+        }
+    }
+
     #[test]
     fn a_name_in_any_letters_names_no_cutscene() {
         let mut names = Names::default();

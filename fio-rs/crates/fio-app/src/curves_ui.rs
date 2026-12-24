@@ -893,9 +893,7 @@ impl App {
         if resp.secondary_clicked() {
             self.ui.curves.menu3d = ptr.and_then(|p| {
                 let (o, d) = ray(p);
-                let (h, _) = fio_editor::pick::pick_face(&self.ed.world, o, d, |o| {
-                    self.ed.view_hidden.contains(&o)
-                })?;
+                let (h, _) = self.ed.face_along(o, d)?;
                 let rec = self.ed.world.brushes.record(h)?;
                 // A brush as in the 2D views: a selected one, not locked.
                 let brush = self.ed.selection.contains(&ObjectRef::Brush(h))

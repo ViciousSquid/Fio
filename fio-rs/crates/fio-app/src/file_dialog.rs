@@ -138,6 +138,16 @@ impl FileDialog {
         self
     }
 
+    /// The kind picked now.
+    pub fn kind(&self) -> usize {
+        self.kind
+    }
+
+    #[cfg(test)]
+    pub fn kinds(&self) -> &[FileKind] {
+        &self.kinds
+    }
+
     #[cfg(test)]
     fn folder(&self) -> &Path {
         &self.folder

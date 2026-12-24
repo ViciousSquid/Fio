@@ -30,13 +30,13 @@ use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::{Map, Value};
 use fio_math::{DVec3, Vec3};
 use fio_physics::SpatialGrid;
-use fio_world::{Handle, World};
+use fio_world::{Handle, Kind, World};
 
 use crate::blow::{lands, Blow};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::facing::face_direction;
-use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
+use crate::host::{MonsterHost, PlayerView, ProjectileSpawn};
 use crate::nearest::{nearest_enemy_of, nearest_enemy_rows, Field};
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
@@ -1741,7 +1741,7 @@ impl MonsterAi {
         if let Some(named) = target_entity.filter(|&h| ally && h != thing) {
             let row = cx.world.things.row(named).expect("found");
             let p = &cx.world.things.props[row];
-            if &*cx.world.things.kind[row] == MONSTER_KIND && !cx.world.things.hidden(row) {
+            if cx.world.things.kinds[row] == Kind::Monster && !cx.world.things.hidden(row) {
                 if truthy(p, "dead") {
                     pop_prop(cx.world, thing, "target_name");
                     override_target = None;

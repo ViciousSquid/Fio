@@ -203,7 +203,6 @@ pub fn plan(mirrors: &[Mirror], eye: P3, far: f64) -> Vec<Node> {
     let mut found: Vec<Node> = Vec::new();
     let mut open: Vec<(f64, Node)> = Vec::new();
     let look = |open: &mut Vec<(f64, Node)>, eye: P3, parent: Option<(usize, usize, f64)>| {
-        fio_prof::count::rows(mirrors.len());
         for (i, m) in mirrors.iter().enumerate() {
             if m.height(eye) <= CLIP_OFF {
                 continue;
@@ -322,7 +321,7 @@ pub struct Mirrors {
     /// Moves when `near` or `nodes` change.
     pub version: u64,
     /// The scene generation `all` was read at.
-    seen: Option<u64>,
+    pub(crate) seen: Option<u64>,
 }
 
 impl Scene {
@@ -330,7 +329,6 @@ impl Scene {
     /// [`Scene::sync`] and [`Scene::sync_brush_poses`], before the entities.
     /// With split screen's second eye (`Scene::eye2`), its own follow.
     pub fn sync_mirrors(&mut self, eye: P3, far: f64) {
-        let _stage = fio_prof::count::stage("mirrors");
         if self.mirrors.seen != Some(self.generation) {
             self.mirrors.seen = Some(self.generation);
             self.mirrors.all = group(self.mirror_triangles().into_iter());

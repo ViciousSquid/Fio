@@ -76,8 +76,8 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
     };
     assert_eq!(
         // (Each scene's versions count from a place of its own.)
-        (x.brushes_drawn, x.lights_version as u32),
-        (y.brushes_drawn, y.lights_version as u32),
+        (x.brushes_drawn(), x.lights_version as u32),
+        (y.brushes_drawn(), y.lights_version as u32),
         "{at}"
     );
     assert!(bits(x) == bits(y), "{at}: triangles");
@@ -92,14 +92,9 @@ fn same(at: &str, a: &Side, b: &Side, x: &Scene, y: &Scene) {
     let lights = |side: &Side, s: &Scene| -> Vec<String> {
         let t = &side.ed.world.things;
         let hidden = fio_world::store::thing_flags::HIDDEN;
-        let on = |slot: usize| {
-            t.slot_row(slot as u32)
-                .is_some_and(|r| t.flags[r] & hidden == 0)
-        };
-        let rows = s.lights.iter().zip(&s.light_shadows).enumerate();
-        rows.filter(|(i, _)| on(*i))
-            .map(|(i, l)| format!("{i} {l:?}"))
-            .collect()
+        let on = |slot: u32| t.slot_row(slot).is_some_and(|r| t.flags[r] & hidden == 0);
+        let rows = s.lights.iter().filter(|l| on(l.slot));
+        rows.map(|l| format!("{l:?}")).collect()
     };
     assert_eq!(lights(a, x), lights(b, y), "{at}");
 }
@@ -139,6 +134,6 @@ fn the_scene_is_the_same_from_the_disk() {
     }
     let mut fresh = Scene::new();
     fresh.sync(&mut b.ed.world, &[]);
-    assert_eq!(b.scene.brushes_drawn, fresh.brushes_drawn);
+    assert_eq!(b.scene.brushes_drawn(), fresh.brushes_drawn());
     same("after Stop", &a, &b, &a.scene, &b.scene);
 }
