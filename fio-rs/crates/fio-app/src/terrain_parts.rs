@@ -453,4 +453,29 @@ mod tests {
         app.set_component_mode(ComponentMode::Object);
         assert!(!app.parts_3d(&cam, rect, Some(q), &DOWN));
     }
+    /// Review, REVIEW.md: on a terrain at Scale 2x a point goes as far as
+    /// the pointer does, not twice as far.
+    #[test]
+    fn a_scaled_terrains_point_goes_as_far_as_the_pointer() {
+        for scale in [1.0, 2.0] {
+            let mut app = app(&format!("terrain-parts-scale-{scale}"));
+            app.edit_terrain(0, "Scale", 0, |r| fio_sim::terrain::edit::set_mesh_scale(r, scale));
+            sync(&mut app);
+            app.set_component_mode(ComponentMode::Vertex);
+            let base = high(&mut app, X, 0.0);
+            // Taken up in the front view, at the height of the ground, and
+            // raised 100 units, off the grid.
+            assert!(app.parts_2d(ViewKind::Top, Some([X, 0.0]), 1.0, &DOWN), "chosen from above");
+            let part = app.ui.terrain.parts.chosen[0];
+            assert!(app.parts_2d(ViewKind::Front, Some([X, base]), 1.0, &DOWN));
+            assert_eq!(app.ui.terrain.parts.chosen, [part]);
+            assert!(app.parts_2d(ViewKind::Front, Some([X, base + 100.0]), 1.0, &HELD));
+            assert!(app.parts_2d(ViewKind::Front, Some([X, base + 100.0]), 1.0, &UP));
+            sync(&mut app);
+            let (_, _, grid) = app.parts_of().unwrap();
+            let (_, t) = app.ground_shown().unwrap();
+            let now = grid.point(t, part.at).unwrap()[1];
+            assert!((now - base - 100.0).abs() < 1e-3, "Scale {scale}x: raised {} for 100", now - base);
+        }
+    }
 }

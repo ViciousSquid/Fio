@@ -1,0 +1,41 @@
+
+running 1 test
+the far cells are on the disk: true
+BigWorld_streaming_test walk 1: median 0.0042 mean 0.0125 p99 0.1660 worst 3.5003 ms
+the far cells are on the disk: true
+BigWorld_streaming_test walk 4: median 0.0035 mean 0.0100 p99 0.1377 worst 3.0515 ms
+the far cells are on the disk: true
+BigWorld_streaming_test walk 8: median 0.0042 mean 0.0130 p99 0.1771 worst 3.3933 ms
+the far cells are on the disk: true
+BigWorld_streaming_test rove 1: median 0.0147 mean 0.0602 p99 1.9414 worst 4.1212 ms
+the far cells are on the disk: true
+BigWorld_streaming_test rove 4: median 0.0145 mean 0.0608 p99 1.9504 worst 4.0036 ms
+the far cells are on the disk: true
+BigWorld_streaming_test rove 8: median 0.0141 mean 0.0566 p99 1.8605 worst 3.3434 ms
+the far cells are on the disk: true
+BigWorld_streaming_test pair 1: median 0.0195 mean 0.0684 p99 1.9564 worst 3.6567 ms
+the far cells are on the disk: true
+BigWorld_streaming_test pair 4: median 0.0198 mean 0.0708 p99 1.9650 worst 3.4319 ms
+the far cells are on the disk: true
+BigWorld_streaming_test pair 8: median 0.0191 mean 0.0681 p99 1.9013 worst 3.5701 ms
+the far cells are on the disk: true
+Office_1970s walk 1: median 0.0684 mean 0.1390 p99 0.6520 worst 10.9336 ms
+the far cells are on the disk: true
+Office_1970s walk 4: median 0.0642 mean 0.1338 p99 0.6311 worst 10.5371 ms
+the far cells are on the disk: true
+Office_1970s walk 8: median 0.0552 mean 0.1137 p99 0.5188 worst 9.6344 ms
+the far cells are on the disk: true
+Office_1970s rove 1: median 0.2717 mean 1.1186 p99 20.4697 worst 63.0906 ms
+the far cells are on the disk: true
+Office_1970s rove 4: median 0.2524 mean 1.0833 p99 20.4197 worst 57.1822 ms
+the far cells are on the disk: true
+Office_1970s rove 8: median 0.2848 mean 1.1449 p99 19.6992 worst 58.4201 ms
+the far cells are on the disk: true
+Office_1970s pair 1: median 0.6833 mean 1.8053 p99 16.3826 worst 35.0600 ms
+the far cells are on the disk: true
+Office_1970s pair 4: median 0.6532 mean 1.6442 p99 14.6548 worst 30.5136 ms
+the far cells are on the disk: true
+Office_1970s pair 8: median 0.7062 mean 1.7027 p99 15.5072 worst 33.3262 ms
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 42.17s
+

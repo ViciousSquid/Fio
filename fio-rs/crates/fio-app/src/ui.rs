@@ -23,6 +23,9 @@ pub(crate) mod dock_ui;
 pub(crate) use dock_ui::menu_check;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
+#[cfg(test)]
+#[path = "review_tests.rs"]
+mod review_tests;
 #[path = "hierarchy_tree_ui.rs"]
 mod hierarchy_tree_ui;
 use hierarchy_tree_ui::Outline;
@@ -763,6 +766,10 @@ impl App {
     /// may ask where first; cancelled, `then` is dropped).
     pub(crate) fn save_then(&mut self, then: Option<Pending>) {
         self.sim_home();
+        // Never the game in progress: what is saved is the map.
+        if self.playing() {
+            self.toggle_play();
+        }
         let Some(path) = &self.ed.path else {
             return self.save_as(then);
         };
@@ -776,7 +783,7 @@ impl App {
         self.write_view_filters();
         // At once: New, Open and Exit go ahead after it.
         self.edit_now(Command::Save);
-        if let Some(then) = then.filter(|_| !self.ed.is_modified()) {
+        if let Some(then) = then.filter(|_| !self.ed.is_modified() && !self.nav_unsaved()) {
             self.proceed(then);
         }
     }

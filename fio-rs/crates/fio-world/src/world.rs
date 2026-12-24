@@ -55,6 +55,9 @@ pub struct World {
     pub streaming_off: bool,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
+    /// Bumped whenever a thing is added or removed. A count of things cannot
+    /// tell that one left and another came in the same tick.
+    pub thing_epoch: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
 }
@@ -368,6 +371,7 @@ impl World {
             self.file_id(&id, ObjectRef::Thing(h));
         }
         self.epoch += 1;
+        self.thing_epoch += 1;
         h
     }
 
@@ -411,6 +415,7 @@ impl World {
         }
         self.unfile_id(&id, ObjectRef::Thing(h));
         self.epoch += 1;
+        self.thing_epoch += 1;
         Some(rec)
     }
 
@@ -713,6 +718,10 @@ impl World {
     }
     pub fn subscribe_things(&mut self, watch: u8) -> Cursor {
         self.thing_journal.subscribe(watch)
+    }
+    /// Whether `c` is a live cursor on this world's thing journal.
+    pub fn owns_thing_cursor(&self, c: Cursor) -> bool {
+        self.thing_journal.owns(c)
     }
     pub fn unsubscribe_things(&mut self, c: Cursor) {
         self.thing_journal.unsubscribe(c)

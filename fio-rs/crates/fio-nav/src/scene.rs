@@ -299,7 +299,8 @@ impl Scene {
 
     /// Where a portal's node goes: on the floor in front of it.
     pub fn portal_front(&self, portal: &Portal) -> P3 {
-        let flat = (portal.normal[0].powi(2) + portal.normal[2].powi(2)).sqrt();
+        let [nx, _, nz] = portal.normal;
+        let flat = (nx * nx + nz * nz).sqrt();
         let n = if flat > 1e-3 { [portal.normal[0] / flat, portal.normal[2] / flat] } else { [0.0, 0.0] };
         let at = [portal.pos[0] + n[0] * PORTAL_FRONT, portal.pos[1], portal.pos[2] + n[1] * PORTAL_FRONT];
         [at[0], self.floor(at, 0.0).unwrap_or(portal.pos[1] - portal.height * 0.5), at[2]]

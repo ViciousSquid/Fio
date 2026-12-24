@@ -166,6 +166,9 @@ pub struct Drag {
     /// What the drag reaches: the tiles, and the world rectangle.
     pub touched: BTreeSet<(i64, i64)>,
     pub rect: [f64; 4],
+    /// How many world units one unit of sculpt is: the terrain's Scale and
+    /// height gain multiply it.
+    unit: f64,
 }
 
 impl Drag {
@@ -207,11 +210,13 @@ impl Drag {
             touched: share.iter().flat_map(|s| tiles_of([s.0 .0, s.0 .0, s.0 .1, s.0 .1])).collect(),
             rect: [at(x[0] - 1), at(x[1] + 1), at(z[0] - 1), at(z[1] + 1)],
             share,
+            unit: Some(t.mesh_scale * t.height_gain).filter(|k| k.is_finite() && k.abs() > 1e-9).unwrap_or(1.0),
         }
     }
 
-    /// The sculpt with them `by` higher than they were.
+    /// The sculpt with them `by` world units higher than they were.
     pub fn raised(&self, by: f64) -> Cells {
+        let by = by / self.unit;
         self.each(|was, share| was + by * share)
     }
 

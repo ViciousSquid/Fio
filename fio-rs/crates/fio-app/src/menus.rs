@@ -718,7 +718,18 @@ impl App {
     /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel
     /// when the map has changes, else go ahead.
     pub(crate) fn guard_unsaved(&mut self, then: Pending) {
-        if self.ed.is_modified() {
+        // The map is the editor's, which Play may have on its own thread:
+        // the spare one left here has no changes to ask about.
+        self.sim_home();
+        // (Navigation its file does not hold is unsaved work as well: the
+        // map may have been written when it could not be.)
+        if self.ed.is_modified() || self.nav_unsaved() {
+            // Leave Play first, as closing the window does: "Save" is then
+            // the map as it was made, not the game in progress
+            // (`closeEvent`, `_refuse_file_command_in_play`).
+            if self.playing() {
+                self.toggle_play();
+            }
             self.ui.dialog = Dialog::Unsaved(then);
         } else {
             self.proceed(then);

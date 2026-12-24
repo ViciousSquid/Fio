@@ -50,7 +50,11 @@ pub struct Start {
     pub pos: [f64; 3],
     /// Authored editor angle in degrees (0 = east).
     pub angle: f64,
+    /// Where the start was stored when it was picked. Later a thing before
+    /// it may have left the world: ask `thing` for the row then.
     pub row: usize,
+    /// The start itself, wherever it is stored now.
+    pub thing: fio_world::Handle,
 }
 
 fn creation_key(row_pos: usize, props: &fio_json::Map) -> (u8, i64, usize) {
@@ -100,6 +104,7 @@ pub fn pick_start_named(world: &World, name: Option<&str>) -> Option<Start> {
         pos: t.pos[row].to_array(),
         angle,
         row,
+        thing: t.handle(row),
     })
 }
 
@@ -1239,7 +1244,9 @@ impl PlaySession {
         start.pos[0] += BESIDE * self.players.len() as f64;
         let mut body = spawn(&start);
         body.kill_height = self.kill_height;
-        let arms = crate::combat::Arms::start(world, self.start.row);
+        // The start's own row now: `usize::MAX` (no weapon) once it is gone.
+        let row = world.things.row(self.start.thing).unwrap_or(usize::MAX);
+        let arms = crate::combat::Arms::start(world, row);
         let mut slot = PlayerSlot::new(body, start.pos, arms);
         // A cheat is the session's until each has its own.
         let first = &self.players[0].vitals;
@@ -2574,9 +2581,7 @@ impl PlaySession {
             if was_dead[place] || !self.players[place].dead() {
                 continue;
             }
-            if let Some(start) =
-                (self.start.row < world.things.len()).then(|| world.things.handle(self.start.row))
-            {
+            if let Some(start) = world.things.row(self.start.thing).map(|_| self.start.thing) {
                 self.players.act_as(place);
                 let who = std::mem::take(&mut self.players.killed_by);
                 let who = Some(who.as_str()).filter(|w| !w.is_empty());

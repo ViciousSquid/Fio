@@ -1,0 +1,44 @@
+{
+  "engine": "rust",
+  "renderer": "Classic",
+  "map": "Simple_Map_Test.json",
+  "seconds": 20.024,
+  "played": true,
+  "view_3d": [
+    1230,
+    714
+  ],
+  "load_s": 0.005,
+  "rss_mb": {
+    "start": 6.387,
+    "loaded": 19.305,
+    "playing": 585.508,
+    "peak": 585.508,
+    "timeline": [
+      581.457,
+      583.301,
+      584.602,
+      584.602,
+      585.16,
+      585.508,
+      585.508,
+      585.508,
+      585.508
+    ]
+  },
+  "cpu_cores_total": 3.517,
+  "cpu_cores_by_thread": {
+    "llvmpipe": 3.404,
+    "main": 0.066,
+    "WSI swapchain q": 0.023,
+    "fio-render": 0.02
+  },
+  "ticks_per_s": 59.779,
+  "paints_per_s": 26.868,
+  "paint_ms": {
+    "p50": 32.877,
+    "p95": 41.854,
+    "p99": 45.296,
+    "max": 87.281
+  }
+}

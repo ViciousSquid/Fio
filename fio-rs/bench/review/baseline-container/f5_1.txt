@@ -1,0 +1,90 @@
+
+running 1 test
+F5 #1 402.5 ms
+  play_big_map: groups attach 4.7, grid 7.0, entity index 7.9, gameplay start 8.4, curves, gravity, portals 1.7, scenery 256.8, props 46.8, spawn 0.1, streaming 60.8, props prepare 6.9
+  thread 1: entity index 2.4, scenery 7.2, model prefetch 218.7, placed meshes 23.8, props 0.5, cell index 2.8, rows written 46.0, grid changes 1.2
+  thread 2: entity index 2.1, scenery 5.0, model prefetch 213.9, placed meshes 22.8, cell index 1.7, rows written 46.3, grid changes 1.6
+  thread 3: entity index 2.0, scenery 5.1, model prefetch 214.7, placed meshes 23.3, props 0.4, cell index 1.1, rows written 46.2, grid changes 1.5
+  thread 4: entity index 1.9, scenery 7.3, model prefetch 211.5, placed meshes 22.7, props 0.5, cell index 2.3, rows written 45.9, grid changes 1.6
+F5 #2 100.7 ms
+  play_big_map: groups attach 3.2, grid 5.2, entity index 8.3, gameplay start 6.3, curves, gravity, portals 1.4, scenery 19.5, props 14.3, spawn 0.1, streaming 33.6, props prepare 7.6
+  thread 1: entity index 3.1, scenery 6.5, props 0.4, cell index 1.5, rows written 20.5, grid changes 1.4
+  thread 2: entity index 2.4, scenery 6.5, props 0.3, cell index 1.8, rows written 21.6, grid changes 1.4
+  thread 3: entity index 2.3, scenery 6.0, props 0.3, cell index 1.5, rows written 21.1, grid changes 1.3
+  thread 4: entity index 2.7, scenery 6.9, props 0.3, cell index 1.6, rows written 20.2, grid changes 1.3
+F5 #3 107.2 ms
+  play_big_map: groups attach 3.0, grid 6.2, entity index 8.3, gameplay start 6.7, curves, gravity, portals 1.6, scenery 22.1, props 18.7, spawn 0.1, streaming 30.5, props prepare 8.5
+  thread 1: entity index 2.4, scenery 7.0, props 0.5, cell index 2.1, rows written 17.3, grid changes 1.7
+  thread 2: entity index 2.5, scenery 4.9, cell index 1.9, rows written 17.0, grid changes 2.1
+  thread 3: entity index 2.2, scenery 6.8, props 0.4, cell index 1.8, rows written 17.1, grid changes 1.8
+  thread 4: entity index 2.5, scenery 4.9, props 0.5, cell index 1.8, rows written 17.1, grid changes 1.9
+F5 #4 109.4 ms
+  play_big_map: groups attach 3.4, grid 5.1, entity index 8.0, gameplay start 6.3, curves, gravity, portals 1.7, scenery 22.8, props 17.9, spawn 0.1, streaming 34.3, props prepare 8.1
+  thread 1: entity index 2.7, scenery 6.9, props 0.6, cell index 1.0, rows written 19.6, grid changes 1.5
+  thread 2: entity index 1.4, scenery 6.7, cell index 2.4, rows written 19.4, grid changes 1.5
+  thread 3: entity index 2.6, scenery 6.5, props 0.5, cell index 2.7, rows written 19.5, grid changes 1.6
+  thread 4: entity index 2.7, scenery 6.5, props 0.4, cell index 2.6, rows written 19.3, grid changes 1.6
+F5 #5 97.2 ms
+  play_big_map: groups attach 3.0, grid 5.1, entity index 8.9, gameplay start 6.2, curves, gravity, portals 1.4, scenery 18.9, props 15.5, spawn 0.1, streaming 29.2, props prepare 7.4
+  thread 1: entity index 2.8, scenery 6.1, props 0.4, cell index 2.0, rows written 17.2, grid changes 1.3
+  thread 2: entity index 2.5, scenery 6.1, props 0.3, cell index 1.8, rows written 16.7, grid changes 1.2
+  thread 3: entity index 2.9, scenery 5.8, props 0.4, cell index 1.9, rows written 17.1, grid changes 1.2
+  thread 4: entity index 2.8, scenery 6.1, props 0.3, cell index 2.0, rows written 17.0, grid changes 1.3
+F5 #6 101.6 ms
+  play_big_map: groups attach 3.0, grid 5.3, entity index 8.4, gameplay start 6.5, curves, gravity, portals 1.4, scenery 20.0, props 14.4, spawn 0.1, streaming 34.0, props prepare 7.0
+  thread 1: entity index 2.7, scenery 7.2, props 0.3, cell index 2.0, rows written 20.4, grid changes 1.8
+  thread 2: entity index 2.3, scenery 7.2, props 0.4, cell index 2.2, rows written 20.8, grid changes 1.4
+  thread 3: entity index 2.6, scenery 6.6, props 0.3, cell index 1.8, rows written 20.7, grid changes 1.4
+  thread 4: entity index 2.6, scenery 6.6, props 0.3, cell index 1.9, rows written 20.6, grid changes 1.5
+F5 #7 97.6 ms
+  play_big_map: groups attach 2.9, grid 4.5, entity index 7.6, gameplay start 6.6, curves, gravity, portals 1.5, scenery 17.6, props 15.6, spawn 0.1, streaming 31.7, props prepare 7.6
+  thread 1: entity index 2.3, scenery 6.3, props 0.6, cell index 2.7, rows written 16.4, grid changes 1.5
+  thread 2: entity index 2.1, scenery 6.2, cell index 0.6, rows written 16.3, grid changes 1.6
+  thread 3: entity index 1.9, scenery 6.1, props 0.5, cell index 2.5, rows written 16.3, grid changes 1.6
+  thread 4: entity index 2.3, scenery 6.0, props 0.6, cell index 2.7, rows written 16.2, grid changes 1.5
+F5 #8 112.3 ms
+  play_big_map: groups attach 3.4, grid 5.6, entity index 8.1, gameplay start 6.8, curves, gravity, portals 1.4, scenery 24.1, props 15.9, spawn 0.1, streaming 37.3, props prepare 7.9
+  thread 1: entity index 2.6, scenery 8.4, props 0.4, cell index 2.1, rows written 23.5, grid changes 1.2
+  thread 2: entity index 2.4, scenery 8.2, props 0.4, cell index 2.0, rows written 23.2, grid changes 1.3
+  thread 3: entity index 2.4, scenery 8.0, props 0.4, cell index 2.0, rows written 23.4, grid changes 1.3
+  thread 4: entity index 2.7, scenery 8.1, props 0.4, cell index 1.9, rows written 22.8, grid changes 1.2
+F5 #9 112.4 ms
+  play_big_map: groups attach 3.1, grid 4.9, entity index 11.6, gameplay start 9.8, curves, gravity, portals 1.5, scenery 19.8, props 15.9, spawn 0.1, streaming 36.0, props prepare 7.9
+  thread 1: entity index 2.8, scenery 6.3, props 0.4, cell index 2.5, rows written 22.6, grid changes 1.4
+  thread 2: entity index 2.4, scenery 6.2, props 0.4, cell index 2.6, rows written 23.0, grid changes 1.5
+  thread 3: entity index 2.6, scenery 6.3, props 0.3, cell index 2.1, rows written 22.6, grid changes 1.4
+  thread 4: entity index 2.9, scenery 6.3, props 0.4, cell index 2.5, rows written 22.5, grid changes 1.5
+F5 #10 111.4 ms
+  play_big_map: groups attach 3.1, grid 5.4, entity index 9.1, gameplay start 7.0, curves, gravity, portals 1.4, scenery 20.4, props 17.8, spawn 0.1, streaming 37.4, props prepare 7.9
+  thread 1: entity index 3.0, scenery 6.8, props 0.4, cell index 3.3, rows written 22.1, grid changes 1.6
+  thread 2: entity index 2.6, scenery 6.6, props 0.3, cell index 1.5, rows written 21.8, grid changes 1.6
+  thread 3: entity index 2.7, scenery 6.4, props 0.4, cell index 1.4, rows written 21.5, grid changes 1.5
+  thread 4: entity index 2.8, scenery 6.7, props 0.3, cell index 3.1, rows written 21.9, grid changes 1.4
+F5 #11 116.7 ms
+  play_big_map: groups attach 3.4, grid 5.3, entity index 9.0, gameplay start 7.0, curves, gravity, portals 1.5, scenery 24.4, props 16.9, spawn 0.1, streaming 40.1, props prepare 7.2
+  thread 1: entity index 3.0, scenery 7.2, props 0.4, cell index 2.2, rows written 23.9, grid changes 1.6
+  thread 2: entity index 2.2, scenery 5.9, props 0.4, cell index 1.5, rows written 23.3, grid changes 1.5
+  thread 3: entity index 2.4, scenery 8.9, props 0.3, cell index 3.1, rows written 23.2, grid changes 1.5
+  thread 4: entity index 2.6, scenery 8.8, props 0.3, cell index 3.2, rows written 23.1, grid changes 1.3
+F5 #12 114.0 ms
+  play_big_map: groups attach 2.8, grid 4.5, entity index 7.4, gameplay start 6.1, curves, gravity, portals 1.3, scenery 24.5, props 19.2, spawn 0.1, streaming 38.4, props prepare 7.7
+  thread 1: entity index 2.5, scenery 7.8, props 0.4, cell index 2.1, rows written 24.0, grid changes 1.4
+  thread 2: entity index 2.4, scenery 7.2, props 0.2, cell index 2.1, rows written 23.6, grid changes 1.5
+  thread 3: entity index 2.4, scenery 7.2, props 0.4, cell index 1.9, rows written 24.0, grid changes 1.4
+  thread 4: entity index 2.5, scenery 7.5, props 0.4, cell index 1.9, rows written 23.1, grid changes 1.4
+F5 #13 114.3 ms
+  play_big_map: groups attach 3.2, grid 5.5, entity index 10.4, gameplay start 7.3, curves, gravity, portals 1.4, scenery 21.3, props 16.9, spawn 0.1, streaming 37.9, props prepare 8.0
+  thread 1: entity index 4.3, scenery 7.5, props 0.6, cell index 0.8, rows written 21.8, grid changes 1.8
+  thread 2: entity index 3.6, scenery 7.4, cell index 2.2, rows written 22.5, grid changes 1.5
+  thread 3: entity index 3.0, scenery 7.3, props 0.4, cell index 2.9, rows written 22.1, grid changes 1.6
+  thread 4: entity index 3.4, scenery 7.2, props 0.5, cell index 2.8, rows written 21.8, grid changes 1.7
+F5 #14 108.2 ms
+  play_big_map: groups attach 4.5, grid 7.4, entity index 9.0, gameplay start 7.2, curves, gravity, portals 1.5, scenery 19.5, props 15.9, spawn 0.1, streaming 34.7, props prepare 6.6
+  thread 1: entity index 2.5, scenery 7.1, props 0.5, cell index 1.9, rows written 22.3, grid changes 1.3
+  thread 2: entity index 2.5, scenery 6.0, props 0.1, cell index 1.9, rows written 22.4, grid changes 1.3
+  thread 3: entity index 2.2, scenery 6.8, props 0.4, cell index 1.9, rows written 22.1, grid changes 1.3
+  thread 4: entity index 2.7, scenery 6.9, props 0.4, cell index 1.7, rows written 22.4, grid changes 1.4
+medians from the second press: total 109.4, groups attach 3.1, grid 5.3, entity index 8.4, gameplay start 6.7, curves, gravity, portals 1.4, scenery 20.4, props 15.9, spawn 0.1, streaming 34.7, props prepare 7.7, Stop 43.9
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 3.09s
+

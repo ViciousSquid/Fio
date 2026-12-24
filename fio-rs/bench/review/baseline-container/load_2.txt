@@ -1,0 +1,45 @@
+
+running 1 test
+map                              brushes  things   open ms  scene ms   ents ms     F5 ms
+Angled_Brush_Test                      6       4       0.6       1.4       0.5       5.4
+BigWorld_streaming_test             3604      44      25.0      40.1      16.0      38.7
+Blood_Decal_Demo                       2       3       0.2       0.5      22.2       0.5
+DevTest                                6       6       0.5       1.5       0.5       6.2
+Elevator_Test                         65      53       2.0       3.2     154.8      16.4
+Email_Terminals_Test                  20     228       6.7       1.7       0.6      64.0
+Fog_Test                               7       3       0.2       0.3       0.2       0.4
+Glass_Test                             2       1       0.1       0.2       0.2       0.0
+Key_Test                              12       7       0.2       0.5       0.5       0.3
+Lift_1970s_Test                       69      38       2.0       5.9       0.8     206.7
+Light_Test                             3       1       0.2       0.4       0.3       0.1
+MonsterTest                           81      19       1.0       3.7       1.4       0.6
+Office_1970s                        9406   10165     439.2     298.3      23.6     646.2
+Office_Floor                         247     197       5.5      11.1       0.7      27.0
+Portal_Test                           17       9       0.6       4.8       0.5       0.5
+Projector_Test                       210      72       4.6       9.4       0.4      34.8
+Reel_To_Reel_Test                     10       9       1.2       5.4       0.4      22.9
+Simple_Map_Test                        9       3       0.2       0.9       0.2       0.3
+Simple_Map_Test_Extended              82      14       1.1       2.3      19.2       0.6
+Spawner_Test                           9       5       0.4       0.7       0.5       0.3
+Speaker_Test                           7       3       0.2       1.0       0.4       0.3
+Terrain_Stacked_Test                   3       7       0.5       0.7       0.3       2.3
+Terrain_Test_medium                    0       3       0.1       0.2       0.2       0.9
+Terrain_Test_medium2                   0       3       0.1       0.1       0.2       0.8
+Terrain_Test_small                     6       6       0.3       0.4       0.2       0.9
+Terrain_Test_small2                    0       1       1.0       0.2       0.1       1.2
+Topdown_example                        6      10       0.3       0.4     453.8       1.4
+Wet_Decal_Test                        12       9       0.2       1.6     384.5       0.4
+_SHOWCASE                            105      59       2.9      28.7     504.9      19.3
+button_test                           11       2       0.3       1.0       0.3       0.4
+conference_room                       68      40       1.6       4.7       0.4      50.0
+dLight2_Test                           5       2       0.4       1.2       0.2       0.3
+dLight_Test                            8       3       0.2       0.6       0.2       0.3
+gravity_test                          44      13       0.6       1.2      15.4       0.9
+gui_control_test                      12       5       0.3       1.1       0.3       0.3
+gui_screens_test                       9       7       0.6       2.1       0.3      12.6
+physics_test                          14       4       0.3       1.0       0.4       0.7
+portal_test_moving                    12       8       0.2       0.4       0.2       0.2
+splitflap_test                        15       4       0.2       1.2       0.2       0.2
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 3.86s
+

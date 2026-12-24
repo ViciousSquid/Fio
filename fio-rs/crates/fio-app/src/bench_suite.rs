@@ -235,13 +235,15 @@ fn pct(sorted: &[f64], q: f64) -> f64 {
     sorted[((sorted.len() - 1) as f64 * q).round() as usize]
 }
 
-/// Median, p95, mean, min and count of `v` (milliseconds).
+/// Median, p95, p99, worst, mean, min and count of `v` (milliseconds).
 fn stats(v: &[f64]) -> Value {
     let mut s = v.to_vec();
     s.sort_by(f64::total_cmp);
     let mut m = Map::new();
     m.insert("median", num(pct(&s, 0.5)));
     m.insert("p95", num(pct(&s, 0.95)));
+    m.insert("p99", num(pct(&s, 0.99)));
+    m.insert("max", num(s.last().copied().unwrap_or(0.0)));
     m.insert("mean", num(s.iter().sum::<f64>() / s.len().max(1) as f64));
     m.insert("min", num(s.first().copied().unwrap_or(0.0)));
     m.insert("n", Value::Int(s.len() as i64));
@@ -527,6 +529,7 @@ impl App {
         p.insert("p50", num(pct(&paints, 0.5)));
         p.insert("p95", num(pct(&paints, 0.95)));
         p.insert("p99", num(pct(&paints, 0.99)));
+        p.insert("max", num(paints.last().copied().unwrap_or(0.0)));
         out.insert("paint_ms", Value::Object(p));
         write(&a.opts.out, &Value::Object(out));
         self.sim_home();

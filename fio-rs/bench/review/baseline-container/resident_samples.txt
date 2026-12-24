@@ -1,0 +1,2 @@
+far cells in/on memory: 87 samples, twice a second, 36,000 ticks of rove on Office_1970s; resident MB: peak 179, second half of the run median 177, lowest 177, last 179
+far cells in/on disk: 116 samples, twice a second, 36,000 ticks of rove on Office_1970s; resident MB: peak 210, second half of the run median 208, lowest 207, last 210

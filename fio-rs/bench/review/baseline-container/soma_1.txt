@@ -1,0 +1,73 @@
+
+running 1 test
+
+50 props: Play start 32.9 ms; tick mean 0.016 ms, worst 0.90 ms
+  grid changes                0.000 ms/tick    0.5%
+  movers                      0.000 ms/tick    1.1%
+  physics                     0.013 ms/tick   78.2%
+  player                      0.001 ms/tick    5.1%
+  portals                     0.000 ms/tick    0.4%
+  soma after step             0.001 ms/tick    4.0%
+  soma body pairs             0.001 ms/tick    8.3%
+  soma fixed step             0.011 ms/tick   67.3%
+  soma rest                   0.001 ms/tick    6.7%
+  soma rigid step             0.010 ms/tick   59.9%
+  soma separate               0.001 ms/tick    3.2%
+  soma solve                  0.002 ms/tick   13.2%
+  soma world contacts         0.004 ms/tick   26.1%
+  tick                        0.016 ms/tick   99.2%
+  triggers                    0.000 ms/tick    1.2%
+
+200 props: Play start 3.0 ms; tick mean 0.065 ms, worst 2.96 ms
+  grid changes                0.000 ms/tick    0.1%
+  movers                      0.000 ms/tick    0.2%
+  physics                     0.061 ms/tick   93.4%
+  player                      0.001 ms/tick    1.3%
+  portals                     0.000 ms/tick    0.1%
+  soma after step             0.002 ms/tick    2.9%
+  soma body pairs             0.013 ms/tick   20.1%
+  soma fixed step             0.054 ms/tick   82.7%
+  soma rest                   0.006 ms/tick    9.6%
+  soma rigid step             0.047 ms/tick   71.4%
+  soma separate               0.002 ms/tick    3.2%
+  soma solve                  0.009 ms/tick   14.1%
+  soma world contacts         0.014 ms/tick   21.4%
+  tick                        0.065 ms/tick   99.8%
+  triggers                    0.000 ms/tick    0.3%
+
+500 props: Play start 6.0 ms; tick mean 1.938 ms, worst 8.89 ms
+  grid changes                0.000 ms/tick    0.0%
+  movers                      0.000 ms/tick    0.0%
+  physics                     1.914 ms/tick   98.8%
+  player                      0.004 ms/tick    0.2%
+  portals                     0.000 ms/tick    0.0%
+  soma after step             0.025 ms/tick    1.3%
+  soma body pairs             0.534 ms/tick   27.6%
+  soma fixed step             1.474 ms/tick   76.0%
+  soma rest                   0.164 ms/tick    8.5%
+  soma rigid step             1.348 ms/tick   69.5%
+  soma separate               0.079 ms/tick    4.1%
+  soma solve                  0.357 ms/tick   18.4%
+  soma world contacts         0.180 ms/tick    9.3%
+  tick                        1.938 ms/tick  100.0%
+  triggers                    0.001 ms/tick    0.0%
+
+1000 props: Play start 9.8 ms; tick mean 5.809 ms, worst 17.72 ms
+  grid changes                0.000 ms/tick    0.0%
+  movers                      0.001 ms/tick    0.0%
+  physics                     5.772 ms/tick   99.4%
+  player                      0.006 ms/tick    0.1%
+  portals                     0.000 ms/tick    0.0%
+  soma after step             0.079 ms/tick    1.4%
+  soma body pairs             1.496 ms/tick   25.8%
+  soma fixed step             4.365 ms/tick   75.1%
+  soma rest                   0.340 ms/tick    5.8%
+  soma rigid step             4.096 ms/tick   70.5%
+  soma separate               0.285 ms/tick    4.9%
+  soma solve                  1.249 ms/tick   21.5%
+  soma world contacts         0.627 ms/tick   10.8%
+  tick                        5.808 ms/tick  100.0%
+  triggers                    0.001 ms/tick    0.0%
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.79s
+

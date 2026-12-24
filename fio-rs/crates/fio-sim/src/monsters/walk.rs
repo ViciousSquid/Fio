@@ -38,7 +38,7 @@ impl Monsters {
         if self.walked.who.contains(&h) {
             return true;
         }
-        if world.things.len() != self.thing_count || self.place(h).is_none() {
+        if self.things_changed(world) || self.place(h).is_none() {
             self.refresh(world);
         }
         let Some(place) = self.place(h) else { return false };

@@ -233,7 +233,9 @@ impl Mixer {
                 v.pos += step;
                 if v.pos >= total as f64 {
                     if v.looping {
-                        v.pos -= total as f64;
+                        // (As often as it takes: a loop of a frame or two
+                        // is shorter than one step on a slow device.)
+                        v.pos %= total as f64;
                     } else {
                         ended = true;
                         break;

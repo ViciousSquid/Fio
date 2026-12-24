@@ -17,7 +17,8 @@
 //! * `PLAY_DISK`: the far cells of a Big World are kept on the disk;
 //! * `PLAY_MISS_TERRAIN`: monsters do not stand on terrain (they did not before
 //!   December 2026), so that what else there is can be compared;
-//! * `PLAY_TIME`: times only: the median and the mean of the ticks.
+//! * `PLAY_TIME`: times only: the median, the mean, the 99th percentile and the
+//!   worst of the ticks.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -72,7 +73,8 @@ struct Ids {
 
 impl Ids {
     fn of(map: &Path) -> Ids {
-        let text = std::fs::read_to_string(map).unwrap();
+        // (From its file, else from a pack: the office map is in one.)
+        let text = String::from_utf8(fio_format::pack_maps::read(map).unwrap()).unwrap();
         let mut known = std::collections::HashSet::new();
         Self::each(&text, |id| {
             known.insert(id.to_string());
@@ -226,6 +228,8 @@ struct Stop {
     object: ObjectRef,
     id: String,
     inputs: Vec<String>,
+    /// Where it was when Play began.
+    first: Option<[f64; 3]>,
 }
 
 /// What the roving player goes to: some of each kind in turn, no kind left
@@ -256,6 +260,7 @@ fn stops(w: &World) -> Vec<Stop> {
             object,
             id,
             inputs: io.get_input_names(&kind),
+            first: place(w, object),
         };
         match kinds.iter_mut().find(|k| k.0 == kind) {
             Some(k) => k.1.push(stop),
@@ -302,7 +307,7 @@ const WORDS: [&str; 13] = [
     "a=3",
 ];
 
-fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64) -> Held {
+fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64, on_disk: bool) -> Held {
     if t % 600 == 2 {
         // (Those the map has not set up are refused.)
         for what in fio_sim::items::ITEM_IDS
@@ -321,7 +326,11 @@ fn rove(s: &mut PlaySession, w: &mut World, stops: &[Stop], t: u64) -> Held {
     }
     let round = n / stops.len();
     let stop = &stops[n % stops.len()];
-    let Some(at) = place(w, stop.object) else {
+    // What is on the disk is not in the world: it is sought where it was
+    // when Play began, and is in the world again once the player is there.
+    // (Without this a `PLAY_DISK` run stands still for every far stop, and
+    // its times are those of a shorter journey.)
+    let Some(at) = place(w, stop.object).or(stop.first.filter(|_| on_disk)) else {
         return Held::default();
     };
     if phase == 0 {
@@ -428,6 +437,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
     };
     assert!(s.game.is_none(), "a map with no game code has a game"); // newer only
     s.grid.monsters_miss_terrain = std::env::var_os("PLAY_MISS_TERRAIN").is_some(); // newer only
+    let mut on_disk = false;
     if std::env::var_os("PLAY_DISK").is_some() {
         let dir = std::env::temp_dir().join("fio-play-digest");
         let store = fio_sim::streaming::page_store::StoreOptions {
@@ -439,6 +449,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
             &fio_sim::streaming::paging::PagingOptions { store, map: None },
         );
         println!("the far cells are on the disk: {on}");
+        on_disk = on;
     }
     s.gameplay.state.outputs = Some(Vec::new());
     s.gameplay.state.log = Some(Vec::new());
@@ -451,7 +462,7 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
     for t in 1..=ticks {
         let held = match script {
             Script::Walk => walk(&mut s, t),
-            _ => rove(&mut s, w, &stops, t),
+            _ => rove(&mut s, w, &stops, t, on_disk),
         };
         if script == Script::Pair {
             pair(&mut s, w, t, ticks / 2 + 7);
@@ -533,9 +544,10 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
         let mean = cost.iter().sum::<f64>() / cost.len() as f64;
         cost.sort_by(f64::total_cmp);
         return format!(
-            "median {:.4} mean {mean:.4} p99 {:.4} ms",
+            "median {:.4} mean {mean:.4} p99 {:.4} worst {:.4} ms",
             cost[cost.len() / 2],
-            cost[cost.len() * 99 / 100]
+            cost[cost.len() * 99 / 100],
+            cost[cost.len() - 1]
         );
     }
     let mut left = ed.level_data();
@@ -648,7 +660,7 @@ fn every_map_saved_again() {
         let file = to.join(map.file_name().unwrap());
         ed.save_as(&file)
             .unwrap_or_else(|e| panic!("{}: {e:?}", map.display()));
-        let same = std::fs::read(&map).unwrap() == std::fs::read(&file).unwrap();
+        let same = fio_format::pack_maps::read(&map).unwrap() == std::fs::read(&file).unwrap();
         println!(
             "{} {}",
             map.file_name().unwrap().to_string_lossy(),

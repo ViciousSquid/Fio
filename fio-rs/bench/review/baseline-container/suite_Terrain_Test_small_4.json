@@ -1,0 +1,83 @@
+{
+  "engine": "rust",
+  "map": "Terrain_Test_small.json",
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan)",
+  "renderer": "Classic",
+  "brushes": 6,
+  "things": 6,
+  "load_ms": {
+    "median": 3.458,
+    "p95": 3.768,
+    "p99": 3.768,
+    "max": 3.768,
+    "mean": 3.515,
+    "min": 3.32,
+    "n": 3
+  },
+  "load_with_textures_ms": {
+    "median": 3.461,
+    "p95": 3.775,
+    "p99": 3.775,
+    "max": 3.775,
+    "mean": 3.519,
+    "min": 3.322,
+    "n": 3
+  },
+  "save_ms": {
+    "median": 0.944,
+    "p95": 1.383,
+    "p99": 1.383,
+    "max": 1.383,
+    "mean": 1.033,
+    "min": 0.771,
+    "n": 3
+  },
+  "editor_frame_ms": {
+    "median": 13.524,
+    "p95": 17.332,
+    "p99": 18.298,
+    "max": 18.332,
+    "mean": 13.768,
+    "min": 10.433,
+    "n": 120
+  },
+  "editor_frame_cpu_ms": {
+    "median": 1.014,
+    "p95": 1.336,
+    "p99": 1.949,
+    "max": 1.959,
+    "mean": 1.002,
+    "min": 0.12,
+    "n": 120
+  },
+  "draw_2d_ms": {
+    "median": 4.775,
+    "p95": 5.707,
+    "p99": 5.854,
+    "max": 7.256,
+    "mean": 4.83,
+    "min": 3.878,
+    "n": 80
+  },
+  "played": true,
+  "play_tick_ms": {
+    "median": 0.054,
+    "p95": 0.084,
+    "p99": 0.098,
+    "max": 0.126,
+    "mean": 0.055,
+    "min": 0.026,
+    "n": 300
+  },
+  "render_frame_ms": {
+    "median": 16.819,
+    "p95": 25.746,
+    "p99": 28.153,
+    "max": 43.844,
+    "mean": 15.355,
+    "min": 1.172,
+    "n": 300
+  },
+  "rss_end_mb": 645.906,
+  "rss_peak_mb": 669.387
+}

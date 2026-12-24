@@ -749,8 +749,13 @@ pub fn on_top(rec: &Map, id: &str) -> Option<Map> {
     // Hills of its own.
     put(&mut out, "seed", Value::Int((t.seed as i64 + 1) % 1_000_000));
     set_stacked(&mut out, true);
-    let raise = t.own_range()[1] - Terrain::from_dict(&out)?.own_range()[0];
-    put(&mut out, "offset_y", Value::Float((t.offset_y + raise + 32.0).round()));
+    let over = Terrain::from_dict(&out)?;
+    let raise = t.own_range()[1] - over.own_range()[0];
+    // `offset_y` is in the terrain's own units, which Scale and the height
+    // gain then multiply: the same number of world units, in those.
+    let k = over.mesh_scale * over.height_gain;
+    let k = if k.is_finite() && k.abs() > 1e-9 { k } else { 1.0 };
+    put(&mut out, "offset_y", Value::Float(((t.offset_y * k + raise + 32.0) / k).round()));
     Some(out)
 }
 

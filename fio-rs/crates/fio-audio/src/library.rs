@@ -63,7 +63,8 @@ pub struct Library {
     most: u64,
     /// Misses reported since the last drain (`_report_missing_sound`).
     pub reports: Vec<Missing>,
-    /// `"Sound skipped: NAME (file not found)"` toasts since the last drain.
+    /// `"Sound skipped: NAME (file not found)"` toasts since the last drain
+    /// (or `(it could not be read)`, of one that is there).
     pub toasts: Vec<String>,
     /// Who asks next (`_sound_wanted_by`): `"entity N"`, `"a speaker"`, ``.
     pub wanted_by: String,
@@ -259,7 +260,12 @@ impl Library {
                 Ok(p) => {
                     ready.insert(name, p);
                 }
-                Err(e) => self.errors.push(format!("[Audio] Failed to load {name}: {e}")),
+                Err(e) => {
+                    self.errors.push(format!("[Audio] Failed to load {name}: {e}"));
+                    self.toasts.push(format!("Sound skipped: {name} (it could not be read)"));
+                    // (Told of: not to be read again below, to say it twice.)
+                    self.missing.insert(name);
+                }
             }
         }
         let mut loaded = 0;
@@ -319,13 +325,16 @@ impl Library {
         if let Some(p) = self.peek(name) {
             return Some(p);
         }
+        let told = self.errors.len();
         let found = self.lookup(name);
         if found.is_none() {
             if self.missing.len() >= MISSING_SOUNDS_KEPT {
                 self.missing.clear();
             }
             self.missing.insert(name.to_string());
-            self.toasts.push(format!("Sound skipped: {name} (file not found)"));
+            // (One that is there and was refused has said why.)
+            let why = if self.errors.len() > told { "it could not be read" } else { "file not found" };
+            self.toasts.push(format!("Sound skipped: {name} ({why})"));
         }
         found
     }

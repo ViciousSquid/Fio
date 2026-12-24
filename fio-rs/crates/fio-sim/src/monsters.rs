@@ -382,6 +382,8 @@ pub struct Monsters {
     handles: Vec<Handle>,
     /// The thing count `handles` was read at.
     thing_count: usize,
+    /// `World::thing_epoch` when the list was last read.
+    thing_epoch: u64,
     /// Each monster's record and position as the write log last saw them.
     shadow: Vec<Map>,
     /// Where in `handles` each monster is.
@@ -420,6 +422,7 @@ impl Monsters {
             portal_transits: Vec::new(),
             handles,
             thing_count: 0,
+            thing_epoch: 0,
             shadow: Vec::new(),
             places: Default::default(),
             shadow_pos: Vec::new(),
@@ -518,6 +521,7 @@ impl Monsters {
 
     fn reshadow(&mut self, world: &World) {
         self.thing_count = world.things.len();
+        self.thing_epoch = world.thing_epoch;
         (self.takers, self.droppers) = (None, None);
         self.places.clear();
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
@@ -533,10 +537,16 @@ impl Monsters {
         }
     }
 
+    /// Whether a thing came or went since the list was read: one of each
+    /// in a tick leaves the count as it was.
+    fn things_changed(&self, world: &World) -> bool {
+        world.things.len() != self.thing_count || world.thing_epoch != self.thing_epoch
+    }
+
     /// Re-read the monster list when things came or went.
     fn refresh(&mut self, world: &World) {
         let t = &world.things;
-        if t.len() == self.thing_count
+        if !self.things_changed(world)
             && self
                 .handles
                 .iter()

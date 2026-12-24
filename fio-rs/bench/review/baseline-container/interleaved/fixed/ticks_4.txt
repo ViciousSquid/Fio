@@ -1,0 +1,11 @@
+
+running 1 test
+BigWorld_streaming_test walk 1: median 0.0088 mean 0.0104 p99 0.1468 worst 1.2182 ms
+BigWorld_streaming_test rove 1: median 0.0155 mean 0.0393 p99 0.4475 worst 5.4000 ms
+BigWorld_streaming_test pair 1: median 0.0202 mean 0.0424 p99 0.4234 worst 5.1141 ms
+Office_1970s walk 1: median 0.0682 mean 0.1172 p99 0.6005 worst 7.7241 ms
+Office_1970s rove 1: median 0.2231 mean 0.8656 p99 17.9430 worst 49.4512 ms
+Office_1970s pair 1: median 0.7125 mean 1.5860 p99 14.5186 worst 24.6381 ms
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 13.32s
+

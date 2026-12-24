@@ -21,6 +21,10 @@ use fio_world::slots::Handle;
 use fio_world::ObjectRef;
 use std::path::PathBuf;
 
+/// What a Save says while the map is played (Rust only: the app leaves Play
+/// before it saves; this is for whatever else asks).
+pub const SAVED_IN_PLAY: &str = "the world is being played: leave Play, then save";
+
 /// One editor action.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -781,6 +785,8 @@ impl Editor {
             C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
             C::Path(e) => self.edit_path(e).map_or(Outcome::Changed(None), Outcome::Made),
             C::Navigation { label, to, run } => Outcome::Changed(self.set_navigation(label, to.clone(), *run).then(|| label.clone())),
+            // (While it is played the World holds the game, not the map.)
+            C::Save | C::SaveAs(_) if self.world.mode == fio_world::Mode::Play => Outcome::Saved(Err(SAVED_IN_PLAY.into())),
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {

@@ -262,8 +262,8 @@ it reads a file. (A warm F5 measured slower on 4 work-pool threads than on
 1 here; looked into below: it was noise.)
 
 Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
-same model files again for the GPU, and every `Assets` indexes the
-`.fiopak` archives again (1-3 ms each).
+same model files again for the GPU. (Every `Assets` indexed the `.fiopak`
+archives again, 1-3 ms each: done since, see "Files" below.)
 
 ## Done: placed meshes kept between Play sessions (2026-12-21)
 
