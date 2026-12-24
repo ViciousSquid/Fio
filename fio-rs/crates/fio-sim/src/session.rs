@@ -989,7 +989,9 @@ impl PlaySession {
     /// are now. What was built at Play start is set aside and put back
     /// (Python builds it all again).
     pub fn toggle_model_collision(&mut self, world: &mut World) -> bool {
-        let carried = &mut self.gameplay.state.groups.models.items;
+        let models = &mut self.gameplay.state.groups.models;
+        models.look_at_all();
+        let carried = &mut models.items;
         let on = match self.models_off.take() {
             Some(off) => {
                 self.grid.swap_scenery(off.boxes);
@@ -1034,35 +1036,32 @@ impl PlaySession {
         };
         off.boxes.retain(|c| !proxies.contains(&c.handle));
         off.meshes.retain(|m| !proxies.contains(&m.source));
-        let mut models = crate::groups::CarriedModels {
-            items: std::mem::take(&mut off.carried),
-        };
+        let mut models = crate::groups::CarriedModels::default();
+        models.items = std::mem::take(&mut off.carried);
         models.forget(gone, &off.meshes, curves);
         off.carried = models.items;
     }
 
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
-    pub(crate) fn follow_models(&mut self, world: &World) {
+    pub(crate) fn follow_models(&mut self, world: &mut World) {
         let state = &mut self.gameplay.state;
+        let turned = state.rotations.take_turned();
         if state.groups.models.items.is_empty() {
+            state.rotations.give_back(turned);
             return;
         }
         let rotations = &state.rotations;
         state.groups.models.follow(
             &mut state.movers,
             world,
-            |t| {
-                rotations
-                    .items()
-                    .iter()
-                    .find(|r| r.handle == t)
-                    .map(|r| (r.motion.angle, r.axis))
-            },
+            |t| rotations.of(t).map(|r| (r.motion.angle, r.axis)),
+            &turned,
             &mut self.meshes,
             &mut self.grid,
             &mut self.players,
         );
+        state.rotations.give_back(turned);
     }
 
     /// Hand the grid the session's terrain as it is now (Python's grid asks

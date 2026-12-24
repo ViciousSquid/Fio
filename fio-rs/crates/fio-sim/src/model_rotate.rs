@@ -24,11 +24,14 @@ use fio_math::det;
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_logic::manager::IoManager;
+use fio_world::fasthash::FastMap;
+use fio_world::journal::{ALL, MOVED, VISIBILITY};
 use fio_world::{Handle, World};
 
 use crate::assets::Assets;
 use crate::entity_rows::ModelTurn;
 use crate::io_host::Host;
+use crate::watch::{Heard, Watch};
 
 const MAX_ROTATE_SPEED: f64 = 36000.0;
 const MAX_ROTATE_ANGLE: f64 = 3600.0;
@@ -312,6 +315,18 @@ impl RotateMotion {
         }
     }
 
+    /// Whether a step changes nothing until it is told something: it stands
+    /// still, and is where it was to come to.
+    fn rests(&self) -> bool {
+        match self.settings.mode {
+            Mode::Continuous => {
+                self.velocity == 0.0 && (!self.running || self.speed * self.direction == 0.0)
+            }
+            Mode::Swing => self.amount == 0.0 && !self.running,
+            Mode::Turn => self.turned == if self.running { 1.0 } else { 0.0 },
+        }
+    }
+
     /// `step(delta)`; returns whether it came to rest (`'stopped'`).
     pub fn step(&mut self, delta: f64) -> bool {
         let delta = at_least_zero(delta);
@@ -430,9 +445,18 @@ impl Rotation {
 }
 
 /// `PropSession.rotations`: every Rotate of the session, in thing order.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Rotations {
     items: Vec<Rotation>,
+    /// Where in `items` the thing in each slot is.
+    places: FastMap<u32, u32>,
+    /// The places of those a step may change, ascending: an input, a write
+    /// to its thing or a loaded game puts one here, and coming to rest takes
+    /// it out.
+    awake: Vec<u32>,
+    /// The things stepped since [`Rotations::take_turned`].
+    turned: Vec<Handle>,
+    watch: Watch,
     /// `PropSession.pickup_clock`: seconds the Rotate clock has run this
     /// session (the weapon pickups' spin turns with it; it stands while
     /// the world is paused).
@@ -468,9 +492,12 @@ impl Rotations {
                 revision: things.revision[row],
             });
         }
+        let places = items.iter().zip(0..).map(|(i, at)| (i.handle.slot, at));
         Rotations {
+            places: places.collect(),
+            awake: (0..items.len() as u32).collect(),
             items,
-            pickup_clock: 0.0,
+            ..Default::default()
         }
     }
 
@@ -480,7 +507,58 @@ impl Rotations {
 
     /// The motions, for a saved game to be put back on.
     pub(crate) fn items_mut(&mut self) -> &mut [Rotation] {
+        self.awake.clear();
+        self.awake.extend(0..self.items.len() as u32);
+        self.turned.extend(self.items.iter().map(|i| i.handle));
         &mut self.items
+    }
+
+    /// The Rotate of a thing.
+    pub(crate) fn of(&self, thing: Handle) -> Option<&Rotation> {
+        fio_prof::tally::lookup();
+        let item = &self.items[*self.places.get(&thing.slot)? as usize];
+        (item.handle == thing).then_some(item)
+    }
+
+    /// The things that may have turned since the last call.
+    pub(crate) fn take_turned(&mut self) -> Vec<Handle> {
+        std::mem::take(&mut self.turned)
+    }
+
+    /// Room for the next, [`Rotations::take_turned`]'s given back.
+    pub(crate) fn give_back(&mut self, mut turned: Vec<Handle>) {
+        turned.clear();
+        if self.turned.is_empty() {
+            self.turned = turned;
+        }
+    }
+
+    fn wake(&mut self, place: u32) {
+        if let Err(at) = self.awake.binary_search(&place) {
+            self.awake.insert(at, place);
+        }
+    }
+
+    /// Wake those whose things were written to: their settings may be others.
+    fn hear(&mut self, world: &mut World) {
+        match self.watch.hear(world, ALL & !(MOVED | VISIBILITY)) {
+            Heard::Slots(slots) => {
+                for (slot, _) in slots {
+                    if let Some(&place) = self.places.get(&slot) {
+                        self.wake(place);
+                    }
+                }
+            }
+            Heard::All => {
+                self.awake.clear();
+                self.awake.extend(0..self.items.len() as u32);
+            }
+        }
+    }
+
+    /// Play stops.
+    pub(crate) fn detach(&mut self, world: &mut World) {
+        self.watch.detach(world);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -510,24 +588,57 @@ fn fire(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, output: &str) {
 /// `OnRotateStopped` of one that comes to rest.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
     host.state.rotations.pickup_clock += delta;
-    for i in 0..host.state.rotations.items.len() {
+    if host.state.rotations.is_empty() {
+        return;
+    }
+    host.state.rotations.hear(host.world);
+    let mut from = 0;
+    loop {
+        let all = &mut host.state.rotations;
+        let at = all.awake.partition_point(|&place| place < from);
+        let Some(&place) = all.awake.get(at) else {
+            break;
+        };
         fio_prof::tally::rows(1);
-        let item = &mut host.state.rotations.items[i];
+        from = place + 1;
+        let item = &mut all.items[place as usize];
         item.refresh(host.world);
-        if item.motion.step(delta) {
-            let prop = item.handle;
+        let stopped = item.motion.step(delta);
+        let (prop, rests) = (item.handle, item.motion.rests());
+        all.turned.push(prop);
+        if rests {
+            all.awake.remove(at);
+        }
+        if stopped {
             fire(io, host, prop, "OnRotateStopped");
+            // (What that wrote to, those after this one read already.)
+            host.state.rotations.hear(host.world);
         }
     }
+    #[cfg(debug_assertions)]
+    fio_prof::tally::aside(|| {
+        let all = &host.state.rotations;
+        let at_rest = (0u32..).zip(&all.items);
+        for (_, item) in at_rest.filter(|(place, _)| all.awake.binary_search(place).is_err()) {
+            let mut next = item.clone();
+            next.refresh(host.world);
+            assert!(!next.motion.step(delta) && next.motion == item.motion);
+        }
+    });
 }
 
 /// A Prop's rotate inputs (`start_rotate`, `stop_rotate`, `toggle_rotate`,
 /// `reverse_rotate`, `set_rotate_speed`); nothing for a Prop without Rotate.
 pub fn input(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, input: &str, param: &str) {
-    let items = &mut host.state.rotations.items;
-    let Some(item) = items.iter_mut().find(|i| i.handle == prop) else {
+    let all = &mut host.state.rotations;
+    let Some(&place) = all.places.get(&prop.slot) else {
         return;
     };
+    all.wake(place);
+    let item = &mut all.items[place as usize];
+    if item.handle != prop {
+        return;
+    }
     item.refresh(host.world);
     let motion = &mut item.motion;
     let turn_back = input == "reverserotate" && motion.settings.mode == Mode::Turn;

@@ -24,13 +24,16 @@
 use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::manager::IoManager;
+use fio_logic::timing::{timer_key, timer_runs};
 use fio_logic::EntityRef;
-use fio_world::journal::{ALL, VISIBILITY};
-use fio_world::{Handle, World};
+use fio_world::fasthash::FastMap;
+use fio_world::journal::{ALL, STATE, VISIBILITY};
+use fio_world::{Handle, ObjectRef, World};
 
 use crate::index::EntityIndex;
 use crate::io_host::{Cx, GameState, Host, Parts};
 use crate::movers::{self, MoverCtx};
+use crate::watch::{Heard, Watch};
 use crate::{interact, TICK_DT};
 
 /// The I/O manager and the gameplay state of one session.
@@ -38,7 +41,7 @@ pub struct Gameplay {
     pub io: IoManager,
     pub state: GameState,
     /// `world_runtime.timer_things`, as of the index's epoch.
-    timer_things: Vec<EntityRef>,
+    timers: Timers,
     index_epoch: u64,
 }
 
@@ -76,7 +79,7 @@ impl Gameplay {
         Gameplay {
             io,
             state,
-            timer_things: index.timer_things.clone(),
+            timers: Timers::of(&index.timer_things),
             index_epoch: index.epoch,
         }
     }
@@ -86,10 +89,7 @@ impl Gameplay {
     /// the spawn start's `OnPlayerSpawn`), then `init_logic_timers`.
     pub fn spawn(&mut self, parts: Parts<'_>, spawn_start: Option<Handle>) {
         let Gameplay {
-            io,
-            state,
-            timer_things,
-            ..
+            io, state, timers, ..
         } = self;
         let mut host = Host::new(parts, state);
         let speakers: Vec<(String, String)> = {
@@ -123,7 +123,7 @@ impl Gameplay {
             let e = host.thing_ref(start);
             io.fire_output(&mut host, e, "OnPlayerSpawn", None, None);
         }
-        io.init_logic_timers(&mut host, timer_things);
+        io.init_logic_timers(&mut host, &timers.things);
         host.flush();
     }
 
@@ -136,8 +136,7 @@ impl Gameplay {
     fn refresh_lists(&mut self, world: &World, index: &EntityIndex) {
         if self.index_epoch != index.epoch {
             self.index_epoch = index.epoch;
-            self.timer_things.clear();
-            self.timer_things.extend_from_slice(&index.timer_things);
+            self.timers.relist(&index.timer_things);
             self.io
                 .triggers
                 .rebuild_trigger_index(index.brush_list(world));
@@ -185,10 +184,7 @@ impl Gameplay {
     /// Returns whether the level-complete screen leaves the player free.
     pub fn timers(&mut self, parts: Parts<'_>, grid: &fio_physics::SpatialGrid) -> bool {
         let Gameplay {
-            io,
-            state,
-            timer_things,
-            ..
+            io, state, timers, ..
         } = self;
         let mut host = Host::new(parts, state);
         io.update(&mut host, TICK_DT);
@@ -199,7 +195,7 @@ impl Gameplay {
         host.state
             .gravity
             .update(TICK_DT, grid, host.world, host.solver);
-        io.update_logic_timers(&mut host, timer_things, TICK_DT);
+        timers.update(io, &mut host, TICK_DT);
         io.update_light_fades(&mut host, TICK_DT);
         host.flush();
         host.sync_movers();
@@ -209,11 +205,11 @@ impl Gameplay {
     /// `timing_runtime.screen_timer()`: the logic_timer shown on screen,
     /// read between ticks.
     pub fn screen_timer(&self, world: &World, index: &EntityIndex) -> Option<(f64, f64, String)> {
-        if self.timer_things.is_empty() {
+        if self.timers.things.is_empty() {
             return None;
         }
         self.io
-            .screen_timer_by(|t| index.props(world, t), &self.timer_things)
+            .screen_timer_by(|t| index.props(world, t), &self.timers.things)
     }
 
     /// The gravity volumes' player outputs (`player_gravity`): OnPlayerLeave
@@ -328,6 +324,122 @@ impl Gameplay {
             world.unsubscribe_brushes(c);
         }
         self.state.movers.reset();
+        self.timers.watch.detach(world);
+        self.state.parenting.detach(world);
+        self.state.groups.models.detach(world);
+        self.state.rotations.detach(world);
+    }
+}
+
+/// The map's logic timers, and which of them run: known from the World's
+/// journal, so that one at rest costs nothing.
+#[derive(Debug, Default)]
+struct Timers {
+    things: Vec<EntityRef>,
+    /// Each one's [`timer_key`] (empty until its record was read).
+    keys: Vec<String>,
+    /// Where in `things` the timer in each slot is.
+    places: FastMap<u32, u32>,
+    /// The places of those that run, ascending.
+    running: Vec<u32>,
+    watch: Watch,
+    /// The list is new: all their records are to be read.
+    fresh: bool,
+}
+
+impl Timers {
+    fn of(things: &[EntityRef]) -> Timers {
+        let mut timers = Timers::default();
+        timers.relist(things);
+        timers
+    }
+
+    fn relist(&mut self, things: &[EntityRef]) {
+        self.things.clear();
+        self.things.extend_from_slice(things);
+        self.fresh = true;
+    }
+
+    /// Read those that were written to: committed, or by the outputs of the
+    /// phase at hand and not committed yet.
+    fn hear(&mut self, host: &mut Host<'_>) {
+        let heard = self.watch.hear(host.world, STATE);
+        let all = std::mem::take(&mut self.fresh) || heard == Heard::All;
+        if all {
+            self.running.clear();
+            self.places.clear();
+            self.keys.clear();
+            self.keys.resize(self.things.len(), String::new());
+            for (&e, place) in self.things.iter().zip(0..) {
+                if let Some(h) = host.index.thing_handle(e) {
+                    self.places.insert(h.slot, place);
+                }
+            }
+            (0..self.things.len()).for_each(|place| self.read(host, place));
+            return;
+        }
+        let Heard::Slots(slots) = heard else { return };
+        for (slot, _) in slots {
+            if let Some(&place) = self.places.get(&slot) {
+                self.read(host, place as usize);
+            }
+        }
+        if !self.things.is_empty() && host.writes.has_pending() {
+            let open = host.writes.open().filter_map(|o| match o {
+                ObjectRef::Thing(h) => self.places.get(&h.slot).copied(),
+                ObjectRef::Brush(_) => None,
+            });
+            for place in open.collect::<Vec<_>>() {
+                self.read(host, place as usize);
+            }
+        }
+    }
+
+    fn read(&mut self, host: &Host<'_>, place: usize) {
+        let props = host.index.props(host.world, self.things[place]);
+        let runs = props.is_some_and(timer_runs);
+        self.keys[place] = props.map(timer_key).unwrap_or_default();
+        let place = place as u32;
+        match self.running.binary_search(&place) {
+            Err(at) if runs => self.running.insert(at, place),
+            Ok(at) if !runs => drop(self.running.remove(at)),
+            _ => {}
+        }
+    }
+
+    /// `update_logic_timers(delta)`: those that run, in the map's order. One
+    /// that fires may start or stop those after it.
+    fn update(&mut self, io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
+        if self.things.is_empty() {
+            return;
+        }
+        self.hear(host);
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| self.check(host));
+        let mut from = 0;
+        loop {
+            let at = self.running.partition_point(|&place| place < from);
+            let Some(&place) = self.running.get(at) else {
+                break;
+            };
+            fio_prof::tally::rows(1);
+            from = place + 1;
+            let (e, key) = (self.things[place as usize], &self.keys[place as usize]);
+            if io.tick_logic_timer(host, e, key, delta) {
+                self.hear(host);
+            }
+        }
+    }
+
+    /// Those that run are those whose records say so.
+    #[cfg(debug_assertions)]
+    fn check(&self, host: &Host<'_>) {
+        let runs = |e: &EntityRef| host.index.props(host.world, *e).is_some_and(timer_runs);
+        let run = (0u32..).zip(&self.things).filter(|(_, e)| runs(e));
+        assert!(
+            run.map(|(place, _)| place).eq(self.running.iter().copied()),
+            "a timer was switched and the journal did not say so"
+        );
     }
 }
 
@@ -730,26 +842,34 @@ pub fn monster_spawn_health(world: &World) -> std::collections::HashMap<String, 
 /// `_door_sounds()`: a door that has just started to move makes its sound,
 /// where it is -- a swinging door as it starts to open, a sliding door each
 /// time it starts to open or to close -- seen by the state codes changing
-/// since the last tick, whatever started the move.
+/// since the last tick, whatever started the move. The table says which were
+/// written ([`crate::movers::MoverTable::take_coded`]).
 fn door_sounds(state: &mut GameState) {
     use crate::movers::{CLOSED, CLOSING, OPEN, OPENING};
     use crate::sounds::*;
     let GameState {
         movers,
         door_codes,
+        coded_doors,
         sounds,
         ..
     } = state;
+    let mut coded = std::mem::take(coded_doors);
+    movers.take_coded(&mut coded);
     let doors = &movers.doors;
     let codes = match door_codes {
         Some(codes) if codes.len() == doors.len() => codes,
         _ => {
+            fio_prof::tally::rows(doors.len());
             *door_codes = Some(doors.iter().map(|d| d.code).collect());
+            *coded_doors = coded;
             return;
         }
     };
-    fio_prof::tally::rows(doors.len());
-    for (row, d) in doors.iter().enumerate() {
+    fio_prof::tally::rows(coded.len());
+    for &row in &coded {
+        let row = row as usize;
+        let Some(d) = doors.get(row) else { continue };
         let (was, now) = (codes[row], d.code);
         if was == now {
             continue;
@@ -768,4 +888,9 @@ fn door_sounds(state: &mut GameState) {
             ));
         }
     }
+    debug_assert!(
+        doors.iter().map(|d| d.code).eq(codes.iter().copied()),
+        "a door's state changed and the table did not say so"
+    );
+    *coded_doors = coded;
 }

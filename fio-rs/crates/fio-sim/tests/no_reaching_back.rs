@@ -19,22 +19,10 @@ use big_map::{big_world, office};
 /// listed here that no longer grows fails the test.
 const NOT_YET: &[(&str, &str)] = &[
     (
-        "movers, doors, groups",
-        "every door's code against the last, every group's leader",
-    ),
-    (
-        "carried lights, paths, rotations",
-        "every parented light, path light and Rotate at rest",
-    ),
-    (
         "io, gravity volumes, timers, fades",
-        "every logic timer's record; every gravity volume",
+        "every gravity volume's blend (fio-physics gravity_volumes.rs)",
     ),
-    ("texture lights", "every light that follows a picture"),
-    (
-        "gui aim, use key",
-        "every door's reach; every GUI carrier (gui_runtime.rs)",
-    ),
+    ("gui aim, use key", "every GUI carrier (gui_runtime.rs)"),
     ("pickups", "every Prop's handle (pickups.rs)"),
     ("physics", "every body's thing (props.rs)"),
     ("triggers", "every trigger's record (triggers.rs)"),

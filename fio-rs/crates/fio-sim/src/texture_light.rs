@@ -12,12 +12,13 @@
 //! picture is measured once for the whole process. The colours are written
 //! through the session's write log, which puts the authored ones back at Stop.
 
-use std::collections::HashMap;
+use std::collections::{BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fio_json::{Map, Value};
 use fio_math::det;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -378,6 +379,34 @@ struct Follower {
 pub struct TextureLights {
     pub clock: f64,
     lights: Vec<Follower>,
+    /// Where in `lights` the thing in each slot is.
+    places: FastMap<u32, u32>,
+    /// Those with another frame to come, by when.
+    due: BinaryHeap<Due>,
+    /// Those to look at whatever their pictures show.
+    told: Vec<u32>,
+}
+
+/// When the picture of the light at `place` may show another frame: the
+/// soonest is the greatest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Due {
+    at: f64,
+    place: u32,
+}
+
+impl Eq for Due {}
+
+impl Ord for Due {
+    fn cmp(&self, o: &Due) -> std::cmp::Ordering {
+        o.at.total_cmp(&self.at).then(o.place.cmp(&self.place))
+    }
+}
+
+impl PartialOrd for Due {
+    fn partial_cmp(&self, o: &Due) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
 }
 
 impl TextureLights {
@@ -410,7 +439,14 @@ impl TextureLights {
                 })
             })
             .collect();
-        TextureLights { clock: 0.0, lights }
+        let mut all = TextureLights {
+            lights,
+            ..Default::default()
+        };
+        let places = all.lights.iter().zip(0..).map(|(f, i)| (f.thing.slot, i));
+        all.places = places.collect();
+        all.look_at_all();
+        all
     }
 
     /// The things that follow a picture (`follows`): the sky cycle tints
@@ -421,21 +457,31 @@ impl TextureLights {
 
     /// `set_tint(thing, colour)`.
     pub fn set_tint(&mut self, thing: Handle, colour: [f64; 3]) {
-        if let Some(f) = self.lights.iter_mut().find(|f| f.thing == thing) {
-            f.tint = colour.map(|c| c.clamp(0.0, 255.0));
+        if let Some(&place) = self.places.get(&thing.slot) {
+            let f = &mut self.lights[place as usize];
+            if f.thing == thing {
+                f.tint = colour.map(|c| c.clamp(0.0, 255.0));
+                self.told.push(place);
+            }
         }
     }
 
-    /// `update(delta)`: one unpaused Play tick.
+    /// `update(delta)`: one unpaused Play tick. Only the lights whose
+    /// pictures may show another frame now, or that were tinted, are looked
+    /// at.
     pub fn update(&mut self, world: &mut World, writes: &mut WriteLog, delta: f64) {
         self.clock += delta.max(0.0);
-        self.refresh(world, writes);
-    }
-
-    /// `refresh()`: write the colours that changed.
-    pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
-        for f in &mut self.lights {
-            fio_prof::tally::rows(1);
+        let mut now = std::mem::take(&mut self.told);
+        while let Some(due) = self.due.peek().copied().filter(|d| d.at <= self.clock) {
+            self.due.pop();
+            now.push(due.place);
+            self.arm(due.place);
+        }
+        now.sort_unstable();
+        now.dedup();
+        fio_prof::tally::rows(now.len());
+        for place in now.drain(..) {
+            let f = &mut self.lights[place as usize];
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
             if f.written == Some(colour) {
                 continue;
@@ -445,6 +491,46 @@ impl TextureLights {
                 m.insert("colour", list(colour));
             });
         }
+        self.told = now;
+        debug_assert!(
+            self.lights.iter().all(|f| {
+                f.written == Some(tinted(f.frames.colour_at(self.clock), f.tint, f.gain))
+            }),
+            "a light's picture went on and nobody looked"
+        );
+    }
+
+    /// `refresh()`: write the colours that changed.
+    pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
+        self.look_at_all();
+        self.update(world, writes, 0.0);
+    }
+
+    fn look_at_all(&mut self) {
+        self.told.clear();
+        self.told.extend(0..self.lights.len() as u32);
+        self.due.clear();
+        (0..self.lights.len() as u32).for_each(|place| self.arm(place));
+    }
+
+    /// Have the light at `place` looked at when its picture shows its next
+    /// frame: a hair before, which costs a look, and not after.
+    fn arm(&mut self, place: u32) {
+        let ends = &self.lights[place as usize].frames.ends;
+        let Some(&last) = ends.last().filter(|&&l| ends.len() > 1 && l > 0.0) else {
+            return; // a still
+        };
+        let clock = self.clock.max(0.0);
+        let left = ends[frame_at(ends, clock)] - clock % last;
+        let hair = 1e-6 + clock * 1e-12;
+        let at = clock + (left - hair).max(0.0);
+        // (Not in this very look again.)
+        let at = if at > self.clock {
+            at
+        } else {
+            self.clock.next_up()
+        };
+        self.due.push(Due { at, place });
     }
 
     /// `snapshot()`: the clock and the lights' own colours, by id.

@@ -207,6 +207,7 @@ pub fn office(copies: usize) -> World {
                         // Nothing starts that does not stand still.
                         p.insert("start_on", Value::Bool(false));
                         p.insert("timer_enabled", Value::Bool(false));
+                        p.insert("rotate_autostart", Value::Bool(false));
                         renamed(p, k)
                     }
                     _ => renamed(&mut rec, k),

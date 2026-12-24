@@ -817,6 +817,8 @@ pub struct SkyCycleRuntime {
     frame: Option<Frame>,
     look_version: u64,
     since: f64,
+    /// The clock (its bits) of the moment last worked out.
+    worked_out: Option<u64>,
     lights: Vec<DrivenLight>,
     /// Per keyframe, per driven light: its entry in the keyframe's lights.
     matches: Vec<Vec<Option<usize>>>,
@@ -841,6 +843,7 @@ impl Default for SkyCycleRuntime {
             frame: None,
             look_version: 0,
             since: 0.0,
+            worked_out: None,
             lights: Vec::new(),
             matches: Vec::new(),
             written: Vec::new(),
@@ -940,6 +943,7 @@ impl SkyCycleRuntime {
             .collect();
         self.written = vec![None; self.lights.len()];
         self.cycle = Some(cycle);
+        self.worked_out = None;
         self.refresh(world, writes);
         true
     }
@@ -964,6 +968,11 @@ impl SkyCycleRuntime {
         }
         self.since += delta.max(0.0);
         if self.since >= UPDATE_INTERVAL {
+            // (Held, or over: the moment is the one worked out last.)
+            if self.worked_out == Some(self.clock.to_bits()) {
+                self.since = 0.0;
+                return;
+            }
             self.refresh(world, writes);
         }
     }
@@ -993,6 +1002,7 @@ impl SkyCycleRuntime {
         let Some(cycle) = self.cycle.as_ref() else {
             return;
         };
+        self.worked_out = Some(self.clock.to_bits());
         let (a, b, t) = position(cycle, self.clock);
         fio_prof::tally::rows(self.lights.len());
         for (index, light) in self.lights.iter().enumerate() {

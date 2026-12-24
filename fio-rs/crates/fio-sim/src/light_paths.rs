@@ -74,6 +74,10 @@ pub struct Journey {
 #[derive(Clone, Debug, Default)]
 pub struct LightPaths {
     pub journeys: Vec<Journey>,
+    /// The places of those under way, ascending, as of the last [`update`]
+    /// unless `changed`.
+    going: Vec<u32>,
+    changed: bool,
 }
 
 impl LightPaths {
@@ -109,10 +113,15 @@ impl LightPaths {
                 ended: false,
             });
         }
-        LightPaths { journeys }
+        LightPaths {
+            journeys,
+            going: Vec::new(),
+            changed: true,
+        }
     }
 
     fn of(&mut self, light: Handle) -> Option<&mut Journey> {
+        self.changed = true;
         self.journeys.iter_mut().find(|j| j.light == light)
     }
 
@@ -171,6 +180,7 @@ impl LightPaths {
     /// `restore(saved)`: each journey carried on from its saved place; an
     /// entry that is not one is left alone.
     pub fn restore(&mut self, world: &World, saved: &Map) {
+        self.changed = true;
         for j in &mut self.journeys {
             let entry = world
                 .things
@@ -203,11 +213,27 @@ fn read_journey(light: Handle, e: &Map) -> Option<Journey> {
 /// `update(delta)`: every running journey a tick further. Its outputs run in
 /// their chain at once, so one that stops the light stops it there.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
-    for i in 0..host.state.light_paths.journeys.len() {
+    let mut from = 0;
+    loop {
+        let paths = &mut host.state.light_paths;
+        if std::mem::take(&mut paths.changed) {
+            fio_prof::tally::rows(paths.journeys.len());
+            let journeys = paths.journeys.iter().zip(0..);
+            let going = journeys.filter(|(j, _)| j.running && !j.ended);
+            paths.going.clear();
+            paths.going.extend(going.map(|(_, i)| i));
+        }
+        let at = paths.going.partition_point(|&i| i < from);
+        let Some(&i) = paths.going.get(at) else {
+            break;
+        };
         fio_prof::tally::rows(1);
-        let j = &host.state.light_paths.journeys[i];
-        if j.running && !j.ended && host.world.things.row(j.light).is_some() {
+        from = i + 1;
+        let i = i as usize;
+        if host.world.things.row(paths.journeys[i].light).is_some() {
             advance(io, host, i, delta.max(0.0));
+            let j = &host.state.light_paths.journeys[i];
+            host.state.light_paths.changed |= j.ended || !j.running;
         }
     }
 }

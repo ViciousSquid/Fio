@@ -29,9 +29,9 @@
 //!   (`_aabb_runtime` -> `constants.mover_box`), and what collision reads.
 //! * [`MoverTable::generation`] moves on with every publication
 //!   (`brush_placement.runtime_generation`).
-//! * [`MoverTable::take_moved`] lists the brushes whose transform was
-//!   published since the last call (Python's `_marked_rows`), so a render
-//!   table rewrites only those rows.
+//! * [`MoverTable::moved_since`] lists the brushes whose transform was
+//!   published since a reader last looked (Python's `_marked_rows`): what
+//!   rides a mover is placed again only then.
 //! * [`MoverTable::position_of`] is the centre now (`position_of`); a
 //!   mover's spin is [`MoverRow::rot_angle`] about [`MoverRow::rot_axis`], a
 //!   swinging door's turn is [`DoorRow::swing_now`] degrees about +Y.
@@ -385,6 +385,9 @@ pub trait MoverCtx {
     fn log(&mut self, _category: &str, _message: &str) {}
 }
 
+/// How many published transforms are kept for who has not read them.
+const MOVED_KEPT: usize = 4096;
+
 /// Every mover and door in play.
 #[derive(Debug, Default)]
 pub struct MoverTable {
@@ -405,7 +408,16 @@ pub struct MoverTable {
     /// `runtime_entries`.
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
+    /// The brushes whose transform was published, or whose record was read
+    /// again, and how many came before the first of them.
     moved: Vec<Handle>,
+    moved_before: u64,
+    /// Door rows whose state code was written since [`MoverTable::take_coded`].
+    coded: Vec<u32>,
+    /// Bumped when doors come or go, or a door's reach changes; and where the
+    /// use key reaches each, as of it.
+    reach_epoch: u64,
+    reach: (u64, crate::reach::Reach),
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -600,6 +612,7 @@ impl MoverTable {
         d.direction = direction;
         d.dir_valid = true;
         self.door_of.insert(h, row);
+        self.reach_epoch += 1;
         self.doors.push(d);
     }
 
@@ -690,11 +703,58 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
-    /// The brushes whose runtime transform was published since the last
-    /// call (a brush may repeat), for a render table's incremental write.
-    pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
+    /// The brushes whose runtime transform was published since `at`, which
+    /// is what [`MoverTable::moved_to`] said then (a brush may repeat).
+    /// `None`: that is too long ago, or never was: look at them all.
+    pub fn moved_since(&self, at: Option<u64>) -> Option<&[Handle]> {
+        let from = at?.checked_sub(self.moved_before)?;
+        self.moved.get(usize::try_from(from).ok()?..)
+    }
+
+    pub fn moved_to(&self) -> u64 {
+        self.moved_before + self.moved.len() as u64
+    }
+
+    fn note_moved(&mut self, h: Handle) {
+        if self.moved.len() == MOVED_KEPT {
+            self.moved.drain(..MOVED_KEPT / 2);
+            self.moved_before += MOVED_KEPT as u64 / 2;
+        }
+        self.moved.push(h);
+    }
+
+    /// The door rows whose state code may be another than at the last call,
+    /// ascending.
+    pub(crate) fn take_coded(&mut self, out: &mut Vec<u32>) {
         out.clear();
-        out.append(&mut self.moved);
+        out.append(&mut self.coded);
+        out.sort_unstable();
+        out.dedup();
+    }
+
+    /// The first door, in the map's order, the use key reaches from `p`.
+    pub fn door_in_reach(&mut self, p: [f64; 3]) -> Option<usize> {
+        use crate::interact::REACH_DISTANCE;
+        if self.reach.0 != self.reach_epoch {
+            self.reach.0 = self.reach_epoch;
+            fio_prof::tally::rows(self.doors.len());
+            let half = |v: f64| v / 2.0 + REACH_DISTANCE;
+            self.reach.1.file(self.doors.iter().map(|d| {
+                let (c, s) = (d.reach_pos, d.reach_size);
+                ([c[0], c[2]], [half(s[0]), half(s[2])])
+            }));
+        }
+        let in_reach = |row: usize| {
+            let d = &self.doors[row];
+            let (pos, size) = (d.reach_pos, d.reach_size);
+            let [dx, dy, dz] = [0, 1, 2].map(|k| (pos[k] - p[k]).abs());
+            dx < size[0] / 2.0 + REACH_DISTANCE
+                && dz < size[2] / 2.0 + REACH_DISTANCE
+                && dy < size[1] / 2.0 + 64.0
+        };
+        let found = self.reach.1.first([p[0], p[2]], in_reach);
+        debug_assert_eq!(found, (0..self.doors.len()).find(|&row| in_reach(row)));
+        found
     }
 
     // -- publication ---------------------------------------------------------
@@ -715,10 +775,7 @@ impl MoverTable {
                 }
             }
         }
-        // Bounded between drains: a headless run never takes them.
-        if self.moved.len() < 4096 {
-            self.moved.push(h);
-        }
+        self.note_moved(h);
         self.generation += 1;
     }
 
@@ -820,6 +877,9 @@ impl MoverTable {
         let Some(rec) = world.brushes.record(brush) else {
             return;
         };
+        // (Its authored place may be another, which moves what rides it
+        // though nothing is published.)
+        self.note_moved(brush);
         if let Some(&r) = self.mover_of.get(&brush) {
             let m = &mut self.movers[r as usize];
             resync_mover(m, rec, solver);
@@ -832,7 +892,9 @@ impl MoverTable {
         }
         if let Some(&r) = self.door_of.get(&brush) {
             let d = &mut self.doors[r as usize];
+            let was = (d.reach_pos, d.reach_size);
             resync_door(d, rec, solver);
+            self.reach_epoch += u64::from(was != (d.reach_pos, d.reach_size));
             if d.swing_max > 0.0 {
                 self.any_swing = true;
             }
@@ -856,6 +918,7 @@ impl MoverTable {
     /// `door_states[i]["state"] = code`.
     pub fn set_door_code(&mut self, row: usize, code: u8) {
         self.doors[row].code = code;
+        self.coded.push(row as u32);
         self.note_door(row);
     }
 
@@ -983,6 +1046,9 @@ impl MoverTable {
             .collect();
         self.monster_requests.retain(|(h, ..)| !gone.contains(h));
         self.moved.retain(|h| !gone.contains(h));
+        // (Who had read to somewhere in it reads it all again.)
+        self.moved_before += MOVED_KEPT as u64;
+        self.reach_epoch += 1;
         for h in gone {
             self.paths.remove(h);
             self.reached_nodes.remove(h);
@@ -1655,6 +1721,10 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
         }
         _ => {}
     }
+    if event.is_some() {
+        // (Each of them is another state.)
+        t.coded.push(row as u32);
+    }
     let fired = event.is_some() && io;
     if fired {
         cx.fire_brush(brush, event.unwrap(), None);
@@ -1984,7 +2054,7 @@ mod tests {
         );
         let (m, d) = (world.brushes.handle(0), world.brushes.handle(1));
         assert!(t.runtime(m).is_none());
-        let g0 = t.generation();
+        let (g0, at) = (t.generation(), Some(t.moved_to()));
         assert!(t.move_to(m, [100.0, 200.0, 300.0]));
         assert_eq!(t.runtime(m).unwrap().centre, [100.0, 200.0, 300.0]);
         assert_eq!(t.position_of(m), Some([100.0, 200.0, 300.0]));
@@ -1995,9 +2065,9 @@ mod tests {
         assert_eq!(t.generation(), g1);
         assert!(t.restore_placement(d, [50.0, 60.0, 70.0], 0.0));
         assert_eq!(t.runtime(d).unwrap().centre, [50.0, 60.0, 70.0]);
-        let mut moved = Vec::new();
-        t.take_moved(&mut moved);
-        assert_eq!(moved, vec![m, d]);
+        assert_eq!(t.moved_since(at), Some(&[m, d][..]));
+        assert_eq!(t.moved_since(Some(t.moved_to())), Some(&[][..]));
+        assert_eq!(t.moved_since(None), None);
         // A brush with no row is nobody's to move.
         assert!(!t.move_to(d, [0.0; 3]));
         t.reset();

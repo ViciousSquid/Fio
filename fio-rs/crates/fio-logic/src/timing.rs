@@ -4,6 +4,8 @@
 //! `io.timing`); the per-tick functions are `IoManager` methods because a
 //! firing timer or a finished fade fires outputs.
 
+use std::collections::HashMap;
+
 use fio_json::{Map, Value};
 
 use crate::manager::{EntityRef, IoHost, IoManager};
@@ -71,6 +73,8 @@ impl LightFade {
 pub struct LogicTiming {
     /// Timer key -> countdown, insertion ordered.
     timer_states: Vec<(String, TimerState)>,
+    /// Where in it each key is.
+    timer_places: HashMap<String, usize>,
     /// Entity -> fade, insertion ordered.
     light_fades: Vec<(EntityRef, LightFade)>,
     /// `entity._fade_nominal`: the intensity a light fades up to.
@@ -96,6 +100,11 @@ pub fn timer_key(props: &Map) -> String {
             Some(v) => py_str(v),
         },
     }
+}
+
+/// Whether it counts down (`timer_enabled`).
+pub fn timer_runs(props: &Map) -> bool {
+    truthy(props, "timer_enabled")
 }
 
 /// `max(0.01, float(props.get('interval', 1.0)))`, `1.0` when unreadable.
@@ -131,16 +140,14 @@ impl LogicTiming {
     }
 
     pub fn timer_state(&self, key: &str) -> Option<&TimerState> {
-        self.timer_states
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        fio_prof::tally::lookup();
+        let i = *self.timer_places.get(key)?;
+        Some(&self.timer_states[i].1)
     }
     fn timer_state_mut(&mut self, key: &str) -> Option<&mut TimerState> {
-        self.timer_states
-            .iter_mut()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        fio_prof::tally::lookup();
+        let i = *self.timer_places.get(key)?;
+        Some(&mut self.timer_states[i].1)
     }
     pub fn timer_keys(&self) -> impl Iterator<Item = &str> {
         self.timer_states.iter().map(|(k, _)| k.as_str())
@@ -148,12 +155,21 @@ impl LogicTiming {
     pub fn set_timer_state(&mut self, key: &str, state: TimerState) {
         match self.timer_state_mut(key) {
             Some(slot) => *slot = state,
-            None => self.timer_states.push((key.to_string(), state)),
+            None => {
+                let at = self.timer_states.len();
+                self.timer_places.insert(key.to_string(), at);
+                self.timer_states.push((key.to_string(), state));
+            }
         }
     }
     pub fn remove_timer_state(&mut self, key: &str) -> Option<TimerState> {
-        let i = self.timer_states.iter().position(|(k, _)| k == key)?;
-        Some(self.timer_states.remove(i).1)
+        let i = self.timer_places.remove(key)?;
+        let state = self.timer_states.remove(i).1;
+        // (Kept in the order they came: those after it move up.)
+        for (at, (k, _)) in self.timer_states.iter().enumerate().skip(i) {
+            *self.timer_places.get_mut(k).expect("a timer's place") = at;
+        }
+        Some(state)
     }
     /// `new_timer_state` with a save's values.
     pub fn saved_timer_state(&mut self, saved: &Map) -> TimerState {
@@ -193,6 +209,7 @@ impl LogicTiming {
     }
     pub fn clear_timers(&mut self) {
         self.timer_states.clear();
+        self.timer_places.clear();
     }
 
     /// `arm_timer(thing)`: start or restart from the full interval.
@@ -310,47 +327,62 @@ impl IoManager {
         delta: f64,
     ) {
         for &t in timer_things {
-            fio_prof::tally::rows(1);
             let Some(props) = host.props(t) else { continue };
-            if !truthy(props, "timer_enabled") {
-                continue;
-            }
-            let key = timer_key(props);
-            if self.timing.timer_state(&key).is_none() {
-                let interval = timer_interval(props);
-                let state = self.timing.new_timer_state(interval);
-                self.timing.set_timer_state(&key, state);
-            }
-            let st = self.timing.timer_state_mut(&key).unwrap();
-            st.remaining -= delta;
-            st.elapsed += delta;
-            if st.remaining > 0.0 {
-                continue;
-            }
-            st.last_fire = st.elapsed;
-            let serial = st.serial;
-            let interval = st.interval;
-
-            self.fire_output(host, t, "OnTimer", None, None);
-
-            let one_shot = host
-                .props(t)
-                .map(|p| truthy(p, "one_shot"))
-                .unwrap_or(false);
-            if one_shot {
-                if let Some(p) = host.props_mut(t) {
-                    p.insert("timer_enabled", Value::Bool(false));
-                }
-                self.timing.remove_timer_state(&key);
-                self.fire_output(host, t, "OnFinished", None, None);
-            } else if let Some(st) = self.timing.timer_state_mut(&key) {
-                // The Python resets the dict it was holding; if a handler
-                // re-armed the timer meanwhile, that is a detached object.
-                if st.serial == serial {
-                    st.remaining = interval;
-                }
+            if timer_runs(props) {
+                let key = timer_key(props);
+                self.tick_logic_timer(host, t, &key, delta);
             }
         }
+    }
+
+    /// One running timer's part of [`Self::update_logic_timers`], for who
+    /// knows which run ([`timer_runs`]) and by what [`timer_key`]. Whether it
+    /// fired: what the outputs set off may have started or stopped others.
+    pub fn tick_logic_timer(
+        &mut self,
+        host: &mut dyn IoHost,
+        t: EntityRef,
+        key: &str,
+        delta: f64,
+    ) -> bool {
+        if self.timing.timer_state(key).is_none() {
+            let Some(props) = host.props(t) else {
+                return false;
+            };
+            let interval = timer_interval(props);
+            let state = self.timing.new_timer_state(interval);
+            self.timing.set_timer_state(key, state);
+        }
+        let st = self.timing.timer_state_mut(key).unwrap();
+        st.remaining -= delta;
+        st.elapsed += delta;
+        if st.remaining > 0.0 {
+            return false;
+        }
+        st.last_fire = st.elapsed;
+        let serial = st.serial;
+        let interval = st.interval;
+
+        self.fire_output(host, t, "OnTimer", None, None);
+
+        let one_shot = host
+            .props(t)
+            .map(|p| truthy(p, "one_shot"))
+            .unwrap_or(false);
+        if one_shot {
+            if let Some(p) = host.props_mut(t) {
+                p.insert("timer_enabled", Value::Bool(false));
+            }
+            self.timing.remove_timer_state(key);
+            self.fire_output(host, t, "OnFinished", None, None);
+        } else if let Some(st) = self.timing.timer_state_mut(key) {
+            // The Python resets the dict it was holding; if a handler
+            // re-armed the timer meanwhile, that is a detached object.
+            if st.serial == serial {
+                st.remaining = interval;
+            }
+        }
+        true
     }
 
     /// `update_light_fades(delta)`.

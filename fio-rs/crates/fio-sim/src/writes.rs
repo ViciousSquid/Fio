@@ -138,6 +138,12 @@ impl WriteLog {
         !self.pending.is_empty()
     }
 
+    /// The objects written to and not yet committed: the World's journal has
+    /// nothing of that yet.
+    pub(crate) fn open(&self) -> impl Iterator<Item = ObjectRef> + '_ {
+        self.pending.iter().map(|p| p.0)
+    }
+
     /// Record every pending mutation and commit it to the world (columns,
     /// id index, journal). Returns the objects that actually changed.
     pub fn flush(&mut self, world: &mut World) -> Vec<ObjectRef> {

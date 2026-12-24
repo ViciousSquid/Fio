@@ -6,8 +6,8 @@
 //! `engine/logic_world.py::refresh_levelchanger_table`.
 //!
 //! The door reach test reads each door's authored `pos` / `size` from the
-//! mover table's rows (copied at Play start, refreshed by the journal), in
-//! door order, first match winning, exactly as the Python loop does; the
+//! mover table's rows (copied at Play start, refreshed by the journal), of
+//! the doors filed where the player stands (`crate::reach`), in door order, first match winning, exactly as the Python loop does; the
 //! brush record is read only for the one door found.
 
 use fio_geometry::py::{py_float, py_str};
@@ -60,6 +60,7 @@ pub struct LevelChangers {
     lc_centres: Vec<[f32; 3]>,
     lc_radii: Vec<f32>,
     lc_eligible: Vec<bool>,
+    reach: crate::reach::Reach,
 }
 
 impl Interaction {
@@ -122,6 +123,7 @@ impl LevelChangers {
             let usable = p.get("usable").map(Value::truthy).unwrap_or(true);
             self.lc_eligible.push(!disabled && usable);
         }
+        self.file();
     }
 
     /// `facing_levelchanger_row(centres, radii, eligible, pos, angle)`.
@@ -130,10 +132,9 @@ impl LevelChangers {
             return None;
         }
         let (fx, fz) = (det::sin(angle), det::cos(angle));
-        for row in 0..self.lc_centres.len() {
-            fio_prof::tally::rows(1);
+        self.reach.first([pos[0], pos[2]], |row| {
             if !self.lc_eligible[row] {
-                continue;
+                return false;
             }
             let c = self.lc_centres[row];
             let (ox, oy, oz) = (
@@ -144,14 +145,20 @@ impl LevelChangers {
             let distance_sq = ox * ox + oy * oy + oz * oz;
             let r = self.lc_radii[row] as f64;
             if distance_sq >= r * r {
-                continue;
+                return false;
             }
             let forward_dot = ox * fx + oz * fz;
-            if forward_dot > 0.0 && forward_dot * forward_dot > 0.25 * distance_sq {
-                return Some(row);
-            }
-        }
-        None
+            forward_dot > 0.0 && forward_dot * forward_dot > 0.25 * distance_sq
+        })
+    }
+
+    /// The rows as they are now are where they can be used from.
+    fn file(&mut self) {
+        let rows = self.lc_centres.iter().zip(&self.lc_radii);
+        self.reach.file(rows.map(|(c, r)| {
+            let r = f64::from(r.abs());
+            ([f64::from(c[0]), f64::from(c[2])], [r, r])
+        }));
     }
 }
 
@@ -167,21 +174,9 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     let (px, py, pz) = (p.x as f64, p.y as f64, p.z as f64);
 
     // The first door in reach, in door order.
-    let mut found: Option<(usize, Handle)> = None;
-    for (row, d) in cx.host.state.movers.doors.iter().enumerate() {
-        fio_prof::tally::rows(1);
-        let (pos, size) = (d.reach_pos, d.reach_size);
-        let dx = (pos[0] - px).abs();
-        let dy = (pos[1] - py).abs();
-        let dz = (pos[2] - pz).abs();
-        if dx < size[0] / 2.0 + REACH_DISTANCE
-            && dz < size[2] / 2.0 + REACH_DISTANCE
-            && dy < size[1] / 2.0 + 64.0
-        {
-            found = Some((row, d.handle));
-            break;
-        }
-    }
+    let doors = &mut cx.host.state.movers;
+    let found = doors.door_in_reach([px, py, pz]);
+    let found = found.map(|row| (row, doors.doors[row].handle));
 
     let mut door_consumed_use = false;
     if let Some((row, brush)) = found {
@@ -314,6 +309,7 @@ mod tests {
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(radius);
         it.lc_eligible.push(eligible);
+        it.file();
         it
     }
 
@@ -352,6 +348,7 @@ mod tests {
         it.lc_centres.push([0.0, 0.0, 0.0]);
         it.lc_radii.push(128.0);
         it.lc_eligible.push(true);
+        it.file();
         assert_eq!(
             it.facing_levelchanger_row([0.0, 0.0, 96.0], std::f64::consts::PI),
             Some(1)

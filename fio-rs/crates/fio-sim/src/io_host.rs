@@ -173,6 +173,8 @@ pub struct GameState {
     /// The doors' state codes at the end of the last door tick
     /// (`_door_codes`, for `_door_sounds`).
     pub(crate) door_codes: Option<Vec<u8>>,
+    /// Scratch: the doors whose state was written.
+    pub(crate) coded_doors: Vec<u32>,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 
@@ -1185,6 +1187,8 @@ fn door_state_code(cx: &mut Cx<'_, '_>, h: Handle, create: bool) -> Option<u8> {
                     return None;
                 }
                 // A state deleted and made again: the plain dict's values.
+                t.set_door_code(row, CLOSED);
+                let d = &mut t.doors[row];
                 d.has_state = true;
                 d.progress = 0.0;
                 d.code = CLOSED;
@@ -1196,7 +1200,7 @@ fn door_state_code(cx: &mut Cx<'_, '_>, h: Handle, create: bool) -> Option<u8> {
                 d.swing_side = 0.0;
                 d.swing_now = 0.0;
             }
-            Some(d.code)
+            Some(t.doors[row].code)
         }
         None => {
             if create {
