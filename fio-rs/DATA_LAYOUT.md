@@ -317,8 +317,9 @@ middle of three turns about and rough; the counts are exact):
 | Corners in the player's view, mean | 34,882 | 28,417 | 34,882 | 34,293 |
 | Shadow casters followed, mean | 0.07 ms | 0.02 ms | 0.10 ms | 0.02 ms |
 
-On the disk less is saved because a brush that comes back is derived again
-(see "Left", 9). All brushes filtered out and in again wrote 28.4 MB, and
+On the disk less is saved, and there are more writes: a hidden brush keeps its
+corners until its record goes to the disk, and they are blanked then; one that
+comes back is derived again (see "Left", 9). All brushes filtered out and in again wrote 28.4 MB, and
 write 8.1 MB, nearly all of it the 2D views'.
 
 ## The stash of parked bodies
