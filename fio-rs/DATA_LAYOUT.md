@@ -117,10 +117,12 @@ on purpose.
    drain behind a slow reader.
 8. **Scene keeps a hidden brush's geometry**, with three smaller fixes. See
    the next part.
-9. **A monster nobody wrote to is not compared.** After each AI step every
+9. **The AI's writes are noted, not looked for.** After each AI step every
    monster's whole record was compared with a copy, to find what the AI wrote.
-   The record's revision says whether to look
-   (`Monsters::log_writes`).
+   Now the World notes what each write replaces while the AI runs
+   (`ThingStore::note`), and the notes go into the log
+   (`WriteLog::record_notes`). No copies, and a monster that did nothing costs
+   nothing.
 10. **Monsters go by the streaming's four tiers** (`fio_ai::pace`). The tiers
     were there, on every thing, and the AI read every monster of the map every
     step to find most of them parked. A parked one is now not read at all, an
@@ -301,15 +303,8 @@ of bodies; the sign would be `body flags` in `PLAY_SPANS` output.
    pass; needs a real graphics card.
 2. **Fewer, larger uploads.** Merge ranges across small gaps; split a pool's
    compaction from the others'. Measure on a real card first.
-3. **Streaming's flags as columns.** Switching cells is what is left of the
-   worst ticks, and it is record writes: `hidden`, `disabled`, `bw_active` and
-   one parking key a brush and three a thing, logged for Stop. A typed "live" column
-   that readers ask instead would make it a few bytes an object. It reaches
-   every reader of `hidden`, in the simulation and out of it, and the trace
-   format, so it is a project of its own.
-4. **The AI's shadow copies.** Compared only for monsters written to (number 9
-   above), but still kept. If the AI logged its writes as the props do, they
-   could go: memory, and little time.
+3. **Streaming's flags as columns.** Done (number 6 above).
+4. **The AI's shadow copies.** Done (number 9 above).
 5. **One parse of a model for drawing, bounds and collision.** An OBJ with mesh
    collision is read three times at the first F5. This is loading, not layout,
    but it is the largest repeated work found.

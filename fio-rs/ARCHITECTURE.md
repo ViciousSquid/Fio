@@ -113,8 +113,8 @@ Dependency direction is strictly downward in the table above; no cycles.
   Done: one owner thread for the World in Edit and Play (the editor acts
   only by commands); worker pool; background texture decode with logical
   texture ids; render thread; on the pool: brush meshes and outlines,
-  model bounds at Play start, texture headers, monster AI (nearest enemy,
-  write log), ground rays and wall-overlap batches.
+  model bounds at Play start, texture headers, monster AI (nearest enemy),
+  ground rays and wall-overlap batches.
 * **Do less work, rather than the same work faster (owner, 2026-12-24).**
   Fio's first rule of optimisation: do not revisit what has not changed, work
   out twice what is still right, or copy what can be read in place. Measure

@@ -493,6 +493,27 @@ with `play_digest`; add `PLAY_SPANS=20` for the worst ticks stage by stage.
 
 Not measured: whole-program memory, file loading, and anything drawn.
 
+### 800 monsters (2026-12-24)
+
+`crates/fio-diff/tests/monster_scale.rs`: 800 monsters in six scenes, a whole
+tick (logic, the drawn tables, the AI). In the container (4 cores, LTO off,
+600 ticks), mean ms a tick, before → after, with the same state hashes before
+and after and on 1 and 4 workers:
+
+| Scene | 1 worker | 4 workers |
+|---|---|---|
+| battle: teams in sight of each other | 0.75 → 0.41 | after: 0.40 |
+| horde: all after the player | 0.21–0.32 → 0.19 | 0.26 → 0.19 |
+| maze: the horde among pillars and props | 0.26 → 0.20 | 0.29 → 0.20 |
+| asleep: nobody has seen the player | 0.05–0.07 → 0.03 | 0.07 → 0.03 |
+| spread: over a Big World map, most parked | 0.05 → 0.05 | 0.09 → 0.05 |
+
+The battle's p99 went from 6.3 to 1.5 ms and its worst tick from 13.5 to 4.0.
+Where most of the 800 are parked, as in a Big World map, standing still costs
+next to nothing either way, and what costs is **crossing from cell to cell**:
+over 1,500 ticks on one worker, with 800 monsters put into the office map, the
+mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
+
 ## Tried and dropped
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against
