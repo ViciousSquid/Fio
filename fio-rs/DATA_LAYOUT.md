@@ -1120,6 +1120,76 @@ every query of the grid.
 The times are the best of 200 (`cargo test --release -p fio-sim --lib
 loops_that_stay -- --ignored --nocapture`), cloud container.
 
+## Loops that remain in a frame
+
+A frame as it is made in Play and in the editor, its 3D view and its three 2D
+views, on `Office_1970s` with a few things it lacks (a fire, a pair of portals,
+a mirror) and on the same map with a second office 40,000 units off.
+`fio-app/src/frame_count_tests.rs` counts every stage of it, in Classic and
+Advanced: while nothing moves, while the camera does, and while one light, prop,
+monster or brush does. A stage that looks at more on the larger map must be in
+its list `UNMENDED`, within a limit, and one that is mended has to leave it.
+
+The count sees records, `FastMap` keys and handles by itself, and a loop over a
+plain column only where `tally::rows` says it. Those that say nothing were
+looked for by time: the frames were timed on both maps, and one that took longer
+on the larger was stopped at intervals to see where it was. That found the first
+row below. `bench/loops_in_a_frame.sh` is meant to do it line by line, as
+`loops_that_grow.sh` does the tick; in this container callgrind ran out of room
+before the map had loaded, so it has yet to give a result.
+
+**Grow with the map:**
+
+| Loop | Goes over | When | Rows (two offices) | Cost | Why it is still there |
+|---|---|---|---|---|---|
+| `Marks2D::sync` marks_gfx.rs | every prop drawn as its model's wireframe in the 2D views, placed and sorted again | a prop moves, in the editor; in Play those not parked | 9,077 (18,153); 4,383 in Play | some 700 us a frame, 1,500 on two (that a prop moves, less that a monster does) | **the dearest left.** Wants the one instance written where it stands, as the models' runs do. Its two allocations a row are gone |
+| `Sprites::draw` sprites.rs | every sprite, placed and sorted again | the camera moves, in the editor | 695 (1,389) | 48 us at 700, 437 at 7,168 ("The renderer's rows") | each is at another distance; in the editor also those past the view distance, which it does not know |
+| `Sprites::light_pickups` | the cells about each light that changed | a fire flickers: every frame | 81 cells (162) | not timed apart | a fire far off in the editor looks too |
+| `EffectTable`, four loops | every Effect's row, those parked too | every frame there are any | 4 to 7 (8 to 14) | 0.08 us at 5, 0.71 at 100 | the loop holds: no shipped map has more than 5 |
+| `portal_views::rows_of` | every portal of the simulation, a dense row | a frame of Play | 2 (4) | not timed | no shipped map has more than a pair. Its record is read only when written |
+| `move_links` view_marks.rs, `Aids::sync` view_aids.rs | the links of what moved; the lines of the 3D view | an end of a link moves | 5 (7); 221 (242) | "The editor's loops" | there |
+
+**Do not grow, but look at what has not changed:**
+
+| Loop | Goes over | Rows, records, lookups | Why |
+|---|---|---|---|
+| `GuiScreens::sync` gui_screens.rs | the faces of every screen not parked, a few times; the values of those near | 1,380, 2,372, 119 a frame of Play | A value may come from a mover, a timer or the player, and nothing says that it moved. It is most of what a still frame of Play costs. Wants a list of what each screen reads, and its writers to tell |
+| `near_runs` passes/models.rs | every model instance against the view distance | 9,458 when the camera moves, in the editor | the loop is the quicker way at every size tried ("The renderer's rows") |
+| `Gfx::sync_env` gfx.rs | the box of every brush slot, for Advanced's openness | when the camera moves | not timed; it wants the casters by cell |
+| Big World's figures bigworld_ui.rs | the active cells, on a map that shows them (the office does) | 578 lookups | a tool's own picture |
+
+**Mended last**, looked at in one frame, before and after:
+
+| | Before | Now |
+|---|---|---|
+| GUI screens, records opened, a frame of Play (two offices) | 9,870 (12,966) | 2,372 (2,372) |
+| the editor's streaming, lookups, when a thing moves | 10,178 (20,348) | 9 (9) |
+| hidden brushes that keep an item, rows, when anything changes in Play | 9,411 (18,822) | none, until a record goes to the disk |
+| portals, records, a frame of Play | 14 (28) | none |
+
+**Timed**: the median of 400 frames in microseconds, two runs, a release build
+without link-time optimisation, in the same container. The renderer is told of
+what changed; the recording and drawing of the views are left out. Before is
+agent/batch10 (44ae9a2b).
+
+| Frame | Before | Now | Two offices, before | Now |
+|---|---|---|---|---|
+| editor, nothing moves | 51, 90 | 51, 51 | 59, 57 | 55, 90 |
+| editor, the camera | 631, 679 | 449, 425 | 734, 705 | 500, 531 |
+| editor, a light | 495, 526 | 504, 467 | 566, 570 | 578, 552 |
+| editor, a prop | 1,229, 1,171 | 871, 857 | 2,504, 2,455 | 1,786, 1,633 |
+| editor, a monster | 212, 204 | 159, 157 | 263, 243 | 154, 86 |
+| editor, a brush | 553, 583 | 633, 584 | 723, 677 | 696, 693 |
+| Play, nothing moves | 732, 715 | 381, 402 | 966, 973 | 413, 405 |
+| Play, the camera | 824, 842 | 535, 544 | 1,030, 1,033 | 666, 629 |
+| Play, a light | 764, 1,016 | 607, 602 | 1,174, 1,140 | 738, 697 |
+| Play, a prop | 1,167, 1,253 | 590, 591 | 1,497, 1,488 | 652, 636 |
+| Play, a monster | 694, 694 | 235, 253 | 1,051, 1,027 | 285, 279 |
+| Play, a brush | 1,135, 1,118 | 735, 713 | 1,663, 1,614 | 909, 960 |
+
+A brush or a light that moves in Play still takes longer on the larger map by
+more than the count says: what does is not found yet.
+
 ## Drawn between ticks
 
 `fio_sim::motion` (2026-12-24). Its one writer is the end of the tick, from the

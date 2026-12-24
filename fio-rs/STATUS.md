@@ -3456,3 +3456,16 @@ with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), 
 * **The window on a large map** moves with the view: of a street grid, one place in a hundred changes by up to 0.03 of the sky's light.
 
 Tests: `radiosity_truth.rs`, `radiosity_tests.rs`, `skylight.rs`. Figures: `PERFORMANCE.md`.
+
+## What a frame looks at (2026-12-24)
+
+`fio-app/src/frame_count_tests.rs` counts every stage of a frame (`fio_prof::tally`), in Play and in the editor with its 2D views, on
+`Office_1970s` and on a map with the office twice. What still looks at more on the larger is in its `UNMENDED`, each with a limit and
+a reason. The loops that remain, their cost and what would remove them: `DATA_LAYOUT.md`, "Loops that remain in a frame".
+
+A still frame of Play on the office map takes the processor some 390 us where it took 720 (the renderer's recording left out): the GUI
+screens' records are opened only when they may be others, and near. In the editor a thing that moves has only itself filed by the
+streaming. Pictures are the same (8 maps, both renderers, edited and walked through).
+
+**A deadlock was found on the way** (mended by agent/batch7 as well): a job of the background pool must end by itself, for whoever
+waits for the pool runs whatever is queued.
