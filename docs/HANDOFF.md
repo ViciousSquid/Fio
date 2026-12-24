@@ -11,6 +11,8 @@ detail:
   tested (newest at the end).
 * `THREADING.md`: the multithreading audit, F5 (Play start) costs, and the
   caches.
+* `REPORT.md`: the native architecture in one page: what was found, changed and
+  measured, and what is left.
 * `DATA_LAYOUT.md`: what each table holds and why it is shaped so, every loop
   that remains with its cost and reason, and what was looked at and turned down.
 * `PERFORMANCE.md`: what was measured, where and how.
