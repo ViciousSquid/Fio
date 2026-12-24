@@ -187,7 +187,12 @@ pub const SPEED_SCALE: &str = "speed_scale";
 pub const MOST_SPEED: f64 = 4.0;
 
 pub fn pace(p: &Map) -> f64 {
-    let v = p.get(SPEED_SCALE).and_then(Value::as_f64).filter(|v| v.is_finite());
+    p.get(SPEED_SCALE).map_or(1.0, pace_of)
+}
+
+/// [`pace`], of the value itself.
+pub(crate) fn pace_of(v: &Value) -> f64 {
+    let v = v.as_f64().filter(|v| v.is_finite());
     v.map_or(1.0, |v| v.clamp(0.0, MOST_SPEED))
 }
 
@@ -240,4 +245,3 @@ mod tests {
         assert!(!py_eq(None, &Value::Bool(false)));
     }
 }
-

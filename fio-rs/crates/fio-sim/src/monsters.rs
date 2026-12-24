@@ -733,52 +733,44 @@ impl Monsters {
     /// Record what the AI changed since the last step: only a record whose
     /// revision has moved is looked at. Comparing one with its shadow is
     /// read-only and independent, so it runs across cores from
-    /// [`LOG_PARALLEL_MIN`] monsters; the changes are then logged in monster
-    /// order (exactly as one pass would), and the shadows brought up to date,
-    /// again in parallel.
+    /// [`LOG_PARALLEL_MIN`] of them; the changes are then logged in monster
+    /// order (exactly as one pass would), and the shadows brought up to date.
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
         fio_prof::scope!("ai writes logged");
-        let rows: Vec<Option<usize>> = self.handles.iter().map(|&h| world.things.row(h)).collect();
-        let changed: Vec<bool> = {
-            let (props, shadow) = (&world.things.props, &self.shadow);
-            let (revision, seen) = (&world.things.revision, &self.shadow_rev);
-            let diffs = fio_par::map_range(rows.len(), LOG_PARALLEL_MIN, |i| {
-                let r = rows[i]?;
-                if seen[i] == Some(revision[r]) {
-                    debug_assert!(
-                        diff_records(&shadow[i], &props[r]).is_none(),
-                        "a write that was not committed"
-                    );
-                    return None;
-                }
-                diff_records(&shadow[i], &props[r])
-            });
-            let mut changed = vec![false; rows.len()];
-            for (i, d) in diffs.iter().enumerate() {
-                if let Some(changes) = d {
-                    log.record_changes(
-                        ObjectRef::Thing(self.handles[i]),
-                        &shadow[i],
-                        changes,
-                        false,
-                    );
-                    changed[i] = true;
-                }
+        let mut written: Vec<(usize, usize)> = Vec::new();
+        for (i, &h) in self.handles.iter().enumerate() {
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
+            let revision = Some(world.things.revision[r]);
+            if self.shadow_rev[i] != revision {
+                self.shadow_rev[i] = revision;
+                written.push((i, r));
+            } else {
+                debug_assert!(
+                    diff_records(&self.shadow[i], &world.things.props[r]).is_none(),
+                    "a write that was not committed"
+                );
             }
-            changed
-        };
-        {
-            let props = &world.things.props;
-            fio_par::for_each_mut(&mut self.shadow, LOG_PARALLEL_MIN, |i, shadow| {
-                if changed[i] {
-                    if let Some(r) = rows[i] {
-                        sync_shadow(shadow, &props[r]);
-                    }
-                }
-            });
+        }
+        let (props, shadow) = (&world.things.props, &self.shadow);
+        let diffs = fio_par::map(&written, LOG_PARALLEL_MIN, |&(i, r)| {
+            diff_records(&shadow[i], &props[r])
+        });
+        for (&(i, _), changes) in written.iter().zip(&diffs) {
+            if let Some(changes) = changes {
+                let o = ObjectRef::Thing(self.handles[i]);
+                log.record_changes(o, &shadow[i], changes, false);
+            }
+        }
+        let changed: Vec<bool> = diffs.iter().map(Option::is_some).collect();
+        for (&(i, r), _) in written.iter().zip(changed).filter(|(_, c)| *c) {
+            sync_shadow(&mut self.shadow[i], &props[r]);
         }
         for (i, &h) in self.handles.iter().enumerate() {
-            let Some(r) = rows[i] else { continue };
+            let Some(r) = world.things.row(h) else {
+                continue;
+            };
             let at = world.things.pos[r];
             let was = self.shadow_pos[i];
             if at != was {
@@ -787,14 +779,13 @@ impl Monsters {
                 log.set_thing_pos(world, h, at, false);
                 self.shadow_pos[i] = at;
             }
-            self.shadow_rev[i] = Some(world.things.revision[r]);
         }
     }
 }
 
-/// Monsters from which [`Monsters::log_writes`] compares records on all
-/// cores.
-const LOG_PARALLEL_MIN: usize = 512;
+/// Records written by a step from which [`Monsters::log_writes`] compares
+/// them on all cores: below it one is done before the others are awake.
+const LOG_PARALLEL_MIN: usize = 4096;
 
 /// Make `shadow` equal `now`: values that did not change move across
 /// (no copy), the rest are copied.

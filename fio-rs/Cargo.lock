@@ -837,6 +837,7 @@ dependencies = [
  "fio-nav",
  "fio-par",
  "fio-physics",
+ "fio-prof",
  "fio-world",
 ]
 

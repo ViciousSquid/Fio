@@ -16,6 +16,7 @@
 use fio_json::{Map, Value};
 use fio_math::det;
 use fio_math::Vec3;
+use fio_world::fasthash::FastMap as HashMap;
 use fio_world::spatial::{SIM_TIER_KEY, TIER_DISTANT};
 use fio_world::{Handle, World};
 
@@ -24,8 +25,8 @@ use crate::ai::{
 };
 use crate::constants::*;
 use crate::doors;
-use crate::nav::Went;
 use crate::facing::{face_direction, set_angle};
+use crate::nav::Went;
 use crate::props::{get_f64_or, hunts_player, radians, truthy};
 use crate::state::{Chasing, Investigation, Kind, MonsterState, Phase};
 
@@ -205,7 +206,9 @@ impl MonsterAi {
             st.seen_icon = None;
             if pos.is_none() {
                 let a = &self.alerts;
-                let of = |list: &[(u32, [f64; 3])]| list.iter().find(|p| p.0 == cx.player.id).map(|p| p.1);
+                let of = |list: &[(u32, [f64; 3])]| {
+                    list.iter().find(|p| p.0 == cx.player.id).map(|p| p.1)
+                };
                 pos = of(&a.player_before).or_else(|| of(&a.player_now));
             }
             let Some(at) = pos else { return false };
@@ -263,7 +266,10 @@ impl MonsterAi {
         let st = self.states.get_mut(&monster).expect("state");
         let patrol = match &st.investigation {
             Some(inv) if !matches!(inv.phase, Phase::Return | Phase::Hunt) => inv.patrol,
-            _ => (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO),
+            _ => {
+                (truthy(p, "patrol") && truthy(p, "patrol_target"))
+                    || truthy(p, crate::patrol::WALK_TO)
+            }
         };
         if st.home.is_none() {
             record_home(cx.world, monster, st);
@@ -402,8 +408,16 @@ impl MonsterAi {
 
     // -- who is about -----------------------------------------------------------
 
-    /// `_awake_near(centre, radius, exclude)` into `alerts.near`.
-    fn awake_near(&mut self, cx: &Cx, centre: [f64; 3], radius: f64, exclude: Option<Handle>) {
+    /// `_awake_near(centre, radius, exclude)` into `alerts.near`, without
+    /// those `busy` with something else.
+    fn awake_near(
+        &mut self,
+        cx: &Cx,
+        centre: [f64; 3],
+        radius: f64,
+        exclude: Option<Handle>,
+        busy: impl Fn(&HashMap<Handle, MonsterState>, Handle) -> bool,
+    ) {
         let [cx_, cy, cz] = centre;
         let r_sq = radius * radius;
         let t = &self.table;
@@ -428,7 +442,10 @@ impl MonsterAi {
                 }
             }
         }
-        near.retain(|&(m, _)| Some(m) != exclude && awake_and_about(props(cx.world, m)));
+        let states = &self.states;
+        near.retain(|&(m, _)| {
+            Some(m) != exclude && !busy(states, m) && awake_and_about(props(cx.world, m))
+        });
     }
 
     /// `_shout(shouter)`.
@@ -442,7 +459,7 @@ impl MonsterAi {
         }
         let widest = ALERTED_HEARING_MULT * widest.unwrap_or(MONSTER_SIGHT_RANGE);
         let at = pos64(cx.world, shouter);
-        self.awake_near(cx, at, widest, Some(shouter));
+        self.awake_near(cx, at, widest, Some(shouter), |_, _| false);
         let near = std::mem::take(&mut self.alerts.near);
         for &(listener, dist_sq) in &near {
             let p = props(cx.world, listener);
@@ -478,7 +495,11 @@ impl MonsterAi {
         }
         let spot = pos64(cx.world, monster);
         let target = v3(spot[0], spot[1], spot[2]);
-        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster));
+        // (In a battle nearly everyone is after somebody already: those are
+        // passed over before their records are read.)
+        self.awake_near(cx, spot, MONSTER_SIGHT_RANGE, Some(monster), |ai, m| {
+            ai.get(&m).is_some_and(|s| s.certain())
+        });
         let near = std::mem::take(&mut self.alerts.near);
         for &(witness, _) in &near {
             if self.states.get(&witness).is_some_and(|s| s.certain()) {
@@ -504,7 +525,7 @@ impl MonsterAi {
     pub fn shot_landed(&mut self, cx: &mut Cx, origin: [f64; 3], points: &[[f64; 3]]) {
         let mut noticed: Vec<Handle> = Vec::new();
         for &point in points {
-            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None);
+            self.awake_near(cx, point, SHOT_NOTICE_RADIUS, None, |_, _| false);
             let near = std::mem::take(&mut self.alerts.near);
             for &(m, _) in &near {
                 if !noticed.contains(&m) {
@@ -536,7 +557,7 @@ impl MonsterAi {
         let flying = cx.host.player_projectiles();
         for shot in &flying {
             let pos = [shot.pos[0] as f64, shot.pos[1] as f64, shot.pos[2] as f64];
-            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None);
+            self.awake_near(cx, pos, SHOT_NOTICE_RADIUS, None, |_, _| false);
             if self.alerts.near.is_empty() {
                 continue;
             }
@@ -683,7 +704,8 @@ impl MonsterAi {
     /// has a patrol to take up again (Rust only).
     pub(crate) fn back_to_post(&mut self, cx: &mut Cx, monster: Handle) {
         let p = props(cx.world, monster);
-        if (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO) {
+        if (truthy(p, "patrol") && truthy(p, "patrol_target")) || truthy(p, crate::patrol::WALK_TO)
+        {
             return;
         }
         let st = self.state_for(cx.world, monster);
@@ -992,7 +1014,10 @@ impl MonsterAi {
 
     /// `_look_for_bodies(monster, st)`.
     fn look_for_bodies(&mut self, cx: &mut Cx, monster: Handle) {
-        if props(cx.world, monster).get(SIM_TIER_KEY).is_some_and(distant) {
+        if props(cx.world, monster)
+            .get(SIM_TIER_KEY)
+            .is_some_and(distant)
+        {
             return;
         }
         let [hx, hy, hz] = pos64(cx.world, monster);
@@ -1045,7 +1070,15 @@ impl MonsterAi {
         }
         if self.nav.is_some() {
             let pace = crate::props::pace(crate::ai::props(cx.world, monster));
-            match self.nav_walk(cx, monster, flying, here, target, MONSTER_MOVE_SPEED * pace, delta) {
+            match self.nav_walk(
+                cx,
+                monster,
+                flying,
+                here,
+                target,
+                MONSTER_MOVE_SPEED * pace,
+                delta,
+            ) {
                 None => {}
                 Some(Went::Straight) => return Some(true),
                 Some(Went::Held) => return Some(false),

@@ -37,6 +37,7 @@ use crate::constants::*;
 use crate::debug::name_of;
 use crate::facing::face_direction;
 use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
+use crate::nearest::{nearest_enemy_of, nearest_enemy_rows, Field};
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::projectile::{owner_handle, owner_key};
@@ -46,8 +47,8 @@ use crate::props::{
 };
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
-    MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
-    TARGET_NONE, TARGET_PLAYER,
+    revision_of, MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH,
+    MODE_WAITING, TARGET_NONE, TARGET_PLAYER,
 };
 use crate::terrain;
 
@@ -60,11 +61,6 @@ const STOP_SQ: f64 = MONSTER_STOP_DISTANCE * MONSTER_STOP_DISTANCE;
 pub const KNOCKBACK_DRAG: f64 = 6.0;
 pub const KNOCKBACK_MIN_SPEED: f64 = 8.0;
 pub const KNOCKBACK_MAX_STEPS: i64 = 16;
-
-const NEAREST_MONOLITHIC_SMALL_COUNT: usize = 64;
-const NEAREST_MONOLITHIC_MIN_TEAMS: usize = 8;
-const NEAREST_MONOLITHIC_TEAM_RATIO: f64 = 0.25;
-const NEAREST_MONOLITHIC_MAX_COUNT: usize = 1024;
 
 /// What one AI tick works on: the world, the session's collision grid, the
 /// simulation around it and the player as this tick sees it.
@@ -213,14 +209,20 @@ struct Scratch {
     z: Vec<f64>,
 }
 
-/// One nearest-enemy signature entry (`_enemy_runtime_signature`).
-/// What the nearest-enemy answer depends on, per monster: handle, dead,
-/// hidden, team and position. Teams are codes into `teams` in order of
-/// first appearance, so two signatures are equal exactly when every row's
-/// team string is.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Signature {
-    rows: Vec<(Handle, bool, bool, i32, [f64; 3])>,
+/// No record in `chase_stuck`, and no row of the table.
+const NO_RECORD: usize = usize::MAX;
+const NO_ROW: usize = usize::MAX;
+
+/// The world as it was when a monster's nearest enemy was last asked for:
+/// what the answer depends on. (Python's `_enemy_runtime_signature`.)
+#[derive(Clone, Debug, Default)]
+struct Asked {
+    /// The rows' revisions: a record that has not been written since is as
+    /// it was. `None` for one that is away.
+    revision: Vec<Option<u32>>,
+    pos: Vec<[f64; 3]>,
+    /// Dead, hidden, and the team as a code into `teams`.
+    said: Vec<(bool, bool, i32)>,
     teams: Vec<String>,
 }
 
@@ -231,12 +233,8 @@ pub struct MonsterAi {
     pub states: HashMap<Handle, MonsterState>,
     pub table: MonsterTable,
     sight_changed: Vec<bool>,
-    // -- nearest-enemy batch --
-    enemy_answered: Vec<bool>,
-    enemy_nearest: Option<Vec<i32>>,
-    enemy_range: f64,
-    enemy_ready: bool,
-    enemy_signature: Option<Signature>,
+    /// When a nearest enemy was last asked for this tick, if one was.
+    asked: Option<Asked>,
     /// This tick's monsters: `world_runtime.monster_things` without the
     /// parked ones.
     pub(crate) tick_monsters: Vec<Handle>,
@@ -425,6 +423,7 @@ impl MonsterAi {
         self.pace
             .choose(cx.world, monsters, delta, all, &mut self.tick_monsters);
         self.settle_new(cx, monsters);
+        let stage = fio_prof::Scope::new("ai: alerts");
         if self.nav.is_some() {
             self.nav_tick(cx);
         }
@@ -437,9 +436,8 @@ impl MonsterAi {
         if !self.knockback.is_empty() {
             self.apply_knockback(cx, delta);
         }
-        self.enemy_ready = false;
-        self.enemy_nearest = None;
-        self.enemy_signature = None;
+        drop(stage);
+        self.asked = None;
 
         let dense = !cx.player.notarget;
         let path = if dense {
@@ -621,6 +619,7 @@ impl MonsterAi {
     fn update_dense(&mut self, cx: &mut Cx, gathered: bool, sit_out: Option<&[bool]>) {
         if !gathered {
             // (the gravity rows' tick gathered it already)
+            fio_prof::scope!("ai: gathered");
             self.table.gather(cx.world, &self.tick_monsters);
         }
         let n = self.table.count;
@@ -703,7 +702,7 @@ impl MonsterAi {
                 .zip(&woke)
                 .any(|(&row, &seen)| !seen && self.table.team[row] >= 0)
             {
-                nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE, true);
+                nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE);
                 nearest_asked = true;
                 for (i, &row) in watching.iter().enumerate() {
                     if woke[i] || self.table.team[row] < 0 {
@@ -753,7 +752,18 @@ impl MonsterAi {
                 scalar[row] = true;
                 continue;
             }
-            let p = props(cx.world, self.table.monsters[row]);
+            // (What the table read, unless something wrote it since.)
+            let h = self.table.monsters[row];
+            let revision = cx
+                .world
+                .things
+                .row(h)
+                .and_then(|r| revision_of(cx.world, r));
+            if self.table.is_read(row, revision) && self.table.plain[row] {
+                rows.push(row);
+                continue;
+            }
+            let p = props(cx.world, h);
             if truthy(p, "_kill")
                 || !matches!(p.get("target_name"), None | Some(Value::Null))
                 || truthy(p, "non_hostile")
@@ -790,6 +800,7 @@ impl MonsterAi {
         }
 
         // ---- Irregular rows, events, search: in row order ----
+        fio_prof::scope!("ai: one by one");
         // This tick's columns, as the batch left them (a row run through the
         // per-monster path may re-gather the table).
         let t = &self.table;
@@ -954,6 +965,7 @@ impl MonsterAi {
     ) {
         let k = rows.len();
         let n = self.table.count;
+        let stage = fio_prof::Scope::new("ai: fall");
         // Per-monster state is created on the first awake tick.
         for &row in rows {
             let h = self.table.monsters[row];
@@ -1027,6 +1039,8 @@ impl MonsterAi {
             }
         }
 
+        drop(stage);
+        let stage = fio_prof::Scope::new("ai: target");
         // ---- Target: aggro monster, nearest enemy, else the player (an ally:
         // nobody) ----
         let mut target = vec![TARGET_PLAYER; k];
@@ -1043,7 +1057,7 @@ impl MonsterAi {
                     target_pos[i] = p32[i];
                 }
                 if !nearest_asked {
-                    *nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE, true);
+                    *nearest = self.enemy_batch(cx, MONSTER_SIGHT_RANGE);
                     nearest_asked = true;
                 }
                 match nearest.as_ref() {
@@ -1100,6 +1114,8 @@ impl MonsterAi {
             self.table.target_pos[rows[i]] = target_pos[i];
         }
 
+        drop(stage);
+        let stage = fio_prof::Scope::new("ai: sight, facing");
         // ---- Distance and sight, in the float32 the glm path used ----
         let mut dist_sq = vec![0f32; k];
         let mut in_sight = vec![false; k];
@@ -1129,12 +1145,22 @@ impl MonsterAi {
         }
 
         // ---- Step toward the target, sliding along walls ----
+        drop(stage);
+        let stage = fio_prof::Scope::new("ai: step");
         let mut fin = p32.clone();
         let mut stepped = vec![false; k];
         // The rows that tried a step (indices into `rows`), for _chase_stuck.
         let mut m: Vec<usize> = Vec::new();
         let mut direction: Vec<[f32; 3]> = Vec::new();
         let mut any_mover = false;
+        // Which record of `chase_stuck` each of them has, and whose row each
+        // record is (`NO_ROW`: it is to be forgotten).
+        let mut stuck_of: Vec<usize> = Vec::new();
+        let mut stuck_row: Vec<usize> = Vec::with_capacity(self.chase_stuck.len());
+        for (key, _) in &self.chase_stuck {
+            let row = self.table.row_of.get(key).copied();
+            stuck_row.push(row.filter(|&row| row < n).unwrap_or(NO_ROW));
+        }
         for (i, &row) in rows.iter().enumerate() {
             if !(in_sight[i] && dist_sq[i] > STOP_SQ as f32) {
                 continue;
@@ -1160,31 +1186,24 @@ impl MonsterAi {
         }
         if !m.is_empty() {
             let km = m.len();
-            // Rows stuck or sidestepping (_stuck_step's records).
-            let mut stuck_recs: Vec<(usize, Handle, bool)> = Vec::new();
-            if !self.chase_stuck.is_empty() {
-                for (key, rec) in &self.chase_stuck {
-                    if let Some(&row) = self.table.row_of.get(key) {
-                        if row < n {
-                            // (A row whose way runs through a pair holds
-                            // its line on the aperture: never stuck.)
-                            if let Some(at) = m.iter().position(|&i| rows[i] == row && !through(i))
-                            {
-                                stuck_recs.push((at, *key, rec.sidestep > 0));
-                            }
-                        }
+            // Rows stuck or sidestepping (_stuck_step's records): the record
+            // of each that tries a step, if it has one.
+            stuck_of.resize(km, NO_RECORD);
+            if !stuck_row.is_empty() {
+                for (at, &row) in stuck_row.iter().enumerate() {
+                    // (A row whose way runs through a pair holds its line on
+                    // the aperture: never stuck.)
+                    let trying = m.binary_search_by_key(&row, |&i| rows[i]);
+                    if let Some(j) = trying.ok().filter(|&j| !through(m[j])) {
+                        stuck_of[j] = at;
                     }
                 }
                 // _chase_side_ways: each sidestepping row's side way.
-                for &(at, key, sidestepping) in &stuck_recs {
-                    if !sidestepping {
+                for (at, &rec) in stuck_of.iter().enumerate() {
+                    if rec == NO_RECORD || self.chase_stuck[rec].1.sidestep <= 0 {
                         continue;
                     }
-                    let which = self
-                        .chase_stuck
-                        .iter()
-                        .find(|e| e.0 == key)
-                        .map_or(0, |e| e.1.side);
+                    let which = self.chase_stuck[rec].1.side;
                     let d = direction[at];
                     let fly = self.table.flying[rows[m[at]]];
                     let mut lateral = [-d[2], 0f32, d[0]];
@@ -1211,10 +1230,7 @@ impl MonsterAi {
                     };
                 }
             }
-            let paces: Vec<f64> = m
-                .iter()
-                .map(|&i| crate::props::pace(props(cx.world, self.table.monsters[rows[i]])))
-                .collect();
+            let paces: Vec<f64> = m.iter().map(|&i| self.table.speed[rows[i]]).collect();
             let s = &mut self.scratch;
             s.x.clear();
             s.y.clear();
@@ -1238,9 +1254,11 @@ impl MonsterAi {
                     s.z.push(cs[c][2] as f64);
                 }
             }
+            let walls = fio_prof::Scope::new("ai: walls");
             let mut blocked =
                 cx.grid
                     .overlaps_wall_batch(&s.x, &s.y, &s.z, MONSTER_WALL_MARGIN, PASS_MONSTERS);
+            drop(walls);
             // An open portal's mouth is a way through its wall, and only its
             // wall; `refused`: the rows whose step itself a mouth refused.
             let mut refused: Vec<usize> = Vec::new();
@@ -1320,31 +1338,35 @@ impl MonsterAi {
                 progressed[j] |= through(i);
                 if !progressed[j] && refused.binary_search(&j).is_ok() {
                     progressed[j] = true;
-                    if let Some(at) = stuck_recs.iter().position(|r| r.0 == j) {
-                        let (_, key, _) = stuck_recs.remove(at);
-                        self.chase_stuck.retain(|e| e.0 != key);
+                    let rec = std::mem::replace(&mut stuck_of[j], NO_RECORD);
+                    if rec != NO_RECORD {
+                        stuck_row[rec] = NO_ROW;
                     }
                 }
                 all_progressed &= progressed[j];
             }
-            if !stuck_recs.is_empty() || !all_progressed {
-                self.chase_stuck_update(rows, &m, &progressed, &stuck_recs, &dist_sq);
+            if !stuck_row.is_empty() || !all_progressed {
+                fio_prof::scope!("ai: stuck");
+                self.chase_stuck_update(rows, &m, &progressed, &stuck_of, &mut stuck_row, &dist_sq);
             }
         }
         let _ = any_mover;
-        if !self.chase_stuck.is_empty() {
+        if !stuck_row.is_empty() {
             // _chase_stuck_drop: forget the records of batched rows that did
             // not step this tick, and of monsters no longer in the table.
-            let table = &self.table;
-            self.chase_stuck
-                .retain(|(key, _)| match table.row_of.get(key) {
-                    Some(&row) if row < n => {
-                        let here = rows.binary_search(&row).is_ok()
-                            && !m.iter().any(|&i| rows[i] == row && !through(i));
-                        !here
-                    }
-                    _ => false,
-                });
+            for row in &mut stuck_row {
+                let trying = m.binary_search_by_key(row, |&i| rows[i]);
+                let trying = trying.is_ok_and(|j| !through(m[j]));
+                if rows.binary_search(row).is_ok() && !trying {
+                    *row = NO_ROW;
+                }
+            }
+            let mut at = 0;
+            // (Those begun this tick are behind the ones it began with.)
+            self.chase_stuck.retain(|_| {
+                at += 1;
+                stuck_row.get(at - 1) != Some(&NO_ROW)
+            });
         }
 
         // ---- A flyer that moved down never sinks into the floor ----
@@ -1383,6 +1405,8 @@ impl MonsterAi {
         }
 
         // ---- Shot timers; a ray only for a shot that is due ----
+        drop(stage);
+        fio_prof::scope!("ai: shots, written");
         let mut rays = 0;
         for (i, &row) in rows.iter().enumerate() {
             let mut shoot = self.table.shoot_timer[row];
@@ -1480,57 +1504,50 @@ impl MonsterAi {
     }
 
     /// `_chase_stuck_update(...)`: `_stuck_step`'s bookkeeping for the rows
-    /// that stepped.
+    /// that stepped. `stuck_of`: each one's record, `stuck_row`: each
+    /// record's row, [`NO_ROW`] once it is free again.
     fn chase_stuck_update(
         &mut self,
         rows: &[usize],
         m: &[usize],
         progressed: &[bool],
-        stuck_recs: &[(usize, Handle, bool)],
+        stuck_of: &[usize],
+        stuck_row: &mut [usize],
         dist_sq: &[f32],
     ) {
-        let mut has = vec![false; m.len()];
-        for &(i, key, sidestepping) in stuck_recs {
-            has[i] = true;
-            let Some(at) = self.chase_stuck.iter().position(|e| e.0 == key) else {
-                continue;
-            };
+        for (i, &at) in stuck_of.iter().enumerate() {
             let row = rows[m[i]];
+            if at == NO_RECORD {
+                if !progressed[i] {
+                    let mut rec = StuckRec {
+                        ticks: 0,
+                        sidestep: 0,
+                        side: 0,
+                        dist: (dist_sq[m[i]] as f64).sqrt(),
+                    };
+                    rec.blocked(self.pace.steps(self.pace.delta[row]));
+                    self.chase_stuck.push((self.table.monsters[row], rec));
+                }
+                continue;
+            }
             let (flying, turns) = (
                 self.table.flying[row],
                 self.pace.steps(self.pace.delta[row]),
             );
             let rec = &mut self.chase_stuck[at].1;
-            if sidestepping {
+            if rec.sidestep > 0 {
                 rec.sidestep -= turns;
                 if !progressed[i] {
                     rec.side = (rec.side + 1) % (if flying { 4 } else { 2 });
                 }
             } else if progressed[i] {
                 if (dist_sq[m[i]] as f64).sqrt() < rec.dist - MONSTER_STUCK_CLEAR {
-                    self.chase_stuck.remove(at);
+                    stuck_row[at] = NO_ROW;
                 } else {
                     rec.ticks = 0;
                 }
             } else {
                 rec.blocked(turns);
-            }
-        }
-        for i in 0..m.len() {
-            if progressed[i] || has[i] {
-                continue;
-            }
-            let h = self.table.monsters[rows[m[i]]];
-            let mut rec = StuckRec {
-                ticks: 0,
-                sidestep: 0,
-                side: 0,
-                dist: (dist_sq[m[i]] as f64).sqrt(),
-            };
-            rec.blocked(self.pace.steps(self.pace.delta[rows[m[i]]]));
-            match self.chase_stuck.iter_mut().find(|e| e.0 == h) {
-                Some(e) => e.1 = rec,
-                None => self.chase_stuck.push((h, rec)),
             }
         }
     }
@@ -2317,129 +2334,129 @@ impl MonsterAi {
         if side(props(cx.world, thing)) == Side::None {
             return None; // takes no side
         }
-        if self.enemy_batch(cx, max_range, false).is_some() {
-            if let Some(&row) = self.table.row_of.get(&thing) {
-                let same = usize::try_from(self.table.team[row]).is_ok_and(|code| {
-                    team(props(cx.world, thing)) == Some(self.table.team_names[code].as_str())
+        if self.columns_for_asking(cx.world) {
+            let t = &self.table;
+            if let Some(&row) = t.row_of.get(&thing) {
+                let same = usize::try_from(t.team[row]).is_ok_and(|code| {
+                    team(props(cx.world, thing)) == Some(t.team_names[code].as_str())
                 });
-                if same && self.enemy_answered[row] {
-                    let nearest = self.enemy_nearest.as_ref().map_or(-1, |n| n[row]);
-                    return if nearest >= 0 {
-                        Some(self.table.monsters[nearest as usize])
-                    } else {
-                        None
-                    };
+                if same && !t.dead[row] && !t.hidden[row] {
+                    let found = self.with_field(|f| nearest_enemy_of(f, row, max_range));
+                    return usize::try_from(found).ok().map(|r| t.monsters[r]);
                 }
             }
         }
         self.find_closest_enemy_scalar(cx.world, thing, max_range)
     }
 
-    fn signature(&self, world: &World) -> Signature {
-        let mut sig = Signature {
-            rows: Vec::with_capacity(self.tick_monsters.len()),
-            teams: Vec::new(),
-        };
-        for &h in &self.tick_monsters {
-            let p = props(world, h);
-            let code = match team(p) {
-                Some(name) => match sig.teams.iter().position(|t| t == name) {
-                    Some(i) => i as i32,
-                    None => {
-                        sig.teams.push(name.to_string());
-                        sig.teams.len() as i32 - 1
-                    }
-                },
-                None => -1,
-            };
-            sig.rows.push((
-                h,
-                truthy(p, "dead"),
-                truthy(p, "hidden"),
-                code,
-                pos64(world, h),
-            ));
-        }
-        sig
+    /// The table's columns as [`crate::nearest`] reads them.
+    fn with_field<R>(&self, search: impl FnOnce(Field<'_>) -> R) -> R {
+        let t = &self.table;
+        let n = t.count;
+        let alive: Vec<bool> = (0..n).map(|r| !(t.dead[r] || t.hidden[r])).collect();
+        let side: Vec<Side<i32>> = (0..n).map(|r| t.side(r)).collect();
+        search(Field {
+            pos: &t.pos[..n],
+            side: &side,
+            non_hostile: &t.non_hostile[..n],
+            alive: &alive,
+        })
     }
 
-    /// `self.signature(world) == *sig`, without building one: every row's
-    /// team string equal to the one its code names is exactly the old
-    /// per-row string comparison.
-    fn signature_matches(&self, world: &World, sig: &Signature) -> bool {
-        sig.rows.len() == self.tick_monsters.len()
-            && self.tick_monsters.iter().zip(&sig.rows).all(|(&h, row)| {
-                let p = props(world, h);
-                let team_ok = match team(p) {
-                    None => row.3 == -1,
-                    Some(name) => row.3 >= 0 && sig.teams[row.3 as usize] == name,
+    /// The dense pass's `_enemy_batch`: every monster's nearest enemy, over
+    /// the table it has just read.
+    fn enemy_batch(&mut self, cx: &mut Cx, max_range: f64) -> Option<Vec<i32>> {
+        if self.table.count == 0 {
+            return None;
+        }
+        self.note_asked(cx.world);
+        Some(self.with_field(|f| nearest_enemy_rows(f, max_range)))
+    }
+
+    /// The table ready for a monster of its own to ask for its nearest enemy:
+    /// read again if anything that matters has changed since one last asked.
+    /// (What was asked first in a tick finds it as it is.) False without
+    /// monsters.
+    fn columns_for_asking(&mut self, world: &World) -> bool {
+        if self.tick_monsters.is_empty() {
+            return false;
+        }
+        let t = &self.table;
+        let mut stale = t.monsters[..t.count] != self.tick_monsters[..];
+        let mut asked = self.asked.take();
+        let news = match &mut asked {
+            Some(asked) => !self.is_as_asked(world, asked),
+            None => true,
+        };
+        stale |= news && asked.is_some();
+        if stale {
+            self.table.gather(world, &self.tick_monsters);
+        }
+        self.asked = asked;
+        if news {
+            self.note_asked(world);
+        }
+        self.table.count > 0
+    }
+
+    /// Whether the monsters are as `asked` has them; a record written since
+    /// to the same end is noted.
+    fn is_as_asked(&self, world: &World, asked: &mut Asked) -> bool {
+        asked.revision.len() == self.tick_monsters.len()
+            && self.tick_monsters.iter().enumerate().all(|(i, &h)| {
+                let Some(r) = world.things.row(h) else {
+                    return false;
                 };
-                row.0 == h
-                    && team_ok
-                    && row.1 == truthy(p, "dead")
-                    && row.2 == truthy(p, "hidden")
-                    && row.4 == pos64(world, h)
+                if asked.pos[i] != world.things.pos[r].to_array() {
+                    return false;
+                }
+                let revision = revision_of(world, r);
+                if revision.is_some() && revision == asked.revision[i] {
+                    return true;
+                }
+                let p = &world.things.props[r];
+                let (dead, hidden, code) = asked.said[i];
+                let was = usize::try_from(code).ok().map(|c| asked.teams[c].as_str());
+                let same = (dead, hidden, was) == (truthy(p, "dead"), truthy(p, "hidden"), team(p));
+                if same {
+                    asked.revision[i] = revision;
+                }
+                same
             })
     }
 
-    /// `_enemy_batch(max_range, table)`: this tick's nearest enemy for
-    /// every monster. `with_table` is the dense pass's call (`table=t`).
-    fn enemy_batch(&mut self, cx: &mut Cx, max_range: f64, with_table: bool) -> Option<Vec<i32>> {
-        let mut refresh_table = false;
-        if self.enemy_ready {
-            if self.enemy_range != max_range {
-                return None;
-            }
-            if with_table {
-                return self.enemy_nearest.clone();
-            }
-            if self
-                .enemy_signature
-                .as_ref()
-                .is_some_and(|sig| self.signature_matches(cx.world, sig))
-            {
-                return self.enemy_nearest.clone();
-            }
-            self.enemy_ready = false;
-            refresh_table = true;
-        }
-        self.enemy_ready = true;
-        self.enemy_nearest = None;
-        self.enemy_range = max_range;
-        if !with_table {
-            if self.tick_monsters.is_empty() {
-                return None;
-            }
-            let same_rows = self.table.count == self.tick_monsters.len()
-                && self.table.monsters[..self.table.count] == self.tick_monsters[..];
-            if let Some(sig) = &self.enemy_signature {
-                if !self.signature_matches(cx.world, sig) {
-                    refresh_table = true;
-                }
-            }
-            if refresh_table || !same_rows {
-                let monsters = std::mem::take(&mut self.tick_monsters);
-                self.table.gather(cx.world, &monsters);
-                self.tick_monsters = monsters;
-            }
-        }
-        let count = self.table.count;
-        if count == 0 {
-            return None;
-        }
+    /// Note the world as it is now for [`Self::is_as_asked`]: of a record not
+    /// written since the table read it, what the table has.
+    fn note_asked(&mut self, world: &World) {
         let t = &self.table;
-        let alive: Vec<bool> = (0..count).map(|r| !(t.dead[r] || t.hidden[r])).collect();
-        self.enemy_answered = (0..count).map(|r| alive[r] && t.team[r] >= 0).collect();
-        let sides: Vec<Side<i32>> = (0..count).map(|r| t.side(r)).collect();
-        self.enemy_nearest = Some(nearest_enemy_rows(
-            &t.pos[..count],
-            &sides,
-            &t.non_hostile[..count],
-            &alive,
-            max_range,
-        ));
-        self.enemy_signature = Some(self.signature(cx.world));
-        self.enemy_nearest.clone()
+        let mut asked = self.asked.take().unwrap_or_default();
+        asked.revision.clear();
+        asked.pos.clear();
+        asked.said.clear();
+        asked.teams.clone_from(&t.team_names);
+        for (i, &h) in self.tick_monsters.iter().enumerate() {
+            let r = world.things.row(h);
+            let revision = r.and_then(|r| revision_of(world, r));
+            asked.revision.push(revision);
+            asked.pos.push(pos64(world, h));
+            if t.count > i && t.monsters[i] == h && t.is_read(i, revision) {
+                asked.said.push((t.dead[i], t.hidden[i], t.team[i]));
+                continue;
+            }
+            let p = props(world, h);
+            let teams = &mut asked.teams;
+            let code = team(p).map_or(-1, |name| {
+                let known = teams.iter().position(|t| t == name);
+                known.unwrap_or_else(|| {
+                    teams.push(name.to_string());
+                    teams.len() - 1
+                }) as i32
+            });
+            asked
+                .said
+                .push((truthy(p, "dead"), truthy(p, "hidden"), code));
+        }
+        self.asked = Some(asked);
     }
 
     /// `_find_closest_enemy_scalar(thing, my_team, max_range)`.
@@ -2880,325 +2897,9 @@ pub(crate) fn side_direction(direction: Vec3, side: i64, flyer: bool) -> Vec3 {
     }
 }
 
-/// Rows at which [`nearest_enemy_rows`] splits its rows across cores. Below
-/// it the whole search is cheaper than handing work to the pool (512 rows,
-/// two teams: ~130k pair distances, ~70 microseconds on one core).
-pub const NEAREST_PARALLEL_MIN_ROWS: usize = 512;
-
-/// Lanes of the vector argmin: eight independent first-minimum searches over
-/// interleaved candidates, merged by (distance, index).
-const LANES: usize = 8;
-
-/// The packed positions of the candidates one search runs over (structure
-/// of arrays, row order) and, for a mixed list, their teams.
-struct Candidates {
-    x: Vec<f32>,
-    y: Vec<f32>,
-    z: Vec<f32>,
-    team: Vec<i32>,
-    row: Vec<u32>,
-}
-
-impl Candidates {
-    fn of(rows: impl Iterator<Item = usize>, p: &[[f32; 3]], team: &[i32], n: usize) -> Self {
-        let mut c = Candidates {
-            x: Vec::with_capacity(n),
-            y: Vec::with_capacity(n),
-            z: Vec::with_capacity(n),
-            team: Vec::with_capacity(n),
-            row: Vec::with_capacity(n),
-        };
-        for r in rows {
-            c.x.push(p[r][0]);
-            c.y.push(p[r][1]);
-            c.z.push(p[r][2]);
-            c.team.push(team[r]);
-            c.row.push(r as u32);
-        }
-        c
-    }
-
-    /// The first candidate at the least float32 squared distance from `me`
-    /// (`argmin`: the earliest on a tie; `d < best`, so NaN and +inf are
-    /// never taken), skipping team `skip` when given. Each lane keeps the
-    /// first minimum of its own candidates; the least (distance, index)
-    /// over the lanes is then the first minimum overall.
-    fn nearest(&self, me: [f32; 3], skip: Option<i32>) -> Option<usize> {
-        match skip {
-            None => self.scan::<false>(me, 0),
-            Some(t) => self.scan::<true>(me, t),
-        }
-    }
-
-    /// The lane loop, over whole chunks of [`LANES`] (no bounds checks, so
-    /// it compiles to vector compares and selects), then the tail.
-    #[inline(always)]
-    fn scan<const MASK: bool>(&self, me: [f32; 3], skip: i32) -> Option<usize> {
-        let mut bd = [f32::INFINITY; LANES];
-        let mut bi = [u32::MAX; LANES];
-        let chunks = self
-            .x
-            .chunks_exact(LANES)
-            .zip(self.y.chunks_exact(LANES))
-            .zip(self.z.chunks_exact(LANES))
-            .zip(self.team.chunks_exact(LANES));
-        let mut base = 0u32;
-        for (((cx, cy), cz), ct) in chunks {
-            let cx: &[f32; LANES] = cx.try_into().unwrap();
-            let cy: &[f32; LANES] = cy.try_into().unwrap();
-            let cz: &[f32; LANES] = cz.try_into().unwrap();
-            let ct: &[i32; LANES] = ct.try_into().unwrap();
-            for l in 0..LANES {
-                let dx = me[0] - cx[l];
-                let dy = me[1] - cy[l];
-                let dz = me[2] - cz[l];
-                let mut d = (dx * dx + dy * dy) + dz * dz;
-                if MASK {
-                    d = if ct[l] == skip { f32::INFINITY } else { d };
-                }
-                let take = d < bd[l];
-                bd[l] = if take { d } else { bd[l] };
-                bi[l] = if take { base + l as u32 } else { bi[l] };
-            }
-            base += LANES as u32;
-        }
-        let whole = base as usize;
-        for i in whole..self.x.len() {
-            if MASK && self.team[i] == skip {
-                continue;
-            }
-            let l = i - whole;
-            let dx = me[0] - self.x[i];
-            let dy = me[1] - self.y[i];
-            let dz = me[2] - self.z[i];
-            let d = (dx * dx + dy * dy) + dz * dz;
-            if d < bd[l] {
-                bd[l] = d;
-                bi[l] = i as u32;
-            }
-        }
-        let mut best: Option<(f32, u32)> = None;
-        for l in 0..LANES {
-            if bi[l] == u32::MAX {
-                continue;
-            }
-            let cand = (bd[l], bi[l]);
-            best = match best {
-                Some(b) if b.0 < cand.0 || (b.0 == cand.0 && b.1 < cand.1) => Some(b),
-                _ => Some(cand),
-            };
-        }
-        best.map(|(_, i)| i as usize)
-    }
-}
-
-/// `_nearest_enemy_rows(pos, team_id, alive, max_range)`: each row's
-/// nearest living enemy row, or -1 (float32 distances; the earliest row on
-/// a tie, as `argmin`).
-///
-/// Every pair distance is the same float32 expression the Python kernel
-/// evaluates, and the first minimum is kept exactly, so the answer does not
-/// depend on how the work is laid out: with few teams each team searches a
-/// packed list of its enemies only; with many, one list with the own team
-/// masked (and the player's allies, who fight the teamless too, their own
-/// list). Who is whose enemy is [`hostile`]'s to say. Rows are split across cores from [`NEAREST_PARALLEL_MIN_ROWS`];
-/// each row's answer is computed alone, so the result is the same on any
-/// number of threads.
-pub fn nearest_enemy_rows(
-    pos: &[[f64; 3]],
-    side: &[Side<i32>],
-    non_hostile: &[bool],
-    alive: &[bool],
-    max_range: f64,
-) -> Vec<i32> {
-    let count = pos.len();
-    let mut nearest = vec![-1i32; count];
-    let active: Vec<usize> = (0..count)
-        .filter(|&r| alive[r] && side[r] != Side::None)
-        .collect();
-    if active.is_empty() {
-        return nearest;
-    }
-    let limit = max_range as f32 * max_range as f32;
-    let p: Vec<[f32; 3]> = pos
-        .iter()
-        .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-        .collect();
-    // Both Python kernels (monolithic and by-team) compute the same float32
-    // distances and take the first minimum over the same row order, so one
-    // answer serves either crossover.
-    let _ = (
-        NEAREST_MONOLITHIC_SMALL_COUNT,
-        NEAREST_MONOLITHIC_MIN_TEAMS,
-        NEAREST_MONOLITHIC_TEAM_RATIO,
-        NEAREST_MONOLITHIC_MAX_COUNT,
-    );
-    let mut sides: Vec<Side<i32>> = active.iter().map(|&r| side[r]).collect();
-    sides.sort_unstable();
-    sides.dedup();
-    let allies = sides.contains(&Side::Player);
-    if sides.len() < 2 && !allies {
-        return nearest; // nobody has an enemy
-    }
-    let team: Vec<i32> = side
-        .iter()
-        .map(|s| if let Side::Team(t) = s { *t } else { -1 })
-        .collect();
-    let enemies_of = |me: Side<i32>| {
-        let foe = |&r: &usize| {
-            let whom = Whom::Monster {
-                side: side[r],
-                non_hostile: non_hostile[r],
-            };
-            alive[r] && hostile(me, whom)
-        };
-        Candidates::of((0..count).filter(foe), &p, &team, active.len())
-    };
-    // Few teams: one packed list per side, of its enemies only. Many: one
-    // list of what any team fights (code -1 is no team's), the own team
-    // masked, and the allies' own.
-    let shared = (sides.len() > LANES).then(|| enemies_of(Side::Team(-1)));
-    if shared.is_some() {
-        sides.retain(|&s| s == Side::Player);
-    }
-    let lists: Vec<Candidates> = sides.iter().map(|&s| enemies_of(s)).collect();
-    let answer: Vec<i32> = fio_par::map(&active, NEAREST_PARALLEL_MIN_ROWS, |&r| {
-        let (list, skip) = match (sides.iter().position(|&s| s == side[r]), &shared) {
-            (Some(k), _) => (&lists[k], None),
-            (None, Some(list)) => (list, Some(team[r])),
-            (None, None) => unreachable!("every side has a list"),
-        };
-        match list.nearest(p[r], skip) {
-            Some(i) if best_within(list, i, p[r], limit) => list.row[i] as i32,
-            _ => -1,
-        }
-    });
-    for (k, &r) in active.iter().enumerate() {
-        nearest[r] = answer[k];
-    }
-    nearest
-}
-
-/// `best <= max_range**2` for the chosen candidate (its distance recomputed
-/// by the same expression).
-fn best_within(list: &Candidates, i: usize, me: [f32; 3], limit: f32) -> bool {
-    let dx = me[0] - list.x[i];
-    let dy = me[1] - list.y[i];
-    let dz = me[2] - list.z[i];
-    (dx * dx + dy * dy) + dz * dz <= limit
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The original loop: every active row against every active row in row
-    /// order, `d < best`.
-    fn reference(
-        pos: &[[f64; 3]],
-        side: &[Side<i32>],
-        non_hostile: &[bool],
-        alive: &[bool],
-        max_range: f64,
-    ) -> Vec<i32> {
-        let count = pos.len();
-        let mut nearest = vec![-1i32; count];
-        let active: Vec<usize> = (0..count)
-            .filter(|&r| alive[r] && side[r] != Side::None)
-            .collect();
-        let limit = max_range as f32 * max_range as f32;
-        let p: Vec<[f32; 3]> = pos
-            .iter()
-            .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
-            .collect();
-        for &r in &active {
-            let (mut best, mut best_row, mut first) = (f32::INFINITY, -1i32, false);
-            for c in (0..count).filter(|&c| alive[c]) {
-                let foe = if side[r] == Side::Player {
-                    side[c] != Side::Player && !non_hostile[c]
-                } else {
-                    side[c] != Side::None && side[c] != side[r]
-                };
-                if !foe {
-                    continue;
-                }
-                first = true;
-                let (dx, dy, dz) = (p[r][0] - p[c][0], p[r][1] - p[c][1], p[r][2] - p[c][2]);
-                let d = (dx * dx + dy * dy) + dz * dz;
-                if d < best {
-                    best = d;
-                    best_row = c as i32;
-                }
-            }
-            if first && best <= limit {
-                nearest[r] = best_row;
-            }
-        }
-        nearest
-    }
-
-    #[test]
-    fn nearest_enemy_matches_the_reference_on_any_layout_and_thread_count() {
-        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
-        let mut next = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
-        for case in 0..60 {
-            let n = [0, 1, 2, 7, 8, 9, 31, 64, 300, 700][case % 10];
-            let teams = [1, 2, 3, 5, 8, 9, 40][case % 7] as u64;
-            // Integer positions on a small grid: many exact ties.
-            let pos: Vec<[f64; 3]> = (0..n)
-                .map(|_| {
-                    let mut v = [0.0; 3];
-                    for x in v.iter_mut() {
-                        *x = (next() % 9) as f64 * 16.0;
-                    }
-                    if next() % 97 == 0 {
-                        v[1] = f64::NAN;
-                    }
-                    v
-                })
-                .collect();
-            // Every other round of the cases with the player's allies.
-            let allies = case / 10 % 2 == 1;
-            let side: Vec<Side<i32>> = (0..n)
-                .map(|_| match (next() % (teams + 1)) as i32 - 1 {
-                    -1 => Side::None,
-                    0 if allies => Side::Player,
-                    t => Side::Team(t),
-                })
-                .collect();
-            let calm: Vec<bool> = (0..n).map(|_| next() % 5 == 0).collect();
-            let alive: Vec<bool> = (0..n).map(|_| next() % 7 != 0).collect();
-            let range = [1e9, 64.0, 0.0, f64::INFINITY][case % 4];
-            let want = reference(&pos, &side, &calm, &alive, range);
-            assert_eq!(
-                nearest_enemy_rows(&pos, &side, &calm, &alive, range),
-                want,
-                "case {case}"
-            );
-            let four =
-                fio_par::with_threads(4, || nearest_enemy_rows(&pos, &side, &calm, &alive, range));
-            assert_eq!(four, want, "case {case}, 4 threads");
-        }
-    }
-
-    #[test]
-    fn nearest_enemy_is_the_first_minimum_within_range() {
-        let pos = [
-            [0.0, 0.0, 0.0],
-            [10.0, 0.0, 0.0],
-            [-10.0, 0.0, 0.0],
-            [5.0, 0.0, 0.0],
-            [5000.0, 0.0, 0.0],
-        ];
-        let side = [0, 1, 1, 0, 1].map(Side::Team);
-        let near = nearest_enemy_rows(&pos, &side, &[false; 5], &[true; 5], 1024.0);
-        assert_eq!(near, vec![1, 3, 0, 1, -1]);
-    }
 
     #[test]
     fn side_directions_follow_the_python() {
@@ -3217,40 +2918,5 @@ mod tests {
         assert!(flatten_to_ground(Vec3::new(0.0, 1.0, 0.0)).is_none());
         let f = flatten_to_ground(Vec3::new(3.0, 9.0, 4.0)).unwrap();
         assert_eq!(f, Vec3::new(3.0 / 5.0, 0.0, 4.0 / 5.0));
-    }
-}
-
-#[cfg(test)]
-mod nearest_cost {
-    use super::*;
-
-    /// `cargo test --release -p fio-ai --lib nearest_cost -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    fn nearest_kernel_cost() {
-        for &n in &[256usize, 512, 1024, 4096] {
-            let pos: Vec<[f64; 3]> = (0..n)
-                .map(|i| [(i % 37) as f64 * 40.0, 160.0, (i / 37) as f64 * 40.0])
-                .collect();
-            let side: Vec<Side<i32>> = (0..n).map(|i| Side::Team((i % 2) as i32)).collect();
-            let calm = vec![false; n];
-            let alive = vec![true; n];
-            let time = |threads: usize| {
-                fio_par::with_threads(threads, || {
-                    let mut best = f64::INFINITY;
-                    for _ in 0..30 {
-                        let t = std::time::Instant::now();
-                        std::hint::black_box(nearest_enemy_rows(&pos, &side, &calm, &alive, 1e9));
-                        best = best.min(t.elapsed().as_secs_f64() * 1e3);
-                    }
-                    best
-                })
-            };
-            let (one, four) = (time(1), time(4));
-            println!(
-                "{n:6} rows  1 thread {one:8.3} ms  4 threads {four:8.3} ms  {:.2}x",
-                one / four
-            );
-        }
     }
 }

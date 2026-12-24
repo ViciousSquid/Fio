@@ -15,11 +15,11 @@
 
 use fio_world::fasthash::FastMap as HashMap;
 
-use fio_json::Value;
+use fio_json::{Map, Value};
 use fio_world::{Handle, World};
 
 use crate::constants::{monster_mass, MONSTER_BODY_RISE};
-use crate::props::{py_float, truthy, Side, TEAM_PLAYER};
+use crate::props::{pace_of, py_float, truthy, Side, SPEED_SCALE, TEAM_PLAYER};
 
 pub const MODE_SKIPPED: u8 = 0;
 pub const MODE_DEAD: u8 = 1;
@@ -85,6 +85,13 @@ impl Default for GRow {
     }
 }
 
+/// The record's `revision` a reader may go by; `None` when the record is away
+/// and something else stands in for it.
+pub(crate) fn revision_of(world: &World, r: usize) -> Option<u32> {
+    let t = &world.things;
+    (!t.is_away(r)).then(|| t.revision[r])
+}
+
 pub const TARGET_NONE: i32 = -2;
 pub const TARGET_PLAYER: i32 = -1;
 
@@ -108,6 +115,10 @@ pub struct MonsterTable {
     /// Who crossfire may hit this tick (read on the first shot of a tick).
     live: Option<Vec<bool>>,
 
+    /// Each row's record as it was read into the columns below: its
+    /// revision, or `None` when it has to be read again.
+    read: Vec<Option<u32>>,
+
     pub pos: Vec<[f64; 3]>,
     pub team: Vec<i32>,
     pub hidden: Vec<bool>,
@@ -121,6 +132,11 @@ pub struct MonsterTable {
     /// Counts its shots or fetches pickups: ticked on its own, not in the
     /// batch (`crate::supplies`).
     pub supplied: Vec<bool>,
+    /// Nothing sets its tick apart: no `_kill`, `target_name`, `non_hostile`
+    /// or `_aggro_target`.
+    pub(crate) plain: Vec<bool>,
+    /// What multiplies its speed ([`crate::props::pace`]).
+    pub(crate) speed: Vec<f64>,
     pub flying: Vec<bool>,
     pub sprite_height: Vec<f64>,
     pub mass: Vec<f64>,
@@ -167,6 +183,8 @@ impl MonsterTable {
         self.can_hear.resize(cap, false);
         self.non_hostile.resize(cap, false);
         self.supplied.resize(cap, false);
+        self.plain.resize(cap, false);
+        self.speed.resize(cap, 1.0);
         self.flying.resize(cap, false);
         self.sprite_height.resize(cap, 128.0);
         self.mass.resize(cap, 85.0);
@@ -224,11 +242,14 @@ impl MonsterTable {
             }
         }
         self.count = n;
+        self.read.clear();
+        self.read.resize(n, None);
         self.generation += 1;
     }
 
     /// Read this tick's positions and flags from the live monsters, and
-    /// reset the per-tick columns.
+    /// reset the per-tick columns. A record not written since it was last
+    /// read is not read again.
     pub fn gather(&mut self, world: &World, monsters: &[Handle]) {
         if monsters.len() != self.count || monsters != &self.monsters[..] {
             self.reconcile(world, monsters);
@@ -238,65 +259,11 @@ impl MonsterTable {
         if n == 0 {
             return;
         }
-        // Team codes in order of first appearance; a handful of teams, so a
-        // scan beats hashing (and allocates only a new team's name).
-        let mut names: Vec<String> = Vec::new();
-        for row in 0..n {
-            let Some(r) = world.things.row(self.monsters[row]) else {
-                continue;
-            };
-            let p = &world.things.props[r];
-            self.pos[row] = world.things.pos[r].to_array();
-            // One pass over the record: each key is matched once (keys are
-            // unique), where a `get` per field would scan the record ten
-            // times. Absent keys keep the `get` defaults.
-            let mut f = Fields::default();
-            for (k, v) in p.entries() {
-                match k.as_str() {
-                    "hidden" => f.hidden = Some(v),
-                    "disabled" => f.disabled = Some(v),
-                    "dead" => f.dead = Some(v),
-                    "awake" => f.awake = Some(v),
-                    "triggered" => f.triggered = Some(v),
-                    "wake_on_sight" => f.wake_on_sight = Some(v),
-                    "can_hear" => f.can_hear = Some(v),
-                    "non_hostile" => f.non_hostile = Some(v),
-                    "limited_ammo" | "seeks_pickups" | "uses_weapons" => f.supplied |= v.truthy(),
-                    "monster_type" => f.monster_type = Some(v),
-                    "sprite_height" => f.sprite_height = Some(v),
-                    "team" => f.team = Some(v),
-                    _ => {}
-                }
-            }
-            let t = |v: Option<&Value>| v.is_some_and(Value::truthy);
-            self.hidden[row] = t(f.hidden);
-            self.disabled[row] = t(f.disabled);
-            self.dead[row] = t(f.dead);
-            self.awake[row] = t(f.awake);
-            self.triggered[row] = t(f.triggered);
-            self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
-            self.can_hear[row] = t(f.can_hear);
-            self.non_hostile[row] = t(f.non_hostile);
-            self.supplied[row] = f.supplied;
-            // `monster_type(p) == "flying"`.
-            self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
-            self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
-            self.team[row] = match f.team {
-                Some(Value::Str(name)) if !name.is_empty() => {
-                    match names.iter().position(|x| **x == **name) {
-                        Some(i) => i as i32,
-                        None => {
-                            names.push(name.to_string());
-                            names.len() as i32 - 1
-                        }
-                    }
-                }
-                _ => -1,
-            };
+        // Team codes in order of first appearance: one monster in another
+        // team can change them all.
+        if !self.read_rows(world, false) {
+            self.read_rows(world, true);
         }
-        let ally = names.iter().position(|n| n == TEAM_PLAYER);
-        self.ally_code = ally.map(|i| i as i32);
-        self.team_names = names;
         for row in 0..n {
             self.target[row] = TARGET_NONE;
             self.dist_sq[row] = 0.0;
@@ -308,6 +275,91 @@ impl MonsterTable {
         self.rays_cast = 0;
         self.python_rows = 0;
         self.live = None;
+    }
+
+    /// Read the rows whose records were written since, or `all` of them, with
+    /// new team codes. False when a team is not what its code says: then all
+    /// have to be.
+    fn read_rows(&mut self, world: &World, all: bool) -> bool {
+        // (A handful of teams, so a scan beats hashing, and allocates only a
+        // new team's name.)
+        let mut names: Vec<String> = Vec::new();
+        for row in 0..self.count {
+            let Some(r) = world.things.row(self.monsters[row]) else {
+                continue;
+            };
+            self.pos[row] = world.things.pos[r].to_array();
+            let revision = revision_of(world, r);
+            if !all && self.is_read(row, revision) {
+                #[cfg(debug_assertions)]
+                self.check_read(row, &world.things.props[r]);
+                continue;
+            }
+            self.read[row] = revision;
+            let f = Fields::of(&world.things.props[r]);
+            let t = |v: Option<&Value>| v.is_some_and(Value::truthy);
+            self.hidden[row] = t(f.hidden);
+            self.disabled[row] = t(f.disabled);
+            self.dead[row] = t(f.dead);
+            self.awake[row] = t(f.awake);
+            self.triggered[row] = t(f.triggered);
+            self.wake_on_sight[row] = f.wake_on_sight.map_or(true, Value::truthy);
+            self.can_hear[row] = t(f.can_hear);
+            self.non_hostile[row] = t(f.non_hostile);
+            self.supplied[row] = f.supplied;
+            self.plain[row] = !(f.set_apart || self.non_hostile[row]);
+            self.speed[row] = f.speed.map_or(1.0, pace_of);
+            // `monster_type(p) == "flying"`.
+            self.flying[row] = matches!(f.monster_type, Some(Value::Str(s)) if &**s == "flying");
+            self.sprite_height[row] = f.sprite_height.and_then(py_float).unwrap_or(128.0);
+            let team = match f.team {
+                Some(Value::Str(name)) if !name.is_empty() => Some(&**name),
+                _ => None,
+            };
+            if !all {
+                let code = usize::try_from(self.team[row]).ok();
+                if code.map(|c| self.team_names[c].as_str()) != team {
+                    return false;
+                }
+                continue;
+            }
+            self.team[row] = team.map_or(-1, |name| {
+                let known = names.iter().position(|x| x == name);
+                known.unwrap_or_else(|| {
+                    names.push(name.to_string());
+                    names.len() - 1
+                }) as i32
+            });
+        }
+        if all {
+            let ally = names.iter().position(|n| n == TEAM_PLAYER);
+            self.ally_code = ally.map(|i| i as i32);
+            self.team_names = names;
+        }
+        true
+    }
+
+    /// Whether the row's columns are its record's, whose revision this is.
+    pub(crate) fn is_read(&self, row: usize, revision: Option<u32>) -> bool {
+        revision.is_some() && self.read[row] == revision
+    }
+
+    /// A record whose revision has not moved says what it said.
+    #[cfg(debug_assertions)]
+    fn check_read(&self, row: usize, p: &Map) {
+        let flags = [
+            (self.hidden[row], truthy(p, "hidden")),
+            (self.dead[row], truthy(p, "dead")),
+            (self.disabled[row], truthy(p, "disabled")),
+            (self.awake[row], truthy(p, "awake")),
+            (self.speed[row] != 1.0, crate::props::pace(p) != 1.0),
+        ];
+        let team = usize::try_from(self.team[row]).ok();
+        assert!(
+            flags.iter().all(|(have, is)| have == is)
+                && team.map(|c| self.team_names[c].as_str()) == crate::props::team(p),
+            "a write to a monster that was not committed"
+        );
     }
 
     /// The side the row's monster is on.
@@ -628,6 +680,8 @@ impl PartialEq for TableRow {
 #[derive(Default)]
 struct Fields<'a> {
     supplied: bool,
+    set_apart: bool,
+    speed: Option<&'a Value>,
     hidden: Option<&'a Value>,
     disabled: Option<&'a Value>,
     dead: Option<&'a Value>,
@@ -639,4 +693,33 @@ struct Fields<'a> {
     monster_type: Option<&'a Value>,
     sprite_height: Option<&'a Value>,
     team: Option<&'a Value>,
+}
+
+impl<'a> Fields<'a> {
+    /// One pass over the record: each key is matched once (keys are unique),
+    /// where a `get` per field would scan the record ten times.
+    fn of(p: &'a Map) -> Fields<'a> {
+        let mut f = Fields::default();
+        for (k, v) in p.entries() {
+            match k.as_str() {
+                "hidden" => f.hidden = Some(v),
+                "disabled" => f.disabled = Some(v),
+                "dead" => f.dead = Some(v),
+                "awake" => f.awake = Some(v),
+                "triggered" => f.triggered = Some(v),
+                "wake_on_sight" => f.wake_on_sight = Some(v),
+                "can_hear" => f.can_hear = Some(v),
+                "non_hostile" => f.non_hostile = Some(v),
+                "limited_ammo" | "seeks_pickups" | "uses_weapons" => f.supplied |= v.truthy(),
+                "_kill" => f.set_apart |= v.truthy(),
+                "target_name" | "_aggro_target" => f.set_apart |= !matches!(v, Value::Null),
+                SPEED_SCALE => f.speed = Some(v),
+                "monster_type" => f.monster_type = Some(v),
+                "sprite_height" => f.sprite_height = Some(v),
+                "team" => f.team = Some(v),
+                _ => {}
+            }
+        }
+        f
+    }
 }

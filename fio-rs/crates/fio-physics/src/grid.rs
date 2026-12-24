@@ -397,8 +397,9 @@ pub fn scenery_index(h: Handle) -> Option<usize> {
     (h.slot >= SCENERY_SLOT).then(|| (h.slot - SCENERY_SLOT) as usize)
 }
 
-/// Rays from which [`SpatialGrid::raycast_down_batch`] splits across cores.
-pub const RAY_BATCH_PARALLEL_MIN: usize = 512;
+/// Rays from which [`SpatialGrid::raycast_down_batch`] splits across cores:
+/// fewer are done before the others are awake.
+pub const RAY_BATCH_PARALLEL_MIN: usize = 4096;
 
 /// Changed brushes from which [`SpatialGrid::sync`] reads their records on
 /// every core.

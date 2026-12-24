@@ -13,6 +13,7 @@ fio-world = { path = "../fio-world" }
 fio-geometry = { path = "../fio-geometry" }
 fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
+fio-prof = { path = "../fio-prof" }
 fio-nav = { path = "../fio-nav" }
 
 [dev-dependencies]
