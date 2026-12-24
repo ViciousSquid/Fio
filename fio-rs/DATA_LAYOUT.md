@@ -736,8 +736,8 @@ runs.
   passed or not; over 1,200 ticks of the office map it took 3.2 ms in all.
   Nothing to mend.
 * **Parented lights and decals** find their movers once, as Play starts, and do
-  nothing when a thing passes. What they look at in each tick is mended on
-  `agent/sweep-world`.
+  nothing when a thing passes. In a tick they look at those whose mover moved
+  (`Parenting::lights_due`, `decals_due`), and groups likewise (`Groups::due`).
 
 ### What is left of it
 
@@ -1241,13 +1241,12 @@ What grows beyond a tick at rest, spread over the 60 ticks of each action (10
 shots; a door opened and shut and a lift sent off; 10 crossings; one monster
 awake; 6 barrels blown up).
 
-| When | Loop | Goes over | Big World | Office | Who mends it |
+| When | Loop | Goes over | Big World | Office | Why it stays |
 |---|---|---|---|---|---|
-| a mover has moved, and from then on | `MoverTable::runtime` movers.rs:432, for `Parenting::update_lights`, `update_decals`, `Groups::update` | every parented light and decal and every group, looked up by handle | 13,700 | 2,500 | agent/sweep-world, with those three above |
 | a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | stays: 0.8 us for 800 ("Loops over monsters that remain") |
-| a shot | `Explosions::trace`, `model_box` explosions/runtime.rs:590, 452 | every explosive Prop, its record opened | 2,500 | 0 | agent/sweep-world |
+| a shot | `Explosions::trace`, `model_box` explosions/runtime.rs | every explosive Prop still standing, its record opened | 2,500 | 0 | stays: some 15,000 instructions a shot on that map, none between shots. One shipped map has any, and it has one |
 | a cell crossed | `Tiers::update`, `Cells::update`, `cells_within` streaming.rs | the cells within the radii | 1,500 | 600 | stays: it is the crossing's own work, and grows with what is near |
-| a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | agent/sweep-world. It hardly grows with the map, but it is a fifth of the office's tick |
+| a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | stays: one repack a crossing, 0.12 to 0.15 ms of a tick that has one ("The stash of parked bodies") |
 | a monster awake | `PortalSight::aim` portal_sight.rs:59 | every open pair, a dense row | 1,500 | 0 | stays: no shipped map has more than one pair |
 | a blast | `PropPhysics::refresh_flags`, `Journal::drain` | what was written since the last step, once | 32,600 | under 200 | stays: a list of what changed, read when something first moves |
 | a blast | `Soma::portal_candidates` query.rs:411 | the kept boxes, for each portal | 9,600 | 0 | stays with the portals |
