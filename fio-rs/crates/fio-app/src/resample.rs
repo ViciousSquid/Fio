@@ -84,7 +84,10 @@ pub fn resize(img: &RgbaImage, w: u32, h: u32, kernel: Kernel) -> RgbaImage {
     let rows = out.chunks_exact_mut(w as usize * 4);
     for ((top, down), line) in kernel.weights(from_h, h).iter().zip(rows) {
         row.fill(0.0);
-        for (src, k) in img.as_raw()[top * row_len..].chunks_exact(row_len).zip(down) {
+        for (src, k) in img.as_raw()[top * row_len..]
+            .chunks_exact(row_len)
+            .zip(down)
+        {
             for (t, &v) in row.iter_mut().zip(src) {
                 *t += f32::from(v) * k;
             }
@@ -113,7 +116,11 @@ mod tests {
     fn a_byte_is_rounded_as_round_does() {
         for i in 0..=255 * 64 {
             let v = i as f32 / 64.0;
-            for v in [v, f32::from_bits(v.to_bits() + 1), f32::from_bits(v.to_bits().max(1) - 1)] {
+            for v in [
+                v,
+                f32::from_bits(v.to_bits() + 1),
+                f32::from_bits(v.to_bits().max(1) - 1),
+            ] {
                 assert_eq!(byte(v), v.clamp(0.0, 255.0).round() as u8, "{v}");
             }
         }
@@ -157,7 +164,10 @@ mod tests {
                 ] {
                     let want = image::imageops::resize(&img, w, h, theirs);
                     let got = resize(&img, w, h, kernel);
-                    assert!(got == want, "{fw}x{fh} to {w}x{h}, {kernel:?}, noise {noise}");
+                    assert!(
+                        got == want,
+                        "{fw}x{fh} to {w}x{h}, {kernel:?}, noise {noise}"
+                    );
                 }
             }
         }

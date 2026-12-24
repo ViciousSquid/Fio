@@ -107,8 +107,8 @@ impl Drop for Times {
 /// what was left for later had come.
 pub fn all_here(since: Instant) {
     if std::env::var_os("FIO_LOAD_TIMES").is_some() {
-        let now = Times::now();
-        Times::line("the rest, after the first picture", (since, now.1), now);
+        let took = since.elapsed().as_secs_f64();
+        eprintln!("load: {took:7.3} s: the rest, after the first picture");
     }
 }
 
@@ -262,11 +262,7 @@ impl Picture {
                 let at = |v: u32, n: u32| ((v as f32 / k) as u32).min(n - 1);
                 let j = 4 * (at(y, self.size[1]) * self.size[0] + at(x, self.size[0])) as usize;
                 let c = &self.rgba[j..j + 4];
-                pack(mix(
-                    ground,
-                    [c[0], c[1], c[2]],
-                    f32::from(c[3]) / 255.0,
-                ))
+                pack(mix(ground, [c[0], c[1], c[2]], f32::from(c[3]) / 255.0))
             };
             self.shown = (size, (0..above).map(pixel).collect());
         }
@@ -327,7 +323,10 @@ mod tests {
 
     #[test]
     fn a_count_is_no_new_stage() {
-        assert_eq!(stage_of("Loading pictures 3 of 7: a.png"), "Loading pictures");
+        assert_eq!(
+            stage_of("Loading pictures 3 of 7: a.png"),
+            "Loading pictures"
+        );
         assert_eq!(stage_of("Loading models 3 of 7"), "Loading models");
         assert_eq!(stage_of("Starting the renderer"), "Starting the renderer");
     }

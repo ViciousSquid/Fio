@@ -1153,12 +1153,14 @@ impl Sprites {
             .collect()
     }
 
-    /// Of [`Self::pending_images`], those of the rows that are shown.
+    /// Of [`Self::pending_images`], those a map shows as it opens: every
+    /// thing's own (the 2D views have the hidden and the parked ones too),
+    /// and a monster's from all sides if the 3D view shows it.
     pub fn shown_images(table: &EntityTable) -> std::collections::HashSet<String> {
         let mut seen = vec![false; table.sprite_recipes().len()];
-        for row in table.visible_slots().filter(|&row| !table.hidden(row)) {
-            let views = table.sprite_directions(row).unwrap_or_default();
-            for id in views.into_iter().chain([table.sprite_key(row)]) {
+        for row in table.visible_slots() {
+            let views = table.sprite_directions(row).filter(|_| !table.hidden(row));
+            for id in views.into_iter().flatten().chain([table.sprite_key(row)]) {
                 if let Some(s) = seen.get_mut(id as usize) {
                     *s = true;
                 }

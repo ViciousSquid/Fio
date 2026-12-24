@@ -594,9 +594,7 @@ fn resized(img: &Image, w: u32, h: u32) -> Vec<u8> {
         return img.rgba.clone();
     }
     match image::RgbaImage::from_raw(img.size.0, img.size.1, img.rgba.clone()) {
-        Some(i) => {
-            crate::resample::resize(&i, w, h, crate::resample::Kernel::Lanczos3).into_raw()
-        }
+        Some(i) => crate::resample::resize(&i, w, h, crate::resample::Kernel::Lanczos3).into_raw(),
         None => vec![0; (w * h * 4) as usize],
     }
 }

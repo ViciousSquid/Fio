@@ -79,6 +79,8 @@ fn editor_pipeline_over_the_corpus() {
         let mut uuids = SeqUuids::default();
         let mut loaded = load_level_data(&v, false, &mut uuids, &mut NoGeometry).unwrap();
         let saved = loaded.to_level_data(|| "2026-01-01T00:00:00".into());
+        // Moved out of the level or copied, it is the same document.
+        assert_eq!(loaded.clone().into_level_data(|| "2026-01-01T00:00:00".into()), saved);
         let orig = v.as_object().unwrap();
         let ob = orig.get("brushes").and_then(Value::as_array).cloned().unwrap_or_default();
         let sb = saved.get("brushes").unwrap().as_array().unwrap();

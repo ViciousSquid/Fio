@@ -1152,8 +1152,13 @@ impl Scene {
                 return;
             }
             say(&what, part);
-            let told = |h: &std::sync::mpsc::Receiver<()>| h.recv_timeout(Duration::from_millis(100));
-            if self.heard.as_ref().is_none_or(|h| told(h) == Err(Disconnected)) {
+            let told =
+                |h: &std::sync::mpsc::Receiver<()>| h.recv_timeout(Duration::from_millis(100));
+            if self
+                .heard
+                .as_ref()
+                .is_none_or(|h| told(h) == Err(Disconnected))
+            {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
@@ -1682,7 +1687,9 @@ impl Scene {
         if let Some(t) = textures.as_mut() {
             let images = self.sprites.pending_images(&self.entities);
             if !images.is_empty() {
-                let shown = t.shown_first.then(|| crate::sprites::Sprites::shown_images(&self.entities));
+                let shown = t
+                    .shown_first
+                    .then(|| crate::sprites::Sprites::shown_images(&self.entities));
                 t.preload_paths_some_now(images.iter().map(String::as_str), |p| {
                     shown.as_ref().is_none_or(|s| s.contains(p))
                 });
@@ -2531,7 +2538,10 @@ fn empty_item() -> Item {
 /// on, and into `bounds` the box that part would have given it. `None`: a
 /// curve, or one with a face that is not simply drawn (a tool's texture says
 /// how the 2D views show it, and which corners count).
-fn flat_shape(rec: &Map, bounds: &mut ([f64; 3], [f64; 3])) -> Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>> {
+fn flat_shape(
+    rec: &Map,
+    bounds: &mut ([f64; 3], [f64; 3]),
+) -> Option<std::sync::Arc<fio_geometry::convex::ConvexGeometry>> {
     use fio_geometry::faces;
     let tool = |n: &String| faces::is_tool_texture(n) || faces::texture_stem(n) == "caulk";
     if brush::is_curve(rec) || faces::face_textures(rec).iter().any(tool) {

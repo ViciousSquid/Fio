@@ -2601,6 +2601,9 @@ fn main() {
         if play || kiosk {
             scene.load_rest(&ed.world, true);
         }
+        // (The fires' pictures are this thread's to decode: while it would
+        // wait, not in the first frame.)
+        scene.sync_effects(&ed.world, None, eye);
         let say = |what: &str, part: f32| stage(50 + (24.0 * part) as u32, what);
         scene.wait_for_loads(&ed.world, eye, loading::LONGEST, say);
     }

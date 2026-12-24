@@ -66,7 +66,11 @@ pub struct World {
 /// properties, io_connections, and the record's own layout (key order, pos
 /// spelling, extra keys) with `properties`/`io_connections` as placeholders.
 fn split_thing_record(mut rec: Map) -> (String, DVec3, Map, Vec<Value>, Map) {
-    let kind = rec.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+    let kind = rec
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let pos = rec
         .get("pos")
         .and_then(Value::as_vec3)
