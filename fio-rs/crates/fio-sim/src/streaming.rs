@@ -396,6 +396,11 @@ pub struct Cells {
     pub persistent: Vec<u32>,
     /// The cell each player was in when the active set was last worked out.
     player_cells: Vec<Cell>,
+    /// `World::thing_epoch` when the things were last filed (`None`: any of
+    /// them may have been taken out since).
+    thing_epoch: Option<u64>,
+    /// The cutscene's own, passed over then.
+    unfiled: Vec<Handle>,
 }
 
 /// Where the players are, in order.
@@ -456,6 +461,8 @@ impl Cells {
             thing_handles: Vec::new(),
             persistent: Vec::new(),
             player_cells: Vec::new(),
+            thing_epoch: None,
+            unfiled: Vec::new(),
         }
     }
 
@@ -506,6 +513,7 @@ impl Cells {
         for (r, filed) in filed.into_iter().enumerate() {
             self.file(world, r, filed);
         }
+        self.thing_epoch = Some(world.thing_epoch);
     }
 
     /// A brush into the cells of `range`.
@@ -663,22 +671,42 @@ impl Cells {
         delta: &mut Delta,
     ) -> Vec<u32> {
         delta.clear();
-        for s in 0..self.thing_handles.len() {
-            if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
-                self.unfile(s as u32);
+        // Those that came or went, where they are few: else every one.
+        let passed = self.thing_epoch.and_then(|e| world.things_since(e));
+        self.thing_epoch = Some(world.thing_epoch);
+        let (mut slots, mut rows): (Vec<u32>, Vec<usize>) = match passed {
+            Some(passed) => {
+                let (came, went): (Vec<_>, Vec<_>) = passed.into_iter().partition(|p| p.1);
+                let came = came.into_iter().map(|p| p.0).chain(self.unfiled.drain(..));
+                let rows = came.filter_map(|h| world.things.row(h)).collect();
+                (went.into_iter().map(|p| p.0.slot).collect(), rows)
+            }
+            None => (
+                (0..self.thing_handles.len() as u32).collect(),
+                (0..world.things.len()).collect(),
+            ),
+        };
+        self.unfiled.clear();
+        slots.sort_unstable();
+        rows.sort_unstable();
+        for s in slots {
+            let filed = self.thing_handle(s);
+            if filed.is_some_and(|h| world.things.row(h).is_none()) {
+                self.unfile(s);
                 delta.changed = true;
             }
         }
         let cs = self.cell_size;
         let mut registered = Vec::new();
-        for r in 0..world.things.len() {
+        for r in rows {
             let h = world.things.handle(r);
             let slot = h.slot;
-            if self.thing_handle(slot) == Some(h)
-                || world.things.props[r]
-                    .get("_cutscene_runtime")
-                    .is_some_and(Value::truthy)
-            {
+            if self.thing_handle(slot) == Some(h) {
+                continue;
+            }
+            let own = world.things.props[r].get("_cutscene_runtime");
+            if own.is_some_and(Value::truthy) {
+                self.unfiled.push(h);
                 continue;
             }
             let filed = Self::filing_of(world, r, persistent_types, cs);
@@ -1582,6 +1610,7 @@ impl Streaming {
                     self.cells.unfile(s);
                 }
             }
+            self.cells.thing_epoch = None;
             self.sync_all(world, log, players);
         }
         !(brushes.is_empty() && things.is_empty())

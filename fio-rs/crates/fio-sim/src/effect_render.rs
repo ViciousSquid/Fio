@@ -584,6 +584,8 @@ pub struct EffectTable {
     /// Moves when any Effect light changes (its flash, a fire's flicker).
     pub light_version: u64,
     epoch: Option<u64>,
+    /// `World::thing_epoch` then.
+    thing_epoch: u64,
     store_generation: Option<u64>,
     /// Whether the last advance was Play's.
     runtime: bool,
@@ -631,9 +633,22 @@ impl EffectTable {
             });
         }
         if full {
+            // Of the things themselves only those that came can be new here,
+            // in the world these rows are of.
+            let same = changed.is_some() && self.epoch.is_some_and(|e| e != world.epoch);
+            let passed = same.then(|| world.things_since(self.thing_epoch));
             self.epoch = Some(world.epoch);
+            self.thing_epoch = world.thing_epoch;
+            let all: Vec<usize> = match passed.flatten() {
+                Some(passed) => {
+                    let came = passed.iter().filter(|p| p.1).map(|p| p.0);
+                    let had = self.rows.iter().map(|o| o.thing);
+                    had.chain(came).filter_map(|h| t.row(h)).collect()
+                }
+                None => (0..t.len()).collect(),
+            };
             let mut rows = Vec::new();
-            for r in 0..t.len() {
+            for r in all {
                 if &*t.kind[r] != EFFECT_KIND {
                     continue;
                 }

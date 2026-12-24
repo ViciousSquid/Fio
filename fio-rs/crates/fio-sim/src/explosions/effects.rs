@@ -97,6 +97,8 @@ pub struct EffectStore {
     pub generation: u64,
     /// The world epoch [`EffectStore::project`] last reconciled at.
     projected: Option<u64>,
+    /// `World::thing_epoch` then.
+    thing_epoch: u64,
 }
 
 impl EffectStore {
@@ -220,7 +222,10 @@ impl EffectStore {
 
     /// The type an Effect's playing explosion returns to and when it ends.
     pub fn return_of(&self, h: Handle) -> Option<(&str, f64)> {
-        self.returns.iter().find(|e| e.0 == h).map(|e| (e.1.as_str(), e.2))
+        self.returns
+            .iter()
+            .find(|e| e.0 == h)
+            .map(|e| (e.1.as_str(), e.2))
     }
 
     /// Explosions still due to hand back.
@@ -230,7 +235,12 @@ impl EffectStore {
 
     /// `finish_explosions(now)`: every explosion that has played goes back
     /// to its type; `(thing, type)` for each, in insertion order.
-    pub fn finish_explosions(&mut self, world: &World, now: f64, rng: &mut PyRandom) -> Vec<(Handle, String)> {
+    pub fn finish_explosions(
+        &mut self,
+        world: &World,
+        now: f64,
+        rng: &mut PyRandom,
+    ) -> Vec<(Handle, String)> {
         if self.returns.is_empty() {
             return Vec::new();
         }
@@ -277,32 +287,39 @@ impl EffectStore {
         if self.projected == Some(world.epoch) {
             return;
         }
+        // Those that came, where things did not come by the hundred.
+        let passed = self
+            .projected
+            .and_then(|_| world.things_since(self.thing_epoch));
         self.projected = Some(world.epoch);
+        self.thing_epoch = world.thing_epoch;
+        let t = &world.things;
         let before = self.rows.len();
-        self.rows.retain(|r| world.things.row(r.thing).is_some());
+        self.rows.retain(|r| t.row(r.thing).is_some());
         if self.rows.len() != before {
             self.generation += 1;
         }
-        let t = &world.things;
-        for r in 0..t.len() {
-            if &*t.kind[r] != EFFECT_KIND {
-                continue;
+        for row in &mut self.rows {
+            let r = t.row(row.thing).expect("kept above");
+            let pos = [t.pos[r].x as f32, t.pos[r].y as f32, t.pos[r].z as f32];
+            let lifetime = lifetime_of(&t.props[r]);
+            if row.pos != pos || row.lifetime != lifetime {
+                row.pos = pos;
+                row.lifetime = lifetime;
+                self.generation += 1;
             }
+        }
+        let came: Vec<usize> = match passed {
+            Some(passed) => {
+                let came = passed.iter().filter(|p| p.1);
+                came.filter_map(|p| t.row(p.0)).collect()
+            }
+            None => (0..t.len()).collect(),
+        };
+        for r in came {
             let h = t.handle(r);
-            match self.index_of(h) {
-                None => {
-                    self.append(world, h, rng);
-                }
-                Some(i) => {
-                    let pos = [t.pos[r].x as f32, t.pos[r].y as f32, t.pos[r].z as f32];
-                    let lifetime = lifetime_of(&t.props[r]);
-                    let row = &mut self.rows[i];
-                    if row.pos != pos || row.lifetime != lifetime {
-                        row.pos = pos;
-                        row.lifetime = lifetime;
-                        self.generation += 1;
-                    }
-                }
+            if &*t.kind[r] == EFFECT_KIND && self.index_of(h).is_none() {
+                self.append(world, h, rng);
             }
         }
     }
