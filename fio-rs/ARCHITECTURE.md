@@ -116,18 +116,24 @@ Dependency direction is strictly downward in the table above; no cycles.
   model bounds at Play start, texture headers, monster AI (nearest enemy),
   ground rays and wall-overlap batches.
 * **Do less work, rather than the same work faster (owner, 2026-12-24).**
-  Fio's first rule of optimisation: do not revisit what has not changed, work
-  out twice what is still right, or copy what can be read in place. Measure
-  the cost first, make the smallest change that removes it, and keep results
-  the same to the last bit. No change of layout or structure on speculation.
-  What each store holds, why it is shaped as it is and what is left to do, in
-  order, is in DATA_LAYOUT.md.
-* **No reaching back (owner, 2026-12-24).** What a tick or a frame needs is in
-  dense tables, written once when the thing changes. A stage reads its table and
-  the list of what changed or is awake; it does not go back to the records, or
-  over rows that have not changed, to find out. The World stays the one
-  authority: a derived table has one writer and a check against a rebuild.
-  Counts of rows looked at, in tests, keep it so.
+  Fio's first rule: do not revisit what has not changed, work out twice what
+  is still right, or copy what can be read in place. Results stay the same to
+  the last bit. What each store holds, why it is shaped as it is and what is
+  left to do is in DATA_LAYOUT.md.
+* **No reaching back: a hard rule, engine-wide (owner, 2026-12-24).** "There
+  is never any reason to reach back and examine." What a tick or a frame needs
+  is in dense tables, written once when the thing changes. A stage reads its
+  table and the list of what changed or is awake. It does not open a record,
+  look a key up by name, or go over rows that have not changed, to find out
+  whether there is something to do. This holds in the simulation, the physics,
+  the renderer and the editor.
+  * With nothing changed, what a stage looks at does not grow with the map.
+    That is tested by counting, not by timing.
+  * Such a loop is a fault to be mended, whatever it costs on the maps at
+    hand. Measuring says which to mend first and proves the mending; it does
+    not excuse one.
+  * The World stays the one authority: a derived table has one writer and a
+    check against a rebuild.
 * **Rust improvements are pre-approved (owner, 2026-12-21).** Python will
   be deprecated entirely. Any optimisation or correction that makes the
   Rust version better is approved in advance, including ones that change
