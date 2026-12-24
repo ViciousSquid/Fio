@@ -197,7 +197,7 @@ Played in both versions and compared after every input (2026-12-22):
 |---|---|---|
 | Every input a class lists, the generic ones and a bogus one, on 33 kinds of object (every core type, GUI faces, fog, water, ladders, `io_enabled` off, an unknown type), with well-formed and odd parameters, each in many states | `diff/python/emit_io_table_fixtures.py`, `fio-diff --test io_table`: every output fired with its tick and value, every changed value of every object, the queue, fire-once marks, gates, doors, movers, camera, commands, level changes | all the same: 225 sessions, 7382 inputs |
 | Wirings: same names, stale names, dead ids, ids typed as names, brush groups and visgroups by id and name, nesting, delays (also negative), `{value}`, fire once, loops and the depth guard, explosion chains, `CancelPending`, `Kill` with events queued, gates with several sources, odd hand-written records, spawned things | the same test, `wiring.json` | the same |
-| What no input fires: a player at a locked door, a level changer, carrying, dropping and throwing Props, pickups, a barrel shot until it burns and goes up, monsters shot, killed, losing sight of the player, attacking, killing him, patrolling; movers, lights and the camera along PathNodes; portals walked through; and inputs to what a mover carries or a journey moves in that same tick | the same test, `playing.json` (keys, mouse, use and shots scripted) | the same, but for what is marked in the deviations |
+| What no input fires: a player at a locked door, a level changer, carrying, dropping and throwing Props, pickups, a barrel shot until it burns and goes up, monsters shot, killed, losing sight of the player, attacking, killing him, patrolling; movers, lights and the camera along PathNodes; portals walked through; and inputs to what a mover carries or a journey moves in that same tick | the same test, `playing.json` (keys, mouse, use and shots scripted) | the same, but for what is marked in the deviations, and `playing/ridden` since 2026-12-24 ("What rests on a brush that moves goes with it") |
 | The I/O tables (names, order, tooltips, parameter types, what a group accepts, which inputs have code) | `diff/python/emit_io_registry_fixtures.py`, `fio-logic --test io_registry` | the same |
 | Ids and connections through load, clone, copy, paste, delete, rename, hide, undo, redo and save, with duplicate, empty and missing ids, old records and unknown types | `io_copies`, `io_edits` in `fio-editor --test editor_fixtures` | the same |
 
@@ -836,6 +836,53 @@ says `neon` keeps Neon.
 
 The interface says "colour" throughout (the owner is British). Keys in files
 keep Python's spelling, and so do inputs (`SetColor`).
+
+## What rests on a brush that moves goes with it (Rust-only; owner, 2026-12-24)
+
+Python wakes no body for a mover: one asleep on a lift stays where it is and
+the lift goes up through it, and one awake is left behind by a train. In Rust
+(`fio_physics::soma::aboard`, `rigid::carry`; tests
+`fio-sim/tests/movers_carry.rs`):
+
+* A prop_physics (or a brush made one) that rests on a mover, a door, a part
+  of a group or a carried or turning model goes with it, up, down, sideways
+  and round, and so does what is stacked on it. Asleep, it is carried as it
+  lies and sleeps on, unless something is in its way or it stands partly on
+  something that stays: then it wakes, and walls and other bodies hold it
+  back while the mover goes on. Nothing is thrown: when the mover stops, what
+  is on it stops, as the player does.
+* What a mover comes into is woken and pushed.
+* Parked by Big World, it goes with its mover all the same. What the map or an
+  input has hidden stays where it is, parked or not.
+* A brush made prop_physics that starts to go wakes what rests on it, though
+  that has rested there since Play began or was parked since. How well it
+  holds on is friction's matter.
+* A load carries nothing: movers and bodies are where the save has them.
+* A mover that goes more than 64 units in a step of the bodies (`SetPosition`,
+  or a very fast train) was put there: nothing is given its speed. What rests
+  on it goes along, as the player does, where nothing is between; else it
+  stays, awake, and falls. One that travels while it is hidden carries nothing.
+  While a cutscene plays the bodies stand still, but what is on a mover stays
+  on it.
+
+* In a Big World a body whose cell nobody has come near is not made yet
+  (`fio_sim::approach`). As a mover leaves its authored place, those over it
+  are made, and go with it as if they had been there since Play began.
+
+With no body on or against a mover, play is as before to the bit (every map
+that ships). Two recordings from Python hold its behaviour and are left as they
+are; the tests list the bodies in them that ride, with where they have to be
+instead, and compare all the rest to the end:
+
+* `play_inputs`, `stands_on_meshes`: the drum `on_riding` falls on a table
+  that rides a lift. In Python it falls asleep at a height of 145 and the
+  table goes on through it to 192 and back; here it goes up and down with the
+  table, 20.7 over it, and rests 12 ticks sooner. The drum `on_wheel`, on a
+  table that turns at 30 degrees a second, turns with it.
+* `io_table`, `playing/ridden`: the body `bd` comes down on a train. In Python
+  it stays behind at x = 600 and falls to the floor; here it goes along. It
+  comes to rest (`OnRest`) sooner, and what that sets off comes as long after
+  it as in Python.
 
 ## Small differences (Rust-only)
 

@@ -20,6 +20,10 @@
 //! body and the scenery round it made for that ([`PlaySession::make_asked`]);
 //! one an output moves, hides or kills needs neither.
 //!
+//! What stands on a mover goes with it, however far away: as a mover leaves
+//! the place it was authored at, the bodies over it are made there first
+//! ([`PlaySession::make_aboard`]).
+//!
 //! # When
 //!
 //! A body is there before its cell is switched on, and the scenery of a cell
@@ -61,6 +65,10 @@ const SPREAD: usize = 40;
 
 /// Objects made a tick at the least, while there is anything to make.
 const AT_LEAST: usize = 8;
+
+/// How far beside a mover the origin of a body that stands on it (or on
+/// another that does) may be.
+const ABOARD: f64 = 128.0;
 
 /// Something to make ahead of time: all of one cell's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -361,6 +369,60 @@ impl PlaySession {
         }
         scenery.sort_unstable_by_key(|w| w.index);
         self.make(world, scenery, bodies);
+    }
+
+    /// The movers have moved, and the grid has them where they were. Of those
+    /// that were where the map has them, what waits over them (or under: there are
+    /// gravity volumes) is made now:
+    /// it has stood there since Play began, and goes along. Only the cells
+    /// under such a mover are looked up.
+    pub(crate) fn make_aboard(&mut self, world: &mut World) {
+        use fio_physics::MoverRuntime;
+        if self.approach.is_none() || !self.props.waits() {
+            return;
+        }
+        let (grid, movers) = (&self.grid, &self.gameplay.state.movers);
+        if grid.mover_generation() == Some(movers.generation()) {
+            return;
+        }
+        let since = grid.mover_generation().and_then(|g| movers.moved_since(g));
+        let mut rows: Vec<u32> = match since {
+            Some(moved) => moved.iter().filter_map(|h| grid.row_of(*h)).collect(),
+            None => grid.mover_rows().collect(),
+        };
+        rows.retain(|&r| {
+            grid.mover_home(r).is_some()
+                && grid.mover_at(r).is_none()
+                && movers.runtime(grid.handle(r)).is_some()
+        });
+        rows.sort_unstable();
+        rows.dedup();
+        let Some(a) = self.approach.as_ref() else {
+            return;
+        };
+        let mut bodies = Vec::new();
+        for r in rows {
+            let b = grid.row_bounds(r);
+            let half = [(b[3] - b[0]) * 0.5 + ABOARD, (b[5] - b[2]) * 0.5 + ABOARD];
+            let (x, z) = ((b[0] + b[3]) * 0.5, (b[2] + b[5]) * 0.5);
+            let far = (half[0] * half[0] + half[1] * half[1]).sqrt();
+            for c in cells_within(&a.bodies, x, z, far, CELL_SIZE) {
+                let waits = a.bodies.get(&c).into_iter().flatten().copied();
+                bodies.extend(waits.filter(|&h| {
+                    let over = |at: fio_math::DVec3| {
+                        (at.x - x).abs() <= half[0] && (at.z - z).abs() <= half[1]
+                    };
+                    self.props.is_waiting(h)
+                        && world
+                            .things
+                            .row(h)
+                            .is_some_and(|r| over(world.things.pos[r]))
+                }));
+            }
+        }
+        let mut bodies = in_order(world, bodies.into_iter());
+        bodies.dedup();
+        self.make(world, Vec::new(), bodies);
     }
 
     /// Everything that waits, made now: where something reaches the whole

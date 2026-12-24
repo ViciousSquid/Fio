@@ -912,6 +912,7 @@ impl PlaySession {
             &s.grid,
             Some(&s.gameplay.state.gravity),
         );
+        s.props.movers_put(&s.grid, &s.gameplay.state.movers);
         world.mode = Mode::Play;
         Some(s)
     }
@@ -1852,6 +1853,11 @@ impl PlaySession {
         self.gameplay.carried(parts!(self, world));
         self.follow_models(world);
         self.carry_portals(world);
+        self.make_aboard(world);
+        if self.props.movers_loaded {
+            let movers = &self.gameplay.state.movers;
+            self.props.movers_put(&self.grid, movers);
+        }
         {
             let state = &mut self.gameplay.state;
             let (log, solver) = (&mut self.write_log, &self.solver);
@@ -1923,6 +1929,16 @@ impl PlaySession {
             for p in self.players.iter_mut() {
                 p.input.consume_tick();
             }
+            // The movers have gone on all the same, with what is on them.
+            self.grid
+                .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
+            self.props.carry_alone(
+                world,
+                &mut self.write_log,
+                &self.grid,
+                &self.gameplay.state.movers,
+                Some(&self.gameplay.state.gravity),
+            );
             self.ticks += 1;
             self.clock += TICK_DT;
             self.explosions
@@ -2050,6 +2066,7 @@ impl PlaySession {
             world,
             &mut self.write_log,
             &self.grid,
+            &self.gameplay.state.movers,
             field,
             &mut self.players,
             TICK_DT,
@@ -3403,6 +3420,71 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What [`PlaySession::make_aboard`] costs in a Big World with 5,000
+    /// bodies not made yet, none of them over a mover: in a tick in which no
+    /// mover moves, in the one in which 1 or 100 leave their places, and in
+    /// a later one of their way. Middle of 201, in microseconds.
+    /// `cargo test --release -p fio-sim --lib make_aboard_timed -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn make_aboard_timed() {
+        for lifts in [1, 100] {
+            let mut b = vec![r#"{"pos":[0,-8,0],"size":[256,16,256]}"#.to_string()];
+            let mut t = vec![
+                r#"{"type":"playerstart","pos":[0,48,0],"properties":{"primary":true}}"#
+                    .to_string(),
+                r#"{"type":"bigworldsettings","pos":[0,0,0],"properties":{"enabled":true,"disk_streaming":false}}"#
+                    .to_string(),
+            ];
+            for i in 0..lifts {
+                b.push(format!(
+                    r#"{{"name":"lift{i}","pos":[{},0,20000],"size":[96,16,96],"is_mover":true,"speed":60,"distance":200,"direction":[0,1,0]}}"#,
+                    i * 512
+                ));
+            }
+            for i in 0..5000 {
+                t.push(format!(
+                    r#"{{"type":"prop_physics","pos":[{},8,{}],"properties":{{"model_path":"m.obj","mass":20,"physics_enabled":true,"no_collision":false,"collision_size":[16,16,16]}}}}"#,
+                    i % 100 * 512 + 256,
+                    20256 + i / 100 * 64
+                ));
+            }
+            let doc = format!(
+                r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+                b.join(","),
+                t.join(",")
+            );
+            let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.step(&mut w, &TickInput::default());
+            assert_eq!(s.unmade().1, 5000);
+            let mut middle = |s: &mut PlaySession, w: &mut World| {
+                let one = |_| {
+                    let t = std::time::Instant::now();
+                    s.make_aboard(w);
+                    t.elapsed().as_secs_f64() * 1e6
+                };
+                let mut all: Vec<f64> = (0..201).map(one).collect();
+                all.sort_by(f64::total_cmp);
+                all[100]
+            };
+            let still = middle(&mut s, &mut w);
+            for i in 0..lifts {
+                s.fire_input(&mut w, &format!("lift{i}"), "Open", "");
+            }
+            s.gameplay.head(parts!(s, &mut w));
+            let leaves = middle(&mut s, &mut w);
+            assert_eq!(s.unmade().1, 5000, "none is over one");
+            for _ in 0..10 {
+                s.step(&mut w, &TickInput::default());
+            }
+            s.gameplay.head(parts!(s, &mut w));
+            let goes = middle(&mut s, &mut w);
+            println!("{lifts} movers: still {still:.2}, leaves {leaves:.2}, goes {goes:.2} us");
+        }
+    }
 
     #[test]
     fn game_angle_matches_python() {

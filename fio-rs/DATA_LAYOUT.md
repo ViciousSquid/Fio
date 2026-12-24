@@ -599,6 +599,55 @@ Of 5,000 at rest, 0.008 to 0.009 ms is physics.
 * **The step turns and copies only the bodies it moves or meets**
   (`Bodies::rotations_of`; `rest::balanced`, which filled 128 bytes a body).
 
+### What a mover that moved has on it
+
+A body asleep on a lift was not woken by it, and the lift went up through it.
+Now each step of the bodies takes the movers that moved since the last one
+from their table's list (`MoverRuntime::moved_since`,
+`PropPhysics::movers_that_moved`), and looks only at what each has near it
+(`soma::aboard`):
+
+* **The bodies' boxes are filed in a grid** of 128-unit cells
+  (`soma::cells`), the live ones' and the parked ones' each. A row is filed
+  again when its origin is written (`Soma::set_origin`, the one writer).
+  Nothing is filed, and nothing noted, before a mover first moves; while none
+  moves again the notes stop at one a body.
+* **What rests on a mover and sleeps is carried asleep**, its row and its box
+  alone written, unless something is in its way or it stands on something that
+  stays; only then is it woken and stepped with the mover
+  (`rigid::carry`). Kept awake, a leaning stack falls apart, on a floor too.
+* **Parked bodies go with their mover too**, without being stepped: the thing
+  is written where it is, and the streaming files it from the journal.
+
+5,000 crates at rest near the player and a lift of 512 by 512 elsewhere, one
+worker, cloud container, ms a tick, the mean of 600 ticks, the middle of five,
+two runs of each (`parked_bodies.rs`,
+`a_lift_goes_and_5000_rest_elsewhere`; before, what is on the lift is not
+carried):
+
+| The lift | Tick, before | now | Of it physics, before | now |
+|---|---|---|---|---|
+| stands | 0.019 | 0.021 | 0.006 | 0.006 |
+| goes, nothing on it | 0.020 | 0.022 | 0.006 | 0.006 to 0.007 |
+| goes, 4 crates on it | 0.020 | 0.029 | 0.006 | 0.013 |
+| goes, 100 crates on it | 0.020 | 0.058 to 0.059 | 0.006 | 0.042 to 0.043 |
+
+(Between two builds of the same code the whole tick differs by as much as the
+first two rows do: it was 0.021 before and 0.020 now in another pair.)
+
+Loops this has brought that go over more than what is on a mover:
+
+| Loop | Goes over | Cost | Why it stays |
+|---|---|---|---|
+| `Soma::file_bodies`, the first time a mover moves, and the next time one does after rows went (a body removed or parked) | every body's box, once | the first ticks' dearest is 0.36 to 0.58 ms with 5,000, where it was 0.04 to 0.10 | Rows are renumbered then, and every column is repacked too (above). To follow the renumbering costs a walk of the grid as well. |
+| `PropPhysics::movers_that_moved` | every mover, when their list does not go back so far (more than 1,024 moves between two steps, or rows of the table gone) | 0.7 us for 100 movers, 6.3 for 1,000, 43 to 45 for 5,000; told of one, 0.07 to 0.11 whatever their number | A mover that has not moved is a look in two tables. With so many moves to tell, most movers have moved. |
+| `PropPhysics::movers_put` | every mover | 0.3 us for 100, 2.9 for 1,000, 18 for 5,000 | Once, at Play start and after a load. |
+| `Soma::wake_on_brushes` | the bodies awake in this step | 0.07 us for 100, 0.5 for 1,000, 2.7 for 5,000 | One flag each, of those the step goes over many times. |
+| `PlaySession::make_aboard` | in a Big World with bodies yet to be made: the cells under a mover that leaves its authored place | 0.02 us with no mover moved; with 5,000 bodies unmade, 0.2 us in the tick a mover leaves its place, 21 for 100 at once; 0.06 and 0.7 on their way (`make_aboard_timed`); nothing after the last body is made | What stands there goes with it, so it has to be there. |
+
+(`parked_bodies.rs`; `every_mover_asked` in `props.rs`; `brushes_among` in
+`soma/aboard.rs`; one worker, cloud container, the middle of 41, two runs.)
+
 ### Loops over every body that remain
 
 Run each tick or step with nothing awake, 5,000 bodies (`cargo test --release

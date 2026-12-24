@@ -1555,6 +1555,7 @@ impl PlaySession {
         self.monsters.resync(world);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
+        self.props.movers_loaded = true;
         self.portals.rebuild_links(world);
         self.portals.sync(world);
         self.stream_restored(world);
