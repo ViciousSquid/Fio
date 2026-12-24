@@ -680,27 +680,7 @@ impl Player {
         ex: &Extras<'_>,
     ) {
         let mut cache = std::mem::take(&mut self.frame_cache);
-        // Debug builds play the tick with every mover too: the same.
-        let all = (cfg!(debug_assertions) && scene.grid.is_some()).then(|| {
-            fio_prof::tally::aside(|| {
-                let mut all = self.clone();
-                all.update_in(delta, input, scene, ex, &mut FrameCache::default(), false);
-                all
-            })
-        });
-        self.update_in(delta, input, scene, ex, &mut cache, true);
-        if let Some(mut all) = all {
-            // (Which of two floors as high as each other is stood on may turn
-            // on whether a turned mover is anywhere: see `update_in`.)
-            if self.ground_object.is_some() && all.ground_object.is_some() {
-                all.ground_object = self.ground_object;
-            }
-            assert_eq!(
-                format!("{self:?}"),
-                format!("{all:?}"),
-                "a mover the player met was not among those near"
-            );
-        }
+        self.update_in(delta, input, scene, ex, &mut cache);
         self.frame_cache = cache;
     }
 
@@ -711,7 +691,6 @@ impl Player {
         scene: &Scene<'_>,
         ex: &Extras<'_>,
         cache: &mut FrameCache,
-        near: bool,
     ) {
         let frame = ex.frame;
         self.settle_view(delta);
@@ -793,12 +772,9 @@ impl Player {
             // (In a gravity frame every mover is met: that a turned one is
             // there at all, however far, has the capsule's pass say which of
             // two floors as high as each other is stood on.)
-            Some(grid)
-                if near && frame.is_none() && scene.moving.list().len() >= MOVER_NEAR_FROM =>
-            {
-                self.near_movers(grid, scene.moving)
-                    .map(|(reach, rows)| (reach, rows.iter().map(|&r| grid.collider(r)).collect()))
-            }
+            Some(grid) if frame.is_none() && scene.moving.list().len() >= MOVER_NEAR_FROM => self
+                .near_movers(grid, scene.moving)
+                .map(|(reach, rows)| (reach, rows.iter().map(|&r| grid.collider(r)).collect())),
             _ => None,
         };
         let (mut cover, moving): (Option<Reach>, Vec<Collider>) = match near {

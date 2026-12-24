@@ -793,24 +793,15 @@ impl MoverTable {
         let doors = self.doors.iter().map(|d| d.handle);
         self.movers.iter().map(|m| m.handle).chain(doors)
     }
-    pub(crate) fn has(&self, brush: Handle) -> bool {
-        self.mover_of.contains_key(&brush) || self.door_of.contains_key(&brush)
-    }
-
-    /// Where a brush of the table was made, and its half extents unturned.
-    pub(crate) fn home_of(&self, brush: Handle) -> Option<[f64; 3]> {
-        let door = self
-            .door_of
-            .get(&brush)
-            .map(|&r| self.doors[r as usize].original);
-        door.or_else(|| Some(self.movers[*self.mover_of.get(&brush)? as usize].original))
-    }
-    pub(crate) fn half_of(&self, brush: Handle) -> Option<[f64; 3]> {
-        let door = self
-            .door_of
-            .get(&brush)
-            .map(|&r| self.doors[r as usize].half);
-        door.or_else(|| Some(self.movers[*self.mover_of.get(&brush)? as usize].half))
+    /// Of a brush of the table: where it was made, where it is, and its half
+    /// extents unturned.
+    pub(crate) fn rest_of(&self, brush: Handle) -> Option<[[f64; 3]; 3]> {
+        if let Some(&r) = self.door_of.get(&brush) {
+            let d = &self.doors[r as usize];
+            return Some([d.original, d.pos, d.half]);
+        }
+        let m = &self.movers[*self.mover_of.get(&brush)? as usize];
+        Some([m.original, m.pos, m.half])
     }
 
     /// The box a mover or a door is in now, by its row alone.

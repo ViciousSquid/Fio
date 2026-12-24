@@ -351,6 +351,10 @@ pub struct PropPhysics {
     /// The parked things their movers have carried since
     /// [`changed_cell`](Self::changed_cell) was last asked.
     carried: Vec<Handle>,
+    /// The bodies that went with a mover in the last step, and which it was
+    /// ([`Soma::went_with`], by what the rows were then: a body's moves in a
+    /// repack, and a mover's when the grid is filed again). Ascending.
+    rides: Vec<(ObjectRef, Handle)>,
     /// Scratch.
     moved: Vec<Moved>,
     parked_writes: Vec<SyncWrite>,
@@ -966,6 +970,12 @@ impl PropPhysics {
         let cell = |p: [f64; 3]| cell_of_point(p[0], p[2], CELL_SIZE);
         self.soma
             .board(grid, field, &self.moved, steps, there, writes, &mut parked);
+        self.rides.clear();
+        for i in 0..self.soma.went_with.len() {
+            let (body, on) = self.soma.went_with[i];
+            self.rides.push((self.who(body as usize), grid.handle(on)));
+        }
+        self.rides.sort_unstable();
         self.apply(world, log, writes);
         for w in parked.drain(..) {
             let h = self.stowed[w.row];
@@ -1060,6 +1070,21 @@ impl PropPhysics {
             }
         }
         hard
+    }
+
+    /// The mover (or a carried or turning model's proxy) the body of `who`
+    /// went with in the last step, for whoever draws it.
+    pub(crate) fn rides(&self, who: ObjectRef) -> Option<Handle> {
+        let at = self.rides.binary_search_by_key(&who, |r| r.0).ok()?;
+        Some(self.rides[at].1)
+    }
+
+    /// Whose the body in `row` is.
+    pub(crate) fn who(&self, row: usize) -> ObjectRef {
+        match self.brushes[row] {
+            Some(h) => ObjectRef::Brush(h),
+            None => ObjectRef::Thing(self.things[row]),
+        }
     }
 
     /// `get_body(thing)`: the row of the thing's body.
