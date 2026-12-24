@@ -228,7 +228,6 @@ impl App {
             "bind" => self.cmd_bind(a),
             "missing" => self.cmd_missing(a),
             "pos" => self.cmd_pos(),
-            "r_nativekiosk" => self.cmd_native_kiosk(a),
             "r_presentation" => self.cmd_presentation(a),
             "r_vsync" | "vsync" => self.cmd_vsync(),
             "r_waterquality" | "waterquality" => self.cmd_water_quality(a),
