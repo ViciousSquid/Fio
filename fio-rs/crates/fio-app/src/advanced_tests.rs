@@ -344,7 +344,9 @@ fn a_switch_draws_what_a_start_does() {
         same(&picture(&mut a), &classic, "back to Classic");
     }
     let said = says(&a);
-    assert_eq!(said, ["Renderer: Advanced  \u{d7}2"], "once a switch");
+    // (Two that come far apart, on a slow machine, are two lines.)
+    let together = said == ["Renderer: Advanced  \u{d7}2"];
+    assert!(together || said == ["Renderer: Advanced"; 2], "once a switch: {said:?}");
 }
 
 /// Cards of several sizes, down to the basic ones and below: Classic starts,

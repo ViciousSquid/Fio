@@ -253,7 +253,7 @@ fn shader(fires: bool) -> String {
     }
     let (before, rest) = SHADER.split_once("//#fires\n").expect("marked");
     let (_, after) = rest.split_once("//#/fires\n").expect("marked");
-    format!("{before}        default: {{ return 0.0; }}\n{after}")
+    format!("{before}{after}")
 }
 
 /// `water_normal.png`'s sampler, with a renderer's surface anisotropy.
@@ -1367,14 +1367,17 @@ fn trace_reflection(origin: vec3<f32>, dir: vec3<f32>, hd: bool) -> vec4<f32> {
 }
 // How opaque effect `k`'s current frame is at `uv` (on its quad).
 fn fx_alpha(k: i32, uv: vec2<f32>, frame: i32) -> f32 {
-    switch k {
+    // (Ends in a return, with no fires too: Direct3D's compiler asks for it.)
+    var a = 0.0;
 //#fires
-        case 0: { return textureSampleLevel(fx_frames0, fx_samp, uv, frame, 0.0).a; }
-        case 1: { return textureSampleLevel(fx_frames1, fx_samp, uv, frame, 0.0).a; }
-        case 2: { return textureSampleLevel(fx_frames2, fx_samp, uv, frame, 0.0).a; }
-        default: { return textureSampleLevel(fx_frames3, fx_samp, uv, frame, 0.0).a; }
-//#/fires
+    switch k {
+        case 0: { a = textureSampleLevel(fx_frames0, fx_samp, uv, frame, 0.0).a; }
+        case 1: { a = textureSampleLevel(fx_frames1, fx_samp, uv, frame, 0.0).a; }
+        case 2: { a = textureSampleLevel(fx_frames2, fx_samp, uv, frame, 0.0).a; }
+        default: { a = textureSampleLevel(fx_frames3, fx_samp, uv, frame, 0.0).a; }
     }
+//#/fires
+    return a;
 }
 // `reflectEffects`: an effect is a flat, camera-facing quad the ray march
 // steps through or past; it is reflected directly. Where the reflected ray
