@@ -252,6 +252,7 @@ impl Parenting {
         solver: &GeoCache,
     ) {
         for l in &mut self.lights {
+            fio_prof::tally::rows(1);
             let Some((centre, _)) = placement(world, movers, solver, l.mover) else {
                 continue;
             };
@@ -276,6 +277,7 @@ impl Parenting {
         solver: &GeoCache,
     ) {
         for d in &mut self.decals {
+            fio_prof::tally::rows(1);
             let Some((centre, spin)) = placement(world, movers, solver, d.mover) else {
                 continue;
             };

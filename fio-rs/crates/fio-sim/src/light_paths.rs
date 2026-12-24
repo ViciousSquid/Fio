@@ -204,6 +204,7 @@ fn read_journey(light: Handle, e: &Map) -> Option<Journey> {
 /// their chain at once, so one that stops the light stops it there.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
     for i in 0..host.state.light_paths.journeys.len() {
+        fio_prof::tally::rows(1);
         let j = &host.state.light_paths.journeys[i];
         if j.running && !j.ended && host.world.things.row(j.light).is_some() {
             advance(io, host, i, delta.max(0.0));

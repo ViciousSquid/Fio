@@ -511,6 +511,7 @@ fn fire(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, output: &str) {
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
     host.state.rotations.pickup_clock += delta;
     for i in 0..host.state.rotations.items.len() {
+        fio_prof::tally::rows(1);
         let item = &mut host.state.rotations.items[i];
         item.refresh(host.world);
         if item.motion.step(delta) {

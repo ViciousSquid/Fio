@@ -194,6 +194,8 @@ impl Gameplay {
         io.update(&mut host, TICK_DT);
         // Gravity volumes' blends, after the I/O that changes them and
         // before anything that falls (one compare on a map without volumes).
+        // (Counted here for them: the volumes' own code is the physics'.)
+        fio_prof::tally::rows(host.state.gravity.volumes.len());
         host.state
             .gravity
             .update(TICK_DT, grid, host.world, host.solver);
@@ -746,6 +748,7 @@ fn door_sounds(state: &mut GameState) {
             return;
         }
     };
+    fio_prof::tally::rows(doors.len());
     for (row, d) in doors.iter().enumerate() {
         let (was, now) = (codes[row], d.code);
         if was == now {

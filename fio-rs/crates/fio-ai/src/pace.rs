@@ -131,6 +131,7 @@ impl Pace {
         (self.any_sits, self.step) = (false, delta);
         let tick = self.tick;
         self.tick += 1;
+        fio_prof::tally::rows(monsters.len());
         for (i, (one, &h)) in self.of.iter_mut().zip(monsters).enumerate() {
             let row = world.things.row(h);
             let t = &world.things;

@@ -435,6 +435,7 @@ impl TextureLights {
     /// `refresh()`: write the colours that changed.
     pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
         for f in &mut self.lights {
+            fio_prof::tally::rows(1);
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
             if f.written == Some(colour) {
                 continue;

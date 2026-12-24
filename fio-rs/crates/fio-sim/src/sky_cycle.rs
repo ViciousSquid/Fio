@@ -994,6 +994,7 @@ impl SkyCycleRuntime {
             return;
         };
         let (a, b, t) = position(cycle, self.clock);
+        fio_prof::tally::rows(self.lights.len());
         for (index, light) in self.lights.iter().enumerate() {
             let first = self.matches[a][index].map(|i| &cycle.keyframes[a].lights[i]);
             let second = self.matches[b][index].map(|i| &cycle.keyframes[b].lights[i]);

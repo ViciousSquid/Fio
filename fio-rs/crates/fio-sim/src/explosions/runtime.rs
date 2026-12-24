@@ -399,6 +399,7 @@ impl Explosions {
         if self.standing.as_ref().is_none_or(|s| s.0 != key) {
             self.scans += 1;
             let t = &world.things;
+            fio_prof::tally::rows(t.len());
             let standing = (0..t.len())
                 .filter(|&r| is_explosive(&t.kind[r], &t.props[r]))
                 .map(|r| t.handle(r))

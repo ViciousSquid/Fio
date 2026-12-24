@@ -131,6 +131,7 @@ impl LevelChangers {
         }
         let (fx, fz) = (det::sin(angle), det::cos(angle));
         for row in 0..self.lc_centres.len() {
+            fio_prof::tally::rows(1);
             if !self.lc_eligible[row] {
                 continue;
             }
@@ -168,6 +169,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     // The first door in reach, in door order.
     let mut found: Option<(usize, Handle)> = None;
     for (row, d) in cx.host.state.movers.doors.iter().enumerate() {
+        fio_prof::tally::rows(1);
         let (pos, size) = (d.reach_pos, d.reach_size);
         let dx = (pos[0] - px).abs();
         let dy = (pos[1] - py).abs();

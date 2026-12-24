@@ -1,0 +1,139 @@
+//! What a stage of the tick looks at, counted: the rows it goes over, the
+//! records it opens, the handles and keys it looks up. Time says what a stage
+//! costs on the map at hand; this says whether it grows with the map
+//! (ARCHITECTURE, "No reaching back").
+//!
+//! In a release build there is nothing of it: every function is empty. In a
+//! debug build it counts what the thread that called [`begin`] does, so a
+//! test that counts runs with one worker.
+//!
+//! ```
+//! use fio_prof::tally;
+//! tally::begin();
+//! tally::stage("doors");
+//! tally::rows(3);
+//! tally::record();
+//! let seen = tally::take();
+//! if cfg!(debug_assertions) {
+//!     assert_eq!((seen[0].0, seen[0].1.rows, seen[0].1.records), ("doors", 3, 1));
+//! }
+//! ```
+
+/// What was looked at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Looked {
+    /// Rows of a table or a list gone over.
+    pub rows: u64,
+    /// Times a record (`fio_json::Map`) was read by key, or gone through.
+    pub records: u64,
+    /// Handles and keys resolved to a row.
+    pub lookups: u64,
+}
+
+impl Looked {
+    pub fn total(&self) -> u64 {
+        self.rows + self.records + self.lookups
+    }
+}
+
+#[cfg(debug_assertions)]
+mod on {
+    use super::Looked;
+    use std::cell::{Cell, RefCell};
+
+    thread_local! {
+        pub static ON: Cell<bool> = const { Cell::new(false) };
+        static NOW: Cell<usize> = const { Cell::new(0) };
+        static SEEN: RefCell<Vec<(&'static str, Looked)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn add(f: impl FnOnce(&mut Looked)) {
+        if ON.get() {
+            SEEN.with_borrow_mut(|s| f(&mut s[NOW.get()].1));
+        }
+    }
+
+    pub fn stage(name: &'static str) {
+        if !ON.get() {
+            return;
+        }
+        SEEN.with_borrow_mut(|s| {
+            let at = s.iter().position(|(n, _)| *n == name).unwrap_or(s.len());
+            if at == s.len() {
+                s.push((name, Looked::default()));
+            }
+            NOW.set(at);
+        });
+    }
+
+    pub fn begin() {
+        SEEN.with_borrow_mut(|s| *s = vec![("", Looked::default())]);
+        NOW.set(0);
+        ON.set(true);
+    }
+
+    pub fn take() -> Vec<(&'static str, Looked)> {
+        ON.set(false);
+        let mut seen = SEEN.with_borrow_mut(std::mem::take);
+        // What came before the first stage, if anything did.
+        seen.retain(|(n, l)| !n.is_empty() || l.total() > 0);
+        seen
+    }
+}
+
+/// From here to the next call, what is looked at is `name`'s.
+#[inline(always)]
+pub fn stage(_name: &'static str) {
+    #[cfg(debug_assertions)]
+    on::stage(_name);
+}
+
+/// `n` rows are gone over.
+#[inline(always)]
+pub fn rows(_n: usize) {
+    #[cfg(debug_assertions)]
+    on::add(|l| l.rows += _n as u64);
+}
+
+/// A record is opened.
+#[inline(always)]
+pub fn record() {
+    #[cfg(debug_assertions)]
+    on::add(|l| l.records += 1);
+}
+
+/// A handle or a key is resolved.
+#[inline(always)]
+pub fn lookup() {
+    #[cfg(debug_assertions)]
+    on::add(|l| l.lookups += 1);
+}
+
+/// `f`, not counted: a check that only debug builds make.
+#[inline(always)]
+pub fn aside<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(debug_assertions)]
+    {
+        let was = on::ON.replace(false);
+        let out = f();
+        on::ON.set(was);
+        out
+    }
+    #[cfg(not(debug_assertions))]
+    f()
+}
+
+/// Count from here, on this thread.
+pub fn begin() {
+    #[cfg(debug_assertions)]
+    on::begin();
+}
+
+/// What was counted since [`begin`], by stage in the order they first came;
+/// counting ends. (Nothing in a release build.)
+pub fn take() -> Vec<(&'static str, Looked)> {
+    #[cfg(debug_assertions)]
+    return on::take();
+    #[cfg(not(debug_assertions))]
+    Vec::new()
+}

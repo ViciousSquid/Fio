@@ -63,6 +63,7 @@ impl Slots {
     /// Dense row of a live handle.
     #[inline]
     pub fn row(&self, h: Handle) -> Option<usize> {
+        fio_prof::tally::lookup();
         let s = h.slot as usize;
         if s < self.gens.len() && self.gens[s] == h.gen && self.slot_to_row[s] != FREE {
             Some(self.slot_to_row[s] as usize)
@@ -84,6 +85,7 @@ impl Slots {
     /// Row of a raw slot index (as recorded by the journal), if live.
     #[inline]
     pub fn row_of_slot(&self, slot: u32) -> Option<usize> {
+        fio_prof::tally::lookup();
         let r = *self.slot_to_row.get(slot as usize)?;
         (r != FREE).then_some(r as usize)
     }

@@ -21,6 +21,8 @@
 //! on the thread that handed it out ([`innermost`]), so a worker's spans
 //! read as the stage they belong to.
 
+pub mod tally;
+
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

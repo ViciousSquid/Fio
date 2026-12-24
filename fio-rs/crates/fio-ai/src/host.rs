@@ -543,6 +543,7 @@ pub const PATH_NODE_KIND: &str = "pathnode";
 
 /// `world_runtime.monster_things`: every monster, in thing order.
 pub fn monster_handles(world: &World) -> Vec<Handle> {
+    fio_prof::tally::rows(world.things.len());
     let t = &world.things;
     (0..t.len())
         .filter(|&r| &*t.kind[r] == MONSTER_KIND)

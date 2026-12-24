@@ -310,6 +310,7 @@ impl IoManager {
         delta: f64,
     ) {
         for &t in timer_things {
+            fio_prof::tally::rows(1);
             let Some(props) = host.props(t) else { continue };
             if !truthy(props, "timer_enabled") {
                 continue;

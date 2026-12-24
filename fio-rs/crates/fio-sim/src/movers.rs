@@ -424,6 +424,7 @@ pub struct MoverTable {
 
 impl MoverRuntime for MoverTable {
     fn runtime(&self, brush: Handle) -> Option<Runtime> {
+        fio_prof::tally::lookup();
         self.runtime
             .get(&brush)
             .or_else(|| self.carried.get(&brush))
@@ -452,6 +453,7 @@ fn remove_sorted(list: &mut Vec<u32>, row: u32) {
 
 /// The next listed row at or after `cursor`.
 fn next_from(list: &[u32], cursor: u32) -> Option<u32> {
+    fio_prof::tally::rows(1);
     let at = list.partition_point(|&r| r < cursor);
     list.get(at).copied()
 }
@@ -640,9 +642,11 @@ impl MoverTable {
     // -- lookups -------------------------------------------------------------
 
     pub fn mover_row(&self, brush: Handle) -> Option<usize> {
+        fio_prof::tally::lookup();
         self.mover_of.get(&brush).map(|&r| r as usize)
     }
     pub fn door_row(&self, brush: Handle) -> Option<usize> {
+        fio_prof::tally::lookup();
         self.door_of.get(&brush).map(|&r| r as usize)
     }
     pub fn is_swing(&self, row: usize) -> bool {
@@ -677,6 +681,7 @@ impl MoverTable {
     /// `position_of(brush)`: its row's position (a door row first), `None`
     /// when it has no row (the caller answers its authored centre).
     pub fn position_of(&self, brush: Handle) -> Option<[f64; 3]> {
+        fio_prof::tally::lookup();
         if let Some(&r) = self.door_of.get(&brush) {
             return Some(self.doors[r as usize].pos);
         }
@@ -1691,6 +1696,7 @@ fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut rows = std::mem::take(&mut t.scratch_rows);
     rows.clear();
     // The moving rows are among the live ones.
+    fio_prof::tally::rows(t.live_doors.len());
     for &r in &t.live_doors {
         let c = t.doors[r as usize].code;
         if c == OPENING || c == CLOSING {

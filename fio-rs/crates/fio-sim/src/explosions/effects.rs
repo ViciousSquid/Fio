@@ -286,6 +286,7 @@ impl EffectStore {
             return;
         }
         self.projected = Some(world.epoch);
+        fio_prof::tally::rows(self.rows.len() + world.things.len());
         let before = self.rows.len();
         self.rows.retain(|r| world.things.row(r.thing).is_some());
         if self.rows.len() != before {

@@ -360,6 +360,7 @@ impl Groups {
     ) {
         use fio_physics::MoverRuntime;
         for link in &mut self.links {
+            fio_prof::tally::rows(1);
             let Some(now) = table.position_of(link.leader) else {
                 continue;
             };
@@ -532,6 +533,7 @@ impl CarriedModels {
     ) -> bool {
         let mut changed = false;
         for item in &mut self.items {
+            fio_prof::tally::rows(1);
             let Some(row) = world.things.row(item.thing) else {
                 continue;
             };
