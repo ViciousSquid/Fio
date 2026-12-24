@@ -203,6 +203,26 @@ play_big_map -- --ignored --nocapture`, five repeats.
 In the first press about 270 ms on each of the four threads is "model
 prefetch": the models read and prepared.
 
+**Only what is near is set up.** The figures above are from before a Big
+World left its far bodies and model collision to be made as the player comes
+near (`fio-sim/src/approach.rs`). Before and after, in turn, with 800 monsters
+(`cargo test --release -p fio-diff --test monster_scale
+play_start_cost -- --ignored --nocapture`, three rounds of 15 presses, 4
+threads):
+
+| | before, ms | after, ms |
+|---|---|---|
+| Office, later F5, median of each round | 43.1–45.0 | 31.9–34.1 |
+| Office, later F5, quickest press of each round | 41.9–42.8 | 30.1–32.1 |
+| Office, first F5, each round | 288–306 | 242–261 |
+| `spread`, later F5, median of each round | 5.7–5.9 | 5.7–5.9 |
+
+Walking the whole office map then costs no more a tick: with each tick timed
+at its quickest of 8 runs (`RUNS=8 WORKERS=1 SCENES=office`,
+`whole_tick_cost`, three rounds), the worst is 2.78–2.94 ms before and
+2.73–2.80 after, p99 1.54–1.73 and 1.58–1.61, the mean 0.63–0.64 and
+0.62–0.63 ms.
+
 ### Loading and saving
 
 | | median | spread | from |
@@ -665,7 +685,8 @@ any change to the simulation.
    writes the far cells out at F5.
 2. **The office map from file to drawable: 3.4 s**, of which reading the
    file into a World is 0.33 s. The rest is models and textures.
-3. **First F5: 422 ms**, most of it model prefetch; and the things the
+3. **First F5**, most of it model prefetch, which most of the office map's
+   models are near enough to the start to need; and the things the
    review found read or decoded twice (`REVIEW.md`, "Left alone").
 4. **Entity tables of small maps taking 0.1 to 0.5 s** (_SHOWCASE,
    Wet_Decal_Test, Topdown_example, Elevator_Test).

@@ -8,11 +8,11 @@
 //! Python has a second window for it (`engine/kiosk_surface.py`, `[Kiosk]
 //! native_surface`), since Qt otherwise copies each frame into its own
 //! window. Here the one window always presents straight from the renderer's
-//! swapchain, so there is nothing to choose: `native_surface` and
-//! `r_nativekiosk` are read and kept, and change nothing.
+//! swapchain, so there is nothing to choose: a `native_surface`
+//! left in a settings.ini is not read.
 
 use crate::App;
-use fio_app::settings::{get_ini, Settings};
+use fio_app::settings::get_ini;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::Fullscreen;
 
@@ -163,38 +163,6 @@ impl App {
             self.enter_kiosk();
         }
     }
-
-    /// `cmd_native_kiosk`: `r_nativekiosk [on|off|toggle]`.
-    pub(crate) fn cmd_native_kiosk(&mut self, a: &str) {
-        let now = native_surface(&self.ui.settings);
-        let wanted = match a.trim().to_ascii_lowercase().as_str() {
-            "" => now,
-            "on" | "1" | "true" => true,
-            "off" | "0" | "false" => false,
-            "toggle" => !now,
-            _ => return self.log("Error", "Usage: r_nativekiosk [on|off|toggle]"),
-        };
-        if wanted != now {
-            let word = if wanted { "True" } else { "False" };
-            if let Err(e) = self.ui.settings.save_key("Kiosk", "native_surface", word) {
-                return self.log("Error", format!("r_nativekiosk: could not save settings.ini: {e}"));
-            }
-        }
-        self.log(
-            "Info",
-            format!(
-                "Native kiosk presentation: {}. This Fio's window always presents directly, so it makes no difference here{}",
-                if wanted { "on" } else { "off" },
-                if self.kiosk.on { " (presenting in kiosk mode now)" } else { "" }
-            ),
-        );
-    }
-}
-
-/// `[Kiosk] native_surface`, on when absent.
-fn native_surface(s: &Settings) -> bool {
-    get_ini(&s.read_text(), "Kiosk", "native_surface")
-        .is_none_or(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off"))
 }
 
 #[cfg(test)]

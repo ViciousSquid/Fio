@@ -50,7 +50,10 @@ pub struct Kept {
 impl MapEdits {
     /// The UUIDs of the things (`brushes`: of the brushes) taken out.
     pub(crate) fn removed_ids(&self, brushes: bool) -> impl Iterator<Item = &str> {
-        self.removed.iter().filter(move |r| r.brush == brushes).filter_map(Removed::id)
+        self.removed
+            .iter()
+            .filter(move |r| r.brush == brushes)
+            .filter_map(Removed::id)
     }
 
     /// The records of the things the console added that still are.
@@ -91,7 +94,12 @@ impl Removed {
 }
 
 /// `o`'s record as the map has it, whatever the session wrote.
-fn authored_record(world: &World, log: &WriteLog, o: ObjectRef, io: Option<Vec<Value>>) -> Option<Map> {
+fn authored_record(
+    world: &World,
+    log: &WriteLog,
+    o: ObjectRef,
+    io: Option<Vec<Value>>,
+) -> Option<Map> {
     let props = log.authored(world, o)?;
     match o {
         ObjectRef::Brush(_) => Some(props),
@@ -181,12 +189,21 @@ impl PlaySession {
             boxes.retain(|c| !proxies.contains(&c.handle));
             self.grid.swap_scenery(boxes);
         }
+        if let Some(a) = self.approach.as_mut() {
+            a.forget(|i| self.scenery.get(i).is_some_and(|&h| is_gone(h)));
+        }
         let is_curve = |p: &fio_physics::MeshProxy| scenery_index(p.source).is_none();
         let had = self.meshes.proxies.iter().filter(|p| is_curve(p)).count();
         self.meshes
             .proxies
             .retain(|p| !proxies.contains(&p.source) && !brushes.contains(&p.source));
-        let curves: Vec<_> = self.meshes.proxies.iter().filter(|p| is_curve(p)).cloned().collect();
+        let curves: Vec<_> = self
+            .meshes
+            .proxies
+            .iter()
+            .filter(|p| is_curve(p))
+            .cloned()
+            .collect();
         let left = curves.len();
         self.gameplay
             .state
@@ -196,7 +213,10 @@ impl PlaySession {
         self.forget_models_off(&proxies, left, is_gone);
         if left != had {
             let cell_size = self.meshes.cell_size;
-            let curves = fio_physics::MeshWorld { proxies: curves, cell_size };
+            let curves = fio_physics::MeshWorld {
+                proxies: curves,
+                cell_size,
+            };
             self.grid.set_curves(Some(std::sync::Arc::new(
                 fio_physics::rigid::curves::CurveRows::from_meshes(&curves),
             )));
@@ -220,7 +240,9 @@ impl PlaySession {
         let was: Vec<(Value, OutputConnection)> = self.index.wires(e);
         match o {
             ObjectRef::Thing(h) => {
-                let Some(row) = world.things.row(h) else { return };
+                let Some(row) = world.things.row(h) else {
+                    return;
+                };
                 let own = self.gameplay.state.session_things.contains(&h);
                 let rewired = &mut self.map_edits.rewired;
                 if !own && !rewired.iter().any(|(t, _)| *t == h) {

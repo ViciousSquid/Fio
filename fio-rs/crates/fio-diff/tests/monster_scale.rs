@@ -14,7 +14,9 @@
 //! (logic, the drawn tables, the AI) and what its stages take. It reads
 //! `MONSTERS` (800), `TICKS` (600), `SCENES` (all), `WORKERS` (1 and all),
 //! `DISK` (off: far cells are kept on the disk) and
-//! `STAGES` (off: they are timed apart, as the timing costs a little).
+//! `STAGES` (off: they are timed apart, as the timing costs a little) and
+//! `RUNS` (1: more give each tick's quickest). `play_start_cost` (ignored
+//! too) prints what F5 costs on them, by stage.
 
 use fio_diff::{load_world_doc, workspace_root};
 use fio_json::Value;
@@ -343,6 +345,8 @@ struct Run {
     /// Every thing's record and place, as one number.
     end: u64,
     alive: usize,
+    /// Scenery models and bodies not made by the end (`PlaySession::unmade`).
+    unmade: (usize, usize),
     /// Everything, the brushes and what the map says of the parked included.
     facts: [u64; 2],
     /// Tick, cost, stages, each stage less those inside it.
@@ -381,6 +385,7 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
         worst: (0, 0.0, BTreeMap::new()),
         end: 0,
         alive: 0,
+        unmade: (0, 0),
         facts: [0; 2],
         ticks: Vec::new(),
     };
@@ -495,6 +500,9 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
     }
     fio_prof::set_enabled(false);
     s.whole_world(&mut w);
+    // (And what nobody came near, as if Play had made it all.)
+    out.unmade = s.unmade();
+    s.make_everything(&mut w);
     out.end = facts::end(&w);
     out.facts = [facts::things(&w, true), facts::brushes(&w, true)];
     for r in 0..w.things.len() {
@@ -529,7 +537,19 @@ fn whole_tick_cost() {
     let stages = std::env::var_os("STAGES").is_some();
     for name in scenes.split(',') {
         for k in workers.split(',').map(|k| k.parse::<usize>().unwrap()) {
-            let r = fio_par::with_threads(k, || run(name, n, ticks, stages));
+            // (`RUNS` of them: each tick by the quickest it was, which is
+            // what it costs on a machine that is doing something else too.)
+            let one = || fio_par::with_threads(k, || run(name, n, ticks, stages));
+            let mut r = one();
+            for _ in 1..number("RUNS", 1) {
+                let again = one();
+                assert_eq!(again.end, r.end, "{name}");
+                for (a, b) in r.cost.iter_mut().zip(&again.cost) {
+                    if b.iter().sum::<f64>() < a.iter().sum() {
+                        *a = *b;
+                    }
+                }
+            }
             // (The first ticks load what the rest have.)
             let after = &r.cost[30.min(r.cost.len() / 2)..];
             let mean = |c: usize| after.iter().map(|t| t[c]).sum::<f64>() / after.len() as f64;
@@ -537,8 +557,8 @@ fn whole_tick_cost() {
             whole.sort_by(f64::total_cmp);
             let at = |q: f64| whole[((whole.len() - 1) as f64 * q) as usize];
             println!(
-                "{name:<7} {n} x{k:<2} mean {:.3} = logic {:.3} + drawn {:.3} + ai {:.3}; median {:.3} p99 {:.3} worst {:.3} ms; {} alive; {:016x}",
-                mean(0) + mean(1) + mean(2), mean(0), mean(1), mean(2), at(0.5), at(0.99), at(1.0), r.alive, r.end
+                "{name:<7} {n} x{k:<2} mean {:.3} = logic {:.3} + drawn {:.3} + ai {:.3}; median {:.3} p99 {:.3} worst {:.3} ms; {} alive; {:?} unmade; {:016x}",
+                mean(0) + mean(1) + mean(2), mean(0), mean(1), mean(2), at(0.5), at(0.99), at(1.0), r.alive, r.unmade, r.end
             );
             let [t, b] = r.facts;
             println!("    facts: things {t:016x} brushes {b:016x}");
@@ -607,6 +627,88 @@ fn whole_tick_cost() {
     }
 }
 
+/// What F5 costs, by stage: the first press, then the middle of `PRESSES`
+/// (15) more with every file read. `SCENES` may name maps of `maps/` too
+/// (`Simple_Map_Test.json`).
+#[test]
+#[ignore]
+fn play_start_cost() {
+    let number = |key: &str, or: usize| std::env::var(key).map_or(or, |v| v.parse().unwrap());
+    let (n, presses) = (number("MONSTERS", 800), number("PRESSES", 15));
+    let scenes = std::env::var("SCENES").unwrap_or("office,spread".into());
+    let middle = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        (v[v.len() / 2], v[0], v[v.len() - 1])
+    };
+    for name in scenes.split(',') {
+        let doc = match name.strip_suffix(".json") {
+            Some(_) => read(&format!("../maps/{name}")),
+            None => scene(name, n),
+        };
+        let mut w = load_world_doc(&doc).unwrap();
+        let mut prep = fio_physics::grid_prep::BrushPrep::new();
+        let t = Instant::now();
+        prep.refresh(&mut w);
+        println!(
+            "{name} brushes prepared {:.2} ms",
+            t.elapsed().as_secs_f64() * 1e3
+        );
+        let mut stages: BTreeMap<(usize, &'static str), Vec<f64>> = BTreeMap::new();
+        let (mut starts, mut stops) = (Vec::new(), Vec::new());
+        for press in 0..=presses {
+            fio_prof::set_enabled(true);
+            let _ = fio_prof::take();
+            let t = Instant::now();
+            let s = PlaySession::start_prepared(&mut w, &root(), &mut prep).unwrap();
+            let took = t.elapsed().as_secs_f64() * 1e3;
+            let threads = fio_prof::take();
+            fio_prof::set_enabled(false);
+            let t = Instant::now();
+            prep = s.stop(&mut w).unwrap();
+            prep.refresh(&mut w);
+            let stop = t.elapsed().as_secs_f64() * 1e3;
+            if press == 0 {
+                println!("{name} first F5 {took:.1} ms");
+            } else {
+                starts.push(took);
+                stops.push(stop);
+            }
+            let main = |t: &fio_prof::ThreadSpans| t.spans.iter().any(|s| s.name == "play start");
+            for t in threads.into_iter().filter(main) {
+                let mut spans = t.spans;
+                spans.sort_by_key(|s| s.start_ns);
+                let mut now: BTreeMap<(usize, &'static str), f64> = BTreeMap::new();
+                for s in spans.iter().filter(|s| s.depth > 0) {
+                    let place = stages.keys().chain(now.keys());
+                    let known = place.clone().find(|k| k.1 == s.name).copied();
+                    let next = place.map(|k| k.0 + 1).max().unwrap_or(0);
+                    let ms = (s.end_ns - s.start_ns) as f64 * 1e-6;
+                    *now.entry(known.unwrap_or((next, s.name))).or_default() += ms;
+                }
+                if press == 0 {
+                    let mut dear: Vec<_> = now.into_iter().collect();
+                    dear.sort_by(|a, b| b.1.total_cmp(&a.1));
+                    let dear = dear.iter().take(6);
+                    let dear: Vec<String> =
+                        dear.map(|(k, ms)| format!("{} {ms:.1}", k.1)).collect();
+                    println!("    {}", dear.join(", "));
+                    continue;
+                }
+                for (k, ms) in now {
+                    stages.entry(k).or_default().push(ms);
+                }
+            }
+        }
+        let (mid, low, high) = middle(starts);
+        println!("{name} {n}: later F5 {mid:.2} ms ({low:.2}-{high:.2})");
+        for ((_, stage), ms) in stages {
+            let (mid, low, high) = middle(ms);
+            println!("    {mid:>8.2} ms ({low:.2}-{high:.2})  {stage}");
+        }
+        let (mid, low, high) = middle(stops);
+        println!("    {mid:>8.2} ms ({low:.2}-{high:.2})  Stop and prep refresh");
+    }
+}
 /// The facts differ when one object's state does, and not for the
 /// streaming's own keys. (`--ignored`.)
 #[test]

@@ -930,7 +930,6 @@ pub const SETTINGS_TABS: &[Tab] = &[
             ),
             bare(&[
                 check("Enable V-Sync", "Display", "vsync", true),
-                check("Native Surface", "Kiosk", "native_surface", true),
             ]),
             g(
                 "Window Mode (Fullscreen Mode F1)",
