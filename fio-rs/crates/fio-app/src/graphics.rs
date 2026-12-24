@@ -138,6 +138,13 @@ impl App {
         self.forget_pictures();
         self.gfx = Some(gfx);
         self.scene_anew();
+        // (What wgpu said of a refusal is for the log.)
+        eprintln!("fio-app: the graphics were made again: {why}");
+        let plain = why == crate::later::FULL || why.starts_with(crate::gfx::LOST);
+        let why = match plain {
+            true => why,
+            false => "the graphics card or its driver refused a part of it",
+        };
         self.tell_renderer(
             ToastLevel::Error,
             match advanced {

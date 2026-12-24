@@ -2351,6 +2351,9 @@ impl Trouble {
     }
 }
 
+/// What a lost card is told as.
+pub const LOST: &str = "the graphics card stopped answering";
+
 /// There is nothing to draw with (`said`, for the log).
 fn no_driver(said: &dyn std::fmt::Display) -> String {
     eprintln!("fio-app: {said}");
@@ -2438,8 +2441,8 @@ impl Card {
         let noted = trouble.clone();
         device.set_device_lost_callback(move |_, said| {
             noted.note(match said.trim() {
-                "" => "the graphics card stopped answering".into(),
-                said => format!("the graphics card stopped answering ({said})"),
+                "" => LOST.into(),
+                said => format!("{LOST} ({said})"),
             });
         });
         let card = fio_app::card::Classic::on(&device.limits());
