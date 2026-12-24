@@ -166,11 +166,16 @@ mod tests {
         l.set_aux(&[row; 3]);
         l.set_rockets(&[row]);
         l.set_aux(&[row]);
-        l.reaching([0.0; 3], &mut ids, &mut near);
-        assert_eq!(ids, [0, ROCKETS, AUX]);
+        // (The next cell's lamp may reach, for all the cells know.)
+        let mut here = |l: &PickupLights| {
+            l.reaching([0.0; 3], &mut ids, &mut near);
+            assert_eq!(ids.len(), near.len());
+            ids.retain(|id| *id != 1);
+            ids.clone()
+        };
+        assert_eq!(here(&l), [0, ROCKETS, AUX]);
         l.set_effects(&[(500, row), (600, row)]);
         l.set_effects(&[(600, row)]);
-        l.reaching([0.0; 3], &mut ids, &mut near);
-        assert_eq!(ids, [0, 600, ROCKETS, AUX]);
+        assert_eq!(here(&l), [0, 600, ROCKETS, AUX]);
     }
 }

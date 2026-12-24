@@ -337,16 +337,17 @@ impl List {
     /// Everything afresh. Whether anything differs.
     fn fill(&mut self, eye: [f64; 3], mut rows: Vec<(f64, u32, SpriteInstance)>, count: usize) -> bool {
         self.eye = Some(eye);
+        // (In the players' order, which `put_players` goes by.)
+        let players = rows.iter().filter(|r| r.1 >= FIRST_PLAYER);
+        self.players = players.map(|r| (r.0, r.2)).collect();
         rows.sort_unstable_by(|a, b| behind(&(a.0, a.1), &(b.0, b.1)));
         self.at.clear();
         self.at.resize(count, f64::NAN);
         self.order.clear();
-        self.players.clear();
-        for (d, row, i) in &rows {
+        for (d, row, _) in &rows {
             self.order.push((*d, *row));
-            match self.at.get_mut(*row as usize) {
-                Some(at) => *at = *d,
-                None => self.players.push((*d, *i)),
+            if let Some(at) = self.at.get_mut(*row as usize) {
+                *at = *d;
             }
         }
         let same = rows.len() == self.instances.len() && rows.iter().zip(&self.instances).all(|(a, b)| a.2 == *b);
@@ -2013,6 +2014,58 @@ mod tests {
             ))
         );
         assert!(sprites.instances().iter().all(|i| i.pick == [0.0; 4]));
+    }
+
+    /// Rows and players put at random, moved, taken out and made afresh: the
+    /// list is what sorting them all gives, and what lies outside the part
+    /// said to have changed has not.
+    #[test]
+    fn a_list_patched_is_the_list_sorted() {
+        const ROWS: usize = 40;
+        let mut seed = 5u64;
+        let mut roll = move |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let eye = [0.0; 3];
+        // (Few places, so that many are as far as each other.)
+        let mut any = |roll: &mut dyn FnMut(u64) -> u64| {
+            let at = [roll(6) as f32, 0.0, roll(3) as f32];
+            SpriteInstance::billboard(at, [1.0; 2], roll(1000) as u32)
+        };
+        let mut rows: Vec<Option<SpriteInstance>> = vec![None; ROWS];
+        let mut players: Vec<SpriteInstance> = Vec::new();
+        let mut list = List::default();
+        list.fill(eye, Vec::new(), ROWS);
+        let mut drawn: Vec<SpriteInstance> = Vec::new();
+        for step in 0..3000 {
+            match roll(8) {
+                0 => {
+                    players = (0..roll(4)).map(|_| any(&mut roll)).collect();
+                    list.put_players(eye, &players);
+                }
+                1 if roll(10) == 0 => {
+                    let all = rows.iter().zip(0..).filter_map(|(i, row)| Some((player_depth(&(*i)?, eye), row, (*i)?)));
+                    let bodies = players.iter().zip(FIRST_PLAYER..).map(|(p, row)| (player_depth(p, eye), row, *p));
+                    assert!(!list.fill(eye, all.chain(bodies).collect(), ROWS), "nothing changed");
+                }
+                _ => {
+                    let row = roll(ROWS as u64) as usize;
+                    rows[row] = (roll(4) > 0).then(|| any(&mut roll));
+                    list.put_row(row as u32, rows[row].map(|i| (player_depth(&i, eye), i)));
+                }
+            }
+            let mut want: Vec<(f64, SpriteInstance)> = rows.iter().flatten().chain(&players).map(|i| (player_depth(i, eye), *i)).collect();
+            want.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let want: Vec<SpriteInstance> = want.into_iter().map(|w| w.1).collect();
+            assert_eq!(list.instances, want, "step {step}");
+            // What a renderer holds that takes the changed part alone.
+            let changed = list.changed.take().unwrap_or(0..0);
+            drawn.resize(want.len(), SpriteInstance::billboard([9.0; 3], [9.0; 2], 9));
+            let part = changed.start.min(want.len())..changed.end.min(want.len());
+            drawn[part.clone()].copy_from_slice(&want[part]);
+            assert_eq!(drawn, want, "step {step}: {changed:?}");
+        }
     }
 
     #[test]
