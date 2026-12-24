@@ -32,6 +32,13 @@
 //!   that is late is waited for. What a tick computes does not depend on
 //!   when the disk answered.
 //!
+//! A player who is put elsewhere in one tick would have to wait, so what is
+//! round the places that is known of beforehand is kept here, or read ahead
+//! ([`Paging::know`]): where each player starts again, and the far side of
+//! each portal and teleport trigger a player is near. Only a jump nobody
+//! could tell of (a script's, the console's) is waited for, and what is
+//! switched on at once is read before what is further off.
+//!
 //! The rows stay because the editor's World is the one Play runs on: Stop
 //! puts every record back.
 
@@ -88,6 +95,9 @@ pub struct PagingOptions {
     pub map: Option<PathBuf>,
 }
 
+/// The ground `[x0, z0, x1, z1]` from which a player may be put at a place.
+pub(crate) type Way = ([f64; 4], [f64; 2]);
+
 /// Where a record is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Phase {
@@ -142,8 +152,19 @@ pub(crate) struct Paging {
     lights_stay: bool,
     brushes: Vec<State>,
     things: Vec<State>,
-    /// The cells whose objects are kept or brought to memory.
+    /// The cells whose objects are kept or brought to memory: those round
+    /// the players, and those round the places they may be put.
     wanted: FastSet<Cell>,
+    round: FastSet<Cell>,
+    known: FastSet<Cell>,
+    /// Where the players start again, as `known` was worked out for.
+    starts: Vec<[f64; 3]>,
+    /// The teleport triggers: the ground each covers and where it leads.
+    teleports: Vec<Way>,
+    /// Where the portals and triggers lead that a player was near.
+    leads: Vec<[f64; 2]>,
+    /// A player has moved since `known` was worked out.
+    strode: bool,
     near: f64,
     far: f64,
     /// Where `wanted` was worked out for.
@@ -168,9 +189,11 @@ struct Names {
     words: FastSet<Box<str>>,
     /// Strings of more than one word, for names that have spaces.
     phrases: Vec<Box<str>>,
-    /// The names with spaces that were asked for: how many of the phrases
-    /// have been looked through for it, or that one of them has it.
-    asked: FastMap<Box<str>, Option<usize>>,
+    /// Where each of the first `listed` phrases has a character that is no
+    /// word's, by what it says from there on: `(phrase, byte)`. A name with
+    /// such a character is found by its first, not by reading the phrases.
+    breaks: Vec<(u32, u32)>,
+    listed: usize,
 }
 
 fn is_word(c: char) -> bool {
@@ -194,26 +217,40 @@ impl Names {
         self.phrases.push(s.into());
     }
 
-    /// Each phrase is looked through once for a name, however often it is
-    /// asked for: they only ever get more.
+    /// Whether a string is `name`, has it for a word, or (a name that is more
+    /// than a word) has it anywhere in it.
     fn holds(&mut self, name: &str) -> bool {
         if name.is_empty() || self.words.contains(name) {
             return !name.is_empty();
         }
-        if !name.contains(|c| !is_word(c)) {
+        let Some(at) = name.find(|c| !is_word(c)) else {
             return false;
-        }
-        let looked = match self.asked.get(name) {
-            Some(None) => return true,
-            Some(Some(n)) => *n,
-            None => 0,
         };
-        let all = self.phrases.len();
-        let found = self.phrases[looked..].iter().any(|p| p.contains(name));
-        if found || looked < all || looked == 0 {
-            self.asked.insert(name.into(), (!found).then_some(all));
+        self.list();
+        let (head, tail) = name.split_at(at);
+        let from = |&(p, i): &(u32, u32)| self.phrases[p as usize].split_at(i as usize);
+        let first = self.breaks.partition_point(|b| from(b).1 < tail);
+        self.breaks[first..]
+            .iter()
+            .map(from)
+            .take_while(|(_, after)| after.starts_with(tail))
+            .any(|(before, _)| before.ends_with(head))
+    }
+
+    /// The phrases that came since the last look, in `breaks`.
+    fn list(&mut self) {
+        if self.listed == self.phrases.len() {
+            return;
         }
-        found
+        for (p, phrase) in self.phrases.iter().enumerate().skip(self.listed) {
+            let breaks = phrase.char_indices().filter(|c| !is_word(c.1));
+            self.breaks
+                .extend(breaks.map(|(i, _)| (p as u32, i as u32)));
+        }
+        self.listed = self.phrases.len();
+        let phrases = &self.phrases;
+        let after = |&(p, i): &(u32, u32)| &phrases[p as usize][i as usize..];
+        self.breaks.sort_unstable_by(|a, b| after(a).cmp(after(b)));
     }
 }
 
@@ -382,6 +419,7 @@ impl Paging {
         root: &Path,
         options: &PagingOptions,
         players: Players,
+        teleports: Vec<Way>,
     ) -> std::io::Result<Paging> {
         fio_prof::scope!("paging start");
         let store = PageStore::new(&options.store)?;
@@ -396,6 +434,12 @@ impl Paging {
             brushes: vec![State::default(); cells.brush_handles.len()],
             things: vec![State::default(); cells.thing_handles.len()],
             wanted: FastSet::default(),
+            round: FastSet::default(),
+            known: FastSet::default(),
+            starts: Vec::new(),
+            teleports,
+            leads: Vec::new(),
+            strode: true,
             near: 0.0,
             far: 0.0,
             at: Vec::new(),
@@ -578,6 +622,7 @@ impl Paging {
     /// Once a tick: when a player has moved, work out again which cells
     /// are wanted; what comes into them is asked for, what leaves is queued.
     pub fn look(&mut self, cells: &Cells, players: Players) {
+        fio_prof::scope!("paging look");
         while let Some(reply) = self.store.poll() {
             self.take(reply);
         }
@@ -618,14 +663,93 @@ impl Paging {
             now.extend(
                 within(px, pz, self.far)
                     .into_iter()
-                    .filter(|c| self.wanted.contains(c)),
+                    .filter(|c| self.round.contains(c)),
             );
         }
+        self.round = now;
+        self.strode = true;
+        self.want(cells, players);
+    }
+
+    /// After [`Paging::look`]: the players start again at `starts`, and the
+    /// portals lead as `portals` says. What a player would find there is
+    /// kept here, or read ahead. A compare until somebody has moved.
+    pub fn know(
+        &mut self,
+        cells: &Cells,
+        players: Players,
+        starts: &[[f64; 3]],
+        portals: impl Iterator<Item = Way>,
+    ) {
+        let moved = std::mem::take(&mut self.strode);
+        if self.failed || !(moved || self.starts != starts) {
+            return;
+        }
+        if self.starts != starts {
+            self.starts = starts.to_vec();
+        }
+        let mut leads = Vec::new();
+        for (from, to) in self.teleports.iter().copied().chain(portals) {
+            let reach = match self.leads.contains(&to) {
+                true => AHEAD + SLACK,
+                false => AHEAD,
+            };
+            let near = |p: &[f64; 3]| {
+                let dx = (from[0] - p[0]).max(p[0] - from[2]).max(0.0);
+                let dz = (from[1] - p[2]).max(p[2] - from[3]).max(0.0);
+                dx * dx + dz * dz <= reach * reach
+            };
+            if players.iter().any(near) && !leads.contains(&to) {
+                leads.push(to);
+            }
+        }
+        self.leads = leads;
+        // As far as cells are switched on round whoever sees furthest.
+        let far = (0..players.len()).map(|i| cells.radii(i).0);
+        // (Nobody lands on the spot to a unit.)
+        let far = far.fold(0.0, f64::max) + STRIDE;
+        let places = self.starts.iter().map(|s| [s[0], s[2]]);
+        let known: FastSet<Cell> = places
+            .chain(self.leads.iter().copied())
+            .flat_map(|[x, z]| cells_within(&cells.ids, x, z, far, cells.cell_size))
+            .collect();
+        if known != self.known {
+            self.known = known;
+            self.want(cells, players);
+        }
+    }
+
+    /// `wanted` is `round` and `known`: what comes into it is asked for,
+    /// what leaves it is queued.
+    fn want(&mut self, cells: &Cells, players: Players) {
+        let now: FastSet<Cell> = self.round.union(&self.known).copied().collect();
         let mut coming: Vec<Cell> = now.difference(&self.wanted).copied().collect();
         let mut going: Vec<Cell> = self.wanted.difference(&now).copied().collect();
         coming.sort_unstable();
         going.sort_unstable();
         self.wanted = now;
+        // What this very tick may switch on is read first.
+        let (first, rest): (Vec<Cell>, Vec<Cell>) = coming
+            .into_iter()
+            .partition(|&c| cells.in_reach(c, players));
+        self.ask_cells(cells, first);
+        self.ask_cells(cells, rest);
+        for c in going {
+            let id = cells.ids[&c] as usize;
+            for &s in &cells.cell_brushes[id] {
+                if let Some(h) = cells.brush_handle(s) {
+                    self.left(cells, ObjectRef::Brush(h));
+                }
+            }
+            for &s in cells.cell_things[id].iter().chain(&cells.cell_lights[id]) {
+                if let Some(h) = cells.thing_handle(s) {
+                    self.left(cells, ObjectRef::Thing(h));
+                }
+            }
+        }
+    }
+
+    fn ask_cells(&mut self, cells: &Cells, coming: Vec<Cell>) {
         let mut ask = Vec::new();
         for c in coming {
             let id = cells.ids[&c] as usize;
@@ -640,19 +764,6 @@ impl Paging {
             );
         }
         self.ask(ask);
-        for c in going {
-            let id = cells.ids[&c] as usize;
-            for &s in &cells.cell_brushes[id] {
-                if let Some(h) = cells.brush_handle(s) {
-                    self.left(cells, ObjectRef::Brush(h));
-                }
-            }
-            for &s in cells.cell_things[id].iter().chain(&cells.cell_lights[id]) {
-                if let Some(h) = cells.thing_handle(s) {
-                    self.left(cells, ObjectRef::Thing(h));
-                }
-            }
-        }
     }
 
     /// What is called `name` (or has it for its id) stays from now on.
@@ -1061,15 +1172,47 @@ mod tests {
 
     /// Letters of more than one byte where a file's ending would be.
     #[test]
-    fn a_name_with_spaces_is_looked_for_once_in_each_phrase() {
+    fn a_name_with_spaces_is_found_wherever_a_phrase_has_it() {
         let mut names = Names::default();
         names.add("open the old gate now");
         assert!(names.holds("old gate") && names.holds("gate") && !names.holds(""));
         assert!(!names.holds("red lamp") && !names.holds("red lamp"));
-        assert_eq!(names.asked["red lamp"], Some(1));
+        assert_eq!(names.listed, 1);
         names.add("light the red lamp");
         assert!(names.holds("red lamp") && names.holds("old gate"));
-        assert_eq!(names.asked["red lamp"], None);
+        assert_eq!(names.listed, 2);
+        // As reading every phrase through would have it.
+        let said = [
+            "Rooms/Halls/D5EA_InTray",
+            "Rooms/Halls/Col_4_-476",
+            "a.b.c",
+            "é 漢 🙂 x",
+            "!player",
+            "  two  spaces ",
+            "gate.",
+        ];
+        said.iter().for_each(|s| names.add(s));
+        let phrases = names.phrases.clone();
+        let mut found = 0;
+        for s in phrases
+            .iter()
+            .map(|p| &**p)
+            .chain(["D5EA/Halls", "c.b", " é"])
+        {
+            let ends: Vec<usize> = s.char_indices().map(|c| c.0).chain([s.len()]).collect();
+            for (i, &from) in ends.iter().enumerate() {
+                for &to in &ends[i + 1..] {
+                    for name in [s[from..to].to_string(), format!("{}/", &s[from..to])] {
+                        let read = names.words.contains(&*name)
+                            || name.contains(|c| !is_word(c))
+                                && phrases.iter().any(|p| p.contains(&*name));
+                        assert_eq!(names.holds(&name), read, "{name:?}");
+                        found += usize::from(read);
+                    }
+                }
+            }
+        }
+        assert!(found > 500, "{found}");
     }
 
     #[test]
