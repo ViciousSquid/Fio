@@ -10,8 +10,8 @@
 
 use super::*;
 use crate::ui::{CAMERA_TIP, RENDERER_TIP};
-use fio_app::native_menu::{tidy, Node};
 use fio_app::brush_shapes::Display;
+use fio_app::native_menu::{tidy, Node};
 use fio_app::renderers::{Renderer, RENDERERS};
 use fio_sim::play_camera::CameraMode;
 
@@ -82,7 +82,11 @@ pub(super) enum A {
     Shape(&'static str),
     PatchMesh,
     /// Insert (+1) or delete (-1) two rows or columns, the first or last.
-    CurveSize { rows: i8, cols: i8, first: bool },
+    CurveSize {
+        rows: i8,
+        cols: i8,
+        first: bool,
+    },
     CurveTranspose,
     Redisperse(Along, bool),
     SpaceEvenly(Along),
@@ -106,7 +110,13 @@ pub(super) enum A {
 }
 
 pub(super) enum Item {
-    Act { label: &'static str, key: &'static str, act: A, tip: &'static str, check: bool },
+    Act {
+        label: &'static str,
+        key: &'static str,
+        act: A,
+        tip: &'static str,
+        check: bool,
+    },
     Sep,
     Sub(&'static str, &'static [Item]),
     /// File > Recent: the recent files.
@@ -120,10 +130,22 @@ pub(super) enum Item {
 }
 
 const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
-    Item::Act { label, key, act, tip, check: false }
+    Item::Act {
+        label,
+        key,
+        act,
+        tip,
+        check: false,
+    }
 }
 const fn check(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
-    Item::Act { label, key, act, tip, check: true }
+    Item::Act {
+        label,
+        key,
+        act,
+        tip,
+        check: true,
+    }
 }
 
 const FILE: &[Item] = &[
@@ -142,14 +164,34 @@ const FILE: &[Item] = &[
 const EDIT: &[Item] = &[
     act("Undo", "Ctrl+Z", A::Undo, "Undo last action"),
     act("Redo", "Ctrl+Y", A::Redo, "Redo last action"),
-    act("Copy", "Ctrl+C", A::Copy, "Copy the selected brush or objects"),
-    act("Paste", "Ctrl+V", A::Paste, "Paste the copied brush or objects"),
-    act("Snap to Grid", "Ctrl+G", A::SnapToGrid, "Move what is selected onto the grid, at its present size"),
+    act(
+        "Copy",
+        "Ctrl+C",
+        A::Copy,
+        "Copy the selected brush or objects",
+    ),
+    act(
+        "Paste",
+        "Ctrl+V",
+        A::Paste,
+        "Paste the copied brush or objects",
+    ),
+    act(
+        "Snap to Grid",
+        "Ctrl+G",
+        A::SnapToGrid,
+        "Move what is selected onto the grid, at its present size",
+    ),
     Item::Sep,
     act("Hide Selected", "H", A::Hide, ""),
     act("Unhide All", "Shift+H", A::Unhide, ""),
     Item::Sep,
-    act("Colours…", "", A::Colours, "Customise the grid's colours and the floating windows' (the pause menu)"),
+    act(
+        "Colours…",
+        "",
+        A::Colours,
+        "Customise the grid's colours and the floating windows' (the pause menu)",
+    ),
 ];
 
 use fio_editor::area::AreaSelect;
@@ -157,28 +199,70 @@ use fio_editor::component::ComponentMode as CM;
 use fio_editor::CurveCommand;
 use fio_geometry::patch_tools::Along;
 
-const TIP_TOUCHING: &str = "Select everything whose bounds touch the selected brush (with only curves selected: Thicken)";
+const TIP_TOUCHING: &str =
+    "Select everything whose bounds touch the selected brush (with only curves selected: Thicken)";
 const TIP_INSIDE: &str = "Select everything wholly inside the selected brush (the brush is consumed; with only curves selected: Invert)";
-const TIP_PARTIAL: &str = "Select everything crossing the brush's column in the active 2D view, at any depth";
-const TIP_COMPLETE: &str = "Select everything wholly within the brush's column in the active 2D view";
+const TIP_PARTIAL: &str =
+    "Select everything crossing the brush's column in the active 2D view, at any depth";
+const TIP_COMPLETE: &str =
+    "Select everything wholly within the brush's column in the active 2D view";
 
 const SELECT: &[Item] = &[
     check("Object Mode", "Shift+O", A::Component(CM::Object), ""),
     check("Vertex Mode", "Shift+V", A::Component(CM::Vertex), ""),
     check("Edge Mode", "Shift+E", A::Component(CM::Edge), ""),
-    check("Face Mode (geometry)", "Shift+F", A::Component(CM::Face), ""),
+    check(
+        "Face Mode (geometry)",
+        "Shift+F",
+        A::Component(CM::Face),
+        "",
+    ),
     Item::Sep,
-    act("Surface Inspector…", "T", A::SurfaceInspector, "Texture the hovered face, or the selected brush (T)"),
+    act(
+        "Surface Inspector…",
+        "T",
+        A::SurfaceInspector,
+        "Texture the hovered face, or the selected brush (T)",
+    ),
     Item::Sep,
-    act("Cycle Tool / Component Mode", "Q", A::CycleTool, "Select, Brush, Vertex, Edge, Face"),
+    act(
+        "Cycle Tool / Component Mode",
+        "Q",
+        A::CycleTool,
+        "Select, Brush, Vertex, Edge, Face",
+    ),
     Item::Sep,
-    act("Select Touching", "Ctrl+T", A::Area(AreaSelect::Touching), TIP_TOUCHING),
-    act("Select Inside", "Ctrl+I", A::Area(AreaSelect::Inside), TIP_INSIDE),
-    act("Select Partial Tall", "Ctrl+Shift+T", A::Area(AreaSelect::PartialTall), TIP_PARTIAL),
-    act("Select Complete Tall", "Ctrl+Shift+I", A::Area(AreaSelect::CompleteTall), TIP_COMPLETE),
+    act(
+        "Select Touching",
+        "Ctrl+T",
+        A::Area(AreaSelect::Touching),
+        TIP_TOUCHING,
+    ),
+    act(
+        "Select Inside",
+        "Ctrl+I",
+        A::Area(AreaSelect::Inside),
+        TIP_INSIDE,
+    ),
+    act(
+        "Select Partial Tall",
+        "Ctrl+Shift+T",
+        A::Area(AreaSelect::PartialTall),
+        TIP_PARTIAL,
+    ),
+    act(
+        "Select Complete Tall",
+        "Ctrl+Shift+I",
+        A::Area(AreaSelect::CompleteTall),
+        TIP_COMPLETE,
+    ),
 ];
 
-const THUMBNAILS: &[Item] = &[check("Medium", "", A::Thumb(0), ""), check("Small", "", A::Thumb(1), ""), check("Smallest", "", A::Thumb(2), "")];
+const THUMBNAILS: &[Item] = &[
+    check("Medium", "", A::Thumb(0), ""),
+    check("Small", "", A::Thumb(1), ""),
+    check("Smallest", "", A::Thumb(2), ""),
+];
 
 const fn renderer(r: Renderer) -> Item {
     check(r.name(), "", A::Renderer(r), RENDERER_TIP)
@@ -188,12 +272,21 @@ const RENDERER: &[Item] = &[renderer(RENDERERS[0]), renderer(RENDERERS[1])];
 const fn display(d: Display) -> Item {
     check(d.name(), "", A::Display(d), "")
 }
-const DISPLAY: &[Item] = &[display(Display::ALL[0]), display(Display::ALL[1]), display(Display::ALL[2]), display(Display::ALL[3])];
+const DISPLAY: &[Item] = &[
+    display(Display::ALL[0]),
+    display(Display::ALL[1]),
+    display(Display::ALL[2]),
+    display(Display::ALL[3]),
+];
 
 const fn camera(m: CameraMode) -> Item {
     check(m.name(), "", A::Camera(m), CAMERA_TIP)
 }
-const CAMERA: &[Item] = &[camera(CameraMode::ALL[0]), camera(CameraMode::ALL[1]), camera(CameraMode::ALL[2])];
+const CAMERA: &[Item] = &[
+    camera(CameraMode::ALL[0]),
+    camera(CameraMode::ALL[1]),
+    camera(CameraMode::ALL[2]),
+];
 
 const VIEW: &[Item] = &[
     Item::Sub("Renderer", RENDERER),
@@ -202,27 +295,62 @@ const VIEW: &[Item] = &[
     Item::Sep,
     Item::Docks,
     Item::Sep,
-    check("HD preview", "", A::HdPreview, "With the Advanced renderer: draw the editor's 3D view with it too. Play always is."),
+    check(
+        "HD preview",
+        "",
+        A::HdPreview,
+        "With the Advanced renderer: draw the editor's 3D view with it too. Play always is.",
+    ),
     Item::Sep,
     check("Asset Browser", "", A::AssetBrowser, "Toggle Asset Browser"),
     Item::Sub("Thumbnail Size", THUMBNAILS),
-    check("Surface Inspector (T)", "", A::SurfaceInspector, "Show or hide the Surface Inspector (T)"),
+    check(
+        "Surface Inspector (T)",
+        "",
+        A::SurfaceInspector,
+        "Show or hide the Surface Inspector (T)",
+    ),
     check("Visgroups / Cordon", "", A::Visgroups, ""),
-    check("Connection Links", "", A::ConnectionLinks, "Show I/O connection links in the editor views (F12)"),
-    check("Show whole world", "", A::WholeWorld, "Always on: this editor keeps every cell of a Big World map loaded and drawn."),
+    check(
+        "Connection Links",
+        "",
+        A::ConnectionLinks,
+        "Show I/O connection links in the editor views (F12)",
+    ),
+    check(
+        "Show whole world",
+        "",
+        A::WholeWorld,
+        "Always on: this editor keeps every cell of a Big World map loaded and drawn.",
+    ),
     Item::Sep,
     act("Save Layout", "Ctrl+Shift+S", A::SaveLayout, ""),
     act("Restore Layout", "Ctrl+Shift+L", A::RestoreLayout, ""),
     act("Reset Layout", "Ctrl+Shift+R", A::ResetLayout, ""),
     Item::Sep,
-    check("Opaque Triggers", "", A::OpaqueTriggers, "Trigger and gravity volumes filled; off: their edges"),
+    check(
+        "Opaque Triggers",
+        "",
+        A::OpaqueTriggers,
+        "Trigger and gravity volumes filled; off: their edges",
+    ),
 ];
 
 /// `engine.view_filters.FILTERS`, plus Tool brushes and Nodraw (`fio_app::filters`).
 const FILTER: &[Item] = &[
     check("World brushes", "", A::Filter(0), ""),
-    check("Tool brushes", "", A::Filter(1), "Brushes with clip, trigger or GUI on any face, or nodraw on every face"),
-    check("Nodraw", "", A::Filter(2), "Nodraw faces in the 3D view (a brush that is only nodraw: everywhere)"),
+    check(
+        "Tool brushes",
+        "",
+        A::Filter(1),
+        "Brushes with clip, trigger or GUI on any face, or nodraw on every face",
+    ),
+    check(
+        "Nodraw",
+        "",
+        A::Filter(2),
+        "Nodraw faces in the 3D view (a brush that is only nodraw: everywhere)",
+    ),
     check("Movers & doors", "", A::Filter(3), ""),
     check("Triggers", "", A::Filter(4), ""),
     check("Gravity volumes", "", A::Filter(5), ""),
@@ -245,27 +373,114 @@ const FILTER: &[Item] = &[
 ];
 
 const CURVE_INSERT: &[Item] = &[
-    act("Insert (2) Columns", "Ctrl+Shift+Num++", A::CurveSize { rows: 0, cols: 1, first: true }, ""),
-    act("Add (2) Columns", "", A::CurveSize { rows: 0, cols: 1, first: false }, ""),
-    act("Insert (2) Rows", "Ctrl+Num++", A::CurveSize { rows: 1, cols: 0, first: true }, ""),
-    act("Add (2) Rows", "", A::CurveSize { rows: 1, cols: 0, first: false }, ""),
+    act(
+        "Insert (2) Columns",
+        "Ctrl+Shift+Num++",
+        A::CurveSize {
+            rows: 0,
+            cols: 1,
+            first: true,
+        },
+        "",
+    ),
+    act(
+        "Add (2) Columns",
+        "",
+        A::CurveSize {
+            rows: 0,
+            cols: 1,
+            first: false,
+        },
+        "",
+    ),
+    act(
+        "Insert (2) Rows",
+        "Ctrl+Num++",
+        A::CurveSize {
+            rows: 1,
+            cols: 0,
+            first: true,
+        },
+        "",
+    ),
+    act(
+        "Add (2) Rows",
+        "",
+        A::CurveSize {
+            rows: 1,
+            cols: 0,
+            first: false,
+        },
+        "",
+    ),
 ];
 const CURVE_DELETE: &[Item] = &[
-    act("First (2) Columns", "", A::CurveSize { rows: 0, cols: -1, first: true }, ""),
-    act("Last (2) Columns", "Ctrl+Shift+Num+-", A::CurveSize { rows: 0, cols: -1, first: false }, ""),
-    act("First (2) Rows", "", A::CurveSize { rows: -1, cols: 0, first: true }, ""),
-    act("Last (2) Rows", "Ctrl+Num+-", A::CurveSize { rows: -1, cols: 0, first: false }, ""),
+    act(
+        "First (2) Columns",
+        "",
+        A::CurveSize {
+            rows: 0,
+            cols: -1,
+            first: true,
+        },
+        "",
+    ),
+    act(
+        "Last (2) Columns",
+        "Ctrl+Shift+Num+-",
+        A::CurveSize {
+            rows: 0,
+            cols: -1,
+            first: false,
+        },
+        "",
+    ),
+    act(
+        "First (2) Rows",
+        "",
+        A::CurveSize {
+            rows: -1,
+            cols: 0,
+            first: true,
+        },
+        "",
+    ),
+    act(
+        "Last (2) Rows",
+        "Ctrl+Num+-",
+        A::CurveSize {
+            rows: -1,
+            cols: 0,
+            first: false,
+        },
+        "",
+    ),
 ];
 const REDISPERSE: &[Item] = &[
     act("Rows", "Ctrl+E", A::Redisperse(Along::Rows, false), ""),
     act("Columns", "", A::Redisperse(Along::Columns, false), ""),
-    act("Rows (Intermediate)", "", A::Redisperse(Along::Rows, true), ""),
-    act("Columns (Intermediate)", "", A::Redisperse(Along::Columns, true), ""),
+    act(
+        "Rows (Intermediate)",
+        "",
+        A::Redisperse(Along::Rows, true),
+        "",
+    ),
+    act(
+        "Columns (Intermediate)",
+        "",
+        A::Redisperse(Along::Columns, true),
+        "",
+    ),
 ];
 const MATRIX: &[Item] = &[
     act("Transpose", "Ctrl+Shift+M", A::CurveTranspose, ""),
     Item::Sub("Redisperse", REDISPERSE),
-    act("Space Columns Evenly", "", A::SpaceEvenly(Along::Columns), ""),
+    act(
+        "Space Columns Evenly",
+        "",
+        A::SpaceEvenly(Along::Columns),
+        "",
+    ),
     act("Space Rows Evenly", "", A::SpaceEvenly(Along::Rows), ""),
 ];
 
@@ -275,8 +490,18 @@ const CURVE: &[Item] = &[
     Item::Sep,
     act("Cylinder", "", A::Shape("cylinder"), SHAPE_TIP),
     act("Dense Cylinder", "", A::Shape("dense_cylinder"), SHAPE_TIP),
-    act("Very Dense Cylinder", "", A::Shape("very_dense_cylinder"), SHAPE_TIP),
-    act("Square Cylinder", "", A::Shape("square_cylinder"), SHAPE_TIP),
+    act(
+        "Very Dense Cylinder",
+        "",
+        A::Shape("very_dense_cylinder"),
+        SHAPE_TIP,
+    ),
+    act(
+        "Square Cylinder",
+        "",
+        A::Shape("square_cylinder"),
+        SHAPE_TIP,
+    ),
     Item::Sep,
     act("End Cap", "", A::Shape("endcap"), SHAPE_TIP),
     act("Bevel", "", A::Shape("bevel"), SHAPE_TIP),
@@ -343,7 +568,12 @@ const DEBUG: &[Item] = &[
 ];
 
 const HELP: &[Item] = &[
-    act("Keys...", "", A::Keys, "List every keyboard shortcut, including your own bindings"),
+    act(
+        "Keys...",
+        "",
+        A::Keys,
+        "List every keyboard shortcut, including your own bindings",
+    ),
     act("About", "", A::About, ""),
 ];
 
@@ -386,7 +616,10 @@ pub(super) fn parse_key(seq: &str) -> Option<(Modifiers, Key)> {
 /// Ctrl+I are the Select menu's with only curves selected (`area_select`),
 /// Shift+6 and the keypad's are `App::curve_keys`.
 fn text_only(a: A) -> bool {
-    matches!(a, A::CurveThicken | A::CurveInvert | A::MatchCorner | A::CurveSize { .. })
+    matches!(
+        a,
+        A::CurveThicken | A::CurveInvert | A::MatchCorner | A::CurveSize { .. }
+    )
 }
 
 /// Every working item with a shortcut, for the key handler and Help > Keys.
@@ -394,7 +627,11 @@ pub(super) fn bound() -> Vec<(&'static str, &'static str, A)> {
     fn walk(items: &[Item], out: &mut Vec<(&'static str, &'static str, A)>) {
         for it in items {
             match it {
-                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo && !text_only(*act) => out.push((label, key, *act)),
+                Item::Act {
+                    label, key, act, ..
+                } if !key.is_empty() && *act != A::Todo && !text_only(*act) => {
+                    out.push((label, key, *act))
+                }
                 Item::Sub(_, sub) => walk(sub, out),
                 _ => {}
             }
@@ -424,10 +661,19 @@ fn key_of(prefs: &fio_app::prefs::Prefs, a: A, key: &'static str) -> &'static st
 
 /// Help > Keys: (group, key, what it does), a group's rows together.
 pub(crate) fn key_rows(prefs: &fio_app::prefs::Prefs) -> Vec<(&'static str, String, String)> {
-    fn walk(title: &'static str, items: &[Item], prefs: &fio_app::prefs::Prefs, out: &mut Vec<(&'static str, String, String)>) {
+    fn walk(
+        title: &'static str,
+        items: &[Item],
+        prefs: &fio_app::prefs::Prefs,
+        out: &mut Vec<(&'static str, String, String)>,
+    ) {
         for it in items {
             match it {
-                Item::Act { label, key, act, .. } if !key.is_empty() && *act != A::Todo => out.push((title, key_of(prefs, *act, key).into(), (*label).into())),
+                Item::Act {
+                    label, key, act, ..
+                } if !key.is_empty() && *act != A::Todo => {
+                    out.push((title, key_of(prefs, *act, key).into(), (*label).into()))
+                }
                 Item::Sub(_, sub) => walk(title, sub, prefs, out),
                 _ => {}
             }
@@ -439,7 +685,11 @@ pub(crate) fn key_rows(prefs: &fio_app::prefs::Prefs) -> Vec<(&'static str, Stri
     }
     let moved = fio_app::prefs::SHORTCUTS.iter().zip(prefs.keys.list());
     out.extend(moved.map(|((_, what, _), key)| ("Moved in Settings", key.into(), (*what).into())));
-    out.extend(OTHER_KEYS.iter().map(|(key, what)| ("Views and Play", (*key).into(), (*what).into())));
+    out.extend(
+        OTHER_KEYS
+            .iter()
+            .map(|(key, what)| ("Views and Play", (*key).into(), (*what).into())),
+    );
     out
 }
 
@@ -450,10 +700,15 @@ impl App {
                 ui.menu_button(*title, |ui| {
                     // A menu too tall for the window (Curve's, on a small
                     // one) scrolls, or its last items could not be reached.
-                    let tall: f32 = items.iter().map(|i| if matches!(i, Item::Sep) { 8.0 } else { 22.0 }).sum();
+                    let tall: f32 = items
+                        .iter()
+                        .map(|i| if matches!(i, Item::Sep) { 8.0 } else { 22.0 })
+                        .sum();
                     let room = ui.ctx().content_rect().bottom() - ui.min_rect().top() - 12.0;
                     if tall > room {
-                        egui::ScrollArea::vertical().max_height(room).show(ui, |ui| self.menu_items(ui, items));
+                        egui::ScrollArea::vertical()
+                            .max_height(room)
+                            .show(ui, |ui| self.menu_items(ui, items));
                     } else {
                         self.menu_items(ui, items);
                     }
@@ -477,15 +732,38 @@ impl App {
                 Item::Recent => {
                     ui.menu_button("Recent", |ui| self.recent_menu(ui));
                 }
-                Item::Act { label, key, act, tip, check } => {
+                Item::Act {
+                    label,
+                    key,
+                    act,
+                    tip,
+                    check,
+                } => {
                     let key = key_of(&self.ui.settings.prefs, *act, key);
                     let label = self.dynamic_label(*act, label);
                     let enabled = self.enabled(*act);
                     if *check {
                         let mut on = self.checked(*act);
-                        let resp = ui.add_enabled_ui(enabled, |ui| dock_ui::menu_check(ui, &mut on, &label, &fio_app::platform::shown_keys(key))).inner;
-                        let resp = if *act == A::Todo { resp.on_disabled_hover_text(NOT_YET) } else { resp };
-                        let resp = if matches!(act, A::Renderer(_) | A::Camera(_)) { resp.on_hover_text(*tip) } else { resp };
+                        let resp = ui
+                            .add_enabled_ui(enabled, |ui| {
+                                dock_ui::menu_check(
+                                    ui,
+                                    &mut on,
+                                    &label,
+                                    &fio_app::platform::shown_keys(key),
+                                )
+                            })
+                            .inner;
+                        let resp = if *act == A::Todo {
+                            resp.on_disabled_hover_text(NOT_YET)
+                        } else {
+                            resp
+                        };
+                        let resp = if matches!(act, A::Renderer(_) | A::Camera(_)) {
+                            resp.on_hover_text(*tip)
+                        } else {
+                            resp
+                        };
                         if resp.clicked() {
                             self.run(*act);
                             ui.close();
@@ -529,7 +807,15 @@ impl App {
             A::SysMon | A::ConnectionLinks | A::Renderer(_) | A::Display(_) | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
-            A::Play | A::DebugTables | A::MonsterDebug | A::BotDebug | A::Profiler | A::Keys | A::About | A::Exit | A::Settings => true,
+            A::Play
+            | A::DebugTables
+            | A::MonsterDebug
+            | A::BotDebug
+            | A::Profiler
+            | A::Keys
+            | A::About
+            | A::Exit
+            | A::Settings => true,
             A::SaveLayout | A::RestoreLayout | A::ResetLayout => true,
             // State only; applied when editing resumes.
             A::Filter(_) | A::ShowAllFilters | A::Visgroups => true,
@@ -543,7 +829,9 @@ impl App {
         match a {
             A::Component(m) => self.ed.manip.mode == m,
             A::WholeWorld => true,
-            A::HdPreview => self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview,
+            A::HdPreview => {
+                self.renderer == fio_app::renderers::Renderer::Advanced && self.ui.hd_preview
+            }
             A::Renderer(r) => self.renderer == r,
             A::Display(d) => self.ui.display == d,
             A::Camera(m) => self.ui.camera_mode == m,
@@ -556,15 +844,24 @@ impl App {
             A::BotDebug => self.ai_debug.bots,
             A::DecalTool => self.ui.decal.active,
             A::OpaqueTriggers => self.ui.opaque_triggers,
-            A::AssetBrowser => self.ui.docks.get(fio_app::docks::DockId::Assets).is_some_and(|d| d.visible),
-            A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES.get(k as usize).is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
+            A::AssetBrowser => self
+                .ui
+                .docks
+                .get(fio_app::docks::DockId::Assets)
+                .is_some_and(|d| d.visible),
+            A::Thumb(k) => fio_app::asset_browser::THUMBNAIL_SIZES
+                .get(k as usize)
+                .is_some_and(|(n, _)| *n == self.ui.assets.thumb_name),
             _ => false,
         }
     }
 
     fn recent_list(&self) -> Vec<String> {
         let text = fio_app::settings::read_ini(&self.ui.settings.path);
-        fio_app::settings::recent_files(&text).into_iter().filter(|p| fio_format::pack_maps::is_file(p.as_ref())).collect()
+        fio_app::settings::recent_files(&text)
+            .into_iter()
+            .filter(|p| fio_format::pack_maps::is_file(p.as_ref()))
+            .collect()
     }
 
     fn recent_menu(&mut self, ui: &mut egui::Ui) {
@@ -575,7 +872,10 @@ impl App {
             return;
         }
         for p in files {
-            let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(p.clone());
+            let name = std::path::Path::new(&p)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(p.clone());
             if ui.button(name).on_hover_text(&p).clicked() {
                 self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into())));
                 ui.close();
@@ -625,7 +925,13 @@ impl App {
             }
             A::RestoreLayout => {
                 let text = fio_app::settings::read_ini(&self.ui.settings.path);
-                if fio_app::settings::get_ini(&text, fio_app::docks::LAYOUT_SECTION, fio_app::docks::DOCKS_KEY).is_none() {
+                if fio_app::settings::get_ini(
+                    &text,
+                    fio_app::docks::LAYOUT_SECTION,
+                    fio_app::docks::DOCKS_KEY,
+                )
+                .is_none()
+                {
                     self.ui.status = "No saved layout found. Save a layout first.".into();
                 } else {
                     let mut d = fio_app::docks::Docks::new(self.ui.settings.layout);
@@ -672,10 +978,16 @@ impl App {
             A::PatchMesh => self.ask_patch_mesh(),
             A::CurveSize { rows, cols, first } => {
                 let at = first.then_some(0);
-                self.run_curve_command(CurveCommand::Resize { rows: rows.into(), cols: cols.into(), at });
+                self.run_curve_command(CurveCommand::Resize {
+                    rows: rows.into(),
+                    cols: cols.into(),
+                    at,
+                });
             }
             A::CurveTranspose => self.run_curve_command(CurveCommand::Transpose),
-            A::Redisperse(along, between) => self.run_curve_command(CurveCommand::Redisperse { along, between }),
+            A::Redisperse(along, between) => {
+                self.run_curve_command(CurveCommand::Redisperse { along, between })
+            }
             A::SpaceEvenly(along) => self.run_curve_command(CurveCommand::Space(along)),
             A::CurveInvert => self.run_curve_command(CurveCommand::Invert),
             A::CurveCap => self.cap_curve(),
@@ -712,7 +1024,11 @@ impl App {
         }
         let skip_locked = self.ed.locked_not_selectable_2d;
         let view = self.active_2d_view();
-        self.edit(fio_editor::Command::AreaSelect { op, view, skip_locked });
+        self.edit(fio_editor::Command::AreaSelect {
+            op,
+            view,
+            skip_locked,
+        });
     }
 
     /// `check_unsaved_changes` before `then`: ask Save / Discard / Cancel
@@ -743,7 +1059,10 @@ impl App {
                     self.toggle_play();
                 }
                 self.set_package(None);
-                match Editor::new_map(fio_editor::default_registry(Some(&self.root)), new_context()) {
+                match Editor::new_map(
+                    fio_editor::default_registry(Some(&self.root)),
+                    new_context(),
+                ) {
                     Ok(ed) => {
                         self.ed = ed;
                         self.after_load();
@@ -823,12 +1142,24 @@ impl App {
     pub(crate) fn install_native_menus(&mut self, window: std::sync::Arc<winit::window::Window>) {
         use fio_app::native_menu::{install, AppTags};
         // `[Display] macos_native_menu_bar = False`: a bar in the window.
-        if !fio_app::settings::display_bool_or(&self.ui.settings.read_text(), "macos_native_menu_bar", true) {
+        if !fio_app::settings::display_bool_or(
+            &self.ui.settings.read_text(),
+            "macos_native_menu_bar",
+            true,
+        ) {
             return;
         }
         let titles: Vec<&str> = MENUS.iter().map(|(t, _)| *t).collect();
         let wake = Box::new(move || window.request_redraw());
-        self.ui.native.up = install(&titles, AppTags { about: 0, settings: 1, quit: 2 }, wake);
+        self.ui.native.up = install(
+            &titles,
+            AppTags {
+                about: 0,
+                settings: 1,
+                quit: 2,
+            },
+            wake,
+        );
     }
 
     /// What was chosen there, done; and what the menus hold now, shown.
@@ -844,10 +1175,14 @@ impl App {
     }
 
     pub(crate) fn choose_native(&mut self, tag: usize) {
-        let Some(line) = self.ui.native.lines.get(tag).cloned() else { return };
+        let Some(line) = self.ui.native.lines.get(tag).cloned() else {
+            return;
+        };
         match line {
             Line::Run(a) => self.run(a),
-            Line::Recent(p) => self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into()))),
+            Line::Recent(p) => {
+                self.guard_unsaved(Pending::Open(crate::loading::Source::File(p.into())))
+            }
             Line::Dock(id) => {
                 let on = self.ui.docks.get(id).is_some_and(|d| d.visible);
                 self.ui.docks.set_visible(id, !on);
@@ -865,12 +1200,23 @@ impl App {
 
     /// Every menu's lines now, in `MENUS`' order.
     pub(crate) fn native_menus(&mut self) -> Vec<Vec<Node>> {
-        let read = std::fs::metadata(&self.ui.settings.path).and_then(|m| m.modified()).ok();
-        if self.ui.native.recent.as_ref().is_none_or(|(at, _)| *at != read) {
+        let read = std::fs::metadata(&self.ui.settings.path)
+            .and_then(|m| m.modified())
+            .ok();
+        if self
+            .ui
+            .native
+            .recent
+            .as_ref()
+            .is_none_or(|(at, _)| *at != read)
+        {
             self.ui.native.recent = Some((read, self.recent_list()));
         }
         let mut lines: Vec<Line> = APP_MENU.into_iter().map(Line::Run).collect();
-        let menus = MENUS.iter().map(|(_, items)| self.native_items(items, &mut lines)).collect();
+        let menus = MENUS
+            .iter()
+            .map(|(_, items)| self.native_items(items, &mut lines))
+            .collect();
         self.ui.native.lines = lines;
         menus
     }
@@ -880,16 +1226,48 @@ impl App {
         for it in items {
             match it {
                 Item::Sep => out.push(Node::Sep),
-                Item::Sub(title, sub) => out.push(Node::Sub(title.to_string(), self.native_items(sub, lines))),
+                Item::Sub(title, sub) => {
+                    out.push(Node::Sub(title.to_string(), self.native_items(sub, lines)))
+                }
                 Item::Act { act, .. } if APP_MENU.contains(act) => {}
-                Item::Act { label, key, act, tip, check } => {
+                Item::Act {
+                    label,
+                    key,
+                    act,
+                    tip,
+                    check,
+                } => {
                     let key = key_of(&self.ui.settings.prefs, *act, key);
                     let label = self.dynamic_label(*act, label);
                     // "Position (Ctrl+P)": the system writes the key itself.
-                    let label = label.strip_suffix(&format!(" ({key})")).map(str::to_string).unwrap_or(label);
-                    let node = native_line(lines, Line::Run(*act), label, tip, self.enabled(*act), check.then(|| self.checked(*act)));
+                    let label = label
+                        .strip_suffix(&format!(" ({key})"))
+                        .map(str::to_string)
+                        .unwrap_or(label);
+                    let node = native_line(
+                        lines,
+                        Line::Run(*act),
+                        label,
+                        tip,
+                        self.enabled(*act),
+                        check.then(|| self.checked(*act)),
+                    );
                     out.push(match node {
-                        Node::Item { label, tip, enabled, check, tag, .. } => Node::Item { label, key, tip, enabled, check, tag },
+                        Node::Item {
+                            label,
+                            tip,
+                            enabled,
+                            check,
+                            tag,
+                            ..
+                        } => Node::Item {
+                            label,
+                            key,
+                            tip,
+                            enabled,
+                            check,
+                            tag,
+                        },
                         n => n,
                     });
                 }
@@ -897,18 +1275,40 @@ impl App {
                     let files = self.ui.native.recent.iter().flat_map(|(_, f)| f);
                     let mut sub: Vec<Node> = files
                         .map(|p| {
-                            let name = std::path::Path::new(p).file_name().map_or(p.clone(), |n| n.to_string_lossy().into());
+                            let name = std::path::Path::new(p)
+                                .file_name()
+                                .map_or(p.clone(), |n| n.to_string_lossy().into());
                             native_line(lines, Line::Recent(p.clone()), name, p, true, None)
                         })
                         .collect();
                     if sub.is_empty() {
-                        sub.push(native_line(lines, Line::Nothing, "No recent files", "", false, None));
+                        sub.push(native_line(
+                            lines,
+                            Line::Nothing,
+                            "No recent files",
+                            "",
+                            false,
+                            None,
+                        ));
                     }
                     out.push(Node::Sub("Recent".into(), sub));
                 }
                 Item::Docks => {
-                    for d in self.ui.docks.docks.iter().filter(|d| d.id != fio_app::docks::DockId::Assets) {
-                        out.push(native_line(lines, Line::Dock(d.id), d.id.menu_name(), "", true, Some(d.visible)));
+                    for d in self
+                        .ui
+                        .docks
+                        .docks
+                        .iter()
+                        .filter(|d| d.id != fio_app::docks::DockId::Assets)
+                    {
+                        out.push(native_line(
+                            lines,
+                            Line::Dock(d.id),
+                            d.id.menu_name(),
+                            "",
+                            true,
+                            Some(d.visible),
+                        ));
                     }
                 }
                 Item::Plugins => {
@@ -917,18 +1317,53 @@ impl App {
                         let mut sub = Vec::new();
                         if on {
                             for (k, d) in p.demos.iter().enumerate() {
-                                sub.push(native_line(lines, Line::Demo(i, k), d.label, d.tip, true, None));
+                                sub.push(native_line(
+                                    lines,
+                                    Line::Demo(i, k),
+                                    d.label,
+                                    d.tip,
+                                    true,
+                                    None,
+                                ));
                             }
                         }
                         sub.push(Node::Sep);
-                        sub.push(native_line(lines, Line::Switch(i), "Enabled", "", true, Some(on)));
+                        sub.push(native_line(
+                            lines,
+                            Line::Switch(i),
+                            "Enabled",
+                            "",
+                            true,
+                            Some(on),
+                        ));
                         sub.push(Node::Sep);
-                        sub.push(native_line(lines, Line::Nothing, "Add entity (at origin):", "", false, None));
+                        sub.push(native_line(
+                            lines,
+                            Line::Nothing,
+                            "Add entity (at origin):",
+                            "",
+                            false,
+                            None,
+                        ));
                         for (label, class) in p.entities {
-                            sub.push(native_line(lines, Line::Place(class), format!("   {label}"), "", on && !self.playing(), None));
+                            sub.push(native_line(
+                                lines,
+                                Line::Place(class),
+                                format!("   {label}"),
+                                "",
+                                on && !self.playing(),
+                                None,
+                            ));
                         }
                         sub.push(Node::Sep);
-                        sub.push(native_line(lines, Line::AboutPlugin(i), "About…", "", true, None));
+                        sub.push(native_line(
+                            lines,
+                            Line::AboutPlugin(i),
+                            "About…",
+                            "",
+                            true,
+                            None,
+                        ));
                         out.push(Node::Sub(p.name.into(), tidy(sub)));
                     }
                 }
@@ -938,9 +1373,23 @@ impl App {
     }
 }
 
-fn native_line(lines: &mut Vec<Line>, does: Line, label: impl Into<String>, tip: &str, enabled: bool, check: Option<bool>) -> Node {
+fn native_line(
+    lines: &mut Vec<Line>,
+    does: Line,
+    label: impl Into<String>,
+    tip: &str,
+    enabled: bool,
+    check: Option<bool>,
+) -> Node {
     lines.push(does);
-    Node::Item { label: label.into(), key: "", tip: tip.into(), enabled, check, tag: lines.len() - 1 }
+    Node::Item {
+        label: label.into(),
+        key: "",
+        tip: tip.into(),
+        enabled,
+        check,
+        tag: lines.len() - 1,
+    }
 }
 
 /// What waits on the unsaved-changes question.
@@ -1008,7 +1457,10 @@ mod tests {
             let k = parse_key(key).unwrap_or_else(|| panic!("{label}: {key}"));
             assert!(seen.insert(k), "{key} bound twice");
         }
-        assert_eq!(parse_key("Ctrl+Shift+R"), Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::R)));
+        assert_eq!(
+            parse_key("Ctrl+Shift+R"),
+            Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::R))
+        );
         assert_eq!(parse_key("F3"), Some((Modifiers::NONE, Key::F3)));
         assert_eq!(parse_key("Ctrl+Num++"), None);
     }
@@ -1026,15 +1478,31 @@ mod tests {
         let mut a = crate::console_tests::app("native-menu");
         let menus = a.native_menus();
         assert_eq!(menus.len(), MENUS.len());
-        let at = |menus: &[Vec<Node>], title: &str| MENUS.iter().position(|(t, _)| *t == title).map(|i| menus[i].clone()).unwrap();
+        let at = |menus: &[Vec<Node>], title: &str| {
+            MENUS
+                .iter()
+                .position(|(t, _)| *t == title)
+                .map(|i| menus[i].clone())
+                .unwrap()
+        };
         // The application menu has these.
         for (menu, name) in [("File", "Exit"), ("File", "Settings..."), ("Help", "About")] {
             assert_eq!(find(&at(&menus, menu), name), None);
         }
-        assert!(menus.iter().all(|m| !m.is_empty() && m.first() != Some(&Node::Sep) && m.last() != Some(&Node::Sep)));
+        assert!(menus.iter().all(|m| !m.is_empty()
+            && m.first() != Some(&Node::Sep)
+            && m.last() != Some(&Node::Sep)));
         let mut choose = |menu: &str, name: &str| {
             let menus = a.native_menus();
-            let Some(Node::Item { tag, enabled, check, .. }) = find(&at(&menus, menu), name).cloned() else { panic!("no {name}") };
+            let Some(Node::Item {
+                tag,
+                enabled,
+                check,
+                ..
+            }) = find(&at(&menus, menu), name).cloned()
+            else {
+                panic!("no {name}")
+            };
             a.choose_native(tag);
             a.sim_home();
             (enabled, check)
@@ -1044,9 +1512,11 @@ mod tests {
         assert_eq!(choose("View", "Properties/Console"), (true, Some(true)));
         assert_eq!(choose("View", "Properties/Console"), (true, Some(false)));
         // The renderers, first of all, the one in use ticked.
-        assert!(matches!(&at(&menus, "View")[..4], [Node::Sub(t, sub), Node::Sub(d, modes), Node::Sub(c, cams), Node::Sep]
+        assert!(
+            matches!(&at(&menus, "View")[..4], [Node::Sub(t, sub), Node::Sub(d, modes), Node::Sub(c, cams), Node::Sep]
             if t == "Renderer" && sub.len() == RENDERERS.len() && d == "Display" && modes.len() == Display::ALL.len()
-                && c == "Camera" && cams.len() == CameraMode::ALL.len()));
+                && c == "Camera" && cams.len() == CameraMode::ALL.len())
+        );
         assert_eq!(choose("View", "Classic"), (true, Some(true)));
         assert_eq!(choose("View", "Advanced"), (true, Some(false)));
         assert_eq!(choose("View", "Advanced"), (true, Some(true)));
@@ -1056,6 +1526,10 @@ mod tests {
         assert!(!MENUS.iter().any(|(t, _)| *t == "Plugins"));
         assert_eq!(choose("Curve", "Cone"), (true, None));
         assert_eq!(choose("Edit", "Undo"), (true, None));
-        assert_eq!(choose("Debug", "Position"), (true, None), "its key is not in its name");
+        assert_eq!(
+            choose("Debug", "Position"),
+            (true, None),
+            "its key is not in its name"
+        );
     }
 }

@@ -53,14 +53,20 @@ pub fn renderer_map_size(setting: Option<&str>) -> u32 {
 fn light_bool(props: &Map, key: &str, default: bool) -> bool {
     match props.get(key) {
         None => default,
-        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     }
 }
 
 /// `_light_float(thing, key, default)`.
 fn light_float(props: &Map, key: &str, default: f64) -> f64 {
-    props.get(key).and_then(fio_geometry::py::py_float).unwrap_or(default)
+    props
+        .get(key)
+        .and_then(fio_geometry::py::py_float)
+        .unwrap_or(default)
 }
 
 /// A Light's or LightVolume's shadow: `None` when it casts none
@@ -126,8 +132,16 @@ impl Caster {
             .collect();
         let (lo, hi) = bounds(&tris);
         // A turn can widen the box: its reach is the turned triangles'.
-        let reach = (0..3).map(|k| f64::from(hi[k] - lo[k]) * 0.5).fold(self.reach, f64::max);
-        Caster { center: pose.point64(self.center), reach, lo, hi, tris }
+        let reach = (0..3)
+            .map(|k| f64::from(hi[k] - lo[k]) * 0.5)
+            .fold(self.reach, f64::max);
+        Caster {
+            center: pose.point64(self.center),
+            reach,
+            lo,
+            hi,
+            tris,
+        }
     }
 }
 
@@ -136,7 +150,11 @@ impl Caster {
 /// a gravity volume, clip or glass) that is not a glowing Glow brush nor a
 /// subtract brush; `None` otherwise.
 /// `curve`: a curve's tessellation ([`crate::curve_mesh::mesh`]).
-pub fn caster_of(rec: &Map, flags: u16, curve: Option<&fio_geometry::patch_mesh::PatchMesh>) -> Option<Arc<Caster>> {
+pub fn caster_of(
+    rec: &Map,
+    flags: u16,
+    curve: Option<&fio_geometry::patch_mesh::PatchMesh>,
+) -> Option<Arc<Caster>> {
     if !crate::mapview::brush_drawn(rec, flags) {
         return None;
     }
@@ -160,7 +178,11 @@ pub fn caster_of(rec: &Map, flags: u16, curve: Option<&fio_geometry::patch_mesh:
                 [v.x as f32, v.y as f32, v.z as f32]
             };
             for t in 1..face.indices.len().saturating_sub(1) {
-                tris.extend([p(face.indices[0]), p(face.indices[t]), p(face.indices[t + 1])]);
+                tris.extend([
+                    p(face.indices[0]),
+                    p(face.indices[t]),
+                    p(face.indices[t + 1]),
+                ]);
             }
         }
     }
@@ -170,7 +192,13 @@ pub fn caster_of(rec: &Map, flags: u16, curve: Option<&fio_geometry::patch_mesh:
     let row = fio_sim::brush_table::resolve_row(rec, &solver, None);
     let b = row.bounds;
     let (lo, hi) = bounds(&tris);
-    Some(Arc::new(Caster { center: [b[0], b[1], b[2]], reach: b[3].max(b[4]).max(b[5]), lo, hi, tris }))
+    Some(Arc::new(Caster {
+        center: [b[0], b[1], b[2]],
+        reach: b[3].max(b[4]).max(b[5]),
+        lo,
+        hi,
+        tris,
+    }))
 }
 
 fn bounds(tris: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
@@ -186,15 +214,27 @@ fn bounds(tris: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
 
 /// A box's twelve triangles, about `c` with half extents `h`.
 pub fn box_tris(c: [f64; 3], h: [f64; 3]) -> Vec<[f32; 3]> {
-    let corner = |i: usize| {
-        [0, 1, 2].map(|a| (c[a] + if i >> a & 1 == 1 { h[a] } else { -h[a] }) as f32)
-    };
+    let corner =
+        |i: usize| [0, 1, 2].map(|a| (c[a] + if i >> a & 1 == 1 { h[a] } else { -h[a] }) as f32);
     // Each face as two triangles of its four corners (bit a: the + side).
-    const FACES: [[usize; 4]; 6] =
-        [[0, 2, 6, 4], [1, 5, 7, 3], [0, 4, 5, 1], [2, 3, 7, 6], [0, 1, 3, 2], [4, 6, 7, 5]];
+    const FACES: [[usize; 4]; 6] = [
+        [0, 2, 6, 4],
+        [1, 5, 7, 3],
+        [0, 4, 5, 1],
+        [2, 3, 7, 6],
+        [0, 1, 3, 2],
+        [4, 6, 7, 5],
+    ];
     let mut out = Vec::with_capacity(36);
     for f in FACES {
-        out.extend([corner(f[0]), corner(f[1]), corner(f[2]), corner(f[0]), corner(f[2]), corner(f[3])]);
+        out.extend([
+            corner(f[0]),
+            corner(f[1]),
+            corner(f[2]),
+            corner(f[0]),
+            corner(f[2]),
+            corner(f[3]),
+        ]);
     }
     out
 }
@@ -213,7 +253,11 @@ pub fn is_model_caster(bits: u16, hidden: bool) -> bool {
 /// `_casters_in_reach`: a brush counts when the light reaches the sphere
 /// of radius its largest half-extent about its centre.
 pub fn brush_in_reach(center: [f64; 3], half: f64, light: [f64; 3], reach: f64) -> bool {
-    let (dx, dy, dz) = (center[0] - light[0], center[1] - light[1], center[2] - light[2]);
+    let (dx, dy, dz) = (
+        center[0] - light[0],
+        center[1] - light[1],
+        center[2] - light[2],
+    );
     let limit = reach + half;
     dx * dx + dy * dy + dz * dz <= limit * limit
 }
@@ -264,7 +308,11 @@ pub fn pick(lights: &[ShadowLight], camera: [f64; 3]) -> Vec<ShadowLight> {
     };
     let mut order: Vec<(f64, usize)> = lights.iter().enumerate().map(|(i, l)| (d2(l), i)).collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    order.into_iter().take(MAX_SHADOW_LIGHTS).map(|(_, i)| lights[i]).collect()
+    order
+        .into_iter()
+        .take(MAX_SHADOW_LIGHTS)
+        .map(|(_, i)| lights[i])
+        .collect()
 }
 
 /// The slots' owners (`_shadow_slot_owner`): a light keeps its slot while
@@ -333,7 +381,12 @@ pub fn faces_touched(boxes: &[([f32; 3], [f32; 3])], l: [f64; 3], far: f64) -> [
         for axis in 0..3 {
             let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
             for (face, reach) in [(2 * axis, high[axis]), (2 * axis + 1, -low[axis])] {
-                if reach > 0.0 && low[a] <= reach && high[a] >= -reach && low[b] <= reach && high[b] >= -reach {
+                if reach > 0.0
+                    && low[a] <= reach
+                    && high[a] >= -reach
+                    && low[b] <= reach
+                    && high[b] >= -reach
+                {
                     faces[face] = true;
                 }
             }
@@ -359,8 +412,16 @@ pub fn face_view_proj(l: [f32; 3], far: f32, face: usize) -> [f32; 16] {
     ];
     let (f, up) = DIRS[face];
     // glm.lookAt (right-handed): s = f x up, u = s x f.
-    let s = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]];
-    let u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+    let s = [
+        f[1] * up[2] - f[2] * up[1],
+        f[2] * up[0] - f[0] * up[2],
+        f[0] * up[1] - f[1] * up[0],
+    ];
+    let u = [
+        s[1] * f[2] - s[2] * f[1],
+        s[2] * f[0] - s[0] * f[2],
+        s[0] * f[1] - s[1] * f[0],
+    ];
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     // Rows of the view matrix.
     let view = [
@@ -435,7 +496,15 @@ pub struct CasterPool {
 }
 
 impl CasterPool {
-    fn place(&mut self, key: CasterKey, center: [f64; 3], half: f64, model: bool, tris: &[[f32; 3]], source: Source) {
+    fn place(
+        &mut self,
+        key: CasterKey,
+        center: [f64; 3],
+        half: f64,
+        model: bool,
+        tris: &[[f32; 3]],
+        source: Source,
+    ) {
         let n = tris.len() as u32;
         let (lo, hi) = bounds(tris);
         self.stamps += 1;
@@ -458,7 +527,21 @@ impl CasterPool {
         if !self.full {
             self.dirty.push(a..a + c);
         }
-        self.entries.insert(key, Entry { stamp, center, half, model, lo, hi, start, len: n, cap, source });
+        self.entries.insert(
+            key,
+            Entry {
+                stamp,
+                center,
+                half,
+                model,
+                lo,
+                hi,
+                start,
+                len: n,
+                cap,
+                source,
+            },
+        );
         self.version += 1;
     }
 
@@ -497,13 +580,23 @@ impl CasterPool {
     /// Take the model casters (`(thing slot, pos, recipe, base matrix,
     /// box half)`): each casts its marker box, as the 3D view draws it
     /// until models are drawn.
-    pub fn sync_models(&mut self, models: impl Iterator<Item = (u32, [f64; 3], i32, [f32; 16], [f64; 3])>) {
+    pub fn sync_models(
+        &mut self,
+        models: impl Iterator<Item = (u32, [f64; 3], i32, [f32; 16], [f64; 3])>,
+    ) {
         self.seen.clear();
         for (slot, pos, recipe, base, half) in models {
             let key = MODEL_KEY | slot as u64;
             self.seen.push(key);
             let src = Source::Model(
-                [pos[0].to_bits(), pos[1].to_bits(), pos[2].to_bits(), half[0].to_bits() ^ half[1].to_bits().rotate_left(21) ^ half[2].to_bits().rotate_left(42)],
+                [
+                    pos[0].to_bits(),
+                    pos[1].to_bits(),
+                    pos[2].to_bits(),
+                    half[0].to_bits()
+                        ^ half[1].to_bits().rotate_left(21)
+                        ^ half[2].to_bits().rotate_left(42),
+                ],
                 recipe,
                 base.map(f32::to_bits),
             );
@@ -599,8 +692,11 @@ impl CasterPool {
 
     /// The vertex runs of `keys` (adjacent spans merged).
     pub fn runs(&self, keys: &[CasterKey]) -> Vec<Range<u32>> {
-        let mut spans: Vec<Range<u32>> =
-            keys.iter().filter_map(|k| self.entries.get(k)).map(|e| e.start..e.start + e.len).collect();
+        let mut spans: Vec<Range<u32>> = keys
+            .iter()
+            .filter_map(|k| self.entries.get(k))
+            .map(|e| e.start..e.start + e.len)
+            .collect();
         spans.sort_by_key(|r| r.start);
         let mut out: Vec<Range<u32>> = Vec::with_capacity(spans.len());
         for r in spans {
@@ -629,7 +725,16 @@ impl Drawn {
             .iter()
             .filter_map(|k| pool.entries.get(k).map(|e| (*k, e.stamp, e.lo, e.hi)))
             .collect();
-        Drawn { light: [l.pos[0].to_bits(), l.pos[1].to_bits(), l.pos[2].to_bits(), l.radius.to_bits()], size, casters }
+        Drawn {
+            light: [
+                l.pos[0].to_bits(),
+                l.pos[1].to_bits(),
+                l.pos[2].to_bits(),
+                l.radius.to_bits(),
+            ],
+            size,
+            casters,
+        }
     }
 
     /// The faces to draw again to go from `self` (what the map holds) to
@@ -681,7 +786,8 @@ pub fn read_settings(text: &str) -> (bool, u32) {
     let enabled = crate::settings::get_ini(text, "Renderer", "shadows_enabled")
         .and_then(|v| crate::settings::parse_bool(&v))
         .unwrap_or(!crate::settings::detect_low_power().0);
-    let size = renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
+    let size =
+        renderer_map_size(crate::settings::get_ini(text, "Renderer", "shadow_map_size").as_deref());
     (enabled, size)
 }
 
@@ -708,7 +814,10 @@ mod tests {
     fn light_shadow_filter_as_entity_table() {
         assert_eq!(light_shadow(&map(r#"{}"#)), None);
         assert_eq!(light_shadow(&map(r#"{"casts_shadows": "off"}"#)), None);
-        assert_eq!(light_shadow(&map(r#"{"casts_shadows": true}"#)), Some([0.0; 3]));
+        assert_eq!(
+            light_shadow(&map(r#"{"casts_shadows": true}"#)),
+            Some([0.0; 3])
+        );
         assert_eq!(
             light_shadow(&map(
                 r#"{"casts_shadows": "Yes", "shadow_softness": 0.6, "shadow_bias": "100", "shadow_map_size": 10}"#
@@ -716,7 +825,9 @@ mod tests {
             Some([0.6, 16.0, 64.0])
         );
         assert_eq!(
-            light_shadow(&map(r#"{"casts_shadows": 1, "shadow_softness": "x", "shadow_bias": -1, "shadow_map_size": 0}"#)),
+            light_shadow(&map(
+                r#"{"casts_shadows": 1, "shadow_softness": "x", "shadow_bias": -1, "shadow_map_size": 0}"#
+            )),
             Some([0.0; 3])
         );
         assert_eq!(slot_size([0.0, 0.0, 0.0], 1024), 1024);
@@ -728,7 +839,13 @@ mod tests {
     }
 
     fn light(key: u32, x: f32) -> ShadowLight {
-        ShadowLight { key, packed: Some(key as usize), pos: [x, 0.0, 0.0], radius: 100.0, filter: [0.0; 3] }
+        ShadowLight {
+            key,
+            packed: Some(key as usize),
+            pos: [x, 0.0, 0.0],
+            radius: 100.0,
+            filter: [0.0; 3],
+        }
     }
 
     #[test]
@@ -746,7 +863,19 @@ mod tests {
         let next = [8, 7, 6, 5, 4, 3, 2, 1];
         let (slots, fresh) = owners.assign(&next);
         assert_eq!(fresh, vec![0, 0]);
-        assert_eq!(slots, vec![(8, 1), (7, 2), (6, 3), (5, 4), (4, 5), (3, 6), (2, 7), (1, 0)]);
+        assert_eq!(
+            slots,
+            vec![
+                (8, 1),
+                (7, 2),
+                (6, 3),
+                (5, 4),
+                (4, 5),
+                (3, 6),
+                (2, 7),
+                (1, 0)
+            ]
+        );
     }
 
     #[test]
@@ -778,10 +907,27 @@ mod tests {
     fn face_matrices_put_the_axis_at_the_centre() {
         for face in 0..6 {
             let m = face_view_proj([10.0, 20.0, 30.0], 500.0, face);
-            let axis = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]][face];
-            let p = [10.0 + 100.0 * axis[0], 20.0 + 100.0 * axis[1], 30.0 + 100.0 * axis[2], 1.0f32];
-            let clip: Vec<f32> = (0..4).map(|r| (0..4).map(|c| m[c * 4 + r] * p[c]).sum()).collect();
-            assert!(clip[0].abs() < 1e-3 && clip[1].abs() < 1e-3, "face {face}: {clip:?}");
+            let axis = [
+                [1.0, 0.0, 0.0],
+                [-1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, -1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0],
+            ][face];
+            let p = [
+                10.0 + 100.0 * axis[0],
+                20.0 + 100.0 * axis[1],
+                30.0 + 100.0 * axis[2],
+                1.0f32,
+            ];
+            let clip: Vec<f32> = (0..4)
+                .map(|r| (0..4).map(|c| m[c * 4 + r] * p[c]).sum())
+                .collect();
+            assert!(
+                clip[0].abs() < 1e-3 && clip[1].abs() < 1e-3,
+                "face {face}: {clip:?}"
+            );
             let z = clip[2] / clip[3];
             assert!(z > 0.0 && z < 1.0, "face {face}: depth {z}");
         }
@@ -795,8 +941,20 @@ mod tests {
 
     #[test]
     fn pool_keeps_unchanged_casters_and_redraws_only_touched_faces() {
-        let a = Arc::new(Caster { center: [50.0, 0.0, 0.0], reach: 5.0, lo: [45.0, -5.0, -5.0], hi: [55.0, 5.0, 5.0], tris: box_tris([50.0, 0.0, 0.0], [5.0; 3]) });
-        let b = Arc::new(Caster { center: [0.0, -50.0, 0.0], reach: 5.0, lo: [-5.0, -55.0, -5.0], hi: [5.0, -45.0, 5.0], tris: box_tris([0.0, -50.0, 0.0], [5.0; 3]) });
+        let a = Arc::new(Caster {
+            center: [50.0, 0.0, 0.0],
+            reach: 5.0,
+            lo: [45.0, -5.0, -5.0],
+            hi: [55.0, 5.0, 5.0],
+            tris: box_tris([50.0, 0.0, 0.0], [5.0; 3]),
+        });
+        let b = Arc::new(Caster {
+            center: [0.0, -50.0, 0.0],
+            reach: 5.0,
+            lo: [-5.0, -55.0, -5.0],
+            hi: [5.0, -45.0, 5.0],
+            tris: box_tris([0.0, -50.0, 0.0], [5.0; 3]),
+        });
         let mut pool = CasterPool::default();
         pool.sync_brushes([(0, &a), (1, &b)].into_iter());
         // Two boxes appended: their 72 vertices, one merged range.
@@ -810,17 +968,32 @@ mod tests {
         pool.sync_brushes([(0, &a), (1, &b)].into_iter());
         assert_eq!(pool.version, v);
         assert_eq!(pool.take_uploads(), None);
-        assert_eq!(drawn.faces_to(&Drawn::of(&pool, &l, 1024, &keys), &l), [false; 6]);
+        assert_eq!(
+            drawn.faces_to(&Drawn::of(&pool, &l, 1024, &keys), &l),
+            [false; 6]
+        );
         // The box below moves: -Y only, and its span is rewritten in place.
-        let b2 = Arc::new(Caster { center: [0.0, -60.0, 0.0], reach: 5.0, lo: [-5.0, -65.0, -5.0], hi: [5.0, -55.0, 5.0], tris: box_tris([0.0, -60.0, 0.0], [5.0; 3]) });
+        let b2 = Arc::new(Caster {
+            center: [0.0, -60.0, 0.0],
+            reach: 5.0,
+            lo: [-5.0, -65.0, -5.0],
+            hi: [5.0, -55.0, 5.0],
+            tris: box_tris([0.0, -60.0, 0.0], [5.0; 3]),
+        });
         pool.sync_brushes([(0, &a), (1, &b2)].into_iter());
         assert_eq!(pool.take_uploads(), Some(vec![36..72]));
         let next = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
-        assert_eq!(drawn.faces_to(&next, &l), [false, false, false, true, false, false]);
+        assert_eq!(
+            drawn.faces_to(&next, &l),
+            [false, false, false, true, false, false]
+        );
         // A model comes in reach on +Z, then goes.
         pool.sync_models([(3, [0.0, 0.0, 60.0], 0, [0.0; 16], [8.0; 3])].into_iter());
         let with = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
-        assert_eq!(next.faces_to(&with, &l), [false, false, false, false, true, false]);
+        assert_eq!(
+            next.faces_to(&with, &l),
+            [false, false, false, false, true, false]
+        );
         pool.sync_models(std::iter::empty());
         assert_eq!(pool.entries.len(), 2);
         assert_eq!(pool.runs(&[0, 1]), vec![0..72]);

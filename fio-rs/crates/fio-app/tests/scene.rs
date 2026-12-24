@@ -4,9 +4,9 @@
 
 use fio_app::mapview::build_mesh;
 use fio_app::scene::{Scene, Uploads};
-use fio_sim::entity_rows::{render_kind, KIND_MODEL, KIND_SPRITE};
 use fio_editor::{Arrow, Editor, Mods, Tool, ViewKind};
 use fio_entities::EntityContext;
+use fio_sim::entity_rows::{render_kind, KIND_MODEL, KIND_SPRITE};
 
 fn editor(map: &str) -> Editor {
     let path = format!("{}/../../../maps/{map}", env!("CARGO_MANIFEST_DIR"));
@@ -100,8 +100,13 @@ fn incremental_scene_matches_full_build() {
     let things = ed.world.things.len();
     let kind = |r: usize| render_kind(s.entities.class_bits(r), false, true);
     let sprites = (0..things).filter(|&r| kind(r) & KIND_SPRITE != 0).count();
-    let drawn = (0..things).filter(|&r| kind(r) & (KIND_SPRITE | KIND_MODEL) != 0).count();
-    assert!(sprites > 0 && drawn > sprites, "Office_Floor has sprite and model things");
+    let drawn = (0..things)
+        .filter(|&r| kind(r) & (KIND_SPRITE | KIND_MODEL) != 0)
+        .count();
+    assert!(
+        sprites > 0 && drawn > sprites,
+        "Office_Floor has sprite and model things"
+    );
     assert_eq!(
         s.triangles().len(),
         full.indices.len() / 3 + 12 * (things - drawn)
@@ -235,19 +240,32 @@ fn filters_hide_without_re_solving() {
     let rebuilt = s.rebuilt_total;
     assert!(!s.sync(&mut ed.world, &ed.selection));
     assert_eq!(s.rebuilt_total, rebuilt, "nothing re-solved");
-    assert!(upload_len(&mut s).is_some_and(|n| n > 0), "ranges, not a full upload");
+    assert!(
+        upload_len(&mut s).is_some_and(|n| n > 0),
+        "ranges, not a full upload"
+    );
     assert!(sorted(&s) == sorted(&fresh_filtered(&mut ed, mask)));
     let world_brushes = (0..ed.world.brushes.len())
         .filter(|&r| brush_group(&ed.world.brushes.records[r]) == group::WORLD)
         .count();
     assert!(world_brushes > 0);
-    let brushes = s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count();
+    let brushes = s
+        .filtered
+        .iter()
+        .filter(|o| matches!(o, fio_world::ObjectRef::Brush(_)))
+        .count();
     assert_eq!(brushes, world_brushes);
     assert!(sorted(&s) != all);
 
     // A new world brush drawn while world brushes are hidden is hidden too.
     let v = s.filtered_version;
-    ed.press_2d(ViewKind::Top, Tool::Brush, [5000.0, 5000.0], Mods::default(), 1.0);
+    ed.press_2d(
+        ViewKind::Top,
+        Tool::Brush,
+        [5000.0, 5000.0],
+        Mods::default(),
+        1.0,
+    );
     ed.move_2d([5100.0, 5100.0]);
     assert!(ed.release_2d(Mods::default(), 1.0));
     s.sync(&mut ed.world, &ed.selection);
@@ -258,7 +276,13 @@ fn filters_hide_without_re_solving() {
     // Deleting it drops it from the filtered set.
     ed.delete_selection();
     s.sync(&mut ed.world, &ed.selection);
-    assert_eq!(s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count(), world_brushes);
+    assert_eq!(
+        s.filtered
+            .iter()
+            .filter(|o| matches!(o, fio_world::ObjectRef::Brush(_)))
+            .count(),
+        world_brushes
+    );
 
     // Show all (as Play does): exactly the unfiltered drawing again.
     let before = s.rebuilt_total;
@@ -280,12 +304,26 @@ fn picking_skips_filtered_objects() {
     ed.refresh_bounds();
     // A marquee over everything selects no hidden object.
     let mut idx = std::mem::take(&mut ed.bounds);
-    let hits = pick::objects_in_rect_indexed(&ed.world, &mut idx, ViewKind::Top, [-1e6, -1e6], [1e6, 1e6], false, |o| {
-        ed.view_hidden.contains(&o)
-    });
+    let hits = pick::objects_in_rect_indexed(
+        &ed.world,
+        &mut idx,
+        ViewKind::Top,
+        [-1e6, -1e6],
+        [1e6, 1e6],
+        false,
+        |o| ed.view_hidden.contains(&o),
+    );
     assert!(!hits.is_empty());
     assert!(hits.iter().all(|o| !ed.view_hidden.contains(o)));
-    let all = pick::objects_in_rect_indexed(&ed.world, &mut idx, ViewKind::Top, [-1e6, -1e6], [1e6, 1e6], false, |_| false);
+    let all = pick::objects_in_rect_indexed(
+        &ed.world,
+        &mut idx,
+        ViewKind::Top,
+        [-1e6, -1e6],
+        [1e6, 1e6],
+        false,
+        |_| false,
+    );
     assert_eq!(all.len(), hits.len() + ed.view_hidden.len());
 }
 
@@ -300,9 +338,15 @@ fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
         // Nodraw faces are in the mesh while editing, tagged for the
         // renderer to drop; every other face is untagged.
         let tris = s.triangles();
-        let tagged = tris.iter().filter(|t| t.iter().all(|v| v[9] == FACE_NODRAW)).count();
+        let tagged = tris
+            .iter()
+            .filter(|t| t.iter().all(|v| v[9] == FACE_NODRAW))
+            .count();
         assert!(tagged > 0, "{map}: nodraw faces drawn while editing");
-        assert!(tris.iter().all(|t| t.iter().all(|v| v[9] == t[0][9])), "{map}: one tag per face");
+        assert!(
+            tris.iter().all(|t| t.iter().all(|v| v[9] == t[0][9])),
+            "{map}: one tag per face"
+        );
 
         // Filter > Nodraw off: no geometry is re-solved; only brushes with
         // nothing but nodraw faces leave the scene (and picking), and the
@@ -312,9 +356,15 @@ fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
         s.sync(&mut ed.world, &ed.selection);
         assert_eq!(s.rebuilt_total, rebuilt, "{map}: nothing re-solved");
         let only_nodraw = (0..ed.world.brushes.len())
-            .filter(|&r| fio_geometry::faces::solid_tool_kind(&ed.world.brushes.records[r]) == Some("nodraw"))
+            .filter(|&r| {
+                fio_geometry::faces::solid_tool_kind(&ed.world.brushes.records[r]) == Some("nodraw")
+            })
             .count();
-        let brushes = s.filtered.iter().filter(|o| matches!(o, fio_world::ObjectRef::Brush(_))).count();
+        let brushes = s
+            .filtered
+            .iter()
+            .filter(|o| matches!(o, fio_world::ObjectRef::Brush(_)))
+            .count();
         assert!(brushes <= only_nodraw, "{map}: {brushes} > {only_nodraw}");
         eprintln!("{map}: {tagged} nodraw triangles, {brushes} nodraw-only brushes hidden");
         assert!(s.set_filter_mask(0));
@@ -327,7 +377,12 @@ fn nodraw_faces_are_tagged_and_filtered_by_the_renderer() {
 #[test]
 fn triangles_wind_counter_clockwise_from_outside() {
     let mut markers = 0;
-    for map in ["conference_room.json", "DevTest.json", "Angled_Brush_Test.json", "Office_Floor.json"] {
+    for map in [
+        "conference_room.json",
+        "DevTest.json",
+        "Angled_Brush_Test.json",
+        "Office_Floor.json",
+    ] {
         let mut ed = editor(map);
         let mut s = Scene::new();
         s.sync(&mut ed.world, &ed.selection);
@@ -337,7 +392,11 @@ fn triangles_wind_counter_clockwise_from_outside() {
             let (a, b, c) = (p(0), p(1), p(2));
             let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-            let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+            let n = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
             let d = n[0] * t[0][3] as f64 + n[1] * t[0][4] as f64 + n[2] * t[0][5] as f64;
             let unlit = t[0][9] > 1.5;
             match (d > 0.0, unlit) {
@@ -349,7 +408,11 @@ fn triangles_wind_counter_clockwise_from_outside() {
         }
         assert!(ccw > 0, "{map}");
         markers += ccw_u;
-        assert_eq!((cw, cw_u), (0, 0), "{map}: clockwise brush / marker triangles");
+        assert_eq!(
+            (cw, cw_u),
+            (0, 0),
+            "{map}: clockwise brush / marker triangles"
+        );
     }
     // Models and sprites draw in their own passes, and Glow brushes are
     // lit (`draw_glow_brushes`): these maps may hold no unlit box at all;
@@ -387,7 +450,10 @@ fn visgroups_and_the_cordon_hide_by_id_and_place() {
 
     // A hidden visgroup of one brush and one entity: those two, by UUID.
     let (b, t) = (ed.world.brushes.handle(0), ed.world.things.handle(0));
-    let ids = [ed.world.brushes.ids[0].to_string(), ed.world.things.ids[0].to_string()];
+    let ids = [
+        ed.world.brushes.ids[0].to_string(),
+        ed.world.things.ids[0].to_string(),
+    ];
     let g = f.add_visgroup("Visgroup 1", ids);
     assert!(s.set_filters(Some(&f)));
     assert!(s.filtered.is_empty(), "shown");
@@ -395,13 +461,21 @@ fn visgroups_and_the_cordon_hide_by_id_and_place() {
     let rebuilt = s.rebuilt_total;
     s.set_filters(Some(&f));
     assert_eq!(s.rebuilt_total, rebuilt, "nothing re-derived");
-    let want: std::collections::HashSet<_> = [fio_world::ObjectRef::Brush(b), fio_world::ObjectRef::Thing(t)].into();
+    let want: std::collections::HashSet<_> = [
+        fio_world::ObjectRef::Brush(b),
+        fio_world::ObjectRef::Thing(t),
+    ]
+    .into();
     assert_eq!(s.filtered, want);
 
     // The cordon round the first entity: it shows, a far one does not.
     f.set_visgroup_visible(g, true);
     let p = ed.world.things.pos[0];
-    f.set_cordon(Some(true), Some([p.x - 1.0, p.y - 1.0, p.z - 1.0]), Some([p.x + 1.0, p.y + 1.0, p.z + 1.0]));
+    f.set_cordon(
+        Some(true),
+        Some([p.x - 1.0, p.y - 1.0, p.z - 1.0]),
+        Some([p.x + 1.0, p.y + 1.0, p.z + 1.0]),
+    );
     s.set_filters(Some(&f));
     assert!(!s.filtered.contains(&fio_world::ObjectRef::Thing(t)));
     assert!(s.filtered.len() > 1, "the rest is outside");
@@ -409,7 +483,11 @@ fn visgroups_and_the_cordon_hide_by_id_and_place() {
     for r in 0..ed.world.brushes.len() {
         let (lo, hi) = fio_editor::pick::brush_bounds(&ed.world.brushes.records[r]);
         let touches = f.cordon.touches_box(lo, hi);
-        assert_eq!(s.filtered.contains(&fio_world::ObjectRef::Brush(ed.world.brushes.handle(r))), !touches);
+        assert_eq!(
+            s.filtered
+                .contains(&fio_world::ObjectRef::Brush(ed.world.brushes.handle(r))),
+            !touches
+        );
     }
     // Play: everything.
     assert!(s.set_filters(None));
@@ -446,13 +524,22 @@ fn the_sky_cycle_reaches_the_look_and_the_lights_only_on_a_change() {
         if s.sync_look(&ed.world, Some(&play)) {
             looks += 1;
             let frame = play.sky_cycle.frame().unwrap();
-            assert_eq!(s.look, Look::new(frame.hd_sky.as_ref().unwrap(), frame.classic_tint));
+            assert_eq!(
+                s.look,
+                Look::new(frame.hd_sky.as_ref().unwrap(), frame.classic_tint)
+            );
             tinted |= s.look.classic_tint.is_some();
         }
     }
-    assert!(looks > 10 && looks <= ticks / 6 + 1, "{looks} look changes in {ticks} ticks");
+    assert!(
+        looks > 10 && looks <= ticks / 6 + 1,
+        "{looks} look changes in {ticks} ticks"
+    );
     assert!(tinted, "Late afternoon's Classic tint fades in");
-    assert!(s.lights_version > lights0, "the lights the cycle drives are journalled");
+    assert!(
+        s.lights_version > lights0,
+        "the lights the cycle drives are journalled"
+    );
     play.stop(&mut ed.world);
     s.sync(&mut ed.world, &ed.selection);
     assert!(s.sync_look(&ed.world, None));
@@ -485,20 +572,33 @@ fn a_brush_is_drawn_at_its_runtime_transform() {
         r#"{"version":5,"brushes":[{"id":"c","pos":[0,16,0],"size":[64,32,16],"is_physics":true}],"things":[]}"#,
     )
     .unwrap();
-    let mut ed = Editor::load_doc(&doc, fio_editor::default_registry(None), EntityContext::deterministic(), || {
-        "2026-01-01T00:00:00".into()
-    })
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
     .unwrap();
     let mut s = Scene::new();
     s.sync(&mut ed.world, &ed.selection);
     assert_eq!(drawn_bounds(&s), ([-32.0, 0.0, -8.0], [32.0, 32.0, 8.0]));
     let h = ed.world.brushes.handle(0);
     let mut rt = RuntimeTable::default();
-    rt.set(h, Runtime { centre: [100.0, 50.0, 0.0], axis: [0.0, 1.0, 0.0], angle: 90.0 });
+    rt.set(
+        h,
+        Runtime {
+            centre: [100.0, 50.0, 0.0],
+            axis: [0.0, 1.0, 0.0],
+            angle: 90.0,
+        },
+    );
     assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
     let (lo, hi) = drawn_bounds(&s);
     let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3);
-    assert!(near(lo, [92.0, 34.0, -32.0]) && near(hi, [108.0, 66.0, 32.0]), "{lo:?} {hi:?}");
+    assert!(
+        near(lo, [92.0, 34.0, -32.0]) && near(hi, [108.0, 66.0, 32.0]),
+        "{lo:?} {hi:?}"
+    );
     // Nothing moved since: nothing written.
     assert!(!s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
     // Stop: back where it was authored.
@@ -521,9 +621,12 @@ fn glass_and_shadows_follow_the_runtime_transform() {
             {"id":"d","pos":[200,16,0],"size":[64,32,4],"is_door":true}],"things":[]}"#,
     )
     .unwrap();
-    let mut ed = Editor::load_doc(&doc, fio_editor::default_registry(None), EntityContext::deterministic(), || {
-        "2026-01-01T00:00:00".into()
-    })
+    let mut ed = Editor::load_doc(
+        &doc,
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+        || "2026-01-01T00:00:00".into(),
+    )
     .unwrap();
     let mut s = Scene::new();
     s.sync(&mut ed.world, &ed.selection);
@@ -531,21 +634,40 @@ fn glass_and_shadows_follow_the_runtime_transform() {
     let pane_x = |s: &Scene| {
         let p = &s.see_through.glass[&g.slot];
         let xs: Vec<f32> = p.tris.iter().map(|v| v[0]).collect();
-        (p.centre, xs.iter().copied().fold(f32::MAX, f32::min), xs.iter().copied().fold(f32::MIN, f32::max))
+        (
+            p.centre,
+            xs.iter().copied().fold(f32::MAX, f32::min),
+            xs.iter().copied().fold(f32::MIN, f32::max),
+        )
     };
-    let caster = |s: &Scene| s.shadow_casters().find(|(k, _)| *k == d.slot).map(|(_, c)| (c.center, c.lo, c.hi)).unwrap();
+    let caster = |s: &Scene| {
+        s.shadow_casters()
+            .find(|(k, _)| *k == d.slot)
+            .map(|(_, c)| (c.center, c.lo, c.hi))
+            .unwrap()
+    };
     assert_eq!(pane_x(&s), ([0.0, 16.0, 0.0], -32.0, 32.0));
     assert_eq!(caster(&s).0, [200.0, 16.0, 0.0]);
     let v0 = s.see_through.version;
     let mut rt = RuntimeTable::default();
-    rt.set(g, Runtime { centre: [10.0, 16.0, -40.0], axis: [0.0, 1.0, 0.0], angle: 90.0 });
+    rt.set(
+        g,
+        Runtime {
+            centre: [10.0, 16.0, -40.0],
+            axis: [0.0, 1.0, 0.0],
+            angle: 90.0,
+        },
+    );
     rt.set(d, Runtime::moved([200.0, 16.0, 100.0]));
     assert!(s.sync_brush_poses(&ed.world, Some(&rt as &dyn MoverRuntime)));
     assert!(s.see_through.version > v0);
     let (c, lo, hi) = pane_x(&s);
     assert_eq!(c, [10.0, 16.0, -40.0]);
     // Turned a quarter: 4 wide across x now.
-    assert!((lo - 8.0).abs() < 1e-3 && (hi - 12.0).abs() < 1e-3, "{lo} {hi}");
+    assert!(
+        (lo - 8.0).abs() < 1e-3 && (hi - 12.0).abs() < 1e-3,
+        "{lo} {hi}"
+    );
     let (c, lo, hi) = caster(&s);
     assert_eq!(c, [200.0, 16.0, 100.0]);
     assert_eq!((lo[2], hi[2]), (98.0, 102.0));
@@ -565,7 +687,10 @@ fn filtered_entities_are_not_drawn_in_the_3d_view() {
     let mut s = Scene::new();
     s.sync(&mut ed.world, &ed.selection);
     s.sync_entities(&ed.world, None, [0.0; 3]);
-    let lights: Vec<u32> = (0..ed.world.things.len()).filter(|&r| ed.world.things.kind[r].starts_with("light")).map(|r| r as u32).collect();
+    let lights: Vec<u32> = (0..ed.world.things.len())
+        .filter(|&r| ed.world.things.kind[r].starts_with("light"))
+        .map(|r| r as u32)
+        .collect();
     // (No pictures load here: the rows to draw, not what was drawn.)
     let drawn = |s: &mut Scene| {
         s.sprites.update(&s.entities, false, [0.0; 3], |_| None);
@@ -594,7 +719,15 @@ fn a_new_worlds_versions_are_no_earlier_worlds() {
     let made = || {
         let mut s = Scene::new();
         s.sprites.update(&s.entities, true, [0.0; 3], |_| None);
-        [s.sprites.version, s.sprites.play_version, s.entities.version(), s.generation, s.lights_version, s.placed.version, s.marks.version]
+        [
+            s.sprites.version,
+            s.sprites.play_version,
+            s.entities.version(),
+            s.generation,
+            s.lights_version,
+            s.placed.version,
+            s.marks.version,
+        ]
     };
     let (first, second) = (made(), made());
     for (a, b) in first.into_iter().zip(second) {

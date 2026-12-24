@@ -752,9 +752,19 @@ mod tests {
         assert_eq!(w.lookup_id("a"), Some(ObjectRef::Thing(t0)));
         w.remove_thing(t0);
         assert_eq!(w.lookup_id("a"), None);
-        let b1 = w.add_brush(parse(r#"{"pos": [0, 0, 0], "size": [8, 8, 8]}"#).unwrap().as_object().unwrap().clone());
+        let b1 = w.add_brush(
+            parse(r#"{"pos": [0, 0, 0], "size": [8, 8, 8]}"#)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
         w.set_brush_field(b1, "id", Value::Str("b".into()));
-        assert_eq!(w.lookup_id("b"), Some(ObjectRef::Brush(b1)), "one that had none is filed");
+        assert_eq!(
+            w.lookup_id("b"),
+            Some(ObjectRef::Brush(b1)),
+            "one that had none is filed"
+        );
         // Setting an id another object holds does not steal it.
         let t1 = w.add_thing_record(
             parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {"id": "b"}}"#)
@@ -889,7 +899,11 @@ mod tests {
             .insert("id", Value::Str("t9".into()));
         assert!(w.replace_thing_record(t2, &r));
         assert_eq!(w.things.row(t2), Some(1));
-        assert_eq!(w.lookup_id("t2"), Some(ObjectRef::Thing(t2)), "its id stays");
+        assert_eq!(
+            w.lookup_id("t2"),
+            Some(ObjectRef::Thing(t2)),
+            "its id stays"
+        );
         assert_eq!(w.lookup_id("t9"), None);
     }
 
@@ -901,10 +915,26 @@ mod tests {
         let (b, t) = (w.brushes.handle(0), w.things.handle(0));
         let other = || Value::Str("z".into());
         let check = |w: &World, what: &str| {
-            assert_eq!(w.brushes.records[0].get("id").unwrap().as_str(), Some("a"), "{what}");
-            assert_eq!(w.things.props[0].get("id").unwrap().as_str(), Some("t"), "{what}");
-            assert_eq!((&*w.brushes.ids[0], &*w.things.ids[0]), ("a", "t"), "{what}");
-            assert_eq!((w.lookup_id("a"), w.lookup_id("t"), w.lookup_id("z")), (Some(ObjectRef::Brush(b)), Some(ObjectRef::Thing(t)), None), "{what}");
+            assert_eq!(
+                w.brushes.records[0].get("id").unwrap().as_str(),
+                Some("a"),
+                "{what}"
+            );
+            assert_eq!(
+                w.things.props[0].get("id").unwrap().as_str(),
+                Some("t"),
+                "{what}"
+            );
+            assert_eq!(
+                (&*w.brushes.ids[0], &*w.things.ids[0]),
+                ("a", "t"),
+                "{what}"
+            );
+            assert_eq!(
+                (w.lookup_id("a"), w.lookup_id("t"), w.lookup_id("z")),
+                (Some(ObjectRef::Brush(b)), Some(ObjectRef::Thing(t)), None),
+                "{what}"
+            );
         };
         w.set_brush_field(b, "id", other());
         w.set_thing_property(t, "id", other());
@@ -917,8 +947,21 @@ mod tests {
         w.thing_props_mut(t).unwrap().insert("id", other());
         w.commit_thing(t, STATE);
         check(&w, "in place");
-        w.replace_brush_record(b, parse(r#"{"pos": [0,0,0], "size": [8,8,8]}"#).unwrap().as_object().unwrap().clone());
-        w.replace_thing_record(t, parse(r#"{"type": "light", "pos": [0,0,0], "properties": {"id": "z"}}"#).unwrap().as_object().unwrap());
+        w.replace_brush_record(
+            b,
+            parse(r#"{"pos": [0,0,0], "size": [8,8,8]}"#)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        w.replace_thing_record(
+            t,
+            parse(r#"{"type": "light", "pos": [0,0,0], "properties": {"id": "z"}}"#)
+                .unwrap()
+                .as_object()
+                .unwrap(),
+        );
         check(&w, "whole records");
     }
 

@@ -46,10 +46,10 @@ use fio_world::journal::{Cursor, Drained, STATE, TURNED, VISIBILITY};
 use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
 use fio_world::{Handle, ObjectRef, World};
 
-use crate::players::{PlayerSlot, Players};
 use crate::assets::Assets;
 use crate::model_collision::{ModelCollision, Shape};
 use crate::obj_bounds::{body_local_box, ModelBounds};
+use crate::players::{PlayerSlot, Players};
 use crate::writes::WriteLog;
 use std::sync::Arc;
 
@@ -363,8 +363,11 @@ impl PropPhysics {
         for r in 0..store.len() {
             let h = store.handle(r);
             if grid.is_physics_body(h) {
-                let desc =
-                    crate::brush_bodies::body_of(&store.records[r], solver, grid.is_baked(h).then(|| grid.baked_columns(h)));
+                let desc = crate::brush_bodies::body_of(
+                    &store.records[r],
+                    solver,
+                    grid.is_baked(h).then(|| grid.baked_columns(h)),
+                );
                 let row = p.soma.register(&desc);
                 p.soma.mark_brush(row);
                 p.things.push(NO_THING);
@@ -526,7 +529,11 @@ impl PropPhysics {
         let mut stepped: Vec<SteppedPlayer<'_>> = players
             .iter_mut()
             .filter(touching)
-            .map(|p| SteppedPlayer { body: &mut p.body, ground: None, crushed: None })
+            .map(|p| SteppedPlayer {
+                body: &mut p.body,
+                ground: None,
+                crushed: None,
+            })
             .collect();
         for _ in 0..self.soma.fixed_steps_due(delta) {
             if !self.soma.fixed_step_open() {
@@ -624,12 +631,23 @@ impl PropPhysics {
         let mut hard = Vec::new();
         for n in self.soma.notices.drain(..) {
             match n {
-                Notice::Impact { row, other: None, .. } if self.soma.held[row] => {}
-                Notice::Impact { row, speed, other, .. } => {
+                Notice::Impact {
+                    row, other: None, ..
+                } if self.soma.held[row] => {}
+                Notice::Impact {
+                    row, speed, other, ..
+                } => {
                     // The player whose doing it is: whoever set the Prop
                     // going, else what it met.
-                    let by = [Some(row), other].into_iter().flatten().find(|&r| self.soma.blame[r]);
-                    hard.push(Knock { thing: self.things[row], speed, player: by.map(|r| self.soma.blamer[r]) });
+                    let by = [Some(row), other]
+                        .into_iter()
+                        .flatten()
+                        .find(|&r| self.soma.blame[r]);
+                    hard.push(Knock {
+                        thing: self.things[row],
+                        speed,
+                        player: by.map(|r| self.soma.blamer[r]),
+                    });
                 }
                 Notice::RestCallback { row } => self.rested.push(self.things[row]),
                 _ => {}
@@ -1031,7 +1049,9 @@ impl PropPhysics {
 
     /// [`remove_thing`](Self::remove_thing) for a brush made prop_physics.
     pub fn remove_brush(&mut self, h: Handle) -> bool {
-        let Some(row) = self.row_of_brush(h) else { return false };
+        let Some(row) = self.row_of_brush(h) else {
+            return false;
+        };
         if self.remove_row(row) {
             self.clear_rows();
         }
@@ -1202,7 +1222,10 @@ impl PropPhysics {
                     None => world.things.kind[r].to_string(),
                 }
             });
-            println!("{}", stow::audit_message(&fio_format::user_files::said(&name)));
+            println!(
+                "{}",
+                stow::audit_message(&fio_format::user_files::said(&name))
+            );
             out.push(h);
         }
         found.clear();

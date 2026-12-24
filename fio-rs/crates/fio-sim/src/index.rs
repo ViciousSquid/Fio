@@ -75,7 +75,11 @@ pub struct EntityIndex {
 }
 
 fn kind_token(world: &World, h: Handle) -> &str {
-    world.things.row(h).map(|r| &*world.things.kind[r]).unwrap_or("")
+    world
+        .things
+        .row(h)
+        .map(|r| &*world.things.kind[r])
+        .unwrap_or("")
 }
 
 impl EntityIndex {
@@ -128,7 +132,10 @@ impl EntityIndex {
         }
     }
     pub fn connections(&self, e: EntityRef) -> &[OutputConnection] {
-        self.conns.get(e.0 as usize).map(Vec::as_slice).unwrap_or(&[])
+        self.conns
+            .get(e.0 as usize)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
     pub fn connections_mut(&mut self, e: EntityRef) -> Option<&mut Vec<OutputConnection>> {
         self.conns.get_mut(e.0 as usize)
@@ -148,14 +155,21 @@ impl EntityIndex {
 
     /// `e`'s authored connections and what they parse to, when they are not
     /// the ones its runtime list was made from.
-    fn changed_connections(&self, world: &World, e: EntityRef) -> Option<(Vec<Value>, Vec<OutputConnection>)> {
+    fn changed_connections(
+        &self,
+        world: &World,
+        e: EntityRef,
+    ) -> Option<(Vec<Value>, Vec<OutputConnection>)> {
         let authored = Self::authored_connections(world, self.object(e)?);
         let i = e.0 as usize;
         if self.conn_source[i] == authored && !(authored.is_empty() && !self.conns[i].is_empty()) {
             return None;
         }
         let conns = deserialize_connections(authored).unwrap_or_else(|_| {
-            authored.iter().filter_map(|v| OutputConnection::from_value(v).ok()).collect()
+            authored
+                .iter()
+                .filter_map(|v| OutputConnection::from_value(v).ok())
+                .collect()
         });
         Some((authored.to_vec(), conns))
     }
@@ -172,7 +186,11 @@ impl EntityIndex {
     /// `e`'s wires: each as the map writes it and as this session runs it.
     pub(crate) fn wires(&self, e: EntityRef) -> Vec<(Value, OutputConnection)> {
         let i = e.0 as usize;
-        self.conn_source[i].iter().cloned().zip(self.conns[i].iter().cloned()).collect()
+        self.conn_source[i]
+            .iter()
+            .cloned()
+            .zip(self.conns[i].iter().cloned())
+            .collect()
     }
 
     /// The wires of `e` that were among `was` have fired if they had.
@@ -199,8 +217,10 @@ impl EntityIndex {
         self.thing_order.clear();
         // Every object's ref, brushes first, in row order.
         let (nb, nt) = (world.brushes.len(), world.things.len());
-        self.brush_order.extend((0..nb).map(|r| world.brushes.handle(r)));
-        self.thing_order.extend((0..nt).map(|r| world.things.handle(r)));
+        self.brush_order
+            .extend((0..nb).map(|r| world.brushes.handle(r)));
+        self.thing_order
+            .extend((0..nt).map(|r| world.things.handle(r)));
         self.of.reserve((nb + nt).saturating_sub(self.of.len()));
         let mut refs = Vec::with_capacity(nb + nt);
         for r in 0..nb {
@@ -212,9 +232,17 @@ impl EntityIndex {
         // Each record read on its own, on every core; filed in that order.
         let this = &*self;
         let read = fio_par::map_range(nb + nt, REBUILD_PARALLEL_MIN, |i| {
-            let props = if i < nb { &world.brushes.records[i] } else { &world.things.props[i - nb] };
+            let props = if i < nb {
+                &world.brushes.records[i]
+            } else {
+                &world.things.props[i - nb]
+            };
             // (One that is away, `crate::paging`, left its name here.)
-            let name = props.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+            let name = props
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
             (name, this.changed_connections(world, refs[i]))
         });
         for (&e, (name, conns)) in refs.iter().zip(read) {
@@ -229,7 +257,10 @@ impl EntityIndex {
         for (r, &e) in refs[nb..].iter().enumerate() {
             self.list(world, r, e);
         }
-        self.visgroups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
+        self.visgroups = world
+            .level_value("visgroups")
+            .map(fio_logic::groups::visgroups_from_json)
+            .unwrap_or_default();
         self.epoch = world.epoch;
     }
 
@@ -280,7 +311,11 @@ impl EntityIndex {
         }
         self.thing_order.push(h);
         let e = self.thing(h);
-        if let Some(n) = world.things.props[r].get("name").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(n) = world.things.props[r]
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             self.name_cache.insert(n.to_string(), e);
         }
         self.refresh_connections(world, e);
@@ -319,11 +354,18 @@ impl EntityIndex {
             let id = self.props(world, e)?.get("id")?.as_str()?;
             Some((id.to_string(), data.clone()))
         });
-        KeptStores { registry: self.registry.clone(), own: own.collect() }
+        KeptStores {
+            registry: self.registry.clone(),
+            own: own.collect(),
+        }
     }
 
     /// The LogicState view of an entity (its props from the world).
-    pub fn logic_state<'a>(&'a mut self, world: &'a World, e: EntityRef) -> Option<LogicStateMut<'a>> {
+    pub fn logic_state<'a>(
+        &'a mut self,
+        world: &'a World,
+        e: EntityRef,
+    ) -> Option<LogicStateMut<'a>> {
         let props = self.props(world, e)?;
         let data = self.logic_data.get_mut(&e)?;
         Some(LogicStateMut::new(props, data, &mut self.registry))
@@ -332,7 +374,9 @@ impl EntityIndex {
     /// `_restore_store`: a saved LogicState's values put back on the store
     /// and into the registry the handlers read.
     pub fn restore_logic_data(&mut self, world: &World, e: EntityRef, data: StateMap) {
-        let Some(props) = self.props(world, e) else { return };
+        let Some(props) = self.props(world, e) else {
+            return;
+        };
         let data = self.logic_data.entry(e).insert_entry(data).into_mut();
         LogicStateMut::new(props, data, &mut self.registry).sync_to_persistent();
     }
@@ -358,7 +402,10 @@ impl EntityIndex {
     /// finds. The members of a visgroup are found by their UUIDs, not by
     /// walking the map; only a brush group's, which is a name, need that.
     pub fn find_group(&self, world: &World, name: &str, group_id: &str) -> Option<Vec<EntityRef>> {
-        let by_id = self.visgroups.iter().find(|g| !group_id.is_empty() && g.id == group_id);
+        let by_id = self
+            .visgroups
+            .iter()
+            .find(|g| !group_id.is_empty() && g.id == group_id);
         if let Some(g) = by_id {
             return Some(self.group_of(world, g.ids.iter(), None));
         }
@@ -373,7 +420,12 @@ impl EntityIndex {
 
     /// The objects of `ids` and those in the brush group `name`, brushes
     /// first, in row order, each once.
-    fn group_of<'a>(&self, world: &World, ids: impl Iterator<Item = &'a String>, name: Option<&str>) -> Vec<EntityRef> {
+    fn group_of<'a>(
+        &self,
+        world: &World,
+        ids: impl Iterator<Item = &'a String>,
+        name: Option<&str>,
+    ) -> Vec<EntityRef> {
         let mut found: Vec<(bool, usize, EntityRef)> = Vec::new();
         let mut add = |o: ObjectRef, r: usize| {
             if let Some(e) = self.lookup(o) {
@@ -426,7 +478,8 @@ impl EntityIndex {
         }
         (0..world.things.len()).find_map(|r| {
             let p = &world.things.props[r];
-            (&*world.things.kind[r] == "pathnode" && p.get("name").and_then(Value::as_str).unwrap_or("") == name)
+            (&*world.things.kind[r] == "pathnode"
+                && p.get("name").and_then(Value::as_str).unwrap_or("") == name)
                 .then(|| world.things.handle(r))
         })
     }
@@ -453,7 +506,8 @@ impl EntityIndex {
         (0..world.brushes.len())
             .filter_map(|r| {
                 let h = world.brushes.handle(r);
-                self.lookup(ObjectRef::Brush(h)).map(|e| (e, &world.brushes.records[r]))
+                self.lookup(ObjectRef::Brush(h))
+                    .map(|e| (e, &world.brushes.records[r]))
             })
             .collect()
     }
@@ -461,7 +515,8 @@ impl EntityIndex {
         (0..world.things.len())
             .filter_map(|r| {
                 let h = world.things.handle(r);
-                self.lookup(ObjectRef::Thing(h)).map(|e| (e, &world.things.props[r]))
+                self.lookup(ObjectRef::Thing(h))
+                    .map(|e| (e, &world.things.props[r]))
             })
             .collect()
     }

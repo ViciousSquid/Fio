@@ -210,8 +210,13 @@ fn a_flags_sprite_is_the_projects() {
     let r = with_plugins(EntityEnv::from_project_root(&repo()));
     let mut cx = EntityContext::deterministic();
     for team in ["red", "blue"] {
-        let props = parse(&format!(r#"{{"team": "{team}", "sprite_path": "/home/someone/Fio/plugins/x.png"}}"#)).unwrap();
-        let flag = r.construct("DeathmatchFlag", None, props.as_object().cloned(), &mut cx).unwrap();
+        let props = parse(&format!(
+            r#"{{"team": "{team}", "sprite_path": "/home/someone/Fio/plugins/x.png"}}"#
+        ))
+        .unwrap();
+        let flag = r
+            .construct("DeathmatchFlag", None, props.as_object().cloned(), &mut cx)
+            .unwrap();
         let want = format!("plugins/deathmatch/sprites/{team}_flag.png");
         assert!(repo().join(&want).is_file());
         assert_eq!(flag.properties.get("sprite_path"), Some(&Value::Str(want)));

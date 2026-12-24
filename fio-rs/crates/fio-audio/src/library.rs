@@ -115,33 +115,41 @@ impl Library {
         let root = self.root.clone();
         let (tx, rx) = channel();
         self.preload = Some(rx);
-        let spawned = std::thread::Builder::new().name("audio preload".into()).spawn(move || {
-            let jobs = preload_jobs(&root);
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            // (Those past what a level may have wait until they are asked for.)
-            let held = std::sync::atomic::AtomicU64::new(0);
-            let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(jobs.len().max(1));
-            std::thread::scope(|s| {
-                for _ in 0..workers {
-                    let tx = tx.clone();
-                    let (jobs, next, held) = (&jobs, &next, &held);
-                    s.spawn(move || loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((keys, bytes)) = jobs.get(i) else { break };
-                        let Some(bytes) = bytes.read() else { continue };
-                        let size = crate::decode::size(&bytes);
-                        if held.fetch_add(size, std::sync::atomic::Ordering::Relaxed) + size > MOST_BYTES {
-                            continue;
-                        }
-                        if let Ok(pcm) = decode(&bytes) {
-                            if tx.send((keys.clone(), Arc::new(pcm))).is_err() {
+        let spawned = std::thread::Builder::new()
+            .name("audio preload".into())
+            .spawn(move || {
+                let jobs = preload_jobs(&root);
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                // (Those past what a level may have wait until they are asked for.)
+                let held = std::sync::atomic::AtomicU64::new(0);
+                let workers = std::thread::available_parallelism()
+                    .map_or(2, |n| n.get())
+                    .min(jobs.len().max(1));
+                std::thread::scope(|s| {
+                    for _ in 0..workers {
+                        let tx = tx.clone();
+                        let (jobs, next, held) = (&jobs, &next, &held);
+                        s.spawn(move || loop {
+                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some((keys, bytes)) = jobs.get(i) else {
                                 break;
+                            };
+                            let Some(bytes) = bytes.read() else { continue };
+                            let size = crate::decode::size(&bytes);
+                            if held.fetch_add(size, std::sync::atomic::Ordering::Relaxed) + size
+                                > MOST_BYTES
+                            {
+                                continue;
                             }
-                        }
-                    });
-                }
+                            if let Ok(pcm) = decode(&bytes) {
+                                if tx.send((keys.clone(), Arc::new(pcm))).is_err() {
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                });
             });
-        });
         if spawned.is_err() {
             self.preload = None;
         }
@@ -158,7 +166,9 @@ impl Library {
 
     /// Take in what the preload has decoded so far (once a frame).
     pub fn poll(&mut self) {
-        let Some(rx) = self.preload.as_ref() else { return };
+        let Some(rx) = self.preload.as_ref() else {
+            return;
+        };
         let mut done = Vec::new();
         loop {
             match rx.try_recv() {
@@ -185,7 +195,10 @@ impl Library {
     /// What the level's sounds take, each once, however many its names.
     fn level_bytes(&self) -> u64 {
         let mut seen = HashSet::new();
-        let level = self.pool.iter().filter(|(k, p)| !self.core.contains(*k) && seen.insert(Arc::as_ptr(p)));
+        let level = self
+            .pool
+            .iter()
+            .filter(|(k, p)| !self.core.contains(*k) && seen.insert(Arc::as_ptr(p)));
         level.map(|(_, p)| p.samples.len() as u64 * 4).sum()
     }
 
@@ -212,7 +225,9 @@ impl Library {
         let mut names: Vec<String> = Vec::new();
         let mut wanted: HashSet<String> = HashSet::new();
         for value in sound_files {
-            let Some(rel) = speaker_sound_path(value) else { continue };
+            let Some(rel) = speaker_sound_path(value) else {
+                continue;
+            };
             if !names.iter().any(|n| n == value) {
                 names.push(value.to_string());
             }
@@ -222,7 +237,8 @@ impl Library {
             }
         }
         let core = &self.core;
-        self.pool.retain(|k, _| core.contains(k) || wanted.contains(k));
+        self.pool
+            .retain(|k, _| core.contains(k) || wanted.contains(k));
         names.sort();
         // Read the files here, decode them on all cores.
         let mut pending: Vec<(String, Vec<u8>)> = Vec::new();
@@ -240,18 +256,26 @@ impl Library {
             }
         }
         // (As many at once as there are cores: a map may name thousands.)
-        let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).min(pending.len());
+        let workers = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .min(pending.len());
         let next = std::sync::atomic::AtomicUsize::new(0);
         let work = || {
             let mut done: Vec<(String, Result<Pcm, String>)> = Vec::new();
-            while let Some((name, bytes)) = pending.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            while let Some((name, bytes)) =
+                pending.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
                 done.push((name.clone(), decode(bytes)));
             }
             done
         };
         let mut decoded: Vec<_> = std::thread::scope(|s| {
             let handles: Vec<_> = (0..workers).map(|_| s.spawn(work)).collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).flatten().collect()
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .flatten()
+                .collect()
         });
         decoded.sort_by(|a, b| a.0.cmp(&b.0));
         let mut ready: HashMap<String, Pcm> = HashMap::new();
@@ -261,8 +285,10 @@ impl Library {
                     ready.insert(name, p);
                 }
                 Err(e) => {
-                    self.errors.push(format!("[Audio] Failed to load {name}: {e}"));
-                    self.toasts.push(format!("Sound skipped: {name} (it could not be read)"));
+                    self.errors
+                        .push(format!("[Audio] Failed to load {name}: {e}"));
+                    self.toasts
+                        .push(format!("Sound skipped: {name} (it could not be read)"));
                     // (Told of: not to be read again below, to say it twice.)
                     self.missing.insert(name);
                 }
@@ -303,9 +329,13 @@ impl Library {
     fn peek(&self, name: &str) -> Option<Arc<Pcm>> {
         match explicit_rel(name) {
             Some(rel) => self.pool.get(&rel).cloned().or_else(|| {
-                let bare = rel.strip_prefix("assets/sounds/").filter(|b| !b.contains('/'))?;
+                let bare = rel
+                    .strip_prefix("assets/sounds/")
+                    .filter(|b| !b.contains('/'))?;
                 let archive = self.root.join("assets").join("sounds.fiopak");
-                (!archive.is_file()).then(|| self.pool.get(bare).cloned()).flatten()
+                (!archive.is_file())
+                    .then(|| self.pool.get(bare).cloned())
+                    .flatten()
             }),
             None => self.pool.get(basename(name)).cloned(),
         }
@@ -333,7 +363,11 @@ impl Library {
             }
             self.missing.insert(name.to_string());
             // (One that is there and was refused has said why.)
-            let why = if self.errors.len() > told { "it could not be read" } else { "file not found" };
+            let why = if self.errors.len() > told {
+                "it could not be read"
+            } else {
+                "file not found"
+            };
             self.toasts.push(format!("Sound skipped: {name} ({why})"));
         }
         found
@@ -355,7 +389,8 @@ impl Library {
                 Some(pcm)
             }
             Err(e) => {
-                self.errors.push(format!("[Audio] Failed to load {name}: {e}"));
+                self.errors
+                    .push(format!("[Audio] Failed to load {name}: {e}"));
                 None
             }
         }
@@ -420,7 +455,8 @@ impl Library {
     /// (`own`, by project path).
     pub fn forget_level(&mut self, own: impl Fn(&str) -> bool) {
         let core = &self.core;
-        self.pool.retain(|k, _| core.contains(k) && !own(k) && !own(&format!("assets/sounds/{k}")));
+        self.pool
+            .retain(|k, _| core.contains(k) && !own(k) && !own(&format!("assets/sounds/{k}")));
         self.missing.clear();
     }
 
@@ -453,7 +489,11 @@ fn explicit_rel(name: &str) -> Option<String> {
 /// `\\`; nothing where even that leads elsewhere (`C:x.wav`).
 fn basename(name: &str) -> &str {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    if fio_format::user_files::inside(base) { base } else { "" }
+    if fio_format::user_files::inside(base) {
+        base
+    } else {
+        ""
+    }
 }
 
 /// One preload job: the keys and where the bytes come from.
@@ -475,8 +515,12 @@ fn preload_jobs(root: &Path) -> Vec<(Vec<String>, Source)> {
     let archive = root.join("assets").join("sounds.fiopak");
     let mut jobs = Vec::new();
     if archive.is_file() {
-        let Ok(file) = std::fs::File::open(&archive) else { return jobs };
-        let Ok(mut zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)) else { return jobs };
+        let Ok(file) = std::fs::File::open(&archive) else {
+            return jobs;
+        };
+        let Ok(mut zip) = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+            return jobs;
+        };
         if fio_format::asset_archive::readable(&mut zip).is_err() {
             return jobs;
         }
@@ -498,11 +542,16 @@ fn preload_jobs(root: &Path) -> Vec<(Vec<String>, Source)> {
         return jobs;
     }
     let dir = root.join("assets").join("sounds");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return jobs };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return jobs;
+    };
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|n| is_audio_name(n) && fio_format::user_files::in_project(root, format!("assets/sounds/{n}")).is_file())
+        .filter(|n| {
+            is_audio_name(n)
+                && fio_format::user_files::in_project(root, format!("assets/sounds/{n}")).is_file()
+        })
         .collect();
     names.sort();
     for n in names {
@@ -520,7 +569,10 @@ fn read_member(archive: &Path, member: &str, asset_root: &str) -> Option<Vec<u8>
     let file = std::fs::File::open(archive).ok()?;
     let mut zip = fio_format::zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
     fio_format::asset_archive::readable(&mut zip).ok()?;
-    let entry = zip.entry(member).filter(|e| e.file_size <= MAX_AUDIO_BYTES)?.clone();
+    let entry = zip
+        .entry(member)
+        .filter(|e| e.file_size <= MAX_AUDIO_BYTES)?
+        .clone();
     zip.read_entry(&entry).ok()
 }
 
@@ -542,7 +594,10 @@ mod tests {
         // (A second is 352,800 bytes.)
         lib.most = 352_800 * 4;
         assert_eq!(lib.begin_level(names.iter().take(3).map(String::as_str)), 3);
-        assert!(lib.get("3.wav").is_some() && lib.errors.is_empty(), "the last that fits");
+        assert!(
+            lib.get("3.wav").is_some() && lib.errors.is_empty(),
+            "the last that fits"
+        );
         assert!(lib.get("4.wav").is_none() && lib.get("4.wav").is_none());
         assert_eq!(lib.errors.len(), 1, "said once: {:?}", lib.errors);
         assert!(lib.errors[0].contains("4.wav is left out"));
@@ -557,11 +612,22 @@ mod tests {
     /// it is: none leads to another folder, drive or computer.
     #[test]
     fn a_sounds_name_is_no_path() {
-        for name in ["door.wav", "assets/sounds/door.wav", "../../door.wav", r"..\..\door.wav", r"\\server\share\door.wav", r"C:\door.wav"] {
+        for name in [
+            "door.wav",
+            "assets/sounds/door.wav",
+            "../../door.wav",
+            r"..\..\door.wav",
+            r"\\server\share\door.wav",
+            r"C:\door.wav",
+        ] {
             assert_eq!(basename(name), "door.wav", "{name}");
         }
         // (A drive and a device are Windows' only.)
-        let windows: &[&str] = if cfg!(windows) { &["C:door.wav", "NUL", "con.wav"] } else { &[] };
+        let windows: &[&str] = if cfg!(windows) {
+            &["C:door.wav", "NUL", "con.wav"]
+        } else {
+            &[]
+        };
         for name in ["..", r"x\..", "a/"].iter().chain(windows) {
             assert_eq!(basename(name), "", "{name}");
         }

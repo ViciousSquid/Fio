@@ -8,7 +8,9 @@ use fio_json::Value;
 use fio_world::World;
 
 fn fixture(name: &str) -> Value {
-    let p = fio_diff::workspace_root().join("diff/fixtures/editor_windows").join(name);
+    let p = fio_diff::workspace_root()
+        .join("diff/fixtures/editor_windows")
+        .join(name);
     fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap()
 }
 
@@ -40,13 +42,31 @@ fn check_reports(at: &str, w: &World, want: &Value) {
         ("connections", o.connections),
     ];
     for (k, n) in got {
-        assert_eq!(Some(n as i64), want.get("overview").unwrap().get(k).unwrap().as_i64(), "{at}: {k}");
+        assert_eq!(
+            Some(n as i64),
+            want.get("overview").unwrap().get(k).unwrap().as_i64(),
+            "{at}: {k}"
+        );
     }
 
     let v = map_reports::validate(w);
-    assert_eq!(Some(v.total as i64), want.get("total").unwrap().as_i64(), "{at}");
-    let problems: Vec<[String; 4]> =
-        v.problems.iter().map(|p| [p.name.clone(), p.what.clone(), p.code.to_string(), p.message.clone()]).collect();
+    assert_eq!(
+        Some(v.total as i64),
+        want.get("total").unwrap().as_i64(),
+        "{at}"
+    );
+    let problems: Vec<[String; 4]> = v
+        .problems
+        .iter()
+        .map(|p| {
+            [
+                p.name.clone(),
+                p.what.clone(),
+                p.code.to_string(),
+                p.message.clone(),
+            ]
+        })
+        .collect();
     let theirs: Vec<[String; 4]> = want
         .get("problems")
         .unwrap()
@@ -59,7 +79,12 @@ fn check_reports(at: &str, w: &World, want: &Value) {
             // does not say it again.
             let said = format!("PathNode '{}' ", text(&p[0]));
             let message = text(&p[3]);
-            [text(&p[0]).into(), text(&p[1]).into(), text(&p[2]).into(), message.strip_prefix(&said).unwrap_or(message).into()]
+            [
+                text(&p[0]).into(),
+                text(&p[1]).into(),
+                text(&p[2]).into(),
+                message.strip_prefix(&said).unwrap_or(message).into(),
+            ]
         })
         .collect();
     // Python lists the missing targets first when it shows them; its data
@@ -68,8 +93,16 @@ fn check_reports(at: &str, w: &World, want: &Value) {
     a.sort();
     b.sort();
     assert_eq!(a, b, "{at}");
-    let first_other = problems.iter().position(|p| p[2] != "missing_target").unwrap_or(problems.len());
-    assert!(problems[first_other..].iter().all(|p| p[2] != "missing_target"), "{at}");
+    let first_other = problems
+        .iter()
+        .position(|p| p[2] != "missing_target")
+        .unwrap_or(problems.len());
+    assert!(
+        problems[first_other..]
+            .iter()
+            .all(|p| p[2] != "missing_target"),
+        "{at}"
+    );
 
     let rows = map_reports::readiness(w, &root());
     let theirs: Vec<(&str, &str)> = want
@@ -78,10 +111,18 @@ fn check_reports(at: &str, w: &World, want: &Value) {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| (text(&t.as_array().unwrap()[0]), text(&t.as_array().unwrap()[1])))
+        .map(|t| {
+            (
+                text(&t.as_array().unwrap()[0]),
+                text(&t.as_array().unwrap()[1]),
+            )
+        })
         .collect();
-    let mut ours: Vec<(&str, &str)> =
-        rows.iter().filter(|r| r.2 != ["terrain"]).map(|r| (r.0.as_str(), r.1.key())).collect();
+    let mut ours: Vec<(&str, &str)> = rows
+        .iter()
+        .filter(|r| r.2 != ["terrain"])
+        .map(|r| (r.0.as_str(), r.1.key()))
+        .collect();
     // A texture only an asset pack holds: Python's report calls it missing
     // though it draws it; Rust says what it is.
     let mut theirs: Vec<(&str, &str)> = theirs

@@ -200,7 +200,11 @@ pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) 
         }),
         None if faces.is_some() => faces.map(|convex| {
             let (b, cs) = (convex.shape_box(), convex.collision_shape());
-            let turn = if angle != 0.0 { rotation_matrix(axis, angle) } else { None };
+            let turn = if angle != 0.0 {
+                rotation_matrix(axis, angle)
+            } else {
+                None
+            };
             Shape {
                 planes: cs.planes.clone(),
                 bounds: Some((cs.bounds.0.to_array(), cs.bounds.1.to_array())),
@@ -232,7 +236,11 @@ pub fn proxy_collider(p: &Proxy, faces: Option<&ConvexGeometry>, t: &Transform) 
         shape: shape.map(Arc::new),
         // `kind_of` of a brush with `is_mover`: a mover, moving, shaped.
         // One with `geometry` also says so (the headroom test's bounds).
-        kind: kind::MOVER | kind::MOVING | kind::MOVER_KEY | kind::SHAPED | if faces.is_some() { kind::GEOMETRY } else { 0 },
+        kind: kind::MOVER
+            | kind::MOVING
+            | kind::MOVER_KEY
+            | kind::SHAPED
+            | if faces.is_some() { kind::GEOMETRY } else { 0 },
         // `_blocks_player`: a solid, enabled, non-trigger box.
         blocks_player: true,
     }
@@ -986,11 +994,19 @@ impl Soma {
                     k
                 }
                 Some(k) => {
-                    cache.made[k] = (p.serial, t, proxy_collider(&p, self.faces[i].as_deref(), &t));
+                    cache.made[k] = (
+                        p.serial,
+                        t,
+                        proxy_collider(&p, self.faces[i].as_deref(), &t),
+                    );
                     k
                 }
                 None => {
-                    cache.made.push((p.serial, t, proxy_collider(&p, self.faces[i].as_deref(), &t)));
+                    cache.made.push((
+                        p.serial,
+                        t,
+                        proxy_collider(&p, self.faces[i].as_deref(), &t),
+                    ));
                     cache.used.push(false);
                     cache.made.len() - 1
                 }

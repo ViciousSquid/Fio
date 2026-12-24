@@ -390,10 +390,7 @@ pub(crate) fn view_of(player: &fio_physics::Player) -> ([f64; 3], [f64; 3]) {
 }
 
 /// [`view_of`] with the world's up, the view tilted by `pitch`.
-pub(crate) fn world_view_of(
-    player: &fio_physics::Player,
-    pitch: f64,
-) -> ([f64; 3], [f64; 3]) {
+pub(crate) fn world_view_of(player: &fio_physics::Player, pitch: f64) -> ([f64; 3], [f64; 3]) {
     let angle = player.angle;
     (
         [
@@ -523,7 +520,8 @@ impl Cx<'_> {
             root: self.parts.root,
             grid: self.parts.grid,
         };
-        self.gameplay.fire_thing_output_by(parts, h, output, value, by);
+        self.gameplay
+            .fire_thing_output_by(parts, h, output, value, by);
     }
 
     /// `prop.properties[key] = value`, logged and journalled.
@@ -876,8 +874,7 @@ impl Pickups {
         ];
         let (eye, forward) = view_of(player);
         let me = &*cx.parts.players;
-        let use_pressed =
-            me.use_key || me.hands.held_thing().is_some_and(|h| dropped.contains(&h));
+        let use_pressed = me.use_key || me.hands.held_thing().is_some_and(|h| dropped.contains(&h));
 
         if cx.parts.players.hands.held.is_some() {
             self.carry(cx, eye, forward, use_pressed, delta);
@@ -1026,7 +1023,13 @@ impl Pickups {
     /// `h` has been collected (by a monster: `by`): out of sight, the word
     /// goes out, and its wait begins if it comes back (`item_respawn`: what
     /// a pickup item's definition says of that).
-    fn taken(&mut self, cx: &mut Cx<'_>, h: Handle, item_respawn: Option<(bool, f64)>, by: Option<Handle>) {
+    fn taken(
+        &mut self,
+        cx: &mut Cx<'_>,
+        h: Handle,
+        item_respawn: Option<(bool, f64)>,
+        by: Option<Handle>,
+    ) {
         cx.set(h, "collect_collected", Value::Bool(true));
         if !self.collected.contains(&h) {
             self.collected.push(h);
@@ -1063,11 +1066,18 @@ impl Pickups {
     /// The monsters that take pickups, each what it stands on, if it needs
     /// it (one a tick); `reaching`: a monster held off by a wall, and the
     /// pickup it reaches for (Rust only; `fio_ai::supplies`).
-    pub(crate) fn monsters_take(&mut self, cx: &mut Cx<'_>, takers: &[Handle], reaching: &mut Vec<(Handle, Handle)>) {
+    pub(crate) fn monsters_take(
+        &mut self,
+        cx: &mut Cx<'_>,
+        takers: &[Handle],
+        reaching: &mut Vec<(Handle, Handle)>,
+    ) {
         use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
         for &m in takers {
-            let Some(p) = cx.props(m).filter(|p| supplies::about(p)) else { continue };
+            let Some(p) = cx.props(m).filter(|p| supplies::about(p)) else {
+                continue;
+            };
             let full = cx.parts.writes.began_with(cx.parts.world, m);
             let want = supplies::needs(p, full);
             if !want.any() {
@@ -1075,7 +1085,8 @@ impl Pickups {
             }
             let half = p.get("sprite_height").and_then(py_float).unwrap_or(128.0) / 2.0;
             let Some(at) = cx.pos(m) else { continue };
-            self.cells.within(at[0], at[2], MONSTER_COLLECT_REACH, &mut found);
+            self.cells
+                .within(at[0], at[2], MONSTER_COLLECT_REACH, &mut found);
             let reached = reaching.iter().find(|r| r.0 == m).map(|r| r.1);
             let world = &*cx.parts.world;
             let touched = |h: &&Handle| {
@@ -1084,12 +1095,21 @@ impl Pickups {
                     length([q[0] - at[0], up.max(0.0), q[2] - at[2]]) <= MONSTER_COLLECT_REACH
                 })
             };
-            let reached = reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
-            let Some(h) = found.iter().find(touched).copied().or(reached) else { continue };
+            let reached =
+                reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
+            let Some(h) = found.iter().find(touched).copied().or(reached) else {
+                continue;
+            };
             let arms = &cx.parts.players.arms;
-            let Some(supply) = cx.props(h).and_then(|p| supply_of(p, arms)) else { continue };
-            let again = cx.props(h).filter(|p| p.get("collect_type").and_then(Value::as_str) == Some("item"));
-            let again = again.and_then(|p| item_of(p, arms)?.pickup.as_ref()).map(|p| (p.respawns, p.respawn_time));
+            let Some(supply) = cx.props(h).and_then(|p| supply_of(p, arms)) else {
+                continue;
+            };
+            let again = cx
+                .props(h)
+                .filter(|p| p.get("collect_type").and_then(Value::as_str) == Some("item"));
+            let again = again
+                .and_then(|p| item_of(p, arms)?.pickup.as_ref())
+                .map(|p| (p.respawns, p.respawn_time));
             let p = cx.props(m).expect("a taker");
             let mut writes = Vec::new();
             let told = match supply {
@@ -1143,7 +1163,9 @@ impl Pickups {
         self.cells.within(at[0], at[2], range, &mut found);
         let mut near: Vec<(f64, Handle, [f64; 3])> = Vec::new();
         for &h in found.iter().filter(|h| Some(**h) != not) {
-            let Some(q) = supply_at(world, players, h, want) else { continue };
+            let Some(q) = supply_at(world, players, h, want) else {
+                continue;
+            };
             let far = length([q[0] - at[0], q[1] - at[1], q[2] - at[2]]);
             if far <= range {
                 near.push((far, h, q));
@@ -1159,9 +1181,17 @@ impl Pickups {
     fn back_to_place(&mut self, cx: &mut Cx<'_>, h: Handle) {
         self.falling.retain(|f| f.0 != h);
         let world = &*cx.parts.world;
-        let Some(p) = cx.props(h).filter(|p| !truthy(p, "parent_mover")) else { return };
-        let (Some(home), Some(at)) = (cx.parts.writes.authored_pos(world, h), cx.pos(h)) else { return };
-        let turn = cx.parts.writes.authored_value(world, ObjectRef::Thing(h), "rotation").cloned();
+        let Some(p) = cx.props(h).filter(|p| !truthy(p, "parent_mover")) else {
+            return;
+        };
+        let (Some(home), Some(at)) = (cx.parts.writes.authored_pos(world, h), cx.pos(h)) else {
+            return;
+        };
+        let turn = cx
+            .parts
+            .writes
+            .authored_value(world, ObjectRef::Thing(h), "rotation")
+            .cloned();
         let turned = p.get("rotation") != turn.as_ref();
         if home.to_array() == at && !turned {
             return;
@@ -1169,7 +1199,9 @@ impl Pickups {
         if let Some(turn) = turn.filter(|_| turned) {
             cx.set(h, "rotation", turn);
         }
-        cx.parts.writes.set_thing_pos(cx.parts.world, h, home, false);
+        cx.parts
+            .writes
+            .set_thing_pos(cx.parts.world, h, home, false);
         self.file_moved(h, home);
         cx.physics.sync_entity_position(cx.parts.world, h, false);
         if let Some(row) = cx.physics.row_of(h) {
@@ -1179,7 +1211,10 @@ impl Pickups {
 
     /// `collect_prop(prop)`: the `Collect` input, for the player.
     pub fn collect_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
-        let can = self.props.contains(&h) && cx.props(h).is_some_and(|p| collectable(p) && for_players(p));
+        let can = self.props.contains(&h)
+            && cx
+                .props(h)
+                .is_some_and(|p| collectable(p) && for_players(p));
         can && self.collect(cx, h)
     }
 
@@ -1421,7 +1456,9 @@ impl Pickups {
         use_pressed: bool,
         delta: f64,
     ) {
-        let Some(o) = cx.parts.players.hands.held else { return };
+        let Some(o) = cx.parts.players.hands.held else {
+            return;
+        };
         let Some(p) = cx.settings(o) else {
             cx.parts.players.hands.held = None;
             return;
@@ -1477,10 +1514,7 @@ impl Pickups {
                 return;
             }
             if !use_pressed {
-                cx.parts
-                    .players
-                    .hud
-                    .hint(Hint::Drop, "[RMB] Drop", None);
+                cx.parts.players.hud.hint(Hint::Drop, "[RMB] Drop", None);
                 return;
             }
             if !matches!(o, ObjectRef::Thing(h) if self.stow(cx, h, eye, forward)) {
@@ -1500,10 +1534,7 @@ impl Pickups {
         self.turn_with_player(cx, h, yaw_through);
 
         if !use_pressed {
-            cx.parts
-                .players
-                .hud
-                .hint(Hint::Drop, "[RMB] Drop", None);
+            cx.parts.players.hud.hint(Hint::Drop, "[RMB] Drop", None);
             return;
         }
         if !self.stow(cx, h, eye, forward) {
@@ -1608,7 +1639,12 @@ impl Pickups {
     /// turned since taking it. True when it can no longer be held.
     fn hold(&mut self, cx: &mut Cx<'_>, o: ObjectRef, hands: [f64; 3]) -> bool {
         let yaw = cx.parts.players.body.angle;
-        let turn = cx.parts.players.hands.hold_yaw.map_or(0.0, |t| degrees(yaw - t));
+        let turn = cx
+            .parts
+            .players
+            .hands
+            .hold_yaw
+            .map_or(0.0, |t| degrees(yaw - t));
         cx.physics.soma.acting = cx.parts.players.id;
         let taken = cx
             .body(o)
@@ -1630,7 +1666,9 @@ impl Pickups {
     /// `throw()`: throw what the player holds as a body, along the view.
     /// False when nothing is held that way (the shot is then a shot).
     pub fn throw(&mut self, cx: &mut Cx<'_>) -> bool {
-        let Some(o) = cx.parts.players.hands.held else { return false };
+        let Some(o) = cx.parts.players.hands.held else {
+            return false;
+        };
         let Some(p) = cx.settings(o) else {
             return false;
         };
@@ -1685,7 +1723,9 @@ impl Pickups {
     /// `_turn_with_player(prop, extra)`: `extra` radians more (the turn of
     /// a portal it is held through).
     fn turn_with_player(&mut self, cx: &mut Cx<'_>, h: Handle, extra: f64) {
-        let Some(turn) = &cx.parts.players.hands.carry_turn else { return };
+        let Some(turn) = &cx.parts.players.hands.carry_turn else {
+            return;
+        };
         let delta = degrees(cx.parts.players.body.angle - turn.yaw0 + extra);
         let mut rotation = turn.rotation0.clone();
         while rotation.len() < 3 {
@@ -1703,7 +1743,9 @@ impl Pickups {
 
     /// `drop_held()`.
     pub fn drop_held(&mut self, cx: &mut Cx<'_>) {
-        let Some(o) = cx.parts.players.hands.held else { return };
+        let Some(o) = cx.parts.players.hands.held else {
+            return;
+        };
         if cx.settings(o).is_some_and(|p| Self::holds(cx, o, p)) {
             self.let_go(cx, o, None);
             return;
@@ -1749,7 +1791,14 @@ impl Pickups {
 
     /// `h`, left in the air, falls to the floor.
     pub(crate) fn let_fall(&mut self, h: Handle) {
-        self.falling.push((h, Fall { velocity: 0.0, rested: false, drift: None }));
+        self.falling.push((
+            h,
+            Fall {
+                velocity: 0.0,
+                rested: false,
+                drift: None,
+            },
+        ));
     }
 
     /// `_update_falling(delta)`: released non-physics Props fall to the
@@ -2015,18 +2064,29 @@ fn supply_of(p: &Map, arms: &Arms) -> Option<Supply> {
     if !collectable(p) || !theirs || truthy(p, "hidden") || activation_by_use(p, arms) {
         return None;
     }
-    let value = || p.get("collect_value").map_or(25, |v| py_int(v).unwrap_or(25));
+    let value = || {
+        p.get("collect_value")
+            .map_or(25, |v| py_int(v).unwrap_or(25))
+    };
     let weapon = |item: &Item| {
         let w = item.weapon.as_ref().filter(|w| w.fires())?;
         Some(Supply::Weapon(item.id(), w.ammo))
     };
-    let got = match p.get("collect_type").map_or(Some("health"), Value::as_str)? {
+    let got = match p
+        .get("collect_type")
+        .map_or(Some("health"), Value::as_str)?
+    {
         "health" => Supply::Health(value()),
         "ammo" => Supply::Ammo(value()),
-        "key" => Supply::Key(p.get("collect_key_name").map_or("blue_key".into(), fio_geometry::py::py_str)),
+        "key" => Supply::Key(
+            p.get("collect_key_name")
+                .map_or("blue_key".into(), fio_geometry::py::py_str),
+        ),
         "item" => {
             let item = item_of(p, arms)?;
-            let Some(pickup) = &item.pickup else { return weapon(item) };
+            let Some(pickup) = &item.pickup else {
+                return weapon(item);
+            };
             match pickup.effect {
                 Effect::Health => Supply::Health(pickup.amount),
                 Effect::Ammo => Supply::Ammo(pickup.amount),
@@ -2047,9 +2107,18 @@ fn supply_of(p: &Map, arms: &Arms) -> Option<Supply> {
 
 /// Where pickup `h` lies, if it gives what is wanted (health, ammo) and is
 /// in no one's hands.
-pub(crate) fn supply_at(world: &World, players: &Players, h: Handle, want: Want<'_>) -> Option<[f64; 3]> {
-    let r = world.things.row(h).filter(|&r| is_prop_kind(&world.things.kind[r]))?;
-    let lacks = |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
+pub(crate) fn supply_at(
+    world: &World,
+    players: &Players,
+    h: Handle,
+    want: Want<'_>,
+) -> Option<[f64; 3]> {
+    let r = world
+        .things
+        .row(h)
+        .filter(|&r| is_prop_kind(&world.things.kind[r]))?;
+    let lacks =
+        |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
     let wanted = match supply_of(&world.things.props[r], &players.arms)? {
         Supply::Health(_) => want.health,
         Supply::Ammo(_) => want.ammo,
@@ -2126,11 +2195,17 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
                 return Ok(());
             }
             let Some(slot) = crate::items::slot_of(what) else {
-                return Err(format!("'{what}' is not health, ammo, armour, key <name> or an item ({})", crate::items::ITEM_IDS.join(", ")));
+                return Err(format!(
+                    "'{what}' is not health, ammo, armour, key <name> or an item ({})",
+                    crate::items::ITEM_IDS.join(", ")
+                ));
             };
             let item = player.arms.items.by_slot(slot).cloned();
             let something = |i: &Item| i.weapon.is_some() || i.pickup.is_some();
-            if !item.filter(something).is_some_and(|item| give_item(cx, &item)) {
+            if !item
+                .filter(something)
+                .is_some_and(|item| give_item(cx, &item))
+            {
                 return Err(format!("item '{what}' is not set up in this map"));
             }
         }
@@ -2161,7 +2236,11 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
         }
         "armour" | "armor" => {
             let n = has(player.vitals.armor.floor() as i64)?;
-            player.vitals.armor = if amount.is_none() { 0.0 } else { player.vitals.armor - n as f64 };
+            player.vitals.armor = if amount.is_none() {
+                0.0
+            } else {
+                player.vitals.armor - n as f64
+            };
         }
         _ => {
             if let Some(name) = what.strip_prefix("key ").map(str::trim) {
@@ -2172,7 +2251,12 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
                 match crate::items::slot_of(what) {
                     Some(slot) if player.arms.take_weapon(slot) => {}
                     Some(_) => return Err(format!("the player does not have '{what}'")),
-                    None => return Err(format!("'{what}' is not ammo, armour, key <name>, a weapon ({}) or all", crate::items::ITEM_IDS.join(", "))),
+                    None => {
+                        return Err(format!(
+                            "'{what}' is not ammo, armour, key <name>, a weapon ({}) or all",
+                            crate::items::ITEM_IDS.join(", ")
+                        ))
+                    }
                 }
             }
         }
@@ -2213,7 +2297,9 @@ fn give_item(cx: &mut Cx<'_>, item: &Item) -> bool {
         Effect::Key => give_key(cx.parts.players, &pickup.key_name),
         Effect::Weapon => {
             let weapon = cx
-                .parts.players.arms
+                .parts
+                .players
+                .arms
                 .items
                 .resolve(&pickup.item_id)
                 .filter(|w| w.weapon.is_some())
@@ -2391,8 +2477,14 @@ mod tests {
     /// placed, with a body or without; one on a mover stays with it.
     #[test]
     fn it_comes_back_where_it_was_placed() {
-        for rest in ["", r#","physics_enabled":true,"mass":5"#, r#","parent_mover":"lift""#] {
-            let kit = format!(r#""collect_type":"ammo","collect_respawns":true,"collect_respawn_time":0.5{rest}"#);
+        for rest in [
+            "",
+            r#","physics_enabled":true,"mass":5"#,
+            r#","parent_mover":"lift""#,
+        ] {
+            let kit = format!(
+                r#""collect_type":"ammo","collect_respawns":true,"collect_respawn_time":0.5{rest}"#
+            );
             let mut w = world_of(&pickup("[300,16,300]", &kit));
             let mut s = PlaySession::start(&mut w).unwrap();
             for _ in 0..60 {
@@ -2455,20 +2547,14 @@ mod tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
         assert!(s.players.keys.contains("red_key"));
-        assert_eq!(
-            s.players.hud.hud_key_name.as_deref(),
-            Some("red_key")
-        );
+        assert_eq!(s.players.hud.hud_key_name.as_deref(), Some("red_key"));
         s.stop(&mut w);
 
         let gun = pickup("[0,48,4]", r#""collect_type":"item","collect_item":"gun2""#);
         let mut w = world_of(&gun);
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, false);
-        assert_eq!(
-            s.players.hud.hud_message,
-            "Collected Shotgun"
-        );
+        assert_eq!(s.players.hud.hud_message, "Collected Shotgun");
         assert_eq!(s.players.arms.active_id(), Some("gun2"));
         assert_eq!(s.players.arms.ammo, 8);
         assert!(s.players.arms.switching());
@@ -2511,10 +2597,7 @@ mod tests {
         assert_eq!(s.players.arms.ammo, 0);
         step(&mut s, &mut w, true);
         assert_eq!(s.players.arms.ammo, 4);
-        assert_eq!(
-            s.players.hud.hud_message,
-            "[RMB] Collect Ammo"
-        );
+        assert_eq!(s.players.hud.hud_message, "[RMB] Collect Ammo");
         step(&mut s, &mut w, true);
         assert_eq!(s.players.arms.ammo, 4, "the one behind is not in view");
         s.stop(&mut w);
@@ -2802,7 +2885,10 @@ mod tests {
         step(&mut s, &mut w, true);
         assert_eq!(s.players.hands.held_thing(), Some(h));
         step(&mut s, &mut w, false);
-        assert!(!s.players.arms.shot_ready(s.clock), "lowered for the held body");
+        assert!(
+            !s.players.arms.shot_ready(s.clock),
+            "lowered for the held body"
+        );
         assert!(s.click());
         step(&mut s, &mut w, false);
         assert_eq!(s.players.hands.held, None);
@@ -3098,7 +3184,11 @@ mod tests {
         let h = w.brushes.handle(1);
         let went = walk_holding(&mut s, &mut w, 150);
         assert_eq!(went, [ObjectRef::Brush(h)]);
-        assert!(s.players.body.pos.x > 600.0, "through: {:?}", s.players.body.pos);
+        assert!(
+            s.players.body.pos.x > 600.0,
+            "through: {:?}",
+            s.players.body.pos
+        );
         assert_eq!(s.players.hands.held, Some(ObjectRef::Brush(h)));
         let row = s.props.row_of_brush(h).unwrap();
         assert!(s.props.soma.is_held(row));
@@ -3153,7 +3243,11 @@ mod tests {
                 },
             );
         }
-        assert!(s.players.body.pos.x > 500.0, "through: {:?}", s.players.body.pos);
+        assert!(
+            s.players.body.pos.x > 500.0,
+            "through: {:?}",
+            s.players.body.pos
+        );
         s.stop(&mut w);
     }
 

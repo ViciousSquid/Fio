@@ -84,11 +84,18 @@ mod probe {
     /// Every thread of the process: (id, name, CPU seconds).
     pub(crate) fn threads_cpu() -> Vec<(u32, String, f64)> {
         let mut out = Vec::new();
-        let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return out };
+        let Ok(dir) = std::fs::read_dir("/proc/self/task") else {
+            return out;
+        };
         for e in dir.flatten() {
-            let Some(tid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let Some(tid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
             let base = e.path();
-            let name = std::fs::read_to_string(base.join("comm")).unwrap_or_default().trim().to_string();
+            let name = std::fs::read_to_string(base.join("comm"))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             let ns = std::fs::read_to_string(base.join("schedstat"))
                 .ok()
                 .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
@@ -116,7 +123,10 @@ mod probe {
 mod probe {
     extern "C" {
         // <mach/mach_port.h>; not in libc.
-        fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> libc::kern_return_t;
+        fn mach_port_deallocate(
+            task: libc::mach_port_t,
+            name: libc::mach_port_t,
+        ) -> libc::kern_return_t;
     }
 
     fn secs(t: libc::time_value_t) -> f64 {
@@ -125,7 +135,10 @@ mod probe {
 
     /// CPU seconds the calling thread has used.
     pub(crate) fn thread_cpu_s() -> f64 {
-        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
         // SAFETY: a valid out-pointer for the calling thread's clock.
         if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } != 0 {
             return 0.0;
@@ -162,7 +175,9 @@ mod probe {
                 if pt != 0 as libc::pthread_t {
                     let mut buf = [0 as libc::c_char; 64];
                     if libc::pthread_getname_np(pt, buf.as_mut_ptr(), buf.len()) == 0 {
-                        name = std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned();
+                        name = std::ffi::CStr::from_ptr(buf.as_ptr())
+                            .to_string_lossy()
+                            .into_owned();
                     }
                 }
                 if name.is_empty() && i == 0 {
@@ -252,7 +267,9 @@ fn stats(v: &[f64]) -> Value {
 
 /// Thread names without their running number (`fio-par-3` -> `fio-par`).
 fn thread_kind(name: &str) -> String {
-    name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches(['-', ':', '_']).to_string()
+    name.trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches(['-', ':', '_'])
+        .to_string()
 }
 
 fn write(path: &PathBuf, v: &Value) {
@@ -268,10 +285,22 @@ impl App {
     pub(crate) fn run_suite(&mut self, el: &ActiveEventLoop, o: SuiteOpts) {
         let mut out = Map::new();
         out.insert("engine", Value::Str("rust".into()));
-        out.insert("map", Value::Str(o.map.file_name().unwrap_or_default().to_string_lossy().into()));
+        out.insert(
+            "map",
+            Value::Str(
+                o.map
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into(),
+            ),
+        );
         if let Some(g) = self.gfx_home() {
             let info = &g.adapter_info;
-            out.insert("adapter", Value::Str(format!("{} ({:?})", info.name, info.backend)));
+            out.insert(
+                "adapter",
+                Value::Str(format!("{} ({:?})", info.name, info.backend)),
+            );
         }
         out.insert("renderer", Value::Str(self.renderer.name().into()));
         out.insert("brushes", Value::Int(self.ed.world.brushes.len() as i64));
@@ -285,7 +314,8 @@ impl App {
         for _ in 0..3 {
             let t = Instant::now();
             let registry = fio_editor::default_registry(Some(&self.root));
-            let Ok(mut ed) = fio_editor::Editor::open(&o.map, registry, crate::new_context()) else {
+            let Ok(mut ed) = fio_editor::Editor::open(&o.map, registry, crate::new_context())
+            else {
                 eprintln!("fio-app: {} did not open", o.map.display());
                 el.exit();
                 return;
@@ -315,7 +345,9 @@ impl App {
             let t = Instant::now();
             match self.ed.map_text(false) {
                 Ok((text, stamps)) => {
-                    if let Err(e) = fio_format::fileio::commit_map_texts(&tmp, &text, stamps.as_ref()) {
+                    if let Err(e) =
+                        fio_format::fileio::commit_map_texts(&tmp, &text, stamps.as_ref())
+                    {
                         eprintln!("fio-app: save: {e}");
                     }
                 }
@@ -361,7 +393,11 @@ impl App {
                 .map(|(idx, (kind, v))| {
                     v.center[0] += 2.0;
                     v.center[1] += 1.0;
-                    ViewJob::D2 { slot: 1 + idx, pool: idx, u: self.view2d_uniform(*kind, v, 1.0) }
+                    ViewJob::D2 {
+                        slot: 1 + idx,
+                        pool: idx,
+                        u: self.view2d_uniform(*kind, v, 1.0),
+                    }
                 })
                 .collect();
             if let Some(g) = self.gfx_home() {
@@ -389,7 +425,12 @@ impl App {
             for i in 0..(30 + u64::from(o.frames)) {
                 let (left, dx, fire) = script(i);
                 let input = TickInput {
-                    keys: Held { forward: true, left, ..Default::default() }.to_keys(),
+                    keys: Held {
+                        forward: true,
+                        left,
+                        ..Default::default()
+                    }
+                    .to_keys(),
                     mouse: (dx, 0.0),
                     shoot: fire,
                     ..Default::default()
@@ -401,7 +442,8 @@ impl App {
                 let tick = ms(t);
                 let t = Instant::now();
                 self.sync_scene();
-                let cam = crate::camera_from_eye(&self.session.as_ref().expect("playing").eye_now());
+                let cam =
+                    crate::camera_from_eye(&self.session.as_ref().expect("playing").eye_now());
                 if let Some(g) = self.gfx_home() {
                     g.bench_views(&[ViewJob::D3(cam)]);
                 }
@@ -446,7 +488,9 @@ impl App {
     /// `--play-audit`: after a frame, its time; then wait for the next
     /// 60 Hz slot. Ends the run (report, exit) when the time is up.
     pub(crate) fn audit_frame(&mut self, el: &ActiveEventLoop, frame_start: Instant) -> bool {
-        let Some(a) = self.audit.as_mut() else { return false };
+        let Some(a) = self.audit.as_mut() else {
+            return false;
+        };
         let now = Instant::now();
         if a.started.is_none() {
             if now >= a.settle_until {
@@ -479,7 +523,9 @@ impl App {
 
     fn finish_audit(&mut self, el: &ActiveEventLoop) {
         let Some(a) = self.audit.take() else { return };
-        let Some((t0, cpu0, ticks0)) = a.started else { return };
+        let Some((t0, cpu0, ticks0)) = a.started else {
+            return;
+        };
         let seconds = t0.elapsed().as_secs_f64();
         self.render_home();
         let cpu1 = threads_cpu();
@@ -489,7 +535,11 @@ impl App {
         let mut kinds: Vec<(String, f64)> = Vec::new();
         for (tid, name, s1) in &cpu1 {
             let s0 = cpu0.iter().find(|(t, _, _)| t == tid).map_or(0.0, |x| x.2);
-            let kind = if name == "fio-app" { "main".to_string() } else { thread_kind(name) };
+            let kind = if name == "fio-app" {
+                "main".to_string()
+            } else {
+                thread_kind(name)
+            };
             match kinds.iter_mut().find(|(k, _)| *k == kind) {
                 Some((_, v)) => *v += (s1 - s0) / seconds,
                 None => kinds.push((kind, (s1 - s0) / seconds)),
@@ -506,12 +556,25 @@ impl App {
         let mut out = Map::new();
         out.insert("engine", Value::Str("rust".into()));
         out.insert("renderer", Value::Str(self.renderer.name().into()));
-        out.insert("map", Value::Str(a.opts.map.file_name().unwrap_or_default().to_string_lossy().into()));
+        out.insert(
+            "map",
+            Value::Str(
+                a.opts
+                    .map
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into(),
+            ),
+        );
         out.insert("seconds", num(seconds));
         out.insert("played", Value::Bool(self.playing()));
         if let Some(g) = self.gfx.as_ref() {
             let [w, h] = g.view_size(0);
-            out.insert("view_3d", Value::Array(vec![Value::Int(w.into()), Value::Int(h.into())]));
+            out.insert(
+                "view_3d",
+                Value::Array(vec![Value::Int(w.into()), Value::Int(h.into())]),
+            );
         }
         out.insert("load_s", num(a.opts.load_s));
         let mut rss = Map::new();
@@ -519,11 +582,17 @@ impl App {
         rss.insert("loaded", num(a.opts.rss_loaded));
         rss.insert("playing", num(rss_playing));
         rss.insert("peak", num(mem_mb().1));
-        rss.insert("timeline", Value::Array(a.rss_timeline.iter().map(|v| num(*v)).collect()));
+        rss.insert(
+            "timeline",
+            Value::Array(a.rss_timeline.iter().map(|v| num(*v)).collect()),
+        );
         out.insert("rss_mb", Value::Object(rss));
         out.insert("cpu_cores_total", num(total));
         out.insert("cpu_cores_by_thread", Value::Object(by_thread));
-        out.insert("ticks_per_s", num(ticks1.saturating_sub(ticks0) as f64 / seconds));
+        out.insert(
+            "ticks_per_s",
+            num(ticks1.saturating_sub(ticks0) as f64 / seconds),
+        );
         out.insert("paints_per_s", num(paints.len() as f64 / seconds));
         let mut p = Map::new();
         p.insert("p50", num(pct(&paints, 0.5)));

@@ -3,8 +3,8 @@
 //! go, so that it can be used on another thread. Furniture (models, props)
 //! and curves are not looked at.
 
-use crate::doc::{Link, LinkKind, Mesh};
 use crate::body::{self, Block, Walls, Way};
+use crate::doc::{Link, LinkKind, Mesh};
 use crate::ride::{reach, Line};
 use crate::{mix, P3};
 use fio_geometry::kinds::{self, PASS_MONSTERS};
@@ -40,7 +40,15 @@ pub struct Solid {
 
 impl Solid {
     fn block(&self) -> Block<'_> {
-        Block { lo: self.lo, hi: self.hi, planes: &self.planes, is_door: self.is_door, is_mover: self.is_mover, id: &self.id, row: 0 }
+        Block {
+            lo: self.lo,
+            hi: self.hi,
+            planes: &self.planes,
+            is_door: self.is_door,
+            is_mover: self.is_mover,
+            id: &self.id,
+            row: 0,
+        }
     }
 
     pub fn centre(&self) -> P3 {
@@ -116,7 +124,10 @@ fn on(m: &Map, key: &str) -> bool {
 }
 
 fn number(m: &Map, key: &str, or: f64) -> f64 {
-    m.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(or)
+    m.get(key)
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(or)
 }
 
 /// The most squares one solid is filed in: a brush 65536 across.
@@ -129,17 +140,31 @@ fn cell(v: f64) -> i64 {
 /// A monster's body as navigation has it, wide and tall, from its sprite's
 /// size: the standard person (128 by 192) is 64 wide and 96 tall.
 pub fn body_of(props: &Map) -> (f64, f64) {
-    let side = |key: &str, or: f64| Some(number(props, key, or)).filter(|v| *v > 0.0).unwrap_or(or);
+    let side = |key: &str, or: f64| {
+        Some(number(props, key, or))
+            .filter(|v| *v > 0.0)
+            .unwrap_or(or)
+    };
     let flying = text(props, "monster_type") == "flying";
-    (side("sprite_width", if flying { 160.0 } else { 128.0 }) * 0.5, side("sprite_height", if flying { 160.0 } else { 192.0 }) * 0.5)
+    (
+        side("sprite_width", if flying { 160.0 } else { 128.0 }) * 0.5,
+        side("sprite_height", if flying { 160.0 } else { 192.0 }) * 0.5,
+    )
 }
 
 /// The way a portal faces (`portal_transform.basis_from_rotation`).
 fn facing(props: &Map) -> P3 {
-    let r = props.get("rotation").and_then(Value::as_vec3).unwrap_or_else(|| [number(props, "angle", 0.0), 0.0, 0.0]);
+    let r = props
+        .get("rotation")
+        .and_then(Value::as_vec3)
+        .unwrap_or_else(|| [number(props, "angle", 0.0), 0.0, 0.0]);
     let (yaw, pitch) = (r[0].to_radians(), r[1].to_radians());
     let cp = fio_math::det::cos(pitch);
-    [fio_math::det::sin(yaw) * cp, -fio_math::det::sin(pitch), fio_math::det::cos(yaw) * cp]
+    [
+        fio_math::det::sin(yaw) * cp,
+        -fio_math::det::sin(pitch),
+        fio_math::det::cos(yaw) * cp,
+    ]
 }
 
 fn portal_on(props: &Map) -> bool {
@@ -174,7 +199,11 @@ pub fn portals_of(world: &World) -> Vec<Portal> {
             width: number(p, "width", 128.0).max(16.0),
             height: number(p, "height", 256.0).max(16.0),
             on: portal_on(p),
-            to: if target.is_empty() { None } else { of_name(target) },
+            to: if target.is_empty() {
+                None
+            } else {
+                of_name(target)
+            },
         }
     };
     portals().map(portal).collect()
@@ -182,7 +211,12 @@ pub fn portals_of(world: &World) -> Vec<Portal> {
 
 impl std::fmt::Debug for Scene {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Scene({} solids, {} portals)", self.solids.len(), self.portals.len())
+        write!(
+            f,
+            "Scene({} solids, {} portals)",
+            self.solids.len(),
+            self.portals.len()
+        )
     }
 }
 
@@ -192,10 +226,18 @@ impl Scene {
     pub fn of(world: &World, terrain: Option<Arc<dyn Terrain>>) -> Scene {
         let solver = fio_geometry::GeoCache::new();
         let b = &world.brushes;
-        let mut scene = Scene { portals: portals_of(world), terrain: terrain.filter(|t| t.is_solid()), ..Default::default() };
+        let mut scene = Scene {
+            portals: portals_of(world),
+            terrain: terrain.filter(|t| t.is_solid()),
+            ..Default::default()
+        };
         for r in 0..b.len() {
             let rec = &b.records[r];
-            if !matches!(classify::filing(rec, true), classify::Filing::Static | classify::Filing::Moving) || on(rec, "disabled") {
+            if !matches!(
+                classify::filing(rec, true),
+                classify::Filing::Static | classify::Filing::Moving
+            ) || on(rec, "disabled")
+            {
                 continue;
             }
             if kinds::passes_mask(rec) & PASS_MONSTERS != 0 {
@@ -208,7 +250,10 @@ impl Scene {
             };
             let is_door = on(rec, "is_door");
             let is_mover = !is_door && on(rec, "is_mover");
-            let (lo, hi) = ([c.bounds[0], c.bounds[1], c.bounds[2]], [c.bounds[3], c.bounds[4], c.bounds[5]]);
+            let (lo, hi) = (
+                [c.bounds[0], c.bounds[1], c.bounds[2]],
+                [c.bounds[3], c.bounds[4], c.bounds[5]],
+            );
             if lo.iter().chain(&hi).any(|v| !v.is_finite()) {
                 continue;
             }
@@ -220,9 +265,17 @@ impl Scene {
                 planes,
                 is_door,
                 is_mover,
-                key: if is_door && on(rec, "door_needs_key") { text(rec, "door_key_name").to_string() } else { String::new() },
+                key: if is_door && on(rec, "door_needs_key") {
+                    text(rec, "door_key_name").to_string()
+                } else {
+                    String::new()
+                },
                 locked: is_door && on(rec, "door_locked"),
-                line: if is_mover { Line::of(world, rec, mix(lo, hi, 0.5)) } else { Line::default() },
+                line: if is_mover {
+                    Line::of(world, rec, mix(lo, hi, 0.5))
+                } else {
+                    Line::default()
+                },
             });
         }
         scene
@@ -230,8 +283,17 @@ impl Scene {
 
     fn add(&mut self, solid: Solid) {
         let at = self.solids.len();
-        let (x0, x1, z0, z1) = (cell(solid.lo[0]), cell(solid.hi[0]), cell(solid.lo[2]), cell(solid.hi[2]));
-        if (x1.saturating_sub(x0)).saturating_add(1).saturating_mul(z1.saturating_sub(z0).saturating_add(1)) > MOST_CELLS {
+        let (x0, x1, z0, z1) = (
+            cell(solid.lo[0]),
+            cell(solid.hi[0]),
+            cell(solid.lo[2]),
+            cell(solid.hi[2]),
+        );
+        if (x1.saturating_sub(x0))
+            .saturating_add(1)
+            .saturating_mul(z1.saturating_sub(z0).saturating_add(1))
+            > MOST_CELLS
+        {
             self.vast.push(at as u32);
         } else {
             for x in x0..=x1 {
@@ -255,11 +317,21 @@ impl Scene {
 
     fn near(&self, lo: P3, hi: P3) -> impl Iterator<Item = &Solid> + '_ {
         let (x0, x1, z0, z1) = (cell(lo[0]), cell(hi[0]), cell(lo[2]), cell(hi[2]));
-        (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z))).flat_map(move |at| {
-            // One in several squares answers in the first of them only.
-            let first = move |s: &&Solid| at.0 == cell(s.lo[0]).max(x0) && at.1 == cell(s.lo[2]).max(z0);
-            self.cells.get(&at).into_iter().flatten().map(|&i| &self.solids[i as usize]).filter(first)
-        }).chain(self.vast.iter().map(|&i| &self.solids[i as usize]))
+        (x0..=x1)
+            .flat_map(move |x| (z0..=z1).map(move |z| (x, z)))
+            .flat_map(move |at| {
+                // One in several squares answers in the first of them only.
+                let first = move |s: &&Solid| {
+                    at.0 == cell(s.lo[0]).max(x0) && at.1 == cell(s.lo[2]).max(z0)
+                };
+                self.cells
+                    .get(&at)
+                    .into_iter()
+                    .flatten()
+                    .map(|&i| &self.solids[i as usize])
+                    .filter(first)
+            })
+            .chain(self.vast.iter().map(|&i| &self.solids[i as usize]))
     }
 
     /// The height of the floor under `at`: the highest one no more than `up`
@@ -294,16 +366,31 @@ impl Scene {
 
     /// The mover that takes someone from beside `a` to beside `b`.
     pub fn carrier(&self, mesh: &Mesh, a: P3, b: P3) -> Option<&Solid> {
-        self.solids.iter().find(|s| s.is_mover && self.ride(mesh, s, a, b).is_some())
+        self.solids
+            .iter()
+            .find(|s| s.is_mover && self.ride(mesh, s, a, b).is_some())
     }
 
     /// Where a portal's node goes: on the floor in front of it.
     pub fn portal_front(&self, portal: &Portal) -> P3 {
         let [nx, _, nz] = portal.normal;
         let flat = (nx * nx + nz * nz).sqrt();
-        let n = if flat > 1e-3 { [portal.normal[0] / flat, portal.normal[2] / flat] } else { [0.0, 0.0] };
-        let at = [portal.pos[0] + n[0] * PORTAL_FRONT, portal.pos[1], portal.pos[2] + n[1] * PORTAL_FRONT];
-        [at[0], self.floor(at, 0.0).unwrap_or(portal.pos[1] - portal.height * 0.5), at[2]]
+        let n = if flat > 1e-3 {
+            [portal.normal[0] / flat, portal.normal[2] / flat]
+        } else {
+            [0.0, 0.0]
+        };
+        let at = [
+            portal.pos[0] + n[0] * PORTAL_FRONT,
+            portal.pos[1],
+            portal.pos[2] + n[1] * PORTAL_FRONT,
+        ];
+        [
+            at[0],
+            self.floor(at, 0.0)
+                .unwrap_or(portal.pos[1] - portal.height * 0.5),
+            at[2],
+        ]
     }
 
     /// What a portal link is now, from the portals it follows. `None`: it is
@@ -315,10 +402,15 @@ impl Scene {
     /// Whether a link can be taken by a body of its mesh's size: as it is
     /// drawn, or through what it goes through.
     pub fn link_works(&self, mesh: &Mesh, link: &Link) -> bool {
-        let Some((a, b)) = mesh.ends(link) else { return false };
+        let Some((a, b)) = mesh.ends(link) else {
+            return false;
+        };
         match link.kind {
             LinkKind::Portal => self.portal_link(link).is_some_and(|p| p.fits(mesh)),
-            LinkKind::Mover => self.solid(&link.object).is_some_and(|s| s.is_mover && (self.ride(mesh, s, a, b).is_some() || self.ride(mesh, s, b, a).is_some())),
+            LinkKind::Mover => self.solid(&link.object).is_some_and(|s| {
+                s.is_mover
+                    && (self.ride(mesh, s, a, b).is_some() || self.ride(mesh, s, b, a).is_some())
+            }),
             _ => {
                 let way = self.way(mesh, a, b);
                 way.clear && (link.one_way || way.drop == 0.0)
@@ -333,7 +425,9 @@ impl Scene {
     /// that is blocked, stay as they are.
     pub fn read_link(&self, mesh: &Mesh, link: &Link) -> Link {
         let mut out = link.clone();
-        let Some((a, b)) = mesh.ends(link).filter(|_| link.kind != LinkKind::Portal) else { return out };
+        let Some((a, b)) = mesh.ends(link).filter(|_| link.kind != LinkKind::Portal) else {
+            return out;
+        };
         let mut way = self.way(mesh, a, b);
         if !way.clear {
             way = self.way(mesh, b, a);
@@ -376,7 +470,10 @@ pub fn portal_link(portals: &[Portal], link: &Link) -> Option<PortalLink> {
 }
 
 /// The same, a portal found by its UUID with `find`.
-pub(crate) fn portal_link_by<'a>(find: impl Fn(&str) -> Option<&'a Portal>, link: &Link) -> Option<PortalLink> {
+pub(crate) fn portal_link_by<'a>(
+    find: impl Fn(&str) -> Option<&'a Portal>,
+    link: &Link,
+) -> Option<PortalLink> {
     if link.kind != LinkKind::Portal {
         return None;
     }

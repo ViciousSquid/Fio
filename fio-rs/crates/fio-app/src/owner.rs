@@ -114,7 +114,10 @@ impl App {
         if !self.ed.texture_lock {
             for name in self.ed.natural_textures() {
                 if !self.ed.texture_sizes.contains_key(&name) {
-                    let size = crate::ui::surface_inspector_ui::texture_size(self.scene.textures.as_mut(), Some(&name));
+                    let size = crate::ui::surface_inspector_ui::texture_size(
+                        self.scene.textures.as_mut(),
+                        Some(&name),
+                    );
                     self.ed.texture_sizes.insert(name, size);
                 }
             }
@@ -236,7 +239,9 @@ impl App {
         for (c, o) in outcomes {
             if matches!(c, C::Clone { .. } | C::Paste) && self.ed.copies_refused > 0 {
                 let said = "Only one of this entity is allowed per map - not copied.";
-                self.ui.console.toast(fio_app::console::ToastLevel::Error, said, None);
+                self.ui
+                    .console
+                    .toast(fio_app::console::ToastLevel::Error, said, None);
             }
             let status = match (&c, &o) {
                 (C::Delete, O::Count(n)) => Some(format!("Deleted {n}")),
@@ -245,7 +250,8 @@ impl App {
                     self.ui.flash_brushes(v);
                     Some(format!("Cloned {}", v.len()))
                 }
-                (C::CloneCarry { .. }, O::Made(v)) => (!v.is_empty()).then(|| "Cloned — move the cursor and click to place (Esc cancels)".into()),
+                (C::CloneCarry { .. }, O::Made(v)) => (!v.is_empty())
+                    .then(|| "Cloned — move the cursor and click to place (Esc cancels)".into()),
                 (C::Paste, O::Made(v)) => {
                     self.ui.flash_brushes(v);
                     Some(format!("Pasted {}", v.len()))
@@ -256,7 +262,9 @@ impl App {
                 (_, O::Toast(m)) => {
                     // `show_toast(..., is_error=True)`: a card in the console.
                     if let (C::Curve(_), Err(m)) = (&c, m) {
-                        self.ui.console.toast(fio_app::console::ToastLevel::Error, m, None);
+                        self.ui
+                            .console
+                            .toast(fio_app::console::ToastLevel::Error, m, None);
                     }
                     Some(m.as_ref().unwrap_or_else(|e| e).clone())
                 }
@@ -268,7 +276,9 @@ impl App {
                 (C::PlaceEntity { class, .. }, O::Placed(r)) => Some(match r {
                     Ok(_) => format!("Placed {class}"),
                     Err(e) if e == fio_editor::editor::ONLY_ONE => {
-                        self.ui.console.toast(fio_app::console::ToastLevel::Error, e, None);
+                        self.ui
+                            .console
+                            .toast(fio_app::console::ToastLevel::Error, e, None);
                         e.clone()
                     }
                     Err(e) => format!("Place {class} failed: {e}"),

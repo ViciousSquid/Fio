@@ -375,7 +375,8 @@ impl GuiScreens {
                         {
                             continue;
                         }
-                        let frame = gui::brush_face_frame(rec, face, None, &self.solver, now.as_ref());
+                        let frame =
+                            gui::brush_face_frame(rec, face, None, &self.solver, now.as_ref());
                         if let Some(frame) = frame {
                             out.push(Face {
                                 carrier,
@@ -393,7 +394,8 @@ impl GuiScreens {
                 if !gui::carries_layouts(rec) {
                     return out;
                 }
-                let light = aux_lights::brush_screens_emit(rec).then(|| aux_lights::screen_settings(rec));
+                let light =
+                    aux_lights::brush_screens_emit(rec).then(|| aux_lights::screen_settings(rec));
                 for face in gui::brush_gui_faces(rec) {
                     let layout = gui::layout_for(rec, &face);
                     if self.play && layout.is_some_and(on_screen) {
@@ -442,7 +444,11 @@ impl GuiScreens {
                         fio_geometry::py::py_str(v).trim().to_lowercase() == "terminal"
                     });
                 let (basis, pos) = self.poses.get(&h.slot).copied().unwrap_or_else(|| {
-                    gui_models::placement_of(props, world.things.pos[r].to_array(), Default::default())
+                    gui_models::placement_of(
+                        props,
+                        world.things.pos[r].to_array(),
+                        Default::default(),
+                    )
                 });
                 for s in screens.iter() {
                     let layout = held
@@ -466,7 +472,8 @@ impl GuiScreens {
                         over: Over::of(layout.as_ref(), self.play),
                         layout,
                         frame,
-                        light: aux_lights::prop_emits(props, s.emissive).then(|| aux_lights::screen_settings(props)),
+                        light: aux_lights::prop_emits(props, s.emissive)
+                            .then(|| aux_lights::screen_settings(props)),
                         range: (0, 0),
                     });
                 }
@@ -625,7 +632,8 @@ impl GuiScreens {
                 }
                 let layout = f.layout.as_deref();
                 for (i, range) in &mut f.over.moving {
-                    let e = layout.and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
+                    let e = layout
+                        .and_then(|l| Some((l, gui::elements(l).get(*i as usize)?.as_object()?)));
                     if let Some((l, e)) = e {
                         *range = (self.verts.len() as u32, 6);
                         push_quad(&mut self.verts, &f.frame, element_uv(l, e));
@@ -734,15 +742,25 @@ impl GuiScreens {
         // The emissive ones, for the light they give.
         let mut seen = 0;
         let mut fresh = changed;
-        for f in self.order.iter().filter_map(|s| self.carriers.get(s)).flatten() {
+        for f in self
+            .order
+            .iter()
+            .filter_map(|s| self.carriers.get(s))
+            .flatten()
+        {
             let Some(settings) = f.light else { continue };
             let (layout, views) = match f.shows {
                 Shows::Dark => continue,
                 Shows::Terminal => (self.terminal.clone(), self.terminal_views.clone()),
                 Shows::Own => {
-                    let Some(layout) = f.layout.clone() else { continue };
+                    let Some(layout) = f.layout.clone() else {
+                        continue;
+                    };
                     let views = shown_views(&layout, play, &self.empty, &self.lock_views, || {
-                        views.faces.get(&(f.carrier, f.face.clone())).map(|v| v.views.clone())
+                        views
+                            .faces
+                            .get(&(f.carrier, f.face.clone()))
+                            .map(|v| v.views.clone())
                     });
                     (layout, views)
                 }
@@ -761,7 +779,12 @@ impl GuiScreens {
                 _ => {
                     fresh = true;
                     self.emitters.truncate(seen);
-                    self.emitters.push(GuiEmitter { frame: f.frame.clone(), settings, layout, views });
+                    self.emitters.push(GuiEmitter {
+                        frame: f.frame.clone(),
+                        settings,
+                        layout,
+                        views,
+                    });
                 }
             }
             seen += 1;
@@ -810,7 +833,10 @@ impl GuiScreens {
                             continue;
                         };
                         let v = shown_views(&layout, play, &self.empty, &self.lock_views, || {
-                            views.faces.get(&(f.carrier, f.face.clone())).map(|v| v.views.clone())
+                            views
+                                .faces
+                                .get(&(f.carrier, f.face.clone()))
+                                .map(|v| v.views.clone())
                         });
                         (PictureKey::Face(f.carrier, f.face.clone()), layout, v)
                     }
@@ -876,7 +902,8 @@ impl GuiScreens {
                 // Only a board's text changed: its flaps are drawn over it.
                 let boards = w.over.as_ref().is_some_and(|(_, o)| !o.boards.is_empty());
                 let held = self.baked.get_mut(&w.key).filter(|_| boards);
-                if let Some(held) = held.filter(|(l, v)| but_for_boards(l, v, &w.layout, &w.views)) {
+                if let Some(held) = held.filter(|(l, v)| but_for_boards(l, v, &w.layout, &w.views))
+                {
                     *held = (w.layout.clone(), w.views.clone());
                     fresh = true;
                 }
@@ -906,7 +933,8 @@ impl GuiScreens {
             }
             put(&mut self.uploads, &w.key, pictures);
             let films = self.baker.films(&w.layout, &w.views);
-            self.films.baked(&w.key, (w.layout.clone(), w.views.clone()), films, now);
+            self.films
+                .baked(&w.key, (w.layout.clone(), w.views.clone()), films, now);
             self.animating |= self.films.plays(&w.key);
             self.baked
                 .insert(w.key.clone(), (w.layout.clone(), w.views.clone()));
@@ -926,7 +954,13 @@ impl GuiScreens {
                 &w.views,
                 if w.focused { focus.as_ref() } else { None },
             );
-            let draw = |picture, (first, count), flaps, uniform| Draw { picture, first, count, flaps, uniform };
+            let draw = |picture, (first, count), flaps, uniform| Draw {
+                picture,
+                first,
+                count,
+                flaps,
+                uniform,
+            };
             let Some((frame, over)) = &w.over else {
                 draws.push(draw(w.key.clone(), w.range, false, uniform));
                 continue;
@@ -937,7 +971,9 @@ impl GuiScreens {
             uniform.hover = [-1.0; 4];
             let own = self.elements.get(&w.key);
             for &(i, range) in &over.moving {
-                let e = gui::elements(&w.layout).get(i as usize).and_then(Value::as_object);
+                let e = gui::elements(&w.layout)
+                    .get(i as usize)
+                    .and_then(Value::as_object);
                 let (Some(e), true) = (e, own.is_some_and(|o| o.contains(&i))) else {
                     continue;
                 };
@@ -952,11 +988,17 @@ impl GuiScreens {
                 }
             }
             for &i in &over.boards {
-                let PictureKey::Face(carrier, face) = &w.key else { continue };
-                let e = gui::elements(&w.layout).get(i as usize).and_then(Value::as_object);
+                let PictureKey::Face(carrier, face) = &w.key else {
+                    continue;
+                };
+                let e = gui::elements(&w.layout)
+                    .get(i as usize)
+                    .and_then(Value::as_object);
                 let shown = w.views.get(i as usize).is_some_and(|v| v.shown);
                 let motion = motions.get(&(*carrier, face.clone(), i));
-                let (Some(e), Some(motion), true) = (e, motion, shown) else { continue };
+                let (Some(e), Some(motion), true) = (e, motion, shown) else {
+                    continue;
+                };
                 let (flap, ink) = gui_bake::flap_colours(e);
                 let atlas = PictureKey::Flaps(flap, ink);
                 match self.atlases.get(&atlas) {
@@ -989,7 +1031,15 @@ impl GuiScreens {
                     let first = self.boards[..n].last().map_or(0, |(_, (f, c))| f + c);
                     self.boards.truncate(n);
                     self.flap_verts.truncate(first as usize);
-                    gui_flap::board_quads(&mut self.flap_verts, frame, &w.layout, e, motion, clock, board_eye);
+                    gui_flap::board_quads(
+                        &mut self.flap_verts,
+                        frame,
+                        &w.layout,
+                        e,
+                        motion,
+                        clock,
+                        board_eye,
+                    );
                     let count = self.flap_verts.len() as u32 - first;
                     self.boards.push((state.clone(), (first, count)));
                     self.flaps_version += 1;
@@ -1075,7 +1125,10 @@ fn element_uv(layout: &Map, e: &Map) -> [f64; 4] {
 
 /// Whether two states of a screen are the same but for its boards' texts.
 fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> bool {
-    let board = |e: &Value| e.as_object().is_some_and(|e| gui::kind_of(e) == "flapboard");
+    let board = |e: &Value| {
+        e.as_object()
+            .is_some_and(|e| gui::kind_of(e) == "flapboard")
+    };
     let (ae, be) = (gui::elements(a), gui::elements(b));
     let without = |m: &Map| {
         let mut m = m.clone();
@@ -1091,10 +1144,14 @@ fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> b
     };
     ae.len() == be.len()
         && av.len() == bv.len()
-        && ae.iter().zip(be).all(|(x, y)| x == y || (board(x) && board(y) && bare(x) == bare(y)))
-        && ae.iter().zip(av.iter().zip(bv)).all(|(e, (x, y))| {
-            x == y || (board(e) && x.shown == y.shown)
-        })
+        && ae
+            .iter()
+            .zip(be)
+            .all(|(x, y)| x == y || (board(x) && board(y) && bare(x) == bare(y)))
+        && ae
+            .iter()
+            .zip(av.iter().zip(bv))
+            .all(|(e, (x, y))| x == y || (board(e) && x.shown == y.shown))
         && without(a) == without(b)
 }
 
@@ -1149,7 +1206,11 @@ fn push_quad(out: &mut Vec<GuiVertex>, frame: &FaceFrame, [u0, v0, u1, v1]: [f64
     let corner = |u: f64, v: f64, uv: [f32; 2]| {
         let p = frame.point(u, v);
         let at = |k: usize| (p[k] + frame.normal[k] * LIFT * 1.5) as f32;
-        GuiVertex { pos: [at(0), at(1), at(2)], uv, shade: 1.0 }
+        GuiVertex {
+            pos: [at(0), at(1), at(2)],
+            uv,
+            shade: 1.0,
+        }
     };
     let c = [
         corner(u0, v0, [0.0, 0.0]),
@@ -1313,7 +1374,9 @@ mod tests {
         let mut w = world(&text);
         let mut p = PlaySession::start(&mut w).unwrap();
         let mut s = GuiScreens::new(&dir);
-        let n = s.derive(&w, ObjectRef::Brush(w.brushes.handle(0)), None)[0].frame.normal;
+        let n = s.derive(&w, ObjectRef::Brush(w.brushes.handle(0)), None)[0]
+            .frame
+            .normal;
         let eye = [n[0] * 300.0, 100.0 + n[1] * 300.0, n[2] * 300.0];
         let mut shown = |w: &mut World, p: &mut PlaySession, now: f64, colour: Option<usize>| {
             let mut seen = false;
@@ -1328,7 +1391,9 @@ mod tests {
                     let whole = |c: [u8; 3]| pic.px.chunks_exact(4).all(|q| q[..3] == c);
                     match colour {
                         Some(c) if whole(crate::gui_film::tests::COLOURS[c]) => seen = true,
-                        None if !crate::gui_film::tests::COLOURS.iter().any(|c| whole(*c)) => seen = true,
+                        None if !crate::gui_film::tests::COLOURS.iter().any(|c| whole(*c)) => {
+                            seen = true
+                        }
                         _ => {}
                     }
                 }
@@ -1419,7 +1484,9 @@ mod tests {
             let turn = p.gameplay.state.rotations.items()[0].turn();
             let props = &w.things.props[1];
             let want = gui_models::placement_of(props, [0.0, 50.0, 0.0], turn);
-            let screens = s.models.get(&mut s.assets, "assets/models/1970s/Terminal_70s.obj");
+            let screens = s
+                .models
+                .get(&mut s.assets, "assets/models/1970s/Terminal_70s.obj");
             let want = gui_models::screen_frame(&screens[0], want.0, want.1, None).unwrap();
             if normals.len() > 1 {
                 let f = s.faces().next().unwrap();

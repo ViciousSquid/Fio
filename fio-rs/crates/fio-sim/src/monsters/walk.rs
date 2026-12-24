@@ -26,7 +26,16 @@ impl Monsters {
         speed: f64,
         delta: f64,
     ) -> bool {
-        let Parts { world, index, writes: log, players, solver, cutscene, root, grid } = parts;
+        let Parts {
+            world,
+            index,
+            writes: log,
+            players,
+            solver,
+            cutscene,
+            root,
+            grid,
+        } = parts;
         let finite = way.iter().chain([&speed]).all(|v| v.is_finite());
         if !finite || !MonsterAi::may_walk(world, h) {
             return false;
@@ -41,7 +50,9 @@ impl Monsters {
         if self.things_changed(world) || self.place(h).is_none() {
             self.refresh(world);
         }
-        let Some(place) = self.place(h) else { return false };
+        let Some(place) = self.place(h) else {
+            return false;
+        };
         let mut host = Host {
             combat: &mut self.combat,
             index,
@@ -58,13 +69,22 @@ impl Monsters {
             pickups: None,
         };
         let player = view_of(host.players);
-        let mut cx = Cx { world, grid, host: &mut host, player, players: Vec::new(), gravity: DEFAULT_GRAVITY };
+        let mut cx = Cx {
+            world,
+            grid,
+            host: &mut host,
+            player,
+            players: Vec::new(),
+            gravity: DEFAULT_GRAVITY,
+        };
         let done = self.ai.walk_by(&mut cx, h, way[0], way[1], speed, delta);
         if done {
             self.walked.who.insert(h);
         }
         // Its writes, as `log_writes` puts them in the log.
-        let Some(r) = world.things.row(h) else { return done };
+        let Some(r) = world.things.row(h) else {
+            return done;
+        };
         if let Some(changes) = diff_records(&self.shadow[place], &world.things.props[r]) {
             log.record_changes(ObjectRef::Thing(h), &self.shadow[place], &changes, false);
             sync_shadow(&mut self.shadow[place], &world.things.props[r]);

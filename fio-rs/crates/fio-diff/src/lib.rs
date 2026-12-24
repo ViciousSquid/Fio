@@ -118,7 +118,8 @@ pub fn fixtures() -> Vec<PathBuf> {
 
 /// Load a map as the editor does: core classes plus the shipped plugins.
 pub fn load_world(path: &Path) -> Result<World, String> {
-    let bytes = fio_format::pack_maps::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes =
+        fio_format::pack_maps::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let doc = fio_json::parse_bytes(&bytes).map_err(|e| format!("{}: {e:?}", path.display()))?;
     load_world_doc(&doc)
 }

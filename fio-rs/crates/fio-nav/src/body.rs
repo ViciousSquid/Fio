@@ -90,7 +90,9 @@ impl Walls for Live<'_> {
         let cell = |v: f64| (v / g.cell_size).floor() as i64;
         let mut ask = |row: u32| {
             let b = g.row_bounds(row);
-            if (0..3).any(|k| b[k] > hi[k] || b[k + 3] < lo[k]) || g.row_passes(row) & PASS_MONSTERS != 0 {
+            if (0..3).any(|k| b[k] > hi[k] || b[k + 3] < lo[k])
+                || g.row_passes(row) & PASS_MONSTERS != 0
+            {
                 return false;
             }
             let kinds = g.row_kind(row);
@@ -100,7 +102,11 @@ impl Walls for Live<'_> {
                 _ => Vec::new(),
             };
             let id = match of_brush {
-                true => self.world.brushes.row(g.handle(row)).map_or("", |r| &*self.world.brushes.ids[r]),
+                true => self
+                    .world
+                    .brushes
+                    .row(g.handle(row))
+                    .map_or("", |r| &*self.world.brushes.ids[r]),
                 false => "",
             };
             let is_door = kinds & kind::DOOR != 0;
@@ -116,7 +122,10 @@ impl Walls for Live<'_> {
         };
         for x in cell(lo[0])..=cell(hi[0]) {
             for z in cell(lo[2])..=cell(hi[2]) {
-                if g.cells().get(&(x, z)).is_some_and(|rows| rows.iter().any(|&r| ask(r))) {
+                if g.cells()
+                    .get(&(x, z))
+                    .is_some_and(|rows| rows.iter().any(|&r| ask(r)))
+                {
                     return true;
                 }
             }
@@ -125,7 +134,10 @@ impl Walls for Live<'_> {
     }
 
     fn ground(&self, x: f64, z: f64) -> Option<f64> {
-        self.grid.monster_terrain()?.height_at(x, z).filter(|h| h.is_finite())
+        self.grid
+            .monster_terrain()?
+            .height_at(x, z)
+            .filter(|h| h.is_finite())
     }
 
     fn top(&self, block: &Block, x: f64, z: f64) -> Option<f64> {
@@ -174,14 +186,18 @@ fn wall_in(walls: &impl Walls, lo: P3, hi: P3) -> Option<String> {
 pub fn floor(walls: &impl Walls, at: P3, up: f64) -> Option<f64> {
     let most = at[1] + up + 1e-6;
     let mut best = walls.ground(at[0], at[2]).filter(|y| *y <= most);
-    walls.each([at[0], f64::NEG_INFINITY, at[2]], [at[0], most, at[2]], &mut |b| {
-        if b.is_wall() {
-            if let Some(y) = walls.top(b, at[0], at[2]).filter(|y| *y <= most) {
-                best = Some(best.map_or(y, |b| b.max(y)));
+    walls.each(
+        [at[0], f64::NEG_INFINITY, at[2]],
+        [at[0], most, at[2]],
+        &mut |b| {
+            if b.is_wall() {
+                if let Some(y) = walls.top(b, at[0], at[2]).filter(|y| *y <= most) {
+                    best = Some(best.map_or(y, |b| b.max(y)));
+                }
             }
-        }
-        false
-    });
+            false
+        },
+    );
     best
 }
 
@@ -190,7 +206,10 @@ pub fn floor(walls: &impl Walls, at: P3, up: f64) -> Option<f64> {
 pub fn box_of(feet: P3, wide: f64, tall: f64, step_up: f64) -> (P3, P3) {
     let half = (wide * 0.5 - TOUCH).max(1.0);
     let low = feet[1] + step_up.min(tall * 0.5) + TOUCH;
-    ([feet[0] - half, low, feet[2] - half], [feet[0] + half, feet[1] + tall - TOUCH, feet[2] + half])
+    (
+        [feet[0] - half, low, feet[2] - half],
+        [feet[0] + half, feet[1] + tall - TOUCH, feet[2] + half],
+    )
 }
 
 /// Whether a body stands at `feet` without touching a wall.
@@ -205,12 +224,20 @@ pub fn stands(walls: &impl Walls, feet: P3, wide: f64, tall: f64, step_up: f64) 
 pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way {
     let flies = mesh.flies();
     let rise = mesh.step_up + TOUCH;
-    let mut way = Way { narrow_at: a, width: if measure { WIDEST } else { 0.0 }, ..Default::default() };
+    let mut way = Way {
+        narrow_at: a,
+        width: if measure { WIDEST } else { 0.0 },
+        ..Default::default()
+    };
     let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
     let flat = (dx * dx + dz * dz).sqrt();
     let far = if flies { distance(a, b) } else { flat };
     let steps = (far / STRIDE).ceil().clamp(1.0, 4096.0) as usize;
-    let side = if flat > 1e-6 { [-(b[2] - a[2]) / flat, (b[0] - a[0]) / flat] } else { [1.0, 0.0] };
+    let side = if flat > 1e-6 {
+        [-(b[2] - a[2]) / flat, (b[0] - a[0]) / flat]
+    } else {
+        [1.0, 0.0]
+    };
     let shifts = (mesh.wide * 0.5 / STRIDE).floor() as i64;
     let step = if flies { 0.0 } else { mesh.step_up };
     let mut y = a[1];
@@ -226,7 +253,11 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
             };
             if y - ground > rise {
                 let off = [at[0], ground, at[2]];
-                if over <= mesh.wide * 0.75 && i < steps && !stands(walls, off, mesh.wide, mesh.tall, step) && stands(walls, at, mesh.wide, mesh.tall, step) {
+                if over <= mesh.wide * 0.75
+                    && i < steps
+                    && !stands(walls, off, mesh.wide, mesh.tall, step)
+                    && stands(walls, at, mesh.wide, mesh.tall, step)
+                {
                     over += far / steps as f64;
                     continue;
                 }
@@ -242,9 +273,19 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
         };
         // A monster squeezes through any door.
         let around = mesh.wide * 0.5 + STRIDE;
-        let (lo, hi) = ([at[0] - around, at[1] + step, at[2] - around], [at[0] + around, at[1] + mesh.tall, at[2] + around]);
+        let (lo, hi) = (
+            [at[0] - around, at[1] + step, at[2] - around],
+            [at[0] + around, at[1] + mesh.tall, at[2] + around],
+        );
         // (Of the door it is in: those its middle goes through.)
-        let (inner_lo, inner_hi) = ([at[0] - STRIDE * 0.5, at[1] + step, at[2] - STRIDE * 0.5], [at[0] + STRIDE * 0.5, at[1] + mesh.tall, at[2] + STRIDE * 0.5]);
+        let (inner_lo, inner_hi) = (
+            [at[0] - STRIDE * 0.5, at[1] + step, at[2] - STRIDE * 0.5],
+            [
+                at[0] + STRIDE * 0.5,
+                at[1] + mesh.tall,
+                at[2] + STRIDE * 0.5,
+            ],
+        );
         let mut wide = mesh.wide;
         walls.each(lo, hi, &mut |b| {
             if b.is_door && b.meets(lo, hi) {
@@ -255,7 +296,10 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
             }
             false
         });
-        let free = (0..=shifts).flat_map(|s| [s, -s]).map(shifted).find(|p| stands(walls, *p, wide, mesh.tall, step));
+        let free = (0..=shifts)
+            .flat_map(|s| [s, -s])
+            .map(shifted)
+            .find(|p| stands(walls, *p, wide, mesh.tall, step));
         let Some(free) = free else {
             let (lo, hi) = box_of(at, wide, mesh.tall, step);
             way.stopped_at = at;
@@ -285,7 +329,13 @@ fn room(walls: &impl Walls, at: P3, side: [f64; 2], tall: f64, step: f64, most: 
         let mut d = 0.0;
         while d < most {
             let far = sign * (d + 2.0);
-            if !stands(walls, [at[0] + side[0] * far, at[1], at[2] + side[1] * far], 4.0, tall, step) {
+            if !stands(
+                walls,
+                [at[0] + side[0] * far, at[1], at[2] + side[1] * far],
+                4.0,
+                tall,
+                step,
+            ) {
                 break;
             }
             d += 4.0;

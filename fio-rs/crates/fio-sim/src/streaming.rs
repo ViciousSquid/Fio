@@ -556,7 +556,13 @@ impl Cells {
     /// unfiled, and those not filed yet filed, each with the references its
     /// cells hold for it (an empty cell in reach is activated). Returns the
     /// slots filed; what they switched on is in `delta`.
-    pub fn sync_things(&mut self, world: &World, persistent_types: &[&str], players: Players, delta: &mut Delta) -> Vec<u32> {
+    pub fn sync_things(
+        &mut self,
+        world: &World,
+        persistent_types: &[&str],
+        players: Players,
+        delta: &mut Delta,
+    ) -> Vec<u32> {
         delta.clear();
         for s in 0..self.thing_handles.len() {
             if self.thing_handles[s].is_some_and(|h| world.things.row(h).is_none()) {
@@ -570,7 +576,9 @@ impl Cells {
             let h = world.things.handle(r);
             let slot = h.slot;
             if self.thing_handle(slot) == Some(h)
-                || world.things.props[r].get("_cutscene_runtime").is_some_and(Value::truthy)
+                || world.things.props[r]
+                    .get("_cutscene_runtime")
+                    .is_some_and(Value::truthy)
             {
                 continue;
             }
@@ -587,8 +595,16 @@ impl Cells {
             for c in coords {
                 if self.active.contains(&c) {
                     let (refs, live, entering) = match filed.0 {
-                        Filing::Light => (&mut self.light_ref, &mut self.active_lights, &mut delta.lights_entering),
-                        _ => (&mut self.thing_ref, &mut self.active_things, &mut delta.things_entering),
+                        Filing::Light => (
+                            &mut self.light_ref,
+                            &mut self.active_lights,
+                            &mut delta.lights_entering,
+                        ),
+                        _ => (
+                            &mut self.thing_ref,
+                            &mut self.active_things,
+                            &mut delta.things_entering,
+                        ),
                     };
                     Self::ref_up(&[slot], refs, Some(live), entering);
                 } else if self.in_reach(c, players) {
@@ -626,7 +642,10 @@ impl Cells {
         Stats {
             player_cell: self.player_cells.first().copied(),
             loaded_cells: self.coords.len(),
-            brushes: (live(&self.brush_ref), self.brush_handles.iter().flatten().count()),
+            brushes: (
+                live(&self.brush_ref),
+                self.brush_handles.iter().flatten().count(),
+            ),
             entities: (live(&self.thing_ref), filed(Filing::Point)),
             lights: (live(&self.light_ref), filed(Filing::Light)),
         }
@@ -766,7 +785,8 @@ impl Cells {
         }
         let cs = self.cell_size;
         self.player_cells.clear();
-        self.player_cells.extend(players.iter().map(|p| cell_of_point(p[0], p[2], cs)));
+        self.player_cells
+            .extend(players.iter().map(|p| cell_of_point(p[0], p[2], cs)));
         // `_compute_active_with_hysteresis`.
         let mut new_active = HashSet::default();
         for (i, p) in players.iter().enumerate() {
@@ -807,7 +827,9 @@ impl Cells {
     /// Whether a player is in another cell than at the last update, or
     /// there are more or fewer of them.
     pub fn crossed(&self, players: Players) -> bool {
-        let now = players.iter().map(|p| cell_of_point(p[0], p[2], self.cell_size));
+        let now = players
+            .iter()
+            .map(|p| cell_of_point(p[0], p[2], self.cell_size));
         !now.eq(self.player_cells.iter().copied())
     }
 
@@ -840,13 +862,23 @@ impl Cells {
         // a thing crossing between two active cells never blinks out.
         if self.active.contains(&new_coord) {
             let mut newly = Vec::new();
-            Self::ref_up(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut newly);
+            Self::ref_up(
+                &[slot],
+                &mut self.thing_ref,
+                Some(&mut self.active_things),
+                &mut newly,
+            );
         } else if self.in_reach(new_coord, players) {
             self.activate_cell(new_coord, delta);
             delta.entering_cells.push(new_coord);
         }
         if old_coord.is_some_and(|c| self.active.contains(&c)) {
-            Self::ref_down(&[slot], &mut self.thing_ref, Some(&mut self.active_things), &mut delta.things_leaving);
+            Self::ref_down(
+                &[slot],
+                &mut self.thing_ref,
+                Some(&mut self.active_things),
+                &mut delta.things_leaving,
+            );
         }
     }
 
@@ -855,7 +887,13 @@ impl Cells {
     /// cell on a step). Only resident point things this index filed are
     /// looked at; anything else (a global, a light, a parked thing, one
     /// not filed) is skipped. Costs what moved.
-    pub fn refile_things(&mut self, world: &World, things: &[Handle], players: Players, delta: &mut Delta) {
+    pub fn refile_things(
+        &mut self,
+        world: &World,
+        things: &[Handle],
+        players: Players,
+        delta: &mut Delta,
+    ) {
         delta.clear();
         for &h in things {
             let slot = h.slot;
@@ -1086,7 +1124,12 @@ impl Tiers {
             let id = cells.ids[&coord];
             let prev = self.cell_tier(id);
             let of = |(i, p)| self.bands(i).tier_of(coord, p, prev, cells.cell_size);
-            let tier = players.iter().enumerate().map(of).min().unwrap_or(TIER_DISTANT);
+            let tier = players
+                .iter()
+                .enumerate()
+                .map(of)
+                .min()
+                .unwrap_or(TIER_DISTANT);
             if prev == Some(tier) {
                 continue;
             }
@@ -1266,42 +1309,58 @@ impl Streaming {
         s.cells.update(players, true, &mut delta);
         s.tiers.update(&s.cells, players);
         let (cells, tiers) = (&s.cells, &s.tiers);
-        let slots: Vec<u32> = (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect();
-        log.write_rows(world, Store::Brushes, &Self::BRUSH_KEYS, false, |r, step, b| {
-            match step {
-                0 => park_brush(b),
-                1 if cells.is_brush_active(slots[r]) => unpark_brush(b),
-                _ => return false,
-            }
-            true
-        });
-        let slots: Vec<u32> = (0..world.things.len()).map(|r| world.things.handle(r).slot).collect();
-        log.write_rows(world, Store::Things, &Self::THING_KEYS, false, |r, step, p| {
-            let slot = slots[r];
-            match (cells.filing[slot as usize], step) {
-                // `bw_active = True`, then `tiers.pin`.
-                (Filing::Persistent, 0) => {
-                    p.insert("bw_active", Value::Bool(true));
+        let slots: Vec<u32> = (0..world.brushes.len())
+            .map(|r| world.brushes.handle(r).slot)
+            .collect();
+        log.write_rows(
+            world,
+            Store::Brushes,
+            &Self::BRUSH_KEYS,
+            false,
+            |r, step, b| {
+                match step {
+                    0 => park_brush(b),
+                    1 if cells.is_brush_active(slots[r]) => unpark_brush(b),
+                    _ => return false,
                 }
-                (Filing::Persistent, 1) => {
-                    p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
-                }
-                (Filing::Persistent, _) => return false,
-                (Filing::Light, 0) => park_light(p),
-                (Filing::Light, 1) if cells.is_thing_active(slot) => restore_thing(p),
-                (Filing::Light, _) => return false,
-                (_, 0) => park_thing(p),
-                (_, 1) if cells.is_thing_active(slot) => unpark_thing(p),
-                (_, 2) => match tiers.cell_tier(cells.thing_cell[slot as usize]) {
-                    Some(tier) => {
-                        p.insert(SIM_TIER_KEY, Value::Int(i64::from(tier)));
+                true
+            },
+        );
+        let slots: Vec<u32> = (0..world.things.len())
+            .map(|r| world.things.handle(r).slot)
+            .collect();
+        log.write_rows(
+            world,
+            Store::Things,
+            &Self::THING_KEYS,
+            false,
+            |r, step, p| {
+                let slot = slots[r];
+                match (cells.filing[slot as usize], step) {
+                    // `bw_active = True`, then `tiers.pin`.
+                    (Filing::Persistent, 0) => {
+                        p.insert("bw_active", Value::Bool(true));
                     }
-                    None => return false,
-                },
-                _ => return false,
-            }
-            true
-        });
+                    (Filing::Persistent, 1) => {
+                        p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
+                    }
+                    (Filing::Persistent, _) => return false,
+                    (Filing::Light, 0) => park_light(p),
+                    (Filing::Light, 1) if cells.is_thing_active(slot) => restore_thing(p),
+                    (Filing::Light, _) => return false,
+                    (_, 0) => park_thing(p),
+                    (_, 1) if cells.is_thing_active(slot) => unpark_thing(p),
+                    (_, 2) => match tiers.cell_tier(cells.thing_cell[slot as usize]) {
+                        Some(tier) => {
+                            p.insert(SIM_TIER_KEY, Value::Int(i64::from(tier)));
+                        }
+                        None => return false,
+                    },
+                    _ => return false,
+                }
+                true
+            },
+        );
         s.delta = delta;
         Some(s)
     }
@@ -1337,8 +1396,14 @@ impl Streaming {
     /// The keys streaming writes on a brush and on a thing: only these are
     /// copied and compared (`WriteLog::write_keys`), not the whole record.
     const BRUSH_KEYS: [&'static str; 3] = [PARKED_HIDDEN_KEY, "hidden", "bw_active"];
-    const THING_KEYS: [&'static str; 6] =
-        [PARKED_HIDDEN_KEY, PARKED_DISABLED_KEY, "hidden", "disabled", "bw_active", SIM_TIER_KEY];
+    const THING_KEYS: [&'static str; 6] = [
+        PARKED_HIDDEN_KEY,
+        PARKED_DISABLED_KEY,
+        "hidden",
+        "disabled",
+        "bw_active",
+        SIM_TIER_KEY,
+    ];
 
     fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
         log.write_keys(world, ObjectRef::Brush(h), &Self::BRUSH_KEYS, false, f);
@@ -1350,18 +1415,33 @@ impl Streaming {
 
     /// `_set_brush_active(brush, active)`.
     fn set_brush_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_brush(world, log, h, if active { unpark_brush } else { park_brush });
+        Self::write_brush(
+            world,
+            log,
+            h,
+            if active { unpark_brush } else { park_brush },
+        );
     }
 
     /// `_set_thing_active(thing, active)`: park or unpark one entity, its
     /// DORMANT stamp included.
     fn set_thing_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_thing(world, log, h, if active { unpark_thing } else { park_thing });
+        Self::write_thing(
+            world,
+            log,
+            h,
+            if active { unpark_thing } else { park_thing },
+        );
     }
 
     /// `_set_light_active(light, active)`.
     fn set_light_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_thing(world, log, h, if active { restore_thing } else { park_light });
+        Self::write_thing(
+            world,
+            log,
+            h,
+            if active { restore_thing } else { park_light },
+        );
     }
 
     /// `_apply_delta(delta)`: switch the world on and off for one delta.
@@ -1369,11 +1449,16 @@ impl Streaming {
         // What is switched on is back in memory first.
         if let Some(paging) = self.paging.as_mut() {
             let cells = &self.cells;
-            let brushes = delta.brushes_entering.iter().filter_map(|&s| cells.brush_handle(s));
+            let brushes = delta
+                .brushes_entering
+                .iter()
+                .filter_map(|&s| cells.brush_handle(s));
             let things = delta.things_entering.iter().chain(&delta.lights_entering);
             let things = things.filter_map(|&s| cells.thing_handle(s));
-            let coming: Vec<ObjectRef> =
-                brushes.map(ObjectRef::Brush).chain(things.map(ObjectRef::Thing)).collect();
+            let coming: Vec<ObjectRef> = brushes
+                .map(ObjectRef::Brush)
+                .chain(things.map(ObjectRef::Thing))
+                .collect();
             paging.bring(world, log, cells, &coming);
         }
         for &slot in &delta.brushes_leaving {
@@ -1450,7 +1535,13 @@ impl Streaming {
     /// bodies that crossed a cell on the step just taken re-filed, parked
     /// when they left the live region and given the tier of the resident
     /// cell they rolled into. Returns whether any filing changed.
-    pub fn refile_things(&mut self, world: &mut World, log: &mut WriteLog, things: &[Handle], players: Players) -> bool {
+    pub fn refile_things(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        things: &[Handle],
+        players: Players,
+    ) -> bool {
         if things.is_empty() {
             return false;
         }
@@ -1494,10 +1585,14 @@ impl Streaming {
         }
         self.epoch = world.epoch;
         let mut delta = std::mem::take(&mut self.moved);
-        let registered = self.cells.sync_things(world, &PERSISTENT_TYPES, players, &mut delta);
+        let registered = self
+            .cells
+            .sync_things(world, &PERSISTENT_TYPES, players, &mut delta);
         let changed = delta.changed;
         for &slot in &registered {
-            let Some(h) = self.cells.thing_handle(slot) else { continue };
+            let Some(h) = self.cells.thing_handle(slot) else {
+                continue;
+            };
             match self.cells.filing[slot as usize] {
                 Filing::Persistent => Self::write_thing(world, log, h, |p| {
                     p.insert("bw_active", Value::Bool(true));
@@ -1530,7 +1625,11 @@ impl Streaming {
             return;
         }
         let own = (self.cells.activation_radius, self.cells.deactivation_radius);
-        let mut resized = self.fits.iter().skip(seen.len()).any(|f| f.residency.is_some());
+        let mut resized = self
+            .fits
+            .iter()
+            .skip(seen.len())
+            .any(|f| f.residency.is_some());
         let mut reshaped = resized;
         self.fits.resize(seen.len(), fit::Fit::default());
         for (f, seen) in self.fits.iter_mut().zip(seen) {
@@ -1555,7 +1654,12 @@ impl Streaming {
         }
         if reshaped {
             let own = self.tiers.bands;
-            let bands = |f: &fit::Fit| f.residency.map_or(own, |r| Bands { near_rect: f.near, ..Bands::new(r.activation, r.activation) });
+            let bands = |f: &fit::Fit| {
+                f.residency.map_or(own, |r| Bands {
+                    near_rect: f.near,
+                    ..Bands::new(r.activation, r.activation)
+                })
+            };
             self.tiers.fitted = self.fits.iter().map(bands).collect();
             self.tiers.forget();
         }
@@ -1587,7 +1691,12 @@ impl Streaming {
         }
         let synced = self.sync_world(world, log, players);
         let crossed = self.cells.crossed(players);
-        let fitted = || self.fits.iter().zip(players).filter(|(f, _)| f.residency.is_some());
+        let fitted = || {
+            self.fits
+                .iter()
+                .zip(players)
+                .filter(|(f, _)| f.residency.is_some())
+        };
         let refresh = fitted().any(|(f, p)| fit::moved(p, f.refreshed, fit::FIT_REFRESH));
         let retier = fitted().any(|(f, p)| fit::moved(p, f.tiered, fit::FIT_RETIER));
         if !(crossed || refresh || retier || self.resized) {
@@ -1879,25 +1988,47 @@ mod tests {
     fn bodies_that_crossed_a_cell_are_refiled_without_a_player_crossing() {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
-        let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
-        let row = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).unwrap();
+        let mut s =
+            Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
+        let row = |w: &World, n: &str| {
+            (0..w.things.len())
+                .find(|&r| &*w.things.names[r] == n)
+                .unwrap()
+        };
         let (m0, m1, m5) = (row(&w, "m0"), row(&w, "m1"), row(&w, "m5"));
-        let (h0, h1, h5) = (w.things.handle(m0), w.things.handle(m1), w.things.handle(m5));
+        let (h0, h1, h5) = (
+            w.things.handle(m0),
+            w.things.handle(m1),
+            w.things.handle(m5),
+        );
         w.set_thing_pos(h0, fio_math::DVec3::new(4000.0, 0.0, 0.0));
         w.set_thing_pos(h1, fio_math::DVec3::new(1100.0, 0.0, 10.0));
         let before = s.cells.thing_cell.clone();
         // Not crossed: nothing to do; the player stands where it stood.
         assert!(!s.refile_things(&mut w, &mut log, &[], &[[100.0, 50.0, 0.0]]));
         assert!(s.refile_things(&mut w, &mut log, &[h0, h1, h5], &[[100.0, 50.0, 0.0]]));
-        assert_eq!(prop(&w, "m0", "hidden"), Some(&Value::Bool(true)), "rolled out of the live region");
+        assert_eq!(
+            prop(&w, "m0", "hidden"),
+            Some(&Value::Bool(true)),
+            "rolled out of the live region"
+        );
         assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(3)));
         assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)));
-        assert_ne!(s.cells.thing_cell[h1.slot as usize], before[h1.slot as usize]);
+        assert_ne!(
+            s.cells.thing_cell[h1.slot as usize],
+            before[h1.slot as usize]
+        );
         let cell = s.cells.thing_cell[h1.slot as usize];
         let tier = s.tiers.cell_tier(cell).unwrap();
-        assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(i64::from(tier))));
+        assert_eq!(
+            prop(&w, "m1", SIM_TIER_KEY),
+            Some(&Value::Int(i64::from(tier)))
+        );
         // m5 is parked, so not resident: skipped, filed where it was.
-        assert_eq!(s.cells.thing_cell[h5.slot as usize], before[h5.slot as usize]);
+        assert_eq!(
+            s.cells.thing_cell[h5.slot as usize],
+            before[h5.slot as usize]
+        );
         // Asked again with nothing moved since: no change.
         assert!(!s.refile_things(&mut w, &mut log, &[h1], &[[100.0, 50.0, 0.0]]));
     }
@@ -1974,12 +2105,27 @@ mod tests {
     /// [`Streaming::start`] with every write made on its own, in Python's
     /// order (`BigWorldSession.start`): park everything, pin the globals,
     /// switch on the cells round the player, stamp their tiers.
-    fn start_one_by_one(world: &mut World, log: &mut WriteLog, solver: &dyn Solver, player: [f64; 3]) -> Streaming {
+    fn start_one_by_one(
+        world: &mut World,
+        log: &mut WriteLog,
+        solver: &dyn Solver,
+        player: [f64; 3],
+    ) -> Streaming {
         let config = Config::of(world).unwrap();
         let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
         cells.index_world(world, solver, &PERSISTENT_TYPES);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming { config, cells, tiers, delta: Delta::default(), moved: Delta::default(), paging: None, epoch: world.epoch, fits: Vec::new(), resized: false };
+        let mut s = Streaming {
+            config,
+            cells,
+            tiers,
+            delta: Delta::default(),
+            moved: Delta::default(),
+            paging: None,
+            epoch: world.epoch,
+            fits: Vec::new(),
+            resized: false,
+        };
         for r in 0..world.brushes.len() {
             let h = world.brushes.handle(r);
             s.set_brush_active(world, log, h, false);
@@ -2027,7 +2173,10 @@ mod tests {
         s
     }
 
-    fn state(w: &mut World, cursors: (fio_world::journal::Cursor, fio_world::journal::Cursor)) -> String {
+    fn state(
+        w: &mut World,
+        cursors: (fio_world::journal::Cursor, fio_world::journal::Cursor),
+    ) -> String {
         format!(
             "{:?} {:?} {:?} {:?} {:?} {:?}",
             w.drain_brushes(cursors.0),
@@ -2045,7 +2194,8 @@ mod tests {
     #[test]
     fn start_writes_all_at_once_what_python_writes_one_by_one() {
         let shipped = |name: &str| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../maps/{name}.json"));
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../../maps/{name}.json"));
             let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
             World::from_level_owned(doc).unwrap()
         };
@@ -2072,8 +2222,12 @@ mod tests {
             }
             w
         };
-        let maps: [(&str, &(dyn Fn() -> World + Sync)); 2] =
-            [("made", &made), ("BigWorld_streaming_test", &|| shipped("BigWorld_streaming_test"))];
+        let maps: [(&str, &(dyn Fn() -> World + Sync)); 2] = [
+            ("made", &made),
+            ("BigWorld_streaming_test", &|| {
+                shipped("BigWorld_streaming_test")
+            }),
+        ];
         for (name, load) in maps {
             let at = crate::session::pick_start(&load()).unwrap().pos;
             let run = |start: &dyn Fn(&mut World, &mut WriteLog) -> Streaming| {
@@ -2112,7 +2266,10 @@ mod tests {
                         Streaming::start(w, log, &GeoCache::new(), &[at]).unwrap()
                     })
                 });
-                assert!(got.0 == want.0, "{name}, {threads} threads: the world after the start");
+                assert!(
+                    got.0 == want.0,
+                    "{name}, {threads} threads: the world after the start"
+                );
                 assert!(got.1 == want.1, "{name}, {threads} threads: the write log");
                 assert!(got.2 == want.2, "{name}, {threads} threads: the walk");
                 assert!(got.3 == want.3, "{name}, {threads} threads: after Stop");

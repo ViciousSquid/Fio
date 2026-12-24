@@ -62,7 +62,10 @@ impl Table {
 
     /// `slot_of_id.get(id)`, a live row only.
     pub fn slot_of(&self, id: &str) -> Option<usize> {
-        self.ids.iter().position(|i| i.as_deref() == Some(id)).filter(|&r| r < self.count)
+        self.ids
+            .iter()
+            .position(|i| i.as_deref() == Some(id))
+            .filter(|&r| r < self.count)
     }
 
     fn push(&mut self, name: &str, a: Array) {
@@ -160,7 +163,13 @@ fn thing_name(world: &World, h: Handle) -> String {
 }
 
 /// A published column as an array of `rows` rows.
-fn published(frame: &Frame, name: &str, dtype: Dtype, rows: usize, trailing: &[usize]) -> Option<Array> {
+fn published(
+    frame: &Frame,
+    name: &str,
+    dtype: Dtype,
+    rows: usize,
+    trailing: &[usize],
+) -> Option<Array> {
     let bytes = frame.get(name)?;
     let mut shape = vec![rows];
     shape.extend_from_slice(trailing);
@@ -171,7 +180,11 @@ fn published(frame: &Frame, name: &str, dtype: Dtype, rows: usize, trailing: &[u
 /// `RenderTable`: the published brush columns Rust has.
 fn render_table(world: &World, frame: &Frame) -> Table {
     let n = frame.brush_count;
-    let mut t = Table { label: "RenderTable", count: n, ..Default::default() };
+    let mut t = Table {
+        label: "RenderTable",
+        count: n,
+        ..Default::default()
+    };
     let mut ids = ids_of(&world.brushes.ids);
     ids.resize(n, None);
     t.ids = ids;
@@ -198,7 +211,11 @@ fn render_table(world: &World, frame: &Frame) -> Table {
 /// `_COLUMNS` order, then `all_slots`.
 fn entity_table(world: &World, frame: &Frame) -> Table {
     let n = frame.entity_count;
-    let mut t = Table { label: "EntityTable", count: n, ..Default::default() };
+    let mut t = Table {
+        label: "EntityTable",
+        count: n,
+        ..Default::default()
+    };
     let mut ids = ids_of(&world.things.ids);
     ids.resize(n, None);
     t.ids = ids;
@@ -225,8 +242,17 @@ fn entity_table(world: &World, frame: &Frame) -> Table {
 
 /// `MonsterTable` at its allocated capacity (Python's columns but `g_*`).
 fn monster_table(world: &World, m: &fio_ai::table::MonsterTable) -> Table {
-    let mut t = Table { label: "MonsterTable", count: m.count, ..Default::default() };
-    t.ids = m.monsters.iter().take(m.count).map(|&h| thing_id(world, h)).collect();
+    let mut t = Table {
+        label: "MonsterTable",
+        count: m.count,
+        ..Default::default()
+    };
+    t.ids = m
+        .monsters
+        .iter()
+        .take(m.count)
+        .map(|&h| thing_id(world, h))
+        .collect();
     t.push("pos", Array::from_rows(&m.pos, &[3]));
     t.push("team", Array::from_slice(&m.team));
     t.push("hidden", Array::from_slice(&m.hidden));
@@ -262,7 +288,11 @@ fn soma_rows(world: &World, s: &PlaySession) -> Option<(Table, SomaInfo)> {
     if n == 0 {
         return None;
     }
-    let mut t = Table { label: "SomaRows", count: n, ..Default::default() };
+    let mut t = Table {
+        label: "SomaRows",
+        count: n,
+        ..Default::default()
+    };
     t.ids = (0..n)
         .map(|r| {
             if let Some(Some(b)) = s.props.brushes.get(r) {
@@ -292,13 +322,22 @@ pub fn terrain_table(ground: &crate::terrain::table::Ground) -> Option<Table> {
     let src = ground.source()?;
     let mut rows = Vec::new();
     for (i, (t, table)) in src.set.terrains.iter().zip(&ground.tables).enumerate() {
-        rows.extend(table.chunks.iter().map(|(&coord, c)| (i, c.waiting().0, coord, c, t)));
+        rows.extend(
+            table
+                .chunks
+                .iter()
+                .map(|(&coord, c)| (i, c.waiting().0, coord, c, t)),
+        );
     }
     if rows.is_empty() {
         return None;
     }
     rows.sort_by_key(|r| (r.0, r.1));
-    let mut t = Table { label: "TerrainTable", count: rows.len(), ..Default::default() };
+    let mut t = Table {
+        label: "TerrainTable",
+        count: rows.len(),
+        ..Default::default()
+    };
     t.ids = vec![None; rows.len()];
     macro_rules! column {
         ($name:literal, |$i:pat_param, $order:pat_param, $at:pat_param, $c:pat_param, $t:pat_param| $value:expr) => {
@@ -316,7 +355,10 @@ pub fn terrain_table(ground: &crate::terrain::table::Ground) -> Option<Table> {
     column!("size", |_, _, _, _, t| t.chunk_size);
     column!("dirty", |_, _, _, c, _| c.dirty()[0]);
     column!("built", |_, _, _, c, _| c.is_built());
-    column!("lod", |_, _, _, c, _| LOD_RESOLUTIONS.iter().position(|r| *r == c.res).unwrap_or(0) as i8);
+    column!("lod", |_, _, _, c, _| LOD_RESOLUTIONS
+        .iter()
+        .position(|r| *r == c.res)
+        .unwrap_or(0) as i8);
     column!("target_res", |_, _, _, c, _| c.waiting().1 as i32);
     column!("stable", |_, _, _, c, _| c.waiting().2 as i32);
     column!("grid_res", |_, _, _, c, _| c.res as i32);
@@ -335,7 +377,11 @@ fn gravity_volumes(world: &World, s: &PlaySession) -> Option<(Table, GravityInfo
     if v.is_empty() {
         return None;
     }
-    let mut t = Table { label: "GravityVolumes", count: v.len(), ..Default::default() };
+    let mut t = Table {
+        label: "GravityVolumes",
+        count: v.len(),
+        ..Default::default()
+    };
     t.ids = v
         .iter()
         .map(|vol| {
@@ -351,12 +397,30 @@ fn gravity_volumes(world: &World, s: &PlaySession) -> Option<(Table, GravityInfo
     t.push("hi", f3(&|x| x.hi));
     t.push("down", f3(&|x| x.down));
     t.push("target_down", f3(&|x| x.target_down()));
-    t.push("enabled", Array::from_slice(&v.iter().map(|x| x.enabled).collect::<Vec<_>>()));
-    t.push("strength", Array::from_slice(&v.iter().map(|x| x.strength).collect::<Vec<_>>()));
-    t.push("scale", Array::from_slice(&v.iter().map(|x| x.scale).collect::<Vec<_>>()));
-    t.push("blend_time", Array::from_slice(&v.iter().map(|x| x.blend_time).collect::<Vec<_>>()));
-    t.push("reorient", Array::from_slice(&v.iter().map(|x| x.reorient).collect::<Vec<_>>()));
-    t.push("affects", Array::from_slice(&v.iter().map(|x| x.affects as i8).collect::<Vec<_>>()));
+    t.push(
+        "enabled",
+        Array::from_slice(&v.iter().map(|x| x.enabled).collect::<Vec<_>>()),
+    );
+    t.push(
+        "strength",
+        Array::from_slice(&v.iter().map(|x| x.strength).collect::<Vec<_>>()),
+    );
+    t.push(
+        "scale",
+        Array::from_slice(&v.iter().map(|x| x.scale).collect::<Vec<_>>()),
+    );
+    t.push(
+        "blend_time",
+        Array::from_slice(&v.iter().map(|x| x.blend_time).collect::<Vec<_>>()),
+    );
+    t.push(
+        "reorient",
+        Array::from_slice(&v.iter().map(|x| x.reorient).collect::<Vec<_>>()),
+    );
+    t.push(
+        "affects",
+        Array::from_slice(&v.iter().map(|x| x.affects as i8).collect::<Vec<_>>()),
+    );
     let phase = |x: &fio_physics::gravity_volumes::Volume| -> i8 {
         match x.phase() {
             None => 0,
@@ -365,8 +429,14 @@ fn gravity_volumes(world: &World, s: &PlaySession) -> Option<(Table, GravityInfo
             Some(Phase::Ramp) => 3,
         }
     };
-    t.push("phase", Array::from_slice(&v.iter().map(phase).collect::<Vec<_>>()));
-    t.push("size", Array::from_slice(&v.iter().map(|x| x.size).collect::<Vec<_>>()));
+    t.push(
+        "phase",
+        Array::from_slice(&v.iter().map(phase).collect::<Vec<_>>()),
+    );
+    t.push(
+        "size",
+        Array::from_slice(&v.iter().map(|x| x.size).collect::<Vec<_>>()),
+    );
     let info = GravityInfo {
         names: v.iter().map(|x| x.name.clone()).collect(),
         active: g.active,
@@ -378,7 +448,11 @@ fn gravity_volumes(world: &World, s: &PlaySession) -> Option<(Table, GravityInfo
 
 /// `PortalSight`: the open pairs as monsters see through them, and how many
 /// monsters aim through each.
-fn portal_sight(world: &World, s: &PlaySession, monsters: Option<&Table>) -> Option<(Table, PortalInfo)> {
+fn portal_sight(
+    world: &World,
+    s: &PlaySession,
+    monsters: Option<&Table>,
+) -> Option<(Table, PortalInfo)> {
     let p = &s.portals;
     if p.rows.is_empty() {
         return None;
@@ -395,18 +469,62 @@ fn portal_sight(world: &World, s: &PlaySession, monsters: Option<&Table>) -> Opt
             }
         }
     }
-    let mut t = Table { label: "PortalSight", count, ..Default::default() };
-    t.ids = pairs.iter().map(|(a, _)| thing_id(world, a.handle)).collect();
+    let mut t = Table {
+        label: "PortalSight",
+        count,
+        ..Default::default()
+    };
+    t.ids = pairs
+        .iter()
+        .map(|(a, _)| thing_id(world, a.handle))
+        .collect();
     if count > 0 {
         let basis = |b: &[[f64; 3]; 3]| -> [f64; 9] {
-            [b[0][0], b[0][1], b[0][2], b[1][0], b[1][1], b[1][2], b[2][0], b[2][1], b[2][2]]
+            [
+                b[0][0], b[0][1], b[0][2], b[1][0], b[1][1], b[1][2], b[2][0], b[2][1], b[2][2],
+            ]
         };
-        t.push("a_pos", Array::from_rows(&pairs.iter().map(|(a, _)| a.pos).collect::<Vec<_>>(), &[3]));
-        t.push("b_pos", Array::from_rows(&pairs.iter().map(|(_, b)| b.pos).collect::<Vec<_>>(), &[3]));
-        t.push("a_basis", Array::from_rows(&pairs.iter().map(|(a, _)| basis(&a.basis)).collect::<Vec<_>>(), &[3, 3]));
-        t.push("b_basis", Array::from_rows(&pairs.iter().map(|(_, b)| basis(&b.basis)).collect::<Vec<_>>(), &[3, 3]));
-        t.push("half_w", Array::from_slice(&pairs.iter().map(|(a, _)| a.width * 0.5).collect::<Vec<_>>()));
-        t.push("half_h", Array::from_slice(&pairs.iter().map(|(a, _)| a.height * 0.5).collect::<Vec<_>>()));
+        t.push(
+            "a_pos",
+            Array::from_rows(&pairs.iter().map(|(a, _)| a.pos).collect::<Vec<_>>(), &[3]),
+        );
+        t.push(
+            "b_pos",
+            Array::from_rows(&pairs.iter().map(|(_, b)| b.pos).collect::<Vec<_>>(), &[3]),
+        );
+        t.push(
+            "a_basis",
+            Array::from_rows(
+                &pairs
+                    .iter()
+                    .map(|(a, _)| basis(&a.basis))
+                    .collect::<Vec<_>>(),
+                &[3, 3],
+            ),
+        );
+        t.push(
+            "b_basis",
+            Array::from_rows(
+                &pairs
+                    .iter()
+                    .map(|(_, b)| basis(&b.basis))
+                    .collect::<Vec<_>>(),
+                &[3, 3],
+            ),
+        );
+        t.push(
+            "half_w",
+            Array::from_slice(&pairs.iter().map(|(a, _)| a.width * 0.5).collect::<Vec<_>>()),
+        );
+        t.push(
+            "half_h",
+            Array::from_slice(
+                &pairs
+                    .iter()
+                    .map(|(a, _)| a.height * 0.5)
+                    .collect::<Vec<_>>(),
+            ),
+        );
     } else {
         t.push("a_pos", Array::zeros(Dtype::F64, vec![0, 3]));
     }
@@ -469,7 +587,10 @@ impl Snapshot {
                 monster_table(world, m)
             }
             None => {
-                snap.monster = Some(MonsterInfo { path: "not run".into(), ..Default::default() });
+                snap.monster = Some(MonsterInfo {
+                    path: "not run".into(),
+                    ..Default::default()
+                });
                 empty_monster_table(world)
             }
         };
@@ -483,7 +604,11 @@ impl Snapshot {
                 snap.tables.push(t);
                 snap.gravity = Some(info);
             }
-            let m = snap.tables.iter().find(|t| t.label == "MonsterTable").cloned();
+            let m = snap
+                .tables
+                .iter()
+                .find(|t| t.label == "MonsterTable")
+                .cloned();
             if let Some((t, info)) = portal_sight(world, s, m.as_ref()) {
                 snap.tables.push(t);
                 snap.portals = Some(info);
@@ -504,7 +629,11 @@ impl Snapshot {
     /// `_followed_rows`: `{label: row}` of the selection's id.
     pub fn followed_rows(&self) -> Result<(String, Vec<(&'static str, usize)>), &'static str> {
         let id = self.selected.clone()?;
-        let rows = self.tables.iter().filter_map(|t| t.slot_of(&id).map(|r| (t.label, r))).collect();
+        let rows = self
+            .tables
+            .iter()
+            .filter_map(|t| t.slot_of(&id).map(|r| (t.label, r)))
+            .collect();
         Ok((id, rows))
     }
 
@@ -527,7 +656,10 @@ impl Snapshot {
         }
         if let Some(e) = e {
             chain.push(format!("entity-row={e}"));
-            if let Some(k) = self.table("EntityTable").and_then(|t| t.field("sprite_key_id")) {
+            if let Some(k) = self
+                .table("EntityTable")
+                .and_then(|t| t.field("sprite_key_id"))
+            {
                 let key = k.get_i64(e);
                 if key >= 0 {
                     chain.push(format!("sprite-key={key}"));
@@ -537,7 +669,9 @@ impl Snapshot {
         if let (Some(m), Some(t)) = (m, self.table("MonsterTable")) {
             if let Some(mode) = t.field("mode") {
                 let mode = mode.get_i64(m) as usize;
-                let name = MODE_NAMES.get(mode).map_or_else(|| mode.to_string(), |s| s.to_string());
+                let name = MODE_NAMES
+                    .get(mode)
+                    .map_or_else(|| mode.to_string(), |s| s.to_string());
                 chain.push(format!("monster-row={m} mode={name}"));
             }
             if let Some(target) = t.field("target") {
@@ -570,7 +704,8 @@ impl Snapshot {
                         continue;
                     }
                     let w = a.row_len();
-                    let cells: Vec<String> = (row * w..row * w + w).map(|i| fmt_cell(a, i)).collect();
+                    let cells: Vec<String> =
+                        (row * w..row * w + w).map(|i| fmt_cell(a, i)).collect();
                     lines.push(format!("  {name:<28} {}", cells.join(" ")));
                 }
             }
@@ -584,7 +719,8 @@ impl Snapshot {
         let mut lines = vec![
             "DENSE MEMORY MAP".to_string(),
             String::new(),
-            "TABLE / FIELD                         SHAPE                 DTYPE       BYTES".to_string(),
+            "TABLE / FIELD                         SHAPE                 DTYPE       BYTES"
+                .to_string(),
         ];
         for t in &self.tables {
             lines.push(String::new());
@@ -657,7 +793,14 @@ impl Snapshot {
         let n = t.count;
         let mut lines = vec![
             "MONSTER AI (MonsterTable)".to_string(),
-            format!("  pass                 {}", if m.path.is_empty() { "not run" } else { &m.path }),
+            format!(
+                "  pass                 {}",
+                if m.path.is_empty() {
+                    "not run"
+                } else {
+                    &m.path
+                }
+            ),
             format!(
                 "  rows={}  capacity={}  dense bytes={}  rows read last tick={}",
                 commas(n as u64),
@@ -683,8 +826,14 @@ impl Snapshot {
                     .collect();
                 lines.push(format!("  modes  {}", parts.join("  ")));
             }
-            let fired = t.field("fired").map_or(0, |a| (0..n).filter(|&i| a.get_i64(i) != 0).count());
-            let teams = if m.team_names.is_empty() { "(none)".to_string() } else { m.team_names.join(", ") };
+            let fired = t
+                .field("fired")
+                .map_or(0, |a| (0..n).filter(|&i| a.get_i64(i) != 0).count());
+            let teams = if m.team_names.is_empty() {
+                "(none)".to_string()
+            } else {
+                m.team_names.join(", ")
+            };
             lines.push(format!(
                 "  line-of-sight rays {}   shots fired {}   rows through Python {}   teams {teams}",
                 commas(m.rays_cast as u64),
@@ -702,15 +851,34 @@ impl Snapshot {
         let state: Vec<String> = info
             .listing
             .iter()
-            .map(|(a, b, act, open)| format!("{a}->{b} {}", if *open { "OPEN" } else if *act { "on" } else { "off" }))
+            .map(|(a, b, act, open)| {
+                format!(
+                    "{a}->{b} {}",
+                    if *open {
+                        "OPEN"
+                    } else if *act {
+                        "on"
+                    } else {
+                        "off"
+                    }
+                )
+            })
             .collect();
         let mut lines = vec![
             "PORTALS (PortalSight)".to_string(),
-            format!("  portals     {}   {}", commas(info.listing.len() as u64), state.join("  ")),
+            format!(
+                "  portals     {}   {}",
+                commas(info.listing.len() as u64),
+                state.join("  ")
+            ),
             format!(
                 "  sight table {} open pair(s) monsters can see, shoot and walk through{}",
                 commas(info.pairs.len() as u64),
-                if info.pairs.is_empty() { "   (none open: monsters see straight only)" } else { "" }
+                if info.pairs.is_empty() {
+                    "   (none open: monsters see straight only)"
+                } else {
+                    ""
+                }
             ),
         ];
         lines.push(String::new());
@@ -722,13 +890,19 @@ impl Snapshot {
             return "GRAVITY VOLUMES\n  (none on this map — no cost)\n\n".into();
         };
         let n = t.count;
-        let count = |name: &str, f: &dyn Fn(usize) -> bool| t.field(name).map_or(0, |_| (0..n).filter(|&i| f(i)).count());
+        let count = |name: &str, f: &dyn Fn(usize) -> bool| {
+            t.field(name)
+                .map_or(0, |_| (0..n).filter(|&i| f(i)).count())
+        };
         let en = t.field("enabled").cloned();
         let st = t.field("strength").cloned();
         let ph = t.field("phase").cloned();
-        let enabled = count("enabled", &|i| en.as_ref().is_some_and(|a| a.get_i64(i) != 0));
+        let enabled = count("enabled", &|i| {
+            en.as_ref().is_some_and(|a| a.get_i64(i) != 0)
+        });
         let zero = count("strength", &|i| {
-            en.as_ref().is_some_and(|a| a.get_i64(i) != 0) && st.as_ref().is_some_and(|a| a.get_f64(i) == 0.0)
+            en.as_ref().is_some_and(|a| a.get_i64(i) != 0)
+                && st.as_ref().is_some_and(|a| a.get_f64(i) == 0.0)
         });
         let blending = count("phase", &|i| ph.as_ref().is_some_and(|a| a.get_i64(i) > 0));
         format!(
@@ -749,7 +923,8 @@ impl Snapshot {
             return "TERRAIN\n  (no terrain on this map \u{2014} terrain_table is None)\n\n".into();
         };
         let count = |name: &str| {
-            t.field(name).map_or(0, |a| a.data.iter().filter(|b| **b != 0).count())
+            t.field(name)
+                .map_or(0, |a| a.data.iter().filter(|b| **b != 0).count())
         };
         let mut lod = String::new();
         for (res, n) in terrain_details(t) {
@@ -814,7 +989,13 @@ fn py_shape(s: &[usize]) -> String {
     match s.len() {
         0 => "()".into(),
         1 => format!("({},)", s[0]),
-        _ => format!("({})", s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ")),
+        _ => format!(
+            "({})",
+            s.iter()
+                .map(|d| d.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -867,7 +1048,12 @@ pub fn g5(x: f64) -> String {
         let decimals = (4 - exp).max(0) as usize;
         strip(&format!("{x:.decimals$}"))
     } else {
-        format!("{}e{}{:02}", strip(mant), if exp < 0 { '-' } else { '+' }, exp.abs())
+        format!(
+            "{}e{}{:02}",
+            strip(mant),
+            if exp < 0 { '-' } else { '+' },
+            exp.abs()
+        )
     }
 }
 
@@ -888,7 +1074,14 @@ fn strs(v: &[String]) -> Value {
 }
 
 fn json(v: &Value) -> String {
-    fio_json::dumps(v, &fio_json::DumpOptions { indent: Some(2), sort_keys: true, ..Default::default() })
+    fio_json::dumps(
+        v,
+        &fio_json::DumpOptions {
+            indent: Some(2),
+            sort_keys: true,
+            ..Default::default()
+        },
+    )
 }
 
 /// `pipeline.json`.
@@ -920,13 +1113,19 @@ pub fn pipeline_json(snap: &Snapshot, extras: &Extras) -> Value {
         ("render_draw_calls", Value::Int(extras.draw_calls as i64)),
         ("batched_draws", int(0)),
         ("shadow_draw_calls", int(0)),
-        ("visible_triangles", Value::Int(extras.visible_triangles as i64)),
+        (
+            "visible_triangles",
+            Value::Int(extras.visible_triangles as i64),
+        ),
         ("render_dense_bytes", int(r.map_or(0, Table::dense_bytes))),
         ("entity_dense_bytes", int(e.map_or(0, Table::dense_bytes))),
     ];
     match snap.table("TerrainTable") {
         Some(t) => {
-            let triangles: usize = terrain_details(t).iter().map(|(r, n)| 2 * (r * r) as usize * n).sum();
+            let triangles: usize = terrain_details(t)
+                .iter()
+                .map(|(r, n)| 2 * (r * r) as usize * n)
+                .sum();
             entries.extend([
                 ("terrain_resident", int(t.count)),
                 ("terrain_rows_allocated", int(t.count)),
@@ -970,7 +1169,13 @@ pub fn memory_json(snap: &Snapshot) -> Value {
                 ]),
             );
         }
-        tables.insert(t.label, obj(vec![("count", int(t.count)), ("fields", Value::Object(fields))]));
+        tables.insert(
+            t.label,
+            obj(vec![
+                ("count", int(t.count)),
+                ("fields", Value::Object(fields)),
+            ]),
+        );
     }
     obj(vec![("tables", Value::Object(tables))])
 }
@@ -980,7 +1185,13 @@ pub fn row_ids_json(snap: &Snapshot) -> Value {
     let mut m = Map::new();
     for t in &snap.tables {
         let ids = (0..t.count)
-            .map(|r| t.ids.get(r).cloned().flatten().map_or(Value::Null, Value::Str))
+            .map(|r| {
+                t.ids
+                    .get(r)
+                    .cloned()
+                    .flatten()
+                    .map_or(Value::Null, Value::Str)
+            })
             .collect();
         m.insert(t.label, Value::Array(ids));
     }
@@ -1032,8 +1243,14 @@ pub fn export_zip(snap: &Snapshot, extras: &Extras) -> Result<Vec<u8>, String> {
         (
             "logical_layout",
             Value::Array(vec![
-                obj(vec![("name", Value::Str("texture".into())), ("bits", Value::Int(32))]),
-                obj(vec![("name", Value::Str("face".into())), ("bits", Value::Int(3))]),
+                obj(vec![
+                    ("name", Value::Str("texture".into())),
+                    ("bits", Value::Int(32)),
+                ]),
+                obj(vec![
+                    ("name", Value::Str("face".into())),
+                    ("bits", Value::Int(3)),
+                ]),
             ]),
         ),
         (
@@ -1048,20 +1265,52 @@ pub fn export_zip(snap: &Snapshot, extras: &Extras) -> Result<Vec<u8>, String> {
     ]);
     let mut w = ZipWriter::new(Vec::new());
     let e = |e: fio_format::zip::ZipError| format!("{e:?}");
-    w.add("manifest.json", json(&manifest).as_bytes(), DEFLATED).map_err(e)?;
-    w.add("pipeline.json", json(&pipeline_json(snap, extras)).as_bytes(), DEFLATED).map_err(e)?;
-    w.add("pipeline.txt", snap.pipeline_text(extras).as_bytes(), DEFLATED).map_err(e)?;
-    w.add("memory.json", json(&memory_json(snap)).as_bytes(), DEFLATED).map_err(e)?;
-    w.add("memory.txt", snap.memory_text().as_bytes(), DEFLATED).map_err(e)?;
-    w.add("key_microscope.json", json(&key_manifest).as_bytes(), DEFLATED).map_err(e)?;
-    w.add("key_microscope.txt", b"NO VISIBLE RENDERTABLE SLOTS (not kept by Rust)", DEFLATED)
+    w.add("manifest.json", json(&manifest).as_bytes(), DEFLATED)
         .map_err(e)?;
-    w.add("follow_selection.txt", format!("FOLLOW SELECTION\n\n{}", snap.follow_chain()).as_bytes(), DEFLATED)
+    w.add(
+        "pipeline.json",
+        json(&pipeline_json(snap, extras)).as_bytes(),
+        DEFLATED,
+    )
+    .map_err(e)?;
+    w.add(
+        "pipeline.txt",
+        snap.pipeline_text(extras).as_bytes(),
+        DEFLATED,
+    )
+    .map_err(e)?;
+    w.add("memory.json", json(&memory_json(snap)).as_bytes(), DEFLATED)
         .map_err(e)?;
-    w.add("row_ids.json", json(&row_ids_json(snap)).as_bytes(), DEFLATED).map_err(e)?;
+    w.add("memory.txt", snap.memory_text().as_bytes(), DEFLATED)
+        .map_err(e)?;
+    w.add(
+        "key_microscope.json",
+        json(&key_manifest).as_bytes(),
+        DEFLATED,
+    )
+    .map_err(e)?;
+    w.add(
+        "key_microscope.txt",
+        b"NO VISIBLE RENDERTABLE SLOTS (not kept by Rust)",
+        DEFLATED,
+    )
+    .map_err(e)?;
+    w.add(
+        "follow_selection.txt",
+        format!("FOLLOW SELECTION\n\n{}", snap.follow_chain()).as_bytes(),
+        DEFLATED,
+    )
+    .map_err(e)?;
+    w.add(
+        "row_ids.json",
+        json(&row_ids_json(snap)).as_bytes(),
+        DEFLATED,
+    )
+    .map_err(e)?;
     for t in &snap.tables {
         for (name, a) in &t.fields {
-            w.add(&format!("{}/{name}.npy", t.label), &a.to_npy(), DEFLATED).map_err(e)?;
+            w.add(&format!("{}/{name}.npy", t.label), &a.to_npy(), DEFLATED)
+                .map_err(e)?;
         }
     }
     w.finish().map_err(e)

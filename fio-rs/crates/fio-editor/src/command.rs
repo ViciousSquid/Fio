@@ -410,7 +410,9 @@ impl Editor {
         // keeps the bend first.
         if self.bend.is_some() {
             match c {
-                C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } | C::Hover2d { .. } => return Outcome::Done,
+                C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } | C::Hover2d { .. } => {
+                    return Outcome::Done
+                }
                 C::Curve(crate::curves::CurveCommand::Bend(_))
                 | C::PruneSelection
                 | C::ShowInPanel
@@ -424,9 +426,16 @@ impl Editor {
         }
         // Points held in a view are let go before anything else is done.
         if self.points.dragging()
-            && !matches!(c, C::Curve(crate::curves::CurveCommand::Points(_)) | C::PruneSelection | C::ShowInPanel)
+            && !matches!(
+                c,
+                C::Curve(crate::curves::CurveCommand::Points(_))
+                    | C::PruneSelection
+                    | C::ShowInPanel
+            )
         {
-            self.apply(&C::Curve(crate::curves::CurveCommand::Points(crate::curves::PointCommand::Release)));
+            self.apply(&C::Curve(crate::curves::CurveCommand::Points(
+                crate::curves::PointCommand::Release,
+            )));
         }
         self.settle_before(c);
         match c {
@@ -514,9 +523,13 @@ impl Editor {
                 self.clip_grid_changed();
                 Outcome::Changed((n > 0).then(String::new))
             }
-            C::QuarterTurn { view, back } => Outcome::Changed((self.quarter_turn(*view, *back) > 0).then(String::new)),
+            C::QuarterTurn { view, back } => {
+                Outcome::Changed((self.quarter_turn(*view, *back) > 0).then(String::new))
+            }
             C::Lower(by) => Outcome::Changed((self.lower(by) > 0).then(String::new)),
-            C::Merge => Outcome::Toast(self.merge().map(|n| format!("Merged {n} brushes into one"))),
+            C::Merge => {
+                Outcome::Toast(self.merge().map(|n| format!("Merged {n} brushes into one")))
+            }
             C::Hover2d { view, at, zoom } => {
                 self.hover_2d(*view, *at, *zoom);
                 Outcome::Done
@@ -538,7 +551,13 @@ impl Editor {
                 self.press_3d(camera, *at, *mods);
                 Outcome::Done
             }
-            C::PressFace { brush, face, camera, at, shear } => {
+            C::PressFace {
+                brush,
+                face,
+                camera,
+                at,
+                shear,
+            } => {
                 self.press_face(*brush, face, camera, *at, *shear);
                 Outcome::Done
             }
@@ -552,7 +571,9 @@ impl Editor {
             C::LightVolumeFromBrush(h) => Outcome::Converted(self.light_volume_from_brush(*h)),
             C::ToggleGravityVolumes(b) => Outcome::Converted(self.toggle_gravity_volumes(b)),
             C::SelectInside { brush, view } => Outcome::Toast(self.select_inside(*brush, *view)),
-            C::PlacePortalPair { view, at } => Outcome::Placed(self.place_portal_pair(*view, *at).map_err(err)),
+            C::PlacePortalPair { view, at } => {
+                Outcome::Placed(self.place_portal_pair(*view, *at).map_err(err))
+            }
             C::LightWheel { up, intensity } => match self.light_wheel(*up, *intensity) {
                 Some(said) => Outcome::Toast(Ok(said)),
                 None => Outcome::Done,
@@ -569,7 +590,11 @@ impl Editor {
                 Outcome::Done
             }
             // Copies being carried stay in hand: the click drops them.
-            C::Release2d { .. } if matches!(self.held(), Some(crate::handles::Held::Carry { .. })) => Outcome::Done,
+            C::Release2d { .. }
+                if matches!(self.held(), Some(crate::handles::Held::Carry { .. })) =>
+            {
+                Outcome::Done
+            }
             C::Release2d { mods, zoom } if self.held().is_some() => self.release_held(*mods, *zoom),
             C::Release2d { .. } if self.rotating().is_some_and(|r| r.dragging) => {
                 // `commit_rotate`: "Rotated 90°"; a drag back to no turn
@@ -583,7 +608,8 @@ impl Editor {
             }
             C::Release2d { mods, zoom } => {
                 let marquee = matches!(self.gesture, Some(crate::Gesture2D::Marquee { .. }));
-                let flip = self.dragging().is_some_and(|d| !d.moved) && std::mem::take(&mut self.manip.maybe_toggle);
+                let flip = self.dragging().is_some_and(|d| !d.moved)
+                    && std::mem::take(&mut self.manip.maybe_toggle);
                 let changed = self.release_2d(*mods, *zoom);
                 if flip && self.selection.len() >= 2 {
                     self.manip.group_rotate = !self.manip.group_rotate;
@@ -594,7 +620,10 @@ impl Editor {
                     }));
                 }
                 if marquee && !self.selection.is_empty() {
-                    return Outcome::Toast(Ok(format!("Selected {} object(s)", self.selection.len())));
+                    return Outcome::Toast(Ok(format!(
+                        "Selected {} object(s)",
+                        self.selection.len()
+                    )));
                 }
                 Outcome::Changed(
                     changed.then(|| self.history.undo_label().unwrap_or("").to_string()),
@@ -711,12 +740,20 @@ impl Editor {
             }
             C::Flames(h, true) => Outcome::Toast(self.leave_flames(*h).map_err(|e| e.to_string())),
             C::Flames(h, false) => Outcome::Changed(self.clear_flames(*h).then(String::new)),
-            C::FlamesFire(h, texture) => Outcome::Changed(self.set_flames(*h, texture).then(String::new)),
+            C::FlamesFire(h, texture) => {
+                Outcome::Changed(self.set_flames(*h, texture).then(String::new))
+            }
             C::Subtract(h) => Outcome::Changed(self.subtract(*h).map(|_| String::new())),
-            C::Hollow { brush, thickness, room } => Outcome::Toast(if *room {
-                self.make_room(*brush, *thickness).map(|n| format!("Created room with {thickness} unit walls and {n} light(s)"))
+            C::Hollow {
+                brush,
+                thickness,
+                room,
+            } => Outcome::Toast(if *room {
+                self.make_room(*brush, *thickness)
+                    .map(|n| format!("Created room with {thickness} unit walls and {n} light(s)"))
             } else {
-                self.hollow(*brush, *thickness).map(|_| format!("Hollowed with {thickness} unit walls"))
+                self.hollow(*brush, *thickness)
+                    .map(|_| format!("Hollowed with {thickness} unit walls"))
             }),
             C::Autocaulk => Outcome::Toast(Ok(match self.autocaulk() {
                 0 => "Autocaulk: no occluded faces found".into(),
@@ -783,10 +820,17 @@ impl Editor {
                 model_name,
             } => Outcome::Collision(self.collision_save(*thing, root, rel, model_name)),
             C::CollisionDiscard { thing } => Outcome::Collision(self.collision_discard(*thing)),
-            C::Path(e) => self.edit_path(e).map_or(Outcome::Changed(None), Outcome::Made),
-            C::Navigation { label, to, run } => Outcome::Changed(self.set_navigation(label, to.clone(), *run).then(|| label.clone())),
+            C::Path(e) => self
+                .edit_path(e)
+                .map_or(Outcome::Changed(None), Outcome::Made),
+            C::Navigation { label, to, run } => Outcome::Changed(
+                self.set_navigation(label, to.clone(), *run)
+                    .then(|| label.clone()),
+            ),
             // (While it is played the World holds the game, not the map.)
-            C::Save | C::SaveAs(_) if self.world.mode == fio_world::Mode::Play => Outcome::Saved(Err(SAVED_IN_PLAY.into())),
+            C::Save | C::SaveAs(_) if self.world.mode == fio_world::Mode::Play => {
+                Outcome::Saved(Err(SAVED_IN_PLAY.into()))
+            }
             C::Save => Outcome::Saved(match &self.path {
                 None => Err("the map has no file yet".into()),
                 Some(p) => {
@@ -804,10 +848,29 @@ impl Editor {
         use Command as C;
         let part = matches!(
             c,
-            C::Press2d { .. } | C::Move2d { .. } | C::Release2d { .. } | C::Hover2d { .. } | C::CancelHeld | C::Undo | C::Redo
-                | C::Press3d { .. } | C::PressFace { .. } | C::Drag3d { .. } | C::Release3d | C::ShowInPanel | C::GridHalve
-                | C::GridDouble | C::PruneSelection | C::SetGizmoMode(_) | C::SetComponentMode(_) | C::SetClipMode(_)
-                | C::SetRotateMode(_) | C::CancelRotate | C::ClearClip | C::KeepClip(_) | C::ToggleSnap
+            C::Press2d { .. }
+                | C::Move2d { .. }
+                | C::Release2d { .. }
+                | C::Hover2d { .. }
+                | C::CancelHeld
+                | C::Undo
+                | C::Redo
+                | C::Press3d { .. }
+                | C::PressFace { .. }
+                | C::Drag3d { .. }
+                | C::Release3d
+                | C::ShowInPanel
+                | C::GridHalve
+                | C::GridDouble
+                | C::PruneSelection
+                | C::SetGizmoMode(_)
+                | C::SetComponentMode(_)
+                | C::SetClipMode(_)
+                | C::SetRotateMode(_)
+                | C::CancelRotate
+                | C::ClearClip
+                | C::KeepClip(_)
+                | C::ToggleSnap
         );
         if !part && self.held().is_some() {
             self.finish_held();

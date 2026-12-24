@@ -2043,8 +2043,9 @@ impl SpatialGrid {
         let mut cz = floor_i(z0 / cs);
         let mut cells = vec![(cx, cz)];
         // (`MOST_CELLS` of them: a walk no ray in a world is as long as.)
-        let mut remaining = ((floor_i((x0 + dx) / cs) - cx).abs() + (floor_i((z0 + dz) / cs) - cz).abs())
-            .min(spatial::MOST_CELLS as i64);
+        let mut remaining = ((floor_i((x0 + dx) / cs) - cx).abs()
+            + (floor_i((z0 + dz) / cs) - cz).abs())
+        .min(spatial::MOST_CELLS as i64);
         if remaining == 0 {
             return cells;
         }

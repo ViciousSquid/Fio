@@ -96,7 +96,12 @@ impl<T: Copy> Pool<T> {
     }
 
     /// Write `src` (mapped) into `span` if it fits, else into a new span.
-    pub(crate) fn place<S>(&mut self, span: Option<Span>, src: &[S], map: impl Fn(&S) -> T) -> Option<Span> {
+    pub(crate) fn place<S>(
+        &mut self,
+        span: Option<Span>,
+        src: &[S],
+        map: impl Fn(&S) -> T,
+    ) -> Option<Span> {
         let n = src.len();
         if n == 0 {
             if let Some(s) = span {
@@ -182,7 +187,9 @@ pub struct Tag2D {
 
 /// The colour of the tag a record keeps under `key`.
 pub fn tag_of(rec: &Map, key: &str) -> Option<[u8; 3]> {
-    rec.get(key).and_then(Value::as_str).and_then(crate::hierarchy_menu::tag_colour)
+    rec.get(key)
+        .and_then(Value::as_str)
+        .and_then(crate::hierarchy_menu::tag_colour)
 }
 
 const VIEWS: usize = 3;
@@ -634,7 +641,12 @@ impl Scene {
         let at = SCENES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
         self.entities.count_from(at);
         self.sprites.count_from(at);
-        let (fx, placed, aux, marks) = (&mut self.effects, &mut self.placed, &mut self.aux_lights, &mut self.marks);
+        let (fx, placed, aux, marks) = (
+            &mut self.effects,
+            &mut self.placed,
+            &mut self.aux_lights,
+            &mut self.marks,
+        );
         for version in [
             &mut self.generation,
             &mut self.filtered_version,
@@ -810,9 +822,8 @@ impl Scene {
             return;
         }
         self.caustics_seen = Some(key);
-        let shown = |p: &&crate::see_through::Pane| {
-            !self.filtered.contains(&ObjectRef::Brush(p.handle))
-        };
+        let shown =
+            |p: &&crate::see_through::Pane| !self.filtered.contains(&ObjectRef::Brush(p.handle));
         let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
         self.caustics.sync(&waters);
     }
@@ -888,7 +899,11 @@ impl Scene {
         }
         if std::mem::take(&mut self.relight) {
             let t = &world.things;
-            touched.extend((0..t.len()).filter(|&r| hidden_light(world, r)).map(|r| (Key::Thing(t.handle(r).slot), true)));
+            touched.extend(
+                (0..t.len())
+                    .filter(|&r| hidden_light(world, r))
+                    .map(|r| (Key::Thing(t.handle(r).slot), true)),
+            );
         }
         if rebuild {
             self.things_full = true;
@@ -987,7 +1002,10 @@ impl Scene {
         // then written to the pools in row order, as the serial loop wrote
         // them: the same bytes whatever the number of cores.
         self.seams.clear();
-        self.seams.update(world, (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot));
+        self.seams.update(
+            world,
+            (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot),
+        );
         let seams = &self.seams;
         let tex = self.textures.as_ref();
         let solid = self.display == crate::brush_shapes::Display::SolidLit;
@@ -1005,7 +1023,14 @@ impl Scene {
             };
             let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
             let seam = seams.get(world.brushes.handle(row).slot);
-            let mut it = derive_brush(rec, world.brushes.flags[row], &mut bounds, texf, seam, solid);
+            let mut it = derive_brush(
+                rec,
+                world.brushes.flags[row],
+                &mut bounds,
+                texf,
+                seam,
+                solid,
+            );
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
                 it.group = crate::filters::brush_group(rec);
@@ -1141,8 +1166,14 @@ impl Scene {
                     let mut resolve = self.textures.as_mut().map(|t| move |n: &str| t.resolve(n));
                     let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
                     let seam = self.seams.get(h.slot);
-                    let mut it =
-                        derive_brush(rec, world.brushes.flags[row], &mut self.bounds, tex, seam, self.display == crate::brush_shapes::Display::SolidLit);
+                    let mut it = derive_brush(
+                        rec,
+                        world.brushes.flags[row],
+                        &mut self.bounds,
+                        tex,
+                        seam,
+                        self.display == crate::brush_shapes::Display::SolidLit,
+                    );
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -1171,7 +1202,10 @@ impl Scene {
                     let editor_only = fio_sim::entity_rows::render_kind(bits, false, false) == 0;
                     let mut it = derive_thing(kind, [p.x, p.y, p.z], !sprite, editor_only);
                     it.group = group;
-                    it.tag = tag_of(&world.things.props[row], crate::hierarchy_menu::THING_TAG_KEY);
+                    it.tag = tag_of(
+                        &world.things.props[row],
+                        crate::hierarchy_menu::THING_TAG_KEY,
+                    );
                     it
                 }
             };
@@ -1287,12 +1321,29 @@ impl Scene {
     pub fn waiting(&self) -> Option<(String, f32)> {
         let say = |what: &str, (come, of, last): (usize, usize, &str)| {
             let file = last.rsplit(['/', '\\']).next().unwrap_or_default();
-            let last = if file.is_empty() { String::new() } else { format!(": {file}") };
-            (format!("Loading {what} {come} of {of}{last}"), come as f32 / of.max(1) as f32)
+            let last = if file.is_empty() {
+                String::new()
+            } else {
+                format!(": {file}")
+            };
+            (
+                format!("Loading {what} {come} of {of}{last}"),
+                come as f32 / of.max(1) as f32,
+            )
         };
         // (The pictures were asked for first, and the same workers read both.)
-        let pictures = self.textures.as_ref().and_then(|t| t.progress()).map(|p| say("pictures", p));
-        pictures.or_else(|| self.models.as_ref()?.cache.progress().map(|p| say("models", p)))
+        let pictures = self
+            .textures
+            .as_ref()
+            .and_then(|t| t.progress())
+            .map(|p| say("pictures", p));
+        pictures.or_else(|| {
+            self.models
+                .as_ref()?
+                .cache
+                .progress()
+                .map(|p| say("models", p))
+        })
     }
 
     /// Refresh entity rendering without a console-picked target.
@@ -1455,7 +1506,9 @@ impl Scene {
         if session.is_some() {
             let pairs = |player: u32, eye| {
                 let pairs = crate::portal_views::eyes(&self.portals, eye);
-                pairs.into_iter().map(move |(pair, from)| (player, pair, from))
+                pairs
+                    .into_iter()
+                    .map(move |(pair, from)| (player, pair, from))
             };
             through.extend(pairs(0, eye));
             self.sprites.portal_second = through.len();
@@ -1490,8 +1543,19 @@ impl Scene {
         let key = (self.filtered_version, self.entities.version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
-            let row = |o: &ObjectRef| if let ObjectRef::Thing(h) = o { world.things.row(*h) } else { None };
-            let rows = self.filtered.iter().filter_map(row).map(|r| r as u32).collect();
+            let row = |o: &ObjectRef| {
+                if let ObjectRef::Thing(h) = o {
+                    world.things.row(*h)
+                } else {
+                    None
+                }
+            };
+            let rows = self
+                .filtered
+                .iter()
+                .filter_map(row)
+                .map(|r| r as u32)
+                .collect();
             self.sprites.leave_out(&rows);
             if let Some(m) = self.models.as_mut() {
                 m.leave_out(&rows);
@@ -1505,8 +1569,9 @@ impl Scene {
             picked_slot,
             |p| textures.as_mut()?.resolve_path(p),
         );
-        self.sprites
-            .update_play(session, &self.entities, |p| textures.as_mut()?.resolve_path(p));
+        self.sprites.update_play(session, &self.entities, |p| {
+            textures.as_mut()?.resolve_path(p)
+        });
         if let Some(models) = self.models.as_mut() {
             models.update_picked(
                 &self.entities,
@@ -1528,7 +1593,9 @@ impl Scene {
         }
         self.probes_seen = Some(t.version());
         self.probes.clear();
-        for slot in (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0) {
+        for slot in
+            (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0)
+        {
             let radius = world.things.slot_row(slot as u32).and_then(|r| {
                 let v = world.things.props[r].get("radius")?;
                 v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())
@@ -1784,11 +1851,29 @@ impl Scene {
                 .filter(|it| !it.filtered)
                 .filter_map(|it| it.label.as_deref().cloned())
                 .collect();
-            let tag = |it: &Item, thing| it.tag.map(|colour| Tag2D { lo: it.lo, hi: it.hi, colour, thing });
+            let tag = |it: &Item, thing| {
+                it.tag.map(|colour| Tag2D {
+                    lo: it.lo,
+                    hi: it.hi,
+                    colour,
+                    thing,
+                })
+            };
             let drawn = |i: &&Item| !i.filtered;
-            self.tags = (self.brushes.iter().flatten().filter(drawn).filter_map(|i| tag(i, false)))
-                .chain(self.things.iter().flatten().filter(drawn).filter_map(|i| tag(i, true)))
-                .collect();
+            self.tags = (self
+                .brushes
+                .iter()
+                .flatten()
+                .filter(drawn)
+                .filter_map(|i| tag(i, false)))
+            .chain(
+                self.things
+                    .iter()
+                    .flatten()
+                    .filter(drawn)
+                    .filter_map(|i| tag(i, true)),
+            )
+            .collect();
         }
         (&self.labels, &self.tags)
     }
@@ -1870,7 +1955,9 @@ pub type LightRow = [f32; 16];
 /// gives no light in Play (`_get_active_lights`).
 fn hidden_light(world: &World, row: usize) -> bool {
     matches!(&*world.things.kind[row], "light" | "lightvolume" | "decal")
-        && world.things.props[row].get("hidden").is_some_and(Value::truthy)
+        && world.things.props[row]
+            .get("hidden")
+            .is_some_and(Value::truthy)
 }
 
 /// A Light's or LightVolume's light row, as `EntityTable` fills its light
@@ -2075,11 +2162,17 @@ fn derive_brush(
 ) -> Item {
     let mut it = empty_item();
     let shown = crate::mapview::brush_drawn(rec, flags);
-    let curve = if shown { crate::curve_mesh::mesh(rec, seam) } else { None };
+    let curve = if shown {
+        crate::curve_mesh::mesh(rec, seam)
+    } else {
+        None
+    };
     it.caster = crate::shadow_maps::caster_of(rec, flags, curve.as_ref());
     let (mut local, mut idx) = (Vec::new(), Vec::new());
     let drawn = match &curve {
-        Some(m) => crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex }),
+        Some(m) => {
+            crate::curve_mesh::emit(rec, m, &mut local, &mut idx, if solid { None } else { tex })
+        }
         None if solid => crate::mapview::solid_mesh(rec, flags, &mut local, &mut idx),
         None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
     };

@@ -41,6 +41,7 @@
 //! (`register_actors`: plugin bots).
 
 use fio_ai::ai::{KNOCKBACK_DRAG, KNOCKBACK_MAX_STEPS, KNOCKBACK_MIN_SPEED};
+use fio_ai::blow::Blow;
 use fio_ai::constants::MONSTER_WALL_MARGIN;
 use fio_ai::gravity::{AXIS, SPRITE_UPS};
 use fio_ai::{Cx, MonsterAi};
@@ -48,7 +49,6 @@ use fio_geometry::kinds::PASS_MONSTERS;
 use fio_json::Value;
 use fio_math::det;
 use fio_math::Vec3;
-use fio_ai::blow::Blow;
 use fio_physics::rules::{impact_damage, push_speed, CRUSH_DAMAGE};
 use fio_physics::soma::player::CRUSH_SPEED;
 use fio_physics::soma::query::{ddot, norm_ddot};
@@ -361,7 +361,15 @@ impl MonsterPhysics {
             && speed > CRUSH_SPEED
             && pinned(&mut physics.soma, grid, body, centre, extent, n, depth)
         {
-            hurt(ai, cx, monster, CRUSH_DAMAGE, blame, source, Blow::new("crush", by).from(at));
+            hurt(
+                ai,
+                cx,
+                monster,
+                CRUSH_DAMAGE,
+                blame,
+                source,
+                Blow::new("crush", by).from(at),
+            );
             return true;
         }
         if heavy {

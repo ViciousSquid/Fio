@@ -45,11 +45,11 @@ use crate::props::{
     Side, Whom,
 };
 use crate::state::{MonsterState, StuckRec};
-use crate::terrain;
 use crate::table::{
     MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
     TARGET_NONE, TARGET_PLAYER,
 };
+use crate::terrain;
 
 /// `MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE`.
 const SIGHT_SQ: f64 = MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
@@ -512,9 +512,16 @@ impl MonsterAi {
             let several = cx.players.iter().filter(fair).count() > 1;
             for p in cx.players.iter().filter(fair) {
                 let d = p.pos - at;
-                let mut far = (d.x as f64 * d.x as f64) + (d.y as f64 * d.y as f64) + (d.z as f64 * d.z as f64);
-                let head = v3(p.pos.x as f64, p.pos.y as f64 + p.camera_height, p.pos.z as f64);
-                let hid = several && (far > SIGHT_SQ || !cx.grid.has_line_of_sight(eye, head, true));
+                let mut far = (d.x as f64 * d.x as f64)
+                    + (d.y as f64 * d.y as f64)
+                    + (d.z as f64 * d.z as f64);
+                let head = v3(
+                    p.pos.x as f64,
+                    p.pos.y as f64 + p.camera_height,
+                    p.pos.z as f64,
+                );
+                let hid =
+                    several && (far > SIGHT_SQ || !cx.grid.has_line_of_sight(eye, head, true));
                 if Some(p.id) == has {
                     far *= QUARRY_MARGIN * QUARRY_MARGIN;
                 }
@@ -572,7 +579,11 @@ impl MonsterAi {
     ) {
         // (Those a game's code walked sit it out too.)
         let walked = |ai: &Self, h: Handle| !ai.walked.is_empty() && ai.walked.contains(&h);
-        let mut held: Vec<bool> = self.tick_monsters.iter().map(|&h| walked(self, h)).collect();
+        let mut held: Vec<bool> = self
+            .tick_monsters
+            .iter()
+            .map(|&h| walked(self, h))
+            .collect();
         for &row in gravity_rows {
             held[row] = true;
         }
@@ -1255,12 +1266,14 @@ impl MonsterAi {
             // step, then the slides of those it (or a wall) stopped.
             if cx.grid.monster_terrain().is_some() {
                 for c in 0..3 {
-                    let ask: Vec<usize> =
-                        (0..km).filter(|&j| (0..c).all(|b| blocked[b * km + j]) && !blocked[c * km + j]).collect();
+                    let ask: Vec<usize> = (0..km)
+                        .filter(|&j| (0..c).all(|b| blocked[b * km + j]) && !blocked[c * km + j])
+                        .collect();
                     let (cand, p32, m, half) = (&cand, &p32, &m, &self.table.sprite_height);
                     let stopped = fio_par::map_range(ask.len(), terrain::PARALLEL_MIN, |a| {
                         let j = ask[a];
-                        let (from, to) = (Vec3::from_array(p32[m[j]]), Vec3::from_array(cand[j][c]));
+                        let (from, to) =
+                            (Vec3::from_array(p32[m[j]]), Vec3::from_array(cand[j][c]));
                         terrain::too_steep(cx.grid, half[rows[m[j]]] / 2.0, from, to)
                     });
                     for (&j, stop) in ask.iter().zip(stopped) {
@@ -1297,8 +1310,8 @@ impl MonsterAi {
                 ];
                 let progress =
                     (disp[0] * way[0] as f64 + disp[1] * way[1] as f64) + disp[2] * way[2] as f64;
-                progressed[j] =
-                    moved && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * paces[j] * delta;
+                progressed[j] = moved
+                    && progress >= MONSTER_STUCK_PROGRESS * MONSTER_MOVE_SPEED * paces[j] * delta;
                 // Held on a portal, or pressed against a mouth that refuses
                 // it: it holds there, never stuck.
                 progressed[j] |= through(i);
@@ -1830,7 +1843,10 @@ impl MonsterAi {
             let p = props(cx.world, thing);
             let dry = crate::supplies::dry(p)
                 && !(crate::inventory::armed(p)
-                    && cx.host.weapon_shot(cx.world, thing, distance_sq.sqrt()).is_some());
+                    && cx
+                        .host
+                        .weapon_shot(cx.world, thing, distance_sq.sqrt())
+                        .is_some());
             let biting = dry && flying && aggro_monster.is_none();
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
             let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
@@ -1874,7 +1890,15 @@ impl MonsterAi {
                     Some(_)
                         if dir_len > 0.001
                             && self
-                                .nav_walk(cx, thing, flying, thing_pos, target_pos, MONSTER_MOVE_SPEED * pace, delta)
+                                .nav_walk(
+                                    cx,
+                                    thing,
+                                    flying,
+                                    thing_pos,
+                                    target_pos,
+                                    MONSTER_MOVE_SPEED * pace,
+                                    delta,
+                                )
                                 .is_some() =>
                     {
                         self.chase_stuck_pop(thing);
@@ -1960,8 +1984,12 @@ impl MonsterAi {
     pub(crate) fn fall(&mut self, cx: &mut Cx, thing: Handle, delta: f64) {
         let thing_pos = pos32(cx.world, thing);
         let mut vel_y = self.states[&thing].vel_y;
-        let (ground, hill) =
-            terrain::ground_under(cx.grid, thing_pos.x as f64, thing_pos.z as f64, thing_pos.y as f64 + 10.0);
+        let (ground, hill) = terrain::ground_under(
+            cx.grid,
+            thing_pos.x as f64,
+            thing_pos.z as f64,
+            thing_pos.y as f64 + 10.0,
+        );
         let half_height = get_f64_or(props(cx.world, thing), "sprite_height", 128.0) / 2.0;
         if let Some(ground_y) = ground {
             let foot_y = thing_pos.y as f64 - half_height;
@@ -2122,7 +2150,8 @@ impl MonsterAi {
         if flying || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
             // (and a walker's rocket)
-            if flying && distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
+            if flying
+                && distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
                 && aggro_monster.is_none()
             {
                 bit = true;
@@ -2140,7 +2169,15 @@ impl MonsterAi {
                 let at = usize::try_from(via)
                     .ok()
                     .and_then(|k| self.portal_projectile_aim(cx, k, eye, centre));
-                self.spawn_monster_projectile(cx, thing, at.unwrap_or(at_a), damage, Some(eye), flight, arm);
+                self.spawn_monster_projectile(
+                    cx,
+                    thing,
+                    at.unwrap_or(at_a),
+                    damage,
+                    Some(eye),
+                    flight,
+                    arm,
+                );
             } else {
                 self.spawn_monster_projectile(cx, thing, target_pos, damage, None, flight, arm);
             }
@@ -2150,7 +2187,9 @@ impl MonsterAi {
             // takes it; else, shooting at the player, a monster in the way.
             let line = [(monster_eye, target_eye)];
             let mut taken = false;
-            let blow = Blow::new("bullet", thing.into()).with(arm).from(pos64(cx.world, thing));
+            let blow = Blow::new("bullet", thing.into())
+                .with(arm)
+                .from(pos64(cx.world, thing));
             for &(from, to) in legs.as_ref().map_or(&line[..], |l| &l[..]) {
                 let start = [from.x as f64, from.y as f64, from.z as f64];
                 let end = [to.x as f64, to.y as f64, to.z as f64];
@@ -2197,7 +2236,10 @@ impl MonsterAi {
                 }
             }
         }
-        let sound = weapon.as_ref().map(|w| w.sound.as_str()).filter(|s| !s.is_empty());
+        let sound = weapon
+            .as_ref()
+            .map(|w| w.sound.as_str())
+            .filter(|s| !s.is_empty());
         cx.host.queue_sound(
             sound.unwrap_or(monster_shoot_sound(if flying { "flying" } else { "human" })),
             0.6,
@@ -2500,7 +2542,9 @@ impl MonsterAi {
         source: Option<[f64; 3]>,
         blow: Blow,
     ) -> bool {
-        let Some(damage) = lands(cx, victim, damage, &blow) else { return false };
+        let Some(damage) = lands(cx, victim, damage, &blow) else {
+            return false;
+        };
         let health = props(cx.world, victim)
             .get("health")
             .map_or(Some(100), py_int)
@@ -2508,7 +2552,8 @@ impl MonsterAi {
         let new_health = health - damage;
         cx.world
             .set_thing_property(victim, "health", Value::Int(new_health));
-        cx.host.fire_output_by(cx.world, victim, "OnDamaged", blow.by);
+        cx.host
+            .fire_output_by(cx.world, victim, "OnDamaged", blow.by);
         self.note(|| {
             let from = attacker.map_or("?".into(), |a| name_of(cx.world, a));
             let v = name_of(cx.world, victim);

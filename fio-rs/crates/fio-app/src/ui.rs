@@ -21,13 +21,13 @@ mod decal_tool_ui;
 #[path = "dock_ui.rs"]
 pub(crate) mod dock_ui;
 pub(crate) use dock_ui::menu_check;
+#[path = "hierarchy_tree_ui.rs"]
+mod hierarchy_tree_ui;
 #[path = "hierarchy_ui.rs"]
 mod hierarchy_ui;
 #[cfg(test)]
 #[path = "review_tests.rs"]
 mod review_tests;
-#[path = "hierarchy_tree_ui.rs"]
-mod hierarchy_tree_ui;
 use hierarchy_tree_ui::Outline;
 #[path = "menus.rs"]
 pub(crate) mod menus;
@@ -44,7 +44,10 @@ pub(crate) mod toolbar;
 pub(crate) enum Dialog {
     None,
     /// Which file: to open, to save to.
-    File(Box<crate::file_dialog::FileDialog>, crate::files_ui::FileFor),
+    File(
+        Box<crate::file_dialog::FileDialog>,
+        crate::files_ui::FileFor,
+    ),
     /// View > Reset Layout's question.
     ResetLayout,
     /// "You have unsaved changes." before New, Open or Exit.
@@ -391,7 +394,8 @@ impl UiState {
 
 /// Escape or Enter in a question whose default is No.
 fn ui_no_by_default(ctx: &egui::Context) -> Option<bool> {
-    ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter)).then_some(false)
+    ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter))
+        .then_some(false)
 }
 
 /// The 2D tab bar: its labels, and the view each tab shows (indices
@@ -401,7 +405,12 @@ pub(crate) const TAB_VIEWS: [usize; 3] = [0, 2, 1];
 
 /// The 2D views' grid colours (Edit > Colours...; the origin lines green).
 const fn hex(c: fio_app::colours::Rgb) -> [f32; 4] {
-    [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        1.0,
+    ]
 }
 const GRID_ORIGIN: [f32; 4] = hex([0, 255, 0]);
 
@@ -412,11 +421,13 @@ Updates live. Console: r_viewdistance / cullfogdist / \
 cullfogdistance / r_fogdistance / r_fogdensity / r_fogcolor.";
 
 /// The tooltip of View > Renderer's lines (`editor/ui.py`, its box).
-pub(crate) const CAMERA_TIP: &str = "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
+pub(crate) const CAMERA_TIP: &str =
+    "Play's camera. First Person: through the player's eyes. Third Person: from behind\n\
 and above. Overhead: a top-down view (GTA 1 / Alien Swarm style). In Play, the\n\
 console's cam command switches it (cam 1, cam 2, cam 3).";
 
-pub(crate) const RENDERER_TIP: &str = "The renderer (also Settings > Display > Renderer). Classic is Fio's \
+pub(crate) const RENDERER_TIP: &str =
+    "The renderer (also Settings > Display > Renderer). Classic is Fio's \
 original renderer; Advanced is physically based (sun, sky, HDR);\n\
 any other renderer added to Fio is listed here too.\n\
 Changes at once; a renderer that cannot start or draw leaves the \
@@ -551,7 +562,11 @@ impl App {
     /// ignored.
     pub(crate) fn cycle_renderer(&mut self) {
         let now = std::time::Instant::now();
-        if self.ui.renderer_cycled.is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5) {
+        if self
+            .ui
+            .renderer_cycled
+            .is_none_or(|t| now.duration_since(t).as_secs_f64() >= 0.5)
+        {
             self.ui.renderer_cycled = Some(now);
             let next = self.renderer.next();
             self.choose_renderer(next);
@@ -570,7 +585,10 @@ impl App {
         }
         let ppp = ctx.pixels_per_point();
         let px = |points: f32| (points * ppp).ceil() as u32;
-        let screen = window.current_monitor().map(|m| m.size()).filter(|s| s.width > 0 && s.height > 0);
+        let screen = window
+            .current_monitor()
+            .map(|m| m.size())
+            .filter(|s| s.width > 0 && s.height > 0);
         let desktop = (DESKTOP * window.scale_factor()) as u32;
         let mut h = px(360.0);
         if self.ui.docks.toolbar.vertical() {
@@ -581,16 +599,24 @@ impl App {
         }
         // The bottom bar needs the more: its fields, as they are drawn, and
         // Play. (Its right margin is its left one.)
-        let bar = toolbar::least_bar(self.ui.bar_fields) + f32::from(crate::qt::bar_frame().inner_margin.right);
-        let w = px(toolbar::least_run(false, self.ui.hidden_buttons).max(bar)).min(screen.map_or(u32::MAX, |s| s.width));
+        let bar = toolbar::least_bar(self.ui.bar_fields)
+            + f32::from(crate::qt::bar_frame().inner_margin.right);
+        let w = px(toolbar::least_run(false, self.ui.hidden_buttons).max(bar))
+            .min(screen.map_or(u32::MAX, |s| s.width));
         if self.ui.least_window == Some((w, h)) {
             return;
         }
         self.ui.least_window = Some((w, h));
         window.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(w, h)));
         let now = window.inner_size();
-        if (now.width < w || now.height < h) && !window.is_maximized() && window.fullscreen().is_none() {
-            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(now.width.max(w), now.height.max(h)));
+        if (now.width < w || now.height < h)
+            && !window.is_maximized()
+            && window.fullscreen().is_none()
+        {
+            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(
+                now.width.max(w),
+                now.height.max(h),
+            ));
         }
     }
 
@@ -612,8 +638,17 @@ impl App {
         let k = |m: Modifiers, key: Key| ui.input_mut(|i| i.consume_key(m, key));
         // `[Shortcuts]` may move these.
         let keys = &self.ui.settings.prefs.keys;
-        let moved = [&keys.play_mode, &keys.cycle_renderer, &keys.sysmon, &keys.toggle_wireframe, &keys.show_connections].map(|k| menus::parse_key(k));
-        let console = (self.playing() && keys.console != "`").then(|| menus::parse_key(&keys.console)).flatten();
+        let moved = [
+            &keys.play_mode,
+            &keys.cycle_renderer,
+            &keys.sysmon,
+            &keys.toggle_wireframe,
+            &keys.show_connections,
+        ]
+        .map(|k| menus::parse_key(k));
+        let console = (self.playing() && keys.console != "`")
+            .then(|| menus::parse_key(&keys.console))
+            .flatten();
         let mut hit = |key: Option<(Modifiers, Key)>| key.is_some_and(|(m, key)| k(m, key));
         let ([play, cycle, sysmon, wire, links], console) = (moved.map(&mut hit), hit(console));
         if play {
@@ -722,7 +757,10 @@ impl App {
         }
         {
             // The view under the pointer, else the one in front.
-            let view = self.ui.hovered_view.map_or_else(|| self.active_2d_view(), |v| ViewKind::ALL[v]);
+            let view = self
+                .ui
+                .hovered_view
+                .map_or_else(|| self.active_2d_view(), |v| ViewKind::ALL[v]);
             for (key, arrow) in [
                 (Key::ArrowUp, Arrow::Up),
                 (Key::ArrowDown, Arrow::Down),
@@ -738,7 +776,11 @@ impl App {
                     if k(m, key) {
                         // A key held, or tapped quickly, is one undo step.
                         let run = self.ui.nudges.now(std::time::Duration::from_millis(500));
-                        self.edit(Command::Burst { run, label: "Nudge".into(), commands: vec![Command::Nudge { view, arrow, shift }] });
+                        self.edit(Command::Burst {
+                            run,
+                            label: "Nudge".into(),
+                            commands: vec![Command::Nudge { view, arrow, shift }],
+                        });
                     }
                 }
             }
@@ -791,13 +833,25 @@ impl App {
     /// A map (or a game package) asked for from outside: on the command
     /// line, from Finder, or dropped on the window.
     pub(crate) fn open_asked(&mut self, path: std::path::PathBuf) {
-        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        {
             self.guard_unsaved(Pending::Open(crate::loading::Source::File(path)));
-        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("fiopak")) {
+        } else if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("fiopak"))
+        {
             self.guard_unsaved(Pending::Package(path));
         } else {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            self.ui.console.toast(ToastLevel::Error, format!("Fio cannot open {name}: it opens maps (.json) and game packages (.fiopak)"), None);
+            self.ui.console.toast(
+                ToastLevel::Error,
+                format!(
+                    "Fio cannot open {name}: it opens maps (.json) and game packages (.fiopak)"
+                ),
+                None,
+            );
         }
     }
 
@@ -880,7 +934,11 @@ impl App {
         if self.ui.settings.prefs.preload_assets {
             self.scene.precache(&self.ed.world);
         }
-        let (cam, speed) = start_camera(&self.ed, &self.scene, self.ui.settings.prefs.camera_at_start);
+        let (cam, speed) = start_camera(
+            &self.ed,
+            &self.scene,
+            self.ui.settings.prefs.camera_at_start,
+        );
         self.cam = cam;
         self.fly_speed = speed;
         self.ui.framed = [false; 3];
@@ -1069,7 +1127,11 @@ impl App {
     pub(crate) fn beside_3d(&self, ctx: &egui::Context, size: egui::Vec2) -> egui::Pos2 {
         let screen = ctx.content_rect();
         let size = size + fio_app::window_place::FRAME;
-        match self.ui.view3d.filter(|_| !self.ui.docks.is_outside(fio_app::docks::DockId::View3D)) {
+        match self
+            .ui
+            .view3d
+            .filter(|_| !self.ui.docks.is_outside(fio_app::docks::DockId::View3D))
+        {
             Some(view) => fio_app::window_place::beside(view, screen, size),
             None => screen.center() - size * 0.5,
         }
@@ -1113,7 +1175,10 @@ impl App {
         }
         // The strip of tools across the top has its own presses.
         let strip = self.strip_rect(rect);
-        let below = Rect::from_min_max(pos2(rect.left(), strip.map_or(rect.top(), |s| s.bottom())), rect.max);
+        let below = Rect::from_min_max(
+            pos2(rect.left(), strip.map_or(rect.top(), |s| s.bottom())),
+            rect.max,
+        );
         let resp = ui.interact(below, ui.scope_id().with("view3d"), Sense::click_and_drag());
         let playing = self.playing();
         // Play shows the game alone, as Python's.
@@ -1133,8 +1198,15 @@ impl App {
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
             // under everything else drawn over it.
-            let tints = [Some((self.underwater, one)), two.map(|(two, half)| (two.tint, half))];
-            for (tint, half) in tints.into_iter().flatten().filter_map(|(t, half)| Some((t?, half))) {
+            let tints = [
+                Some((self.underwater, one)),
+                two.map(|(two, half)| (two.tint, half)),
+            ];
+            for (tint, half) in tints
+                .into_iter()
+                .flatten()
+                .filter_map(|(t, half)| Some((t?, half)))
+            {
                 underwater_overlay(
                     &painter,
                     half,
@@ -1146,19 +1218,37 @@ impl App {
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
             // Fullscreen` and plain messages of `key_hud` in it; damage
             // indicators, the death and level-complete screens, messages.
-            let point = resp.interact_pointer_pos().or(resp.hover_pos()).filter(|p| one.contains(*p));
+            let point = resp
+                .interact_pointer_pos()
+                .or(resp.hover_pos())
+                .filter(|p| one.contains(*p));
             let mut clicked = resp.clicked();
             self.nav_show_view(ui, one, two.map(|(_, half)| half));
             self.draw_big_world(&painter, one);
             self.console_pick_frame(&painter, one, point);
             if let Some(cam) = self.play_cam {
-                self.play_hud
-                    .draw(&painter, rect, one, &self.root, &cam, self.play_view, &mut self.key_hud);
+                self.play_hud.draw(
+                    &painter,
+                    rect,
+                    one,
+                    &self.root,
+                    &cam,
+                    self.play_view,
+                    &mut self.key_hud,
+                );
                 if let Some((two, half)) = two {
                     let split = &mut self.split;
                     let keys = [&mut self.key_hud, &mut split.key_hud];
-                    self.play_hud
-                        .draw_second(&mut split.hud, &painter, one, half, &self.root, &two.cam, two.view, keys);
+                    self.play_hud.draw_second(
+                        &mut split.hud,
+                        &painter,
+                        one,
+                        half,
+                        &self.root,
+                        &two.cam,
+                        two.view,
+                        keys,
+                    );
                 }
                 // The game's own GUIs over it (none over a finished level).
                 if self.play_hud.state.level_complete.is_none() {
@@ -1172,7 +1262,12 @@ impl App {
                 }
             }
             // A right click gives up a pick that awaits its click.
-            if resp.secondary_clicked() && self.console_pick.as_ref().is_some_and(|p| p.selected.is_none()) {
+            if resp.secondary_clicked()
+                && self
+                    .console_pick
+                    .as_ref()
+                    .is_some_and(|p| p.selected.is_none())
+            {
                 self.cancel_console_pick();
             }
             clicked &= !self.console_pick_tip(&painter, one, point, clicked);
@@ -1217,14 +1312,30 @@ impl App {
                 let p = crate::view2d_tools::place(&app.ed.world, o)?;
                 app.project(rect, p.into())
             },
-            |app, p| app.ed.nearest_3d(&crate::view3d_tools::camera(&cam, rect), [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64]).map(|n| n.0),
+            |app, p| {
+                app.ed
+                    .nearest_3d(
+                        &crate::view3d_tools::camera(&cam, rect),
+                        [(p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64],
+                    )
+                    .map(|n| n.0)
+            },
         );
-        let space = crate::nav_draw::Space::Deep { cam: crate::view3d_tools::camera(&cam, rect), rect };
+        let space = crate::nav_draw::Space::Deep {
+            cam: crate::view3d_tools::camera(&cam, rect),
+            rect,
+        };
         let nav = self.nav_input(ui, space, &resp);
         self.view3d_edit(ui, rect, &resp, linking || nav);
         if nav {
             self.nav_view(ui, space);
-            self.nav_bar(ui, Rect::from_min_size(rect.min, vec2(rect.width(), crate::nav_bar::HEIGHT.min(rect.height()))));
+            self.nav_bar(
+                ui,
+                Rect::from_min_size(
+                    rect.min,
+                    vec2(rect.width(), crate::nav_bar::HEIGHT.min(rect.height())),
+                ),
+            );
             self.nav_notes(ui, space);
             self.nav_menu(ui.ctx());
         } else if let Some(strip) = strip {
@@ -1318,12 +1429,25 @@ impl App {
         // The ground, a picture's width past the view: made again rarely.
         {
             let (a, b) = (to_w(rect.left_top()), to_w(rect.right_bottom()));
-            let (lo, hi) = ([0, 1].map(|k| a[k].min(b[k])), [0, 1].map(|k| a[k].max(b[k])));
-            if self.scene.marks.sync_ground(&self.ed.world, idx, lo, hi, v.zoom) {
+            let (lo, hi) = (
+                [0, 1].map(|k| a[k].min(b[k])),
+                [0, 1].map(|k| a[k].max(b[k])),
+            );
+            if self
+                .scene
+                .marks
+                .sync_ground(&self.ed.world, idx, lo, hi, v.zoom)
+            {
                 ui.ctx().request_repaint();
             }
         }
-        let over = crate::view_overlay_ui::Over { painter: &painter, view: &v, centre: c, rect, family: &font };
+        let over = crate::view_overlay_ui::Over {
+            painter: &painter,
+            view: &v,
+            centre: c,
+            rect,
+            family: &font,
+        };
         over.terrain_names(&self.scene.marks.ground[idx].labels);
         crate::marks_ui::labels(&painter, &self.scene.marks, idx, &v, c, rect, &font);
         over.directions(self.scene.labels_2d().0);
@@ -1332,7 +1456,15 @@ impl App {
             over.link_words(&self.scene.marks);
         }
         over.camera(&self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam));
-        type_labels_2d(&painter, self.scene.labels_2d().0, idx, &v, c, rect, font.clone());
+        type_labels_2d(
+            &painter,
+            self.scene.labels_2d().0,
+            idx,
+            &v,
+            c,
+            rect,
+            font.clone(),
+        );
         if let Some(b) = self.ui.view_filters.cordon_box() {
             over.cordon(b);
         }
@@ -1360,7 +1492,14 @@ impl App {
         // The tags last: over every brush, entity and handle.
         tags_2d(&painter, self.scene.labels_2d().1, &v, c, rect);
         if self.nav_on() {
-            self.nav_view(ui, crate::nav_draw::Space::Flat { view: v, kind, rect });
+            self.nav_view(
+                ui,
+                crate::nav_draw::Space::Flat {
+                    view: v,
+                    kind,
+                    rect,
+                },
+            );
         }
         // `draw_rotate_overlay`: the rotate tool's banner, its pivot and the
         // angle turned so far.
@@ -1431,19 +1570,30 @@ impl App {
             ctrl: m.command || m.ctrl,
         };
         let hovered = resp.hovered() || resp.contains_pointer();
-        let (curves_press, curves_wheel) = self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
+        let (curves_press, curves_wheel) =
+            self.view2d_curves(ui, &painter, idx, hovered, &to_s, &to_w);
         if hovered {
             self.ui.hovered_view = Some(idx);
             self.ui.last_view = idx;
             if let Some(p) = ptr {
                 self.ui.pointer_world = Some((kind, to_w(p)));
                 if notches != 0.0 && !curves_wheel {
-                    if (mods.shift || mods.ctrl) && !self.playing() && self.ed.wheel_light().is_some() {
-                        self.edit(Command::LightWheel { up: notches > 0.0, intensity: !mods.shift });
+                    if (mods.shift || mods.ctrl)
+                        && !self.playing()
+                        && self.ed.wheel_light().is_some()
+                    {
+                        self.edit(Command::LightWheel {
+                            up: notches > 0.0,
+                            intensity: !mods.shift,
+                        });
                     } else {
                         // A quarter closer a notch, a fifth back.
                         let k = if notches > 0.0 { 1.25f64 } else { 0.8 };
-                        self.ui.views[idx].zoom_at(c, [p.x as f64, p.y as f64], k.powf(f64::from(notches.abs())));
+                        self.ui.views[idx].zoom_at(
+                            c,
+                            [p.x as f64, p.y as f64],
+                            k.powf(f64::from(notches.abs())),
+                        );
                     }
                 }
                 if sec_pressed {
@@ -1463,41 +1613,74 @@ impl App {
         }
         let zoom = self.ui.views[idx].zoom;
         let (a1, a2) = kind.axes();
-        let nav = crate::nav_draw::Space::Flat { view: self.ui.views[idx], kind, rect };
-        let nav = self.nav_input(ui, nav, &resp);
-        let linking = nav || self.link_over(
-            ui,
+        let nav = crate::nav_draw::Space::Flat {
+            view: self.ui.views[idx],
+            kind,
             rect,
-            hovered,
-            |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
-            |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
-        );
+        };
+        let nav = self.nav_input(ui, nav, &resp);
+        let linking = nav
+            || self.link_over(
+                ui,
+                rect,
+                hovered,
+                |app, o| crate::view2d_tools::place(&app.ed.world, o).map(|p| to_s([p[a1], p[a2]])),
+                |app, p| app.ed.hit_2d(kind, to_w(p), zoom),
+            );
         if hovered && !linking && !self.playing() {
             if sec_pressed && self.carrying() {
                 self.edit(Command::CancelHeld);
                 self.ui.menu_skip = true;
             } else if let (Some(p), true) = (ptr, self.ed.wants_hover() && !down) {
                 if ui.input(|i| i.pointer.is_moving()) || self.carrying() {
-                    self.edit(Command::Hover2d { view: kind, at: to_w(p), zoom });
+                    self.edit(Command::Hover2d {
+                        view: kind,
+                        at: to_w(p),
+                        zoom,
+                    });
                 }
             }
             self.tool_cursor(ui, kind, ptr.map(to_w), zoom);
         }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
-        let fresh = pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press && !self.carrying();
-        let mine = crate::terrain_parts::Pointer { over: hovered && !resizing && !linking && !curves_press && self.ui.pressing.is_none(), pressed: fresh, down, right: sec_pressed, shift: mods.shift };
+        let fresh = pressed
+            && hovered
+            && self.ui.pressing.is_none()
+            && !resizing
+            && !linking
+            && !curves_press
+            && !self.carrying();
+        let mine = crate::terrain_parts::Pointer {
+            over: hovered && !resizing && !linking && !curves_press && self.ui.pressing.is_none(),
+            pressed: fresh,
+            down,
+            right: sec_pressed,
+            shift: mods.shift,
+        };
         let resizing = resizing || self.parts_2d(kind, ptr.map(to_w), zoom, &mine);
         let fresh = fresh && !resizing;
         let resizing = resizing || self.pull_terrain(ui, kind, ptr.map(to_w), fresh, down, zoom);
-        if pressed && hovered && self.ui.pressing.is_none() && !resizing && !linking && !curves_press {
+        if pressed
+            && hovered
+            && self.ui.pressing.is_none()
+            && !resizing
+            && !linking
+            && !curves_press
+        {
             let from = ui.input(|i| i.pointer.press_origin()).or(ptr);
             let from = from.filter(|p| !self.begin_decal_resize(idx, to_w(*p), zoom));
             if let Some(p) = from {
                 let (tool, at) = (self.ui.tool, to_w(p));
                 if !self.press_terrain_2d(kind, at, mods.shift, zoom) {
                     self.ui.props_after = Some(self.ed.selection.clone());
-                    self.edit(Command::Press2d { view: kind, tool, at, mods, zoom });
+                    self.edit(Command::Press2d {
+                        view: kind,
+                        tool,
+                        at,
+                        mods,
+                        zoom,
+                    });
                     self.ui.pressing = Some(idx);
                 }
             }
@@ -1734,7 +1917,11 @@ impl App {
             self.edit(if class == PORTAL_PAIR {
                 Command::PlacePortalPair { view: kind, at }
             } else {
-                Command::PlaceEntity { class: class.into(), view: kind, at }
+                Command::PlaceEntity {
+                    class: class.into(),
+                    view: kind,
+                    at,
+                }
             });
         }
     }
@@ -1798,30 +1985,59 @@ impl App {
                     .default_size([460.0, 520.0])
                     .show_dialog(ctx, |ui| {
                         let mut rows = menus::key_rows(&self.ui.settings.prefs);
-                        rows.extend(self.tools.binds.iter().map(|(key, command)| ("Your own", key.clone(), format!("Console command: {command}"))));
-                        ui.add(egui::TextEdit::singleline(&mut self.ui.keys_find).hint_text("Filter by key or description").desired_width(f32::INFINITY));
+                        rows.extend(self.tools.binds.iter().map(|(key, command)| {
+                            (
+                                "Your own",
+                                key.clone(),
+                                format!("Console command: {command}"),
+                            )
+                        }));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.ui.keys_find)
+                                .hint_text("Filter by key or description")
+                                .desired_width(f32::INFINITY),
+                        );
                         let all = rows.len();
                         let find = self.ui.keys_find.trim().to_lowercase();
-                        rows.retain(|(_, key, what)| [key.as_str(), what, &fio_app::platform::shown_keys(key)].iter().any(|s| s.to_lowercase().contains(&find)));
-                        let count = if rows.len() == all { format!("{all} shortcuts") } else { format!("{} of {all} shortcuts", rows.len()) };
-                        ui.weak(count);
-                        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                            let mut from = 0;
-                            while from < rows.len() {
-                                let group = rows[from].0;
-                                let to = rows[from..].iter().position(|r| r.0 != group).map_or(rows.len(), |n| from + n);
-                                ui.add_space(4.0);
-                                ui.colored_label(crate::qt::p().accent, egui::RichText::new(group.to_uppercase()).strong());
-                                egui::Grid::new(("keys", group)).striped(true).num_columns(2).show(ui, |ui| {
-                                    for (_, key, what) in &rows[from..to] {
-                                        ui.monospace(fio_app::platform::shown_keys(key));
-                                        ui.label(what);
-                                        ui.end_row();
-                                    }
-                                });
-                                from = to;
-                            }
+                        rows.retain(|(_, key, what)| {
+                            [key.as_str(), what, &fio_app::platform::shown_keys(key)]
+                                .iter()
+                                .any(|s| s.to_lowercase().contains(&find))
                         });
+                        let count = if rows.len() == all {
+                            format!("{all} shortcuts")
+                        } else {
+                            format!("{} of {all} shortcuts", rows.len())
+                        };
+                        ui.weak(count);
+                        egui::ScrollArea::vertical()
+                            .auto_shrink(false)
+                            .show(ui, |ui| {
+                                let mut from = 0;
+                                while from < rows.len() {
+                                    let group = rows[from].0;
+                                    let to = rows[from..]
+                                        .iter()
+                                        .position(|r| r.0 != group)
+                                        .map_or(rows.len(), |n| from + n);
+                                    ui.add_space(4.0);
+                                    ui.colored_label(
+                                        crate::qt::p().accent,
+                                        egui::RichText::new(group.to_uppercase()).strong(),
+                                    );
+                                    egui::Grid::new(("keys", group))
+                                        .striped(true)
+                                        .num_columns(2)
+                                        .show(ui, |ui| {
+                                            for (_, key, what) in &rows[from..to] {
+                                                ui.monospace(fio_app::platform::shown_keys(key));
+                                                ui.label(what);
+                                                ui.end_row();
+                                            }
+                                        });
+                                    from = to;
+                                }
+                            });
                     });
                 close = !open_;
             }
@@ -1940,13 +2156,24 @@ impl App {
 
 /// A tag's circle.
 pub(crate) fn ui_tag(p: &egui::Painter, at: egui::Pos2, radius: f32, colour: Color32) {
-    p.circle(at, radius, colour, Stroke::new(1.0, Color32::from_black_alpha(190)));
+    p.circle(
+        at,
+        radius,
+        colour,
+        Stroke::new(1.0, Color32::from_black_alpha(190)),
+    );
 }
 
 /// The tags' circles in one 2D view (`draw_brush_color_tag`,
 /// `draw_thing_color_tag`): in the object's bottom right corner; on a brush
 /// too small for that, on its middle.
-fn tags_2d(painter: &egui::Painter, tags: &[fio_app::scene::Tag2D], v: &View2D, c: [f64; 2], rect: Rect) {
+fn tags_2d(
+    painter: &egui::Painter,
+    tags: &[fio_app::scene::Tag2D],
+    v: &View2D,
+    c: [f64; 2],
+    rect: Rect,
+) {
     let (a, b) = v.kind.axes();
     for t in tags {
         let at = |p: &[f64; 3]| {
@@ -1959,7 +2186,13 @@ fn tags_2d(painter: &egui::Painter, tags: &[fio_app::scene::Tag2D], v: &View2D, 
             continue;
         }
         let [red, green, blue] = t.colour;
-        let place = |lo: f32, hi: f32| if hi - lo < 18.0 { (lo + hi) * 0.5 } else { hi - 9.0 };
+        let place = |lo: f32, hi: f32| {
+            if hi - lo < 18.0 {
+                (lo + hi) * 0.5
+            } else {
+                hi - 9.0
+            }
+        };
         let place = pos2(place(r.min.x, r.max.x), place(r.min.y, r.max.y));
         ui_tag(painter, place, 7.0, Color32::from_rgb(red, green, blue));
     }
@@ -2112,7 +2345,9 @@ fn is_failure(said: &str) -> bool {
         "only from assets",
     ];
     // Asked for with nothing, or the wrong thing, to do it to.
-    SIGNS.iter().any(|s| said.contains(s)) || said.ends_with(" first") || said.starts_with("Leave Play")
+    SIGNS.iter().any(|s| said.contains(s))
+        || said.ends_with(" first")
+        || said.starts_with("Leave Play")
 }
 
 #[cfg(test)]
@@ -2121,10 +2356,23 @@ mod failure_tests {
 
     #[test]
     fn a_failure_is_told_from_the_rest() {
-        for said in ["Save failed: disk full", "No PlayerStart: place one (right-click a 2D view) to Play", "Select a brush first", "Settings not saved: denied"] {
+        for said in [
+            "Save failed: disk full",
+            "No PlayerStart: place one (right-click a 2D view) to Play",
+            "Select a brush first",
+            "Settings not saved: denied",
+        ] {
             assert!(is_failure(said), "{said}");
         }
-        for said in ["", "Playing from PlayerStart [0.0, 48.0, 250.0]", "Saved maps/a.json", "Undo Move", "Copied 3", "Renderer: Classic", "Play stopped: the world is back as authored"] {
+        for said in [
+            "",
+            "Playing from PlayerStart [0.0, 48.0, 250.0]",
+            "Saved maps/a.json",
+            "Undo Move",
+            "Copied 3",
+            "Renderer: Classic",
+            "Play stopped: the world is back as authored",
+        ] {
             assert!(!is_failure(said), "{said}");
         }
     }

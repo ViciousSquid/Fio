@@ -150,7 +150,9 @@ impl MonsterHost for Host<'_> {
         clear: &dyn Fn([f64; 3]) -> bool,
     ) -> Option<Handle> {
         let at = at.map(f64::from);
-        self.pickups.as_mut()?.find_supply(world, self.players, at, range, want, not, clear)
+        self.pickups
+            .as_mut()?
+            .find_supply(world, self.players, at, range, want, not, clear)
     }
     fn supply_at(&self, world: &World, pickup: Handle, want: Want<'_>) -> Option<[f64; 3]> {
         crate::pickups::supply_at(world, self.players, pickup, want)
@@ -189,7 +191,8 @@ impl MonsterHost for Host<'_> {
             grid: self.grid,
         };
         let who = Some(who.as_str()).filter(|w| !w.is_empty());
-        self.gameplay.fire_thing_output_value(parts, source, output, who);
+        self.gameplay
+            .fire_thing_output_value(parts, source, output, who);
     }
     fn before_hit(
         &mut self,
@@ -201,10 +204,15 @@ impl MonsterHost for Host<'_> {
     ) -> Option<f64> {
         let own = || {
             let p = fio_ai::host::props_of(world, thing);
-            p.and_then(|p| p.get("health")).and_then(Value::as_f64).unwrap_or(100.0)
+            p.and_then(|p| p.get("health"))
+                .and_then(Value::as_f64)
+                .unwrap_or(100.0)
         };
         let health = || health.unwrap_or_else(own);
-        self.gameplay.state.hits.ask_thing(world, self.players, thing, health, damage, blow)
+        self.gameplay
+            .state
+            .hits
+            .ask_thing(world, self.players, thing, health, damage, blow)
     }
     fn door(&self, world: &World, door: Handle) -> Option<DoorView> {
         // `monster_doors`: the door table's row and the brush's own flags.
@@ -236,10 +244,17 @@ impl MonsterHost for Host<'_> {
         })
     }
     fn mover(&self, world: &World, brush: Handle) -> Option<fio_ai::host::MoverView> {
-        let gone = |rec: &Map| ["disabled", "hidden"].iter().any(|k| rec.get(k).is_some_and(Value::truthy));
+        let gone = |rec: &Map| {
+            ["disabled", "hidden"]
+                .iter()
+                .any(|k| rec.get(k).is_some_and(Value::truthy))
+        };
         let view = self.gameplay.state.movers.mover_view(brush)?;
         let off = world.brushes.record(brush).is_none_or(gone);
-        Some(fio_ai::host::MoverView { running: view.running && !off, ..view })
+        Some(fio_ai::host::MoverView {
+            running: view.running && !off,
+            ..view
+        })
     }
     fn request_monster_open(&mut self, door: Handle, _index: usize, from: [f64; 3], hold: f64) {
         self.gameplay
@@ -289,7 +304,15 @@ impl MonsterHost for Host<'_> {
     fn damage_player(&mut self, world: &mut World, damage: f64, blow: &Blow) {
         let place = self.players.acting();
         let state = &mut self.gameplay.state;
-        crate::hits::hurt_player(world, self.players, place, damage, blow, state, &mut self.combat.rng);
+        crate::hits::hurt_player(
+            world,
+            self.players,
+            place,
+            damage,
+            blow,
+            state,
+            &mut self.combat.rng,
+        );
     }
     fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
         use crate::sounds::{Owner, Play, SoundRequest};
@@ -318,7 +341,13 @@ impl MonsterHost for Host<'_> {
         );
         self.combat.projectiles.weapon[row] = spawn.weapon;
         if let Some(f) = spawn.flight {
-            self.combat.armed.push((row, crate::combat::Armed { blast: f.blast, light: f.light }));
+            self.combat.armed.push((
+                row,
+                crate::combat::Armed {
+                    blast: f.blast,
+                    light: f.light,
+                },
+            ));
         }
     }
     fn noise_events(&self, max_age: f64) -> Vec<NoiseEvent> {
@@ -470,24 +499,42 @@ impl Monsters {
             p.is_some_and(|p| kinds.iter().any(|k| fio_ai::props::truthy(p, k)))
         };
         let all = &self.handles;
-        let takers = self.takers.get_or_insert_with(|| all.iter().copied().filter(takes).collect());
+        let takers = self
+            .takers
+            .get_or_insert_with(|| all.iter().copied().filter(takes).collect());
         (takers, &mut self.ai.reaching)
     }
 
     /// What the monsters that died since the last call leave behind: each
     /// one's place, and the pickups' properties. It is taken off them.
-    pub(crate) fn left_behind(&mut self, world: &mut World, log: &mut WriteLog) -> Vec<([f64; 3], Map)> {
+    pub(crate) fn left_behind(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+    ) -> Vec<([f64; 3], Map)> {
         use fio_ai::{host::props_of, inventory, props::truthy};
         let all = &self.handles;
         let drops = |p: &Map| truthy(p, "drops_items") && inventory::on(p);
-        let droppers = self
-            .droppers
-            .get_or_insert_with(|| all.iter().copied().filter(|h| props_of(world, *h).is_some_and(drops)).collect());
+        let droppers = self.droppers.get_or_insert_with(|| {
+            all.iter()
+                .copied()
+                .filter(|h| props_of(world, *h).is_some_and(drops))
+                .collect()
+        });
         let mut left = Vec::new();
         for &h in droppers.iter() {
-            let Some(row) = world.things.row(h).filter(|&r| truthy(&world.things.props[r], "dead")) else { continue };
+            let Some(row) = world
+                .things
+                .row(h)
+                .filter(|&r| truthy(&world.things.props[r], "dead"))
+            else {
+                continue;
+            };
             // (One the map has dead already had nothing on it.)
-            if log.authored_value(world, ObjectRef::Thing(h), "dead").is_some_and(Value::truthy) {
+            if log
+                .authored_value(world, ObjectRef::Thing(h), "dead")
+                .is_some_and(Value::truthy)
+            {
                 continue;
             }
             let items = crate::monster_arms::droppable(&world.things.props[row]);
@@ -496,7 +543,11 @@ impl Monsters {
                 // Side by side, within the room its body had.
                 let turn = i as f64 / items.len() as f64 * std::f64::consts::TAU;
                 let out = if items.len() > 1 { 20.0 } else { 0.0 };
-                let spot = [at[0] + fio_math::det::cos(turn) * out, at[1], at[2] + fio_math::det::sin(turn) * out];
+                let spot = [
+                    at[0] + fio_math::det::cos(turn) * out,
+                    at[1],
+                    at[2] + fio_math::det::sin(turn) * out,
+                ];
                 left.push((spot, kit.clone()));
                 let (key, now) = inventory::with(&world.things.props[row], name, 0);
                 crate::pickups::set_property(world, log, h, key, now);
@@ -686,7 +737,12 @@ impl Monsters {
             let mut changed = vec![false; rows.len()];
             for (i, d) in diffs.iter().enumerate() {
                 if let Some(changes) = d {
-                    log.record_changes(ObjectRef::Thing(self.handles[i]), &shadow[i], changes, false);
+                    log.record_changes(
+                        ObjectRef::Thing(self.handles[i]),
+                        &shadow[i],
+                        changes,
+                        false,
+                    );
                     changed[i] = true;
                 }
             }
@@ -737,7 +793,9 @@ fn sync_shadow(shadow: &mut Map, now: &Map) {
     let mut fresh = Vec::with_capacity(ne.len());
     for (j, (k, a)) in ne.iter().enumerate() {
         match fio_json::find_hinted(&moved, k, j) {
-            Some(i) if moved[i].1 == *a => fresh.push((k.clone(), std::mem::replace(&mut moved[i].1, Value::Null))),
+            Some(i) if moved[i].1 == *a => {
+                fresh.push((k.clone(), std::mem::replace(&mut moved[i].1, Value::Null)))
+            }
             _ => fresh.push((k.clone(), a.clone())),
         }
     }

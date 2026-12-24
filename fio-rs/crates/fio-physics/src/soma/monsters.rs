@@ -25,16 +25,36 @@ impl Soma {
     /// `meet_box(rows, centre, extent)`: `(normal, depth)` of each row
     /// against the upright box `centre +- extent` (the normal from the body
     /// toward the box; depth zero or less is apart), into `out`.
-    pub fn meet_box(&mut self, rows: &[usize], centre: [f64; 3], extent: [f64; 3], out: &mut Vec<([f64; 3], f64)>) {
+    pub fn meet_box(
+        &mut self,
+        rows: &[usize],
+        centre: [f64; 3],
+        extent: [f64; 3],
+        out: &mut Vec<([f64; 3], f64)>,
+    ) {
         self.rows.rotations(&mut self.rot);
         let b = &self.rows;
-        rigid::pairs::overlap_box(&b.kind, &b.half, &b.position, &self.rot, rows, centre, extent, out);
+        rigid::pairs::overlap_box(
+            &b.kind,
+            &b.half,
+            &b.position,
+            &self.rot,
+            rows,
+            centre,
+            extent,
+            out,
+        );
     }
 
     /// `box_in_world(lo, hi, passes)`: whether the box is in anything solid
     /// of the world, to the actor `passes` names (`PASS_MONSTERS` by
     /// default: a clip brush may not block it).
-    pub fn box_in_world(grid: &SpatialGrid, lo: [f64; 3], hi: [f64; 3], passes: Option<u32>) -> bool {
+    pub fn box_in_world(
+        grid: &SpatialGrid,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        passes: Option<u32>,
+    ) -> bool {
         let (_query, rows) = grid.box_pairs(&[lo], &[hi], passes.unwrap_or(PASS_MONSTERS));
         rows.iter().any(|&r| {
             let b = grid.row_bounds(r);
@@ -47,7 +67,9 @@ impl Soma {
     pub fn heavy_in_box(&mut self, lo: [f64; 3], hi: [f64; 3], exclude: Option<usize>) -> bool {
         let mut found = std::mem::take(&mut self.picked);
         self.rows_in_box(lo, hi, &mut found);
-        let heavy = found.iter().any(|&i| Some(i) != exclude && self.heavy_to_player(i));
+        let heavy = found
+            .iter()
+            .any(|&i| Some(i) != exclude && self.heavy_to_player(i));
         self.picked = found;
         heavy
     }
@@ -71,12 +93,22 @@ impl Soma {
         let closing = ddot(&v, &normal);
         if closing > keep {
             let k = closing - keep;
-            self.rows.velocity[row] = [v[0] - normal[0] * k, v[1] - normal[1] * k, v[2] - normal[2] * k];
+            self.rows.velocity[row] = [
+                v[0] - normal[0] * k,
+                v[1] - normal[1] * k,
+                v[2] - normal[2] * k,
+            ];
         }
         self.wake(row, None);
         if depth > 0.0 {
             let s = depth + CONTACT_SKIN;
-            self.shift_rows(grid, row, [-normal[0] * s, -normal[1] * s, -normal[2] * s], intact, writes);
+            self.shift_rows(
+                grid,
+                row,
+                [-normal[0] * s, -normal[1] * s, -normal[2] * s],
+                intact,
+                writes,
+            );
         }
     }
 
@@ -99,7 +131,11 @@ impl Soma {
         let moving = ddot(&v, &direction);
         if target > moving {
             let k = target - moving;
-            self.rows.velocity[row] = [v[0] + direction[0] * k, v[1] + direction[1] * k, v[2] + direction[2] * k];
+            self.rows.velocity[row] = [
+                v[0] + direction[0] * k,
+                v[1] + direction[1] * k,
+                v[2] + direction[2] * k,
+            ];
         }
         self.wake(row, None);
         if depth > 0.0 {
@@ -133,7 +169,13 @@ impl Soma {
     pub fn into_world(&mut self, grid: &SpatialGrid, row: usize, shift: [f64; 3]) -> bool {
         let rotation = rigid::qmat(self.rows.orientation[row]);
         self.local.clear();
-        rigid::world::points(self.rows.kind[row], self.rows.half[row], &rotation, [0.0, 1.0, 0.0], &mut self.local);
+        rigid::world::points(
+            self.rows.kind[row],
+            self.rows.half[row],
+            &rotation,
+            [0.0, 1.0, 0.0],
+            &mut self.local,
+        );
         let p = self.rows.position[row];
         self.points.clear();
         for l in &self.local {
@@ -142,8 +184,11 @@ impl Soma {
         }
         // `after`, kept in `local` (the points' own frame is done with).
         self.local.clear();
-        self.local
-            .extend(self.points.iter().map(|b| [b[0] + shift[0], b[1] + shift[1], b[2] + shift[2]]));
+        self.local.extend(
+            self.points
+                .iter()
+                .map(|b| [b[0] + shift[0], b[1] + shift[1], b[2] + shift[2]]),
+        );
         let mut c = std::mem::take(&mut self.contacts);
         rigid::world::world_contacts(grid, &self.points, &self.points, None, &mut c);
         let mut depths = std::mem::take(&mut self.sx);
@@ -184,12 +229,28 @@ mod tests {
         s.register(&desc([0.0, 100.0, 0.0], [10.0, 10.0, 10.0]));
         s.rows.velocity[0] = [50.0, 0.0, 0.0];
         let mut w = Vec::new();
-        s.meet_monster(&grid, 0, [1.0, 0.0, 0.0], 0.0, 2.0, |_| (true, true), &mut w);
+        s.meet_monster(
+            &grid,
+            0,
+            [1.0, 0.0, 0.0],
+            0.0,
+            2.0,
+            |_| (true, true),
+            &mut w,
+        );
         assert_eq!(s.rows.velocity[0], [0.0, 0.0, 0.0]);
         assert!(s.rows.awake[0]);
         assert_eq!(s.rows.position[0], [-2.03125, 100.0, 0.0]);
         assert_eq!(w.len(), 1);
-        s.pushed_by_monster(&grid, 0, [0.0, 0.0, 1.0], 30.0, 0.0, |_| (true, true), &mut w);
+        s.pushed_by_monster(
+            &grid,
+            0,
+            [0.0, 0.0, 1.0],
+            30.0,
+            0.0,
+            |_| (true, true),
+            &mut w,
+        );
         assert_eq!(s.rows.velocity[0], [0.0, 0.0, 30.0]);
         assert!(!s.heavy_in_box([-50.0; 3], [50.0, 150.0, 50.0], None));
         s.mass[0] = 500.0;

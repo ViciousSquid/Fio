@@ -145,7 +145,8 @@ impl Way {
 /// portal's is yaw, pitch, roll; a model's is about x, y, z), or `angle`
 /// (`None`). Nothing for one that faces nowhere.
 fn faces_by(kind: &str, p: &fio_json::Map) -> Option<Option<usize>> {
-    let model = p.contains_key("model_path") || matches!(kind, crate::pickups::PROP_PHYSICS_KIND | "prop");
+    let model =
+        p.contains_key("model_path") || matches!(kind, crate::pickups::PROP_PHYSICS_KIND | "prop");
     if kind == "portal" {
         Some(Some(0))
     } else if kind != "monster" && (p.contains_key("rotation") || model) {
@@ -156,7 +157,9 @@ fn faces_by(kind: &str, p: &fio_json::Map) -> Option<Option<usize>> {
 }
 
 fn number(v: Option<&Value>) -> f64 {
-    v.and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0)
+    v.and_then(Value::as_f64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
 }
 
 /// The way the thing in `row` faces, in radians from +Z towards +X.
@@ -167,7 +170,11 @@ fn facing_of(world: &World, row: usize) -> Option<f64> {
         (Some(axis), Some(r)) => number(r.get(axis)),
         _ => number(p.get("angle")),
     };
-    Some(if kind == "playerstart" { game_angle(degrees) } else { degrees.to_radians() })
+    Some(if kind == "playerstart" {
+        game_angle(degrees)
+    } else {
+        degrees.to_radians()
+    })
 }
 
 /// The way from `from` to `to` along the ground, in radians from +Z towards
@@ -831,7 +838,8 @@ impl PlaySession {
         drop(stage);
         let stage = fio_prof::Scope::new("streaming");
         let (at, n) = s.players.positions();
-        s.streaming = crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, &at[..n]);
+        s.streaming =
+            crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, &at[..n]);
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -1025,10 +1033,14 @@ impl PlaySession {
         curves: usize,
         gone: impl Fn(Handle) -> bool,
     ) {
-        let Some(off) = self.models_off.as_mut() else { return };
+        let Some(off) = self.models_off.as_mut() else {
+            return;
+        };
         off.boxes.retain(|c| !proxies.contains(&c.handle));
         off.meshes.retain(|m| !proxies.contains(&m.source));
-        let mut models = crate::groups::CarriedModels { items: std::mem::take(&mut off.carried) };
+        let mut models = crate::groups::CarriedModels {
+            items: std::mem::take(&mut off.carried),
+        };
         models.forget(gone, &off.meshes, curves);
         off.carried = models.items;
     }
@@ -1114,12 +1126,19 @@ impl PlaySession {
         let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
         // (The last first: taking one out moves every row after it.)
-        for h in std::mem::take(&mut self.gameplay.state.session_things).into_iter().rev() {
+        for h in std::mem::take(&mut self.gameplay.state.session_things)
+            .into_iter()
+            .rev()
+        {
             world.remove_thing(h);
         }
         let keep = policy == StopPolicy::KeepPlayChanges;
         let removed = self.map_edits.undo(world, keep);
-        let kept = if keep { crate::map_edits::Kept { removed, made } } else { Default::default() };
+        let kept = if keep {
+            crate::map_edits::Kept { removed, made }
+        } else {
+            Default::default()
+        };
         world.mode = Mode::Edit;
         // The session's own journal cursors go with it.
         self.grid.detach(world);
@@ -1215,14 +1234,19 @@ impl PlaySession {
     /// [`Self::click`] of the player at `place`: their fire button.
     pub fn click_of(&mut self, place: usize) -> bool {
         let clock = self.clock;
-        let Some(p) = self.players.get_mut(place).filter(|p| !p.vitals.dead || p.gui.pointer.is_some()) else {
+        let Some(p) = self
+            .players
+            .get_mut(place)
+            .filter(|p| !p.vitals.dead || p.gui.pointer.is_some())
+        else {
             return false;
         };
-        let holds_body = p.hands.held.is_some_and(|o| self.props.row_of_body(o).is_some());
-        let queued = p.gui.focus.is_some()
-            || p.gui.holds_player()
-            || holds_body
-            || p.arms.shot_ready(clock);
+        let holds_body = p
+            .hands
+            .held
+            .is_some_and(|o| self.props.row_of_body(o).is_some());
+        let queued =
+            p.gui.focus.is_some() || p.gui.holds_player() || holds_body || p.arms.shot_ready(clock);
         if queued {
             p.input.press(Action::Fire);
         }
@@ -1549,7 +1573,8 @@ impl PlaySession {
             // moves the screen's cursor, not the view.
             go = MoveInput::default();
             let counts = TICK_DT / MOUSE_SENSITIVITY;
-            p.gui.add_cursor_motion(look.0 + turn.0 * counts, look.1 + turn.1 * counts);
+            p.gui
+                .add_cursor_motion(look.0 + turn.0 * counts, look.1 + turn.1 * counts);
         } else {
             (p.body.angle, p.body.pitch) = turned(p.body.angle, p.body.pitch, look, turn, TICK_DT);
         }
@@ -1828,7 +1853,10 @@ impl PlaySession {
                 me.gui.when_dead = own;
                 if own && me.gui.pointer.is_some() {
                     let counts = TICK_DT / MOUSE_SENSITIVITY;
-                    me.gui.add_cursor_motion(did.look.0 + did.turn.0 * counts, did.look.1 + did.turn.1 * counts);
+                    me.gui.add_cursor_motion(
+                        did.look.0 + did.turn.0 * counts,
+                        did.look.1 + did.turn.1 * counts,
+                    );
                     for a in [Action::Use, Action::Fire] {
                         me.last.actions.set(a, did.does(a));
                     }
@@ -1843,7 +1871,12 @@ impl PlaySession {
         self.clock += TICK_DT;
         for p in self.players.iter_mut().filter(|p| !p.vitals.dead) {
             let state = &mut self.gameplay.state;
-            water_sounds(p, &mut state.sounds, &mut self.monsters.combat.noise, self.clock);
+            water_sounds(
+                p,
+                &mut state.sounds,
+                &mut self.monsters.combat.noise,
+                self.clock,
+            );
         }
         drop(_span);
         // `gui_runtime.tick(use_key)`: a screen aimed at takes the use key
@@ -1921,7 +1954,8 @@ impl PlaySession {
             let now = self.clock;
             judged!(self, {
                 let hits = &mut self.gameplay.state.hits;
-                self.explosions.impact(world, &self.players, hits, knock, now);
+                self.explosions
+                    .impact(world, &self.players, hits, knock, now);
                 self.explosions
                     .light_fires(&mut blast_cx!(self, world, now));
             });
@@ -2056,12 +2090,20 @@ impl PlaySession {
             .combat
             .noise
             .prune(crate::combat::NOISE_KEPT_SECONDS, now);
-        judged!(self, self.gunfire.update_projectiles(&mut combat_cx!(self, world, now), TICK_DT));
+        judged!(
+            self,
+            self.gunfire
+                .update_projectiles(&mut combat_cx!(self, world, now), TICK_DT)
+        );
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
-        judged!(self, self.explosions.update(&mut blast_cx!(self, world, now)));
+        judged!(
+            self,
+            self.explosions.update(&mut blast_cx!(self, world, now))
+        );
         if !self.explosions.gibbed.is_empty() {
-            self.gunfire.bleed_blasted(&mut combat_cx!(self, world, now));
+            self.gunfire
+                .bleed_blasted(&mut combat_cx!(self, world, now));
         }
         // The frame's projection: Effects that came this tick get their rows
         // (`EntityTable` reconcile, `effect_store.rebuild_tail`).
@@ -2075,7 +2117,8 @@ impl PlaySession {
     fn player_combat(&mut self, world: &mut World, now: f64) {
         let me = self.players.me();
         me.arms.advance_switch(TICK_DT);
-        me.arms.advance_gui_lower(TICK_DT, me.gui.focus.is_some() || me.hands.held.is_some());
+        me.arms
+            .advance_gui_lower(TICK_DT, me.gui.focus.is_some() || me.hands.held.is_some());
         for &slot in &me.last.slots {
             me.arms.select_slot(slot);
         }
@@ -2091,7 +2134,10 @@ impl PlaySession {
         }
         // Aimed at a screen, the fire button presses it (no shot); a Zoom
         // screen holding the player takes it whatever it is on.
-        if self.gui.press(&mut gui_cx!(self, world)) || self.players.gui.holds_player() || self.players.dead() {
+        if self.gui.press(&mut gui_cx!(self, world))
+            || self.players.gui.holds_player()
+            || self.players.dead()
+        {
             return;
         }
         debug_assert_eq!(now, self.clock);
@@ -2109,7 +2155,8 @@ impl PlaySession {
                 return;
             }
         }
-        self.gunfire.handle_shooting(&mut combat_cx!(self, world, now));
+        self.gunfire
+            .handle_shooting(&mut combat_cx!(self, world, now));
     }
 
     /// The sounds asked for since the last call, in order
@@ -2199,7 +2246,11 @@ impl PlaySession {
     /// that phase does not hold: explosions, the Effects' clocks, the Shake,
     /// Props collected and brought back, bodies woken.
     pub(crate) fn run_requests(&mut self, world: &mut World, now: f64) {
-        judged!(self, self.explosions.run_requests(&mut blast_cx!(self, world, now)));
+        judged!(
+            self,
+            self.explosions
+                .run_requests(&mut blast_cx!(self, world, now))
+        );
         for h in self.gameplay.state.bodies_woken.drain(..) {
             // `_wake_physics_body`: not one the hands or `pick` hold.
             if let Some(row) = self.props.row_of(h) {
@@ -2241,13 +2292,18 @@ impl PlaySession {
     /// Put a thing at `pos`, its body with it (the console's `setpos`), as a
     /// teleport trigger does; Stop puts it back.
     pub fn place_thing(&mut self, world: &mut World, h: Handle, pos: [f64; 3]) {
-        self.write_log.set_thing_pos(world, h, fio_math::DVec3::from_array(pos), false);
+        self.write_log
+            .set_thing_pos(world, h, fio_math::DVec3::from_array(pos), false);
         self.gameplay.state.bodies_moved.push(h);
     }
 
     /// The console's `angle`: player `id` (0: the first) turns.
     pub fn turn_player(&mut self, id: u32, turn: Turn) -> bool {
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         let Some((_, p)) = slot else { return false };
         match turn {
             Turn::Right(degrees) => p.body.angle -= degrees.to_radians(),
@@ -2264,7 +2320,9 @@ impl PlaySession {
     /// The same for an entity, about the upright axis. False for one that
     /// faces nowhere.
     pub fn turn_thing(&mut self, world: &mut World, h: Handle, turn: Turn) -> bool {
-        let Some(row) = world.things.row(h) else { return false };
+        let Some(row) = world.things.row(h) else {
+            return false;
+        };
         let (kind, p) = (&*world.things.kind[row], &world.things.props[row]);
         // A PlayerStart's Angle grows to the right, every other to the left
         // from +Z.
@@ -2272,15 +2330,27 @@ impl PlaySession {
         let turned = |v: f64| match turn {
             Turn::Right(degrees) => (v + if start { degrees } else { -degrees }).rem_euclid(360.0),
             Turn::Toward(at) => match heading(world.things.pos[row].to_array(), at) {
-                Some(a) => (if start { 270.0 - a.to_degrees() } else { a.to_degrees() }).rem_euclid(360.0),
+                Some(a) => (if start {
+                    270.0 - a.to_degrees()
+                } else {
+                    a.to_degrees()
+                })
+                .rem_euclid(360.0),
                 None => v,
             },
         };
         // What it goes back to after a search is where it was turned.
-        let home = self.monsters.ai.states.get(&h).map(|st| turned(st.home_angle));
+        let home = self
+            .monsters
+            .ai
+            .states
+            .get(&h)
+            .map(|st| turned(st.home_angle));
         let portal = kind == "portal";
         let mut now: Vec<(&'static str, Value)> = Vec::new();
-        let Some(by) = faces_by(kind, p) else { return false };
+        let Some(by) = faces_by(kind, p) else {
+            return false;
+        };
         if let Some(y) = by {
             let mut r = [0.0; 3];
             match p.get("rotation").and_then(Value::as_array) {
@@ -2298,11 +2368,12 @@ impl PlaySession {
             now.push(("angle", Value::Float(turned(number(p.get("angle"))))));
         }
         let keys: Vec<&str> = now.iter().map(|(k, _)| *k).collect();
-        self.write_log.write_keys(world, ObjectRef::Thing(h), &keys, false, |r| {
-            for (k, v) in &now {
-                r.insert(*k, v.clone());
-            }
-        });
+        self.write_log
+            .write_keys(world, ObjectRef::Thing(h), &keys, false, |r| {
+                for (k, v) in &now {
+                    r.insert(*k, v.clone());
+                }
+            });
         if let (Some(home), Some(st)) = (home, self.monsters.ai.states.get_mut(&h)) {
             st.home_angle = home;
         }
@@ -2313,9 +2384,17 @@ impl PlaySession {
     /// The console's `push`, to player `id` (0: the first): `speed` more
     /// along `way`. One pushed up is not still falling.
     pub fn push_player(&mut self, id: u32, way: Way, speed: f64) -> Result<(), &'static str> {
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
-        let Some((_, p)) = slot.filter(|(_, p)| !p.vitals.dead) else { return Err("is nobody alive") };
-        let Some(u) = way.vector(p.pos(), Some(p.body.angle)) else { return Err("is there already") };
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot.filter(|(_, p)| !p.vitals.dead) else {
+            return Err("is nobody alive");
+        };
+        let Some(u) = way.vector(p.pos(), Some(p.body.angle)) else {
+            return Err("is there already");
+        };
         let v = &mut p.body.velocity;
         let up = u[1] * speed;
         v.x = (v.x as f64 + u[0] * speed) as f32;
@@ -2331,9 +2410,17 @@ impl PlaySession {
 
     /// The same for a Monster, which is knocked along the ground, or for a
     /// Prop with a body in Soma, whatever it weighs.
-    pub fn push_thing(&mut self, world: &mut World, h: Handle, way: Way, speed: f64) -> Result<(), &'static str> {
+    pub fn push_thing(
+        &mut self,
+        world: &mut World,
+        h: Handle,
+        way: Way,
+        speed: f64,
+    ) -> Result<(), &'static str> {
         use crate::explosions::BlastPush;
-        let Some(row) = world.things.row(h) else { return Err("is gone") };
+        let Some(row) = world.things.row(h) else {
+            return Err("is gone");
+        };
         let monster = &*world.things.kind[row] == fio_ai::host::MONSTER_KIND;
         let body = self.props.body(h);
         if !monster && body.is_none() {
@@ -2341,11 +2428,18 @@ impl PlaySession {
         }
         let faces = facing_of(world, row);
         let Some(u) = way.vector(world.things.pos[row].to_array(), faces) else {
-            return Err(if matches!(way, Way::Toward(_)) { "is there already" } else { "does not face any way" });
+            return Err(if matches!(way, Way::Toward(_)) {
+                "is there already"
+            } else {
+                "does not face any way"
+            });
         };
         if monster {
             let p = &world.things.props[row];
-            if ["dead", "hidden", "disabled"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
+            if ["dead", "hidden", "disabled"]
+                .iter()
+                .any(|k| p.get(k).is_some_and(Value::truthy))
+            {
                 return Err("is dead, hidden or disabled");
             }
             let (x, z) = (u[0] * speed, u[2] * speed);
@@ -2366,13 +2460,24 @@ impl PlaySession {
     /// The console's `respawn`, of player `id` (0: the first): alive, at
     /// full health and without armour, at `at`, else where it began. What
     /// it carries it keeps. A PlayerStart turns it its own way.
-    pub fn respawn_player(&mut self, world: &World, id: u32, at: Option<([f64; 3], Option<Handle>)>) -> bool {
+    pub fn respawn_player(
+        &mut self,
+        world: &World,
+        id: u32,
+        at: Option<([f64; 3], Option<Handle>)>,
+    ) -> bool {
         let first = (self.start.pos, self.start.angle);
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         let Some((_, p)) = slot else { return false };
         let (pos, angle) = match at {
             Some((pos, start)) => {
-                let row = start.and_then(|h| world.things.row(h)).filter(|&r| &*world.things.kind[r] == "playerstart");
+                let row = start
+                    .and_then(|h| world.things.row(h))
+                    .filter(|&r| &*world.things.kind[r] == "playerstart");
                 (pos, row.and_then(|r| facing_of(world, r)))
             }
             None => (p.start, (p.start == first.0).then(|| game_angle(first.1))),
@@ -2402,7 +2507,11 @@ impl PlaySession {
         let began = || self.write_log.authored_pos(world, h).map(|p| p.to_array());
         let Some(at) = at.or_else(began) else { return };
         self.monsters.ai.states.remove(&h);
-        if let Some(row) = self.props.row_of(h).filter(|&r| self.props.soma.pushable(r)) {
+        if let Some(row) = self
+            .props
+            .row_of(h)
+            .filter(|&r| self.props.soma.pushable(r))
+        {
             self.props.soma.wake(row, Some([0.0; 3]));
             self.props.soma.rows.spin[row] = [0.0; 3];
         }
@@ -2411,7 +2520,11 @@ impl PlaySession {
 
     /// The console's `speed`, of player `id` (0: the first).
     pub fn set_player_speed(&mut self, id: u32, times: f64) -> bool {
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         slot.map(|(_, p)| p.body.speed_scale = times).is_some()
     }
 
@@ -2423,18 +2536,38 @@ impl PlaySession {
             Some(at) => play.at(at, Some(crate::sounds::SPEAKER_RADIUS)),
             None => play,
         };
-        self.gameplay.state.sounds.push(crate::sounds::SoundRequest::Play(play));
+        self.gameplay
+            .state
+            .sounds
+            .push(crate::sounds::SoundRequest::Play(play));
     }
 
     /// The console's `take`, from player `id` (0: the first).
-    pub fn take_from_player(&mut self, id: u32, what: &str, amount: Option<i64>) -> Result<(), String> {
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
-        let Some((_, p)) = slot else { return Err("there is no such player".into()) };
+    pub fn take_from_player(
+        &mut self,
+        id: u32,
+        what: &str,
+        amount: Option<i64>,
+    ) -> Result<(), String> {
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot else {
+            return Err("there is no such player".into());
+        };
         crate::pickups::take(p, what, amount)
     }
 
     /// The console's `give`, to player `id` (0: the first).
-    pub fn give_player(&mut self, world: &mut World, id: u32, what: &str, amount: i64) -> Result<(), String> {
+    pub fn give_player(
+        &mut self,
+        world: &mut World,
+        id: u32,
+        what: &str,
+        amount: i64,
+    ) -> Result<(), String> {
         let before = self.players.acting();
         if !self.players.act_as_id(id) {
             self.players.act_as(before);
@@ -2466,8 +2599,14 @@ impl PlaySession {
     /// The console's `hurt`, to player `id` (0: the first), by `blow`: at
     /// the next tick, as a trigger's. False when there is none, or not alive.
     pub fn hurt_player(&mut self, id: u32, damage: i64, blow: Blow) -> bool {
-        let slot = self.players.iter_mut().enumerate().find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
-        let Some((_, p)) = slot.filter(|(_, p)| p.vitals.health > 0.0) else { return false };
+        let slot =
+            self.players
+                .iter_mut()
+                .enumerate()
+                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        let Some((_, p)) = slot.filter(|(_, p)| p.vitals.health > 0.0) else {
+            return false;
+        };
         p.pending_damage.push((damage, blow));
         true
     }
@@ -2476,16 +2615,24 @@ impl PlaySession {
     /// shot by them.
     pub fn hurt_monster(&mut self, world: &mut World, h: Handle, damage: i64, blow: Blow) {
         let now = self.clock;
-        let Some(row) = world.things.row(h) else { return };
+        let Some(row) = world.things.row(h) else {
+            return;
+        };
         let at = blow.from.unwrap_or(world.things.pos[row].to_array());
         let attacker = match crate::explosions::blame_of(world, blow.by) {
             Some(crate::explosions::Blame::Monster(m)) if m != h => Some(m),
             _ => None,
         };
         judged!(self, {
-            self.monsters.with_ai(parts!(self, world), &mut self.gameplay, &self.grid, now, |ai, cx| {
-                ai.apply_monster_damage(cx, h, damage, attacker, Some(at), blow);
-            })
+            self.monsters.with_ai(
+                parts!(self, world),
+                &mut self.gameplay,
+                &self.grid,
+                now,
+                |ai, cx| {
+                    ai.apply_monster_damage(cx, h, damage, attacker, Some(at), blow);
+                },
+            )
         });
         self.run_requests(world, now);
     }
@@ -2495,8 +2642,10 @@ impl PlaySession {
         let now = self.clock;
         judged!(self, {
             let hits = &mut self.gameplay.state.hits;
-            self.explosions.strike(world, &self.players, hits, h, damage as f64, &blow, now);
-            self.explosions.light_fires(&mut blast_cx!(self, world, now));
+            self.explosions
+                .strike(world, &self.players, hits, h, damage as f64, &blow, now);
+            self.explosions
+                .light_fires(&mut blast_cx!(self, world, now));
         });
         self.run_requests(world, now);
     }
@@ -2508,7 +2657,16 @@ impl PlaySession {
     /// speed: it stands, or falls. False for anything but a living monster.
     pub fn walk_thing(&mut self, world: &mut World, h: Handle, x: f64, z: f64, speed: f64) -> bool {
         let (now, tick) = (self.clock, self.ticks);
-        self.monsters.walk(parts!(self, world), &mut self.gameplay, now, tick, h, [x, z], speed, TICK_DT)
+        self.monsters.walk(
+            parts!(self, world),
+            &mut self.gameplay,
+            now,
+            tick,
+            h,
+            [x, z],
+            speed,
+            TICK_DT,
+        )
     }
 
     /// `io_manager.fire_output(thing, output)` from outside a tick (the
@@ -2585,14 +2743,22 @@ impl PlaySession {
                 self.players.act_as(place);
                 let who = std::mem::take(&mut self.players.killed_by);
                 let who = Some(who.as_str()).filter(|w| !w.is_empty());
-                self.gameplay
-                    .fire_thing_output_value(parts!(self, world), start, "OnPlayerDeath", who);
+                self.gameplay.fire_thing_output_value(
+                    parts!(self, world),
+                    start,
+                    "OnPlayerDeath",
+                    who,
+                );
                 self.players.act_as(0);
             }
         }
         // The fires barrels the monsters' shots set burning catch, and any
         // explosions input their outputs delivered.
-        judged!(self, self.explosions.light_fires(&mut blast_cx!(self, world, now)));
+        judged!(
+            self,
+            self.explosions
+                .light_fires(&mut blast_cx!(self, world, now))
+        );
         self.run_requests(world, now);
         self.hear_outputs();
     }
@@ -2741,7 +2907,14 @@ impl PlaySession {
         let h = self.add_session_record(world, rec);
         if !world.physics_off {
             let mut parts = parts!(self, world);
-            crate::explosions::BlastPush::sync_bodies(&mut self.props, &mut parts, &self.grid, &[h], &[], &[]);
+            crate::explosions::BlastPush::sync_bodies(
+                &mut self.props,
+                &mut parts,
+                &self.grid,
+                &[h],
+                &[],
+                &[],
+            );
         }
         h
     }
@@ -2773,7 +2946,12 @@ impl PlaySession {
 
     /// The console's `clone`: another `h` as `h` began this Play, and shown,
     /// at `at`. Its name and id.
-    pub fn clone_as_began(&mut self, world: &mut World, h: Handle, at: [f64; 3]) -> Option<(String, String)> {
+    pub fn clone_as_began(
+        &mut self,
+        world: &mut World,
+        h: Handle,
+        at: [f64; 3],
+    ) -> Option<(String, String)> {
         self.write_log.flush(world);
         let row = world.things.row(h)?;
         let mut props = self.write_log.authored(world, ObjectRef::Thing(h))?;
@@ -2793,7 +2971,10 @@ impl PlaySession {
         }
         let health = {
             let state = &mut self.gameplay.state;
-            state.monster_spawn_health.get(&*world.things.ids[row]).copied()
+            state
+                .monster_spawn_health
+                .get(&*world.things.ids[row])
+                .copied()
         };
         let id = self.spawn_factory().new_id();
         props.insert("id", Value::Str(id.clone()));
@@ -2820,7 +3001,10 @@ impl PlaySession {
         self.add_session_body(world, &rec);
         // What its Respawn gives it back is what the original's does.
         if let Some(health) = health {
-            self.gameplay.state.monster_spawn_health.insert(id.clone(), health);
+            self.gameplay
+                .state
+                .monster_spawn_health
+                .insert(id.clone(), health);
         }
         Some((name, id))
     }
@@ -2943,7 +3127,9 @@ impl PlaySession {
     }
 
     pub fn gui_camera_of(&self, place: usize) -> Option<Eye> {
-        self.players[place].gui.camera(self.view_of(place).eye, self.tick_part())
+        self.players[place]
+            .gui
+            .camera(self.view_of(place).eye, self.tick_part())
     }
 
     /// `published_focus()`: the focused screen's cursor, hover and press.
@@ -2976,7 +3162,8 @@ impl PlaySession {
         };
         if !self.gui.on_screen.is_empty() {
             faces.retain(|(c, f)| {
-                let layout = crate::gui_runtime::GuiRuntime::record(world, *c).and_then(|r| crate::gui::layout_for(r, f));
+                let layout = crate::gui_runtime::GuiRuntime::record(world, *c)
+                    .and_then(|r| crate::gui::layout_for(r, f));
                 !layout.is_some_and(crate::gui_on_screen::is_on_screen)
             });
         }
@@ -2987,13 +3174,22 @@ impl PlaySession {
     /// The GUIs on the screen of the player at `place` now, the lowest
     /// first, with that player's own values (`crate::gui_on_screen`); in a
     /// cinematic none.
-    pub fn screen_guis(&mut self, world: &World, place: usize) -> &[crate::gui_on_screen::ScreenGui] {
+    pub fn screen_guis(
+        &mut self,
+        world: &World,
+        place: usize,
+    ) -> &[crate::gui_on_screen::ScreenGui] {
         self.gui.carriers(world);
-        let Some(me) = self.players.get(place) else { return &[] };
+        let Some(me) = self.players.get(place) else {
+            return &[];
+        };
         if self.gui.on_screen.is_empty() || self.cutscene.active() {
             return &[];
         }
-        let focus = me.gui.pointer.and_then(|_| me.gui.published_focus(self.clock));
+        let focus = me
+            .gui
+            .pointer
+            .and_then(|_| me.gui.published_focus(self.clock));
         let live = crate::gui_runtime::Live {
             movers: &self.gameplay.state.movers,
             portals: Some(&self.portals),
@@ -3009,9 +3205,12 @@ impl PlaySession {
         let mut screens = std::mem::take(&mut self.gui.on_screen);
         screens.refresh(world, &self.players, place, &lookup);
         for g in screens.shown_mut(place) {
-            let motion = |i: usize| Some((i as u32, self.gui.board(g.carrier, &g.face, i)?.clone()));
+            let motion =
+                |i: usize| Some((i as u32, self.gui.board(g.carrier, &g.face, i)?.clone()));
             g.boards = (0..g.views.len()).filter_map(motion).collect();
-            g.focus = focus.clone().filter(|p| p.carrier == g.carrier && p.face == g.face);
+            g.focus = focus
+                .clone()
+                .filter(|p| p.carrier == g.carrier && p.face == g.face);
         }
         self.gui.on_screen = screens;
         self.gui.on_screen.shown(place)
@@ -3020,12 +3219,19 @@ impl PlaySession {
     /// Escape: hide the GUI that has the pointer of the player at `place`.
     /// Whether there is one.
     pub fn close_screen_gui(&mut self, place: usize) -> bool {
-        self.players.get_mut(place).is_some_and(|p| p.gui.request_close())
+        self.players
+            .get_mut(place)
+            .is_some_and(|p| p.gui.request_close())
     }
 
     /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),
     /// by [`render_clock`](Self::render_clock).
-    pub fn gui_board(&self, carrier: ObjectRef, face: &str, index: usize) -> Option<&crate::splitflap::BoardMotion> {
+    pub fn gui_board(
+        &self,
+        carrier: ObjectRef,
+        face: &str,
+        index: usize,
+    ) -> Option<&crate::splitflap::BoardMotion> {
         self.gui.board(carrier, face, index)
     }
 

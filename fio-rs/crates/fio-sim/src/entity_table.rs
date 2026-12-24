@@ -477,7 +477,11 @@ impl EntityTable {
     /// their heads (1 heard, 2 seen, 3 investigating, 4 lost). Nothing is
     /// read while there is none.
     pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
-        let rows = if self.alerted > 0 { &self.alert[..] } else { &[] };
+        let rows = if self.alerted > 0 {
+            &self.alert[..]
+        } else {
+            &[]
+        };
         let shown = rows.iter().enumerate().filter(|(_, &a)| a != 0);
         shown.map(|(row, &a)| (row, a))
     }
@@ -1092,7 +1096,11 @@ impl EntityTable {
                 let (h, turn) = self.preview.unwrap();
                 let at = things.row(h);
                 for row in 0..n {
-                    let turn = if Some(row) == at { turn } else { ModelTurn::default() };
+                    let turn = if Some(row) == at {
+                        turn
+                    } else {
+                        ModelTurn::default()
+                    };
                     self.turn_row(world, row, turn);
                 }
                 self.any_turned = true;

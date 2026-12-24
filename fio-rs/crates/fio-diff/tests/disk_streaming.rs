@@ -809,8 +809,10 @@ fn damaged_in_play(tag: &str, open: impl Fn(&mut Value)) {
 #[test]
 fn the_shipped_streamed_maps_play_the_same_from_the_disk() {
     let load = |n: &str| {
-        fio_json::parse_bytes(&fio_format::pack_maps::read(&root().join(format!("maps/{n}.json"))).unwrap())
-            .unwrap()
+        fio_json::parse_bytes(
+            &fio_format::pack_maps::read(&root().join(format!("maps/{n}.json"))).unwrap(),
+        )
+        .unwrap()
     };
     let path = vec![
         [0.0, 260.0, 0.0],

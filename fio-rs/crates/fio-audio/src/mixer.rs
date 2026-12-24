@@ -28,7 +28,12 @@ pub type VoiceId = u64;
 /// What the control side asks of the mixer.
 pub enum Command {
     /// Start `pcm` now (`Sound.play(loops)`), at `gains` (left, right).
-    Play { id: VoiceId, pcm: Arc<Pcm>, looping: bool, gains: [f32; 2] },
+    Play {
+        id: VoiceId,
+        pcm: Arc<Pcm>,
+        looping: bool,
+        gains: [f32; 2],
+    },
     /// A playing voice's new volumes (`Channel.set_volume`).
     Gains { id: VoiceId, gains: [f32; 2] },
     /// `Channel.stop()`.
@@ -88,7 +93,16 @@ pub fn mixer(rate: u32) -> (MixerHandle, Mixer) {
         refused: 0,
     };
     m.set_rate(rate);
-    (MixerHandle { commands: ctx, retired: rrx, playing, next: 1, ended: Vec::new() }, m)
+    (
+        MixerHandle {
+            commands: ctx,
+            retired: rrx,
+            playing,
+            next: 1,
+            ended: Vec::new(),
+        },
+        m,
+    )
 }
 
 impl MixerHandle {
@@ -98,7 +112,13 @@ impl MixerHandle {
     pub fn play(&mut self, pcm: Arc<Pcm>, looping: bool, gains: [f32; 2]) -> Option<VoiceId> {
         let id = self.next;
         self.next += 1;
-        self.send(Command::Play { id, pcm, looping, gains }).then_some(id)
+        self.send(Command::Play {
+            id,
+            pcm,
+            looping,
+            gains,
+        })
+        .then_some(id)
     }
 
     pub fn set_gains(&mut self, id: VoiceId, gains: [f32; 2]) {
@@ -163,13 +183,25 @@ impl Mixer {
 
     fn apply(&mut self, c: Command) {
         match c {
-            Command::Play { id, pcm, looping, gains } => {
+            Command::Play {
+                id,
+                pcm,
+                looping,
+                gains,
+            } => {
                 if self.voices.len() >= MAX_VOICES || pcm.frames() == 0 {
                     self.refused += 1;
                     let _ = self.retired.try_send((id, pcm));
                     return;
                 }
-                self.voices.push(Voice { id, pcm, pos: 0.0, looping, gains, target: gains });
+                self.voices.push(Voice {
+                    id,
+                    pcm,
+                    pos: 0.0,
+                    looping,
+                    gains,
+                    target: gains,
+                });
             }
             Command::Gains { id, gains } => {
                 if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
@@ -222,7 +254,13 @@ impl Mixer {
                     (src[2 * k], src[2 * k + 1])
                 } else {
                     let frac = (p - k as f64) as f32;
-                    let n = if k + 1 < total { k + 1 } else if v.looping { 0 } else { k };
+                    let n = if k + 1 < total {
+                        k + 1
+                    } else if v.looping {
+                        0
+                    } else {
+                        k
+                    };
                     (
                         src[2 * k] + (src[2 * n] - src[2 * k]) * frac,
                         src[2 * k + 1] + (src[2 * n + 1] - src[2 * k + 1]) * frac,
@@ -262,7 +300,10 @@ mod tests {
     use super::*;
 
     fn pcm(frames: usize, value: f32) -> Arc<Pcm> {
-        Arc::new(Pcm { rate: MIX_RATE, samples: vec![value; frames * 2] })
+        Arc::new(Pcm {
+            rate: MIX_RATE,
+            samples: vec![value; frames * 2],
+        })
     }
 
     #[test]
@@ -328,11 +369,21 @@ mod tests {
     #[test]
     fn another_rate_steps_through_the_sound() {
         let (mut h, mut m) = mixer(MIX_RATE / 2);
-        h.play(Arc::new(Pcm { rate: MIX_RATE, samples: (0..20).map(|i| (i / 2) as f32 / 10.0).collect() }), false, [1.0, 1.0]);
+        h.play(
+            Arc::new(Pcm {
+                rate: MIX_RATE,
+                samples: (0..20).map(|i| (i / 2) as f32 / 10.0).collect(),
+            }),
+            false,
+            [1.0, 1.0],
+        );
         let mut out = vec![0.0; 12];
         m.render(&mut out);
         // Every other source frame: 0, 0.2, 0.4, 0.6, 0.8, then the end.
-        assert_eq!(&out[..10], &[0.0, 0.0, 0.2, 0.2, 0.4, 0.4, 0.6, 0.6, 0.8, 0.8]);
+        assert_eq!(
+            &out[..10],
+            &[0.0, 0.0, 0.2, 0.2, 0.4, 0.4, 0.6, 0.6, 0.8, 0.8]
+        );
         assert_eq!(&out[10..], &[0.0, 0.0]);
     }
 }

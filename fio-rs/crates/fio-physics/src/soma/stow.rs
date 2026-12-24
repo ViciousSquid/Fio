@@ -503,13 +503,25 @@ impl Soma {
         rest_callback.push(src.rest_callback[i]);
         if prev_position.len() == row && prev_orientation.len() == row {
             prev_position.push(src.prev_position.get(i).copied().unwrap_or(b.position[i]));
-            prev_orientation.push(src.prev_orientation.get(i).copied().unwrap_or(b.orientation[i]));
+            prev_orientation.push(
+                src.prev_orientation
+                    .get(i)
+                    .copied()
+                    .unwrap_or(b.orientation[i]),
+            );
         }
         if own_g.len() == row {
             own_g.push(src.own_g.get(i).copied().unwrap_or([0.0; 3]));
         }
-        for (list, from) in [(rest_listeners, &src.rest_listeners), (impact_listeners, &src.impact_listeners)] {
-            list.extend(from.iter().filter(|(r, _)| *r as usize == i).map(|&(_, l)| (row as u32, l)));
+        for (list, from) in [
+            (rest_listeners, &src.rest_listeners),
+            (impact_listeners, &src.impact_listeners),
+        ] {
+            list.extend(
+                from.iter()
+                    .filter(|(r, _)| *r as usize == i)
+                    .map(|&(_, l)| (row as u32, l)),
+            );
         }
         let _ = (stepped, recovered);
     }
@@ -596,7 +608,9 @@ impl Soma {
     /// `remove_body` of a parked body `k` (stash order). Returns whether it
     /// was the last body, live or parked, and the world was cleared.
     pub fn remove_stowed(&mut self, k: usize) -> bool {
-        let Some(mut stash) = self.stash.take() else { return false };
+        let Some(mut stash) = self.stash.take() else {
+            return false;
+        };
         if k < stash.len() {
             stash.keep.clear();
             stash.keep.resize(stash.len(), true);
@@ -615,7 +629,12 @@ impl Soma {
     /// (`flags(row)`: the entity's `(inactive, tier)` now) are not what
     /// Soma has and were not reported before, into `out`. It reports; it
     /// does not repair ([`audit_message`]).
-    pub fn audit_flags(&mut self, rows: &[usize], mut flags: impl FnMut(usize) -> (bool, i8), out: &mut Vec<usize>) {
+    pub fn audit_flags(
+        &mut self,
+        rows: &[usize],
+        mut flags: impl FnMut(usize) -> (bool, i8),
+        out: &mut Vec<usize>,
+    ) {
         out.clear();
         for &i in rows {
             if self.audited[i] {

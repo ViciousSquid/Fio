@@ -211,8 +211,12 @@ impl App {
             }
             let id = rec.get("id").and_then(Value::as_str);
             let at = id.map_or(Some(i), |id| set.terrains.iter().position(|t| t.id == id));
-            let Some(t) = at.and_then(|k| set.terrains.get(k)).filter(|t| t.enabled) else { continue };
-            let Some(p) = raycast(t, o, unit) else { continue };
+            let Some(t) = at.and_then(|k| set.terrains.get(k)).filter(|t| t.enabled) else {
+                continue;
+            };
+            let Some(p) = raycast(t, o, unit) else {
+                continue;
+            };
             let s = (0..3).map(|k| (p[k] - o[k]) * unit[k]).sum::<f64>();
             if best.is_none_or(|(_, b)| s < b) {
                 best = Some((i, s));
@@ -1078,23 +1082,44 @@ mod tests {
         assert!(app.add_terrain_record("Add Terrain", rec));
         let sync = |app: &mut App| {
             app.sim_home();
-            let eye = fio_app::terrain::Eye { pos: [0.0; 3], forward: [1.0, 0.0, 0.0] };
-            app.scene.terrain.sync(&app.ed.world, None, &eye, 0, ([0.0; 3], [0.0; 3]), None);
+            let eye = fio_app::terrain::Eye {
+                pos: [0.0; 3],
+                forward: [1.0, 0.0, 0.0],
+            };
+            app.scene
+                .terrain
+                .sync(&app.ed.world, None, &eye, 0, ([0.0; 3], [0.0; 3]), None);
             assert!(app.scene.terrain.settle(&app.ed.world));
         };
         sync(&mut app);
         app.add_terrain_on_top(0);
         sync(&mut app);
-        assert_eq!((records(&app.ed.world).len(), app.active_terrain()), (2, Some(1)));
+        assert_eq!(
+            (records(&app.ed.world).len(), app.active_terrain()),
+            (2, Some(1))
+        );
         // The button is down on the upper terrain, a first stamp laid.
         let paint = app.open_paint(&[]).expect("its paint");
-        app.ui.terrain.brush.hold = Some((1, Hold::Stamp { paint, last: [0.0, 0.0] }));
+        app.ui.terrain.brush.hold = Some((
+            1,
+            Hold::Stamp {
+                paint,
+                last: [0.0, 0.0],
+            },
+        ));
         // Ctrl+Z, as the shortcut does it, and the frame's commands applied.
         app.edit_now(fio_editor::Command::Undo);
-        assert_eq!(records(&app.ed.world).len(), 1, "the terrain on top is undone");
+        assert_eq!(
+            records(&app.ed.world).len(),
+            1,
+            "the terrain on top is undone"
+        );
         sync(&mut app);
         // The pointer moves on with the button still down.
         app.lay_stamp("textures/none.png", [32.0, 0.0]);
-        assert!(app.ui.terrain.brush.hold.is_none(), "the stroke was let go of");
+        assert!(
+            app.ui.terrain.brush.hold.is_none(),
+            "the stroke was let go of"
+        );
     }
 }

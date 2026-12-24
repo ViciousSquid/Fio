@@ -80,9 +80,15 @@ impl App {
             return self.ui.tables.snap.as_ref();
         }
         let dt = &mut self.ui.tables;
-        fio_sim::session::PlaySession::publish(&self.ed.world, self.session.as_ref(), &mut dt.frame);
+        fio_sim::session::PlaySession::publish(
+            &self.ed.world,
+            self.session.as_ref(),
+            &mut dt.frame,
+        );
         let mut snap = Snapshot::capture(&self.ed.world, self.session.as_ref(), &dt.frame);
-        snap.tables.extend(fio_sim::debug_tables::terrain_table(&self.scene.terrain.ground));
+        snap.tables.extend(fio_sim::debug_tables::terrain_table(
+            &self.scene.terrain.ground,
+        ));
         snap.select(crate::followed_id(&self.ed));
         let dt = &mut self.ui.tables;
         dt.snap = Some(snap);
@@ -98,12 +104,23 @@ impl App {
             .pools
             .stats()
             .into_iter()
-            .map(|(name, n, b, r)| format!("pool {name:<24} elements {n:>10}  bytes {b:>12}  retired {r:>8}"))
+            .map(|(name, n, b, r)| {
+                format!("pool {name:<24} elements {n:>10}  bytes {b:>12}  retired {r:>8}")
+            })
             .collect();
         lines.extend([
-            format!("scene generation                  {}", self.scene.generation),
-            format!("objects filtered out              {}", self.scene.filtered.len()),
-            format!("objects re-derived (last / total) {} / {}", self.scene.rebuilt_last, self.scene.rebuilt_total),
+            format!(
+                "scene generation                  {}",
+                self.scene.generation
+            ),
+            format!(
+                "objects filtered out              {}",
+                self.scene.filtered.len()
+            ),
+            format!(
+                "objects re-derived (last / total) {} / {}",
+                self.scene.rebuilt_last, self.scene.rebuilt_total
+            ),
             format!("bytes uploaded (last frame)       {}", self.ui.uploaded),
             format!("views rendered (last frame)       {}", self.ui.views_drawn),
             format!(
@@ -149,7 +166,11 @@ impl App {
 
     /// The window (Debug > Debug Tables).
     pub(crate) fn debug_tables_window(&mut self, ctx: &egui::Context) {
-        let stale = self.ui.tables.copied.is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+        let stale = self
+            .ui
+            .tables
+            .copied
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
         if stale {
             self.debug_tables_copy();
         }
@@ -246,20 +267,33 @@ fn table_view(
         *field = t.fields.first().map(|(n, _)| n.clone()).unwrap_or_default();
     }
     let highlight = if follow {
-        snap.followed_rows().ok().and_then(|(_, rows)| rows.into_iter().find(|(l, _)| *l == label).map(|(_, r)| r))
+        snap.followed_rows()
+            .ok()
+            .and_then(|(_, rows)| rows.into_iter().find(|(l, _)| *l == label).map(|(_, r)| r))
     } else {
         None
     };
     ui.horizontal(|ui| {
         ui.label(label);
-        egui::ComboBox::from_id_salt(("dt-field", label)).selected_text(field.as_str()).show_ui(ui, |ui| {
-            for (n, _) in &t.fields {
-                ui.selectable_value(field, n.clone(), n);
-            }
-        });
+        egui::ComboBox::from_id_salt(("dt-field", label))
+            .selected_text(field.as_str())
+            .show_ui(ui, |ui| {
+                for (n, _) in &t.fields {
+                    ui.selectable_value(field, n.clone(), n);
+                }
+            });
         if let Some(a) = t.field(field) {
-            let shown: Vec<usize> = a.shape.iter().enumerate().map(|(i, &d)| if i == 0 { d.min(t.count) } else { d }).collect();
-            ui.monospace(format!("shape={shown:?}  dtype={}  bytes={}", a.dtype, fio_sim::debug_tables::commas(a.nbytes() as u64)));
+            let shown: Vec<usize> = a
+                .shape
+                .iter()
+                .enumerate()
+                .map(|(i, &d)| if i == 0 { d.min(t.count) } else { d })
+                .collect();
+            ui.monospace(format!(
+                "shape={shown:?}  dtype={}  bytes={}",
+                a.dtype,
+                fio_sim::debug_tables::commas(a.nbytes() as u64)
+            ));
         }
     });
     let Some(a) = t.field(field) else { return };
@@ -274,38 +308,51 @@ fn table_view(
         if ui.button("<").clicked() {
             *first = first.saturating_sub(PAGE);
         }
-        ui.label(format!("rows {}–{} of {rows}", *first, (*first + PAGE).min(rows).saturating_sub(1)));
+        ui.label(format!(
+            "rows {}–{} of {rows}",
+            *first,
+            (*first + PAGE).min(rows).saturating_sub(1)
+        ));
         if ui.button(">").clicked() && *first + PAGE < rows {
             *first += PAGE;
         }
     });
     let w = a.row_len();
     egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-        egui::Grid::new(("dt-grid", label)).striped(true).show(ui, |ui| {
-            ui.strong("");
-            for k in 0..w {
-                ui.strong(if w == 1 { field.clone() } else { format!("{field}[{k}]") });
-            }
-            ui.end_row();
-            for r in *first..(*first + PAGE).min(rows) {
-                let hot = highlight == Some(r);
-                let cell = |s: String| {
-                    if hot {
-                        RichText::new(s).monospace().background_color(Color32::from_rgb(0xf0, 0x80, 0)).color(Color32::from_rgb(0x10, 0x12, 0x14))
-                    } else {
-                        RichText::new(s).monospace()
-                    }
-                };
-                let head = ui.label(cell(r.to_string()));
-                if hot && *scrolled != Some((label, r)) {
-                    *scrolled = Some((label, r));
-                    head.scroll_to_me(Some(egui::Align::Center));
-                }
+        egui::Grid::new(("dt-grid", label))
+            .striped(true)
+            .show(ui, |ui| {
+                ui.strong("");
                 for k in 0..w {
-                    ui.label(cell(fmt_cell(a, r * w + k)));
+                    ui.strong(if w == 1 {
+                        field.clone()
+                    } else {
+                        format!("{field}[{k}]")
+                    });
                 }
                 ui.end_row();
-            }
-        });
+                for r in *first..(*first + PAGE).min(rows) {
+                    let hot = highlight == Some(r);
+                    let cell = |s: String| {
+                        if hot {
+                            RichText::new(s)
+                                .monospace()
+                                .background_color(Color32::from_rgb(0xf0, 0x80, 0))
+                                .color(Color32::from_rgb(0x10, 0x12, 0x14))
+                        } else {
+                            RichText::new(s).monospace()
+                        }
+                    };
+                    let head = ui.label(cell(r.to_string()));
+                    if hot && *scrolled != Some((label, r)) {
+                        *scrolled = Some((label, r));
+                        head.scroll_to_me(Some(egui::Align::Center));
+                    }
+                    for k in 0..w {
+                        ui.label(cell(fmt_cell(a, r * w + k)));
+                    }
+                    ui.end_row();
+                }
+            });
     });
 }

@@ -16,8 +16,8 @@
 
 use fio_json::{Map, Value};
 use fio_math::DVec3;
-use fio_world::journal::{MOVED, SHAPE, STATE, VISIBILITY};
 use fio_world::fasthash::FastMap;
+use fio_world::journal::{MOVED, SHAPE, STATE, VISIBILITY};
 use fio_world::{Handle, ObjectRef, World};
 
 /// One key's history in this session.
@@ -45,7 +45,10 @@ impl ObjectWrites {
     pub(crate) fn between(was: &Map, now: &Map) -> ObjectWrites {
         let mut keys = Vec::new();
         diff_keys(&mut keys, was, now, false);
-        ObjectWrites { order: was.keys().cloned().collect(), keys }
+        ObjectWrites {
+            order: was.keys().cloned().collect(),
+            keys,
+        }
     }
 }
 
@@ -100,10 +103,15 @@ fn write_steps(
 ) -> Option<RowWrites> {
     #[cfg(debug_assertions)]
     let whole = rec.clone();
-    let read = |rec: &Map| -> Vec<Option<Value>> { keys.iter().map(|k| rec.get(k).cloned()).collect() };
+    let read =
+        |rec: &Map| -> Vec<Option<Value>> { keys.iter().map(|k| rec.get(k).cloned()).collect() };
     let mut before = read(rec);
     rec.reserve_exact(before.iter().filter(|v| v.is_none()).count());
-    let order: Vec<fio_json::Key> = if new { rec.keys().cloned().collect() } else { Vec::new() };
+    let order: Vec<fio_json::Key> = if new {
+        rec.keys().cloned().collect()
+    } else {
+        Vec::new()
+    };
     let mut out: Vec<(fio_json::Key, KeyWrite)> = Vec::new();
     let mut flags = 0;
     let mut i = 0;
@@ -136,7 +144,11 @@ fn write_steps(
             "write_rows: {k} changed but was not named ({v:?})"
         );
     }
-    (!out.is_empty()).then_some(RowWrites { order, keys: out, flags })
+    (!out.is_empty()).then_some(RowWrites {
+        order,
+        keys: out,
+        flags,
+    })
 }
 
 /// The journal flags a change of `key` adds to `STATE`.
@@ -259,7 +271,13 @@ impl WriteLog {
     /// both records hold the same keys in the same order (an AI tick
     /// rewriting values), else with lookups hinted by position. Returns
     /// whether `after` differed.
-    pub fn record_against(&mut self, o: ObjectRef, before: &Map, after: &Map, internal: bool) -> bool {
+    pub fn record_against(
+        &mut self,
+        o: ObjectRef,
+        before: &Map,
+        after: &Map,
+        internal: bool,
+    ) -> bool {
         match diff_records(before, after) {
             Some(changes) => {
                 self.record_changes(o, before, &changes, internal);
@@ -271,10 +289,22 @@ impl WriteLog {
 
     /// Record `o`'s `changes` from [`diff_records`] (`before` is the record
     /// they were found against).
-    pub fn record_changes(&mut self, o: ObjectRef, before: &Map, changes: &[Change<'_>], internal: bool) {
+    pub fn record_changes(
+        &mut self,
+        o: ObjectRef,
+        before: &Map,
+        changes: &[Change<'_>],
+        internal: bool,
+    ) {
         if !self.objects.contains_key(&o) {
             self.order.push(o);
-            self.objects.insert(o, ObjectWrites { order: before.keys().cloned().collect(), keys: Vec::new() });
+            self.objects.insert(
+                o,
+                ObjectWrites {
+                    order: before.keys().cloned().collect(),
+                    keys: Vec::new(),
+                },
+            );
         }
         let w = self.objects.get_mut(&o).unwrap();
         for &(k, x, y) in changes {
@@ -361,7 +391,8 @@ impl WriteLog {
             return false;
         };
         let before: Vec<Option<Value>> = keys.iter().map(|k| rec.get(*k).cloned()).collect();
-        let order = (!self.objects.contains_key(&o)).then(|| rec.keys().cloned().collect::<Vec<_>>());
+        let order =
+            (!self.objects.contains_key(&o)).then(|| rec.keys().cloned().collect::<Vec<_>>());
         #[cfg(debug_assertions)]
         let whole = rec.clone();
         let rec = match o {
@@ -371,11 +402,15 @@ impl WriteLog {
         let Some(rec) = rec else { return false };
         f(rec);
         hold(world, o);
-        let Some(rec) = props_of(world, o) else { return false };
+        let Some(rec) = props_of(world, o) else {
+            return false;
+        };
         #[cfg(debug_assertions)]
         for (k, v) in whole.iter().chain(rec.iter()) {
             // (A NaN, which an input may have left, is not equal to itself.)
-            let same = |a: Option<&Value>, b: Option<&Value>| a == b || format!("{a:?}") == format!("{b:?}");
+            let same = |a: Option<&Value>, b: Option<&Value>| {
+                a == b || format!("{a:?}") == format!("{b:?}")
+            };
             debug_assert!(
                 keys.contains(&k.as_str()) || same(whole.get(k), rec.get(k)),
                 "write_keys: {k} changed but was not named ({v:?})"
@@ -394,7 +429,13 @@ impl WriteLog {
             if let Some(order) = &order {
                 if !self.objects.contains_key(&o) {
                     self.order.push(o);
-                    self.objects.insert(o, ObjectWrites { order: order.clone(), keys: Vec::new() });
+                    self.objects.insert(
+                        o,
+                        ObjectWrites {
+                            order: order.clone(),
+                            keys: Vec::new(),
+                        },
+                    );
                 }
             }
             let w = self.objects.get_mut(&o).expect("recorded above or earlier");
@@ -443,8 +484,12 @@ impl WriteLog {
         // Interned once, not once a row.
         let names: Vec<fio_json::Key> = keys.iter().map(|k| fio_json::Key::new(k)).collect();
         let objects: Vec<ObjectRef> = match store {
-            Store::Brushes => (0..world.brushes.len()).map(|r| ObjectRef::Brush(world.brushes.handle(r))).collect(),
-            Store::Things => (0..world.things.len()).map(|r| ObjectRef::Thing(world.things.handle(r))).collect(),
+            Store::Brushes => (0..world.brushes.len())
+                .map(|r| ObjectRef::Brush(world.brushes.handle(r)))
+                .collect(),
+            Store::Things => (0..world.things.len())
+                .map(|r| ObjectRef::Thing(world.things.handle(r)))
+                .collect(),
         };
         let records = match store {
             Store::Brushes => &mut world.brushes.records,
@@ -471,7 +516,13 @@ impl WriteLog {
             match self.objects.get_mut(&o) {
                 None => {
                     self.order.push(o);
-                    self.objects.insert(o, ObjectWrites { order: w.order, keys: w.keys });
+                    self.objects.insert(
+                        o,
+                        ObjectWrites {
+                            order: w.order,
+                            keys: w.keys,
+                        },
+                    );
                 }
                 Some(have) => {
                     for (k, kw) in w.keys {
@@ -541,8 +592,16 @@ impl WriteLog {
     }
 
     /// One value of [`WriteLog::authored`]'s record, without making it.
-    pub fn authored_value<'a>(&'a self, world: &'a World, o: ObjectRef, key: &str) -> Option<&'a Value> {
-        let logged = self.objects.get(&o).and_then(|w| w.keys.iter().find(|(k, _)| k.as_str() == key));
+    pub fn authored_value<'a>(
+        &'a self,
+        world: &'a World,
+        o: ObjectRef,
+        key: &str,
+    ) -> Option<&'a Value> {
+        let logged = self
+            .objects
+            .get(&o)
+            .and_then(|w| w.keys.iter().find(|(k, _)| k.as_str() == key));
         match logged {
             Some((_, w)) => w.original.as_ref(),
             None => props_of(world, o)?.get(key),
@@ -551,8 +610,14 @@ impl WriteLog {
 
     /// The health and ammo monster `h` began with (`fio_ai::supplies`).
     pub fn began_with(&self, world: &World, h: Handle) -> (i64, i64) {
-        let of = |key| self.authored_value(world, ObjectRef::Thing(h), key).and_then(fio_ai::props::py_int);
-        (of("health").unwrap_or(100), of("ammo").unwrap_or(fio_ai::supplies::DEFAULT_AMMO).max(0))
+        let of = |key| {
+            self.authored_value(world, ObjectRef::Thing(h), key)
+                .and_then(fio_ai::props::py_int)
+        };
+        (
+            of("health").unwrap_or(100),
+            of("ammo").unwrap_or(fio_ai::supplies::DEFAULT_AMMO).max(0),
+        )
     }
 
     /// Where a thing was authored: where Stop would put it now.
@@ -662,8 +727,11 @@ fn hold(world: &mut World, o: ObjectRef) {
 /// in theirs. Values are moved, never copied (an angled brush's geometry).
 fn restored(now: Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option<u8>) {
     let keys_now: Vec<fio_json::Key> = now.keys().cloned().collect();
-    let mut left: Vec<(fio_json::Key, Option<Value>)> =
-        now.into_entries().into_iter().map(|(k, v)| (k, Some(v))).collect();
+    let mut left: Vec<(fio_json::Key, Option<Value>)> = now
+        .into_entries()
+        .into_iter()
+        .map(|(k, v)| (k, Some(v)))
+        .collect();
     let (mut changed, mut flags) = (false, STATE);
     // The key's value after Stop, given its value now.
     let mut settle = |k: &fio_json::Key, v: Option<Value>| -> Option<Value> {
@@ -685,7 +753,9 @@ fn restored(now: Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option
     let mut hint = 0;
     for k in &writes.order {
         // Mostly in the same order: look where the last one was found first.
-        let at = (hint..left.len()).chain(0..hint.min(left.len())).find(|&i| left[i].0 == *k);
+        let at = (hint..left.len())
+            .chain(0..hint.min(left.len()))
+            .find(|&i| left[i].0 == *k);
         let v = at.and_then(|i| {
             hint = i + 1;
             left[i].1.take()
@@ -699,7 +769,8 @@ fn restored(now: Map, writes: &ObjectWrites, policy: StopPolicy) -> (Map, Option
             out.push((k, v));
         }
     }
-    let same_order = out.len() == keys_now.len() && out.iter().zip(&keys_now).all(|((k, _), n)| k == n);
+    let same_order =
+        out.len() == keys_now.len() && out.iter().zip(&keys_now).all(|((k, _), n)| k == n);
     let rec = Map::from_unique_entries(out);
     (rec, (changed || !same_order).then_some(flags))
 }
@@ -787,7 +858,10 @@ mod record_against_tests {
             seed % n
         };
         let long = "a_property_name_long_enough_not_to_be_interned_at_all_here";
-        let pool: Vec<String> = (0..10).map(|i| format!("k{i}")).chain([long.to_string()]).collect();
+        let pool: Vec<String> = (0..10)
+            .map(|i| format!("k{i}"))
+            .chain([long.to_string()])
+            .collect();
         let value = |v: u64| match v % 4 {
             0 => Value::Int(v as i64),
             1 => Value::Bool(v % 8 == 1),
@@ -803,7 +877,9 @@ mod record_against_tests {
             }
             m
         };
-        let objects: Vec<ObjectRef> = (0..4u32).map(|i| ObjectRef::Thing(Handle { slot: i, gen: 0 })).collect();
+        let objects: Vec<ObjectRef> = (0..4u32)
+            .map(|i| ObjectRef::Thing(Handle { slot: i, gen: 0 }))
+            .collect();
         for round in 0..400 {
             let (mut general, mut fast) = (WriteLog::default(), WriteLog::default());
             for step in 0..12 {
@@ -840,7 +916,11 @@ mod record_against_tests {
                 }
                 let r = fast.record_against(o, &before, &after, internal);
                 assert_eq!(r, after != before, "round {round} step {step}");
-                assert_eq!(format!("{general:?}"), format!("{fast:?}"), "round {round} step {step}");
+                assert_eq!(
+                    format!("{general:?}"),
+                    format!("{fast:?}"),
+                    "round {round} step {step}"
+                );
             }
         }
     }
@@ -864,14 +944,26 @@ mod record_against_tests {
                 } else {
                     log.begin(&w, o, false);
                     w.brush_record_mut(b).unwrap().insert("pos", v);
-                    if way == 1 { log.flush(&mut w); } else { log.flush_one(&mut w, o); }
+                    if way == 1 {
+                        log.flush(&mut w);
+                    } else {
+                        log.flush_one(&mut w, o);
+                    }
                 }
                 log.set_thing_pos(&mut w, t, DVec3::new(x, 0.0, 0.0), false);
             }
-            assert_eq!(w.brushes.records[0].get("pos").unwrap().as_vec3(), Some([100.0, 0.0, 0.0]), "{way}");
+            assert_eq!(
+                w.brushes.records[0].get("pos").unwrap().as_vec3(),
+                Some([100.0, 0.0, 0.0]),
+                "{way}"
+            );
             assert_eq!(w.things.pos[0].to_array(), [100.0, 0.0, 0.0]);
             log.restore(&mut w, StopPolicy::RestoreAuthored);
-            assert_eq!(w.brushes.records[0].get("pos").unwrap().as_vec3(), Some([1.0, 2.0, 3.0]), "{way}");
+            assert_eq!(
+                w.brushes.records[0].get("pos").unwrap().as_vec3(),
+                Some([1.0, 2.0, 3.0]),
+                "{way}"
+            );
             assert_eq!(w.things.pos[0].to_array(), [4.0, 5.0, 6.0]);
         }
     }
@@ -919,7 +1011,9 @@ mod record_against_tests {
             seed ^= seed << 17;
             seed % n
         };
-        let pool = ["pos", "size", "hidden", "geometry", "id", "a", "b", "c", "d"];
+        let pool = [
+            "pos", "size", "hidden", "geometry", "id", "a", "b", "c", "d",
+        ];
         let o = ObjectRef::Thing(Handle { slot: 0, gen: 0 });
         let mut changed = 0;
         for round in 0..4000 {
@@ -945,7 +1039,9 @@ mod record_against_tests {
                     edit(&mut now, &mut next); // the editor's, not logged
                 }
             }
-            let Some(writes) = log.objects.get(&o) else { continue };
+            let Some(writes) = log.objects.get(&o) else {
+                continue;
+            };
             for policy in [StopPolicy::RestoreAuthored, StopPolicy::KeepPlayChanges] {
                 let want = copied(&now, writes, policy);
                 changed += usize::from(want.1.is_some());

@@ -87,10 +87,16 @@ impl Grid {
     }
     fn squares(&self, x: f64, z: f64) -> (f64, f64) {
         let n = self.cells as f64;
-        (x / self.step - self.origin.0 as f64 / n, z / self.step - self.origin.1 as f64 / n)
+        (
+            x / self.step - self.origin.0 as f64 / n,
+            z / self.step - self.origin.1 as f64 / n,
+        )
     }
     fn cell(&self, (gx, gz): (i64, i64)) -> (i64, i64) {
-        (gx * self.cells + self.origin.0, gz * self.cells + self.origin.1)
+        (
+            gx * self.cells + self.origin.0,
+            gz * self.cells + self.origin.1,
+        )
     }
     /// Where a grid point is across the ground.
     pub fn place(&self, at: (i64, i64)) -> [f64; 2] {
@@ -108,7 +114,8 @@ impl Grid {
         }
         // The far edges are the next terrain's.
         let near = |v: f64, lo: f64, hi: f64| v.clamp(lo, hi - 0.01);
-        let on = |dx: f64, dz: f64| t.height_at_safe(near(x + dx, r[0], r[1]), near(z + dz, r[2], r[3]));
+        let on =
+            |dx: f64, dz: f64| t.height_at_safe(near(x + dx, r[0], r[1]), near(z + dz, r[2], r[3]));
         // Where blocks meet, the top of the highest.
         let y = if self.upright {
             [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
@@ -123,7 +130,11 @@ impl Grid {
 
     /// The middle of a part; none when some of it is off the terrain.
     pub fn middle(&self, t: &Terrain, p: Part) -> Option<[f64; 3]> {
-        let pts: Vec<[f64; 3]> = p.points().into_iter().map(|q| self.point(t, q)).collect::<Option<_>>()?;
+        let pts: Vec<[f64; 3]> = p
+            .points()
+            .into_iter()
+            .map(|q| self.point(t, q))
+            .collect::<Option<_>>()?;
         let n = pts.len() as f64;
         let mut m: [f64; 3] = std::array::from_fn(|k| pts.iter().map(|q| q[k]).sum::<f64>() / n);
         if p.kind == Kind::Face {
@@ -191,7 +202,8 @@ impl Drag {
             for (cx, cz) in points.into_iter().map(|p| grid.cell(p)) {
                 for x in 1 - n..n {
                     for z in 1 - n..n {
-                        let by = (1.0 - x.abs() as f64 / n as f64) * (1.0 - z.abs() as f64 / n as f64);
+                        let by =
+                            (1.0 - x.abs() as f64 / n as f64) * (1.0 - z.abs() as f64 / n as f64);
                         *share.entry((cx + x, cz + z)).or_insert(0.0) += by;
                     }
                 }
@@ -207,10 +219,15 @@ impl Drag {
         let at = |v: i64| v as f64 * t.sculpt_grid_resolution;
         Drag {
             before: t.sculpt_cells().clone(),
-            touched: share.iter().flat_map(|s| tiles_of([s.0 .0, s.0 .0, s.0 .1, s.0 .1])).collect(),
+            touched: share
+                .iter()
+                .flat_map(|s| tiles_of([s.0 .0, s.0 .0, s.0 .1, s.0 .1]))
+                .collect(),
             rect: [at(x[0] - 1), at(x[1] + 1), at(z[0] - 1), at(z[1] + 1)],
             share,
-            unit: Some(t.mesh_scale * t.height_gain).filter(|k| k.is_finite() && k.abs() > 1e-9).unwrap_or(1.0),
+            unit: Some(t.mesh_scale * t.height_gain)
+                .filter(|k| k.is_finite() && k.abs() > 1e-9)
+                .unwrap_or(1.0),
         }
     }
 
@@ -249,7 +266,8 @@ mod tests {
         );
         Terrain::from_dict(fio_json::parse(&doc).unwrap().as_object().unwrap()).unwrap()
     }
-    const BLOCKS: &str = r#","appearance":{"terrace_mode":"blocks","block_size":32,"terrace_step":4}"#;
+    const BLOCKS: &str =
+        r#","appearance":{"terrace_mode":"blocks","block_size":32,"terrace_step":4}"#;
 
     fn after(t: &Terrain, g: &Grid, parts: &[Part], by: f64) -> Terrain {
         t.with_cells(Drag::new(t, g, parts).raised(by))
@@ -266,19 +284,58 @@ mod tests {
             let got = h(t, x, z) - base;
             assert!((got - up).abs() < 1e-3, "({x}, {z}): {got} for {up}");
         };
-        let v = after(&t, &g, &[Part { kind: Kind::Vertex, at: (1, 1) }], 40.0);
-        for (x, z, up) in [(64.0, 64.0, 40.0), (96.0, 64.0, 20.0), (128.0, 64.0, 0.0), (0.0, 64.0, 0.0)] {
+        let v = after(
+            &t,
+            &g,
+            &[Part {
+                kind: Kind::Vertex,
+                at: (1, 1),
+            }],
+            40.0,
+        );
+        for (x, z, up) in [
+            (64.0, 64.0, 40.0),
+            (96.0, 64.0, 20.0),
+            (128.0, 64.0, 0.0),
+            (0.0, 64.0, 0.0),
+        ] {
             near(&v, x, z, up);
         }
-        let e = after(&t, &g, &[Part { kind: Kind::Edge { along_z: true }, at: (0, 0) }], -40.0);
-        for (x, z, up) in [(0.0, 0.0, -40.0), (0.0, 32.0, -40.0), (0.0, 64.0, -40.0), (32.0, 32.0, -20.0), (64.0, 32.0, 0.0)] {
+        let e = after(
+            &t,
+            &g,
+            &[Part {
+                kind: Kind::Edge { along_z: true },
+                at: (0, 0),
+            }],
+            -40.0,
+        );
+        for (x, z, up) in [
+            (0.0, 0.0, -40.0),
+            (0.0, 32.0, -40.0),
+            (0.0, 64.0, -40.0),
+            (32.0, 32.0, -20.0),
+            (64.0, 32.0, 0.0),
+        ] {
             near(&e, x, z, up);
         }
-        let face = Part { kind: Kind::Face, at: (0, 0) };
-        let beside = Part { kind: Kind::Face, at: (1, 0) };
+        let face = Part {
+            kind: Kind::Face,
+            at: (0, 0),
+        };
+        let beside = Part {
+            kind: Kind::Face,
+            at: (1, 0),
+        };
         let f = after(&t, &g, &[face, beside], 40.0);
         // Two side by side are one level top.
-        for (x, z, up) in [(1.0, 1.0, 40.0), (64.0, 32.0, 40.0), (127.0, 63.0, 40.0), (160.0, 32.0, 20.0), (-64.0, 32.0, 0.0)] {
+        for (x, z, up) in [
+            (1.0, 1.0, 40.0),
+            (64.0, 32.0, 40.0),
+            (127.0, 63.0, 40.0),
+            (160.0, 32.0, 20.0),
+            (-64.0, 32.0, 0.0),
+        ] {
             near(&f, x, z, up);
         }
         // Down again is as it was.
@@ -295,10 +352,24 @@ mod tests {
         let g = Grid::new(&t, 8.0);
         assert_eq!(g.step, 32.0);
         let was = t.height_at_safe(16.0, 16.0).unwrap();
-        let up = after(&t, &g, &[Part { kind: Kind::Face, at: (0, 0) }], 64.0);
+        let up = after(
+            &t,
+            &g,
+            &[Part {
+                kind: Kind::Face,
+                at: (0, 0),
+            }],
+            64.0,
+        );
         assert_eq!(up.height_at_safe(16.0, 16.0).unwrap(), was + 64.0);
         assert_eq!(up.height_at_safe(1.0, 31.0).unwrap(), was + 64.0);
-        for (x, z) in [(-1.0, 16.0), (33.0, 16.0), (16.0, -1.0), (16.0, 33.0), (33.0, 33.0)] {
+        for (x, z) in [
+            (-1.0, 16.0),
+            (33.0, 16.0),
+            (16.0, -1.0),
+            (16.0, 33.0),
+            (33.0, 33.0),
+        ] {
             assert_eq!(up.height_at_safe(x, z).unwrap(), was, "({x}, {z})");
         }
         assert_eq!(g.point(&up, (0, 0)).unwrap(), [0.0, was + 64.0, 0.0]);
@@ -313,8 +384,22 @@ mod tests {
         assert_eq!(g.square(39.0, 25.0), (0, 0));
         assert_eq!(g.nearest(39.0, 25.0), (1, 0));
         let was = t.height_at_safe(20.0, 40.0).unwrap();
-        let up = after(&t, &g, &[Part { kind: Kind::Face, at: (0, 0) }], 64.0);
-        for (x, z, by) in [(9.0, 25.0, 64.0), (39.0, 55.0, 64.0), (7.0, 40.0, 0.0), (41.0, 40.0, 0.0), (20.0, 23.0, 0.0)] {
+        let up = after(
+            &t,
+            &g,
+            &[Part {
+                kind: Kind::Face,
+                at: (0, 0),
+            }],
+            64.0,
+        );
+        for (x, z, by) in [
+            (9.0, 25.0, 64.0),
+            (39.0, 55.0, 64.0),
+            (7.0, 40.0, 0.0),
+            (41.0, 40.0, 0.0),
+            (20.0, 23.0, 0.0),
+        ] {
             assert_eq!(up.height_at_safe(x, z).unwrap(), was + by, "({x}, {z})");
         }
     }
@@ -325,10 +410,28 @@ mod tests {
         let g = Grid::new(&t, 64.0);
         let n = |kind| g.around(&t, kind, 250.0, 250.0, 2).len();
         // Up to and along the edge at 256, none past it.
-        assert_eq!((n(Kind::Vertex), n(Kind::Edge { along_z: false }), n(Kind::Face)), (16, 24, 9));
-        let last = Part { kind: Kind::Face, at: (3, 3) };
+        assert_eq!(
+            (
+                n(Kind::Vertex),
+                n(Kind::Edge { along_z: false }),
+                n(Kind::Face)
+            ),
+            (16, 24, 9)
+        );
+        let last = Part {
+            kind: Kind::Face,
+            at: (3, 3),
+        };
         assert!(g.middle(&t, last).is_some());
-        assert!(g.middle(&t, Part { kind: Kind::Face, at: (4, 3) }).is_none());
+        assert!(g
+            .middle(
+                &t,
+                Part {
+                    kind: Kind::Face,
+                    at: (4, 3)
+                }
+            )
+            .is_none());
         // The drawn ground's own fineness is the least.
         assert!(Grid::new(&t, 1.0).step >= 256.0 / FINEST - 4.0);
     }

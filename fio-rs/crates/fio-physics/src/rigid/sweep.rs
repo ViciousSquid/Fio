@@ -34,7 +34,13 @@ pub struct Sweep {
 /// `sweep(grid, points, before, seam)`: into `out.times`. A move that
 /// would end less than `seam` past the face is left to the contacts
 /// (Python's default is `SEAM`; a lone probe passes 0).
-pub fn sweep(grid: &SpatialGrid, points: &[[f64; 3]], before: &[[f64; 3]], seam: f64, out: &mut Sweep) {
+pub fn sweep(
+    grid: &SpatialGrid,
+    points: &[[f64; 3]],
+    before: &[[f64; 3]],
+    seam: f64,
+    out: &mut Sweep,
+) {
     let m = points.len();
     out.times.clear();
     out.times.resize(m, 1.0);
@@ -56,8 +62,10 @@ pub fn sweep(grid: &SpatialGrid, points: &[[f64; 3]], before: &[[f64; 3]], seam:
     out.hi.clear();
     for &q in &out.fast {
         let (p, b) = (points[q], before[q]);
-        out.lo.push([p[0].min(b[0]), p[1].min(b[1]), p[2].min(b[2])]);
-        out.hi.push([p[0].max(b[0]), p[1].max(b[1]), p[2].max(b[2])]);
+        out.lo
+            .push([p[0].min(b[0]), p[1].min(b[1]), p[2].min(b[2])]);
+        out.hi
+            .push([p[0].max(b[0]), p[1].max(b[1]), p[2].max(b[2])]);
     }
     let (query, row) = grid.box_pairs(&out.lo, &out.hi, PASS_PROPS);
     if query.is_empty() {
@@ -112,7 +120,11 @@ pub fn sweep(grid: &SpatialGrid, points: &[[f64; 3]], before: &[[f64; 3]], seam:
 pub fn crossing(least: &mut f64, s: [f64; 3], m: [f64; 3], l: [f64; 3], h: [f64; 3], seam: f64) {
     let inf = f64::INFINITY;
     for sides_only in [false, true] {
-        let l = if sides_only { [l[0], l[1] - UNDER, l[2]] } else { l };
+        let l = if sides_only {
+            [l[0], l[1] - UNDER, l[2]]
+        } else {
+            l
+        };
         let (mut near, mut far, mut outside) = ([0.0; 3], [0.0; 3], false);
         for i in 0..3 {
             if m[i] == 0.0 {
@@ -201,7 +213,14 @@ mod tests {
     #[test]
     fn a_fast_point_through_a_thin_wall_is_taken_back() {
         let mut least = 1.0;
-        crossing(&mut least, [0.0, 5.0, 0.0], [40.0, 0.0, 0.0], [10.0, 0.0, -50.0], [12.0, 100.0, 50.0], SEAM);
+        crossing(
+            &mut least,
+            [0.0, 5.0, 0.0],
+            [40.0, 0.0, 0.0],
+            [10.0, 0.0, -50.0],
+            [12.0, 100.0, 50.0],
+            SEAM,
+        );
         assert_eq!(least, 0.25 + 2.0 * EDGE / 40.0);
     }
 
@@ -209,7 +228,14 @@ mod tests {
     #[test]
     fn a_shallow_move_is_left_to_the_contacts() {
         let mut least = 1.0;
-        crossing(&mut least, [0.0, 5.0, 0.0], [11.0, 0.0, 0.0], [10.0, 0.0, -50.0], [40.0, 100.0, 50.0], SEAM);
+        crossing(
+            &mut least,
+            [0.0, 5.0, 0.0],
+            [11.0, 0.0, 0.0],
+            [10.0, 0.0, -50.0],
+            [40.0, 100.0, 50.0],
+            SEAM,
+        );
         assert_eq!(least, 1.0);
     }
 
@@ -217,7 +243,14 @@ mod tests {
     #[test]
     fn right_through_from_inside_is_held() {
         let mut least = 1.0;
-        crossing(&mut least, [10.5, 5.0, 0.0], [40.0, 0.0, 0.0], [10.0, 0.0, -50.0], [12.0, 100.0, 50.0], SEAM);
+        crossing(
+            &mut least,
+            [10.5, 5.0, 0.0],
+            [40.0, 0.0, 0.0],
+            [10.0, 0.0, -50.0],
+            [12.0, 100.0, 50.0],
+            SEAM,
+        );
         assert_eq!(least, 0.0);
     }
 }
