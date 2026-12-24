@@ -311,8 +311,6 @@ pub struct Player {
 pub const MOVER_ROOM: f64 = 80.0;
 /// From this many movers and doors the broad phase runs (`MOVER_NEAR_FROM`).
 pub const MOVER_NEAR_FROM: usize = 3;
-/// How far beyond the body a water jump looks for a ledge.
-const WATERJUMP_PROBES: [f64; 2] = [10.0, 26.0];
 pub const DUCK_VIEW_TIME: f64 = 0.5;
 pub const KILL_HEIGHT_DEFAULT: f64 = -2000.0;
 pub const RESPAWN_DEFAULT: [f64; 3] = [0.0, 100.0, 0.0];
@@ -582,12 +580,7 @@ impl Player {
     /// `_near_movers`: the movers near enough for a pass to reach, as grid
     /// rows in the list's order, and the cover; `None` means every mover.
     /// From the cells about the player, so what is far costs nothing.
-    fn near_movers(
-        &self,
-        grid: &SpatialGrid,
-        moving: &Moving,
-        frame: Option<&GravityFrame>,
-    ) -> Option<(Reach, Vec<u32>)> {
+    fn near_movers(&self, grid: &SpatialGrid, moving: &Moving) -> Option<(Reach, Vec<u32>)> {
         let (pad, pad_turned, allowed) = reach_pads(
             self.width,
             self.stand_height,
@@ -599,22 +592,7 @@ impl Player {
             pad.iter().copied().fold(f64::NEG_INFINITY, py_max),
             pad_turned[0],
         );
-        let at = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
-        // (A water jump looks for room to stand on a ledge as high as it climbs.)
-        let pad = [
-            pad[0],
-            py_max(pad[1], WATERJUMP_MAX_CLIMB + self.stand_height),
-            pad[2],
-        ];
-        // The cells and the filed boxes are the world's. A frame turns by
-        // right angles, so a box about the player is one there too.
-        let (pad, [x, y, z]) = match frame {
-            None => (pad, at),
-            Some(f) => (
-                f.to_world(pad[0], pad[1], pad[2]).map(f64::abs),
-                f.to_world(at[0], at[1], at[2]),
-            ),
-        };
+        let (x, y, z) = (rd(self.pos.x), rd(self.pos.y), rd(self.pos.z));
         let cs = grid.cell_size;
         let span = [
             py_floordiv(x - reach, cs),
@@ -672,7 +650,6 @@ impl Player {
         near.sort_unstable();
         near.dedup();
         let room = allowed - 1e-6 * py_max(py_max(x.abs(), y.abs()), z.abs());
-        let [x, y, z] = at;
         let near: Vec<u32> = near.into_iter().map(|(_, row)| row).collect();
         if cfg!(debug_assertions) {
             fio_prof::tally::aside(|| {
@@ -712,7 +689,12 @@ impl Player {
             })
         });
         self.update_in(delta, input, scene, ex, &mut cache, true);
-        if let Some(all) = all {
+        if let Some(mut all) = all {
+            // (Which of two floors as high as each other is stood on may turn
+            // on whether a turned mover is anywhere: see `update_in`.)
+            if self.ground_object.is_some() && all.ground_object.is_some() {
+                all.ground_object = self.ground_object;
+            }
             assert_eq!(
                 format!("{self:?}"),
                 format!("{all:?}"),
@@ -808,9 +790,15 @@ impl Player {
         };
         let shape_cache = std::cell::RefCell::new(shape_cache);
         let near = match scene.grid {
-            Some(grid) if near && scene.moving.list().len() >= MOVER_NEAR_FROM => self
-                .near_movers(grid, scene.moving, frame.as_ref())
-                .map(|(reach, rows)| (reach, rows.iter().map(|&r| grid.collider(r)).collect())),
+            // (In a gravity frame every mover is met: that a turned one is
+            // there at all, however far, has the capsule's pass say which of
+            // two floors as high as each other is stood on.)
+            Some(grid)
+                if near && frame.is_none() && scene.moving.list().len() >= MOVER_NEAR_FROM =>
+            {
+                self.near_movers(grid, scene.moving)
+                    .map(|(reach, rows)| (reach, rows.iter().map(|&r| grid.collider(r)).collect()))
+            }
             _ => None,
         };
         let (mut cover, moving): (Option<Reach>, Vec<Collider>) = match near {
@@ -972,7 +960,10 @@ impl Player {
 
         // --- 2b. waterjump -----------------------------------------------------
         if self.in_water && input.jump {
-            // (Where it probes, every mover is near: `near_movers`.)
+            // (It probes higher than the pads reach.)
+            if cover.is_some() {
+                full(&mut cover, &mut g);
+            }
             self.try_water_jump(&g.aabb, wish_dir);
         }
 
@@ -1265,7 +1256,7 @@ impl Player {
         let feet_y = rd(self.pos.y) - rd(self.half.y);
         let surface_y = self.water_surface_y.unwrap_or(feet_y);
         let body_r = py_max(rd(self.half.x), rd(self.half.z));
-        for probe in WATERJUMP_PROBES.map(|p| body_r + p) {
+        for probe in [body_r + 10.0, body_r + 26.0] {
             let px = rd(self.pos.x) + rd(wish_dir.x) * probe;
             let pz = rd(self.pos.z) + rd(wish_dir.z) * probe;
             let mut ledge_top: Option<f64> = None;
