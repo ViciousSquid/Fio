@@ -22,14 +22,10 @@ pub trait MoverRuntime {
     /// Bumped by every change of any transform.
     fn generation(&self) -> u64;
     /// The brushes whose transform changed since `seen` (a place in each of
-    /// up to two lists), onto `out`. False: not known, and any may have.
+    /// up to two lists), onto `out`, some more than once. False: not known,
+    /// and any may have.
     fn changed_since(&self, _seen: &mut [Seen; 2], _out: &mut Vec<Handle>) -> bool {
         false
-    }
-    /// The brushes whose transforms have changed since `generation` was
-    /// this, some more than once. `None`: any may have.
-    fn moved_since(&self, _generation: u64) -> Option<Vec<Handle>> {
-        None
     }
 }
 

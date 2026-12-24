@@ -409,10 +409,6 @@ pub struct MoverTable {
     /// The brushes `runtime` and `carried` changed for.
     changes: Changes<Handle>,
     moved: Vec<Handle>,
-    /// Who moved the last generations on, one each.
-    movings: VecDeque<Handle>,
-    /// The generation of the last change those do not tell.
-    untold: u64,
     /// `moved` had no room for more: any row may have.
     moved_over: bool,
     any_swing: bool,
@@ -446,18 +442,7 @@ impl MoverRuntime for MoverTable {
         out.extend(changed.unwrap_or_default());
         changed.is_some()
     }
-    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
-        if generation < self.untold {
-            return None;
-        }
-        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
-        let from = self.movings.len().checked_sub(n)?;
-        Some(self.movings.range(from..).copied().collect())
-    }
 }
-
-/// How many publications [`MoverTable::moved_since`] can tell.
-const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -652,16 +637,12 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
-        self.changes.push(proxy);
         self.announce(proxy);
     }
 
     fn announce(&mut self, h: Handle) {
+        self.changes.push(h);
         self.generation += 1;
-        if self.movings.len() == MOVINGS_KEPT {
-            self.movings.pop_front();
-        }
-        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -669,7 +650,6 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
-        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -782,7 +762,6 @@ impl MoverTable {
         } else {
             self.moved_over = true;
         }
-        self.changes.push(h);
         self.announce(h);
     }
 
@@ -1055,7 +1034,6 @@ impl MoverTable {
             self.changes.push(*h);
         }
         self.generation += 1;
-        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------

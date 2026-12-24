@@ -169,7 +169,7 @@ on purpose.
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
     which entries were made anew. More than sixteen, or anything but a solid
     that never moves, and all are filed as before.
-17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
+17. **A mover that moved is one row** (`MoverRuntime::changed_since`), not every
     mover of the map.
 
 Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
