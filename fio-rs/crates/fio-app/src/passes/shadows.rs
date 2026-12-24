@@ -446,6 +446,7 @@ impl ScenePass for Shadows {
             self.lights_seen = Some(scene.lights_version);
             self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
             let mut packed = 0;
+            fio_prof::count::rows(scene.lights.len());
             self.lights.clear();
             for (slot, row) in scene.lights.iter().enumerate() {
                 let Some(row) = row else { continue };
@@ -490,6 +491,7 @@ impl ScenePass for Shadows {
         if self.entities_seen != Some(t.version()) {
             self.entities_seen = Some(t.version());
             use fio_sim::entity_rows::ENT_MONSTER;
+            fio_prof::count::rows(t.count());
             self.pool.sync_models((0..t.count()).filter_map(|slot| {
                 let bits = t.class_bits(slot);
                 sm::is_model_caster(bits, t.hidden(slot)).then(|| {

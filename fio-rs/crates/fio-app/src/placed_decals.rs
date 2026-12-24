@@ -221,6 +221,7 @@ impl PlacedDecals {
             changes
         };
         // The selection's tint: a handful of decals looked up.
+        fio_prof::count::rows(self.entries.len() + touched.len());
         for (slot, (h, e)) in &self.entries {
             if let Some(e) = e {
                 if e.picked != (!play && selected(ObjectRef::Thing(*h))) {
@@ -329,6 +330,7 @@ impl PlacedDecals {
 
     /// The rows in draw order, and the layers they name.
     fn lay_out(&mut self, world: &World, textures: &mut Textures) {
+        fio_prof::count::rows(self.entries.len());
         let mut order: Vec<(Paint, usize, u32)> = self
             .entries
             .iter()

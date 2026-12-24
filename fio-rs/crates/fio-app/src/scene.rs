@@ -809,6 +809,7 @@ impl Scene {
         session: Option<&fio_sim::session::PlaySession>,
         eye: crate::terrain::Eye,
     ) {
+        let _stage = fio_prof::count::stage("terrain");
         self.terrain.hidden = self.filter_mask & (1 << crate::filters::group::TERRAIN) != 0;
         let (at, bounds) = (self.objects_version, self.bounds);
         self.terrain
@@ -874,6 +875,7 @@ impl Scene {
             return;
         }
         self.caustics_seen = Some(key);
+        fio_prof::count::rows(self.see_through.water.len());
         let shown =
             |p: &&crate::see_through::Pane| !self.filtered.contains(&ObjectRef::Brush(p.handle));
         let waters: Vec<_> = self.see_through.water.values().filter(shown).collect();
@@ -902,6 +904,7 @@ impl Scene {
     /// Bring the pools up to date with `world` and the selection; returns
     /// whether anything changed (and so needs uploading and drawing).
     pub fn sync(&mut self, world: &mut World, selection: &[ObjectRef]) -> bool {
+        let _stage = fio_prof::count::stage("scene");
         self.see_through.sync(world);
         self.tools
             .shapes
@@ -972,6 +975,7 @@ impl Scene {
             return true;
         }
         // The selection is a handful of objects: compared as a set.
+        fio_prof::count::rows(selection.len() + touched.len());
         if selection.len() != self.selected.len()
             || selection.iter().any(|o| !self.selected.contains(o))
         {
@@ -1034,6 +1038,7 @@ impl Scene {
         }
         if world.away() > 0 {
             // What is on the disk is parked far away: its geometry goes too.
+            fio_prof::count::rows(self.brushes.len());
             for (slot, it) in self.brushes.iter_mut().enumerate() {
                 if let Some(it) = it.as_mut().filter(|it| it.shown.is_some()) {
                     let row = world.brushes.slot_row(slot as u32);
@@ -1051,6 +1056,7 @@ impl Scene {
     }
 
     fn recount(&mut self) {
+        fio_prof::count::rows(self.brushes.len());
         self.brushes_drawn = self
             .brushes
             .iter()
@@ -1468,6 +1474,7 @@ impl Scene {
     /// whose table says where the models are). `groups` moves when the
     /// visgroups change.
     pub fn sync_marks(&mut self, world: &mut World, selection: &[ObjectRef], groups: u64) -> bool {
+        let _stage = fio_prof::count::stage("marks");
         self.marks.sync(
             world,
             crate::view_marks::Sources {
@@ -1484,6 +1491,8 @@ impl Scene {
 
     /// The 3D view's aids, after [`Scene::sync_marks`].
     pub fn sync_aids(&mut self, world: &World, want: &crate::view_aids::Want<'_>) -> bool {
+        let _stage = fio_prof::count::stage("aids");
+        fio_prof::count::rows(want.selection.len());
         self.aids.sync(world, &self.marks, want)
     }
 
@@ -1543,6 +1552,7 @@ impl Scene {
         eye: [f64; 3],
         picked: Option<ObjectRef>,
     ) -> bool {
+        let stage = fio_prof::count::stage("entity table");
         let play = session.is_some();
         let toggled = self.entities_play != Some(play);
         if self.things_full {
@@ -1556,6 +1566,8 @@ impl Scene {
             self.entities
                 .begin_frame_changes(world, session, &self.thing_changes);
         }
+        drop(stage);
+        let stage = fio_prof::count::stage("placed decals");
         // The Effects read the same journal (at `sync_effects`).
         self.effects
             .note_changes((!self.things_full).then_some(&self.thing_changes[..]));
@@ -1575,7 +1587,9 @@ impl Scene {
         );
         self.things_full = false;
         self.thing_changes.clear();
+        drop(stage);
         self.sync_probes(world);
+        let stage = fio_prof::count::stage("pickup lights");
         self.entities_play = Some(play);
         let picked_slot = match picked {
             Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
@@ -1610,6 +1624,7 @@ impl Scene {
                     .slot_row(slot as u32)
                     .is_some_and(|r| things.hidden(r))
             };
+            fio_prof::count::rows(self.lights.len() + self.effects.lights.len());
             let mut fx = self.effects.lights.iter().peekable();
             let mut lights = Vec::new();
             for (slot, l) in self.lights.iter().enumerate() {
@@ -1631,6 +1646,8 @@ impl Scene {
             );
             self.pickup_lights = lights;
         }
+        drop(stage);
+        let _stage = fio_prof::count::stage("sprites");
         let sight = session.map(|s| {
             move |a: [f64; 3], b: [f64; 3]| {
                 let v = |p: [f64; 3]| fio_math::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
@@ -1719,6 +1736,7 @@ impl Scene {
         let key = (self.filtered_version, self.entities.version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
+            fio_prof::count::rows(self.filtered.len());
             let row = |o: &ObjectRef| {
                 if let ObjectRef::Thing(h) = o {
                     world.things.row(*h)
@@ -1768,6 +1786,8 @@ impl Scene {
             return;
         }
         self.probes_seen = Some(t.version());
+        let _stage = fio_prof::count::stage("probes");
+        fio_prof::count::rows(t.count());
         self.probes.clear();
         for slot in
             (0..t.count()).filter(|&s| t.class_bits(s) & fio_sim::entity_rows::ENT_PROBE != 0)
@@ -1792,6 +1812,7 @@ impl Scene {
 
     /// The mirror faces drawn, where their brushes are now.
     pub(crate) fn mirror_triangles(&mut self) -> Vec<crate::mirror_views::Tri> {
+        fio_prof::count::rows(self.mirror_slots.len());
         let mut out = Vec::new();
         let (brushes, tris) = (&self.brushes, &self.pools.tris.data);
         self.mirror_slots.retain(|&slot| {
@@ -1817,8 +1838,10 @@ impl Scene {
     /// none outside Play. `portals_version` moves only when a row changed
     /// (a fade, a carried portal, an edit of its look).
     pub fn sync_portals(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        let _stage = fio_prof::count::stage("portals");
         let mut rows = Vec::new();
         if let Some(s) = session {
+            fio_prof::count::rows(s.portals.rows.len());
             crate::portal_views::rows_of(world, &s.portals, &mut rows);
         }
         if rows != self.portals {
@@ -1836,6 +1859,7 @@ impl Scene {
         session: Option<&fio_sim::session::PlaySession>,
         eye: [f64; 3],
     ) {
+        let _stage = fio_prof::count::stage("effects");
         let now = match session {
             Some(s) => s.render_clock(),
             None => self.effects.editor_clock(),
@@ -1854,6 +1878,7 @@ impl Scene {
         world: &World,
         session: Option<&fio_sim::session::PlaySession>,
     ) -> bool {
+        let _stage = fio_prof::count::stage("look and sky");
         let cycle = session.map(|s| &s.sky_cycle).filter(|c| c.active());
         let key = match cycle {
             Some(c) => (true, c.look_version()),
@@ -1894,6 +1919,7 @@ impl Scene {
         world: &World,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
+        let _stage = fio_prof::count::stage("brush poses");
         let key = (runtime.map(|r| r.generation()), self.generation);
         if self.pose_seen == Some(key)
             || (runtime.is_none() && self.posed.is_empty() && !self.see_through.any_posed())
@@ -1907,6 +1933,7 @@ impl Scene {
             self.edges.pose(world, runtime);
         }
         let mut moved: Vec<Vertex> = Vec::new();
+        fio_prof::count::rows(self.brushes.len());
         for slot in 0..self.brushes.len() {
             let Some(it) = self.brushes[slot].as_mut() else {
                 continue;
@@ -1967,6 +1994,7 @@ impl Scene {
     /// only when a PlayerStart changed), or in Play its sky cycle's, faded
     /// as Python fades it. Call after [`Scene::sync`].
     pub fn sync_sky(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
+        let _stage = fio_prof::count::stage("look and sky");
         if self.sky_map.0 != Some(self.starts_version) {
             self.sky_map = (Some(self.starts_version), crate::sky::map_sky_image(world));
         }
@@ -2002,6 +2030,7 @@ impl Scene {
     pub fn shadow_casters(
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
+        fio_prof::count::rows(self.brushes.len());
         self.brushes.iter().enumerate().filter_map(|(slot, it)| {
             let it = it.as_ref()?;
             if it.filtered || it.parked {
@@ -2019,6 +2048,7 @@ impl Scene {
     pub fn standing_shadow_casters(
         &self,
     ) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
+        fio_prof::count::rows(self.brushes.len());
         self.brushes.iter().filter_map(|it| {
             let it = it.as_ref()?;
             if it.filtered || it.parked || it.home.is_some() {
@@ -2096,6 +2126,7 @@ impl Scene {
     /// each frame, it does not derive them.
     pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
         if self.labels_gen != Some(self.generation) {
+            fio_prof::count::rows(self.brushes.len() + self.things.len());
             self.labels_gen = Some(self.generation);
             self.labels = self
                 .brushes

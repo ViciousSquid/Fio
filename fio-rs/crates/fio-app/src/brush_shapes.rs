@@ -229,6 +229,7 @@ impl Shapes {
                 every(world)
             }
         };
+        fio_prof::count::rows(slots.len());
         for slot in slots {
             let row = world.brushes.slot_row(slot);
             let now = row.and_then(|row| {
@@ -282,6 +283,7 @@ impl Shapes {
     /// editing, which puts them back).
     pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) {
         let mut changed = false;
+        fio_prof::count::rows(self.dynamic.len());
         for (&slot, (authored, home)) in &self.dynamic {
             let rt = runtime
                 .filter(|_| world.brushes.row(authored.handle).is_some())

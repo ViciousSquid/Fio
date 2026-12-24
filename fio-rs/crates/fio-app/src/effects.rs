@@ -521,6 +521,8 @@ impl Effects {
             self.sync_scorches(session, now, &mut textures);
             return;
         }
+        // (Each list below goes over the Effects once.)
+        fio_prof::count::rows(self.table.rows.len());
         self.table.advance(now, play);
         self.time = self.table.shader_time(now);
         self.sync_lights(world);
@@ -538,6 +540,7 @@ impl Effects {
         let bursting = self.table.rows.iter().any(|r| r.look.emitter != 0);
         if self.made != Some(key) || bursting {
             self.made = Some(key);
+            fio_prof::count::rows(3 * self.table.rows.len());
             let rows = self.table.explosion_rows(camera);
             if rows != self.explosions {
                 self.explosions = rows;
@@ -579,6 +582,7 @@ impl Effects {
         textures: &mut Option<&mut crate::textures::Textures>,
     ) {
         let mut drawn: Vec<(f64, usize, FireInstance)> = Vec::new();
+        fio_prof::count::rows(self.table.rows.len());
         for i in 0..self.table.rows.len() {
             let r = &self.table.rows[i];
             if !r.alive
@@ -639,6 +643,7 @@ impl Effects {
     /// The Effects' lights (the entity table's Effect light rows), and the
     /// lamps Advanced's exposure counts.
     fn sync_lights(&mut self, world: &World) {
+        fio_prof::count::rows(2 * self.table.rows.len());
         let mut lights: Vec<(u32, [f32; 16])> = self
             .table
             .rows
@@ -709,6 +714,7 @@ impl Effects {
         let blood = session.map_or(&[][..], |s| &s.gunfire.blood[..]);
         let blood_version = session.map_or(0, |s| s.gunfire.blood_version);
         let vivid = session.is_some_and(|s| s.gunfire.gore_level >= fio_sim::combat::VERHOEVEN);
+        fio_prof::count::rows(2 * (scorches.len() + blood.len()));
         let live_scorches: Vec<_> = scorches
             .iter()
             .filter(|s| now - s.born < DECAL_LIFETIME)

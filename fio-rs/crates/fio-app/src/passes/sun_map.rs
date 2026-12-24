@@ -267,6 +267,7 @@ impl SunMap {
             .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
         // A model's entry in the pool is its marker box (the lamps' maps);
         // the sun takes its mesh instead.
+        fio_prof::count::rows(pool.entries.len());
         let brushes: Vec<_> = pool
             .entries
             .iter()

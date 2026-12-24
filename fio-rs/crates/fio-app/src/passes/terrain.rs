@@ -1024,6 +1024,7 @@ impl Terrain {
             Style::Distance => true,
             _ => i.lines == (style == Style::Lines),
         };
+        fio_prof::count::rows(self.items.len());
         let mut seen: Vec<(f64, &Item)> = self
             .items
             .iter()

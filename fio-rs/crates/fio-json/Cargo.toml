@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# Counts the keys looked up (`fio_prof::count`), in debug builds alone.
+fio-prof = { path = "../fio-prof" }
 
 [dev-dependencies]
 # The shipped maps, those in packs too.

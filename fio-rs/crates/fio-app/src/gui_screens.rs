@@ -503,8 +503,14 @@ impl GuiScreens {
             }
         };
         match self.poses_seen.and_then(|seen| table.changes_since(seen)) {
-            Some(rows) => rows.iter().for_each(|&r| look(r as usize)),
-            None => (0..things.len()).for_each(look),
+            Some(rows) => {
+                fio_prof::count::rows(rows.len());
+                rows.iter().for_each(|&r| look(r as usize));
+            }
+            None => {
+                fio_prof::count::rows(things.len());
+                (0..things.len()).for_each(look);
+            }
         }
         self.poses_seen = Some(version);
     }
@@ -517,6 +523,7 @@ impl GuiScreens {
         play: bool,
         runtime: Option<&dyn fio_physics::MoverRuntime>,
     ) -> bool {
+        let _stage = fio_prof::count::stage("gui screens: follow");
         let mut full = play != self.play;
         self.play = play;
         let mut touched: Vec<Slot> = std::mem::take(&mut self.posed);
@@ -525,6 +532,7 @@ impl GuiScreens {
         let moved = runtime.map(|r| r.generation());
         if moved != self.moved {
             self.moved = moved;
+            fio_prof::count::rows(self.carriers.len());
             touched.extend(
                 self.carriers
                     .keys()
@@ -588,6 +596,7 @@ impl GuiScreens {
             return false;
         } else {
             let mut changed = false;
+            fio_prof::count::rows(touched.len());
             touched.sort_unstable_by_key(|s| match *s {
                 Slot::Brush(i) => (0, i),
                 Slot::Thing(i) => (1, i),
@@ -609,6 +618,7 @@ impl GuiScreens {
             }
         }
         // The triangles, carriers in a stable order.
+        fio_prof::count::rows(3 * self.carriers.len());
         self.order.retain(|s| self.carriers.contains_key(s));
         for s in self.carriers.keys() {
             if !self.order.contains(s) {
@@ -666,6 +676,7 @@ impl GuiScreens {
     }
 
     fn faces(&self) -> impl Iterator<Item = &Face> {
+        fio_prof::count::rows(self.order.len());
         self.order
             .iter()
             .filter_map(|s| self.carriers.get(s))
@@ -684,6 +695,7 @@ impl GuiScreens {
         near: f64,
         now: f64,
     ) {
+        let _stage = fio_prof::count::stage("gui screens");
         let play = session.is_some();
         let changed = {
             let runtime = session.as_deref().map(|s| s.brush_runtime());
@@ -735,6 +747,7 @@ impl GuiScreens {
             }
         };
         // The emissive ones, for the light they give.
+        fio_prof::count::rows(self.order.len());
         let mut seen = 0;
         let mut fresh = changed;
         for f in self
@@ -1055,6 +1068,7 @@ impl GuiScreens {
             self.flap_verts.truncate(end as usize);
         }
         // Pictures nothing in range shows any more.
+        fio_prof::count::rows(2 * list.len() + self.baked.len());
         let gone: Vec<PictureKey> = self
             .baked
             .keys()

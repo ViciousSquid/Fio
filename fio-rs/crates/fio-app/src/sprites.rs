@@ -755,6 +755,7 @@ impl Sprites {
         if self.above {
             self.load_tops(textures);
         }
+        fio_prof::count::rows(self.walk_by_recipe.len());
         let mut named = Vec::new();
         for walk in &mut self.walk_by_recipe {
             match walk {
@@ -787,6 +788,7 @@ impl Sprites {
 
     /// The same for the pictures from above.
     fn load_tops(&mut self, textures: &mut crate::textures::Textures) {
+        fio_prof::count::rows(self.top_by_recipe.len());
         let mut named = Vec::new();
         for top in &mut self.top_by_recipe {
             match top {
@@ -833,6 +835,7 @@ impl Sprites {
             return;
         };
         let mut changed = false;
+        fio_prof::count::rows(self.sprite_rows.len());
         for &slot in &self.sprite_rows {
             if table.sprite_directions(slot as usize).is_none() {
                 continue;
@@ -1014,6 +1017,7 @@ impl Sprites {
         load: &mut impl FnMut(&str) -> Option<u32>,
     ) -> Vec<SpriteInstance> {
         let mut rows: Vec<(f64, SpriteInstance)> = Vec::with_capacity(self.sprite_rows.len());
+        fio_prof::count::rows(self.sprite_rows.len());
         for &slot in &self.sprite_rows {
             let slot = slot as usize;
             let pos = table.pos(slot);
@@ -1220,6 +1224,7 @@ impl Sprites {
     fn resolve_pickups(&mut self, table: &EntityTable, world: &fio_world::World) {
         self.pickups.clear();
         self.spinning = false;
+        fio_prof::count::rows(self.sprite_rows.len());
         let things = &world.things;
         for &slot in &self.sprite_rows {
             let slot = slot as usize;
@@ -1263,6 +1268,7 @@ impl Sprites {
             return;
         }
         self.light_key = Some(key);
+        fio_prof::count::rows(self.pickups.len());
         self.pickup_light.clear();
         if self.sight_seen.len() > 65536 {
             self.sight_seen.clear();
@@ -1271,6 +1277,7 @@ impl Sprites {
             if !p.is_some_and(|p| p.lit) {
                 continue;
             }
+            fio_prof::count::rows(f.lights.len());
             // float32 positions, as the table's columns.
             let at = table.pos(slot).map(|v| v as f32 as f64);
             let mut light = [BASE_AMBIENT; 3];
@@ -1350,6 +1357,7 @@ impl Sprites {
         }
         let store = &s.monsters.combat.projectiles;
         let armed = s.gunfire.armed();
+        fio_prof::count::rows(store.len());
         let mut tex = |path: &str| -> Option<u32> {
             if let Some(t) = self.play_tex.get(path) {
                 return *t;

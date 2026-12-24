@@ -617,6 +617,7 @@ impl AuxLights {
         }
         slots.sort_unstable();
         slots.dedup();
+        fio_prof::count::rows(slots.len());
         let mut changed = false;
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
@@ -739,6 +740,7 @@ impl AuxLights {
         seen: u64,
         clock: f64,
     ) {
+        let _stage = fio_prof::count::stage("aux lights");
         if self.root != root {
             self.root = root.to_path_buf();
             self.worker = None;
@@ -772,6 +774,7 @@ impl AuxLights {
             }
         }
         if again {
+            fio_prof::count::rows(self.films.len() + self.looks.len());
             let wants: Vec<_> = self
                 .films
                 .values()
@@ -800,6 +803,7 @@ impl AuxLights {
             self.screens = films.chain(guis).collect();
             self.groups = group(&self.screens);
         }
+        fio_prof::count::rows(self.glows.len() + self.groups.len());
         let lights: Vec<(LightRow, f32)> = self
             .glows
             .values()

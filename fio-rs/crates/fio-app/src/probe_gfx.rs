@@ -70,6 +70,7 @@ impl Probes {
             }
             self.held.iter_mut().for_each(|h| h.taken = false);
         }
+        fio_prof::count::rows(probes.len());
         if self.held.len() == probes.len()
             && self.held.iter().zip(probes).all(|(h, p)| same(&h.probe, p))
         {
@@ -122,6 +123,7 @@ impl Probes {
 
     /// Advanced's: the one nearest `eye`, once it has its picture.
     pub fn nearest(&self, eye: [f32; 3]) -> Option<&Held> {
+        fio_prof::count::rows(self.held.len());
         let d2 = |h: &Held| {
             (0..3)
                 .map(|k| (h.probe.pos[k] - f64::from(eye[k])).powi(2))

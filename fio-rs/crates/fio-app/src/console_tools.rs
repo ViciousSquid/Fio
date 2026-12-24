@@ -775,6 +775,7 @@ impl App {
     /// The scene's debug drawing as the World (home here) now is. Off,
     /// or out of Play: nothing, a few checks.
     pub(crate) fn sync_debug_draw(&mut self) {
+        let _stage = fio_prof::count::stage("debug drawing");
         let mut over = Vec::new();
         self.sync_ai_debug(&mut over);
         self.sync_inspectors();
@@ -820,6 +821,7 @@ impl App {
         }
         if t.hitboxes {
             let w = &self.ed.world;
+            fio_prof::count::rows(w.things.len());
             for r in (0..w.things.len())
                 .filter(|&r| matches!(&*w.things.kind[r], "monster" | "deathmatchbot"))
             {

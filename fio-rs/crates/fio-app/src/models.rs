@@ -591,6 +591,7 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
         picked_slot: Option<u32>,
     ) -> bool {
+        let _stage = fio_prof::count::stage("models (scene)");
         self.rows_read = 0;
         // Recipes seen for the first time: their models are asked for.
         let recipes = table.model_recipes();
@@ -616,6 +617,7 @@ impl Models {
             match table.changes_since(seen_version) {
                 None => full = true,
                 Some(rows) => {
+                    fio_prof::count::rows(rows.len());
                     for &row in rows {
                         let row = row as usize;
                         if row >= self.row_class.len() {
@@ -697,6 +699,7 @@ impl Models {
     }
 
     fn editor_inside(&self, table: &EntityTable, eye: [f64; 3]) -> Vec<u32> {
+        fio_prof::count::rows(self.editor_rows.len());
         let around = |row: &&u32| editor_model_around(table.pos(**row as usize), eye);
         self.editor_rows.iter().filter(around).copied().collect()
     }
@@ -710,6 +713,7 @@ impl Models {
         mut textures: Option<&mut crate::textures::Textures>,
     ) {
         let recipes = table.model_recipes();
+        fio_prof::count::rows(recipes.len());
         let grown_from = self.materials.len();
         // The groups' image files, decoded together in the background.
         if let Some(t) = textures.as_deref_mut() {
@@ -853,6 +857,7 @@ impl Models {
     /// (stable: table order within a run), runs in recipe order.
     fn plan(&mut self, table: &EntityTable, play: bool, eye: [f64; 3], picked_slot: Option<u32>) {
         let n = table.count();
+        fio_prof::count::rows(n);
         self.visible.clear();
         self.visible.resize(n, false);
         for slot in table.visible_slots() {

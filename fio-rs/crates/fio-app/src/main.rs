@@ -72,6 +72,8 @@ mod files_ui;
 mod focus_ui;
 mod forms_ui;
 #[cfg(test)]
+mod frame_count_tests;
+#[cfg(test)]
 mod frame_rate_tests;
 #[cfg(test)]
 mod game_code_tests;
@@ -1026,12 +1028,14 @@ impl App {
             self.write_view_filters();
         }
         if !self.playing() {
+            let _stage = fio_prof::count::stage("editor streaming");
             self.editor_stream.frame(
                 &mut self.ed.world,
                 &fio_geometry::GeoCache::new(),
                 self.cam.pos.map(f64::from),
             );
         }
+        let stage = fio_prof::count::stage("settings and filters");
         self.scene.set_editing(!self.playing());
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
@@ -1069,6 +1073,7 @@ impl App {
                 selection.push(target);
             }
         }
+        drop(stage);
         self.preview_frame();
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
@@ -1182,7 +1187,9 @@ impl App {
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        let stage = fio_prof::count::stage("hit shapes");
         self.sync_shapes();
+        drop(stage);
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
@@ -1195,6 +1202,7 @@ impl App {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
         };
+        let _stage = fio_prof::count::stage("gui screens: pose");
         self.gui_screens.pose(&self.ed.world, &self.scene.entities);
         self.gui_screens.sync(
             &mut self.ed.world,

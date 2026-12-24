@@ -562,6 +562,7 @@ impl EntityTable {
     /// read while there is none.
     pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
         let rows = if self.alerted > 0 {
+            fio_prof::count::rows(self.alert.len());
             &self.alert[..]
         } else {
             &[]
@@ -576,6 +577,7 @@ impl EntityTable {
     }
     /// The visible slots (`visible_thing_slots`).
     pub fn visible_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        fio_prof::count::rows(self.visible.len());
         self.visible.iter().map(|&slot| slot as usize)
     }
 
@@ -850,6 +852,7 @@ impl EntityTable {
     /// not survive are left with a source no thing matches.
     fn reconcile(&mut self, world: &World) {
         let n = world.things.len();
+        fio_prof::count::rows(n);
         self.old_slots.clear();
         for (slot, source) in self.sources.iter().enumerate() {
             self.old_slots.insert(source.handle, slot as u32);
@@ -892,6 +895,7 @@ impl EntityTable {
     pub fn begin_frame(&mut self, world: &World, session: Option<&PlaySession>) {
         let things = &world.things;
         let n = things.len();
+        fio_prof::count::rows(n);
         self.rows_read = 0;
         self.start_changes();
         self.note_play(session.is_some());
@@ -936,6 +940,7 @@ impl EntityTable {
             return self.begin_frame(world, session);
         }
         self.rows_read = 0;
+        fio_prof::count::rows(slots.len());
         self.start_changes();
         self.note_play(session.is_some());
         for &s in slots {
@@ -1004,6 +1009,7 @@ impl EntityTable {
                 props
                     .soma
                     .render_poses(&mut poses.rows, &mut poses.origins, &mut poses.turns);
+                fio_prof::count::rows(poses.rows.len());
                 for k in 0..poses.rows.len() {
                     let Some(&handle) = props.things.get(poses.rows[k]) else {
                         continue;
@@ -1085,6 +1091,7 @@ impl EntityTable {
             None if self.preview.is_some() => {
                 let (h, turn) = self.preview.unwrap();
                 let at = things.row(h);
+                fio_prof::count::rows(n);
                 for row in 0..n {
                     let turn = if Some(row) == at {
                         turn
@@ -1097,6 +1104,7 @@ impl EntityTable {
             }
             _ if self.any_turned => {
                 // `_stop_rotations`: every model back as it was placed.
+                fio_prof::count::rows(n);
                 for row in 0..n {
                     self.turn_row(world, row, ModelTurn::default());
                 }
@@ -1130,6 +1138,7 @@ impl EntityTable {
         self.overlay_bodies(world, session);
         if std::mem::take(&mut self.visible_stale) {
             // `etable.all_slots`, or `things_without_collected` in Play.
+            fio_prof::count::rows(n);
             self.any_collected = self.state.iter().any(|s| s.collected);
             self.visible.clear();
             let shown = self.state.iter().zip(0u32..);

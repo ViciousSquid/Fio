@@ -313,6 +313,7 @@ impl ViewMarks {
             slots.sort_unstable();
             slots.dedup();
         }
+        fio_prof::count::rows(slots.len());
         let changed = full || !slots.is_empty();
         if changed {
             let registry = self.registry.as_ref().expect("made above");
@@ -401,6 +402,7 @@ impl ViewMarks {
     fn place_links(&mut self, world: &World, filtered: &HashSet<ObjectRef>) {
         self.drawn.clear();
         let (mut links, mut pairs) = (Vec::new(), Vec::new());
+        fio_prof::count::rows(self.links.links.len());
         for l in &self.links.links {
             if filtered.contains(&l.from) || filtered.contains(&l.to) {
                 continue;
@@ -491,6 +493,7 @@ impl ViewMarks {
     /// (the links apart).
     pub fn lines(&self) -> (Vec<Line3>, Vec<Line3>) {
         let mut out = (Vec::new(), Vec::new());
+        fio_prof::count::rows(self.extras.len());
         for e in self
             .extras
             .iter()

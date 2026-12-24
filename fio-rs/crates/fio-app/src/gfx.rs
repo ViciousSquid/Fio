@@ -2668,6 +2668,7 @@ impl Gfx {
     }
 
     pub fn apply(&mut self, scene: &mut Scene) {
+        let _stage = fio_prof::count::stage("uploads and lights");
         self.clock = fio_app::clock::since(self.started);
         if self.no_reflections != scene.no_reflections {
             self.no_reflections = scene.no_reflections;
@@ -2739,6 +2740,7 @@ impl Gfx {
             // table's light list).
             let mut fx = scene.effects.lights.iter().peekable();
             let mut rows: Vec<&[f32; 16]> = Vec::new();
+            fio_prof::count::rows(scene.lights.len());
             for (slot, l) in scene.lights.iter().enumerate() {
                 while let Some((_, r)) = fx.next_if(|(s, _)| (*s as usize) < slot) {
                     rows.push(r);
@@ -2768,6 +2770,7 @@ impl Gfx {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
                 // while their number and reach stand) and its ambient.
+                fio_prof::count::rows(scene.lights.len());
                 let lamps = scene.lights.iter().flatten().map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
@@ -2866,6 +2869,7 @@ impl Gfx {
     /// frame's sky, every caster's box (the openness) and the sky light
     /// volume when the scene or the sky changed.
     fn sync_env(&mut self, scene: &Scene) {
+        let _stage = fio_prof::count::stage("sky light");
         self.hd_sky = crate::hd_env::HdEnv::sky(&self.look, &scene.sky);
         let ambient = self.fog.ambient.map(f64::from);
         self.hd_env.sync_map(&self.device, &self.queue, self.sky_time, self.last_cam, &self.look, &scene.sky, ambient);
@@ -2893,7 +2897,11 @@ impl Gfx {
             self.hd_base_exposure
         } else {
             let boxes = &self.caster_boxes;
-            let open = self.hd_env.openness(self.hd_sky, || boxes.clone(), eye, self.clock);
+            let boxes = || {
+                fio_prof::count::rows(boxes.len());
+                boxes.clone()
+            };
+            let open = self.hd_env.openness(self.hd_sky, boxes, eye, self.clock);
             fio_app::hd::open_exposure(self.hd_base_exposure, self.hd_outdoor_exposure, open)
         };
         self.view_base_exposure = base;
@@ -3063,6 +3071,19 @@ impl Gfx {
         (times, capture)
     }
 
+    /// The 3D view from `cam` recorded and thrown away: what a frame costs
+    /// the processor, with nothing drawn (`frame_count_tests`).
+    #[cfg(test)]
+    pub(crate) fn record_3d(&mut self, cam: Camera) {
+        self.view_texture(0, 96, 60);
+        self.draw_again();
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.draw_views(&mut enc, &[ViewJob::D3(cam)], u64::MAX);
+        drop(enc);
+        self.queue.submit([]);
+        let _ = self.device.poll(wgpu::PollType::Poll);
+    }
+
     /// The 3D views are drawn next frame, whatever changed.
     fn draw_again(&mut self) {
         for slot in [0, SECOND_SLOT] {
@@ -3127,6 +3148,7 @@ impl Gfx {
 
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
+        let _stage = fio_prof::count::stage("draw");
         self.views_drawn_last = 0;
         if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
             while let Some(i) = self.probes.next() {

@@ -757,6 +757,7 @@ impl ScenePass for Water {
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.waters.clear();
+            fio_prof::count::rows(s.scene.see_through.water.len());
             let mut data: Vec<f32> = Vec::new();
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
             let mut mesh: Vec<[f32; VERTEX]> = Vec::new();
@@ -993,6 +994,7 @@ impl ScenePass for Water {
             return;
         }
         let cam = view.cam.pos.map(f64::from);
+        fio_prof::count::rows(self.waters.len());
         let mut order: Vec<(f64, &Body)> = self
             .waters
             .iter()

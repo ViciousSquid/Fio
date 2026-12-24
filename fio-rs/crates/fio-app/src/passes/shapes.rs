@@ -200,6 +200,7 @@ impl ScenePass for Tools {
         if self.seen != Some(key) {
             self.seen = Some(key);
             self.boxes.clear();
+            fio_prof::count::rows(s.scene.tools.shapes.rows.len());
             let (mut faces, mut edges, mut clips) = (Vec::new(), Vec::new(), Vec::new());
             for r in s.scene.tools.shapes.rows.values() {
                 let o = ObjectRef::Brush(r.handle);
@@ -264,6 +265,7 @@ impl ScenePass for Tools {
             self.edges.draw(pass, &self.lines[hd]);
         } else {
             let e = view.cam.pos;
+            fio_prof::count::rows(self.boxes.len());
             let inside = self.boxes.iter().any(|(lo, hi)| (0..3).all(|a| lo[a] - 1.0 <= e[a] && e[a] <= hi[a] + 1.0));
             self.clips.draw(pass, &self.clip[hd][usize::from(inside)]);
         }
@@ -325,6 +327,7 @@ impl ScenePass for Wire {
         self.seen = Some(key);
         self.version += 1;
         let mut data: Vec<Vert> = Vec::new();
+        fio_prof::count::rows(s.scene.edges.rows.len());
         for r in s.scene.edges.rows.values() {
             let o = ObjectRef::Brush(r.handle);
             if s.scene.filtered.contains(&o) {

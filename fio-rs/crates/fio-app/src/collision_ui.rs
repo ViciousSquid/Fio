@@ -173,6 +173,7 @@ impl App {
     /// or playing), built again only when the world, the selection or a
     /// setting changed, and then only for the Props that did.
     pub(crate) fn sync_collision_overlay(&mut self) {
+        let _stage = fio_prof::count::stage("collision overlay");
         let playing = self.playing();
         let show = !playing && self.ui.settings.show_model_collision;
         let mode = self.collision.vis;
@@ -197,6 +198,7 @@ impl App {
             .hash(&mut h);
         if mode != VisMode::Off {
             // The console's overlay follows every Prop, Play's moving ones too.
+            fio_prof::count::rows(w.things.len() + w.brushes.len());
             for r in 0..w.things.len() {
                 (w.things.revision[r], w.things.handle(r).slot).hash(&mut h);
             }

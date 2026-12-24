@@ -77,6 +77,7 @@ impl App {
         let planes = fio_app::cull::planes_of(&cam.view_proj(aspect, far));
         let eye = [cam.pos[0], cam.pos[1], cam.pos[2], far];
         let brushes = &self.ed.world.brushes;
+        fio_prof::count::rows(brushes.len());
         let seen = (0..brushes.len()).filter(|&r| {
             self.ed
                 .bounds

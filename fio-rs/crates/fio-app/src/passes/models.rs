@@ -353,6 +353,7 @@ fn near_runs(
     eye: [f32; 4],
 ) -> Vec<std::ops::Range<u32>> {
     let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+    fio_prof::count::rows(instances.len());
     for i in instances {
         let m = &places[i as usize];
         let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
@@ -384,6 +385,7 @@ impl ScenePass for Models {
             return;
         };
         // Models loaded since: uploaded once each.
+        fio_prof::count::rows(models.runs.len());
         for run in &models.runs {
             let id = run.model as usize;
             if self.meshes.len() <= id {

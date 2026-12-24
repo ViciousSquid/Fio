@@ -403,6 +403,7 @@ impl SeeThrough {
             },
         };
         let mut changed = false;
+        fio_prof::count::rows(slots.len());
         for s in slots {
             let now = world.brushes.slot_row(s).and_then(|row| {
                 pane(
@@ -463,6 +464,7 @@ impl SeeThrough {
     /// Returns whether a pane changed.
     pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
         let mut changed = false;
+        fio_prof::count::rows(self.dynamic.len());
         for (&slot, (kind, authored, home)) in &self.dynamic {
             let h = authored.handle;
             let rt = runtime

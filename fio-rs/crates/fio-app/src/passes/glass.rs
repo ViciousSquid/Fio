@@ -111,6 +111,7 @@ impl ScenePass for Glass {
         self.panes.clear();
         let mut data: Vec<f32> = Vec::new();
         let filtered = &s.scene.filtered;
+        fio_prof::count::rows(s.scene.see_through.glass.len());
         for p in s.scene.see_through.glass.values() {
             if filtered.contains(&ObjectRef::Brush(p.handle)) {
                 continue;
@@ -173,6 +174,7 @@ impl ScenePass for Glass {
         // `_sort_slots_by_distance`: back to front across the ground, ties
         // in slot order.
         let cam = view.cam.pos.map(f64::from);
+        fio_prof::count::rows(self.panes.len());
         let mut order: Vec<(f64, bool, &Range<u32>)> = self
             .panes
             .iter()

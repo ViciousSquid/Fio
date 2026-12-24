@@ -92,15 +92,18 @@ impl Map {
         self.entries.is_empty()
     }
     pub fn get(&self, key: &str) -> Option<&Value> {
+        fio_prof::count::key();
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        fio_prof::count::key();
         self.entries
             .iter_mut()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v)
     }
     pub fn contains_key(&self, key: &str) -> bool {
+        fio_prof::count::key();
         self.entries.iter().any(|(k, _)| k == key)
     }
     /// Python `d[key] = value`: replaces in place, else appends.
