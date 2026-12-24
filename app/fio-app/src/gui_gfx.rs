@@ -42,12 +42,21 @@ fn gui_colour(i: GO) -> vec4<f32> {
     // An animated element's scroll and fade (`offset`, `alpha`).
     var c = textureSample(gui_tex, gui_samp, i.uv + g.motion.xy);
     if (beyond(i.wp)) { discard; }
+    let f = g.quad.xy + i.uv * g.quad.zw;
+    // A terminal's glass goes on under the frame round it, beyond the
+    // picture (`gui_models::Screen::open`): `gui_bake`'s tint of it.
+    let under = g.canvas.w >= 0.0 && (any(f < vec2<f32>(0.0)) || any(f > vec2<f32>(1.0)));
+    if (under) {
+        let t = vec3<f32>(floor(g.canvas.w / 65536.0), floor(g.canvas.w / 256.0) % 256.0, g.canvas.w % 256.0);
+        let q = f * 2.0 - 1.0;
+        let shade = clamp(1.25 - (q.x * q.x * 0.55 + q.y * q.y * 0.75), 0.35, 1.25);
+        c = vec4<f32>(t / 255.0 * shade, c.a);
+    }
     c.a = c.a * g.motion.z;
     // Only the cursor, over what moves.
     if (g.motion.w > 0.5) { c = vec4<f32>(0.0); }
     // `_FLAP_FRAG`: a flap's light, and a glint as it turns up into it.
     c = vec4<f32>(c.rgb * i.shade + max(i.shade - 1.0, 0.0) * 0.10, c.a);
-    let f = g.quad.xy + i.uv * g.quad.zw;
     var lit = g.hover.x >= 0.0 && f.x >= g.hover.x && f.x <= g.hover.z
            && f.y >= g.hover.y && f.y <= g.hover.w;
     if (lit && g.cut.x > 0.5) {
@@ -72,8 +81,8 @@ fn gui_colour(i: GO) -> vec4<f32> {
             c = vec4<f32>(mix(c.rgb, vec3<f32>(1.0), 0.18), c.a);
         }
     }
-    if (g.term.a > 0.5 && f.x >= g.glass.x && f.x <= g.glass.z
-            && f.y >= g.glass.y && f.y <= g.glass.w) {
+    if (g.term.a > 0.5 && (under || (f.x >= g.glass.x && f.x <= g.glass.z
+            && f.y >= g.glass.y && f.y <= g.glass.w))) {
         c = vec4<f32>(c.rgb * (0.84 + 0.16 * cos(f.y * g.canvas.z * 6.2831853)), c.a);
     }
     if (g.cursor.z > 0.5) {

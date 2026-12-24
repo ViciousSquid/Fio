@@ -1408,14 +1408,14 @@ pub fn screen_uniform(
         hover: [-1.0; 4],
         cut: [0.0, 0.0, 0.0, 1.0],
         cursor: [0.0; 4],
-        canvas: [cw as f32, ch as f32, 0.0, 0.0],
+        canvas: [cw as f32, ch as f32, 0.0, -1.0],
         term: [0.0; 4],
         glass: [0.0; 4],
         quad: [0.0, 0.0, 1.0, 1.0],
         motion: [0.0, 0.0, 1.0, 0.0],
     };
     if gui::is_terminal(layout) {
-        let (ink, _) = Baker::phosphor(layout);
+        let (ink, glass) = Baker::phosphor(layout);
         let (gx, gy, gw, gh) = gui_bake::glass_rect(layout);
         u.term = [
             ink[0] as f32 / 255.0,
@@ -1430,6 +1430,10 @@ pub fn screen_uniform(
             ((gy + gh) / ch) as f32,
         ];
         u.canvas[2] = (ch / gui_bake::SCANLINE_PERIOD) as f32;
+        if layout.get("enabled").map_or(true, Value::truthy) {
+            // Whole to 24 bits in an f32.
+            u.canvas[3] = u32::from_be_bytes([0, glass[0], glass[1], glass[2]]) as f32;
+        }
     }
     // A still GUI, or one switched off: drawn as it is.
     let on = layout.get("enabled").map_or(true, Value::truthy) && gui::is_interactive(layout);

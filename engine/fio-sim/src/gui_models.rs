@@ -37,7 +37,14 @@ pub struct Screen {
     /// The outline of its texture coordinates, in GUI coordinates.
     pub hull: Vec<[f64; 2]>,
     pub emissive: bool,
+    /// What the model's own frame leaves to be seen of it: the middle and
+    /// the share of its sides of the largest rectangle, in its proportions,
+    /// that nothing in front of the glass covers ([`opening`]).
+    pub open: [f64; 3],
 }
+
+/// All of a screen is to be seen.
+const ALL_OPEN: [f64; 3] = [0.5, 0.5, 1.0];
 
 /// `is_gui_material(name, material)`.
 pub fn is_gui_material(name: &str, texture: Option<&str>) -> bool {
@@ -162,7 +169,108 @@ pub fn fit_screen(material: &str, positions: &[V3], texcoords: &[[f64; 2]], wind
         normal: normal.map(|v| v / length),
         hull,
         emissive: false,
+        open: ALL_OPEN,
     })
+}
+
+/// [`Screen::open`]: `others` are the model's other triangles, looked at
+/// square on. [`ALL_OPEN`] when the frame covers next to nothing, or so
+/// much that it is no frame.
+fn opening(screen: &Screen, others: impl Iterator<Item = [V3; 3]>) -> [f64; 3] {
+    const N: usize = 200;
+    let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (r2, d2) = (dot(screen.right, screen.right), dot(screen.down, screen.down));
+    if r2 < 1e-18 || d2 < 1e-18 {
+        return ALL_OPEN;
+    }
+    let near = d2.sqrt() * 1e-3;
+    let far = d2.sqrt();
+    let mut hidden = vec![false; N * N];
+    for t in others {
+        // (across, down, in front of the glass), in cells and model units.
+        let p = t.map(|p| {
+            let p = [p[0] - screen.origin[0], p[1] - screen.origin[1], p[2] - screen.origin[2]];
+            [
+                dot(p, screen.right) / r2 * N as f64,
+                dot(p, screen.down) / d2 * N as f64,
+                dot(p, screen.normal),
+            ]
+        });
+        if p.iter().all(|p| p[2] <= near) || p.iter().any(|p| p[2] > far) {
+            continue;
+        }
+        // The part of it in front of the glass.
+        let mut poly: Vec<[f64; 2]> = Vec::with_capacity(4);
+        for i in 0..3 {
+            let (a, b) = (p[i], p[(i + 1) % 3]);
+            if a[2] > near {
+                poly.push([a[0], a[1]]);
+            }
+            if (a[2] > near) != (b[2] > near) {
+                let k = (near - a[2]) / (b[2] - a[2]);
+                poly.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+            }
+        }
+        let cells = |k: usize| {
+            let lo = poly.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min);
+            let hi = poly.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max);
+            (lo.floor().max(0.0) as usize)..(hi.ceil().clamp(0.0, N as f64) as usize)
+        };
+        for y in cells(1) {
+            for x in cells(0) {
+                let q = [x as f64 + 0.5, y as f64 + 0.5];
+                let side = |i: usize| {
+                    let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                    (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+                };
+                if (0..poly.len()).all(|i| side(i) >= 0.0) || (0..poly.len()).all(|i| side(i) <= 0.0) {
+                    hidden[y * N + x] = true;
+                }
+            }
+        }
+    }
+    // The opening is what can be reached from the middle of the glass.
+    let middle = N / 2 * N + N / 2;
+    if hidden[middle] {
+        return ALL_OPEN;
+    }
+    let mut open = vec![false; N * N];
+    open[middle] = true;
+    let mut todo = vec![middle];
+    let (mut lo, mut hi) = ([N / 2; 2], [N / 2; 2]);
+    while let Some(c) = todo.pop() {
+        let at = [c % N, c / N];
+        for k in 0..2 {
+            lo[k] = lo[k].min(at[k]);
+            hi[k] = hi[k].max(at[k]);
+        }
+        let next = [
+            (at[0] > 0).then(|| c - 1),
+            (at[0] + 1 < N).then(|| c + 1),
+            (at[1] > 0).then(|| c - N),
+            (at[1] + 1 < N).then(|| c + N),
+        ];
+        for n in next.into_iter().flatten() {
+            if !hidden[n] && !open[n] {
+                open[n] = true;
+                todo.push(n);
+            }
+        }
+    }
+    let mid = [0, 1].map(|k| (lo[k] + hi[k] + 1) as f64 / 2.0 / N as f64);
+    let fits = |share: f64| {
+        let range = |k: usize| {
+            let side = |by: f64| ((mid[k] + by * share / 2.0) * N as f64).clamp(0.0, N as f64);
+            (side(-1.0).floor() as usize)..(side(1.0).ceil() as usize)
+        };
+        range(1).all(|y| range(0).all(|x| open[y * N + x]))
+    };
+    let share = (0..=100).rev().map(|s| s as f64 / 100.0).find(|s| fits(*s)).unwrap_or(0.0);
+    if !(0.4..0.98).contains(&share) {
+        return ALL_OPEN;
+    }
+    // A little glass between the text and the frame.
+    [mid[0], mid[1], share - 0.02]
 }
 
 /// An MTL library's `(texture, emissive)` by material.
@@ -320,7 +428,10 @@ pub fn read_screens_text(text: &str, mut mtl: impl FnMut(&str) -> Option<String>
             offset[k] = centre as f64;
         }
     }
-    let vertices: Vec<V3> = vertices.iter().map(|v| [v[0] - offset[0], v[1] - offset[1], v[2] - offset[2]]).collect();
+    let vertices: Vec<V3> = vertices
+        .iter()
+        .map(|v| [v[0] - offset[0], v[1] - offset[1], v[2] - offset[2]])
+        .collect();
     let mut out = Vec::new();
     'material: for index in wanted {
         let mut points = Vec::new();
@@ -350,6 +461,11 @@ pub fn read_screens_text(text: &str, mut mtl: impl FnMut(&str) -> Option<String>
         }
         if let Some(mut screen) = fit_screen(&names[index], &points, &uvs, windings) {
             screen.emissive = materials.get(&names[index]).is_some_and(|m| m.1);
+            let others = tris.iter().filter(|(id, _)| *id != index);
+            screen.open = opening(
+                &screen,
+                others.filter_map(|(_, c)| Some([vertices[c[0].0?], vertices[c[1].0?], vertices[c[2].0?]])),
+            );
             out.push(screen);
         }
     }
@@ -381,7 +497,10 @@ fn read_screens(data: &[u8], mut library: impl FnMut(&str) -> Option<String>) ->
     }
     let text = lib.and_then(|l| library(&l));
     let materials = text.as_deref().map(read_mtl).unwrap_or_default();
-    if !names.iter().any(|n| is_gui_material(n, materials.get(n).and_then(|m| m.0.as_deref()))) {
+    if !names
+        .iter()
+        .any(|n| is_gui_material(n, materials.get(n).and_then(|m| m.0.as_deref())))
+    {
         return Vec::new();
     }
     read_screens_text(&String::from_utf8_lossy(data), |_| text.clone())
@@ -432,7 +551,10 @@ pub fn warm(root: &std::path::Path, models: impl IntoIterator<Item = String>) {
     let mut assets = Assets::new(root).holding();
     let models: std::collections::BTreeSet<String> = models.into_iter().filter(|m| !m.is_empty()).collect();
     let files: std::collections::BTreeMap<String, Stamp> = models.iter().filter_map(|m| screen_file(&mut assets, m)).collect();
-    let files: Vec<_> = files.into_iter().filter(|(_, stamp)| recall(&mut assets, stamp).is_none()).collect();
+    let files: Vec<_> = files
+        .into_iter()
+        .filter(|(_, stamp)| recall(&mut assets, stamp).is_none())
+        .collect();
     // A few at a time: their bytes are held only while they are read.
     for batch in files.chunks(16) {
         let read: Vec<_> = batch
@@ -463,7 +585,10 @@ impl ModelScreens {
         let found = match screen_file(assets, model_path) {
             Some((path, stamp)) => match recall(assets, &stamp) {
                 Some(found) => found,
-                None => assets.bytes(&path).map(|data| learn(assets, &path, stamp, &data)).unwrap_or_default(),
+                None => assets
+                    .bytes(&path)
+                    .map(|data| learn(assets, &path, stamp, &data))
+                    .unwrap_or_default(),
             },
             None => Default::default(),
         };
@@ -529,8 +654,9 @@ pub fn screen_frame(screen: &Screen, basis: [[f64; 3]; 3], pos: V3, layout: Opti
     let r = at(a, b);
     let (a, b) = old_of(0.0, 1.0);
     let d = at(a, b);
-    let right = [r[0] - origin[0], r[1] - origin[1], r[2] - origin[2]];
-    let down = [d[0] - origin[0], d[1] - origin[1], d[2] - origin[2]];
+    let mut origin = origin;
+    let mut right = [r[0] - origin[0], r[1] - origin[1], r[2] - origin[2]];
+    let mut down = [d[0] - origin[0], d[1] - origin[1], d[2] - origin[2]];
     let len = |v: V3| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if len(right) < 1e-9 || len(down) < 1e-9 {
         return None;
@@ -566,7 +692,7 @@ pub fn screen_frame(screen: &Screen, basis: [[f64; 3]; 3], pos: V3, layout: Opti
         return None;
     }
     let normal = normal.map(|v| v / l);
-    let uv: Vec<[f64; 2]> = screen
+    let mut uv: Vec<[f64; 2]> = screen
         .hull
         .iter()
         .map(|&[s, t]| {
@@ -587,6 +713,24 @@ pub fn screen_frame(screen: &Screen, basis: [[f64; 3]; 3], pos: V3, layout: Opti
             ]
         })
         .collect();
+    // A terminal's lines keep inside the frame round its glass (Python lets
+    // it cover them); the glass goes on behind it, beyond 0..1.
+    let [cx, cy, share] = screen.open;
+    if share < 1.0 && layout.is_some_and(gui::is_terminal) {
+        let (mut u, mut v) = (cx, cy);
+        for _ in 0..turns {
+            (u, v) = unturn(u, v);
+        }
+        let (u, v) = (u - share / 2.0, v - share / 2.0);
+        for k in 0..3 {
+            origin[k] += right[k] * u + down[k] * v;
+            right[k] *= share;
+            down[k] *= share;
+        }
+        for q in &mut uv {
+            *q = [(q[0] - u) / share, (q[1] - v) / share];
+        }
+    }
     Some(gui::frame_from_parts(polygon, uv, origin, right, down, normal))
 }
 
@@ -643,13 +787,61 @@ mod tests {
         // and none without one.
         let library = |lib: &str| (lib == "s.mtl").then(|| MTL.to_string());
         assert_eq!(read_screens(OBJ.replace('\n', "\r\n").as_bytes(), library), screens);
-        assert_eq!(read_screens(OBJ.replace("usemtl screen", "\tusemtl  tools/gui").as_bytes(), |_| None).len(), 1);
+        assert_eq!(
+            read_screens(OBJ.replace("usemtl screen", "\tusemtl  tools/gui").as_bytes(), |_| None).len(),
+            1
+        );
         assert!(read_screens(OBJ.as_bytes(), |_| None).is_empty());
         // Placed at (10, 0, 0), unturned: a ray from the front meets it.
         let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let f = screen_frame(s, id, [10.0, 0.0, 0.0], None).unwrap();
         let (t, u, v) = f.ray_uv([11.5, 0.25, 50.0], [0.0, 0.0, -1.0], Some(128.0)).unwrap();
         assert_eq!((t, u, v), (50.0, 0.75, 0.75));
+    }
+
+    /// A frame that covers a tenth of the glass on every side: a terminal's
+    /// lines keep inside it, any other GUI fills the glass; pointing at the
+    /// middle finds the middle either way.
+    #[test]
+    fn a_terminals_text_keeps_inside_the_frame_round_its_glass() {
+        let bar = |x0: f64, y0: f64, x1: f64, y1: f64| format!("v {x0} {y0} 1\nv {x1} {y0} 1\nv {x1} {y1} 1\nv {x0} {y1} 1\n");
+        let text = format!(
+            "v 0 0 0\nv 40 0 0\nv 40 30 0\nv 0 30 0\n{}{}{}{}vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n\
+             usemtl tools/gui.png\nf 1/1 2/2 3/3 4/4\nusemtl plastic\nf 5 6 7 8\nf 9 10 11 12\nf 13 14 15 16\nf 17 18 19 20\n",
+            bar(-2.0, 0.0, 4.0, 30.0),
+            bar(36.0, 0.0, 42.0, 30.0),
+            bar(-2.0, -2.0, 42.0, 3.0),
+            bar(-2.0, 27.0, 42.0, 32.0)
+        );
+        let screens = read_screens_text(&text, |_| None);
+        let s = &screens[0];
+        assert!((s.open[0] - 0.5).abs() < 0.01 && (s.open[1] - 0.5).abs() < 0.01, "{:?}", s.open);
+        assert!((0.76..=0.80).contains(&s.open[2]), "{:?}", s.open);
+        let one = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let frame = |style: &str| {
+            let layout = fio_json::parse(&format!(r#"{{"size": [640, 480], "style": "{style}", "elements": []}}"#)).unwrap();
+            screen_frame(s, one, [0.0; 3], layout.as_object()).unwrap()
+        };
+        let (term, modern) = (frame("terminal"), frame("modern"));
+        assert_eq!((modern.width, modern.height), (40.0, 30.0));
+        assert_eq!(term.polygon, modern.polygon, "the glass itself is as large as ever");
+        assert!(
+            term.origin[0] >= 4.0 && term.origin[0] + term.right[0] <= 36.0,
+            "{:?} {:?}",
+            term.origin,
+            term.right
+        );
+        assert!(
+            term.origin[1] <= 27.0 && term.origin[1] + term.down[1] >= 3.0,
+            "{:?} {:?}",
+            term.origin,
+            term.down
+        );
+        assert!(term.uv.iter().all(|q| q.iter().all(|c| !(0.0..=1.0).contains(c))));
+        for f in [term, modern] {
+            let (_, u, v) = f.ray_uv([20.0, 15.0, 9.0], [0.0, 0.0, -1.0], None).unwrap();
+            assert!((u - 0.5).abs() < 0.02 && (v - 0.5).abs() < 0.02);
+        }
     }
 
     /// gui_models.screens('Flat_Panel_Monitor.obj') and
@@ -670,6 +862,7 @@ mod tests {
         assert!(close(s.down, [0.0, -16.62633, 0.0]), "{:?}", s.down);
         assert!(close(s.normal, [0.0, 0.0, 1.0]));
         assert!(s.emissive);
+        assert_eq!(s.open, ALL_OPEN, "nothing stands in front of a flat panel");
         let crt = cache.get(&mut assets, "Retro_CRT_Monitor.obj");
         assert_eq!(crt.len(), 1);
         assert!(close(crt[0].origin, [-8.334, 19.446, 8.414562]), "{:?}", crt[0].origin);
