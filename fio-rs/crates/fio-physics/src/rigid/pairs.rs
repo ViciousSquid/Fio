@@ -75,6 +75,8 @@ fn cylinder_edge(e: usize) -> (usize, usize) {
 /// Reusable buffers of the pair functions.
 #[derive(Debug, Default)]
 pub struct PairScratch {
+    /// Pairs of boxes the last [`body_pairs`] compared.
+    pub looked: usize,
     // body_pairs
     order: Vec<u32>,
     start: Vec<f64>,
@@ -201,6 +203,7 @@ pub fn body_pairs(
     a.clear();
     b.clear();
     s.order.clear();
+    s.looked = 0;
     within_reach(lo, hi, candidates, others, &mut s.order);
     if s.order.len() < 2 {
         return;
@@ -295,6 +298,7 @@ pub fn body_pairs(
         }
     }
     let nn = n as u64;
+    s.looked += s.codes.len();
     for &code in &s.codes {
         let (i, j) = (
             s.order[(code / nn) as usize] as usize,
@@ -431,6 +435,7 @@ fn columns(
         let end = s.end[p];
         s.codes.clear();
         let mut look = |q: usize| {
+            s.looked += 1;
             let j = s.order[q] as usize;
             if (mine || candidates[j])
                 && (0..3).all(|k| lo[i][k] <= hi[j][k] && lo[j][k] <= hi[i][k])

@@ -169,6 +169,20 @@ impl Bodies {
         self.awake[i] && self.moves[i] && !self.fixed[i]
     }
 
+    /// `qmat(orientation)` of `rows` alone, into `out` by row; what `out`
+    /// holds for any other row is of no account (nothing, in a debug build).
+    pub fn rotations_of(&self, rows: impl IntoIterator<Item = usize>, out: &mut Vec<Mat3>) {
+        if cfg!(debug_assertions) {
+            out.clear();
+        }
+        if out.len() < self.len() {
+            out.resize(self.len(), [[f64::NAN; 3]; 3]);
+        }
+        for r in rows {
+            out[r] = super::qmat(self.orientation[r]);
+        }
+    }
+
     /// `qmat(orientation)` of every body, into `out`.
     pub fn rotations(&self, out: &mut Vec<Mat3>) {
         out.clear();

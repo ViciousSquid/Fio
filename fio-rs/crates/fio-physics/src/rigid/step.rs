@@ -36,7 +36,7 @@ use super::solve::{closing, separate, solve, Along, SolveScratch};
 use super::sweep::{sweep, Sweep};
 use super::tangent::{tangent, Tangent};
 use super::world::{world_contacts, world_contacts_with, Query, WorldContacts, SEAM};
-use super::{turn, Mat3, Quat, SLOP};
+use super::{qmat, turn, Mat3, Quat, SLOP};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use fio_geometry::kinds::PASS_PROPS;
 use fio_math::det;
@@ -504,9 +504,14 @@ fn substep(
 ) {
     out.clear();
     let n = b.len();
-    s.before_x.clear();
-    s.before_x.extend_from_slice(&b.position);
-    b.rotations(&mut s.before_rot);
+    // (Of what moves alone: what rests is where it was.)
+    if s.before_x.len() < n {
+        s.before_x.resize(n, [0.0; 3]);
+    }
+    for &r in rows {
+        s.before_x[r] = b.position[r];
+    }
+    b.rotations_of(rows.iter().copied(), &mut s.before_rot);
     match h {
         Length::Each(each) => {
             // Each distinct length in turn, ascending (np.unique).
@@ -538,7 +543,7 @@ fn substep(
         Length::One(h) => Substep::One(h),
         Length::Each(_) => Substep::Each(&s.by_body),
     };
-    b.rotations(&mut s.rotation);
+    b.rotations_of(rows.iter().copied(), &mut s.rotation);
 
     // The points of the moving bodies against the world.
     let world_span = fio_prof::Scope::new("soma world contacts");
@@ -574,7 +579,7 @@ fn substep(
                 s.when[o] = t;
             }
         }
-        for r in 0..n {
+        for &r in rows {
             let when = s.when[r];
             if when < 1.0 {
                 let (x0, x) = (s.before_x[r], b.position[r]);
@@ -729,6 +734,9 @@ fn substep(
         }
         s.everyone.clear();
         s.everyone.extend((0..n).filter(|&r| s.marked[r]));
+        for &r in s.everyone.iter().filter(|&&r| !s.moving[r]) {
+            s.rotation[r] = qmat(b.orientation[r]);
+        }
         points_of(b, &s.rotation, &s.everyone, up, &mut s.owner, &mut s.local);
         s.world.clear();
         for (&o, &l) in s.owner.iter().zip(&s.local) {

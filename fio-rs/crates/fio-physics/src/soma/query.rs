@@ -332,7 +332,7 @@ impl Soma {
     /// `moving_rows()`: awake, simulated, solid, in a live tier.
     pub fn moving_rows(&self, out: &mut Vec<usize>) {
         out.clear();
-        if self.is_empty() || !self.rows.awake.iter().any(|&a| a) {
+        if !super::any_set(&self.rows.awake) {
             return;
         }
         out.extend((0..self.len()).filter(|&i| {

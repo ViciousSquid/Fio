@@ -55,7 +55,8 @@
 //! player's colliders: the glue's) and the NumPy path of `_sync` (from
 //! `SYNC_VECTOR_FROM` = 56 rows, in `soma.rs`).
 
-use super::{Soma, SyncWrite};
+use super::beneath::{Ask, Beneath};
+use super::{any_set, Soma, SyncWrite};
 use crate::gravity_volumes::GravityVolumes;
 use crate::grid::SpatialGrid;
 use crate::rigid::bodies::{dot_c, norm_rows};
@@ -127,7 +128,7 @@ pub(crate) struct Scratch {
     found: Vec<usize>,
     ups: Vec<([f64; 3], f64)>,
     floor_held: Vec<bool>,
-    others: Vec<usize>,
+    beneath: Beneath,
     rows: Vec<usize>,
     flags: Vec<bool>,
     landing: Vec<f64>,
@@ -195,7 +196,7 @@ impl Soma {
 
     /// `_recover_rows is None or _recover_rows`: [`Soma::recover`] is due.
     pub fn recover_due(&self) -> bool {
-        self.recover_all || self.recover.iter().any(|&r| r)
+        self.recover_all || any_set(&self.recover)
     }
 
     /// `_placed(index)`: drawn where it is now, not on its way there.
@@ -293,6 +294,9 @@ impl Soma {
     /// rotation)` as [`Soma::take_placement`] reads them -- moving at the
     /// speed they were moved at (kept when let go).
     pub fn refresh_carried(&mut self, mut placement: impl FnMut(usize) -> (Option<[f64; 3]>, Option<[f64; 3]>)) {
+        if !any_set(&self.kinematic) {
+            return;
+        }
         for i in 0..self.len() {
             if !self.kinematic[i] {
                 continue;
@@ -445,7 +449,8 @@ impl Soma {
             self.after_scratch = sc;
             return;
         }
-        self.rows.rotations(&mut sc.rotation);
+        let met = sc.pa.iter().chain(&sc.pb).map(|&r| r as usize);
+        self.rows.rotations_of(met, &mut sc.rotation);
         sc.normal.clear();
         sc.depth.clear();
         let mut kept = 0;
@@ -624,7 +629,7 @@ impl Soma {
                 sc.ups[i] = self.up_pull(i);
             }
         }
-        self.rows.rotations(&mut sc.rotation);
+        self.rows.rotations_of(found.iter().copied(), &mut sc.rotation);
         let (mut owner, mut local, mut one) = (
             std::mem::take(&mut sc.owner),
             std::mem::take(&mut sc.local),
@@ -665,46 +670,37 @@ impl Soma {
         }
         // `_world_boxes()`: kept for the queries after, as Python keeps them.
         self.world_boxes();
-        sc.lo.clone_from(&self.boxes_lo);
-        sc.hi.clone_from(&self.boxes_hi);
-        sc.others.clear();
-        sc.others.extend((0..n).filter(|&o| self.solid[o] && !self.inactive[o] && self.physics_enabled[o]));
-        for &i in &found {
-            if sc.floor_held[i] {
-                continue;
-            }
-            // Standing on another body is held up too.
-            let (mut axis, mut sign) = (1, 1.0);
+        sc.beneath.asks.clear();
+        for &i in found.iter().filter(|&&i| !sc.floor_held[i]) {
+            let (mut axis, mut up) = (1, true);
             if own {
                 let u = sc.ups[i].0;
                 axis = main_axis(u);
-                sign = if u[axis] >= 0.0 { 1.0 } else { -1.0 };
+                up = u[axis] >= 0.0;
             }
-            let (mut below, mut above) = (sc.lo[i], sc.hi[i]);
-            if sign > 0.0 {
-                below[axis] -= 2.0;
-            } else {
-                above[axis] += 2.0;
-            }
-            let beneath = sc.others.iter().copied().find(|&o| {
-                o != i
-                    && (0..3).all(|k| sc.lo[o][k] <= above[k] && sc.hi[o][k] >= below[k])
-                    && if sign > 0.0 {
-                        sc.hi[o][axis] <= sc.lo[i][axis] + 2.0
-                    } else {
-                        sc.lo[o][axis] >= sc.hi[i][axis] - 2.0
-                    }
-            });
-            match beneath {
-                Some(o) => self.support[i] = o as i64,
+            sc.beneath.asks.push(Ask { row: i, axis, up });
+        }
+        self.rest_or_wake(&mut sc.beneath);
+        sc.found = found;
+        self.after_scratch = sc;
+    }
+
+    /// Of the bodies that ask (`among.asks`, no floor under them): one
+    /// standing on another body is held up too and filed as resting on it;
+    /// the others wake. By the boxes kept.
+    pub(crate) fn rest_or_wake(&mut self, among: &mut Beneath) {
+        among.find(&self.boxes_lo, &self.boxes_hi, |o| {
+            self.solid[o] && !self.inactive[o] && self.physics_enabled[o]
+        });
+        for (ask, on) in among.asks.iter().zip(&among.on) {
+            match *on {
+                Some(o) => self.support[ask.row] = o as i64,
                 None => {
-                    self.rows.awake[i] = true;
-                    self.quiet[i] = false;
+                    self.rows.awake[ask.row] = true;
+                    self.quiet[ask.row] = false;
                 }
             }
         }
-        sc.found = found;
-        self.after_scratch = sc;
     }
 
     // -- after the solve ----------------------------------------------------------

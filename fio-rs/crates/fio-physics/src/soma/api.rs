@@ -26,6 +26,7 @@
 //! is asked through `own_up`; the wake of floating bodies that knows it is
 //! `Soma::wake_floating` (`after.rs`).
 
+use super::beneath::Ask;
 use super::control::capped;
 use super::query::{ddot, gemv3, norm_ddot, np_maximum, np_minimum};
 use super::{Soma, SyncWrite, TIER_NEAR};
@@ -260,7 +261,7 @@ impl Soma {
             self.rows.spin[row] = capped(w, MAX_SPIN);
         }
         let t = gemv3(&rigid::qmat(q), self.offset[row]);
-        self.origin[row] = [centre[0] - t[0], centre[1] - t[1], centre[2] - t[2]];
+        self.set_origin(row, [centre[0] - t[0], centre[1] - t[1], centre[2] - t[2]]);
         // Drawn where it is now, not on its way there.
         self.placed(row);
         self.grounded[row] = false;
@@ -609,30 +610,12 @@ impl Soma {
         }
         self.contacts = c;
         self.world_boxes();
-        for &i in &found {
-            if self.floor_held[i] {
-                continue;
-            }
-            // Standing on another body is held up too.
-            let (lo_i, above) = (self.boxes_lo[i], self.boxes_hi[i]);
-            let mut below = lo_i;
-            below[1] -= 2.0;
-            let beneath = (0..n).find(|&o| {
-                self.solid[o]
-                    && !self.inactive[o]
-                    && self.physics_enabled[o]
-                    && o != i
-                    && (0..3).all(|k| self.boxes_lo[o][k] <= above[k] && self.boxes_hi[o][k] >= below[k])
-                    && self.boxes_hi[o][1] <= lo_i[1] + 2.0
-            });
-            match beneath {
-                Some(o) => self.support[i] = o as i64,
-                None => {
-                    self.rows.awake[i] = true;
-                    self.quiet[i] = false;
-                }
-            }
-        }
+        let mut beneath = std::mem::take(&mut self.beneath);
+        beneath.asks.clear();
+        let asks = found.iter().filter(|&&i| !self.floor_held[i]);
+        beneath.asks.extend(asks.map(|&row| Ask { row, axis: 1, up: true }));
+        self.rest_or_wake(&mut beneath);
+        self.beneath = beneath;
         self.found = found;
     }
 }
