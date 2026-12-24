@@ -633,14 +633,14 @@ out seven times (`monster_scale`, `PACE=1`), three runs each:
 
 The seven falls: 7.2 to 19.9 a tick → 5.8 to 8.6, none waiting for the disk.
 
-`play_digest`, 3,600 ticks (one run of each on the office map, three on the
-old streaming map):
+`play_digest`, 3,600 ticks (one run of each on the office map but where it says
+more, three on the old streaming map):
 
 | | Median | p99 | Worst |
 |---|---|---|---|
 | Office, in memory, rove | 0.14 → 0.15 | 1.9 → 1.1 | 6.9 → 4.0 |
 | Office, in memory, pair | 0.38 → 0.35 | 2.7 → 2.3 | 7.3 → 4.3 |
-| Office, on the disk, rove | 0.16 → 0.19 | 6.0 → 1.8 | **12.1 → 12.9** |
+| Office, on the disk, rove (two runs) | 0.16, 0.17 → 0.19, 0.17 | 6.0, 5.8 → 1.8, 1.6 | **12.1, 11.7 → 12.9, 8.6** |
 | Office, on the disk, pair | 0.41 → 0.40 | 6.2 → 2.7 | 36.1 → 10.5 |
 | Old streaming map, rove | 0.009–0.013 → 0.009–0.013 | **0.08–0.12 → 0.07–0.10** | 1.6–2.0 → 0.7–1.1 |
 | Old streaming map, pair | 0.016–0.024 → 0.016–0.019 | **0.10–0.15 → 0.10–0.13** | 2.1–3.2 → 0.8–1.0 |
@@ -654,7 +654,8 @@ of the map.
 **What did not improve.** The old map's p99, within the spread. The medians,
 and the in-memory p99 with 800 monsters: there it is loose bodies that move,
 3 to 6 ms of physics a tick. The worst tick of `rove` on the disk: a script
-puts the player down where nobody could tell, which waits 3 to 5 ms still.
+puts the player down where nobody could tell, which waits 2 to 4 ms still
+(3 to 5 before), 26 times in the run.
 Many monsters' sight changing at once (5 ms in the worst tick in memory) is
 left to the branch agent/sweep-ai, which has 5.2 → 3.5 for it.
 
