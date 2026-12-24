@@ -784,7 +784,14 @@ fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 3] {
     })
 }
 
-fn write_level(queue: &crate::uploads::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: u32, data: &[u16]) {
+fn write_level(
+    queue: &crate::uploads::Queue,
+    tex: &wgpu::Texture,
+    level: u32,
+    w: u32,
+    h: u32,
+    data: &[u16],
+) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: tex,
@@ -815,7 +822,12 @@ fn inside(g: &Grid, p: [f64; 3]) -> bool {
     })
 }
 
-fn write_volume(queue: &crate::uploads::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {
+fn write_volume(
+    queue: &crate::uploads::Queue,
+    tex: &wgpu::Texture,
+    size: [u32; 3],
+    texels: &[[f32; 2]],
+) {
     let data: Vec<u16> = texels
         .iter()
         .flat_map(|t| [f16_bits(t[0]), f16_bits(t[1])])

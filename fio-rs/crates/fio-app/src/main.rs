@@ -160,9 +160,9 @@ mod terrain_edit_ui;
 mod terrain_parts;
 mod tool_icons;
 mod ui;
-mod uploads;
 #[cfg(test)]
 mod untrusted_tests;
+mod uploads;
 mod view2d_tools;
 mod view3d_tools;
 mod view_hold;

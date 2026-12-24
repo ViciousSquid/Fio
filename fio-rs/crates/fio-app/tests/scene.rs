@@ -1062,8 +1062,7 @@ fn only_the_brushes_that_moved_are_looked_at() {
         .brush_record_mut(seven)
         .unwrap()
         .insert("size", fio_json::Value::vec3([64.0, 8.0, 16.0]));
-    ed.world
-        .commit_brush(seven, fio_world::journal::SHAPE);
+    ed.world.commit_brush(seven, fio_world::journal::SHAPE);
     s.sync(&mut ed.world, &[]);
     assert!(s.sync_brush_poses(&ed.world, Some(&rt)));
     assert_eq!(rt.asked.take(), [seven.slot]);

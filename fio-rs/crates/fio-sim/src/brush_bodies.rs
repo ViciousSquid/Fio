@@ -63,14 +63,21 @@ pub fn session_bodies(world: &World) -> Vec<Handle> {
 
 /// `brush.get(key) or default` as three floats.
 fn seq3(rec: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
-    rec.get(key).filter(|v| v.truthy()).and_then(Value::as_vec3).unwrap_or(default)
+    rec.get(key)
+        .filter(|v| v.truthy())
+        .and_then(Value::as_vec3)
+        .unwrap_or(default)
 }
 
 /// The body `prepare` + `register_body` make of one brush made
 /// `prop_physics`. `baked`: the brush was baked to Mesh collision at Play
 /// start (`_collision_mode == 'mesh'`, [`fio_physics::SpatialGrid::is_baked`]),
 /// with its prepared triangles if any is usable.
-pub fn body_of(rec: &Map, solver: &dyn Solver, baked: Option<Option<Arc<MeshColumns>>>) -> BodyDesc {
+pub fn body_of(
+    rec: &Map,
+    solver: &dyn Solver,
+    baked: Option<Option<Arc<MeshColumns>>>,
+) -> BodyDesc {
     // `body_properties`, read straight from the brush's settings (no
     // properties map is built): `setting` gives the default when unset.
     let num = |k: &str, d: f64| match fio_geometry::py::py_float(&brush_body::setting(rec, k)) {
@@ -83,20 +90,38 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: Option<Option<Arc<MeshColu
     // one with Mesh keeps its baked faces' bounds.
     let mesh = brush_has_geometry(rec)
         && baked.is_some()
-        && fio_geometry::py::py_str(&brush_body::setting(rec, "physics_collision")).to_lowercase() != "aabb";
+        && fio_geometry::py::py_str(&brush_body::setting(rec, "physics_collision")).to_lowercase()
+            != "aabb";
     // `BrushBody.pos`: the brush's centre (`world_box`, no runtime yet).
     let wb = placement::authored_box(rec, solver);
     let origin = [wb[0], wb[1], wb[2]];
     // `_shape_of` with no `_body_local`.
-    let bounds = if mesh { get_convex(rec, solver).filter(|c| c.is_valid()).map(|c| c.collision_bounds()) } else { None };
+    let bounds = if mesh {
+        get_convex(rec, solver)
+            .filter(|c| c.is_valid())
+            .map(|c| c.collision_bounds())
+    } else {
+        None
+    };
     let (world_centre, half) = match bounds {
         Some((lo, hi)) => (
-            [(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5],
-            [(hi.x - lo.x) * 0.5, (hi.y - lo.y) * 0.5, (hi.z - lo.z) * 0.5],
+            [
+                (lo.x + hi.x) * 0.5,
+                (lo.y + hi.y) * 0.5,
+                (lo.z + hi.z) * 0.5,
+            ],
+            [
+                (hi.x - lo.x) * 0.5,
+                (hi.y - lo.y) * 0.5,
+                (hi.z - lo.z) * 0.5,
+            ],
         ),
         None => {
             let size = seq3(rec, "size", [64.0; 3]);
-            (seq3(rec, "pos", [0.0; 3]), [size[0] * 0.5, size[1] * 0.5, size[2] * 0.5])
+            (
+                seq3(rec, "pos", [0.0; 3]),
+                [size[0] * 0.5, size[1] * 0.5, size[2] * 0.5],
+            )
         }
     };
     // `qmat(q).T @ (world_centre - origin)` with the unturned `q`: BLAS's
@@ -141,7 +166,11 @@ pub fn body_of(rec: &Map, solver: &dyn Solver, baked: Option<Option<Arc<MeshColu
         // A clipped brush with Mesh collision meets bodies as its faces
         // while it stands as placed, and the player as them always.
         mesh: if mesh { baked.flatten() } else { None },
-        faces: if mesh { local_convex(rec, solver) } else { None },
+        faces: if mesh {
+            local_convex(rec, solver)
+        } else {
+            None
+        },
     }
 }
 
@@ -158,7 +187,11 @@ pub struct BrushPoses {
 impl BrushPoses {
     /// `_publish`'s brush part: the brush drawn at `t` from now on.
     pub fn publish(&mut self, h: Handle, t: Transform) {
-        let rt = Runtime { centre: [t[0], t[1], t[2]], axis: [t[3], t[4], t[5]], angle: t[6] };
+        let rt = Runtime {
+            centre: [t[0], t[1], t[2]],
+            axis: [t[3], t[4], t[5]],
+            angle: t[6],
+        };
         if self.entries.insert(h, rt) != Some(rt) {
             self.changes.push(h);
             self.generation += 1;
@@ -183,11 +216,15 @@ pub struct PlayRuntime<'a> {
 
 impl MoverRuntime for PlayRuntime<'_> {
     fn runtime(&self, brush: Handle) -> Option<Runtime> {
-        self.movers.runtime(brush).or_else(|| self.bodies.get(brush))
+        self.movers
+            .runtime(brush)
+            .or_else(|| self.bodies.get(brush))
     }
     fn generation(&self) -> u64 {
         // Both only grow: the sum moves whenever either does.
-        self.movers.generation().wrapping_add(self.bodies.generation)
+        self.movers
+            .generation()
+            .wrapping_add(self.bodies.generation)
     }
     fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
         let movers = self.movers.changed_since(seen, out);
@@ -201,7 +238,10 @@ impl crate::session::PlaySession {
     /// Where Play's dynamic brushes are now: the movers and doors, then the
     /// brushes made prop_physics (what the brush table and the 3D view read).
     pub fn brush_runtime(&self) -> PlayRuntime<'_> {
-        PlayRuntime { movers: &self.gameplay.state.movers, bodies: &self.props.brush_poses }
+        PlayRuntime {
+            movers: &self.gameplay.state.movers,
+            bodies: &self.props.brush_poses,
+        }
     }
 }
 
@@ -211,7 +251,10 @@ mod tests {
     use fio_geometry::brush::Solve;
 
     fn world(brushes: &str) -> World {
-        let doc = fio_json::parse(&format!(r#"{{"version":5,"brushes":{brushes},"things":[]}}"#)).unwrap();
+        let doc = fio_json::parse(&format!(
+            r#"{{"version":5,"brushes":{brushes},"things":[]}}"#
+        ))
+        .unwrap();
         World::from_level(&doc).unwrap()
     }
 
@@ -245,7 +288,10 @@ mod tests {
         assert_eq!(d.mass, 2.0 * 20.0 * 96.0 * 80.0 * 72.0 / 262144.0);
         assert_eq!(d.friction, 0.2);
         assert!(d.solid && d.falls && d.physics_enabled && d.mesh.is_none());
-        assert_eq!(fio_physics::soma::Soma::shape_of(&d).0, fio_physics::rigid::BOX);
+        assert_eq!(
+            fio_physics::soma::Soma::shape_of(&d).0,
+            fio_physics::rigid::BOX
+        );
     }
 
     /// A carryable brush let go of spins as its `drop_angular_velocity`
@@ -256,8 +302,14 @@ mod tests {
             r#"[{"id":"a","pos":[0,32,0],"size":[64,64,64],"is_physics":true,"drop_angular_velocity":[0,90,0]},
                 {"id":"b","pos":[0,32,0],"size":[64,64,64],"is_physics":true}]"#,
         );
-        assert_eq!(body_of(&w.brushes.records[0], &Solve, None).drop_spin, [0.0, 90.0, 0.0]);
-        assert_eq!(body_of(&w.brushes.records[1], &Solve, None).drop_spin, [0.0; 3]);
+        assert_eq!(
+            body_of(&w.brushes.records[0], &Solve, None).drop_spin,
+            [0.0, 90.0, 0.0]
+        );
+        assert_eq!(
+            body_of(&w.brushes.records[1], &Solve, None).drop_spin,
+            [0.0; 3]
+        );
     }
 
     #[test]
@@ -270,7 +322,10 @@ mod tests {
         assert_eq!(p.generation, 1);
         p.publish(h, [1.0, 2.0, 3.0, 1.0, 0.0, 0.0, 30.0]);
         assert_eq!(p.generation, 2);
-        let rt = PlayRuntime { movers: &fio_physics::Still, bodies: &p };
+        let rt = PlayRuntime {
+            movers: &fio_physics::Still,
+            bodies: &p,
+        };
         assert_eq!(rt.runtime(h).unwrap().angle, 30.0);
         assert_eq!(rt.generation(), 2);
     }

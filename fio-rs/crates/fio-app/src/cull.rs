@@ -52,7 +52,8 @@ impl ChunkBounds {
             let done = out.last().map_or(0, |l| l.end);
             let s = s.start.max(done).min(n)..s.end.min(n);
             for c in s.clone() {
-                self.rows[c] = Self::derive(tables, c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(len));
+                self.rows[c] =
+                    Self::derive(tables, c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(len));
             }
             match out.last_mut() {
                 _ if s.is_empty() => {}
@@ -71,7 +72,16 @@ impl ChunkBounds {
         // Whole triangles, from the first with a corner to draw.
         let first = (live.start - start) / 3 * 3;
         let count = (live.end - start).div_ceil(3) * 3 - first;
-        [lo[0], lo[1], lo[2], count as f32, hi[0], hi[1], hi[2], first as f32]
+        [
+            lo[0],
+            lo[1],
+            lo[2],
+            count as f32,
+            hi[0],
+            hi[1],
+            hi[2],
+            first as f32,
+        ]
     }
 }
 
@@ -83,7 +93,14 @@ pub fn planes_of(vp: &[f32; 16]) -> [[f32; 4]; 6] {
     let (r0, r1, r2, r3) = (row(0), row(1), row(2), row(3));
     let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
     let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
-    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+    [
+        add(r3, r0),
+        sub(r3, r0),
+        add(r3, r1),
+        sub(r3, r1),
+        r2,
+        sub(r3, r2),
+    ]
 }
 
 /// The compute shader's test, on the CPU (tests): a chunk is drawn unless
@@ -144,33 +161,71 @@ mod tests {
 
     /// A corner of the one face, of the one object.
     fn vert(pos: [f32; 3]) -> Corner {
-        Corner { pos, uv: [0.0; 2], face: 1 }
+        Corner {
+            pos,
+            uv: [0.0; 2],
+            face: 1,
+        }
     }
 
     #[test]
     fn chunks_follow_dirty_ranges() {
-        let mut data: Vec<Corner> = (0..CHUNK_VERTS * 3 - 9).map(|i| vert([i as f32, 0.0, 0.0])).collect();
-        let faces = [FaceRow::default(), FaceRow { object: 1, ..Default::default() }];
+        let mut data: Vec<Corner> = (0..CHUNK_VERTS * 3 - 9)
+            .map(|i| vert([i as f32, 0.0, 0.0]))
+            .collect();
+        let faces = [
+            FaceRow::default(),
+            FaceRow {
+                object: 1,
+                ..Default::default()
+            },
+        ];
         let shown = [[0; 4], object_row([1.0; 3], true, false, 0)];
-        fn of<'a>(corners: &'a [Corner], faces: &'a [FaceRow], objects: &'a [[u32; 4]]) -> Tables<'a> {
-            Tables { corners, faces, objects }
+        fn of<'a>(
+            corners: &'a [Corner],
+            faces: &'a [FaceRow],
+            objects: &'a [[u32; 4]],
+        ) -> Tables<'a> {
+            Tables {
+                corners,
+                faces,
+                objects,
+            }
         }
         let mut b = ChunkBounds::default();
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..data.len()]), [0..3]);
+        assert_eq!(
+            b.update(of(&data, &faces, &shown), &[0..data.len()]),
+            [0..3]
+        );
         assert_eq!(b.rows[1][0], CHUNK_VERTS as f32);
         assert_eq!(b.rows[2][3], (CHUNK_VERTS - 9) as f32);
         // An edit inside chunk 1 re-derives chunk 1 only.
         data[CHUNK_VERTS + 5] = vert([-50.0, 0.0, 0.0]);
-        assert_eq!(b.update(of(&data, &faces, &shown), &[CHUNK_VERTS + 5..CHUNK_VERTS + 6]), [1..2]);
+        assert_eq!(
+            b.update(
+                of(&data, &faces, &shown),
+                &[CHUNK_VERTS + 5..CHUNK_VERTS + 6]
+            ),
+            [1..2]
+        );
         assert_eq!(b.rows[1][0], -50.0);
         // Retired vertices at a chunk's ends are not drawn with it; a chunk
         // of nothing but is empty.
         data[..7].fill(Corner::default());
         data[CHUNK_VERTS - 4..CHUNK_VERTS].fill(Corner::default());
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), [0..1]);
-        assert_eq!((b.rows[0][7], b.rows[0][3]), (6.0, (CHUNK_VERTS - 9) as f32));
+        assert_eq!(
+            b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]),
+            [0..1]
+        );
+        assert_eq!(
+            (b.rows[0][7], b.rows[0][3]),
+            (6.0, (CHUNK_VERTS - 9) as f32)
+        );
         data[..CHUNK_VERTS].fill(Corner::default());
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), [0..1]);
+        assert_eq!(
+            b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]),
+            [0..1]
+        );
         assert_eq!(b.rows[0], [0.0; 8]);
         // Growth adds the new chunks and the old last one.
         data.extend((0..21).map(|_| vert([1.0, 2.0, 3.0])));
@@ -182,7 +237,10 @@ mod tests {
         let mut moved = shown.to_vec();
         moved.extend(pose_rows([0.0; 3], [0.0, 64.0, 0.0], None));
         moved[1] = object_row([1.0; 3], true, false, 2);
-        assert_eq!(b.update(of(&data, &faces, &moved), &[0..data.len()]), [0..4]);
+        assert_eq!(
+            b.update(of(&data, &faces, &moved), &[0..data.len()]),
+            [0..4]
+        );
         assert_eq!((b.rows[3][1], b.rows[3][5]), (66.0, 66.0));
         moved[1] = object_row([1.0; 3], false, false, 2);
         b.update(of(&data, &faces, &moved), &[0..data.len()]);
@@ -194,23 +252,59 @@ mod tests {
         // At the origin looking down -Z, 90 degrees, near 0.1, far 4096.
         let (near, far) = (0.1f32, 4096.0f32);
         let vp = [
-            1.0, 0.0, 0.0, 0.0, //
-            0.0, 1.0, 0.0, 0.0, //
-            0.0, 0.0, far / (near - far), -1.0, //
-            0.0, 0.0, near * far / (near - far), 0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            1.0,
+            0.0,
+            0.0, //
+            0.0,
+            0.0,
+            far / (near - far),
+            -1.0, //
+            0.0,
+            0.0,
+            near * far / (near - far),
+            0.0,
         ];
         let pl = planes_of(&vp);
         const EYE: [f32; 4] = [0.0, 0.0, 0.0, 4096.0];
-        let boxed = |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
-        assert!(visible(&boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]), &pl, EYE));
-        assert!(!visible(&boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]), &pl, EYE)); // behind
-        assert!(!visible(&boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]), &pl, EYE)); // off to the right
-        assert!(!visible(&boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]), &pl, EYE)); // past far
-        assert!(visible(&boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]), &pl, EYE)); // around the eye
-        // Inside the far plane, but farther than the view distance: gone
-        // from the first corner past it, kept while any of it is nearer.
+        let boxed =
+            |lo: [f32; 3], hi: [f32; 3]| [lo[0], lo[1], lo[2], 3.0, hi[0], hi[1], hi[2], 0.0];
+        assert!(visible(
+            &boxed([-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        ));
+        assert!(!visible(
+            &boxed([-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]),
+            &pl,
+            EYE
+        )); // behind
+        assert!(!visible(
+            &boxed([50.0, -1.0, -11.0], [60.0, 1.0, -9.0]),
+            &pl,
+            EYE
+        )); // off to the right
+        assert!(!visible(
+            &boxed([-1.0, -1.0, -6000.0], [1.0, 1.0, -5000.0]),
+            &pl,
+            EYE
+        )); // past far
+        assert!(visible(
+            &boxed([-100.0, -100.0, -100.0], [100.0, 100.0, 100.0]),
+            &pl,
+            EYE
+        )); // around the eye
+            // Inside the far plane, but farther than the view distance: gone
+            // from the first corner past it, kept while any of it is nearer.
         let edge = |x: f32| boxed([x, -1.0, -4000.0], [x + 100.0, 1.0, -3990.0]);
-        assert!(!visible(&edge(3900.0), &pl, EYE) && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0]));
+        assert!(
+            !visible(&edge(3900.0), &pl, EYE)
+                && visible(&edge(3900.0), &pl, [0.0, 0.0, 0.0, 9000.0])
+        );
         assert!(visible(&edge(800.0), &pl, EYE));
         assert!(!visible(&[0.0; 8], &pl, EYE)); // empty
     }

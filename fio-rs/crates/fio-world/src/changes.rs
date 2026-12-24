@@ -68,7 +68,10 @@ impl<T> Changes<T> {
             id: self.id,
             at: self.first + self.rows.len() as u64,
         };
-        let at = was.at.checked_sub(self.first).filter(|_| was.id == self.id)?;
+        let at = was
+            .at
+            .checked_sub(self.first)
+            .filter(|_| was.id == self.id)?;
         self.rows.get(at as usize..)
     }
 }

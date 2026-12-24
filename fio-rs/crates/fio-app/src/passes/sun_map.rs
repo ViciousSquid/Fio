@@ -51,7 +51,11 @@ pub struct SunMap {
 fn depth_tex(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("sun shadow"),
-        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -88,7 +92,11 @@ impl SunMap {
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             }],
         });
@@ -112,13 +120,20 @@ impl SunMap {
                     })],
                 },
                 fragment: None,
-                primitive: wgpu::PrimitiveState { cull_mode: cull, ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: FORMAT,
                     depth_write_enabled: Some(true),
                     depth_compare: Some(wgpu::CompareFunction::Less),
                     stencil: Default::default(),
-                    bias: wgpu::DepthBiasState { constant, slope_scale, clamp: 0.0 },
+                    bias: wgpu::DepthBiasState {
+                        constant,
+                        slope_scale,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
@@ -171,7 +186,10 @@ impl SunMap {
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sun matrix"),
             layout: &layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ubuf.as_entire_binding(),
+            }],
         });
         let (tex, view) = depth_tex(device, 1);
         SunMap {
@@ -197,7 +215,15 @@ impl SunMap {
     /// `camera` in a world too wide for one map.
     pub fn update_frame(&mut self, camera: [f64; 3]) {
         let frame = match (self.want, self.frame_box) {
-            (Some(w), Some((lo, hi))) => Some(fio_app::hd::sun_frame(w.dir, lo, hi, lo.map(|v| v - 64.0), hi.map(|v| v + 64.0), w.size, Some(camera))),
+            (Some(w), Some((lo, hi))) => Some(fio_app::hd::sun_frame(
+                w.dir,
+                lo,
+                hi,
+                lo.map(|v| v - 64.0),
+                hi.map(|v| v + 64.0),
+                w.size,
+                Some(camera),
+            )),
             _ => None,
         };
         if frame != self.frame {
@@ -209,7 +235,13 @@ impl SunMap {
     /// Draw the map's brushes when the casters, the sun or its frame
     /// changed (`models`: the models pass's key). Whether it was drawn
     /// again: the models' meshes then go over it (`draw_sun_casters`).
-    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer, models: u64) -> bool {
+    pub fn prepare(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        pool: &CasterPool,
+        pool_buf: &wgpu::Buffer,
+        models: u64,
+    ) -> bool {
         let (Some(want), Some(frame)) = (self.want, self.frame) else {
             self.drawn = None;
             return false;
@@ -220,22 +252,36 @@ impl SunMap {
             self.bind_version += 1;
             self.drawn = None;
         }
-        let key = (pool.version, frame.matrix.map(f32::to_bits), want.size, models);
+        let key = (
+            pool.version,
+            frame.matrix.map(f32::to_bits),
+            want.size,
+            models,
+        );
         if self.drawn == Some(key) {
             return false;
         }
         self.drawn = Some(key);
         self.version += 1;
-        self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
+        self.queue
+            .write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
         // A model's entry in the pool is its marker box (the lamps' maps);
         // the sun takes its mesh instead.
-        let brushes: Vec<_> = pool.entries.iter().filter(|(_, e)| !e.model).map(|(k, _)| *k).collect();
+        let brushes: Vec<_> = pool
+            .entries
+            .iter()
+            .filter(|(_, e)| !e.model)
+            .map(|(k, _)| *k)
+            .collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
                 stencil_ops: None,
             }),
             ..Default::default()
@@ -266,7 +312,12 @@ impl SunMap {
         if let (Some(w), Some(f)) = (self.want, self.frame) {
             let size = w.size as f32;
             out[8..24].copy_from_slice(&f.matrix);
-            out[24..28].copy_from_slice(&[1.0 / size, size, (f.texel * 1.6) as f32, strength as f32]);
+            out[24..28].copy_from_slice(&[
+                1.0 / size,
+                size,
+                (f.texel * 1.6) as f32,
+                strength as f32,
+            ]);
         }
         out
     }

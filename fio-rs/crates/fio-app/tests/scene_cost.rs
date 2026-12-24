@@ -84,7 +84,11 @@ fn corners(s: &Scene, eye: &fio_sim::session::Eye) -> (f64, f64) {
     let mut chunks = ChunkBounds::default();
     chunks.update(s.pools.tables(), &[0..s.pools.tris.data.len()]);
     let cross = |a: [f64; 3], b: [f64; 3]| {
-        [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
     };
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let (e, f) = (eye.pos, eye.dir());
@@ -95,13 +99,21 @@ fn corners(s: &Scene, eye: &fio_sim::session::Eye) -> (f64, f64) {
     let (near, far, aspect) = (1.0, 8192.0, 16.0 / 9.0);
     let b = far / (near - far);
     let rows = [
-        [r[0] / aspect, r[1] / aspect, r[2] / aspect, -dot(r, e) / aspect],
+        [
+            r[0] / aspect,
+            r[1] / aspect,
+            r[2] / aspect,
+            -dot(r, e) / aspect,
+        ],
         [u[0], u[1], u[2], -dot(u, e)],
         [-f[0] * b, -f[1] * b, -f[2] * b, dot(f, e) * b + near * b],
         [f[0], f[1], f[2], -dot(f, e)],
     ];
     let vp: [f32; 16] = std::array::from_fn(|i| rows[i % 4][i / 4] as f32);
-    let (planes, at) = (planes_of(&vp), [e[0] as f32, e[1] as f32, e[2] as f32, far as f32]);
+    let (planes, at) = (
+        planes_of(&vp),
+        [e[0] as f32, e[1] as f32, e[2] as f32, far as f32],
+    );
     chunks.rows.iter().fold((0.0, 0.0), |n, c| {
         let seen = if visible(c, &planes, at) { c[3] } else { 0.0 };
         (n.0 + f64::from(c[3]), n.1 + f64::from(seen))

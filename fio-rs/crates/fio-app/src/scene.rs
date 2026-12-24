@@ -432,7 +432,11 @@ impl Pools {
         if let Some(m) = it.mesh.take() {
             it.colour = m.colour;
             let row = self.row(it, Self::on_3d(it));
-            let row = if m.corners.is_empty() { &[][..] } else { &[row] };
+            let row = if m.corners.is_empty() {
+                &[][..]
+            } else {
+                &[row]
+            };
             it.object = self.objects.place(it.object, row, |r| *r);
             let object = it.object.map_or(0, |s| s.start);
             it.faces = self
@@ -2300,9 +2304,8 @@ impl Scene {
     pub fn changed_casters(
         &self,
         seen: &mut Seen,
-    ) -> Option<
-        impl Iterator<Item = (u32, Option<&std::sync::Arc<crate::shadow_maps::Caster>>)> + '_,
-    > {
+    ) -> Option<impl Iterator<Item = (u32, Option<&std::sync::Arc<crate::shadow_maps::Caster>>)> + '_>
+    {
         let slots = self.casters.since(seen)?;
         Some(slots.iter().map(|&s| (s, self.shadow_caster(s))))
     }

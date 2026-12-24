@@ -255,7 +255,11 @@ impl Frame {
                 (512f64.log2() - if self.probe > 0.0 { 3.0 } else { 2.0 }) as f32,
                 (fio_app::hd::REFLECTION_MAX_LOD as f64).min(levels) as f32,
             ],
-            if self.probe > 0.0 { [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0] } else { [0.0, fx.ssr_steps as f32, 1.0, 0.0] },
+            if self.probe > 0.0 {
+                [1.0, fx.ssr_steps as f32, self.probe as f32, 0.0]
+            } else {
+                [0.0, fx.ssr_steps as f32, 1.0, 0.0]
+            },
             [indoor[0], indoor[1], indoor[2], 0.0],
             [fallback[0], fallback[1], fallback[2], 0.0],
             [thr as f32, (thr * 0.5).max(1e-3) as f32, 0.0, 0.0],
@@ -987,7 +991,13 @@ mod tests {
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let env = texture(&device, [1, 1], HDR, 1).create_view(&Default::default());
-        let mut post = Post::new(&device, HDR, OUT, env, crate::hd_env::noise_texture(&device, &queue));
+        let mut post = Post::new(
+            &device,
+            HDR,
+            OUT,
+            env,
+            crate::hd_env::noise_texture(&device, &queue),
+        );
         let all = Effects::new(&fio_app::hd::Look::default(), &fio_app::hd::HD_HIGH);
         let none = Effects {
             bloom: 0.0,

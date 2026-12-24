@@ -134,7 +134,12 @@ fn rows(a: &Atmosphere, time: f64, eye: [f64; 3]) -> [f32; 28] {
 }
 
 fn cloud(a: &Atmosphere) -> [f64; 4] {
-    [a.cloud_cover, a.cloud_softness, CLOUD_HEIGHT, 1.0 / CLOUD_SIZE]
+    [
+        a.cloud_cover,
+        a.cloud_softness,
+        CLOUD_HEIGHT,
+        1.0 / CLOUD_SIZE,
+    ]
 }
 
 /// The view's rows for the clouds' shadows (`U.cloud`, `U.cloud_off`: z
@@ -143,7 +148,11 @@ pub fn shadow_rows(a: Option<&Atmosphere>, strength: f64, time: f64) -> [f32; 8]
     let Some(a) = a else { return [0.0; 8] };
     let [x, z] = a.drift(time);
     let c = cloud(a);
-    let dark = if a.cloud_cover > 0.0 { a.cloud_shadows * strength } else { 0.0 };
+    let dark = if a.cloud_cover > 0.0 {
+        a.cloud_shadows * strength
+    } else {
+        0.0
+    };
     [c[0], c[1], c[2], c[3], x, z, dark, 0.0].map(|v| v as f32)
 }
 
@@ -184,7 +193,10 @@ impl Atmo {
                 count: None,
             }],
         });
-        let module = b.module("atmosphere", &format!("@group(3) @binding(0) var<uniform> atmo: Atmo;\n{SKY_WGSL}{DRAW}"));
+        let module = b.module(
+            "atmosphere",
+            &format!("@group(3) @binding(0) var<uniform> atmo: Atmo;\n{SKY_WGSL}{DRAW}"),
+        );
         let pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("atmosphere"),
             layout: Some(&b.layout("atmosphere", &[&own])),
@@ -211,9 +223,19 @@ impl Atmo {
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("atmosphere"),
             layout: &own,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() }],
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            }],
         });
-        Atmo { pipe, params, bind, seen: None, on: false, version: 0 }
+        Atmo {
+            pipe,
+            params,
+            bind,
+            seen: None,
+            on: false,
+            version: 0,
+        }
     }
 }
 
@@ -233,7 +255,8 @@ impl ScenePass for Atmo {
         if self.seen != Some(data) {
             self.seen = Some(data);
             self.version += 1;
-            s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
+            s.queue
+                .write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
             s.uploaded += 28 * 4;
         }
     }
@@ -300,7 +323,10 @@ impl EnvPipes {
         };
         let samp = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
         let layout = |entries: &[wgpu::BindGroupLayoutEntry]| {
-            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("environment map"), entries })
+            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("environment map"),
+                entries,
+            })
         };
         let sky_layout = layout(&[entry(0, UNIFORM), entry(1, tex), entry(2, samp)]);
         let mip_layout = layout(&[entry(0, tex), entry(1, samp)]);
@@ -346,7 +372,11 @@ impl EnvPipes {
             })
         };
         EnvPipes {
-            sky: pipe(format!("{MAP}{CLOUD_WGSL}{SKY_WGSL}"), "map_fs", &sky_layout),
+            sky: pipe(
+                format!("{MAP}{CLOUD_WGSL}{SKY_WGSL}"),
+                "map_fs",
+                &sky_layout,
+            ),
             mip: pipe(MIP.to_string(), "mip_fs", &mip_layout),
             picture: pipe(MIP.to_string(), "picture_fs", &mip_layout),
             sky_layout,
@@ -358,18 +388,38 @@ impl EnvPipes {
     }
 
     /// The sky `a` at `time`, seen from `eye`, into `map` and its levels.
-    pub fn draw(&self, d: &wgpu::Device, q: &crate::uploads::Queue, map: &wgpu::Texture, noise: &wgpu::TextureView, a: &Atmosphere, time: f64, eye: [f64; 3]) {
+    pub fn draw(
+        &self,
+        d: &wgpu::Device,
+        q: &crate::uploads::Queue,
+        map: &wgpu::Texture,
+        noise: &wgpu::TextureView,
+        a: &Atmosphere,
+        time: f64,
+        eye: [f64; 3],
+    ) {
         q.write_buffer(&self.params, 0, bytemuck::cast_slice(&rows(a, time, eye)));
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("environment map"),
             layout: &self.sky_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(noise) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.noise_samp) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.params.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(noise),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.noise_samp),
+                },
             ],
         });
-        let mut enc = d.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("environment map") });
+        let mut enc = d.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("environment map"),
+        });
         full(&mut enc, &level(map, 0), &self.sky, &bind);
         self.levels(d, &mut enc, map);
         q.submit([enc.finish()]);
@@ -377,9 +427,17 @@ impl EnvPipes {
 
     /// The display picture `from` as linear light into `map` and its levels
     /// (`SKY_FRAG`'s mode 2).
-    pub fn draw_picture(&self, d: &wgpu::Device, q: &crate::uploads::Queue, map: &wgpu::Texture, from: &wgpu::TextureView) {
+    pub fn draw_picture(
+        &self,
+        d: &wgpu::Device,
+        q: &crate::uploads::Queue,
+        map: &wgpu::Texture,
+        from: &wgpu::TextureView,
+    ) {
         let bind = self.one(d, from);
-        let mut enc = d.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("reflection map") });
+        let mut enc = d.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("reflection map"),
+        });
         full(&mut enc, &level(map, 0), &self.picture, &bind);
         self.levels(d, &mut enc, map);
         q.submit([enc.finish()]);
@@ -390,8 +448,14 @@ impl EnvPipes {
             label: Some("environment map level"),
             layout: &self.mip_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(from) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.linear) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(from),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.linear),
+                },
             ],
         })
     }
@@ -413,14 +477,22 @@ fn level(map: &wgpu::Texture, k: u32) -> wgpu::TextureView {
     })
 }
 
-fn full(enc: &mut wgpu::CommandEncoder, to: &wgpu::TextureView, pipe: &wgpu::RenderPipeline, bind: &wgpu::BindGroup) {
+fn full(
+    enc: &mut wgpu::CommandEncoder,
+    to: &wgpu::TextureView,
+    pipe: &wgpu::RenderPipeline,
+    bind: &wgpu::BindGroup,
+) {
     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("environment map"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: to,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
         })],
         ..Default::default()
     });

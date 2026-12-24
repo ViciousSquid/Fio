@@ -19,7 +19,9 @@
 //! group is rebuilt when its array is ([`Shadows::bind_version`]).
 
 use super::{ScenePass, Stage, Sync, View};
-use fio_app::shadow_maps::{self as sm, CasterPool, Drawn, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS};
+use fio_app::shadow_maps::{
+    self as sm, CasterPool, Drawn, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS,
+};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// One cube face's uniform (matrix, light), at the dynamic offset alignment.
@@ -115,10 +117,18 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
-fn depth_array(device: &wgpu::Device, size: u32, slots: u32) -> (wgpu::Texture, Vec<wgpu::TextureView>, wgpu::TextureView) {
+fn depth_array(
+    device: &wgpu::Device,
+    size: u32,
+    slots: u32,
+) -> (wgpu::Texture, Vec<wgpu::TextureView>, wgpu::TextureView) {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("shadow maps"),
-        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: slots * 6 },
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: slots * 6,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -144,7 +154,12 @@ fn depth_array(device: &wgpu::Device, size: u32, slots: u32) -> (wgpu::Texture, 
     (tex, layers, sample)
 }
 
-fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: size.max(16),
@@ -238,7 +253,12 @@ impl Shadows {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let block_buf = buffer(device, "shadow block", BLOCK_BYTES as u64, wgpu::BufferUsages::UNIFORM);
+        let block_buf = buffer(
+            device,
+            "shadow block",
+            BLOCK_BYTES as u64,
+            wgpu::BufferUsages::UNIFORM,
+        );
         let block = initial_block();
         queue.write_buffer(&block_buf, 0, &block);
         Shadows {
@@ -282,9 +302,18 @@ impl Shadows {
     /// The light group's entries for [`layout_entries`].
     pub fn bind_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
         [
-            wgpu::BindGroupEntry { binding: 2, resource: self.block_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.sample_view) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: self.block_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&self.sample_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&self.sampler),
+            },
         ]
     }
 
@@ -308,7 +337,12 @@ impl Shadows {
     /// Advanced's sun (`_env_sun_shadows`): its map while shadows are on
     /// and the sun has a strength (framed per view: `SunMap::update_frame`).
     pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
-        self.sun.want = want.filter(|_| self.enabled).map(|w| super::sun_map::SunWant { size: w.size.clamp(512, 8192), ..w });
+        self.sun.want = want
+            .filter(|_| self.enabled)
+            .map(|w| super::sun_map::SunWant {
+                size: w.size.clamp(512, 8192),
+                ..w
+            });
     }
 
     /// Write the block when it differs from what the buffer holds.
@@ -336,7 +370,12 @@ impl Shadows {
     fn upload_pool(&mut self) -> usize {
         let need = (self.pool.data.len() * 12) as u64;
         if need > self.pool_buf.size() {
-            self.pool_buf = buffer(&self.device, "shadow casters", need.next_power_of_two(), wgpu::BufferUsages::VERTEX);
+            self.pool_buf = buffer(
+                &self.device,
+                "shadow casters",
+                need.next_power_of_two(),
+                wgpu::BufferUsages::VERTEX,
+            );
             self.pool.upload_all();
         }
         let uploads = self.pool.take_uploads();
@@ -349,7 +388,9 @@ impl Shadows {
                 }
                 data.len()
             }
-            Some(ranges) => crate::uploads::write_ranges(&self.queue, &self.pool_buf, &self.pool.data, &ranges),
+            Some(ranges) => {
+                crate::uploads::write_ranges(&self.queue, &self.pool_buf, &self.pool.data, &ranges)
+            }
         }
     }
 }
@@ -392,7 +433,11 @@ impl ScenePass for Shadows {
         // The Effects' lights are packed among the entities' by thing slot
         // (`Gfx::sync_scene`): which there are moves the places after them.
         let fx = &scene.effects.lights;
-        let fx_same = fx.len() == self.fx_seen.len() && fx.iter().zip(&self.fx_seen).all(|((s, _), seen)| *s as usize == *seen);
+        let fx_same = fx.len() == self.fx_seen.len()
+            && fx
+                .iter()
+                .zip(&self.fx_seen)
+                .all(|((s, _), seen)| *s as usize == *seen);
         if self.lights_seen != Some(scene.lights_version) || !fx_same {
             self.lights_seen = Some(scene.lights_version);
             self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
@@ -402,7 +447,9 @@ impl ScenePass for Shadows {
                 let Some(row) = row else { continue };
                 let k = sm::packed_place(packed, &self.fx_seen, slot);
                 packed += 1;
-                let Some(filter) = scene.light_shadows.get(slot).copied().flatten() else { continue };
+                let Some(filter) = scene.light_shadows.get(slot).copied().flatten() else {
+                    continue;
+                };
                 self.lights.push(ShadowLight {
                     key: slot as u32,
                     packed: (k < PACKED).then_some(k),
@@ -446,8 +493,18 @@ impl ScenePass for Shadows {
                 let bits = t.class_bits(slot);
                 sm::is_model_caster(bits, t.hidden(slot)).then(|| {
                     // The marker box the 3D view draws for it (scene::thing_half).
-                    let half = if bits & ENT_MONSTER != 0 { [25.0, 50.0, 25.0] } else { [8.0; 3] };
-                    (slot as u32, t.pos(slot), t.model_recipe_id(slot), t.model_base_matrix(slot), half)
+                    let half = if bits & ENT_MONSTER != 0 {
+                        [25.0, 50.0, 25.0]
+                    } else {
+                        [8.0; 3]
+                    };
+                    (
+                        slot as u32,
+                        t.pos(slot),
+                        t.model_recipe_id(slot),
+                        t.model_base_matrix(slot),
+                        half,
+                    )
                 })
             }));
         }
@@ -466,7 +523,9 @@ impl ScenePass for Shadows {
     /// passes read.
     fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
         self.faces_drawn_last = 0;
-        self.sun_redrawn = self.sun.prepare(enc, &self.pool, &self.pool_buf, self.sun_models_key);
+        self.sun_redrawn = self
+            .sun
+            .prepare(enc, &self.pool, &self.pool_buf, self.sun_models_key);
         let mut block = initial_block();
         if !self.enabled {
             self.send_block(block);
@@ -490,7 +549,11 @@ impl ScenePass for Shadows {
         let default_size = self.default_size;
         let size_of = |l: &ShadowLight| sm::slot_size(l.filter, default_size);
         let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
-        let size = slots.iter().map(|&(k, _)| size_of(&light_of(k))).max().unwrap_or(1);
+        let size = slots
+            .iter()
+            .map(|&(k, _)| size_of(&light_of(k)))
+            .max()
+            .unwrap_or(1);
         let count = slots.iter().map(|&(_, s)| s as u32 + 1).max().unwrap_or(1);
         if self.ensure_array(size, count) {
             self.drawn = Default::default();
@@ -506,7 +569,10 @@ impl ScenePass for Shadows {
             }
             let w = size_of(&l) as f32;
             let at = PACKED * 4 + s * 16;
-            for (i, v) in [w, w / layer, l.filter[0], l.filter[1]].into_iter().enumerate() {
+            for (i, v) in [w, w / layer, l.filter[0], l.filter[1]]
+                .into_iter()
+                .enumerate()
+            {
                 block[at + i * 4..at + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
             }
         }
@@ -520,14 +586,21 @@ impl ScenePass for Shadows {
         for &(k, s) in &slots {
             let l = light_of(k);
             let size = size_of(&l);
-            let bits = [l.pos[0].to_bits(), l.pos[1].to_bits(), l.pos[2].to_bits(), l.radius.to_bits()];
+            let bits = [
+                l.pos[0].to_bits(),
+                l.pos[1].to_bits(),
+                l.pos[2].to_bits(),
+                l.radius.to_bits(),
+            ];
             let inputs = (self.pool.version, bits, size);
             if self.drawn[s].is_some() && self.reach[s] == Some(inputs) {
                 continue;
             }
             self.reach[s] = Some(inputs);
             let reach = l.far() as f64;
-            let casters = self.pool.in_reach([0, 1, 2].map(|a| l.pos[a] as f64), reach);
+            let casters = self
+                .pool
+                .in_reach([0, 1, 2].map(|a| l.pos[a] as f64), reach);
             let next = Drawn::of(&self.pool, &l, size, &casters);
             let faces = match &self.drawn[s] {
                 None => [true; 6],
@@ -542,7 +615,14 @@ impl ScenePass for Shadows {
             for r in &runs {
                 args.extend([r.end - r.start, 1, r.start, 0]);
             }
-            jobs.push(Job { slot: s, light: l, size, faces, first, count: runs.len() as u32 });
+            jobs.push(Job {
+                slot: s,
+                light: l,
+                size,
+                faces,
+                first,
+                count: runs.len() as u32,
+            });
         }
         if jobs.is_empty() {
             return;
@@ -550,9 +630,15 @@ impl ScenePass for Shadows {
         if !args.is_empty() {
             let need = (args.len() * 4) as u64;
             if need > self.args_buf.size() {
-                self.args_buf = buffer(&self.device, "shadow draws", need.next_power_of_two(), wgpu::BufferUsages::INDIRECT);
+                self.args_buf = buffer(
+                    &self.device,
+                    "shadow draws",
+                    need.next_power_of_two(),
+                    wgpu::BufferUsages::INDIRECT,
+                );
             }
-            self.queue.write_buffer(&self.args_buf, 0, bytemuck::cast_slice(&args));
+            self.queue
+                .write_buffer(&self.args_buf, 0, bytemuck::cast_slice(&args));
         }
         for job in &jobs {
             // Its six faces in one write (the light's alone: the same for a
@@ -561,10 +647,16 @@ impl ScenePass for Shadows {
             let mut rows = vec![0.0f32; (FACE_STRIDE as usize / 4) * 6];
             for (face, row) in rows.chunks_exact_mut(FACE_STRIDE as usize / 4).enumerate() {
                 row[..16].copy_from_slice(&sm::face_view_proj(job.light.pos, far, face));
-                row[16..20].copy_from_slice(&[job.light.pos[0], job.light.pos[1], job.light.pos[2], far]);
+                row[16..20].copy_from_slice(&[
+                    job.light.pos[0],
+                    job.light.pos[1],
+                    job.light.pos[2],
+                    far,
+                ]);
             }
             let at = FACE_STRIDE * (job.slot * 6) as u64;
-            self.queue.write_buffer(&self.face_buf, at, bytemuck::cast_slice(&rows));
+            self.queue
+                .write_buffer(&self.face_buf, at, bytemuck::cast_slice(&rows));
         }
         for job in &jobs {
             for face in 0..6 {
@@ -577,7 +669,10 @@ impl ScenePass for Shadows {
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.layers[job.slot * 6 + face],
-                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
                         stencil_ops: None,
                     }),
                     ..Default::default()
@@ -588,7 +683,11 @@ impl ScenePass for Shadows {
                 pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(0, 0, job.size, job.size);
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.face_bind, &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32]);
+                pass.set_bind_group(
+                    0,
+                    &self.face_bind,
+                    &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32],
+                );
                 pass.set_vertex_buffer(0, self.pool_buf.slice(..));
                 pass.multi_draw_indirect(&self.args_buf, job.first as u64 * 16, job.count);
             }
