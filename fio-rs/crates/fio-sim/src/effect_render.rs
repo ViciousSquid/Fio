@@ -40,6 +40,8 @@
 //!   last bit for about one value in seven -- and the flicker multiplies it
 //!   by 43758.5 and keeps the fraction.
 
+use std::collections::{HashMap, HashSet};
+
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_math::det;
@@ -523,6 +525,8 @@ pub struct EffectRender {
     pub pos: [f32; 3],
     /// `hidden` (`bool(props.get('hidden'))`): not drawn (it still lights).
     pub hidden: bool,
+    /// Switched off by the streaming: out of everything, as a Light is.
+    pub parked: bool,
     pub look: EffectLook,
     /// `effect_type` (the family), `effect_lifetime`, `effect_spawn_time`
     /// (the clock origin for an Effect with no playback start),
@@ -574,6 +578,10 @@ impl EffectRender {
 #[derive(Debug, Default)]
 pub struct EffectTable {
     pub rows: Vec<EffectRender>,
+    /// The rows that are not parked, in order: all a frame goes over; and the
+    /// row of each Effect by its thing slot.
+    live: Vec<u32>,
+    by_slot: HashMap<u32, u32>,
     /// The render clock's origin (`_CLOCK_ORIGIN`): an Effect with no
     /// playback start animates from it.
     pub origin: f64,
@@ -610,39 +618,53 @@ impl EffectTable {
     ) -> bool {
         let t = &world.things;
         let mut moved = false;
-        let mut full = changed.is_none() || self.epoch != Some(world.epoch);
-        if let (false, Some(slots)) = (full, changed) {
-            // An Effect came or went (a blast's fireball spawned, a burnt
-            // one removed): the rows are read again, keeping the execution
-            // state of those that stay.
-            full = slots.iter().any(|&s| {
-                let live = t
-                    .slot_row(s)
-                    .filter(|&r| &*t.kind[r] == EFFECT_KIND)
-                    .map(|r| t.handle(r));
-                let known = self
-                    .rows
-                    .iter()
-                    .any(|o| o.thing.slot == s && Some(o.thing) == live);
-                match live {
-                    Some(_) => !known,
-                    None => self.rows.iter().any(|o| o.thing.slot == s),
-                }
+        let effect = |r: &usize| &*t.kind[*r] == EFFECT_KIND;
+        // An Effect came or went (a blast's fireball spawned, a burnt one
+        // removed), or the things' order may be another: the rows are laid
+        // out again, those that stay as they are.
+        let full = self.epoch != Some(world.epoch)
+            || changed.is_none_or(|slots| {
+                slots.iter().any(|&s| {
+                    let live = t.slot_row(s).filter(effect).map(|r| t.handle(r));
+                    live != self.row_of(s).map(|o| o.thing)
+                })
             });
-        }
         if full {
+            // Every thing is looked at the first time alone.
+            let known = changed.filter(|_| self.epoch.is_some());
+            let found: Vec<usize> = match known {
+                Some(slots) => {
+                    let held = self.rows.iter().map(|o| o.thing.slot);
+                    let slots = held.chain(slots.iter().copied());
+                    let mut found: Vec<usize> =
+                        slots.filter_map(|s| t.slot_row(s).filter(effect)).collect();
+                    found.sort_unstable();
+                    found.dedup();
+                    found
+                }
+                None => (0..t.len()).filter(effect).collect(),
+            };
+            fio_prof::count::rows(known.map_or(t.len(), |_| found.len()));
+            let touched: Option<HashSet<u32>> = known.map(|k| k.iter().copied().collect());
             self.epoch = Some(world.epoch);
-            let mut rows = Vec::new();
-            for r in 0..t.len() {
-                if &*t.kind[r] != EFFECT_KIND {
+            let mut rows = Vec::with_capacity(found.len());
+            for r in found {
+                let h = t.handle(r);
+                let old = self.row_of(h.slot).filter(|o| o.thing == h);
+                let stands = |_: &&EffectRender| {
+                    let touched = touched.as_ref();
+                    touched.is_some_and(|touched| !touched.contains(&h.slot))
+                };
+                if let Some(old) = old.filter(stands) {
+                    rows.push(old.clone());
                     continue;
                 }
-                let h = t.handle(r);
                 let p = t.pos[r];
                 let row = EffectRender {
                     thing: h,
                     pos: [p.x as f32, p.y as f32, p.z as f32],
                     hidden: t.hidden(r),
+                    parked: t.is_parked(r),
                     look: EffectLook::of(&t.props[r]),
                     family: 0,
                     lifetime: 0.5,
@@ -655,7 +677,7 @@ impl EffectTable {
                     light_intensity: 0.0,
                 };
                 // Keep the execution state of a row that was there.
-                let row = match self.rows.iter().find(|o| o.thing == h) {
+                let row = match old {
                     Some(old) => EffectRender {
                         family: old.family,
                         lifetime: old.lifetime,
@@ -676,6 +698,8 @@ impl EffectTable {
             if rows != self.rows {
                 moved = true;
                 self.rows = rows;
+                let slots = self.rows.iter().zip(0u32..);
+                self.by_slot = slots.map(|(o, i)| (o.thing.slot, i)).collect();
             }
             self.store_generation = None;
         } else if let Some(slots) = changed {
@@ -685,27 +709,39 @@ impl EffectTable {
                     continue;
                 }
                 let h = t.handle(r);
-                let Some(row) = self.rows.iter_mut().find(|o| o.thing == h) else {
+                let Some(&at) = self.by_slot.get(&s) else {
+                    continue;
+                };
+                let Some(row) = self.rows.get_mut(at as usize).filter(|o| o.thing == h) else {
                     continue;
                 };
                 let p = t.pos[r];
                 let pos = [p.x as f32, p.y as f32, p.z as f32];
                 let look = EffectLook::of(&t.props[r]);
                 let hidden = t.hidden(r);
-                if row.pos != pos || row.look != look || row.hidden != hidden {
+                let parked = t.is_parked(r);
+                let same = (row.hidden, row.parked) == (hidden, parked);
+                if row.pos != pos || row.look != look || !same {
                     row.pos = pos;
                     row.look = look;
-                    row.hidden = hidden;
+                    (row.hidden, row.parked) = (hidden, parked);
                     moved = true;
                     self.store_generation = None;
                 }
             }
         }
+        if moved {
+            let rows = self.rows.iter().zip(0u32..);
+            self.live = rows.filter(|(r, _)| !r.parked).map(|(_, i)| i).collect();
+        }
         match store {
             Some(store) => {
                 if self.store_generation != Some(store.generation) {
                     self.store_generation = Some(store.generation);
-                    for row in &mut self.rows {
+                    // (A parked one's is read when it comes back.)
+                    fio_prof::count::rows(self.live.len());
+                    for &at in &self.live {
+                        let row = &mut self.rows[at as usize];
                         let Some(s) = store.row(row.thing) else {
                             // A row the store does not hold keeps what the
                             // resolve gave it.
@@ -759,15 +795,25 @@ impl EffectTable {
         row.active = row.family != FAMILY_EXPLOSION;
     }
 
+    fn row_of(&self, slot: u32) -> Option<&EffectRender> {
+        self.rows.get(*self.by_slot.get(&slot)? as usize)
+    }
+
+    /// The rows that are not parked.
+    pub fn live(&self) -> impl Iterator<Item = &EffectRender> + '_ {
+        fio_prof::count::rows(self.live.len());
+        self.live.iter().map(|&i| &self.rows[i as usize])
+    }
+
     /// Whether any Effect is drawn (the passes have work).
     pub fn any_alive(&self) -> bool {
-        self.rows.iter().any(|r| r.alive)
+        self.live().any(|r| r.alive)
     }
 
     /// Whether the frame's state moves with the clock: an explosion playing
     /// or a fire burning (its flicker, its animation).
     pub fn animating(&self) -> bool {
-        self.rows.iter().any(|r| r.alive)
+        self.live().any(|r| r.alive)
     }
 
     /// `_advance_effects(effect_runtime)` at `now`: each row's elapsed time,
@@ -782,11 +828,10 @@ impl EffectTable {
         // and the frozen Preview stands aside while it does.
         let playing_any = !runtime
             && self
-                .rows
-                .iter()
+                .live()
                 .any(|r| r.family == FAMILY_EXPLOSION && r.active);
-        let mut frame: Vec<(f32, Option<bool>, bool)> = Vec::with_capacity(self.rows.len());
-        for row in &self.rows {
+        let mut frame: Vec<(f32, Option<bool>, bool)> = Vec::with_capacity(self.live.len());
+        for row in self.live() {
             let explosion = row.family == FAMILY_EXPLOSION;
             let lifetime = row.lifetime.max(0.01);
             frame.push(if runtime {
@@ -817,7 +862,8 @@ impl EffectTable {
                 f.1 = None;
             }
         }
-        for (row, (elapsed, explosion_active, preview)) in self.rows.iter_mut().zip(frame) {
+        for (&at, (elapsed, explosion_active, preview)) in self.live.iter().zip(frame) {
+            let row = &mut self.rows[at as usize];
             let explosion = row.family == FAMILY_EXPLOSION;
             let lifetime = row.lifetime.max(0.01);
             // The light: an explosion's flash while it plays; a fire's flicker.
@@ -873,8 +919,7 @@ impl EffectTable {
     /// first (`None`: in row order).
     pub fn explosion_rows(&self, camera_xz: Option<(f64, f64)>) -> Vec<[f32; EXPLOSION_FLOATS]> {
         let mut rows: Vec<[f32; EXPLOSION_FLOATS]> = self
-            .rows
-            .iter()
+            .live()
             .filter(|r| r.family == FAMILY_EXPLOSION && r.alive && !r.hidden)
             .map(|r| {
                 let [x, y, z] = r.pos;
@@ -928,8 +973,7 @@ impl EffectTable {
         camera_xz: Option<(f64, f64)>,
     ) -> Vec<[f32; PARTICLE_FLOATS]> {
         let mut out: Vec<&EffectRender> = self
-            .rows
-            .iter()
+            .live()
             .filter(|r| r.look.emitter != 0 && !r.hidden)
             .filter(|r| {
                 if r.family == FAMILY_EXPLOSION {
@@ -1005,8 +1049,7 @@ impl EffectTable {
     /// nearer than `HAZE_DISTANCE` across the floor, in row order.
     pub fn haze_rows(&self, camera_xz: Option<(f64, f64)>) -> Vec<[f32; HAZE_FLOATS]> {
         let reach = (HAZE_DISTANCE * HAZE_DISTANCE) as f32;
-        self.rows
-            .iter()
+        self.live()
             .filter(|r| r.family == FAMILY_FIRE && r.alive && r.look.haze && !r.hidden)
             .filter(|r| match camera_xz {
                 None => true,

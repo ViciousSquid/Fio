@@ -22,7 +22,6 @@ const UNMENDED: &[(&str, &str, &str)] = &[
     ("brush poses", "", "as it was found"),
     ("draw", "", "as it was found"),
     ("editor streaming", "", "as it was found"),
-    ("effects", "", "as it was found"),
     ("entity table", "", "as it was found"),
     ("gui screens", "", "as it was found"),
     ("marks", "", "as it was found"),
