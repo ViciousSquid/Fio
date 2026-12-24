@@ -66,6 +66,11 @@ impl Filed {
         })
     }
 
+    /// How many slots are under `word`; `all` as for [`Filed::under`].
+    pub fn count<'a>(&self, word: &str, all: impl Iterator<Item = (u32, &'a str)>) -> usize {
+        self.table(all).slots.get(word).map_or(0, BTreeSet::len)
+    }
+
     /// The slots under `word`; `all`: every slot and its word, read the
     /// first time.
     pub fn under<'a>(

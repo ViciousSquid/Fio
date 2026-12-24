@@ -203,6 +203,26 @@ play_big_map -- --ignored --nocapture`, five repeats.
 In the first press about 270 ms on each of the four threads is "model
 prefetch": the models read and prepared.
 
+**Only what is near is set up.** The figures above are from before a Big
+World left its far bodies and model collision to be made as the player comes
+near (`fio-sim/src/approach.rs`). Before and after, in turn, with 800 monsters
+(`cargo test --release -p fio-diff --test monster_scale
+play_start_cost -- --ignored --nocapture`, three rounds of 15 presses, 4
+threads):
+
+| | before, ms | after, ms |
+|---|---|---|
+| Office, later F5, median of each round | 43.1–45.0 | 31.9–34.1 |
+| Office, later F5, quickest press of each round | 41.9–42.8 | 30.1–32.1 |
+| Office, first F5, each round | 288–306 | 242–261 |
+| `spread`, later F5, median of each round | 5.7–5.9 | 5.7–5.9 |
+
+Walking the whole office map then costs no more a tick: with each tick timed
+at its quickest of 8 runs (`RUNS=8 WORKERS=1 SCENES=office`,
+`whole_tick_cost`, three rounds), the worst is 2.78–2.94 ms before and
+2.73–2.80 after, p99 1.54–1.73 and 1.58–1.61, the mean 0.63–0.64 and
+0.62–0.63 ms.
+
 ### Loading and saving
 
 | | median | spread | from |
@@ -511,31 +531,32 @@ and no renderer behind it, so **nothing drawn is in these figures**. ms:
 
 | A frame of the editor | Before | After |
 |---|---|---|
-| At rest; flying the camera | 0.48; 0.48 | 0.36; 0.43 |
-| Dragging a brush, each mouse move | 23.0 | 0.93 |
-| Dragging 200 things | 25.2 | 2.4 |
-| A property written | 23.7 | 0.84 |
-| The same, of the object selected | 40.6 | 1.5 |
-| The same, with the console on show | 31.1 | 1.1 |
-| The same, with a search typed in the hierarchy | 19.8 | 1.1 |
-| A name written | 32.4 | 0.81 |
-| The same, the hierarchy A to Z | 39.0 | 18 |
-| A letter typed in the hierarchy's search | 19.9 | 13 |
-| Another object selected | 18.8 | 3.1 |
-| A property written, `showcollision all` on | 30.8 | 12 |
-| A thing deleted, or that undone | not measured | 21 |
+| At rest; flying the camera | 0.48; 0.48 | 0.30; 0.38 |
+| Dragging a brush, each mouse move | 23.0 | 0.88 |
+| Dragging 200 things | 25.2 | 2.2 |
+| A property written | 23.7 | 0.69 |
+| The same, of the object selected | 40.6 | 1.0 |
+| The same, with the console on show | 31.1 | 0.70 |
+| The same, with a search typed in the hierarchy | 19.8 | 0.67 |
+| A name written | 32.4 | 0.69 |
+| The same, the hierarchy A to Z | 39.0 | 15 |
+| A letter typed in the hierarchy's search | 19.9 | 9.2 |
+| Another object selected | 18.8 | 2.0 |
+| A property written, `showcollision all` on | 30.8 | 4.8 |
+| A thing deleted, or that undone | not measured | 14 |
 
 | One call | Before | After |
 |---|---|---|
-| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.03 |
+| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.02 |
 | What a 2D click may take | 1.19 | 0.04 |
-| The nearest object of a 3D click | 0.95 | 0.11 |
-| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.20, 0.10, 0.06 |
-| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.8, 3.3, 2.0 |
-| Delete, undo, redo of 1,000 things | 140, 137, 138 | 11, 6.2, 8.4 |
+| The nearest object of a 3D click | 0.95 | 0.10 |
+| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.24, 0.10, 0.06 |
+| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.3, 2.5, 1.5 |
+| Delete, undo, redo of 1,000 things | 140, 137, 138 | 7.0, 4.5, 5.5 |
 
-"After" is of a later sitting, in which the container was slower: solving every
-brush, which has not changed, took 3.1 ms and not 2.4.
+"After" is of a later sitting and has the rest of this file's work of the day in
+it, which "before" has not. The container was as quick both times: solving
+every brush, which has not changed, took 2.4 and 2.5 ms.
 
 What was done, each held by a test that makes edits at random and compares
 with everything read anew (or, for the stores, with one after another):
@@ -557,8 +578,8 @@ with everything read anew (or, for the stores, with one after another):
   (`World::remove_brushes`, `insert_brushes_at` and their like for things).
 * **Movers** are posed from a list of the brushes that can move. This hardly
   shows: 0.018 against 0.026 to 0.041 ms in the 99th of 100 Play frames.
-* **Names, groups and types** are asked of the stores (`named`, `grouped`, and
-  `of_kind` over a byte a thing): the GUI screens' conditions, a copy's new name, the PlayerStarts
+* **Names, groups and types** are looked up in the stores (`named`, `grouped`,
+  `of_kind`): the GUI screens' conditions, a copy's new name, the PlayerStarts
   asked for five times an edit, what moves with a group.
 * **Picking** goes by the bounds index and dense columns; a record is opened of
   what is hit.
@@ -733,7 +754,8 @@ any change to the simulation.
    writes the far cells out at F5.
 2. **The office map from file to drawable: 3.4 s**, of which reading the
    file into a World is 0.33 s. The rest is models and textures.
-3. **First F5: 422 ms**, most of it model prefetch; and the things the
+3. **First F5**, most of it model prefetch, which most of the office map's
+   models are near enough to the start to need; and the things the
    review found read or decoded twice (`REVIEW.md`, "Left alone").
 4. **Entity tables of small maps taking 0.1 to 0.5 s** (_SHOWCASE,
    Wet_Decal_Test, Topdown_example, Elevator_Test).

@@ -1060,6 +1060,38 @@ mod tests {
     }
 
     #[test]
+    fn a_kind_few_things_are_of_is_found_by_its_list() {
+        let rec = |kind: &str| {
+            let rec = format!(r#"{{"type": "{kind}", "pos": [0, 0, 0], "properties": {{}}}}"#);
+            parse(&rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        for i in 0..200 {
+            w.add_thing_record(&rec(if i % 70 == 5 { "path_node" } else { "light" }));
+        }
+        let check = |w: &World| {
+            for kind in [
+                crate::Kind::PathNode,
+                crate::Kind::Light,
+                crate::Kind::Other,
+            ] {
+                let t = &w.things;
+                let rows: Vec<usize> = (0..t.len()).filter(|&r| t.kinds[r] == kind).collect();
+                assert_eq!(t.of_kind(kind).collect::<Vec<_>>(), rows, "{kind:?}");
+            }
+        };
+        check(&w);
+        assert_eq!(w.things.of_kind(crate::Kind::PathNode).count(), 3);
+        w.insert_thing_record_at(20, &rec("path_node"));
+        check(&w);
+        w.replace_thing_record(w.things.handle(20), &rec("somebodys_own"));
+        w.replace_thing_record(w.things.handle(90), &rec("path_node"));
+        check(&w);
+        w.remove_things(&[w.things.handle(5), w.things.handle(3), w.things.handle(90)]);
+        check(&w);
+    }
+
+    #[test]
     fn a_shared_id_passes_to_the_next_holder() {
         let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}, {"pos": [9, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "a"}, "io_connections": []}]}"#;
         let mut w = World::from_level(&parse(src).unwrap()).unwrap();

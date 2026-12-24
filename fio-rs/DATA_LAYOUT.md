@@ -170,13 +170,19 @@ on purpose.
 16. **A brush hidden, shown or moved is put in its place in the grid**
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
     which entries were made anew. More than sixteen, or anything but a solid
-    that never moves, and all are filed as before.
+    that never moves, and all are filed as before; so they are, once, for the
+    first brush after scenery was added on a Big World's approach (number 18).
 17. **A mover that moved is one row** (`MoverRuntime::moved_since`), not every
     mover of the map.
-18. **The editor's lists follow the journals object by object**, and many
+18. **What a Big World has yet to make waits in lists by cell**
+    (`fio-sim/src/approach.rs`): physics bodies, and scenery whose collision
+    comes from its model. The cells in reach are looked up when a player
+    crosses a border; what else came in is the streaming's own list
+    (`Streaming::take_entered`). Nothing goes over what waits elsewhere.
+19. **The editor's lists follow the journals object by object**, and many
     objects are removed or put back in one pass over the columns. See "The
     editor's loops", and PERFORMANCE.md, "The editor over a large map".
-19. **A write brings only its own columns in step.** Writing one key of an
+20. **A write brings only its own columns in step.** Writing one key of an
     object read several others for the columns made from them. The stores
     look at the key written, and the session's log hands on which keys it
     found changed (`World::commit_thing_keys`, `commit_brush_keys`).
@@ -548,8 +554,7 @@ look at every record over random edits:
 
 | Table | Written by | Says |
 |---|---|---|
-| `named`, `grouped` of the stores (`fio_world::filed`) | the stores' own writes, once somebody has asked | who has a name, a group |
-| `kinds` (`fio_world::Kind`), asked by `of_kind` | the stores' own writes | what a thing is |
+| `named`, `grouped`, `of_kind` of the stores (`fio_world::filed`) | the stores' own writes, once somebody has asked | who has a name, a group; which things are of a kind |
 | `flags`: `HIDDEN_ITSELF`, `LOCKED`, `PIECE`, `MOVER` | the stores' own writes | what a pick or a list leaves out or takes |
 | `BoundsIndex` (`bounds`, cells, `reach`) | its `refresh`, by the journals | where a brush is; how far from its place an entity can be hit |
 | `hierarchy::Objects`, the `Outline`'s node of each slot | `Outline::refresh` | the tree |
@@ -568,6 +573,12 @@ else changed. A loop over a dense column was timed against keeping a list
 | 10,000 | 22 | 0.64, 0.14 | 5.4 | 1.3, 0.13 |
 | 100,000 | 226 | 2.8, 0.23 | 42 | 7.6, 0.16 |
 
+`of_kind` keeps the list: an edit asks it some 90 times on the office map, the
+GUI screens' conditions most of them, and the loop over `kinds` made that
+9.4 of an edit's 15.5 million instructions. A kind that is more than
+one in 16 of the things is found by the loop all the same: every monster, each
+tick, for the AI.
+
 The list is the quicker to ask and is paid for at every write or move, in Play
 too. The loops below are asked once a click. At 10,000 objects the list pays
 only where fewer than about 150 moves (30 writes) come between two clicks. The
@@ -580,7 +591,6 @@ brushes.
 |---|---|---|---|
 | `pick.rs` `candidates_2d_indexed` | places and `reach` of the things | 10,165 | a 2D click |
 | `pick.rs` `objects_in_rect_indexed` | places of the things | 10,165 | a marquee let go |
-| `ThingStore::of_kind` | `kinds`, a byte a thing | 10,165 | what an edit or a page asks of the PlayerStarts, portals, path nodes, decals |
 | `pick.rs` `ray_hits` | types and places of the things | 10,165 | a 3D click |
 | `handles.rs` `snap_target` | places | 19,571 | each move while a wire is drawn (Ctrl+K) |
 | `convert.rs` `brush_at_2d_of` | places and sizes of the brushes | 9,406 | a right click in a 2D view |
@@ -614,12 +624,12 @@ which were most of it, are now kept until a brush or the view moves.
 | `entity_table.rs` `begin_frame` | every thing, when one comes or goes | 10,300,000 | A table by slot, not by row (`fio-sim`) |
 | `streaming/editor.rs` `frame` | every thing's type, when one comes or goes | 9,500,000 | `ThingStore::kinds` in `switch_row`, which reads the type's text (`fio-sim`'s streaming, being changed by others) |
 | `gui_screens.rs` `pose` | every thing's place, when one comes or goes | 2,500,000 | Goes with the entity table's rows |
-| `collision_ui.rs` `sync_collision_overlay` | every thing's revision each frame, every model's lines at an edit, while `showcollision` is on | (0.6 ms; 7 to 11 ms) | The journals, and a span of the buffer for each |
-| `view_links.rs` `wires_of`, `link.rs` `wires_of` | every record, once an object is picked | (9 to 13 ms) | `Links` and `Targets` know it; the words need the records of those alone |
+| `collision_ui.rs` `sync_collision_overlay` | every thing's revision each frame, every model's lines at an edit, while `showcollision` is on | (0.45 ms; 4 ms) | The journals, and a span of the buffer for each |
+| `view_links.rs` `wires_of`, `link.rs` `wires_of` | every record, once an object is picked | (9 ms) | `Links` and `Targets` know it; the words need the records of those alone |
 | `io_ui.rs` `all_entity_names`, `target_menu` | every record, when the connection dialog opens | not measured | The names from `filed`, once it lists them |
 | `logic_graph.rs` | every record, at an edit while its window is open | not measured | As the hierarchy |
 
-One thing deleted or put back is therefore a frame of 21 ms on this map.
+One thing deleted or put back is therefore a frame of 14 ms on this map.
 
 What a command says of the whole map goes over the whole map: Select All, Unhide
 All, Isolate, Select Inside, the reports, saving. So does the first look after a

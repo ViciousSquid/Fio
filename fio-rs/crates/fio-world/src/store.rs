@@ -49,9 +49,19 @@ fn word<'a>(rec: &'a Map, key: &str) -> &'a str {
     }
 }
 
+/// A look at one row's kind is this many times quicker than one entry of a
+/// list of slots, sorted into rows (`editor_cost_loops`: 0.5 and 8 ns).
+const LIST_PAYS: usize = 16;
+
+/// The word a kind is filed under.
+fn kind_word(kind: Kind) -> &'static str {
+    kind.token().unwrap_or(ODD)
+}
+
 /// The key of an object's group (`brush_groups.GROUP_KEY`).
 const GROUP: &str = "brush_group";
-/// Where names and groups that are no text are filed.
+/// Where names and groups that are no text are filed, and kinds the engine
+/// has no name for.
 const ODD: &str = "\0";
 
 fn flag(rec: &Map, key: &str) -> bool {
@@ -499,6 +509,8 @@ pub struct ThingStore {
     pub kind: Vec<Box<str>>,
     /// The same as a number, for whoever goes over many of them.
     pub kinds: Vec<Kind>,
+    /// The things of each, by the kind's token ([`ThingStore::of_kind`]).
+    of_kinds: Filed,
     /// Counts the things that have been made another kind where they stand
     /// (the editor's Convert): with `World::thing_epoch`, whether a list of
     /// the things of one kind is still right.
@@ -672,10 +684,20 @@ impl ThingStore {
         };
         thing_parked(thing_flags_of(&self.props[row]), parked)
     }
-    /// The rows of the things of a kind the engine knows.
-    pub fn of_kind(&self, kind: Kind) -> impl DoubleEndedIterator<Item = usize> + '_ {
-        let rows = self.kinds.iter().enumerate();
-        rows.filter(move |(_, k)| **k == kind).map(|(r, _)| r)
+    /// The rows of the things of a kind the engine knows, ascending: from
+    /// the list of them, or, when they are many of the things there are, by
+    /// a look at every row's kind ([`LIST_PAYS`]).
+    pub fn of_kind(&self, kind: Kind) -> impl DoubleEndedIterator<Item = usize> {
+        let all = || {
+            let all = self.kinds.iter().enumerate();
+            all.map(|(r, k)| (self.slots.handle(r).slot, kind_word(*k)))
+        };
+        let word = kind_word(kind);
+        let rows = match self.of_kinds.count(word, all()) * LIST_PAYS > self.len() {
+            true => (0..self.len()).filter(|&r| self.kinds[r] == kind).collect(),
+            false => self.rows_of(self.of_kinds.under(word, all())),
+        };
+        rows.into_iter()
     }
     /// Whether `h` is there, and of that kind.
     pub fn is_a(&self, h: Handle, kind: Kind) -> bool {
@@ -684,7 +706,10 @@ impl ThingStore {
     pub(crate) fn set_kind(&mut self, row: usize, kind: &str) {
         let token = type_token(kind);
         if *self.kind[row] != *token {
-            self.kinds[row] = Kind::of(&token);
+            let kind = Kind::of(&token);
+            let slot = self.slots.handle(row).slot;
+            self.of_kinds.note(slot, || kind_word(kind));
+            self.kinds[row] = kind;
             self.kind[row] = token.into();
             self.rekinded += 1;
         }
@@ -723,7 +748,9 @@ impl ThingStore {
         self.shape.push(shape);
         self.away.push(false);
         let kind = type_token(kind);
-        self.kinds.push(Kind::of(&kind));
+        let of = Kind::of(&kind);
+        self.of_kinds.note(h.slot, || kind_word(of));
+        self.kinds.push(of);
         self.kind.push(kind.into());
         self.pos.push(DVec3::from_array(into_world(pos.to_array())));
         self.ids
@@ -766,6 +793,7 @@ impl ThingStore {
     /// it needs.
     pub(crate) fn remove_rows(&mut self, hs: &[Handle], rows: &[usize], journal: &mut Journal) {
         for h in hs {
+            self.of_kinds.note(h.slot, || "");
             self.named.note(h.slot, || "");
             self.groups.note(h.slot, || "");
         }

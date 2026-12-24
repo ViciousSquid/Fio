@@ -231,13 +231,10 @@ fn what_is_filed_is_what_every_record_says() {
             assert_eq!(bs.grouped(n), rows(&bs.records), "{step} {n}");
             assert_eq!(ts.grouped(n), rows(&ts.props), "{step} {n}");
         }
-        for k in ["light", "pathnode", "monster"] {
-            let rows: Vec<usize> = (0..ts.len()).filter(|&r| *ts.kind[r] == *k).collect();
-            assert_eq!(
-                ts.of_kind(Kind::of(k)).collect::<Vec<_>>(),
-                rows,
-                "{step} {k}"
-            );
+        for k in [Kind::Light, Kind::PathNode, Kind::Monster, Kind::Other] {
+            let of = |r: &usize| Kind::of(&ts.kind[*r]) == k;
+            let rows: Vec<usize> = (0..ts.len()).filter(of).collect();
+            assert_eq!(ts.of_kind(k).collect::<Vec<_>>(), rows, "{step} {k:?}");
         }
         for r in 0..bs.len() {
             let rec = &bs.records[r];

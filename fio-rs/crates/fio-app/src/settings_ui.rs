@@ -1027,10 +1027,7 @@ fn advanced_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     b.combo(rest, "Renderer", "anisotropy");
 
     let row = rows.row(CHECK_H);
-    let vw = 22.0 + 6.0 + b.text_w("Enable V-Sync") + 8.0;
-    let c = columns(row, &[Some(vw), None], 0.0);
-    b.check(c[0], "Display", "vsync");
-    b.check(c[1], "Kiosk", "native_surface");
+    b.check(row, "Display", "vsync");
 
     let g = rows.row(group_h(COMBO_H));
     group_frame(b.ui, g, "Window Mode (Fullscreen Mode F1)", qt::p().border);

@@ -625,6 +625,11 @@ impl App {
                 latency_ms: (at - began).as_secs_f64() * 1000.0,
                 serial,
             });
+            let fps = self.tools.stats.fps_shown();
+            self.play_hud.fps = fps;
+            if self.sysmon.on {
+                self.sysmon.frames.frame((at - self.tools.epoch).as_secs_f64(), fps);
+            }
         }
     }
 
