@@ -6,6 +6,8 @@
 //! or went reaches the streaming, the grid and the physics as soon as the
 //! phase is over, as when the streaming switches a cell.
 
+use std::collections::HashMap;
+
 use fio_json::{Map, Value};
 use fio_physics::grid::scenery_handle;
 use fio_world::store::brush_flags;
@@ -194,10 +196,10 @@ impl crate::props::PropPhysics {
         if bodies.is_empty() {
             return;
         }
-        let row = |h: Handle| self.brushes.iter().position(|b| *b == Some(h));
-        let changed: Vec<(usize, bool, i8)> = bodies
-            .iter()
-            .filter_map(|&(h, off)| row(h).map(|r| (r, off, self.soma.tier[r])))
+        let of: HashMap<Handle, bool> = bodies.iter().copied().collect();
+        let rows = self.brushes.iter().enumerate();
+        let changed: Vec<(usize, bool, i8)> = rows
+            .filter_map(|(r, h)| of.get(&(*h)?).map(|&off| (r, off, self.soma.tier[r])))
             .collect();
         self.soma.refresh_flags(&changed, &mut Vec::new());
     }

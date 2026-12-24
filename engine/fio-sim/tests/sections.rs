@@ -704,3 +704,27 @@ fn a_map_without_sections_has_nothing_of_them() {
     assert!(s.sections().is_none());
     s.stop(&mut w);
 }
+
+/// Every player counts: a floor goes when the last of them has left it.
+#[test]
+fn a_floor_is_there_for_whichever_player_is_on_it() {
+    let mut w = floors(true, "", "");
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.add_player(&w).unwrap();
+    let below = fio_math::Vec3::new(0.0, 52.0, -600.0);
+    let above = fio_math::Vec3::new(300.0, 190.0, 600.0);
+    for (at, there) in [
+        ([below, below], [true, false]),
+        ([below, above], [true, true]),
+        ([above, above], [false, true]),
+        ([above, below], [true, true]),
+        ([below, below], [true, false]),
+    ] {
+        for (p, at) in s.players.iter_mut().zip(at) {
+            p.body.pos = at;
+        }
+        s.tick_on(&mut w);
+        assert_eq!(floors_there(&w), there, "{at:?}");
+    }
+    s.stop(&mut w);
+}
