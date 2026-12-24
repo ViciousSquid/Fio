@@ -594,7 +594,7 @@ impl PlaySession {
             }
         }
         out.insert("timer_states", Value::Object(timers));
-        let pending = io.pending_events().iter().map(|e| {
+        let pending = io.pending_events().into_iter().map(|e| {
             let mut m = Map::new();
             m.insert(
                 "remaining",

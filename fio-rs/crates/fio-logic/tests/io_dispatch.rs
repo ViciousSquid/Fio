@@ -921,3 +921,45 @@ fn delayed_inputs_that_multiply_stop_multiplying() {
     }
     assert!(n.io.pending_events().len() <= fio_logic::manager::MAX_PENDING);
 }
+
+// --- Rust only: what waits is not looked at -----------------------------------------------------
+
+#[test]
+fn a_delayed_input_is_looked_at_when_it_is_due_and_not_before() {
+    let mut io = IoManager::new();
+    fio_logic::register_all_input_handlers(&mut io);
+    let mut host = MockHost::new();
+    let log = new_log();
+    let relay = host.relay("relay", &[]);
+    host.brush("sink", &[]);
+    host.brush("other", &[]);
+    recording_handler(&mut io, &log, "brush", "Fire");
+    for i in 0..500 {
+        host.add_conn(
+            relay,
+            OutputConnection::new("OnTrigger", "sink", "Fire").with_delay(100.0 + f64::from(i)),
+        );
+    }
+    host.add_conn(
+        relay,
+        OutputConnection::new("OnTrigger", "other", "Fire").with_delay(1.0),
+    );
+    send(&mut io, &mut host, relay, "Trigger", "");
+    for _ in 0..90 {
+        io.update(&mut host, 0.01);
+    }
+    assert_eq!((io.looked, io.pending_events().len()), (0, 501));
+    io.update(&mut host, 0.2);
+    assert_eq!((io.looked, names(&log)), (1, vec!["other".to_string()]));
+    // Sent and cancelled over and over, they do not pile up; and those of the
+    // rest that are due at one update come in the order they were sent.
+    for _ in 0..50 {
+        send(&mut io, &mut host, relay, "Trigger", "");
+        send(&mut io, &mut host, relay, "CancelPending", "");
+    }
+    assert!(io.pending_events().is_empty());
+    let looked = io.looked;
+    io.update(&mut host, 1e6);
+    assert!(io.looked - looked <= 64, "{}", io.looked - looked);
+    assert_eq!(names(&log), ["other"]);
+}
