@@ -23,11 +23,10 @@ use fio_physics::constants::PM_GROUND_NORMAL;
 use fio_physics::gravity_volumes::AFFECTS_MONSTERS;
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet as HashSet;
-use fio_world::Handle;
+use fio_world::{Handle, World};
 
-use crate::ai::{pos64, props, set_pos, v3, Cx, MonsterAi};
+use crate::ai::{pos64, set_pos, v3, Cx, MonsterAi};
 use crate::gravity::{up_index, STEP};
-use crate::props::{get_f64_or, monster_type, truthy};
 
 /// How far ahead, up the slope, a step is told from a hillside: further than
 /// a slope it may climb takes to rise [`STEP`].
@@ -51,13 +50,20 @@ pub(crate) const PARALLEL_MIN: usize = 64;
 /// The terrain's surface at `(x, z)`: `None` off it, or without any.
 #[inline]
 pub(crate) fn surface(grid: &SpatialGrid, x: f64, z: f64) -> Option<f64> {
-    grid.monster_terrain()?.height_at(x, z).filter(|h| h.is_finite())
+    grid.monster_terrain()?
+        .height_at(x, z)
+        .filter(|h| h.is_finite())
 }
 
 /// The ground given the highest brush top `solid`, and whether it is the
 /// terrain.
 #[inline]
-pub(crate) fn ground(grid: &SpatialGrid, solid: Option<f64>, x: f64, z: f64) -> (Option<f64>, bool) {
+pub(crate) fn ground(
+    grid: &SpatialGrid,
+    solid: Option<f64>,
+    x: f64,
+    z: f64,
+) -> (Option<f64>, bool) {
     match (surface(grid, x, z), solid) {
         (Some(h), Some(s)) if s >= h => (Some(s), false),
         (Some(h), _) => (Some(h), true),
@@ -67,13 +73,23 @@ pub(crate) fn ground(grid: &SpatialGrid, solid: Option<f64>, x: f64, z: f64) -> 
 
 /// `raycast_down`, over the terrain too.
 #[inline]
-pub(crate) fn ground_under(grid: &SpatialGrid, x: f64, z: f64, start_y: f64) -> (Option<f64>, bool) {
+pub(crate) fn ground_under(
+    grid: &SpatialGrid,
+    x: f64,
+    z: f64,
+    start_y: f64,
+) -> (Option<f64>, bool) {
     ground(grid, grid.raycast_down(x, z, start_y, PASS_MONSTERS), x, z)
 }
 
 /// [`ground_under`] for many: NaN where nothing is below, and which stand on
 /// the terrain (empty without any).
-pub(crate) fn ground_under_batch(grid: &SpatialGrid, x: &[f64], z: &[f64], y: &[f64]) -> (Vec<f64>, Vec<bool>) {
+pub(crate) fn ground_under_batch(
+    grid: &SpatialGrid,
+    x: &[f64],
+    z: &[f64],
+    y: &[f64],
+) -> (Vec<f64>, Vec<bool>) {
     let mut tops = grid.raycast_down_batch(x, z, y, PASS_MONSTERS);
     if grid.monster_terrain().is_none() {
         return (tops, Vec::new());
@@ -102,7 +118,9 @@ pub(crate) fn stands(foot: f64, vel: f64, g: f64, terrain: bool) -> (bool, f64) 
 
 /// Whether the terrain stops a body `half` high going from `from` to `to`.
 pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> bool {
-    let Some(t) = grid.monster_terrain() else { return false };
+    let Some(t) = grid.monster_terrain() else {
+        return false;
+    };
     let height = |x: f64, z: f64| t.height_at(x, z).filter(|h| h.is_finite());
     let (x, z) = (to.x as f64, to.z as f64);
     let foot = to.y as f64 - half;
@@ -114,7 +132,9 @@ pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> 
             }
         }
     }
-    let Some(there) = height(x, z) else { return false };
+    let Some(there) = height(x, z) else {
+        return false;
+    };
     if there <= foot {
         return false; // over it, or going down
     }
@@ -129,7 +149,12 @@ pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> 
     // Up which way: the slope's own where its normal says it is too steep,
     // else the step's where that rises too much for its run (a cliff).
     let most = (1.0 - PM_GROUND_NORMAL * PM_GROUND_NORMAL).sqrt() / PM_GROUND_NORMAL;
-    let sides = (height(x - PROBE, z), height(x + PROBE, z), height(x, z - PROBE), height(x, z + PROBE));
+    let sides = (
+        height(x - PROBE, z),
+        height(x + PROBE, z),
+        height(x, z - PROBE),
+        height(x, z + PROBE),
+    );
     let up = match sides {
         (Some(l), Some(r), Some(b), Some(f)) => ((r - l) / (2.0 * PROBE), (f - b) / (2.0 * PROBE)),
         _ => (0.0, 0.0),
@@ -150,7 +175,9 @@ pub(crate) fn too_steep(grid: &SpatialGrid, half: f64, from: Vec3, to: Vec3) -> 
 /// out of the terrain, and a walker that stood on it still on it.
 pub(crate) fn follow(grid: &SpatialGrid, half: f64, flying: bool, from: Vec3, to: Vec3) -> Vec3 {
     let (x, z) = (to.x as f64, to.z as f64);
-    let Some(there) = surface(grid, x, z) else { return to };
+    let Some(there) = surface(grid, x, z) else {
+        return to;
+    };
     let foot = to.y as f64 - half;
     if foot < there {
         return Vec3::new(to.x, (there + half) as f32, to.z);
@@ -158,7 +185,8 @@ pub(crate) fn follow(grid: &SpatialGrid, half: f64, flying: bool, from: Vec3, to
     if flying || foot - there <= REST || foot - there > STEP {
         return to;
     }
-    let stood = surface(grid, from.x as f64, from.z as f64).is_some_and(|h| (from.y as f64 - half - h).abs() <= STANDS);
+    let stood = surface(grid, from.x as f64, from.z as f64)
+        .is_some_and(|h| (from.y as f64 - half - h).abs() <= STANDS);
     if !stood {
         return to;
     }
@@ -169,28 +197,45 @@ pub(crate) fn follow(grid: &SpatialGrid, half: f64, flying: bool, from: Vec3, to
     }
 }
 
-/// Half a monster's height, as its gravity takes it.
-pub(crate) fn half_height(cx: &Cx, h: Handle) -> f64 {
-    get_f64_or(props(cx.world, h), "sprite_height", 128.0) / 2.0
-}
-
 impl MonsterAi {
     /// Whether the terrain meets `monster`: not one a gravity volume stands
     /// another way up.
     #[inline]
     fn meets_terrain(&self, cx: &Cx, monster: Handle) -> bool {
         cx.grid.monster_terrain().is_some()
-            && self.gravity.current.or_else(|| self.gravity_row_of(monster)).is_none_or(|row| self.table.g[row].axis == 0)
+            && self
+                .gravity
+                .current
+                .or_else(|| self.gravity_row_of(monster))
+                .is_none_or(|row| self.table.g[row].axis == 0)
+    }
+
+    /// Half a monster's height, as its gravity takes it.
+    pub(crate) fn half_height(&self, world: &World, h: Handle) -> f64 {
+        self.fact(world, h).sprite_height / 2.0
     }
 
     /// Where `monster` comes to be, having stepped to `moved`: a
     /// flyer never in the floor, anybody as the terrain has it ([`follow`]).
-    pub(crate) fn landed(&mut self, cx: &mut Cx, monster: Handle, flying: bool, from: Vec3, moved: Vec3) -> Vec3 {
+    pub(crate) fn landed(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        from: Vec3,
+        moved: Vec3,
+    ) -> Vec3 {
         if flying && moved.y < from.y {
             return self.floor_clamp(cx, monster, moved);
         }
         match self.meets_terrain(cx, monster) {
-            true => follow(cx.grid, half_height(cx, monster), flying, from, moved),
+            true => follow(
+                cx.grid,
+                self.half_height(cx.world, monster),
+                flying,
+                from,
+                moved,
+            ),
             false => moved,
         }
     }
@@ -198,28 +243,37 @@ impl MonsterAi {
     /// Whether the terrain stops `monster` going from `from` to `to`.
     #[inline]
     pub(crate) fn hill_stops(&self, cx: &Cx, monster: Handle, from: Vec3, to: Vec3) -> bool {
-        self.meets_terrain(cx, monster) && too_steep(cx.grid, half_height(cx, monster), from, to)
+        self.meets_terrain(cx, monster)
+            && too_steep(cx.grid, self.half_height(cx.world, monster), from, to)
     }
 
     /// [`Self::hill_stops`], for one shoved along.
     pub fn slope_stops(&self, cx: &Cx, monster: Handle, from: [f64; 3], to: [f64; 3]) -> bool {
-        self.hill_stops(cx, monster, v3(from[0], from[1], from[2]), v3(to[0], to[1], to[2]))
+        self.hill_stops(
+            cx,
+            monster,
+            v3(from[0], from[1], from[2]),
+            v3(to[0], to[1], to[2]),
+        )
     }
 
     /// Monsters new to the map: one sunk in the terrain, or a little above
     /// it, stands on it before it does anything (it may sleep for long).
-    pub fn settle_new(&mut self, cx: &mut Cx, monsters: &[Handle]) {
-        if cx.grid.monster_terrain().is_none() || self.settled == monsters {
+    pub(crate) fn settle_new(&mut self, cx: &mut Cx) {
+        let list = Some(self.roll.generation);
+        if cx.grid.monster_terrain().is_none() || self.settled_list == list {
             return;
         }
+        self.settled_list = list;
         let known: HashSet<Handle> = self.settled.drain(..).collect();
-        for &h in monsters {
+        let monsters = self.roll.monsters().to_vec();
+        for &h in &monsters {
             if known.contains(&h) || self.states.contains_key(&h) {
                 continue; // (or in a saved game's midst)
             }
-            let p = props(cx.world, h);
-            let flying = monster_type(p) == "flying";
-            if truthy(p, "dead") {
+            let f = self.fact(cx.world, h);
+            let flying = f.flying;
+            if f.dead {
                 continue; // it falls
             }
             let at = pos64(cx.world, h);
@@ -227,20 +281,24 @@ impl MonsterAi {
                 v.active
                     && v.affects & AFFECTS_MONSTERS != 0
                     && v.volumes.iter().any(|v| {
-                        v.enabled && up_index(v.down) != 0 && (0..3).all(|a| at[a] >= v.lo[a] && at[a] <= v.hi[a])
+                        v.enabled
+                            && up_index(v.down) != 0
+                            && (0..3).all(|a| at[a] >= v.lo[a] && at[a] <= v.hi[a])
                     })
             });
             if sideways {
                 continue;
             }
-            let half = half_height(cx, h);
-            let (Some(g), true) = ground_under(cx.grid, at[0], at[2], at[1] + 10.0) else { continue };
+            let half = f.sprite_height / 2.0;
+            let (Some(g), true) = ground_under(cx.grid, at[0], at[2], at[1] + 10.0) else {
+                continue;
+            };
             let above = at[1] - half - g;
             if above < -REST || (!flying && above > REST && above <= SETTLE) {
                 set_pos(cx.world, h, [at[0], g + half, at[2]]);
             }
         }
-        self.settled.extend_from_slice(monsters);
+        self.settled = monsters;
     }
 }
 
@@ -282,7 +340,11 @@ mod tests {
             let from = at(&g, 50.0, 0.0);
             let to = |dx: f64, dz: f64| Vec3::new(from.x + dx as f32, from.y, from.z + dz as f32);
             assert_eq!(too_steep(&g, 64.0, from, to(3.0, 0.0)), stops, "up {slope}");
-            assert_eq!(too_steep(&g, 64.0, from, to(2.0, 2.0)), stops, "slantwise {slope}");
+            assert_eq!(
+                too_steep(&g, 64.0, from, to(2.0, 2.0)),
+                stops,
+                "slantwise {slope}"
+            );
             assert!(!too_steep(&g, 64.0, from, to(-3.0, 0.0)), "down {slope}");
             assert!(!too_steep(&g, 64.0, from, to(0.0, 3.0)), "along {slope}");
         }
@@ -293,7 +355,11 @@ mod tests {
         for (drop, stops) in [(17.0, false), (19.0, true), (400.0, true)] {
             let g = grid(0.0, 10.0, drop);
             let from = at(&g, 9.0, 0.0);
-            assert_eq!(too_steep(&g, 64.0, from, Vec3::new(12.0, from.y, 0.0)), stops, "{drop}");
+            assert_eq!(
+                too_steep(&g, 64.0, from, Vec3::new(12.0, from.y, 0.0)),
+                stops,
+                "{drop}"
+            );
         }
     }
 
@@ -301,9 +367,17 @@ mod tests {
     fn a_walker_keeps_to_the_slope_and_a_flyer_is_only_lifted() {
         let g = grid(0.5, f64::INFINITY, 0.0);
         let from = at(&g, 100.0, 0.0);
-        for (dx, fly, want) in [(4.0, false, 2.0), (4.0, true, 2.0), (-4.0, false, -2.0), (-4.0, true, 0.0)] {
+        for (dx, fly, want) in [
+            (4.0, false, 2.0),
+            (4.0, true, 2.0),
+            (-4.0, false, -2.0),
+            (-4.0, true, 0.0),
+        ] {
             let to = Vec3::new(from.x + dx, from.y, 0.0);
-            assert!((follow(&g, 64.0, fly, from, to).y - from.y - want).abs() < 1e-4, "{dx} {fly}");
+            assert!(
+                (follow(&g, 64.0, fly, from, to).y - from.y - want).abs() < 1e-4,
+                "{dx} {fly}"
+            );
         }
         // In the air it stays there; off a drop it falls.
         let high = from + Vec3::new(0.0, 5.0, 0.0);

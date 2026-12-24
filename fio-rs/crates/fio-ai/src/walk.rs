@@ -3,13 +3,11 @@
 //! it walk, and the AI sits that monster's next pass out, so the two never
 //! both move it. One whose AI is off (`disabled`) can be walked as well.
 
-use fio_json::Value;
 use fio_math::Vec3;
 use fio_world::{Handle, Kind, World};
 
-use crate::ai::{pos32, pos64, props, set_pos_v, set_render_flag, Cx, MonsterAi};
-use crate::facing::face_direction;
-use crate::props::{monster_type, truthy};
+use crate::ai::{pos32, pos64, set_pos_v, Cx, MonsterAi};
+use crate::props::truthy;
 
 /// The longest step it is walked in, and the most of them in a tick.
 const LONGEST: f64 = 20.0;
@@ -44,14 +42,14 @@ impl MonsterAi {
         if !Self::may_walk(cx.world, monster) {
             return false;
         }
-        let p = props(cx.world, monster);
+        let f = self.fact(cx.world, monster);
         let length = fio_physics::num::py_hypot(x, z);
         if !length.is_finite() || !speed.is_finite() {
             return false;
         }
-        let flying = monster_type(p) == "flying";
-        if truthy(p, "is_shooting") {
-            set_render_flag(cx.world, monster, "is_shooting", Value::Bool(false));
+        let flying = f.flying;
+        if f.shooting != Some(0.0) && f.has_shooting {
+            self.shoots(cx.world, monster, false);
         }
         self.walked.insert(monster);
         self.state_for(cx.world, monster);
@@ -64,7 +62,7 @@ impl MonsterAi {
             None => {}
         }
         if length > 1e-9 && speed > 0.0 {
-            face_direction(cx.world, monster, x, z);
+            self.faces(cx.world, monster, x, z);
             let far = (speed * delta).min(LONGEST * MOST_STEPS as f64);
             let steps = ((far / LONGEST).ceil() as i64).clamp(1, MOST_STEPS);
             self.gravity.current = row;
@@ -83,13 +81,8 @@ impl MonsterAi {
             self.gravity.current = None;
         }
         // The table the AI and the bodies read.
-        if let Some(&row) = self
-            .table
-            .row_of
-            .get(&monster)
-            .filter(|&&r| r < self.table.count)
-        {
-            self.table.pos[row] = pos64(cx.world, monster);
+        if let Some(row) = self.roll.row(monster) {
+            self.table.put(row, pos64(cx.world, monster));
         }
         true
     }

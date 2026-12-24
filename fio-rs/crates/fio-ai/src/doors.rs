@@ -12,13 +12,14 @@
 use fio_math::Vec3;
 use fio_world::Handle;
 
-use crate::ai::{props, Cx};
+use crate::ai::{Cx, MonsterAi};
 use crate::constants::{
-    monster_opens_doors, DOOR_HOLD_SECONDS, DOOR_REACH, DOOR_TRAIL_ARRIVE, DOOR_TRAIL_CLEAR,
-    DOOR_TRAIL_MAX, DOOR_WAIT_SECONDS, MONSTER_WALL_MARGIN,
+    DOOR_HOLD_SECONDS, DOOR_REACH, DOOR_TRAIL_ARRIVE, DOOR_TRAIL_CLEAR, DOOR_TRAIL_MAX,
+    DOOR_WAIT_SECONDS, MONSTER_WALL_MARGIN,
 };
 use crate::host::{DoorView, DOOR_CLOSED, DOOR_CLOSING, DOOR_OPEN};
 use crate::state::{DoorRecord, DoorWait, MonsterState, Phase};
+use crate::supplies::Stock;
 
 /// The height of the box a monster walks with, from its pos up.
 pub const BOX_HEIGHT: f64 = 128.0;
@@ -123,20 +124,22 @@ pub struct Doors {
     pub requests: u64,
 }
 
-impl Doors {
+impl MonsterAi {
     /// `wanted(monster)`: a map with doors, a monster that opens them, not
-    /// under a gravity volume's gravity (`in_gravity`: `gravity.current` is
-    /// a row).
-    pub fn wanted(&self, cx: &Cx, monster: Handle, in_gravity: bool) -> bool {
-        cx.grid.has_doors() && !in_gravity && monster_opens_doors(props(cx.world, monster))
+    /// under a gravity volume's gravity (`gravity.current` is a row).
+    pub(crate) fn door_work(&self, cx: &Cx, monster: Handle) -> bool {
+        cx.grid.has_doors() && self.gravity.current.is_none() && self.fact(cx.world, monster).human
     }
+}
 
+impl Doors {
     /// `before_step(...)`: true when the monster waits at a door this tick.
     #[allow(clippy::too_many_arguments)]
     pub fn before_step(
         &mut self,
         cx: &mut Cx,
         monster: Handle,
+        stock: &Stock,
         st: &mut MonsterState,
         here: Vec3,
         direction: Vec3,
@@ -169,7 +172,7 @@ impl Doors {
             };
             let way = Doorway::new(view.original, view.half);
             // (Rust only: a key door is a door to a monster with its key.)
-            let shut_out = view.needs_key && !crate::inventory::has_key(cx.world, monster, &view.key_name);
+            let shut_out = view.needs_key && !stock.has_key(&view.key_name);
             if !way.walkable || view.locked || shut_out {
                 continue; // a wall to it
             }

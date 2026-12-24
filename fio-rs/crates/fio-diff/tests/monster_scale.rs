@@ -9,6 +9,15 @@
 //!   the four tiers are all there and most monsters are parked;
 //! * `office`: the same in the office map, among its thousands of brushes.
 //!
+//! And of monsters the batch has not, each ticked on its own (not among all
+//! the scenes: name them):
+//!
+//! * `patrol`: the maze, nobody hostile, all walking round PathNodes;
+//! * `told`: the maze, nobody hostile, each told where to walk;
+//! * `supplies`: the battle with few shots each, and pickups to fetch;
+//! * `arms`: the battle with inventories, weapons and keys;
+//! * `named`: the battle, each after one it was told to fight.
+//!
 //! `a_horde_is_the_same_on_any_number_of_threads` always runs.
 //! `whole_tick_cost` (ignored; `--ignored --nocapture`) prints the tick
 //! (logic, the drawn tables, the AI) and what its stages take. It reads
@@ -62,7 +71,115 @@ fn place(i: usize, n: usize, side: f64) -> (f64, f64) {
     (at(i % cols), at(i / cols))
 }
 
+const LONE: [&str; 5] = ["patrol", "told", "supplies", "arms", "named"];
+
+fn text(s: String) -> Value {
+    Value::Str(s)
+}
+
+/// A scene of [`LONE`]: another one's, its monsters with more to do.
+fn lone(name: &str, n: usize) -> Value {
+    let fights = !matches!(name, "patrol" | "told");
+    let mut doc = scene(if fights { "battle" } else { "maze" }, n);
+    let things = list(&mut doc, "things");
+    let start = things.iter().find(|t| is(t, "playerstart")).unwrap();
+    let start = start.clone();
+    let mut names = Vec::new();
+    for t in things.iter().filter(|t| is(t, "monster")) {
+        let p = t.get("properties").unwrap();
+        names.push(p.get("name").and_then(Value::as_str).unwrap().to_string());
+    }
+    let node = |i: usize| format!("Node_{}", i % 64);
+    let monsters = things.iter_mut().filter(|t| is(t, "monster"));
+    for (i, m) in monsters.enumerate() {
+        let mut say = |key: &str, to: Value| set(m, key, to);
+        let yes = || Value::Bool(true);
+        match name {
+            "patrol" => {
+                say("non_hostile", yes());
+                say("patrol", yes());
+                say("patrol_target", text(node(i)));
+                let mode = ["loop", "ping_pong", "once"][i % 3];
+                say("patrol_mode", text(mode.into()));
+            }
+            "told" => {
+                say("non_hostile", yes());
+                let (x, z) = place(n - 1 - i, n, 3000.0);
+                say("walk_to", text(format!("{x} 96 {z}")));
+            }
+            "supplies" => {
+                say("limited_ammo", yes());
+                say("ammo", Value::Int(3 + (i % 5) as i64));
+                for key in ["seeks_pickups", "takes_health", "takes_ammo"] {
+                    say(key, yes());
+                }
+            }
+            "arms" => {
+                for key in ["inventory_enabled", "uses_weapons", "takes_keys"] {
+                    say(key, yes());
+                }
+                say("limited_ammo", Value::Bool(i % 2 == 0));
+                let mut held = fio_json::Map::new();
+                held.insert("gun1", Value::Int(1));
+                if i % 3 == 0 {
+                    held.insert("gun2", Value::Int(1));
+                }
+                say("inventory", Value::Object(held));
+            }
+            _ => say("target_name", text(names[(i * 7 + 400) % n].clone())),
+        }
+    }
+    let mut put_down = |kind: &str, i: usize, at: [f64; 3], says: &[(&str, Value)]| {
+        let mut t = start.clone();
+        t.as_object_mut().unwrap().insert("type", text(kind.into()));
+        let p = t.as_object_mut().unwrap().get_mut("properties").unwrap();
+        let mut own = fio_json::Map::new();
+        own.insert("type", text(kind.into()));
+        own.insert("id", id(0xf, i));
+        for (key, to) in says {
+            own.insert(*key, to.clone());
+        }
+        *p = Value::Object(own);
+        put(&mut t, at);
+        things.push(t);
+    };
+    for i in 0..if name == "patrol" { 64 } else { 0 } {
+        let (x, z) = place(i, 64, 3000.0);
+        let says = [
+            ("name", text(node(i))),
+            ("next_node", text(node(i + 1))),
+            ("radius", Value::Float(96.0)),
+            ("speed", Value::Float(1.0 + (i % 3) as f64 * 0.25)),
+            ("wait_time", Value::Float((i % 4) as f64 * 0.2)),
+        ];
+        put_down("path_node", i, [x, 96.0, z], &says);
+    }
+    for i in 0..if matches!(name, "supplies" | "arms") {
+        200
+    } else {
+        0
+    } {
+        let (x, z) = place(i, 200, 3200.0);
+        let kind = ["health", "ammo", "key", "item"][i % 4];
+        let says = [
+            ("name", text(format!("Pickup_{i}"))),
+            ("physics_enabled", Value::Bool(false)),
+            ("collect_enabled", Value::Bool(true)),
+            ("collect_type", text(kind.into())),
+            ("collect_item", text("gun2".into())),
+            ("collect_value", Value::Int(20)),
+            ("collect_respawns", Value::Bool(true)),
+            ("collect_respawn_time", Value::Float(3.0)),
+        ];
+        put_down("prop", i, [x, 40.0, z], &says);
+    }
+    doc
+}
+
 fn scene(name: &str, n: usize) -> Value {
+    if LONE.contains(&name) {
+        return lone(name, n);
+    }
     if name == "office" {
         let maps = fio_format::pack_maps::files(&root().join("maps"));
         let map = maps.iter().find(|m| m.ends_with("Office_1970s.json"));

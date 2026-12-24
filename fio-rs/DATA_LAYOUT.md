@@ -63,9 +63,11 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
+| `fio_ai::roll::Roll` | every monster of the map, and what its record says of it, as numbers | a `Fact` a monster, in the map's order; current by the journal | the AI, shots, blasts | **new**; see "The monsters" |
+| `fio_ai::crowd::Crowd` | where the living monsters stand | cells of 256 units, each a list of place, row and side | whoever asks who is near | **new** |
+| `fio_ai::MonsterTable` | what the monsters were as the tick's pass began, and what the pass made of them | parallel columns, a row a monster, written when it changed | the AI, bodies that meet monsters | **changed**: it stands |
 | `fio_sim::watch::Watch` | which stages have a row for a thing, and which things were written | a word a slot, a list a stage | the stages of the tick | new: "The stages between the player and the physics" |
 | `fio_sim::movers::MoverTable`, `fio_logic::timing`, `fio_logic::manager`'s queue | movers and doors; timers; delayed inputs | rows, and the list of those awake or a heap of times | the tick | keep; what is idle is not gone over |
-| `fio_ai::MonsterTable` | what a monster tick reads of every monster not parked | parallel columns, read afresh each AI tick | the AI | keep; see "Left" 4 |
 | `fio_sim::targets` | what a shot or an aim asks of each monster | a row a monster, by the record's revision | player shots, the third-person camera | **changed** |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
@@ -166,7 +168,7 @@ on purpose.
     (`Journal::pending`).
 15. **Who came and went is kept** (`World::things_since`): the last 256, one
     for each step of `thing_epoch`. The name index, the pick-ups, the monsters
-    listed for a shot or a blast, the portals, the screens, the Effects, the
+    listed for a shot, the portals, the screens, the Effects, the
     streaming's cells and the wires a LogicGate counts take those few and look
     at no other thing. Further behind than that, or after a thing was put in
     between others, they look at all. (The Effects' drawn rows, `EffectTable`,
@@ -192,6 +194,10 @@ on purpose.
     object read several others for the columns made from them. The stores
     look at the key written, and the session's log hands on which keys it
     found changed (`World::commit_thing_keys`, `commit_brush_keys`).
+21. **The monsters' table stands** (`fio_ai::roll`, `crowd`, `rest`). See
+    "The monsters". Play is the same to the last bit (six faults said otherwise
+    until `play_digest` was run: PARITY.md), but for what PARITY.md lists
+    under "Monsters at rest".
 
 Numbers 14 to 17 leave play as it was to the last bit. Each kept column and
 list has one writer, and is compared with one made from the records: in every
@@ -209,6 +215,131 @@ hidden them:
 * **A hidden monster's shot was taken down without telling anyone**
   (`is_shooting` removed from the record in place), so its picture could go on
   shooting. The removal goes through the World now.
+
+## The monsters
+
+`MonsterTable` was read afresh each AI step: every monster's record was asked
+for its revision, and a dozen more loops went over all the rows. Now nothing
+goes over all of them.
+
+* **The roll** (`fio-ai/src/roll.rs`). One journal cursor. What it names is read
+  again, if its revision moved; the AI's own writes (heading, `is_shooting`,
+  `awake`, damage, ...) are noted as they are made (`Roll::write`) and are not
+  read back. Whoever hangs on changes has a queue of the rows that changed.
+  What is no number, the names it goes by and what it carries, is the row's `Kit`
+  (`supplies.rs`), read when the `Fact` is.
+* **A parked monster keeps its row.** A row is a monster's place in the map's
+  order, so a cell crossed moves none. The price is memory, 557 bytes a row (and
+  its words), parked or not, and a longer listing when a monster comes or goes:
+  with 100 awake beside 0, 800, 3,000 or 10,000 parked, 20, 113, 424 or 1,526 us
+  (an unlikely number; 800 is `monster_scale`'s). A step costs nothing for them:
+  18 us with any of those numbers.
+  **Who is in the table is asked of `MonsterAi::tabled`**, never of whether there
+  is a row: Python's table has no parked ones, and what it says of who is missing
+  (a chase forgets where one was stuck, who had turned on it is ticked on its own)
+  goes for them.
+* **PathNodes** (`nodes.rs`) are rows as well, each read again when its record's
+  revision is another: an output fired in the midst of a tick may have written it.
+* **The table** is written from one of those queues, at the moment it used to be
+  read (`MonsterAi::gather`): Python's tick sees the monsters as they were when
+  it began, so the columns are not simply what the World says now. The rows that
+  are not where the table has them are a queue of their own (`Displaced`), which
+  is why the crowd can answer for the table as well as for the World.
+* **Who steps** (`pace.rs`). Lists by whose turn it is: the near, the active for
+  each step in two, the distant for each in six. A step takes three of them.
+  What a monster is owed is worked out from the count of steps.
+* **Who rests** (`rest.rs`). A monster the next step would do nothing with is on
+  no list: hidden, off, waiting for its trigger, asleep, dead where it fell. A
+  write to it, or a move, puts it back. What else may concern one looks for it:
+  a player or an enemy that moved asks who sleeps near, a new noise who sleeps in
+  its reach, and ground that is gone, or a mover off its travel
+  (`SpatialGrid::ground_stamp`), stirs the dead. (Bystanders, awake with nothing
+  to do, rested for a while and do so no more: who dies or shouts in the midst of
+  a step is heard of by those whose turn comes later in it, and one at rest heard
+  a step late.)
+* **Whom each is after, of several players** (`choose_quarries`): a dense column
+  gone over each step, asleep or not, as whom one is after hangs on whom it was
+  after. With 10, 100, 800 and 3,000 asleep the step takes 0.5, 1.0, 4.2 and 15 us;
+  with one player there is no such loop.
+* **Who is ticked on its own** (`MonsterAi::is_alone`), not in the batch, which
+  only knows how to go for an enemy, shoot it and search:
+
+  | Who | Why |
+  |---|---|
+  | nobody's enemy (`non_hostile`) | it has no target; its tick is a patrol, a walk or an investigation |
+  | told whom to fight (`target_name`) | whom it is after is found by name each step |
+  | counts its shots, has weapons, seeks pickups | errands, choosing a weapon, backing away when dry. With nothing of that at hand the batch could have it, but **it would fight worse**: on its own it aims at who is still alive at its turn, the batch aims for all at once and wastes shots on the dying. Of 800 in `monster_scale`'s `supplies`, 337 are left after 600 ticks as it is and 484 if the batch has them; of `arms`, 89 and 326. (Plain ones differ as much: `battle` leaves 398, or 179 with each on its own.) Left as it was: which it should be is a choice about the game |
+  | goes by a navigation mesh | the way is its own |
+  | just woken, `_kill`, turned on somebody gone | one step |
+  | in a gravity volume; all of them under `notarget` | another up; Python's own path |
+
+  There is no list of them kept: the batch goes over the awake ones of the step
+  in any case, and the answer is in the fact it reads there.
+* **Who is near** (`crowd.rs`): the nearest enemy, a shot's way, a shout, a death
+  and its witnesses, projectiles, blasts, portals, and bodies that meet monsters.
+
+The writers are one each: `MonsterAi::sync` the roll and the crowd,
+`MonsterAi::gather` the table (and the AI's pass, `MonsterTable::put`). A debug
+build compares 64 rows a step of all three with the records, and goes over the
+resting ones to see that nothing would have woken them.
+`fio-ai/src/standing_tests.rs` counts (10 monsters at rest, or 3,000: no record
+read, no row gone over; those ticked on their own open none but to write to it)
+and asks each question of random crowds beside a loop
+over all of them.
+
+### Against going over all of them
+
+A step's lists are not dearer when monsters are few: the AI, ms a tick, before
+(3c0d3f2) and now, the middle of three runs, one worker, same hashes:
+
+| Monsters | battle | horde | asleep | office |
+|---|---|---|---|---|
+| 10 | 0.005, 0.003 | 0.002, 0.002 | 0.001, 0.000 | 0.012, 0.012 |
+| 40 | 0.015, 0.013 | 0.006, 0.006 | 0.001, 0.000 | 0.026, 0.024 |
+| 100 | 0.033, 0.023 | 0.012, 0.010 | 0.003, 0.000 | 0.048, 0.043 |
+
+One question, "who is within 100 units of here" (a projectile's tick), is
+another matter (`near_cost` in `standing_tests.rs`), us:
+
+| Monsters | A loop over their places | Cells |
+|---|---|---|
+| 10 | 0.03 | 0.13 |
+| 40 | 0.11 | 0.19 |
+| 100 | 0.28 | 0.27 |
+| 800 | 2.2 | 1.0 |
+| 3,000 | 8.3 | 2.1 |
+
+So the loop is the faster below some 100. The cells are kept for all: places
+stand in the cells and nowhere else, so a loop would want a second column of
+them kept, to save 0.1 us a projectile.
+
+### Loops over monsters that remain
+
+Measured in the cloud container, one thread, release without LTO.
+`standing_cost` in `standing_tests.rs` and `monster_scale` print them.
+
+| Loop | Goes over | Costs | Why it is still there |
+|---|---|---|---|
+| `step_rows`, `chase` | the awake monsters whose step it is | 0.13 ms a step for 800 standing about (0.16 us each) | each measures how far off whom it goes for is, and its clocks run: for one that walks or fights they change every step. One standing about with nobody near could rest as a sleeper does. In the way is `body_t`, its clock for looking at bodies, which runs while a body lies anywhere, shows in when it finds one, and is counted up step by step |
+| `update_monster` and what it calls (`patrol`, `supplies`, `inventory`, `doors`, `portals`, `nav`) | those ticked on their own, above | 0.19 ms a step for 800 that seek pickups (0.24 us each), 0.59 before | each has something of its own to do. No record is opened. (Two thirds of what it was: a line of sight to a player however far off, cast now when there is a shot to be had) |
+| `alerts_tick`, `apply_knockback`, `chase_stuck` | those showing "!" or alert, shoved, stuck | within "ai: alerts", 0.002 ms a tick in the battle | a clock or a speed of every row changes each step |
+| `MonsterPhysics::pass` | the bodies that move and, when a monster walked, every solid body | 0.058 ms a tick in the office (1,588 bodies, 800 monsters), 0.105 before | the lists of bodies are Soma's (`moving_rows`, `solid_rows`), which has no cells of bodies to ask; the monsters are no longer gone over |
+| `Pickups::monsters_take` | those that can use some pickup now, a list kept by what is written to them (`MonsterAi::needy`), 60 times a second | below | a pickup may have come to where it stands. What lies near is measured first; its record is opened within reach |
+| `Targets::refresh`, for a player's shot and each frame in third person | every monster's row | below | one compare of a revision a monster, no record opened |
+| `MonsterAi::enlist` | every monster (and thing, for their kinds) | 0.12 ms for 800 | when a monster comes or goes, a save is put back or the journal overflows. The map's order is the row, so the rows after it move. Only a record that changed is read |
+| `nav_tick` | those that follow a way, in a step after one that ran out of work | below, with the alerts' tick | who has waited longest goes first |
+
+By how many monsters, us (`monster_cost` in `fio-sim/src/loop_cost.rs`; before is
+`afcf2ab`; the pickups' are a tick of `props`, all of the monsters taking health):
+
+| | 10 | 100 | 800 | 3,000 |
+|---|---|---|---|---|
+| `Targets::refresh`, nothing changed (as it was) | 0.04 | 0.13 | 0.8 | 3.3 |
+| `monsters_take`, all whole | 2.8 → 0.5 | 17 → 0.3 | 205 → 0.3 | 977 → 0.3 |
+| `monsters_take`, all hurt | 7.8 → 1.5 | 76 → 11 | 776 → 94 | 3,650 → 473 |
+| `push_monsters_from_exit` | 0.6 → 0.2 | 5.5 → 0.2 | 45 → 0.7 | 307 → 2.3 |
+| `nav_tick` | 0.1 | 1.2 → 0.4 | 3.5 → 3.3 | 13 → 8.9 |
+| the AI's step, all going by a mesh | 19 → 17 | 254 → 150 | 730 → 604 | 1,887 → 970 |
 
 ## The Scene's storage
 
@@ -574,14 +705,14 @@ runs.
 
 ### What is left of it
 
-`no_reaching_back.rs` (`PASSING_STAYS`) holds the first three to a limit; the
-first two were timed by `rows_read_again` (`loop_cost.rs`), among 8,192 things.
+`no_reaching_back.rs` (`PASSING_STAYS`) holds the first two to a limit; they
+were timed by `rows_read_again` (`loop_cost.rs`), among 8,192 things.
 
 | Goes over | Cost, us | The other way | Most on a shipped map | Holds |
 |---|---|---|---|---|
 | every portal's row, read again | 0.3 to 0.4 of 2, 1.4 to 4.1 of 16, 5.8 to 8.5 of 64, 24 to 46 of 256 | only finding its row again: 0.05, 0.06 to 0.16, 0.16 to 0.24, 0.35 to 0.78. Not taken: what the tick knows of the bodies by a portal starts afresh with the links, and play would not be the same | 2 (in `maps/`) | to some 64 |
 | every Effect's row: place and lifetime | 0.1 of 2, 0.2 to 0.7 of 16, 0.6 to 0.8 of 64, 1.3 to 2.8 of 256 | as for the portals. Not taken: Python's reconcile takes them from the record then, and an Effect moved untold is put right by it | 5 | to some 64 |
-| the monsters that take pick-ups, those that drop things, the AI's list | 8 to 40 with 400 monsters | listed as they change: built on `agent/sweep-ai`, and not twice | 40 | until that is merged |
+| the monsters that take pick-ups, those that drop things, the AI's list | 8 to 40 with 400 monsters | kept by what is written to a monster; read again when a monster comes or goes, not for another thing | none | "The monsters" |
 | the World's rows after one that goes, a block a column | 28 to 40 for the first of 10,000; about 1 for one Play made | steady rows in the World as well: every saved map, write log and digest goes by its order, and each reader would have to skip gaps | | to some 10,000 things: only a person or a console takes one from the front |
 | the run a model joins or leaves | 4.4 with 1,024 in it | gaps in the run: drawn as instances | | as above, "The loops that are left" |
 | every row, when the gaps are squeezed out | 540 with 800 things, 3,500 to 7,100 with 8,192 | squeezed out a few at a time: each reader renumbers what it keeps each time | | while a map's Play loses fewer than some thousand things a minute |
@@ -1029,7 +1160,9 @@ larger. What a loop costs is that growth: about what the smaller map's share
 of it is, in instructions a tick. With `FIO_COMES=1` a light comes or goes
 before every tick. It then plays 60 ticks each of shots, doors, crossed cells,
 a fight and blasts beside the player, and names what grows beyond that. Lines
-in the first two tables are commit 3c0d3f27's.
+in the first two tables are commit 3c0d3f27's. (The monsters' were `Pace::choose`,
+37,300, and the lists of who drops and takes things, 4,100 and about 140,000 when
+a thing came or went; they are gone: "The monsters".)
 
 A tick at rest, in instructions, and on the doubled map: Big World 255,900 and
 490,900, the office 153,900 and 170,000. (Before the player's own loop was
@@ -1045,8 +1178,6 @@ the script is what finds a new one of those.
 
 | Loop | Goes over | How often | Big World | Office | Stays, or who mends it |
 |---|---|---|---|---|---|
-| `Pace::choose`, `pace::seen` pace.rs:135, 43 | every monster | an AI step | 37,300 | 0 | agent/sweep-ai |
-| `Monsters::left_behind`, `takers` monsters.rs:511, 487; `Pickups::monsters_take` pickups.rs:1118 | every monster that drops or takes things, its record opened | a tick | 4,100 and the records | 0 | agent/sweep-ai |
 | `Portals::release_player_from_closed_holes`, `open_holes`, `open_pairs`, `refresh`, `transit_player` portals.rs:1226, 1095, 482, 925, 1738 | every portal, a dense row | a tick, a player | 39,000 | 0 | stays: 0.32 us for 8 pairs, 1.1 for 40. No shipped map has more than one pair |
 | `Triggers::sample_use_prompt` triggers.rs:714 | the triggers that wait for the use key, a row each | a tick, a player | 0 | 1,230 | for now: 0.11 us for 50, and the office has 40, the most of any shipped map. By cell it is 0.010, faster from 10 on (0.023 against 0.009), but for those that go with a mover. To be filed with the GUI carriers |
 | `Table::advance`, `poll_due` trigger_table.rs, triggers.rs:854 | every trigger's time to its next poll, a dense row, which every poll changes | ten a second | 230 | 730 | stays: 0.49 us a poll for 125 against 1.4 for a queue, and the loop wins at every number up to 10,000 |
@@ -1057,8 +1188,7 @@ the script is what finds a new one of those.
 
 | Loop | Goes over | Big World | Office | Stays, or who mends it |
 |---|---|---|---|---|
-| `monster_handles` host.rs:547 | every thing's kind | 31,300 | 34,400 | agent/sweep-ai |
-| `Monsters::relist`, `takers`, `left_behind` monsters.rs:487, 511 | every monster's record | about 140,000 | 0 | agent/sweep-ai |
+| `monster_handles` host.rs | every thing's kind, when what came or went is a monster | not run again | not run again | stays: "Loops over monsters that remain" |
 | `Portals::keep_links` | every portal, read again | 4,200 | 0 | stays: a row a portal, when things come or go |
 
 `Portals::rebuild_links` went over every thing for the portals, again for each
@@ -1076,15 +1206,13 @@ awake; 6 barrels blown up).
 | When | Loop | Goes over | Big World | Office | Who mends it |
 |---|---|---|---|---|---|
 | a mover has moved, and from then on | `MoverTable::runtime` movers.rs:432, for `Parenting::update_lights`, `update_decals`, `Groups::update` | every parented light and decal and every group, looked up by handle | 13,700 | 2,500 | agent/sweep-world, with those three above |
-| a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | agent/sweep-ai |
+| a shot | `Targets::refresh`, `living` targets.rs:107, 124 | every monster, a dense row | 4,600 | 900 | stays: 0.8 us for 800 ("Loops over monsters that remain") |
 | a shot | `Explosions::trace`, `model_box` explosions/runtime.rs:590, 452 | every explosive Prop, its record opened | 2,500 | 0 | agent/sweep-world |
 | a cell crossed | `Tiers::update`, `Cells::update`, `cells_within` streaming.rs | the cells within the radii | 1,500 | 600 | stays: it is the crossing's own work, and grows with what is near |
 | a cell crossed | `Soma::retain_rows`, from `stow` and `unstow` | every body in the arrays | under 200 | 1,200 of 136,500 | agent/sweep-world. It hardly grows with the map, but it is a fifth of the office's tick |
 | a monster awake | `PortalSight::aim` portal_sight.rs:59 | every open pair, a dense row | 1,500 | 0 | stays: no shipped map has more than one pair |
-| a blast | `Monsters::relist`, `monster_handles`, then `takers`, `left_behind` monsters.rs:572 | every thing's kind; every monster's record | about 50,000 | 5,800 | agent/sweep-ai |
 | a blast | `PropPhysics::refresh_flags`, `Journal::drain` | what was written since the last step, once | 32,600 | under 200 | stays: a list of what changed, read when something first moves |
 | a blast | `Soma::portal_candidates` query.rs:411 | the kept boxes, for each portal | 9,600 | 0 | stays with the portals |
-| a blast | `MonsterPhysics::pass`, `MonsterAi::about` | every monster | 8,100 | 0 | agent/sweep-ai |
 
 `Player::canonical` went over every mover and door for each of them, and
 `update_in` looked each up by handle, twice a move. The list is kept now
@@ -1225,9 +1353,8 @@ The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
    Big World map as the app plays it a brush that comes back is still solved
    again. Keeping them would save most of what is left of the Scene's sync,
    for about the memory the disk was meant to save. Weigh the two first.
-8. **The AI's threads from 512 monsters.** All near, 512 take twice as long on
-   every core as on one, on the M5 as in the container; 2,048 gain. The
-   threshold wants moving up. Maps that ship have at most 40.
+8. **Awake monsters with nobody near**, at rest like the sleeping ones (first
+   row of "Loops over monsters that remain").
 
 ## Looked at and turned down
 

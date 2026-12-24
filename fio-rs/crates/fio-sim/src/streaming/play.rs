@@ -289,10 +289,6 @@ impl PlaySession {
     /// ([`crate::approach`]), and what was switched reaches the AI and the
     /// grid.
     fn streamed(&mut self, world: &mut World, switched: bool) {
-        let paging = self.streaming.as_mut().and_then(|s| s.paging.as_mut());
-        if let Some(paging) = paging {
-            self.monsters.paged(paging.take_monsters());
-        }
         if switched {
             self.come_near(world, true);
             self.grid

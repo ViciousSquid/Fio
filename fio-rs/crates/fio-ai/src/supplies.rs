@@ -8,15 +8,18 @@
 //! (`fio_sim::pickups`); here are its shots, and its errands: walking to the
 //! nearest pickup it needs, in a clear line, breaking off a fight for it.
 
+use std::sync::Arc;
+
 use fio_json::{Map, Value};
 use fio_math::Vec3;
 use fio_world::{Handle, World};
 
-use crate::ai::{gdot, pos32, props, set_pos_v, set_render_flag, v3, Cx, MonsterAi};
+use crate::ai::{gdot, pos32, set_pos_v, v3, Cx, MonsterAi};
 use crate::constants::*;
 use crate::debug::name_of;
 use crate::inventory;
-use crate::props::{py_int, truthy};
+use crate::props::{get_str, py_int, truthy};
+use crate::roll::Fact;
 
 /// A monster looks for health at half of what it began with,
 const LOW_HEALTH: f64 = 0.5;
@@ -61,14 +64,128 @@ pub const DEFAULT_AMMO: i64 = 20;
 /// The property, and the item's name.
 pub const AMMO: &str = "ammo";
 
+pub fn health(p: &Map) -> i64 {
+    p.get("health").map_or(Some(100), py_int).unwrap_or(100)
+}
+
+/// What a monster's record says in words, and what it carries: the rest of
+/// what the AI goes by ([`crate::roll`]), read when that is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kit {
+    pub(crate) patrol_target: String,
+    /// [`crate::patrol::WALK_TO`].
+    pub(crate) walk_to: String,
+    pub(crate) target_name: String,
+    pub(crate) projectile_sprite: String,
+    in_hand: String,
+    /// Its inventory, if it is on: what it has some of.
+    held: Vec<(String, i64)>,
+}
+
+impl Kit {
+    pub(crate) fn of(p: &Map) -> Kit {
+        let word = |key: &str| get_str(p, key).to_string();
+        Kit {
+            patrol_target: word("patrol_target"),
+            walk_to: word(crate::patrol::WALK_TO),
+            target_name: word("target_name"),
+            projectile_sprite: word("projectile_sprite"),
+            in_hand: word("weapon_in_hand"),
+            held: inventory::contents(p),
+        }
+    }
+}
+
+/// What a monster carries, by name.
+#[derive(Clone, Copy, Debug)]
+pub struct Carried<'a> {
+    held: &'a [(String, i64)],
+    /// Its shots, if it counts them (and carries things at all).
+    shots: Option<i64>,
+}
+
+impl Carried<'_> {
+    /// How many of `name` ([`inventory::count`]).
+    pub fn count(&self, name: &str) -> i64 {
+        if let Some(shots) = self.shots.filter(|_| name == AMMO) {
+            return shots;
+        }
+        let held = self.held.iter().find(|h| h.0 == name);
+        held.map_or(0, |h| h.1)
+    }
+}
+
+/// What a monster has and takes, as its record was last read.
+#[derive(Clone, Debug)]
+pub struct Stock {
+    is: Fact,
+    kit: Arc<Kit>,
+}
+
+impl Stock {
+    pub fn health(&self) -> i64 {
+        self.is.health
+    }
+    pub fn ammo(&self) -> i64 {
+        self.is.ammo
+    }
+    /// Whether it has only so many shots.
+    pub fn limited(&self) -> bool {
+        self.is.limited
+    }
+    /// What each of its own shots does.
+    pub fn damage(&self) -> i64 {
+        self.is.damage
+    }
+    /// How tall it is.
+    pub fn tall(&self) -> f64 {
+        self.is.sprite_height
+    }
+    /// The weapon in its hand.
+    pub fn in_hand(&self) -> &str {
+        &self.kit.in_hand
+    }
+    pub fn carried(&self) -> Carried<'_> {
+        Carried {
+            held: &self.kit.held,
+            shots: (self.is.carries && self.is.limited).then_some(self.is.ammo),
+        }
+    }
+    /// Whether it has the key called `key` (doors: `door_key_name`).
+    pub fn has_key(&self, key: &str) -> bool {
+        !key.is_empty() && self.carried().count(key) > 0
+    }
+
+    /// What it can use now: it takes that kind, and has less than it began
+    /// with (`full`, which is asked for if it matters: health, ammo); and
+    /// weapons and keys.
+    pub fn needs(&self, full: impl FnOnce() -> (i64, i64)) -> Want<'_> {
+        let f = &self.is;
+        let ammo = f.takes_ammo && f.limited;
+        let full = match f.takes_health || ammo {
+            true => full(),
+            false => (0, 0),
+        };
+        Want {
+            health: f.takes_health && f.health < full.0,
+            ammo: ammo && f.ammo < full.1,
+            full,
+            weapons: f.armed().then(|| self.carried()),
+            keys: (f.takes_keys && f.carries).then(|| self.carried()),
+        }
+    }
+}
+
 /// What a monster can use now, of what lies about.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Want<'a> {
     pub health: bool,
     pub ammo: bool,
-    /// Its record, if it takes the weapons (the keys) it has not got.
-    pub weapons: Option<&'a Map>,
-    pub keys: Option<&'a Map>,
+    /// The health and ammo it began with, if it takes either.
+    pub full: (i64, i64),
+    /// What it has, if it takes the weapons (the keys) it has not got.
+    pub weapons: Option<Carried<'a>>,
+    pub keys: Option<Carried<'a>>,
 }
 
 impl Want<'_> {
@@ -77,45 +194,79 @@ impl Want<'_> {
     }
 }
 
-/// Nothing left to shoot.
-pub fn dry(p: &Map) -> bool {
-    limited(p) && ammo(p) == 0
-}
-
-pub fn health(p: &Map) -> i64 {
-    p.get("health").map_or(Some(100), py_int).unwrap_or(100)
-}
-
-/// Whether it can use health and ammo now: takes that kind, and has less
-/// than it began with (`full`: health, ammo); and weapons and keys.
-pub fn needs(p: &Map, full: (i64, i64)) -> Want<'_> {
-    Want {
-        health: truthy(p, "takes_health") && health(p) < full.0,
-        ammo: truthy(p, "takes_ammo") && limited(p) && ammo(p) < full.1,
-        weapons: inventory::armed(p).then_some(p),
-        keys: inventory::takes_keys(p).then_some(p),
+impl Fact {
+    /// It counts its shots, chooses its weapon or fetches pickups.
+    pub(crate) fn is_supplied(&self) -> bool {
+        self.limited || self.seeks || self.uses_weapons
+    }
+    /// It picks up weapons and chooses among them: walkers only.
+    pub(crate) fn armed(&self) -> bool {
+        self.uses_weapons && self.carries && !self.flying
+    }
+    /// Nothing left to shoot, with what it was born with.
+    pub(crate) fn dry(&self) -> bool {
+        self.limited && self.ammo == 0
     }
 }
 
-/// Up, dressed and about: able to take anything.
-pub fn about(world: &World, monster: Handle) -> bool {
-    let Some(r) = world.things.row(monster) else {
-        return false;
+/// What `monster` can use now of what it goes out of its way for, and which of
+/// that it needs badly enough to set out.
+fn sought<'a>(cx: &Cx, monster: Handle, stock: &'a Stock) -> (Want<'a>, Want<'a>) {
+    let f = &stock.is;
+    // (Keys it only takes in passing, and weapons if it has none.)
+    let unarmed = f.armed() && cx.host.weapon_shot(stock, 0.0).is_none();
+    let all = stock.needs(|| cx.host.began_with(monster, (f.health, f.ammo)));
+    let needed = Want {
+        keys: None,
+        weapons: all.weapons.filter(|_| unarmed),
+        ..all
     };
-    let t = &world.things;
-    !(t.hidden(r) || t.disabled(r)) && truthy(&t.props[r], "awake") && !truthy(&t.props[r], "dead")
+    let want = Want {
+        health: needed.health && f.health as f64 <= all.full.0 as f64 * LOW_HEALTH,
+        ammo: needed.ammo && f.ammo as f64 <= all.full.1 as f64 * LOW_AMMO,
+        ..needed
+    };
+    (needed, want)
 }
 
 impl MonsterAi {
+    /// What `monster` has and takes.
+    pub fn stock(&self, world: &World, monster: Handle) -> Stock {
+        Stock {
+            is: self.fact(world, monster),
+            kit: self.kit(world, monster),
+        }
+    }
+
+    /// Up, dressed and about: able to take anything.
+    pub fn about(&self, world: &World, monster: Handle) -> bool {
+        let t = &world.things;
+        t.row(monster).is_some_and(|r| !t.is_off(r)) && {
+            let f = self.fact(world, monster);
+            f.awake && !f.dead
+        }
+    }
+
+    /// Whether it has nothing to shoot with at `distance`.
+    pub(crate) fn is_dry(&self, cx: &Cx, monster: Handle, distance: f64) -> bool {
+        let f = self.fact(cx.world, monster);
+        let has_shot = || {
+            let stock = self.stock(cx.world, monster);
+            cx.host.weapon_shot(&stock, distance).is_some()
+        };
+        f.dry() && !(f.armed() && has_shot())
+    }
+
     /// One shot gone, which cost `cost`.
     pub(crate) fn spend_shot(&mut self, cx: &mut Cx, monster: Handle, cost: i64) {
-        let p = props(cx.world, monster);
-        if !limited(p) || cost <= 0 {
+        let f = self.fact(cx.world, monster);
+        if !f.limited || cost <= 0 {
             return;
         }
-        let (had, full) = (ammo(p), cx.host.began_with(cx.world, monster).1);
+        let had = f.ammo;
+        let full = cx.host.began_with(monster, (f.health, had)).1;
         let left = (had - cost).max(0);
-        set_ammo(cx.world, monster, left);
+        self.set_key(cx.world, monster, AMMO, Value::Int(left), |f| f.ammo = left);
         let low = |n: i64| n as f64 <= full as f64 * LOW_AMMO;
         if left == 0 && had > 0 {
             cx.host.fire_output(cx.world, monster, "OnOutOfAmmo");
@@ -132,19 +283,12 @@ impl MonsterAi {
         flying: bool,
         delta: f64,
     ) -> bool {
-        let p = props(cx.world, monster);
-        if !truthy(p, "seeks_pickups") {
+        let f = self.fact(cx.world, monster);
+        if !f.seeks {
             return false;
         }
-        let full = cx.host.began_with(cx.world, monster);
-        // (Keys it only takes in passing, and weapons if it has none.)
-        let unarmed = inventory::armed(p) && cx.host.weapon_shot(cx.world, monster, 0.0).is_none();
-        let needed = needs(p, full);
-        let needed = Want {
-            keys: None,
-            weapons: needed.weapons.filter(|_| unarmed),
-            ..needed
-        };
+        let stock = self.stock(cx.world, monster);
+        let (needed, want) = sought(cx, monster, &stock);
         let st = self.states.get_mut(&monster).expect("state");
         if !needed.any() {
             st.errand = None;
@@ -154,11 +298,6 @@ impl MonsterAi {
         let mut errand = match st.errand {
             Some(e) => e,
             None => {
-                let want = Want {
-                    health: needed.health && health(p) as f64 <= full.0 as f64 * LOW_HEALTH,
-                    ammo: needed.ammo && ammo(p) as f64 <= full.1 as f64 * LOW_AMMO,
-                    ..needed
-                };
                 if !want.any() {
                     return false;
                 }
@@ -203,7 +342,7 @@ impl MonsterAi {
         };
         let target = v3(at[0], at[1], at[2]);
         self.chase_stuck_pop(monster);
-        set_render_flag(cx.world, monster, "is_shooting", Value::Bool(false));
+        self.shoots(cx.world, monster, false);
         let moved = self.walk(cx, monster, target, here, flying, delta);
         let now = pos32(cx.world, monster);
         let left = if flying {
@@ -250,16 +389,11 @@ impl MonsterAi {
         if !(0.001..BACK_OFF_DISTANCE).contains(&far) {
             return;
         }
-        let pace = crate::props::pace(crate::ai::props(cx.world, monster));
+        let pace = self.fact(cx.world, monster).speed;
         let step = away / far as f32 * (MONSTER_MOVE_SPEED * pace) as f32 * delta as f32;
         if let Some(moved) = self.try_step(cx, monster, here, step) {
             let moved = self.landed(cx, monster, false, here, moved);
             set_pos_v(cx.world, monster, moved);
         }
     }
-}
-
-/// Where a monster's count is kept: the one place that writes it.
-fn set_ammo(world: &mut World, monster: Handle, left: i64) {
-    world.set_thing_property(monster, "ammo", Value::Int(left));
 }

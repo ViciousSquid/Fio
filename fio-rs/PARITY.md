@@ -571,6 +571,37 @@ monster is near and nothing here applies.
 * The trace fixtures are compared with every resident monster stepping every
   time (`MonsterAi::same_pace`), and are then Python's still.
 
+## Monsters at rest (Rust-only, 2026-12-24)
+
+A monster that has nothing to do is not gone over until something concerns it
+(`fio-ai::rest`; DATA_LAYOUT.md, "The monsters"). That changes nothing in play.
+
+It was said so here before it was true. Until `play_digest` was run with `rove`
+and `pair` beside the version before it, and with maps of a hundred monsters of
+every sort among gravity volumes, this was wrong:
+
+* what a chase knew of a stuck monster was kept while it was parked, and stood in
+  the save: its next chase began with a sidestep left over;
+* a monster that had turned on one parked since went for it with the others, and
+  not on its own;
+* a monster that *walked* into a gravity volume was not pulled by it (only one
+  written to was, or set there);
+* the dead at rest were not lifted by a mover that follows its PathNodes;
+* with several players a sleeping monster made up its mind whom it was after only
+  when one came near, and could wake to another than it had;
+* with `notarget`, the first to ask for an enemy after somebody was parked asked
+  of where they had been.
+
+Each has a test (`standing_tests.rs`, `fio-sim/tests/monster_rest.rs`). What does
+differ still from going over all of them each step:
+
+* In the tick in which a monster comes or goes, who is near a shot or a death is
+  asked of where the monsters are then, not where the last step left them.
+* `drops_items`, and what kinds of pickup it takes, count from when they are
+  set. They were read once a session.
+* Debug Tables' MonsterTable has the parked monsters' rows too, as Python's
+  does. A row at rest shows what its last step made of it.
+
 ## Monsters and pickups (Rust-only; owner, 2026-12-22)
 
 Python's monsters shoot for ever and leave pickups alone; so do Rust's unless
@@ -626,8 +657,7 @@ Every monster of another team, or of none, does as in Python.
 
 * `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
   the monsters of every other team and of none, never one that is
-  `non_hostile`. The nearest-enemy batch builds its lists by it
-  (`nearest_enemy_rows`: the allies a list of their own).
+  `non_hostile`. Every search for an enemy goes by it.
 * It never targets, chases, shoots at, hunts or shouts about the player, and
   fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
   player's own noises (shots, splashes, portals) or shots that land near it;

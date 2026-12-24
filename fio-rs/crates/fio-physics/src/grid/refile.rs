@@ -255,6 +255,7 @@ impl SpatialGrid {
 
     /// The columns without `row`, which is in no cell any more.
     fn drop_row(&mut self, row: u32) {
+        self.ground_stamp += 1;
         let r = row as usize;
         self.row_of_slot.remove(&self.handles[r].slot);
         self.handles.remove(r);

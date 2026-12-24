@@ -323,6 +323,32 @@ mod tests {
     }
 
     #[test]
+    fn read_gives_each_write_as_it_was_made() {
+        fn read(j: &mut Journal, a: Cursor, out: &mut Vec<(Row, u8)>) -> bool {
+            out.clear();
+            j.visit(a, |row, flags| out.push((row, flags)))
+        }
+        let mut j = Journal::new();
+        let a = j.subscribe(MOVED | STATE);
+        let mut out = vec![(9, 9)];
+        assert!(read(&mut j, a, &mut out) && out.is_empty());
+        j.record(3, MOVED | FACING);
+        j.record(4, FACING);
+        j.record(3, STATE);
+        assert!(read(&mut j, a, &mut out));
+        assert_eq!(out, [(3, MOVED), (3, STATE)]);
+        assert!(read(&mut j, a, &mut out) && out.is_empty());
+        for i in 0..PENDING_LIMIT as u32 + 1 {
+            j.record(i, STATE);
+        }
+        assert!(
+            !read(&mut j, a, &mut out) && out.is_empty(),
+            "too far behind"
+        );
+        assert!(read(&mut j, a, &mut out), "and from there on as ever");
+    }
+
+    #[test]
     fn a_cursor_reads_only_its_own_journal() {
         let mut a = Journal::new();
         let mut b = Journal::new();

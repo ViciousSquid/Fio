@@ -68,7 +68,6 @@
 //!   plugin to hear them); `collect_prop`'s `grant` and `collector`.
 
 use fio_math::det;
-use std::collections::HashMap;
 
 use fio_ai::props::{degrees, py_float, py_int};
 use fio_ai::supplies::Want;
@@ -78,7 +77,7 @@ use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
 use fio_prof::tally;
-use fio_world::fasthash::FastSet;
+use fio_world::fasthash::{FastMap, FastSet};
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, Kind, ObjectRef, World};
 
@@ -252,8 +251,8 @@ pub fn py_set_order(cells: &[Cell], table: &mut Vec<Option<(u64, Cell)>>, out: &
 #[derive(Debug, Default)]
 pub struct PropCells {
     order: Vec<Cell>,
-    buckets: HashMap<Cell, Vec<Handle>>,
-    filed: HashMap<Handle, Cell>,
+    buckets: FastMap<Cell, Vec<Handle>>,
+    filed: FastMap<Handle, Cell>,
     scratch: Vec<Cell>,
     table: Vec<Option<(u64, Cell)>>,
     visit: Vec<Cell>,
@@ -342,11 +341,14 @@ impl PropCells {
                     }
                 }
             } else {
-                let reach = (radius / CELL_SIZE).ceil() as i64 + 1;
-                let (bx, bz) = cell_of_point(x, z, CELL_SIZE);
-                for dx in -reach..=reach {
-                    for dz in -reach..=reach {
-                        let c = (bx + dx, bz + dz);
+                // (A little further than it reaches: the last word is the
+                // distance's.)
+                let far = radius + 1.0;
+                let (ax, az) = cell_of_point(x - far, z - far, CELL_SIZE);
+                let (bx, bz) = cell_of_point(x + far, z + far, CELL_SIZE);
+                for cx in ax..=bx {
+                    for cz in az..=bz {
+                        let c = (cx, cz);
                         if self.buckets.contains_key(&c)
                             && cell_distance_sq(c.0, c.1, x, z, CELL_SIZE) <= r2
                         {
@@ -1144,31 +1146,44 @@ impl Pickups {
     pub(crate) fn monsters_take(
         &mut self,
         cx: &mut Cx<'_>,
-        takers: &[Handle],
-        reaching: &mut Vec<(Handle, Handle)>,
+        monsters: &mut crate::monsters::Monsters,
     ) {
         use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
-        for &m in takers {
-            let Some(p) = cx.props(m).filter(|_| supplies::about(cx.parts.world, m)) else {
+        let mut reaching = std::mem::take(&mut monsters.ai.reaching);
+        let count = |ai: &mut fio_ai::MonsterAi, cx: &mut Cx<'_>| {
+            let writes = &*cx.parts.writes;
+            ai.count_needy(cx.parts.world, |m, has| writes.began(m, has));
+        };
+        count(&mut monsters.ai, cx);
+        let mut next = 0;
+        while let Some((row, m)) = monsters.ai.needy(next) {
+            next = row + 1;
+            let ai = &monsters.ai;
+            if !ai.about(cx.parts.world, m) {
                 continue;
-            };
-            let full = cx.parts.writes.began_with(cx.parts.world, m);
-            let want = supplies::needs(p, full);
+            }
+            let stock = ai.stock(cx.parts.world, m);
+            let has = (stock.health(), stock.ammo());
+            let want = stock.needs(|| cx.parts.writes.began(m, has));
             if !want.any() {
                 continue;
             }
-            let half = p.get("sprite_height").and_then(py_float).unwrap_or(128.0) / 2.0;
+            let full = want.full;
+            let half = stock.tall() / 2.0;
             let Some(at) = cx.pos(m) else { continue };
             self.cells
                 .within(at[0], at[2], MONSTER_COLLECT_REACH, &mut found);
             let reached = reaching.iter().find(|r| r.0 == m).map(|r| r.1);
             let world = &*cx.parts.world;
+            // (Where it lies is a column; what it is, its record says.)
             let touched = |h: &&Handle| {
-                supply_at(world, cx.parts.players, **h, want).is_some_and(|q| {
+                let near = world.things.row(**h).is_some_and(|r| {
+                    let q = world.things.pos[r].to_array();
                     let up = (q[1] - at[1]).abs() - half;
                     length([q[0] - at[0], up.max(0.0), q[2] - at[2]]) <= MONSTER_COLLECT_REACH
-                })
+                });
+                near && supply_at(world, cx.parts.players, **h, want).is_some()
             };
             let reached =
                 reached.filter(|h| supply_at(world, cx.parts.players, *h, want).is_some());
@@ -1216,8 +1231,11 @@ impl Pickups {
             }
             self.taken(cx, h, again, Some(m));
             cx.fire_by(m, "OnPickup", Some(&told), None);
+            // (What that set off may have hurt those after it.)
+            count(&mut monsters.ai, cx);
         }
         reaching.clear();
+        monsters.ai.reaching = reaching;
         self.found = found;
     }
 
@@ -1238,11 +1256,12 @@ impl Pickups {
         self.cells.within(at[0], at[2], range, &mut found);
         let mut near: Vec<(f64, Handle, [f64; 3])> = Vec::new();
         for &h in found.iter().filter(|h| Some(**h) != not) {
-            let Some(q) = supply_at(world, players, h, want) else {
+            let Some(r) = world.things.row(h) else {
                 continue;
             };
+            let q = world.things.pos[r].to_array();
             let far = length([q[0] - at[0], q[1] - at[1], q[2] - at[2]]);
-            if far <= range {
+            if far <= range && supply_at(world, players, h, want).is_some() {
                 near.push((far, h, q));
             }
         }
@@ -2198,8 +2217,9 @@ pub(crate) fn supply_at(
         .things
         .row(h)
         .filter(|&r| world.things.kinds[r].is_prop())?;
-    let lacks =
-        |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
+    let lacks = |of: Option<fio_ai::supplies::Carried<'_>>, name: &str| {
+        of.is_some_and(|c| c.count(name) == 0)
+    };
     let wanted = match supply_of(world, h, &players.arms)? {
         Supply::Health(_) => want.health,
         Supply::Ammo(_) => want.ammo,
