@@ -1,5 +1,6 @@
-//! Saving before what waits on it, and game packages exported and played
-//! (`files_ui.rs`, `packages_ui.rs`).
+//! Saving before what waits on it, a map saved as another game's, and game
+//! packages exported and played (`files_ui.rs`, `convert_ui.rs`,
+//! `packages_ui.rs`).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -233,4 +234,142 @@ fn a_theme_packs_maps_come_and_go_with_it() {
     assert!(a.playing() && a.ed.path.as_ref().unwrap().ends_with("maps/start.json"));
     a.toggle_play();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One frame of the dialog that is open, as the window draws it.
+fn dialog_frame(a: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+    let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1000.0, 700.0));
+    let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+    let mut out = ctx.run_ui(input, |ui| match a.ui.dialog {
+        Dialog::File(..) => a.file_dialog(ui.ctx()),
+        Dialog::Convert(_) => a.convert_window(ui.ctx()),
+        _ => {}
+    });
+    out.textures_delta.clear();
+    out
+}
+
+fn dialog_click(a: &mut App, ctx: &egui::Context, at: egui::Pos2) {
+    let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    for events in [vec![], vec![], vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![], vec![]] {
+        dialog_frame(a, ctx, events);
+    }
+}
+
+fn dialog_words(a: &mut App, ctx: &egui::Context) -> String {
+    // The window finds its size and its place in a few.
+    for _ in 0..4 {
+        dialog_frame(a, ctx, vec![]);
+    }
+    let out = dialog_frame(a, ctx, vec![]);
+    let words = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t.galley.text().to_string()) } else { None });
+    words.collect::<Vec<_>>().join("\n")
+}
+
+/// Pick the file dialog's kind `i`, as its list does.
+fn pick_kind(a: &mut App, i: usize) {
+    let Dialog::File(d, then) = std::mem::replace(&mut a.ui.dialog, Dialog::None) else { panic!("no file dialog") };
+    a.ui.dialog = Dialog::File(Box::new(d.with_kind(i)), then);
+}
+
+fn converting(a: &App) -> &crate::convert_ui::Convert {
+    let Dialog::Convert(c) = &a.ui.dialog else { panic!("not converting") };
+    c
+}
+
+#[test]
+fn a_game_picked_in_save_as_converts_beside_the_map() {
+    use crate::convert_ui::sid;
+    use fio_app::quake_map::Game;
+    let (mut a, dir) = app("convert");
+    let ctx = egui::Context::default();
+    a.console_submit("spawn light");
+    let (path, recent) = (a.ed.path.clone(), a.ui.settings.read_text());
+    a.save_as(None);
+    let words = dialog_words(&mut a, &ctx);
+    assert!(words.contains("Save World As"), "a Fio map is saved as ever: {words}");
+    let Dialog::File(d, _) = &a.ui.dialog else { panic!("no file dialog") };
+    let kinds: Vec<_> = d.kinds()[2..].iter().map(|k| (k.label, k.extensions)).collect();
+    assert_eq!(kinds, Game::ALL.map(|g| (g.label(), &["map"][..])));
+
+    // Quake 3: the small window at once, no file asked for.
+    pick_kind(&mut a, 4);
+    dialog_frame(&mut a, &ctx, vec![]);
+    let file = dir.join("maps/start_Q3converted.map");
+    assert_eq!((converting(&a).game, &converting(&a).path, converting(&a).replaces), (Game::Quake3, &file, false));
+    let words = dialog_words(&mut a, &ctx);
+    for part in ["Save As", "Quake 3 (GtkRadiant)", "Everything else", "maps/start_Q3converted.map", "is not changed"] {
+        assert!(words.contains(part), "{part}: {words}");
+    }
+    assert!(!words.contains("replaced"));
+
+    // Its Type list: the first is Fio's own, and the file dialog again.
+    let of = |ctx: &egui::Context, what| ctx.read_response(sid(what)).unwrap().rect;
+    let list = of(&ctx, "type");
+    dialog_click(&mut a, &ctx, list.center());
+    dialog_click(&mut a, &ctx, list.center_bottom() + egui::vec2(0.0, 8.0 + list.height() * 0.5));
+    assert!(matches!(a.ui.dialog, Dialog::File(_, FileFor::SaveMap(None))));
+    // Another of the games: its own name.
+    pick_kind(&mut a, 2);
+    dialog_words(&mut a, &ctx);
+    let list = of(&ctx, "type");
+    dialog_click(&mut a, &ctx, list.center());
+    dialog_click(&mut a, &ctx, list.center_bottom() + egui::vec2(0.0, 8.0 + list.height() * 2.5));
+    assert_eq!(converting(&a).path, dir.join("maps/start_HLconverted.map"));
+
+    a.ask_convert(Game::Quake3);
+    dialog_words(&mut a, &ctx);
+    let save = of(&ctx, "save").center();
+    dialog_click(&mut a, &ctx, save);
+    assert!(matches!(a.ui.dialog, Dialog::None));
+    let mut size_of = |_: &str| fio_app::mapview::UNLOADED_SIZE;
+    let text = fio_app::quake_map::convert(&a.ed.world, Game::Quake3, &mut size_of).0;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert!(a.ui.status.starts_with(&format!("Saved {}", file.display())), "{}", a.ui.status);
+    // The map is as it was.
+    assert!(a.ed.path == path && a.ed.is_modified());
+    assert_eq!(a.ui.settings.read_text(), recent);
+    assert_eq!(std::fs::read_to_string(dir.join("maps/start.json")).unwrap(), START);
+
+    // Again: the file is there, and it says so. Escape leaves it.
+    a.ask_convert(Game::Quake3);
+    assert!(dialog_words(&mut a, &ctx).contains("will be replaced"));
+    let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    dialog_frame(&mut a, &ctx, vec![escape]);
+    assert!(matches!(a.ui.dialog, Dialog::None));
+
+    // One that cannot be written is told.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    a.ask_convert(Game::Quake3);
+    dialog_words(&mut a, &ctx);
+    let save = of(&ctx, "save").center();
+    dialog_click(&mut a, &ctx, save);
+    assert!(a.ui.status.starts_with("Could not save"), "{}", a.ui.status);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_map_saved_before_something_else_is_no_conversion() {
+    let (mut a, dir) = app("convert-not");
+    a.console_submit("spawn light");
+    a.ed.path = None;
+    a.save_then(Some(Pending::New));
+    let Dialog::File(d, FileFor::SaveMap(Some(_))) = &a.ui.dialog else { panic!("no file dialog") };
+    assert!(d.kinds().iter().all(|k| k.extensions == ["json"]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn what_goes_in_a_converted_file() {
+    use fio_app::quake_map::{Counts, Summary};
+    let written = Counts { brushes: 9, lights: 71, player_starts: 1, ..Default::default() };
+    let left_out = Counts { curves: 3, light_volumes: 459, ..Default::default() };
+    let row = |kept, name, how: &str| (kept, name, how.to_string());
+    let list = crate::convert_ui::rows(&Summary { written, left_out, others: 12 });
+    let light = [row(true, "Brushes", "9 kept"), row(false, "Curves", "3 left out"), row(true, "Point lights", "71"), row(true, "PlayerStart", "1")];
+    assert_eq!(list[..4], light);
+    assert_eq!(list[4..], [row(false, "Light volumes", "459 left out"), row(false, "Everything else", "12 left out")]);
+    let none = crate::convert_ui::rows(&Summary::default());
+    assert_eq!(none, [row(true, "Brushes", "0 kept"), row(false, "Everything else", "left out")]);
 }
