@@ -491,6 +491,9 @@ pub struct Scene {
     pub mirrors: crate::mirror_views::Mirrors,
     /// The brushes with a mirror face (some may have lost theirs since).
     mirror_slots: std::collections::BTreeSet<u32>,
+    /// The slots of the brushes with a `home` (and, until the next look, of
+    /// some that had one): all that [`Scene::sync_brush_poses`] looks at.
+    moving_slots: std::collections::BTreeSet<u32>,
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
@@ -638,6 +641,7 @@ impl Scene {
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
+            moving_slots: Default::default(),
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
@@ -1063,6 +1067,7 @@ impl Scene {
         self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
+        self.moving_slots.clear();
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -1444,6 +1449,9 @@ impl Scene {
                     it.hi = it.lo;
                 }
             }
+        }
+        if it.home.is_some() {
+            self.moving_slots.insert(h.slot);
         }
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
@@ -1907,12 +1915,16 @@ impl Scene {
             self.edges.pose(world, runtime);
         }
         let mut moved: Vec<Vertex> = Vec::new();
-        for slot in 0..self.brushes.len() {
-            let Some(it) = self.brushes[slot].as_mut() else {
+        let brushes = &self.brushes;
+        self.moving_slots.retain(|&slot| {
+            let it = brushes.get(slot as usize).and_then(Option::as_ref);
+            it.is_some_and(|it| it.home.is_some())
+        });
+        for &slot in &self.moving_slots {
+            let Some(it) = self.brushes[slot as usize].as_mut() else {
                 continue;
             };
             let Some(home) = it.home else { continue };
-            let slot = slot as u32;
             let h = fio_world::Handle { slot, gen: it.gen };
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
