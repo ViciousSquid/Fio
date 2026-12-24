@@ -38,6 +38,8 @@
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
 mod ai_debug_ui;
+#[cfg(test)]
+mod antialias_tests;
 mod asset_pick;
 mod autosave_ui;
 mod bench_suite;
@@ -124,6 +126,7 @@ mod marks_gfx;
 mod marks_ui;
 mod mirror_gfx;
 mod mirror_ui;
+mod multisample;
 mod nav_bar;
 mod nav_draw;
 mod nav_edit;
@@ -878,7 +881,9 @@ impl App {
             self.give_back_view();
             // (A map may have changed them for its Play.)
             let (parallax, lod_bias) = (self.ui.settings.parallax, self.ui.settings.lod_bias);
+            let antialias = self.ui.settings.antialias;
             if let Some(g) = self.gfx_home() {
+                g.set_antialias(antialias);
                 g.set_parallax(parallax);
                 g.set_lod_bias(lod_bias);
             }
@@ -1700,6 +1705,8 @@ impl ApplicationHandler for App {
         // `[Renderer] renderer`, or --renderer for this run only.
         gfx.set_renderer(self.opts.renderer.unwrap_or(self.ui.settings.renderer));
         gfx.set_hd_preset(self.opts.hd_preset);
+        let wanted = self.ui.settings.antialias;
+        let antialias = gfx.set_antialias(wanted);
         gfx.set_anisotropy(self.ui.settings.anisotropy);
         gfx.set_parallax(self.opts.parallax.unwrap_or(self.ui.settings.parallax));
         gfx.set_lod_bias(self.opts.lod_bias.unwrap_or(self.ui.settings.lod_bias));
@@ -1736,6 +1743,9 @@ impl ApplicationHandler for App {
         let budget = Budget::new(&self.ui.settings.read_text(), &gfx.adapter_info);
         let found = format!("{machine}. {}", budget.line());
         self.start_banner(&gfx.adapter_info, found);
+        if antialias != wanted {
+            self.log("Warning", antialias.instead_of(wanted));
+        }
         if let Some(t) = self.scene.textures.as_mut() {
             t.set_budget(budget);
         }

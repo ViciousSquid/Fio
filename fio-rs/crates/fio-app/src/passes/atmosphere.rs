@@ -10,6 +10,7 @@
 //! on the world. They drift in Play and stand still in the editor, so that
 //! an idle view stays idle.
 
+use crate::multisample::Sampled;
 use fio_app::atmosphere::{Atmosphere, SUN_DISC};
 use fio_app::clouds::{self, Clouds};
 
@@ -206,7 +207,7 @@ const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
 
 /// The sky behind the world.
 pub struct Atmo {
-    pipe: crate::later::RenderPipeline,
+    pipe: Sampled,
     params: wgpu::Buffer,
     bind: wgpu::BindGroup,
     seen: Option<[f32; ROWS]>,
@@ -226,34 +227,39 @@ impl Atmo {
                 count: None,
             }],
         });
-        let module = b.module(
-            "atmosphere",
-            &format!(
+        let wgsl = || {
+            format!(
                 "@group(3) @binding(0) var<uniform> atmo: Atmo;\n{CLOUD_SKY_WGSL}{SKY_WGSL}{DRAW}"
-            ),
-        );
-        let pipe = d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
-            label: Some("atmosphere"),
-            layout: Some(&b.layout("atmosphere", &[&own])),
-            vertex: crate::later::VertexState {
-                module: &module,
-                entry_point: Some("atmo_vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
+            )
+        };
+        let module = b.module("atmosphere", &wgsl());
+        let again = b.again("atmosphere", wgsl);
+        let pipe = Sampled::new(
+            d,
+            again,
+            &crate::later::RenderPipelineDescriptor {
+                label: Some("atmosphere"),
+                layout: Some(&b.layout("atmosphere", &[&own])),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("atmo_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("atmo_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(b.hdr_format.into())],
+                }),
+                primitive: Default::default(),
+                // At the far plane, as the panorama.
+                depth_stencil: Some(b.depth(false)),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(crate::later::FragmentState {
-                module: &module,
-                entry_point: Some("atmo_fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(b.hdr_format.into())],
-            }),
-            primitive: Default::default(),
-            // At the far plane, as the panorama.
-            depth_stencil: Some(b.depth(false)),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let params = uniform(d);
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("atmosphere"),
@@ -304,11 +310,15 @@ impl ScenePass for Atmo {
         &[Stage::Sky]
     }
 
+    fn free_samples(&mut self) {
+        self.pipe.free();
+    }
+
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
         if !self.on || !view.hd {
             return;
         }
-        pass.set_pipeline(&self.pipe);
+        pass.set_pipeline(self.pipe.at(view.samples));
         pass.set_bind_group(3, &self.bind, &[]);
         pass.draw(0..3, 0..1);
     }

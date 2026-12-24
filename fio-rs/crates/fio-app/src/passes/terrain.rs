@@ -457,7 +457,7 @@ struct Maker {
 }
 
 impl Maker {
-    fn pipes(&self, device: &crate::later::Device, hd: bool, style: Style) -> Pipes {
+    fn pipes(&self, device: &crate::later::Device, hd: bool, style: Style, samples: u32) -> Pipes {
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
         let lines = style != Style::Filled
@@ -541,7 +541,7 @@ impl Maker {
                     ..Default::default()
                 },
                 depth_stencil: Some(self.depth[usize::from(weld)].clone()),
-                multisample: Default::default(),
+                multisample: crate::multisample::state(samples),
                 multiview_mask: None,
                 cache: None,
             })
@@ -572,8 +572,9 @@ impl Maker {
 
 pub struct Terrain {
     /// By [`Style`], then [Classic, Advanced]; the line ones are made when
-    /// first drawn.
-    pipes: [[OnceLock<Pipes>; 2]; 3],
+    /// first drawn. At one sample a pixel, and at the view's: made when
+    /// first drawn too.
+    pipes: [[[OnceLock<Pipes>; 2]; 3]; 2],
     maker: Maker,
     layout: wgpu::BindGroupLayout,
     bind: wgpu::BindGroup,
@@ -690,10 +691,9 @@ impl Terrain {
             formats: [b.scene_format, b.hdr_format],
             depth: [b.depth(true), b.depth(false)],
         };
-        let pipes = [Style::Filled, Style::Lines, Style::Distance]
-            .map(|_| [OnceLock::new(), OnceLock::new()]);
-        for (hd, p) in pipes[Style::Filled as usize].iter().enumerate() {
-            let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled));
+        let pipes: [[[OnceLock<Pipes>; 2]; 3]; 2] = Default::default();
+        for (hd, p) in pipes[0][Style::Filled as usize].iter().enumerate() {
+            let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled, 1));
         }
         let storage = wgpu::BufferUsages::STORAGE;
         let looks = buffer(
@@ -1047,9 +1047,10 @@ impl Terrain {
             .map(|&(d2, i)| (d2, &self.items[i as usize]))
             .filter(|(_, i)| of_style(i))
             .collect();
-        let p = self.pipes[style as usize][usize::from(view.hd)].get_or_init(|| {
-            self.maker
-                .pipes(&crate::later::Device::new(view.device), view.hd, style)
+        let at = &self.pipes[usize::from(view.samples > 1)][style as usize];
+        let p = at[usize::from(view.hd)].get_or_init(|| {
+            let device = crate::later::Device::new(view.device);
+            self.maker.pipes(&device, view.hd, style, view.samples)
         });
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
@@ -1289,6 +1290,10 @@ impl ScenePass for Terrain {
         if !view.hd || view.display == Display::Wireframe {
             self.draw_all(pass, view);
         }
+    }
+
+    fn free_samples(&mut self) {
+        self.pipes[1] = Default::default();
     }
 
     fn draw_surfaces(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {

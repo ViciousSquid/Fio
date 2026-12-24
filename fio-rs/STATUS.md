@@ -19,6 +19,9 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Antialiasing (owner, 2026-12-24), Rust only:** the console's `antialiasing 0|1|2|4|8|default` (`aa`): PARITY.md,
+"Antialiasing". 2 and 8 samples a pixel have not been drawn yet: the software renderer they were made on has only 4.
+
 **Moving things drawn smoothly (owner, 2026-12-24; Rust only):** "moving objects look wrong and weirdly juddery". Monsters
 went 30 times a second, loose bodies in 60ths, movers by the tick and held Props by the hands' tick, under a camera that
 glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for

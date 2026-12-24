@@ -682,6 +682,43 @@ picture.
 * A reflection's own reflections and ambient occlusion (Advanced) are left out,
   as in a portal's view.
 
+## Antialiasing (Rust-only)
+
+The console's `antialiasing X` (`aa X`), in the editor's 3D view and in Play, for both renderers
+(`fio-app::antialias`; `hd_post.rs`, `multisample.rs`). Saved as `[Renderer] antialiasing`, as `r_lodbias` is; a map's own
+is for its Play. No menu entry.
+
+| X | What is drawn |
+|---|---|
+| `default`, or never used | each renderer as Python has it: Advanced the edge filter (its preset's `fxaa`), Classic nothing |
+| `0`, `off` | nothing in either |
+| `1`, no number | the edge filter (FXAA) at the end of the frame. Classic's is Advanced's shader, through a target of its own |
+| `2`, `4`, `8` | that many samples a pixel, and no filter. A count the card or a format in use has not becomes the next lower one (under 2: the filter), and the answer says so |
+
+* **What has the samples:** what writes the depth (brushes, terrain, models, lines, the faces of portals and mirrors) and the
+  sky behind it. They are shaded once a pixel. A cut-out texture's edge covers as many samples as its alpha says.
+* **Resolved once, before the decals.** The later passes read and draw on one sample a pixel as ever, so glass, water, fog,
+  sprites and the editor's lines have the edges they had. The depth kept is the pixel's farthest: a decal still lies on its
+  wall, and an edge in front of water or fog has no halo of what is behind them. The price: there it is a step again.
+* **Advanced's light** is weighted by how it will be shown; the plain mean of a lamp and a dark wall is a lamp.
+* **One sample a pixel stays** in the pictures of portals, mirrors and probes, and in the shadow maps.
+* The targets and pipelines are made by the first frame that needs them and let go when another setting is chosen. The threads
+  that make the other pipelines at a start (`gfx_start.rs`) are never given these (`multisample::Sampled`, `later::Kept`).
+
+Measured in a cloud container drawing in software (llvmpipe, 4 cores; it has 1 and 4 samples only) at 1280x720: the mean of
+frames turning once about. It says nothing of a graphics card.
+
+| | Small scene (posts, water, fog, glass, a fence), 20 frames: Classic / Advanced | Office_1970s, 6 frames: Classic / Advanced | Targets: Classic / Advanced |
+|---|---|---|---|
+| `0` | 50 / 164 ms | 3.7 / 3.6 s | - / - |
+| `1` | 70 / 183 ms | 3.5 / 3.5 s | 3.5 MB / - |
+| `4` | 82 / 208 ms | 3.5 / 3.7 s | 28 MB / 70 MB |
+
+In the Office the models' triangles are nearly all of it, and the settings differ by less than one run from the next. By their
+formats `2` takes half the memory of `4`, and `8` twice. (Half of Classic's is its colour, which need take none on a tile-based
+card.) The first frame after a switch took longer by about 20 ms (Classic's `1`), 70 to 86 ms (Classic's `4`) and 130 to 160 ms
+(Advanced's `4`), less the second time as the driver keeps the shaders; back to `0` or `default` it made nothing.
+
 ## Blood round corners (Rust-only)
 
 A blood mark lies flat on the face it hit (a box brush that stands square; on
