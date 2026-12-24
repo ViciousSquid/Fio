@@ -127,6 +127,8 @@ pub struct SeeThrough {
     /// The dynamic panes drawn away from where they were authored, and the
     /// transform each is drawn at.
     posed: BTreeMap<u32, fio_geometry::placement::Runtime>,
+    /// Those of `dynamic` made since they were last posed.
+    fresh: Vec<u32>,
 }
 
 /// A runtime transform as Python's renderer applies it to a dynamic
@@ -173,6 +175,11 @@ impl Pose {
             p[2] - self.home[2],
         ]);
         std::array::from_fn(|i| self.centre[i] + d[i])
+    }
+
+    /// Its rows in the 3D view's tables.
+    pub fn rows(&self) -> [crate::mesh_table::ObjectRow; crate::mesh_table::POSE_ROWS] {
+        crate::mesh_table::pose_rows(self.home, self.centre, self.r)
     }
 
     /// A position (`v[0..3]`) and, when `normal`, a normal (`v[3..6]`).
@@ -429,6 +436,7 @@ impl SeeThrough {
                         &brush::Solve,
                     );
                     self.dynamic.insert(s, (*k, p.clone(), [b[0], b[1], b[2]]));
+                    self.fresh.push(s);
                 }
                 _ => {
                     self.dynamic.remove(&s);
@@ -466,9 +474,26 @@ impl SeeThrough {
     /// `None` while editing, which puts every pane back as authored), as
     /// [`crate::scene::Scene::sync_brush_poses`] does the opaque brushes.
     /// Returns whether a pane changed.
-    pub fn pose(&mut self, world: &World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
-        let mut changed = false;
-        for (&slot, (kind, authored, home)) in &self.dynamic {
+    /// `changed`: the brushes whose transform may have; no other is looked at
+    /// but those made since the last call. (Without a runtime, every one
+    /// drawn at one is.)
+    pub fn pose(
+        &mut self,
+        world: &World,
+        runtime: Option<&dyn fio_physics::MoverRuntime>,
+        changed: &[u32],
+    ) -> bool {
+        let mut also = std::mem::take(&mut self.fresh);
+        if runtime.is_none() {
+            also.extend(self.posed.keys());
+        }
+        let mut changed_any = false;
+        for slot in also.iter().chain(changed) {
+            let Some((kind, authored, home)) = self.dynamic.get(slot) else {
+                self.posed.remove(slot);
+                continue;
+            };
+            let slot = *slot;
             let h = authored.handle;
             let rt = runtime
                 .filter(|_| world.brushes.row(h).is_some())
@@ -495,13 +520,13 @@ impl SeeThrough {
             if map.get(&slot) != Some(&now) {
                 map.insert(slot, now);
                 self.versions[*kind as usize] += 1;
-                changed = true;
+                changed_any = true;
             }
         }
-        if changed {
+        if changed_any {
             self.version += 1;
         }
-        changed
+        changed_any
     }
 }
 

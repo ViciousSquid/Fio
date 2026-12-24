@@ -141,19 +141,30 @@ impl MapArray {
     fn new(device: &wgpu::Device, side: u32, capacity: u32) -> MapArray {
         let tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("material maps"),
-            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 2 * capacity },
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 2 * capacity,
+            },
             mip_level_count: mips_of(side),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = tex.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        MapArray { tex, view, capacity, side }
+        MapArray {
+            tex,
+            view,
+            capacity,
+            side,
+        }
     }
 }
 
@@ -226,11 +237,19 @@ impl HdMaterials {
 
     /// What is bound to them now (see [`HdMaterials::bound`]).
     pub fn entries(&self) -> Vec<wgpu::BindGroupEntry<'_>> {
-        Self::entries_of(&self.arrays, &self.placeholder, &self.rows_buf, &self.params_buf)
+        Self::entries_of(
+            &self.arrays,
+            &self.placeholder,
+            &self.rows_buf,
+            &self.params_buf,
+        )
     }
 
     pub fn new(device: &wgpu::Device) -> HdMaterials {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("material maps"), entries: &Self::layout_entries() });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("material maps"),
+            entries: &Self::layout_entries(),
+        });
         let placeholder = MapArray::new(device, 1, 1).view;
         let rows_buf = Self::rows_buffer(device, 256);
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -240,7 +259,14 @@ impl HdMaterials {
             mapped_at_creation: false,
         });
         let arrays: Vec<Option<MapArray>> = (0..BUCKETS.len()).map(|_| None).collect();
-        let bind = Self::bind_group(device, &layout, &arrays, &placeholder, &rows_buf, &params_buf);
+        let bind = Self::bind_group(
+            device,
+            &layout,
+            &arrays,
+            &placeholder,
+            &rows_buf,
+            &params_buf,
+        );
         HdMaterials {
             cpu: None,
             layout,
@@ -279,7 +305,11 @@ impl HdMaterials {
         params: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         let entries = Self::entries_of(arrays, placeholder, rows, params);
-        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("material maps"), layout, entries: &entries })
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("material maps"),
+            layout,
+            entries: &entries,
+        })
     }
 
     fn entries_of<'a>(
@@ -293,11 +323,19 @@ impl HdMaterials {
             .enumerate()
             .map(|(i, a)| wgpu::BindGroupEntry {
                 binding: FIRST_BINDING + i as u32,
-                resource: wgpu::BindingResource::TextureView(a.as_ref().map_or(placeholder, |a| &a.view)),
+                resource: wgpu::BindingResource::TextureView(
+                    a.as_ref().map_or(placeholder, |a| &a.view),
+                ),
             })
             .collect();
-        entries.push(wgpu::BindGroupEntry { binding: ROWS_BINDING, resource: rows.as_entire_binding() });
-        entries.push(wgpu::BindGroupEntry { binding: PARAMS_BINDING, resource: params.as_entire_binding() });
+        entries.push(wgpu::BindGroupEntry {
+            binding: ROWS_BINDING,
+            resource: rows.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: PARAMS_BINDING,
+            resource: params.as_entire_binding(),
+        });
         entries
     }
 
@@ -321,7 +359,12 @@ impl HdMaterials {
     /// Resolve the textures named since the last frame, upload the maps
     /// that have arrived (a few a frame) and write what changed. Returns
     /// the bytes uploaded. Called only while Advanced draws.
-    pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, t: &fio_app::textures::Textures) -> usize {
+    pub fn sync(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::uploads::Queue,
+        t: &fio_app::textures::Textures,
+    ) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));
         cpu.sync(&t.named, &t.pictures);
         if self.wait {
@@ -335,7 +378,11 @@ impl HdMaterials {
             self.rows_dirty = true;
         }
         let mut rebind = false;
-        let budget = if self.wait { usize::MAX } else { UPLOADS_PER_FRAME };
+        let budget = if self.wait {
+            usize::MAX
+        } else {
+            UPLOADS_PER_FRAME
+        };
         let ready: Vec<Ready> = {
             let n = cpu.ready.len().min(budget);
             cpu.ready.drain(..n).collect()
@@ -356,12 +403,24 @@ impl HdMaterials {
                         wgpu::TexelCopyTextureInfo {
                             texture: &array.tex,
                             mip_level: mip as u32,
-                            origin: wgpu::Origin3d { x: 0, y: 0, z: 2 * slot + which as u32 },
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: 2 * slot + which as u32,
+                            },
                             aspect: wgpu::TextureAspect::All,
                         },
                         px,
-                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
-                        wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(side * 4),
+                            rows_per_image: Some(side),
+                        },
+                        wgpu::Extent3d {
+                            width: side,
+                            height: side,
+                            depth_or_array_layers: 1,
+                        },
                     );
                     bytes += px.len();
                 }
@@ -370,7 +429,12 @@ impl HdMaterials {
             if self.rows.len() <= i {
                 self.rows.resize(i + 1, ROW_NONE);
             }
-            self.rows[i] = [r.parallax, r.emission, ((b as u32) << 16 | slot) as f32, 0.0];
+            self.rows[i] = [
+                r.parallax,
+                r.emission,
+                ((b as u32) << 16 | slot) as f32,
+                0.0,
+            ];
             self.rows_dirty = true;
         }
         if self.rows_dirty {
@@ -386,14 +450,26 @@ impl HdMaterials {
         }
         if self.params_dirty {
             self.params_dirty = false;
-            let p = [self.parallax, self.lod_bias.exp2(), fio_app::hd::EMISSIVE_GAIN as f32, 0.0];
+            let p = [
+                self.parallax,
+                self.lod_bias.exp2(),
+                fio_app::hd::EMISSIVE_GAIN as f32,
+                0.0,
+            ];
             queue.write_buffer(&self.params_buf, 0, bytemuck::cast_slice(&p));
             bytes += 16;
             self.version += 1;
         }
         if rebind {
             self.bound += 1;
-            self.bind = Self::bind_group(device, &self.layout, &self.arrays, &self.placeholder, &self.rows_buf, &self.params_buf);
+            self.bind = Self::bind_group(
+                device,
+                &self.layout,
+                &self.arrays,
+                &self.placeholder,
+                &self.rows_buf,
+                &self.params_buf,
+            );
         }
         bytes
     }
@@ -408,21 +484,42 @@ impl HdMaterials {
     /// moves when the array is replaced. One size class serves them all:
     /// the first's (Fio's own are of one size).
     pub fn layer_maps(&self, ids: [u32; 4]) -> ([f32; 4], Option<(&wgpu::TextureView, u64)>) {
-        let slots = ids.map(|id| self.rows.get(id as usize).filter(|r| r[2] >= 0.0).map(|r| r[2] as u32));
-        let Some(b) = slots.iter().flatten().next().map(|s| s >> 16) else { return ([-1.0; 4], None) };
-        let layers = slots.map(|s| s.filter(|s| s >> 16 == b).map_or(-1.0, |s| ((s & 0xffff) * 2) as f32));
+        let slots = ids.map(|id| {
+            self.rows
+                .get(id as usize)
+                .filter(|r| r[2] >= 0.0)
+                .map(|r| r[2] as u32)
+        });
+        let Some(b) = slots.iter().flatten().next().map(|s| s >> 16) else {
+            return ([-1.0; 4], None);
+        };
+        let layers = slots.map(|s| {
+            s.filter(|s| s >> 16 == b)
+                .map_or(-1.0, |s| ((s & 0xffff) * 2) as f32)
+        });
         let array = self.arrays[b as usize].as_ref();
-        (layers, array.map(|a| (&a.view, u64::from(b) << 32 | u64::from(a.capacity))))
+        (
+            layers,
+            array.map(|a| (&a.view, u64::from(b) << 32 | u64::from(a.capacity))),
+        )
     }
 
     /// Whether maps are still being decoded or wait to be uploaded.
     pub fn loading(&self) -> bool {
-        self.cpu.as_ref().is_some_and(|c| c.loading() || !c.ready.is_empty())
+        self.cpu
+            .as_ref()
+            .is_some_and(|c| c.loading() || !c.ready.is_empty())
     }
 
     /// Room for `slots` in class `b` (doubling, old layers copied on the
     /// GPU). Returns whether the array was replaced.
-    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, b: usize, slots: u32) -> bool {
+    fn grow(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::uploads::Queue,
+        b: usize,
+        slots: u32,
+    ) -> bool {
         let have = self.arrays[b].as_ref().map_or(0, |a| a.capacity);
         if slots <= have {
             return false;
@@ -434,9 +531,23 @@ impl HdMaterials {
             for mip in 0..mips_of(old.side) {
                 let side = (old.side >> mip).max(1);
                 enc.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &old.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::TexelCopyTextureInfo { texture: &grown.tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 2 * old.capacity },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &old.tex,
+                        mip_level: mip,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &grown.tex,
+                        mip_level: mip,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: side,
+                        height: side,
+                        depth_or_array_layers: 2 * old.capacity,
+                    },
                 );
             }
             queue.submit([enc.finish()]);
@@ -456,15 +567,23 @@ mod tests {
         use wgpu::naga;
         for subgroups in [false, true] {
             let src = crate::gfx::shader_3d(subgroups) + crate::gui_gfx::GUI_WGSL;
-            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-            let caps = if subgroups { naga::valid::Capabilities::all() } else { naga::valid::Capabilities::default() };
+            let module = naga::front::wgsl::parse_str(&src)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+            let caps = if subgroups {
+                naga::valid::Capabilities::all()
+            } else {
+                naga::valid::Capabilities::default()
+            };
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), caps)
                 .subgroup_stages(naga::valid::ShaderStages::all())
                 .subgroup_operations(naga::valid::SubgroupOperationSet::all())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
             for entry in ["vs_hd", "fs_hd", "vs", "fs"] {
-                assert!(module.entry_points.iter().any(|e| e.name == entry), "{entry}");
+                assert!(
+                    module.entry_points.iter().any(|e| e.name == entry),
+                    "{entry}"
+                );
             }
         }
     }

@@ -663,7 +663,7 @@ impl Post {
     /// The post passes' uniforms for a frame about to be drawn, and the
     /// environment map's colour when it changed (a clear, as Python clears
     /// `_env_map` to `_env_ground`).
-    pub fn begin(&mut self, queue: &wgpu::Queue, frame: &Frame) {
+    pub fn begin(&mut self, queue: &crate::uploads::Queue, frame: &Frame) {
         let u = frame.uniforms();
         queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&u));
     }
@@ -823,7 +823,7 @@ mod tests {
     const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
     const OUT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
         // The depth texture is read with textureLoad. wgpu's OpenGL/GLSL
         // translator cannot lower that operation on depth textures, so test
         // the native primary backends (Vulkan, Metal or DX12) instead.
@@ -836,7 +836,9 @@ mod tests {
             "Post-processing test backend: {:?}",
             adapter.get_info().backend
         );
-        pollster::block_on(adapter.request_device(&Default::default())).ok()
+        let (d, q) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+        let q = crate::uploads::Queue::new(&d, q);
+        Some((d, q))
     }
 
     /// One frame through every post pass: the HDR target cleared to
@@ -844,7 +846,7 @@ mod tests {
     /// output's pixels (RGBA8, rows top down).
     fn run(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         post: &mut Post,
         fx: Effects,
         level: f64,

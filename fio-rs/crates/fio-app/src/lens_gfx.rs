@@ -111,7 +111,10 @@ impl Lens {
                         multisampled: false,
                     },
                 ),
-                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(
+                    2,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let pipe_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -160,7 +163,14 @@ impl Lens {
     }
 
     /// Draw `rows` over the finished `view`.
-    pub fn draw(&mut self, d: &wgpu::Device, q: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, rows: &[[f32; 8]]) {
+    pub fn draw(
+        &mut self,
+        d: &wgpu::Device,
+        q: &crate::uploads::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        rows: &[[f32; 8]],
+    ) {
         let target = view.texture();
         let size = target.size();
         if self.copy.as_ref().is_none_or(|(t, _)| t.size() != size) {
@@ -178,19 +188,34 @@ impl Lens {
                 label: Some("lens water"),
                 layout: &self.layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.drops.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.drops.as_entire_binding(),
+                    },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&copy.create_view(&Default::default())),
+                        resource: wgpu::BindingResource::TextureView(
+                            &copy.create_view(&Default::default()),
+                        ),
                     },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.samp) },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.samp),
+                    },
                 ],
             });
             self.copy = Some((copy, bind));
         }
-        let Some((copy, bind)) = &self.copy else { return };
+        let Some((copy, bind)) = &self.copy else {
+            return;
+        };
         let rows = &rows[..rows.len().min(MAX_DROPS)];
-        let mut data = vec![rows.len() as f32, size.width as f32 / size.height.max(1) as f32, 0.0, 0.0];
+        let mut data = vec![
+            rows.len() as f32,
+            size.width as f32 / size.height.max(1) as f32,
+            0.0,
+            0.0,
+        ];
         data.extend(rows.iter().flatten());
         q.write_buffer(&self.drops, 0, bytemuck::cast_slice(&data));
         enc.copy_texture_to_texture(target.as_image_copy(), copy.as_image_copy(), size);

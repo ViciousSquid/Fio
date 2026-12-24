@@ -12,6 +12,7 @@
 //! * [`slots`] — stable handles over densely packed SoA rows.
 
 pub mod change_log;
+pub mod changes;
 pub mod fasthash;
 pub mod ids;
 pub mod journal;

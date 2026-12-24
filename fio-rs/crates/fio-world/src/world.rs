@@ -65,6 +65,9 @@ pub struct World {
     untold: u64,
     /// Records away ([`World::page_out_brush`]).
     away: usize,
+    /// The brushes whose record went away, for whoever keeps something made
+    /// from one.
+    pub paged_out: crate::changes::Changes<Handle>,
 }
 
 /// A raw entity record taken apart into the store's columns: type, pos,
@@ -241,6 +244,7 @@ impl World {
         let r = self.brushes.row(h).filter(|&r| !self.brushes.away[r])?;
         self.brushes.away[r] = true;
         self.away += 1;
+        self.paged_out.push(h);
         Some(std::mem::replace(&mut self.brushes.records[r], stand_in))
     }
 

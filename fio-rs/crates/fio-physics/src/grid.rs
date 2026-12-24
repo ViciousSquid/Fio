@@ -57,6 +57,7 @@ pub mod along;
 mod ray;
 mod refile;
 
+use fio_world::changes::Seen;
 use fio_world::fasthash::{FastMap as HashMap, FastSet as HashSet};
 use std::sync::Arc;
 
@@ -491,6 +492,8 @@ pub struct SpatialGrid {
     /// Rows off their filed travel: every query adds them.
     off_range: Vec<u32>,
     mover_generation: Option<u64>,
+    /// How far of the movers' changes has been read.
+    mover_seen: [Seen; 2],
     // -- not solid ----------------------------------------------------------
     water: Vec<WaterRow>,
     water_of_slot: HashMap<u32, usize>,
@@ -855,6 +858,7 @@ impl SpatialGrid {
         self.file_curves();
         self.file_scenery(Some(movers));
         self.mover_generation = Some(movers.generation());
+        movers.changed_since(&mut self.mover_seen, &mut Vec::new());
         self.recompute_off_range();
         self.build_los();
         self.world_epoch = world.brush_epoch();
@@ -1443,14 +1447,14 @@ impl SpatialGrid {
     /// was last done, from `movers` (`refresh_movers`): numbers only, no
     /// record is read.
     pub fn refresh_movers(&mut self, movers: &dyn MoverRuntime) {
-        let since = self.mover_generation;
-        let moved = since.and_then(|since| movers.moved_since(since));
-        self.mover_generation = Some(movers.generation());
-        let Some(moved) = moved.filter(|m| m.len() < self.movers.len()) else {
+        let mut moved = Vec::new();
+        let told = movers.changed_since(&mut self.mover_seen, &mut moved);
+        let filed = self.mover_generation.replace(movers.generation()).is_some();
+        if !(told && filed && moved.len() < self.movers.len()) {
             (0..self.movers.len()).for_each(|i| self.refresh_mover(i, movers));
             self.recompute_off_range();
             return;
-        };
+        }
         for h in moved {
             let row = self.row_of_slot.get(&h.slot);
             let Some(&i) = row.and_then(|row| self.mover_of_row.get(row)) else {

@@ -21,7 +21,7 @@ struct Pipes {
 }
 
 pub struct PlacedDecals {
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     classic: Pipes,
     hd: Pipes,
     layout: wgpu::BindGroupLayout,

@@ -62,6 +62,7 @@ use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runti
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
+use fio_world::changes::{Changes, Seen};
 use fio_world::{Handle, World};
 
 /// Door state codes (`mover_table.CLOSED` ...).
@@ -405,11 +406,9 @@ pub struct MoverTable {
     /// `runtime_entries`.
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
+    /// The brushes `runtime` and `carried` changed for.
+    changes: Changes<Handle>,
     moved: Vec<Handle>,
-    /// Who moved the last generations on, one each.
-    movings: VecDeque<Handle>,
-    /// The generation of the last change those do not tell.
-    untold: u64,
     /// `moved` had no room for more: any row may have.
     moved_over: bool,
     any_swing: bool,
@@ -438,18 +437,12 @@ impl MoverRuntime for MoverTable {
     fn generation(&self) -> u64 {
         self.generation
     }
-    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
-        if generation < self.untold {
-            return None;
-        }
-        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
-        let from = self.movings.len().checked_sub(n)?;
-        Some(self.movings.range(from..).copied().collect())
+    fn changed_since(&self, seen: &mut [Seen; 2], out: &mut Vec<Handle>) -> bool {
+        let changed = self.changes.since(&mut seen[0]);
+        out.extend(changed.unwrap_or_default());
+        changed.is_some()
     }
 }
-
-/// How many publications [`MoverTable::moved_since`] can tell.
-const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -648,11 +641,8 @@ impl MoverTable {
     }
 
     fn announce(&mut self, h: Handle) {
+        self.changes.push(h);
         self.generation += 1;
-        if self.movings.len() == MOVINGS_KEPT {
-            self.movings.pop_front();
-        }
-        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -660,7 +650,6 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
-        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -1042,9 +1031,9 @@ impl MoverTable {
             self.reached_nodes.remove(h);
             self.fallback_doors.remove(h);
             self.runtime.remove(h);
+            self.changes.push(*h);
         }
         self.generation += 1;
-        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------
