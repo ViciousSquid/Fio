@@ -802,6 +802,11 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
         false,
     );
     put(&mut a, &mut b, "anywhere", &to([36000.0, 40.0, 0.0]), true);
+    // Dead, and then alive again where the player began.
+    for p in [&mut a, &mut b] {
+        p.session.players[0].vitals.dead = true;
+    }
+    rest(&mut a, &mut b, "dead");
     for p in [&mut a, &mut b] {
         assert!(p.session.respawn_player(&p.world, 0, None));
     }
@@ -809,8 +814,22 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
     a.step(&Step::default());
     b.step(&Step::default());
     same("a respawn", &mut a, &mut b);
-    assert!(a.session.players.body.pos.x.abs() < 100.0);
     assert_eq!(b.counts().waits, was, "a respawn: {:?}", b.counts());
+    assert!(a.session.players.body.pos.x.abs() < 100.0);
+    // Over the edge of the last clearing, and down to where a fall ends.
+    put(&mut a, &mut b, "off", &to([36000.0, 40.0, 700.0]), true);
+    let was = b.counts().waits;
+    for t in 0.. {
+        assert!(t < 600, "it fell for good");
+        a.step(&Step::default());
+        b.step(&Step::default());
+        same(&format!("falling {t}"), &mut a, &mut b);
+        std::thread::sleep(Duration::from_millis(3));
+        if a.session.players.body.pos.x < 100.0 {
+            break;
+        }
+    }
+    assert_eq!(b.counts().waits, was, "a fall: {:?}", b.counts());
     same_whole("the end", &mut a, &mut b);
 }
 
@@ -835,7 +854,7 @@ fn neither_cores_nor_a_slow_disk_show() {
 #[test]
 fn a_full_disk_leaves_the_world_in_memory() {
     let doc = hard_map();
-    let full = options(|o| o.store.full_at = Some(40_000));
+    let full = options(|o| o.store.full_at = Some(100_000));
     let mut b = Play::on_disk(&doc, &full);
     let mut a = Play::new(&doc);
     let mut said = Vec::new();

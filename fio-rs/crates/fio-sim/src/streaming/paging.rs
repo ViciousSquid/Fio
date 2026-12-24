@@ -33,11 +33,11 @@
 //!   when the disk answered.
 //!
 //! A player who is put elsewhere in one tick would have to wait, so what is
-//! round the places that is known of beforehand is kept here, or read ahead
-//! ([`Paging::know`]): where each player starts again, and the far side of
-//! each portal and teleport trigger a player is near. Only a jump nobody
-//! could tell of (a script's, the console's) is waited for, and what is
-//! switched on at once is read before what is further off.
+//! round the places known of beforehand is read ahead ([`Paging::know`]):
+//! where one who is dead or falling out of the map starts again, and the far
+//! side of each portal and teleport trigger a player is near. Only a jump
+//! nobody could tell of (a script's, the console's) is waited for, and what
+//! is switched on at once is read before what is further off.
 //!
 //! The rows stay because the editor's World is the one Play runs on: Stop
 //! puts every record back.
@@ -99,6 +99,13 @@ pub struct PagingOptions {
 
 /// The ground `[x0, z0, x1, z1]` from which a player may be put at a place.
 pub(crate) type Way = ([f64; 4], [f64; 2]);
+
+/// Whether `p` is over the ground `from`, or no further than `reach` from it.
+fn within(from: [f64; 4], p: &[f64; 3], reach: f64) -> bool {
+    let dx = (from[0] - p[0]).max(p[0] - from[2]).max(0.0);
+    let dz = (from[1] - p[2]).max(p[2] - from[3]).max(0.0);
+    dx * dx + dz * dz <= reach * reach
+}
 
 /// Where a record is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,7 +170,7 @@ pub(crate) struct Paging {
     wanted: FastSet<Cell>,
     round: FastSet<Cell>,
     known: FastSet<Cell>,
-    /// Where the players start again, as `known` was worked out for.
+    /// Where players are about to start again, as `known` was worked out for.
     starts: Vec<[f64; 3]>,
     /// The teleport triggers: the ground each covers and where it leads.
     teleports: Vec<Way>,
@@ -687,9 +694,9 @@ impl Paging {
         self.want(cells, players);
     }
 
-    /// After [`Paging::look`]: the players start again at `starts`, and the
-    /// portals lead as `portals` says. What a player would find there is
-    /// kept here, or read ahead. A compare until somebody has moved.
+    /// After [`Paging::look`]: players are about to start again at `starts`,
+    /// and the portals lead as `portals` says. What a player would find
+    /// there is read ahead. A compare until somebody has moved.
     pub fn know(
         &mut self,
         cells: &Cells,
@@ -710,12 +717,8 @@ impl Paging {
                 true => AHEAD + SLACK,
                 false => AHEAD,
             };
-            let near = |p: &[f64; 3]| {
-                let dx = (from[0] - p[0]).max(p[0] - from[2]).max(0.0);
-                let dz = (from[1] - p[2]).max(p[2] - from[3]).max(0.0);
-                dx * dx + dz * dz <= reach * reach
-            };
-            if players.iter().any(near) && !leads.contains(&to) {
+            let near = players.iter().any(|p| within(from, p, reach));
+            if near && !leads.contains(&to) {
                 leads.push(to);
             }
         }
@@ -1232,6 +1235,65 @@ mod tests {
             }
         }
         assert!(found > 500, "{found}");
+    }
+
+    /// What the loops left here cost beside the other way, microseconds
+    /// (DATA_LAYOUT.md, "Streaming's waits"). Built for release:
+    /// `cargo test --release -p fio-sim --lib -- --ignored --nocapture ways_and_names`.
+    #[test]
+    #[ignore]
+    fn what_the_ways_and_names_cost() {
+        let time = |f: &mut dyn FnMut() -> usize| {
+            let mut took: Vec<f64> = (0..41)
+                .map(|_| {
+                    let from = std::time::Instant::now();
+                    (0..100).for_each(|_| _ = std::hint::black_box(f()));
+                    from.elapsed().as_secs_f64() * 1e4
+                })
+                .collect();
+            took.sort_by(f64::total_cmp);
+            took[20]
+        };
+        println!("ways: | all looked at | filed by cell");
+        for n in [10, 100, 1000, 10_000] {
+            let ways: Vec<Way> = (0..n)
+                .map(|i| {
+                    let (x, z) = ((i % 100) as f64 * 700.0, (i / 100) as f64 * 700.0);
+                    ([x, z, x + 64.0, z + 64.0], [x, z])
+                })
+                .collect();
+            let mut filed: FastMap<Cell, Vec<usize>> = FastMap::default();
+            for (i, w) in ways.iter().enumerate() {
+                let cell = fio_world::spatial::cell_of_point(w.0[0], w.0[1], 512.0);
+                filed.entry(cell).or_default().push(i);
+            }
+            let p = [350.0, 0.0, 350.0];
+            let mut all = || ways.iter().filter(|w| within(w.0, &p, AHEAD)).count();
+            let mut some = || {
+                let round = (-1..=2).flat_map(|x| (-1..=2).map(move |z| (x, z)));
+                let near = round.filter_map(|c| filed.get(&c)).flatten();
+                near.filter(|&&i| within(ways[i].0, &p, AHEAD)).count()
+            };
+            println!(
+                "{n:>6} | {:>8.3} | {:>8.3}",
+                time(&mut all),
+                time(&mut some)
+            );
+        }
+        println!("phrases: | read through | found by a break | listing them, once");
+        for n in [10, 100, 1000, 10_000] {
+            let mut names = Names::default();
+            (0..n).for_each(|i| names.add(&format!("Rooms/Halls/D{i}_Light Dark")));
+            let from = std::time::Instant::now();
+            names.list();
+            let listed = from.elapsed().as_secs_f64() * 1e6;
+            let phrases = names.phrases.clone();
+            let name = "Rooms/Office/Desk_7";
+            let mut read = || phrases.iter().filter(|p| p.contains(name)).count();
+            let read = time(&mut read);
+            let found = time(&mut || usize::from(names.holds(name)));
+            println!("{n:>6} | {read:>8.3} | {found:>8.3} | {listed:>8.1}");
+        }
     }
 
     #[test]

@@ -163,12 +163,19 @@ impl PlaySession {
         };
         let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
         if let Some(paging) = streaming.paging.as_mut() {
-            let mut starts = [[0.0; 3]; MAX_PLAYERS];
-            let players = self.players.iter().zip(&mut starts);
-            let here = players.map(|(p, to)| *to = p.start).count();
+            // Who is dead, or has fallen below all there is and is on the
+            // way to where a fall ends, starts again: soon, but not yet.
+            let (mut starts, mut n_starts) = ([[0.0; 3]; MAX_PLAYERS], 0);
+            let floor = self.kill_height + crate::session::KILL_MARGIN;
+            for p in self.players.iter() {
+                if p.vitals.dead || f64::from(p.body.pos.y) < floor {
+                    starts[n_starts] = p.start;
+                    n_starts += 1;
+                }
+            }
             let portals = self.portals.ways();
             let ways = portals.map(|(a, b)| ([a[0], a[2], a[0], a[2]], [b[0], b[2]]));
-            paging.know(&streaming.cells, &at[..n], &starts[..here], ways);
+            paging.know(&streaming.cells, &at[..n], &starts[..n_starts], ways);
         }
         self.streamed(world, switched);
     }
