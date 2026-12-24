@@ -475,7 +475,8 @@ impl CutsceneState {
     pub fn eye(&self, t: f64) -> Option<Eye> {
         let mut now = self.shot()?;
         // A cut goes there at once.
-        let near = |was: &Eye| (0..3).all(|i| (now.pos[i] - was.pos[i]).abs() < crate::session::PUT_THERE);
+        let near =
+            |was: &Eye| (0..3).all(|i| (now.pos[i] - was.pos[i]).abs() < crate::session::PUT_THERE);
         if let Some(was) = self.was.filter(near) {
             now.pos = std::array::from_fn(|i| was.pos[i] + (now.pos[i] - was.pos[i]) * t);
             now.angle = lerp_angle(was.angle, now.angle, t);
@@ -546,7 +547,9 @@ fn set_actor_yaw(cx: &mut Cx<'_>, h: Handle, yaw: f64) {
 }
 
 fn find_thing(index: &EntityIndex, world: &World, id: &str) -> Option<Handle> {
-    index.find_by_id(world, id).and_then(|e| index.thing_handle(e))
+    index
+        .find_by_id(world, id)
+        .and_then(|e| index.thing_handle(e))
 }
 
 fn entity_pos(cx: &Cx<'_>, o: ObjectRef) -> Option<[f64; 3]> {
@@ -577,7 +580,8 @@ pub fn cutscene_file_path(root: &Path, filename: &str) -> Option<PathBuf> {
     user.into_iter().chain([root]).find_map(|root| {
         let dir = std::fs::canonicalize(root.join("cutscenes"))
             .unwrap_or_else(|_| root.join("cutscenes"));
-        let candidate = std::fs::canonicalize(fio_format::user_files::in_project(&root, &raw)).ok()?;
+        let candidate =
+            std::fs::canonicalize(fio_format::user_files::in_project(&root, &raw)).ok()?;
         (candidate.starts_with(&dir) && candidate.is_file()).then_some(candidate)
     })
 }
@@ -852,7 +856,9 @@ impl CutsceneRuntime {
                 let name = text(props, "name");
                 return io.log(
                     "IO",
-                    &format!("LogicCamera '{name}': path_target '{target}' not found — aborting start."),
+                    &format!(
+                        "LogicCamera '{name}': path_target '{target}' not found — aborting start."
+                    ),
                 );
             };
             let origin = cx
@@ -1331,7 +1337,10 @@ impl CutsceneRuntime {
         let Some(node) = cx.index.find_path_node(cx.world, &p.current_node) else {
             io.log(
                 "IO",
-                &format!("CinematicCamera: node '{}' not found — aborting", p.current_node),
+                &format!(
+                    "CinematicCamera: node '{}' not found — aborting",
+                    p.current_node
+                ),
             );
             self.state = None;
             io.fire_output(self, cx, entity, "OnFinished", None);

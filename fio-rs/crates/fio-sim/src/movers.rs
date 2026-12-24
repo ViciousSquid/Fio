@@ -156,7 +156,8 @@ fn flag(rec: &Map, key: &str) -> bool {
 /// Whether a place is in the world: a speed or a distance out of all sense
 /// takes nothing further, nor to a place that is no number.
 fn in_world(at: [f64; 3]) -> bool {
-    at.iter().all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
+    at.iter()
+        .all(|c| c.abs() <= fio_format::validation::WORLD_COORDINATE_LIMIT)
 }
 
 /// Python's float `%` (the result takes the divisor's sign).
@@ -665,7 +666,12 @@ impl MoverTable {
         let m = &self.movers[row as usize];
         let goes = m.on_path || (m.distance > 0.0 && m.speed != 0.0);
         let running = goes && self.active_movers.binary_search(&row).is_ok();
-        Some(fio_ai::host::MoverView { pos: m.pos, original: m.original, half: m.half, running })
+        Some(fio_ai::host::MoverView {
+            pos: m.pos,
+            original: m.original,
+            half: m.half,
+            running,
+        })
     }
 
     /// `position_of(brush)`: its row's position (a door row first), `None`
@@ -958,8 +964,18 @@ impl MoverTable {
         for d in &mut self.doors {
             d.twin = d.twin.and_then(|t| movers[t as usize]);
         }
-        self.mover_of = self.movers.iter().enumerate().map(|(r, m)| (m.handle, r as u32)).collect();
-        self.door_of = self.doors.iter().enumerate().map(|(r, d)| (d.handle, r as u32)).collect();
+        self.mover_of = self
+            .movers
+            .iter()
+            .enumerate()
+            .map(|(r, m)| (m.handle, r as u32))
+            .collect();
+        self.door_of = self
+            .doors
+            .iter()
+            .enumerate()
+            .map(|(r, d)| (d.handle, r as u32))
+            .collect();
         self.monster_requests.retain(|(h, ..)| !gone.contains(h));
         self.moved.retain(|h| !gone.contains(h));
         for h in gone {
@@ -1436,7 +1452,12 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) ->
         original[2] + (direction[2] * distance) * e,
     ];
     let cur = m.pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_mover(row, new);
     event.is_some()
 }
@@ -1650,7 +1671,12 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
         t.swing_store(row, angle, progress);
     }
     let cur = t.doors[row].pos;
-    carry_riders(cx, ride, brush, [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]]);
+    carry_riders(
+        cx,
+        ride,
+        brush,
+        [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
+    );
     cx.table().store_door(row, new);
     fired
 }

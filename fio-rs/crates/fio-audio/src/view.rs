@@ -158,7 +158,12 @@ impl AudioView {
         if self.preview.is_none() {
             self.mixer.stop_all();
         } else {
-            for voice in self.tracked.values().map(|t| t.voice).chain(self.one_shots.iter().copied()) {
+            for voice in self
+                .tracked
+                .values()
+                .map(|t| t.voice)
+                .chain(self.one_shots.iter().copied())
+            {
                 self.mixer.stop(voice);
             }
         }
@@ -174,7 +179,11 @@ impl AudioView {
 
     /// [`Self::frame`] with several listeners (split screen's players): each
     /// sound is heard by the one it is nearest to. There is at least one.
-    pub fn frame_at(&mut self, requests: impl IntoIterator<Item = Request>, listeners: &[Listener]) {
+    pub fn frame_at(
+        &mut self,
+        requests: impl IntoIterator<Item = Request>,
+        listeners: &[Listener],
+    ) {
         self.library.poll();
         for request in requests {
             match request {
@@ -190,7 +199,15 @@ impl AudioView {
         for t in self.tracked.values_mut() {
             let m = &t.meta;
             let kind = if m.music { music } else { sound };
-            let gains = channel_volume(nearest(listeners, m.position), m.position, m.radius, m.global, m.volume, kind).gains();
+            let gains = channel_volume(
+                nearest(listeners, m.position),
+                m.position,
+                m.radius,
+                m.global,
+                m.volume,
+                kind,
+            )
+            .gains();
             if gains != t.gains {
                 t.gains = gains;
                 self.mixer.set_gains(t.voice, gains);
@@ -209,7 +226,9 @@ impl AudioView {
             return;
         }
         self.library.wanted_by = p.wanted_by.clone();
-        let Some(pcm) = self.library.get(&p.file) else { return };
+        let Some(pcm) = self.library.get(&p.file) else {
+            return;
+        };
         if let Some(owner) = p.owner {
             if let Some(t) = self.tracked.remove(&owner) {
                 self.mixer.stop(t.voice);
@@ -222,9 +241,23 @@ impl AudioView {
             volume: p.volume,
             music: is_music(&p.file),
         };
-        let kind = if meta.music { self.music_volume } else { self.sound_volume };
-        let gains = channel_volume(nearest(listeners, meta.position), meta.position, meta.radius, meta.global, meta.volume, kind).gains();
-        let Some(voice) = self.mixer.play(pcm, p.looping, gains) else { return };
+        let kind = if meta.music {
+            self.music_volume
+        } else {
+            self.sound_volume
+        };
+        let gains = channel_volume(
+            nearest(listeners, meta.position),
+            meta.position,
+            meta.radius,
+            meta.global,
+            meta.volume,
+            kind,
+        )
+        .gains();
+        let Some(voice) = self.mixer.play(pcm, p.looping, gains) else {
+            return;
+        };
         match p.owner {
             Some(owner) if p.looping => {
                 self.tracked.insert(owner, Tracked { voice, meta, gains });
@@ -242,7 +275,12 @@ impl AudioView {
     }
 
     /// [`AudioView::preview_bytes`] at `volume` (0 to 1).
-    pub fn preview_bytes_at(&mut self, name: &str, bytes: &[u8], volume: f32) -> Result<(), String> {
+    pub fn preview_bytes_at(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        volume: f32,
+    ) -> Result<(), String> {
         self.stop_preview();
         if !self.output.is_open() {
             return Err("no audio device".into());
@@ -253,12 +291,16 @@ impl AudioView {
 
     /// [`AudioView::preview_bytes`] of a file on disk.
     pub fn preview_file(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         self.preview_bytes(&path.to_string_lossy(), &bytes)
     }
 
     fn preview_pcm(&mut self, name: &str, pcm: Arc<Pcm>, volume: f32) -> Result<(), String> {
-        let voice = self.mixer.play(pcm, false, [volume; 2]).ok_or("the mixer is busy")?;
+        let voice = self
+            .mixer
+            .play(pcm, false, [volume; 2])
+            .ok_or("the mixer is busy")?;
         self.preview = Some((voice, name.to_string()));
         Ok(())
     }
