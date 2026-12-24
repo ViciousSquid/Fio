@@ -270,6 +270,50 @@ enum Filing {
     Point,
 }
 
+/// The slots switched on, each knowing its place, so that switching one off
+/// is no search (thousands leave in one crossing).
+#[derive(Clone, Debug, Default)]
+struct Live {
+    slots: Vec<u32>,
+    /// By slot, its place in `slots`; [`NONE`]: not in it.
+    at: Vec<u32>,
+}
+
+impl Live {
+    fn push(&mut self, slot: u32) {
+        grow(&mut self.at, slot as usize, NONE);
+        self.at[slot as usize] = self.slots.len() as u32;
+        self.slots.push(slot);
+    }
+
+    /// Take `slot`'s place out of the index.
+    fn take(&mut self, slot: u32) -> Option<usize> {
+        let at = self.at.get_mut(slot as usize)?;
+        let i = std::mem::replace(at, NONE);
+        (i != NONE).then_some(i as usize)
+    }
+
+    /// Out, the last one in its place.
+    fn swap_remove(&mut self, slot: u32) {
+        if let Some(i) = self.take(slot) {
+            self.slots.swap_remove(i);
+            if let Some(&moved) = self.slots.get(i) {
+                self.at[moved as usize] = i as u32;
+            }
+        }
+    }
+
+    /// Out, the others in their order.
+    fn remove(&mut self, slot: u32) {
+        if let Some(i) = self.take(slot) {
+            self.slots.remove(i);
+            for (n, &later) in self.slots.iter().enumerate().skip(i) {
+                self.at[later as usize] = n as u32;
+            }
+        }
+    }
+}
+
 /// What one update switched on and off (`ActivationDelta`). Slots.
 #[derive(Clone, Debug, Default)]
 pub struct Delta {
@@ -333,8 +377,8 @@ pub struct Cells {
     light_ref: Vec<u32>,
     /// Slots with a non-zero count (`_active_thing_ids`, `_active_light_ids`),
     /// for the re-filing walk over what is resident.
-    active_things: Vec<u32>,
-    active_lights: Vec<u32>,
+    active_things: Live,
+    active_lights: Live,
     filing: Vec<Filing>,
     /// A point thing's cell id (`_thing_cell`).
     thing_cell: Vec<u32>,
@@ -397,8 +441,8 @@ impl Cells {
             brush_ref: Vec::new(),
             thing_ref: Vec::new(),
             light_ref: Vec::new(),
-            active_things: Vec::new(),
-            active_lights: Vec::new(),
+            active_things: Live::default(),
+            active_lights: Live::default(),
             filing: Vec::new(),
             thing_cell: Vec::new(),
             light_cells: HashMap::default(),
@@ -535,14 +579,14 @@ impl Cells {
                         drop_from(&mut self.cell_lights[id as usize]);
                     }
                 }
-                drop_from(&mut self.active_lights);
+                self.active_lights.remove(slot);
             }
             Filing::Point => {
                 let id = std::mem::replace(&mut self.thing_cell[s], NONE);
                 if id != NONE {
                     drop_from(&mut self.cell_things[id as usize]);
                 }
-                drop_from(&mut self.active_things);
+                self.active_things.remove(slot);
             }
             Filing::None => {}
         }
@@ -675,12 +719,7 @@ impl Cells {
         }
     }
 
-    fn ref_up(
-        objects: &[u32],
-        refs: &mut [u32],
-        live: Option<&mut Vec<u32>>,
-        newly: &mut Vec<u32>,
-    ) {
+    fn ref_up(objects: &[u32], refs: &mut [u32], live: Option<&mut Live>, newly: &mut Vec<u32>) {
         let mut live = live;
         for &slot in objects {
             let c = &mut refs[slot as usize];
@@ -694,12 +733,7 @@ impl Cells {
         }
     }
 
-    fn ref_down(
-        objects: &[u32],
-        refs: &mut [u32],
-        live: Option<&mut Vec<u32>>,
-        gone: &mut Vec<u32>,
-    ) {
+    fn ref_down(objects: &[u32], refs: &mut [u32], live: Option<&mut Live>, gone: &mut Vec<u32>) {
         let mut live = live;
         for &slot in objects {
             let c = &mut refs[slot as usize];
@@ -707,9 +741,7 @@ impl Cells {
                 *c = 0;
                 gone.push(slot);
                 if let Some(l) = live.as_deref_mut() {
-                    if let Some(i) = l.iter().position(|&s| s == slot) {
-                        l.swap_remove(i);
-                    }
+                    l.swap_remove(slot);
                 }
             } else {
                 *c -= 1;
@@ -914,11 +946,11 @@ impl Cells {
         delta.clear();
         let cs = self.cell_size;
         // `list(self._active_thing_ids)`: a snapshot, as the walk changes it.
-        let resident: Vec<u32> = self.active_things.clone();
+        let resident: Vec<u32> = self.active_things.slots.clone();
         for slot in resident {
             self.refile(world, slot, players, delta);
         }
-        let resident: Vec<u32> = self.active_lights.clone();
+        let resident: Vec<u32> = self.active_lights.slots.clone();
         for slot in resident {
             let Some(row) = self.thing_handle(slot).and_then(|h| world.things.row(h)) else {
                 continue;
@@ -1839,6 +1871,37 @@ mod tests {
             .find(|&r| &*w.things.names[r] == name)
             .unwrap();
         w.things.props[r].get(key)
+    }
+
+    /// Slots come and go in the order a plain list searched for each gives.
+    #[test]
+    fn the_live_list_keeps_the_order_of_a_searched_one() {
+        let (mut live, mut plain) = (Live::default(), Vec::new());
+        let mut seed = 7u64;
+        for _ in 0..4000 {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let slot = (seed >> 33) as u32 % 60;
+            let at = plain.iter().position(|&s| s == slot);
+            match (at, (seed >> 50) % 4) {
+                (None, 0) => live.remove(slot),
+                (None, 1) => live.swap_remove(slot),
+                (None, _) => {
+                    live.push(slot);
+                    plain.push(slot);
+                }
+                (Some(i), 0) => {
+                    live.remove(slot);
+                    plain.remove(i);
+                }
+                (Some(i), _) => {
+                    live.swap_remove(slot);
+                    plain.swap_remove(i);
+                }
+            }
+            assert_eq!(live.slots, plain);
+        }
     }
 
     #[test]
