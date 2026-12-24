@@ -125,7 +125,8 @@ Dependency direction is strictly downward in the table above; no cycles.
   one that comes with an id another has is given one of its own
   (`World::own_id`), and an object's id never changes (`store::hold_id`). A map
   that breaks the rule is put right as it opens (`fio_world::ids::mend`),
-  terrains and their stamps included. Code may take it that an id leads to one
+  terrains included. What is no object may have an object's id, to find it by:
+  a terrain's paint, a cutscene's list of its actors. Code may take it that an id leads to one
   object, and need not look for a second.
 * **No reaching back: a hard rule, engine-wide (owner, 2026-12-24).** "There
   is never any reason to reach back and examine." What a tick or a frame needs

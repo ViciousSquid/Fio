@@ -160,21 +160,14 @@ pub fn mend(level: &mut Map) -> Mended {
     mended
 }
 
-/// Give a terrain, or a stamp on one, whose UUID is `taken` one of its own.
-/// Nothing goes by a terrain's id but itself. How many.
+/// Give a terrain whose UUID is `taken` one of its own. How many.
+///
+/// Its paint is no object: a stamp may have the terrain's id, and the file of
+/// paint beside the map goes by it (`fio_format::terrain_stamp`; laid on the
+/// terrain before this, and written anew with the map). A stamp that has the
+/// terrain's keeps it. So may a cutscene's list of actors have the ids of the
+/// things that play them: it is by these that each finds the other.
 fn grounds(level: &mut Map, taken: &mut HashSet<String>) -> usize {
-    fn own(o: &mut Map, taken: &mut HashSet<String>) -> usize {
-        let Some(id) = o.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()) else {
-            return 0;
-        };
-        if taken.insert(id.to_string()) {
-            return 0;
-        }
-        let new = free(id, 1, |id| taken.contains(id));
-        taken.insert(new.clone());
-        o.insert("id", Value::Str(new));
-        1
-    }
     let mut count = 0;
     for key in ["terrain_data", "additional_terrains"] {
         let all = match level.get_mut(key) {
@@ -183,11 +176,20 @@ fn grounds(level: &mut Map, taken: &mut HashSet<String>) -> usize {
             None => Vec::new(),
         };
         for t in all.into_iter().filter_map(Value::as_object_mut) {
-            count += own(t, taken);
+            let id = t.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            if id.is_empty() || taken.insert(id.clone()) {
+                continue;
+            }
+            let new = Value::Str(free(&id, 1, |id| taken.contains(id)));
+            taken.extend(new.as_str().map(String::from));
             let stamps = t.get_mut("paint_stamps").and_then(Value::as_array_mut);
             for s in stamps.into_iter().flatten().filter_map(Value::as_object_mut) {
-                count += own(s, taken);
+                if s.get("id").and_then(Value::as_str) == Some(&id) {
+                    s.insert("id", new.clone());
+                }
             }
+            t.insert("id", new);
+            count += 1;
         }
     }
     count
@@ -637,8 +639,9 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        // (The terrain and a stamp on it had the brush's: they have their own.)
-        assert_eq!(mend(&mut m).wrong, 2);
+        // (The terrain had the brush's id: it has its own, and the stamp that
+        // had the terrain's goes with it.)
+        assert_eq!(mend(&mut m).wrong, 1);
         let now = fio_json::dumps_compact(&Value::Object(m.clone()));
         assert!(
             !now.contains(&a)
