@@ -20,6 +20,7 @@
 //! how much of the picture is sky: a skyline stands before them.
 
 use crate::multisample::Sampled;
+use fio_app::drawn::{Begin as _, Draw as _};
 use std::collections::HashMap;
 
 use fio_app::brush_shapes::Display;
@@ -344,7 +345,7 @@ impl Sky {
                 array_layer_count: Some(1),
                 ..Default::default()
             });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: Some("sky cube face"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
@@ -359,7 +360,7 @@ impl Sky {
             });
             pass.set_pipeline(&self.face_pipe);
             pass.set_bind_group(0, &bind, &[]);
-            pass.draw(0..3, face..face + 1);
+            pass.draw_list(0..3, face..face + 1);
         }
         queue.submit([enc.finish()]);
         let cube = cube.create_view(&CUBE_VIEW);
@@ -574,7 +575,7 @@ impl ScenePass for Sky {
             a: o,
         });
         pass.set_bind_group(3, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 

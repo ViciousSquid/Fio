@@ -20,6 +20,7 @@
 //! bottom left): `gl_uv`, `gl_frag` and `depth_at` convert, so dithers,
 //! spirals and the grain land on the same pixels as Python's.
 
+use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::hd::Effects;
 
 /// The surfaces' data beside the HDR colour (`postfx._postfx_allocate`:
@@ -737,7 +738,7 @@ impl Post {
                 full(enc, "hd bloom up", &x.bloom[k - 1], None, |pass| {
                     pass.set_pipeline(&p.bloom_up);
                     pass.set_bind_group(0, &x.bg.bloom[k], &[]);
-                    pass.draw(0..3, 0..1);
+                    pass.draw_list(0..3, 0..1);
                 });
             }
         }
@@ -855,7 +856,7 @@ fn full(
     clear: Option<wgpu::Color>,
     body: impl FnOnce(&mut wgpu::RenderPass<'_>),
 ) {
-    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+    let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,
@@ -882,7 +883,7 @@ fn draw(
     full(enc, label, view, Some(wgpu::Color::BLACK), |pass| {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     });
 }
 
@@ -1007,7 +1008,7 @@ mod tests {
         let mut enc = device.create_command_encoder(&Default::default());
         post.begin(queue, &frame);
         {
-            let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let _pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[
                     Some(wgpu::RenderPassColorAttachment {

@@ -22,6 +22,7 @@
 use std::sync::OnceLock;
 
 use crate::later;
+use fio_app::drawn::{Begin as _, Draw as _};
 
 /// A pipeline of the opaque stages: at one sample a pixel as any other's
 /// (later.rs), at more when first drawn so, and never before.
@@ -363,7 +364,7 @@ impl Resolver {
             })
         };
         let colours = hd.map(|views| views.map(attach));
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("resolve"),
             color_attachments: colours.as_ref().map_or(&[], |c| &c[..]),
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -378,7 +379,7 @@ impl Resolver {
         });
         pass.set_pipeline(&self.pipe);
         pass.set_bind_group(0, &from.bind, &[]);
-        pass.draw(0..3, 0..1);
+        pass.draw_list(0..3, 0..1);
     }
 }
 
@@ -392,7 +393,7 @@ impl Multi {
         colour: &wgpu::TextureView,
         clear: Option<wgpu::Color>,
     ) -> wgpu::RenderPass<'e> {
-        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        enc.begin_counted(&wgpu::RenderPassDescriptor {
             label: Some("view, multisampled"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.colour,

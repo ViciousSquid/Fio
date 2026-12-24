@@ -2481,7 +2481,7 @@ capture is time-based, not tick-aligned).
   Advanced frame has no break there. Advanced's depth is now kept when its shafts
   read it at the finish (it was discarded when nothing split).
 * Tools: `--view-shot FILE.ppm` (the 3D target, no UI), `ViewWork` counters printed
-  by `--frames` ("render passes, colour copies, depth copies, hooks"), scripted
+  by `--frames` ("render passes, draws, colour copies, depth copies, hooks"), scripted
   render clocks (`fio_app::clock`; Advanced's frame clock read on the main thread)
   so captures repeat exactly.
 * Checked (Xvfb, lavapipe; `mesa-vulkan-drivers` had to be installed): before vs
@@ -3398,6 +3398,24 @@ new row after the others, and the gaps are squeezed out when they are many (`DAT
 table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
 read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
 **A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).
+
+## The System Monitor measures (owner, 2026-12-24)
+
+What each figure is, where it is counted and what it costs: ARCHITECTURE.md, "The figures Fio shows". Every render pass and draw goes
+through `fio_app::drawn` (`begin_counted`, `draw_list`, ...); a new one that does not fails `drawn::tests::every_pass_and_draw_is_counted`.
+`frame_figures.rs` keeps them by view and reads the culling's answer back; `sysmon.rs` (`Monitor`) says which frame is measured and what
+is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no window), `cull.rs`, `sysmon.rs`, `present_stats.rs`.
+Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
+the triangles by its pipeline statistics: 255 measured frames on DevTest, Portal_Test and _SHOWCASE, all equal but for the passes of the first one or two of a run, in which wgpu
+clears new textures with passes of its own.
+
+**More of it (owner, 2026-12-24):** lines for Lights and Shadows, Things without the lights, the FPS in one place only, and GPU memory
+on Metal (it said "N/A" on an Apple M5: wgpu has no allocator report there). Chosen where it was open: a shadow is a light in view with a
+map and an object in its reach, and the sun's are all that its map draws; only Light and LightVolume things are Lights; Apple's memory is
+shown without a total, marked "shared". Read safely: `MTLCopyAllDevices`, the device of wgpu's adapter name, `currentAllocatedSize`; no
+`unsafe`, no new crate (objc2-metal 0.3.2 was in the lock). It compiles for aarch64-apple-darwin; it has **not been run on a Mac**. To look
+at there: the line reads "GPU mem N MB shared" and not "Textures N MB" (then the device was not found, or said 0), N grows with a
+larger map or window or in Advanced, and is near what Metal's HUD (`MTL_HUD_ENABLED=1`) says.
 
 ## What rests on a mover goes with it (2026-12-24)
 

@@ -220,7 +220,7 @@ fn volume_cost() {
     scene.textures.as_mut().unwrap().wait();
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
     let t = Instant::now();
-    scene.set_radiosity(1);
+    scene.set_radiosity(true);
     let skins_ms = ms(t);
     let casters: Vec<_> = scene.standing_shadow_casters().cloned().collect();
     let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);

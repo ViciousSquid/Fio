@@ -519,6 +519,11 @@ pub trait ScenePass: Send {
     /// the pipeline and group 0 are bound. Nothing, the default.
     fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
 
+    /// How many objects `draw_sun_casters` draws.
+    fn sun_casters(&self) -> usize {
+        0
+    }
+
     /// Moves when what `draw_sun_casters` draws may have.
     fn sun_casters_key(&self) -> u64 {
         0

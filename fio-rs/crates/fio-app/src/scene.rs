@@ -262,6 +262,11 @@ struct Item {
     home: Option<[f64; 3]>,
     /// Spans: tris, then fill per view, segs per view, overlay per view.
     spans: [Option<Span>; SPANS],
+    /// Where the triangles that a brush has in `spans[0]` begin and how many
+    /// vertices they are, as [`Pools::brush_chunks`] has it.
+    laid: Option<[u32; 2]>,
+    /// It is a brush's.
+    brush: bool,
     /// A brush's shadow caster (`shadow_maps::caster_of`), derived with
     /// its geometry.
     caster: Option<std::sync::Arc<crate::shadow_maps::Caster>>,
@@ -297,6 +302,8 @@ impl Item {
 /// its table is borrowed.
 pub struct Pools {
     pub tris: Pool<Vertex>,
+    /// Which brushes the chunks that the card culls are of.
+    pub brush_chunks: crate::cull::BrushChunks,
     pub fills: [Pool<Fill>; VIEWS],
     pub segs: [Pool<Seg>; VIEWS],
     /// The selected objects' outlines again, drawn last so a selection is
@@ -311,6 +318,7 @@ impl Pools {
     fn new() -> Self {
         Pools {
             tris: Pool::new([0.0; 16]),
+            brush_chunks: Default::default(),
             fills: std::array::from_fn(|_| Pool::new([0.0; 6])),
             segs: std::array::from_fn(|_| Pool::new([0.0; 9])),
             overlay: std::array::from_fn(|_| Pool::new([0.0; 9])),
@@ -319,6 +327,7 @@ impl Pools {
     }
     fn clear(&mut self) {
         self.tris.clear();
+        self.brush_chunks.clear();
         self.fills.iter_mut().for_each(Pool::clear);
         self.segs.iter_mut().for_each(Pool::clear);
         self.overlay.iter_mut().for_each(Pool::clear);
@@ -359,6 +368,9 @@ impl Pools {
         if let Some(s) = it.spans[0] {
             self.tris.retire(s);
         }
+        if let Some([at, n]) = it.laid {
+            self.brush_chunks.remove(at, n);
+        }
         for v in 0..VIEWS {
             if let Some(s) = it.spans[1 + v] {
                 self.fills[v].retire(s);
@@ -369,6 +381,19 @@ impl Pools {
             if let Some(s) = it.spans[1 + 2 * VIEWS + v] {
                 self.overlay[v].retire(s);
             }
+        }
+    }
+    /// `it`'s triangles, `n` vertices of them, are in `spans[0]` now.
+    fn note_laid(&mut self, it: &mut Item, n: usize) {
+        let now = it.spans[0].map(|s| [s.start, n as u32]);
+        if !it.brush || it.laid == now {
+            return;
+        }
+        if let Some([at, n]) = std::mem::replace(&mut it.laid, now) {
+            self.brush_chunks.remove(at, n);
+        }
+        if let Some([at, n]) = now {
+            self.brush_chunks.add(at, n);
         }
     }
     /// Write `it` (tinted for its selection) into its spans.
@@ -384,6 +409,7 @@ impl Pools {
         it.spans[0] = self
             .tris
             .place(it.spans[0], &it.tris[..solid], |v| tint(v, lit));
+        self.note_laid(it, solid);
         for v in 0..VIEWS {
             let (fill, segs) = (
                 &it.fill[v][..some(it.fill[v].len())],
@@ -1437,7 +1463,8 @@ impl Scene {
             let sh = l
                 .and(live)
                 .and_then(|(row, _)| crate::shadow_maps::light_shadow(&world.things.props[row]));
-            if self.lights.set(s, l.map(|l| (l, sh))) {
+            let lamp = live.is_some_and(|(row, _)| &*world.things.kind[row] != "decal");
+            if self.lights.set(s, l.map(|l| (l, sh, lamp))) {
                 self.lights_version += 1;
             }
             let s = s as usize;
@@ -1567,7 +1594,7 @@ impl Scene {
             match old {
                 // The same object: keep its spans (rewritten in place if it fits).
                 Some(mut old) if old.gen == h.gen => {
-                    fresh.spans = old.spans;
+                    (fresh.spans, fresh.laid) = (old.spans, old.laid);
                     // Hidden, by nothing but its flags: kept for when it
                     // shows again. Hidden still, what was kept is.
                     let content = |it: &Item| it.made_of.map(|(content, _)| content);
@@ -1582,7 +1609,7 @@ impl Scene {
                         if hidden(&old) {
                             fresh.shown = old.shown.take();
                         } else {
-                            old.spans = [None; SPANS];
+                            (old.spans, old.laid) = ([None; SPANS], None);
                             (old.posed_caster, old.posed_at, old.shown) = (None, None, None);
                             fresh.shown = Some(Box::new(old));
                         }
@@ -2110,12 +2137,12 @@ impl Scene {
                 row[k] += d.shift[k] as f32;
                 row[8 + k] += d.shift[k] as f32;
             }
-            changed |= self.lights.set(h.slot, Some((row, of.shadow)));
+            changed |= self.lights.set(h.slot, Some((row, of.shadow, of.lamp)));
             self.lights_placed.insert(h.slot, (row, of));
         }
         for (slot, (drawn, of)) in was {
             if self.lights.get(slot).is_some_and(|l| l.row == drawn) {
-                changed |= self.lights.set(slot, Some((of.row, of.shadow)));
+                changed |= self.lights.set(slot, Some((of.row, of.shadow, of.lamp)));
             }
         }
         self.lights_version += u64::from(changed);
@@ -2265,6 +2292,7 @@ impl Scene {
                 .map(|c| std::sync::Arc::new(c.posed(&pose)));
             let sel = it.selected && !self.pools.plain;
             it.spans[0] = self.pools.tris.place(it.spans[0], &moved, |v| tint(v, sel));
+            self.pools.note_laid(it, n);
             it.posed_at = Some(rt);
             mirrors |= it.mirror.is_some();
             self.caster_changes.note(slot);
@@ -2310,7 +2338,7 @@ impl Scene {
         let brushes = self.brushes.iter_mut().zip(0..);
         for (it, slot) in brushes.chain(self.things.iter_mut().zip(0..)) {
             let Some(it) = it else { continue };
-            it.spans = [None; SPANS];
+            (it.spans, it.laid) = ([None; SPANS], None);
             self.pools.write(it);
             if it.home.is_some() {
                 self.pose_due.push(slot);
@@ -2802,6 +2830,8 @@ fn empty_item() -> Item {
         tag: None,
         home: None,
         spans: [None; SPANS],
+        laid: None,
+        brush: false,
         caster: None,
         skin: None,
         posed_caster: None,
@@ -2848,6 +2878,7 @@ fn derive_brush(
     parked: bool,
 ) -> Item {
     let mut it = empty_item();
+    it.brush = true;
     let shown = crate::mapview::brush_drawn(rec, flags);
     let flat = (parked && shown && !solid)
         .then(|| flat_shape(rec, bounds))

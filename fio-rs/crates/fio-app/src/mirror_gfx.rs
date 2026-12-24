@@ -8,6 +8,7 @@
 //! Fade Distance (the cull distance, or a lower one of its own) it fades to the plain glass the world pass drew under it.
 
 use crate::multisample::Sampled;
+use fio_app::drawn::Draw as _;
 use fio_app::mirror_views::{Mirror, Node, MAX_MIRRORS};
 
 pub const MIRROR_WGSL: &str = r#"
@@ -237,7 +238,7 @@ impl MirrorPass {
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         for d in &self.drawn {
             pass.set_bind_group(3, &d.bind, &[]);
-            pass.draw(d.vertices.clone(), 0..1);
+            pass.draw_list(d.vertices.clone(), 0..1);
         }
     }
 }

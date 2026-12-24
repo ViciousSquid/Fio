@@ -350,7 +350,8 @@ impl App {
                 self.split.read_turn(&text);
                 let sysmon = SysMon::from_ini(&text);
                 if sysmon.on != sysmon_was {
-                    self.sysmon = sysmon;
+                    let was = std::mem::replace(&mut self.sysmon, sysmon);
+                    self.sysmon.memory = was.memory;
                 }
             }
             Err(e) => self.ui.status = format!("Settings not saved: {e}"),
@@ -1054,7 +1055,7 @@ impl TextureUse {
         let (count, smaller) = t.how_many();
         TextureUse {
             budget: t.budget.clone(),
-            held: [t.places.held(), t.maps_use.0],
+            held: t.held(),
             count,
             smaller: [smaller, t.maps_use.1],
         }
