@@ -276,6 +276,9 @@ pub struct GuiScreens {
     atlases: HashMap<PictureKey, bool>,
     /// What was read of each picture's layout.
     reads: HashMap<PictureKey, Read>,
+    /// The time a sync has for its pictures ([`BAKE_BUDGET`]; a test that
+    /// counts gives it no end, so that nothing hangs on the clock).
+    pub bake_budget: Duration,
     /// The elements with a picture of their own, by their screen's picture.
     elements: HashMap<PictureKey, Vec<u32>>,
     /// The editor's values (authored stores); Play's come from the session.
@@ -335,6 +338,7 @@ impl GuiScreens {
             boards: Vec::new(),
             atlases: HashMap::new(),
             reads: HashMap::new(),
+            bake_budget: BAKE_BUDGET,
             elements: HashMap::new(),
             editor_views: GuiViews::default(),
             baker,
@@ -986,10 +990,10 @@ impl GuiScreens {
                 }
                 continue;
             }
-            if baked_any && started.elapsed() >= BAKE_BUDGET {
+            if baked_any && started.elapsed() >= self.bake_budget {
                 break;
             }
-            // (As many a frame as [`BAKE_BUDGET`] has time for.)
+            // (As many a frame as there is time for.)
             let _stage = fio_prof::count::stage("gui pictures made");
             let pictures = Arc::new(self.baker.pictures(&w.layout, &w.views, false));
             let made: Vec<u32> = pictures.elements.iter().map(|(i, _)| *i).collect();

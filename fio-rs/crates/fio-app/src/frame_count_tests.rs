@@ -59,10 +59,6 @@ const FITTINGS: &str = r#"{"brushes": [
     {"type": "reflectionprobe", "pos": [120, 96, -400], "properties": {"id": "f-probe", "name": "f-probe", "radius": 256}}
 ]}"#;
 
-/// Stages that do as much a frame as the clock has time for: how much is no
-/// matter of the map.
-const PACED: &[&str] = &["gui pictures made"];
-
 fn office() -> Value {
     let root = fio_sim::assets::default_project_root();
     let bytes = fio_format::pack_maps::read(&root.join("maps/Office_1970s.json")).unwrap();
@@ -171,6 +167,7 @@ fn app(tag: &str, doc: &Value) -> App {
     a.scene.textures = Some(fio_app::textures::Textures::new(&root));
     a.scene.models = Some(fio_app::models::Models::new(&root));
     a.gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
+    a.gui_screens.bake_budget = std::time::Duration::MAX;
     a.scene.sky.panoramas.set_root(&root);
     a.root = root;
     let start = fio_sim::session::pick_start(&a.ed.world).expect("a PlayerStart");
@@ -362,9 +359,6 @@ fn no_stage_looks_at_more_on_a_larger_map() {
             let l1 = one[what].get(stage).copied().unwrap_or_default();
             if l1.total() + l2.total() > 0 {
                 println!("{what} | {stage} | {l1:?} | {l2:?}");
-            }
-            if PACED.contains(stage) {
-                continue;
             }
             let more = l2.rows > l1.rows || l2.keys > l1.keys || l2.handles > l1.handles;
             if !more {
