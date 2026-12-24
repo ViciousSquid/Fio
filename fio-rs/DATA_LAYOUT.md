@@ -323,31 +323,47 @@ comes finds its casters by it, a pick-up its lights, a light its pick-ups.
 
 ### The loops that are left
 
-To be measured in the container (4 cores, software graphics; release build,
+Each was measured in the container (4 cores, software graphics; release build,
 `frame_rows -- --ignored`, and the frames in PERFORMANCE.md). "Every row
 changes" is a loop that does no more than is new.
 
-(Their timings are still to be taken; until then none is shown to be the
-better way.)
+Two kinds. "Largest" is the most any shipped map has.
 
-* **The camera moved:** every sprite's distance and place in the order, every
-  model instance against the view distance, the panes, volumes, waters and
-  terrain chunks of a view. Every row changes.
-* **A light changed:** the lit lights, for the list of those that cast and
-  Advanced's indoor exposure (a sum over all lamps).
-* **An Effect is there:** every Effect's row, each frame (a fire flickers by
-  the clock; an explosion that is not playing does not).
-* **A prop with a Rotate animation:** each, every frame of Play, hidden ones
-  but for their matrix.
-* **A mover moved:** the panes and glowing brushes Play may move, each asked
-  where it is; `Scene::sync_brush_poses`, every brush.
-* **A glowing brush or a decal came or went:** all of them, listed again.
-* **A water changed:** all water, joined and meshed again.
-* **A model joined or left a run:** the rows of that run.
-* **A standing brush's caster changed:** every standing caster, for the sun's
-  box and the sky light's volume.
-* **Things came or went:** every row of the entity table and of what is made
-  from it, as rows are in the map's order and move up.
+**Kept because the loop is the quicker way, or every row is new.** Both ways
+were timed where there are two (us, median):
+
+| Goes over | When | Loop | The other way | Largest | Holds |
+|---|---|---|---|---|---|
+| model instances, against the view distance | the camera or an instance moved | 0.55 at 530, 9.4 at 9,500, 39 at 40,000 | by cell and put in order: 2.9, 74, 448 | 9,458 | at every size tried |
+| standing casters, for the sun's box (and the sky light's volume) | one that stands still changed | 0.55 at 530, 9.7 at 9,500 | the six edges kept sorted: 0.34 and 0.47 for each that changed | 9,406 | from some 20 changed at once, which a cell crossed or a map edited in bulk is; for a single one sorting is quicker by 9 us, and would be paid for by every brush of every crossing |
+| a lamp's casters, every one tried | a lamp takes a map or moves | 0.45 at 300 brushes, 3.8 at 3,072 | by cell: 0.66 and 0.46 | 9,406 | up to somewhere between 300 and 3,000: **cells are used** |
+| sprites, placed and sorted again | the camera moved, or more than 1 in 16 changed | 48 at 700, 437 at 7,168 | none: each is at another distance. One that moves alone is patched, under 1 | 4 props, 2 monsters, 530 lights in the editor | |
+| panes, waters, fog volumes, terrain chunks, put in order | the eye or they moved | in PERFORMANCE.md | none, as the sprites | 123 panes | |
+| lit lights, for Advanced's indoor exposure | a light changed | 0.48 at 530, 1.7 at 2,000 | a running sum: not the same to the last bit | 530 | |
+| lights that cast, for the eight nearest | one changed, or the camera left the room the last look gave it | 6.2 at 100, 61 at 1,024 | kept meanwhile: 0.05 | 1 | |
+| Effects' rows | each frame there are any | 0.08 at 5, 0.71 at 100, 7.0 at 1,000 (explosions not playing) | not timed; a burning one changes every frame | 5 | |
+
+**Not mended, and why.**
+
+* **Things come or go:** every row of the entity table and of what is made from
+  it. 0.33 ms with 800 things, 2.9 ms with 8,192, on the frame a thing is
+  spawned or removed. The rows are in the map's order and close up behind one
+  that goes, so all after it are others' rows. It wants rows that stay, as the
+  World's slots do; that touches every reader of the table.
+* **A prop with a Rotate animation:** each is turned every frame of Play, seen
+  or not (hidden ones not). About 1 us each; 12 at most on a shipped map. The
+  view distance is not known where the table is made.
+* **A mover moved:** each pane and glowing brush that Play may move is asked
+  where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
+  on the office map, 140 on a map of 9,461 loaded brushes). The runtime says
+  that something moved and not what.
+* **A decal that comes or goes, a water that changes, a glowing brush that
+  does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
+  on a shipped map: 9, 1 and 9.
+* **A model that joins or leaves a run:** the rows of that run, as they are
+  drawn in the map's order (4.4 us with 1,024 in it).
+* **The sun's map** is drawn whole when a caster in it changed: that is the
+  graphics card's work, and Python's second map for what stands is not ported.
 
 ## The stash of parked bodies
 
