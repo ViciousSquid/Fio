@@ -208,6 +208,18 @@ Dependency direction is strictly downward in the table above; no cycles.
   7. Input latency: mouse look is applied to the camera on the render
      thread at once; the tick only consumes the accumulated turn, so the
      view never lags a tick behind the mouse.
+  8. One moment is drawn. The camera is drawn between the last two ticks, by
+     the unspent part of a tick, and so is all that moves
+     (`fio_sim::motion`, the one table of it): brushes and what they carry,
+     monsters, physics bodies, projectiles, lights, decals, portals, fires.
+     What stands on a moving brush is drawn from where the brush is *drawn*,
+     and what a player holds from that player's drawn eye. The simulation
+     does not know of it; only what moved in its last step has a row. A new
+     pass that draws something that moves takes its place from there
+     (`PlaySession::drawn_runtime`, `Motion::things`), not from the World;
+     and which brushes are drawn elsewhere than at its last frame it is told
+     (`MoverRuntime::moved_since`, by `fio_physics::inputs::Following`), so
+     it asks no other.
 * **Errors.** Validation errors carry the Python's message text so tests can
   compare them.
 * **Tooling hazard.** When writing Rust test fixtures, do not put literal

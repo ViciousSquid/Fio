@@ -514,6 +514,28 @@ toward the camera. A monster with pictures of the mapper's own keeps those, as
 does one standing along another up (a gravity volume). A picture is as wide as
 the sprite is tall. They load when Overhead first shows them.
 
+## Drawn between ticks (Rust-only; owner, 2026-12-24)
+
+Python draws loose bodies between Soma's steps and everything else where the
+last tick put it, under a camera that glides: moving things shifted against the
+view by up to two ticks of their movement. Rust draws everything at the
+camera's moment (`fio_sim::motion`, whose head says how late each kind is).
+The simulation is what it was, and so is each recorded comparison: they read
+the tables as a tick leaves them, and so does a frame that falls just on a tick
+(`--frames`). Differences to know of:
+
+* A monster is seen on its way through its step, not at the end of it: up to
+  two ticks behind where a shot finds it, one on average.
+* On a mover, and on a physics brush, the camera glides with it. It went in
+  ticks before, as they did.
+* Of a jump of 64 units or more a tick nothing is drawn between, nor of a
+  teleport, a portal, a respawn or a save, however short.
+* What a thing on its way gives out is heard from where the thing is drawn.
+  (A loop stays where it began, in both.)
+* A lift that starts at once, not easing in, is a tick or two ahead of what
+  stands on it, as in the simulation; what stands on it is then drawn catching
+  up over two ticks.
+
 ## Monsters by tier (Rust-only; owner, 2026-12-24)
 
 Big World gives every object near the players one of four tiers, and the
