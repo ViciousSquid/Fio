@@ -66,7 +66,7 @@ use fio_geometry::placement::{
 };
 use fio_json::{Map, Value};
 use fio_math::{DVec3, Vec3};
-use fio_world::journal::{Cursor, Drained, MOVED, SHAPE};
+use fio_world::journal::{Cursor, Drained, MOVED, SHAPE, VISIBILITY};
 use fio_world::spatial::{self, cell_of_point, cell_range, filed_in, Cell, CellIndex, CELL_SIZE};
 use fio_world::{Handle, World};
 
@@ -115,6 +115,18 @@ pub mod kind {
 pub mod live {
     /// `_blocks_player(brush)`.
     pub const BLOCKS_PLAYER: u8 = 1;
+    /// It would, were it not parked by the streaming.
+    pub const SOLID: u8 = 2;
+
+    /// The bits of a row whose brush blocks the player by its record, parked
+    /// or not.
+    pub fn now(solid: bool, parked: bool) -> u8 {
+        match (solid, parked) {
+            (false, _) => 0,
+            (true, true) => SOLID,
+            (true, false) => SOLID | BLOCKS_PLAYER,
+        }
+    }
 }
 
 /// A solid shape in its own frame (`collision_shape`'s
@@ -418,6 +430,8 @@ enum Change {
     Live(usize, u8, bool),
     /// A water volume's `hidden` and tint, and as for `Live`.
     Water(usize, bool, Option<Vec<f64>>, bool),
+    /// A water volume parked, or brought back.
+    Parked(usize, bool),
 }
 
 #[derive(Default)]
@@ -580,11 +594,7 @@ impl SpatialGrid {
         self.kinds.push(k);
         self.passes.push(passes as u8);
         // `classify::blocks_player(rec, passes)`, as the collider has it.
-        self.live.push(if c.blocks_player {
-            live::BLOCKS_PLAYER
-        } else {
-            0
-        });
+        self.live.push(live::now(c.blocks_player, false));
         self.row_of_slot.insert(h.slot, row);
         row
     }
@@ -622,9 +632,9 @@ impl SpatialGrid {
 
     /// Brush `h`'s record is about to go away (`World::page_out_brush`):
     /// what the grid keeps of it is made to stand for it as it is now.
-    pub fn settle(&mut self, h: Handle, rec: &Map, parked: bool) {
+    pub fn settle(&mut self, h: Handle, rec: &Map, revision: u32) {
         if let Some(p) = self.prep.as_mut() {
-            p.settle(h, rec, parked);
+            p.settle(h, rec, revision);
         }
     }
 
@@ -697,7 +707,7 @@ impl SpatialGrid {
                     // as a physics difference later.
                     #[cfg(debug_assertions)]
                     if !store.is_away(r) {
-                        let fresh = crate::grid_prep::prepare(h, rec, solver);
+                        let fresh = crate::grid_prep::prepare(h, rec, store.revision[r], solver);
                         debug_assert_eq!(
                             format!("{k:?}"),
                             format!("{fresh:?}"),
@@ -707,7 +717,7 @@ impl SpatialGrid {
                     k
                 }
                 None => {
-                    made = crate::grid_prep::prepare(h, rec, solver);
+                    made = crate::grid_prep::prepare(h, rec, store.revision[r], solver);
                     &made
                 }
             };
@@ -755,7 +765,7 @@ impl SpatialGrid {
                     self.water.push(WaterRow {
                         handle: h,
                         bounds,
-                        hidden: *hidden,
+                        hidden: *hidden || store.is_parked(r),
                         tint: tint.clone(),
                     });
                 }
@@ -779,6 +789,12 @@ impl SpatialGrid {
                 Filing::Moving => {
                     let rt = movers.runtime(h);
                     self.file_moving(h, rec, solver, rt, passes);
+                }
+            }
+            if store.is_parked(r) {
+                if let Some(&row) = self.row_of_slot.get(&h.slot) {
+                    let live = &mut self.live[row as usize];
+                    *live = live::now(*live & live::SOLID != 0, true);
                 }
             }
         }
@@ -910,11 +926,7 @@ impl SpatialGrid {
             self.row_mesh.push(None);
             self.kinds.push(c.kind);
             self.passes.push(0);
-            self.live.push(if c.blocks_player {
-                live::BLOCKS_PLAYER
-            } else {
-                0
-            });
+            self.live.push(live::now(c.blocks_player, false));
             self.row_of_slot.insert(c.handle.slot, row);
             self.file_row(row, &b);
         }
@@ -1035,7 +1047,7 @@ impl SpatialGrid {
         let cs = self.cell_size;
         let mut touched: HashSet<Cell> = HashSet::default();
         for (h, rec) in recs {
-            if classify::authored_hidden(rec)
+            if rec.get("hidden").is_some_and(Value::truthy)
                 || rec.get("is_fog").is_some_and(Value::truthy)
                 || rec.get("_physics_body").is_some_and(Value::truthy)
                 || self.bodies.contains(&h)
@@ -1193,6 +1205,7 @@ impl SpatialGrid {
                             self.live[r] = bits;
                             self.refile_after |= gone;
                         }
+                        Change::Parked(w, parked) => self.water[w].hidden = parked,
                         Change::Water(w, hidden, tint, gone) => {
                             self.water[w].hidden = hidden;
                             self.water[w].tint = tint;
@@ -1213,6 +1226,21 @@ impl SpatialGrid {
 
     /// What one journalled brush change asks of the filed grid.
     fn read_change(&self, world: &World, slot: u32, flags: u8) -> Change {
+        if flags == VISIBILITY {
+            // Parked, or brought back: its record is what it was.
+            let parked = world
+                .brushes
+                .slot_row(slot)
+                .is_some_and(|r| world.brushes.is_parked(r));
+            return if let Some(&row) = self.row_of_slot.get(&slot) {
+                let solid = self.live[row as usize] & live::SOLID != 0;
+                Change::Live(row as usize, live::now(solid, parked), false)
+            } else if let Some(&w) = self.water_of_slot.get(&slot) {
+                Change::Parked(w, parked)
+            } else {
+                Change::Nothing
+            };
+        }
         let refile = flags & (MOVED | SHAPE) != 0;
         if let Some(&row) = self.row_of_slot.get(&slot) {
             let r = row as usize;
@@ -1235,10 +1263,9 @@ impl SpatialGrid {
             // So does one that is no longer a solid (a trigger, fog, water)
             // or lets others through than it did. (A record that is away
             // was not written to, and says only whether it is hidden.)
-            let away = world
-                .brushes
-                .row(self.handles[r])
-                .is_some_and(|row| world.brushes.is_away(row));
+            let row = world.brushes.row(self.handles[r]);
+            let away = row.is_some_and(|row| world.brushes.is_away(row));
+            let parked = row.is_some_and(|row| world.brushes.is_parked(row));
             let other = || {
                 !matches!(
                     classify::filing(rec, self.opts.physics_bodies),
@@ -1247,16 +1274,19 @@ impl SpatialGrid {
             };
             Change::Live(
                 r,
-                if blocks { live::BLOCKS_PLAYER } else { 0 },
-                classify::authored_hidden(rec) || (!away && other()),
+                live::now(blocks, parked),
+                rec.get("hidden").is_some_and(Value::truthy) || (!away && other()),
             )
         } else if let Some(&w) = self.water_of_slot.get(&slot) {
             match world.brushes.record(self.water[w].handle) {
                 Some(rec) if !refile => Change::Water(
                     w,
-                    rec.get("hidden").is_some_and(Value::truthy),
+                    world
+                        .brushes
+                        .slot_row(slot)
+                        .is_some_and(|r| world.brushes.hidden(r)),
                     water_tint(rec),
-                    classify::authored_hidden(rec)
+                    rec.get("hidden").is_some_and(Value::truthy)
                         || (!world
                             .brushes
                             .slot_row(slot)

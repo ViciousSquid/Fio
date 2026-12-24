@@ -1573,10 +1573,11 @@ pub fn brush_entity_type(rec: &Map) -> String {
 
 /// `entity_value(entity, key)`: what `{Name.key}` shows of an entity
 /// (`props` its record or properties, `kind` its `entity_type`, `pos` its
-/// position), or `None`.
+/// position, and whether it is hidden and disabled now), or `None`.
 pub fn entity_value(
     obj: fio_world::ObjectRef,
     props: &Map,
+    (hidden, disabled): (bool, bool),
     kind: &str,
     pos: Option<V3>,
     key: &str,
@@ -1663,12 +1664,10 @@ pub fn entity_value(
             }
         }
         "enabled" | "disabled" => {
-            let d = flag(props, "disabled", false);
-            return Some(StateValue::Bool(if lowered == "disabled" { d } else { !d }));
+            return Some(StateValue::Bool(disabled == (lowered == "disabled")));
         }
         "hidden" | "visible" => {
-            let h = flag(props, "hidden", false);
-            return Some(StateValue::Bool(if lowered == "hidden" { h } else { !h }));
+            return Some(StateValue::Bool(hidden == (lowered == "hidden")));
         }
         "x" | "y" | "z" => {
             let i = "xyz".find(&lowered).unwrap_or(0);
@@ -1762,9 +1761,11 @@ impl Lookup for WorldLookup<'_> {
         let w = self.world;
         match obj {
             ObjectRef::Brush(h) => {
-                let rec = w.brushes.record(h)?;
+                let r = w.brushes.row(h)?;
+                let rec = &w.brushes.records[r];
                 let b = placement::authored_box(rec, self.solver);
-                entity_value(obj, rec, &brush_entity_type(rec), Some([b[0], b[1], b[2]]), key, self.live)
+                let switched = (w.brushes.hidden(r), flag(rec, "disabled", false));
+                entity_value(obj, rec, switched, &brush_entity_type(rec), Some([b[0], b[1], b[2]]), key, self.live)
             }
             ObjectRef::Thing(h) => {
                 let r = w.things.row(h)?;
@@ -1773,7 +1774,8 @@ impl Lookup for WorldLookup<'_> {
                     Some(v) if v.truthy() => py_str(v).to_lowercase(),
                     _ => w.things.kind[r].to_lowercase(),
                 };
-                entity_value(obj, props, &kind, Some(w.things.pos[r].to_array()), key, self.live)
+                let switched = (w.things.hidden(r), w.things.disabled(r));
+                entity_value(obj, props, switched, &kind, Some(w.things.pos[r].to_array()), key, self.live)
             }
         }
     }

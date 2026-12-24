@@ -27,7 +27,7 @@ use fio_geometry::kinds::PASS_SHOTS;
 use fio_json::{Map, Value};
 use fio_logic::pystr::{py_float_of, py_str};
 use fio_physics::num::{py_hypot, v3};
-use fio_world::spatial::{PARKED_HIDDEN_KEY, SIM_TIER_KEY, TIER_DISTANT};
+use fio_world::spatial::TIER_DISTANT;
 use fio_world::{Handle, ObjectRef, World};
 
 use super::effects::{authored_type, EffectStore};
@@ -197,10 +197,8 @@ fn truthy(p: &Map, key: &str) -> bool {
 
 /// `tier_of(prop) >= TIER_DISTANT`.
 fn distant(world: &World, h: Handle) -> bool {
-    props_of(world, h)
-        .and_then(|p| p.get(SIM_TIER_KEY))
-        .and_then(py_float_of)
-        .is_some_and(|t| t as i64 >= TIER_DISTANT as i64)
+    let row = world.things.row(h);
+    row.is_some_and(|r| world.things.tier_of(r) >= TIER_DISTANT)
 }
 
 /// One authored record written through the write log.
@@ -213,16 +211,10 @@ fn edit(parts: &mut Parts<'_>, h: Handle, f: impl FnOnce(&mut Map)) {
     parts.writes.flush_one(parts.world, o);
 }
 
-/// `set_authored_flag(prop, 'hidden', value)`: onto the stashed value of a
-/// streaming-parked Prop.
+/// `set_authored_flag(prop, 'hidden', value)`.
 fn set_hidden(parts: &mut Parts<'_>, h: Handle, value: bool) {
     edit(parts, h, |p| {
-        let key = if p.contains_key(PARKED_HIDDEN_KEY) {
-            PARKED_HIDDEN_KEY
-        } else {
-            "hidden"
-        };
-        p.insert(key, Value::Bool(value));
+        p.insert("hidden", Value::Bool(value));
     });
 }
 
@@ -1175,7 +1167,7 @@ impl Explosions {
                             continue;
                         };
                         let mp = &ax.world.things.props[r];
-                        if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                        if ax.world.things.is_off(r) || truthy(mp, "dead") {
                             continue;
                         }
                         let ([mx, my, mz], rad) =
@@ -1760,7 +1752,7 @@ impl Explosions {
                         continue;
                     };
                     let mp = &ax.world.things.props[r];
-                    if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+                    if ax.world.things.is_off(r) || truthy(mp, "dead") {
                         continue;
                     }
                     let ([mx, my, mz], rad) =
@@ -1850,7 +1842,7 @@ impl Explosions {
             if !flag(pp.get("physics_enabled"), false) {
                 continue;
             }
-            if self.is_exploded(prop) || truthy(pp, "hidden") {
+            if self.is_exploded(prop) || world.is_hidden(ObjectRef::Thing(prop)) {
                 continue;
             }
             let [bx, by, bz] = self.centre(world, root, prop);

@@ -143,8 +143,9 @@ impl Tidy {
     /// `hud_line()`.
     fn line(&self, w: &World) -> Option<String> {
         for g in &self.goals {
-            let Some(p) = w.things.row(g.thing).map(|r| &w.things.props[r]) else { continue };
-            if on(p, "show_hud", true) && !on(p, "disabled", false) {
+            let Some(r) = w.things.row(g.thing) else { continue };
+            let p = &w.things.props[r];
+            if on(p, "show_hud", true) && !w.things.disabled(r) {
                 let (done, need) = self.progress(p);
                 let end = if g.done { "  — All done!" } else { "" };
                 return Some(format!("Tidied: {done}/{need}{end}"));
@@ -163,7 +164,7 @@ impl Tidy {
             let Some(row) = w.things.row(r.thing) else { continue };
             let p = &w.things.props[row];
             let takes = word(p, "accepts", "any");
-            if on(p, "disabled", false) || !(any(&takes) || takes == category) || r.fill.len() as i64 >= whole(p, "capacity", 24) {
+            if w.things.disabled(row) || !(any(&takes) || takes == category) || r.fill.len() as i64 >= whole(p, "capacity", 24) {
                 continue;
             }
             let to = w.things.pos[row] - DVec3::from_array(eye);
@@ -289,7 +290,7 @@ impl Pickups {
     fn check_goals(&mut self, cx: &mut Cx<'_>) {
         for i in 0..self.tidy.goals.len() {
             let Goal { thing, done } = self.tidy.goals[i];
-            let Some(p) = cx.props(thing).filter(|p| !done && !on(p, "disabled", false)) else { continue };
+            let Some(p) = cx.props(thing).filter(|_| !done && !cx.is_disabled(thing)) else { continue };
             let (count, need) = self.tidy.progress(p);
             cx.fire_value(thing, "OnProgress", &format!("{count}/{need}"));
             if need > 0 && count >= need {

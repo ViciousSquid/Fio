@@ -365,7 +365,8 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
                         .to_le_bytes(),
                 );
                 for k in ["dead", "awake", "is_shooting", "hidden"] {
-                    digest.update(&[props.get(k).is_some_and(Value::truthy) as u8]);
+                    let on = shown.things.live_value(i, k).is_some_and(Value::truthy);
+                    digest.update(&[on as u8]);
                 }
             }
         }
@@ -465,7 +466,7 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
             };
             let got_angle = props.get("angle").and_then(Value::as_f64).unwrap_or(0.0);
             let got = ["dead", "awake", "is_shooting", "hidden"]
-                .map(|k| props.get(k).is_some_and(Value::truthy));
+                .map(|k| shown.things.live_value(i, k).is_some_and(Value::truthy));
             if !same(got_angle, *angle) || got != *flags {
                 track.fail("monsters", t, || {
                     format!("monster {i}: rust angle {got_angle} {got:?} python angle {angle} {flags:?} (dead, awake, is_shooting, hidden)")

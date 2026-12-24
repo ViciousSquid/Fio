@@ -27,19 +27,26 @@
 
 use std::collections::HashMap;
 
-use fio_json::Value;
-use fio_world::spatial::{SIM_TIER_KEY, TIER_DORMANT, TIER_NEAR};
+use fio_world::spatial::{TIER_DORMANT, TIER_NEAR};
 use fio_world::{Handle, World};
 
 /// AI steps to each step of a monster: near, active, distant. (Six is
 /// Python's `OFFSCREEN_INTERVAL`, a fifth of a second.)
 pub const EVERY: [u64; 3] = [1, 2, 6];
 
+type Seen = (u32, bool, u16, u8);
+
+fn seen(world: &World, h: Handle) -> Option<Seen> {
+    let t = &world.things;
+    let r = t.row(h)?;
+    Some((t.revision[r], t.is_away(r), t.flags[r], t.tier[r]))
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct One {
-    /// Its record's revision, and whether the record was away, when `tier`
-    /// was read.
-    seen: Option<(u32, bool)>,
+    /// Its record's revision, whether the record was away, its flags and its
+    /// tier column when `tier` was read.
+    seen: Option<Seen>,
     tier: u8,
     /// Steps it has sat out.
     owed: u32,
@@ -82,6 +89,14 @@ impl crate::MonsterAi {
         }
     }
 
+    /// Whether the monster `h`, the map's `i`th, is parked and the last step
+    /// found it as it is now: what a step does to a parked one is done.
+    pub fn at_rest(&self, world: &World, i: usize, h: Handle) -> bool {
+        self.pace.monsters.get(i) == Some(&h)
+            && self.pace.of[i].tier >= TIER_DORMANT
+            && self.pace.of[i].seen == seen(world, h)
+    }
+
     /// How many AI steps' time the last step of the table's `row` covered: 1
     /// for a near monster, and for one that sat it out (what moved it then
     /// was not its own walking). What it walked, it walked in that.
@@ -118,13 +133,14 @@ impl Pace {
         self.tick += 1;
         for (i, (one, &h)) in self.of.iter_mut().zip(monsters).enumerate() {
             let row = world.things.row(h);
-            let now = row.map(|r| (world.things.revision[r], world.things.is_away(r)));
+            let t = &world.things;
+            let now = seen(world, h);
             let known = one.seen == now && now.is_some();
             if !known {
                 one.seen = now;
                 one.tier = match now {
-                    Some((_, true)) => TIER_DORMANT,
-                    _ => row.map_or(TIER_NEAR, |r| tier_of(&world.things.props[r])),
+                    Some((_, true, ..)) => TIER_DORMANT,
+                    _ => row.map_or(TIER_NEAR, |r| t.tier_of(r)),
                 };
             }
             let sits = if one.tier >= TIER_DORMANT {
@@ -132,11 +148,7 @@ impl Pace {
                     continue;
                 }
                 // Its last look: hidden, it is only tidied up.
-                !row.is_some_and(|r| {
-                    world.things.props[r]
-                        .get("hidden")
-                        .is_some_and(Value::truthy)
-                })
+                !row.is_some_and(|r| t.hidden(r))
             } else {
                 !self.same && (tick + i as u64) % EVERY[usize::from(one.tier)] != 0
             };
@@ -182,33 +194,36 @@ impl Pace {
     }
 }
 
-fn tier_of(props: &fio_json::Map) -> u8 {
-    match props.get(SIM_TIER_KEY).and_then(Value::as_i64) {
-        Some(tier) => tier.clamp(i64::from(TIER_NEAR), i64::from(TIER_DORMANT)) as u8,
-        None => TIER_NEAR,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fio_json::Value;
+    use fio_world::spatial::NO_TIER;
+    use fio_world::store::Parked;
 
     const STEP: f64 = 1.0 / 30.0;
 
-    fn world(tiers: &[Option<i64>]) -> (World, Vec<Handle>) {
-        let thing = |(i, tier): (usize, &Option<i64>)| {
-            let stamp = tier.map_or(String::new(), |t| {
-                format!(r#", "_sim_tier": {t}, "hidden": {}"#, t == 3)
-            });
+    fn world(tiers: &[Option<u8>]) -> (World, Vec<Handle>) {
+        let thing = |i| {
             format!(
-                r#"{{"type": "monster", "pos": [{i}, 0, 0], "properties": {{"id": "m{i}"{stamp}}}}}"#
+                r#"{{"type": "monster", "pos": [{i}, 0, 0], "properties": {{"id": "m{i}"}}}}"#
             )
         };
-        let things: Vec<String> = tiers.iter().enumerate().map(thing).collect();
+        let things: Vec<String> = (0..tiers.len()).map(thing).collect();
         let level = format!(r#"{{"brushes": [], "things": [{}]}}"#, things.join(","));
-        let world = World::from_level(&fio_json::parse(&level).unwrap()).unwrap();
+        let mut world = World::from_level(&fio_json::parse(&level).unwrap()).unwrap();
+        for (r, tier) in tiers.iter().enumerate() {
+            stamp(&mut world, r, *tier);
+        }
         let monsters = (0..tiers.len()).map(|r| world.things.handle(r)).collect();
         (world, monsters)
+    }
+
+    /// As the streaming does it: a dormant one is parked.
+    fn stamp(world: &mut World, r: usize, tier: Option<u8>) {
+        let dormant = tier == Some(TIER_DORMANT);
+        world.park_things([r], if dormant { Parked::Thing } else { Parked::No });
+        world.set_tier(r, tier.unwrap_or(NO_TIER));
     }
 
     /// Steps taken and time given, by monster, over `ticks` AI steps.
@@ -271,10 +286,10 @@ mod tests {
         assert_eq!(rows(&world), (1, false));
         // Shown while it is parked: still it does nothing.
         world.set_thing_property(monsters[0], "hidden", Value::Bool(false));
-        assert_eq!(rows(&world), (2, true));
+        assert_eq!(rows(&world), (2, false));
         assert_eq!(rows(&world), (1, false));
         // Unparked, and near: at once, with no time owed.
-        world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
+        stamp(&mut world, 0, Some(TIER_NEAR));
         assert_eq!(rows(&world), (2, false));
         assert!(pace.delta.iter().all(|&d| d == STEP));
     }
@@ -287,7 +302,7 @@ mod tests {
             pace.choose(&world, &monsters, STEP, false, &mut out);
             assert_eq!(pace.sits[0], tick > 0);
         }
-        world.set_thing_property(monsters[0], SIM_TIER_KEY, Value::Int(0));
+        stamp(&mut world, 0, Some(TIER_NEAR));
         // (Another monster comes meanwhile: what this one is owed stays.)
         let other =
             fio_json::parse(r#"{"type": "monster", "pos": [9, 0, 0], "properties": {}}"#).unwrap();

@@ -804,10 +804,8 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     let mut a = Play::start("BigWorld_streaming_test");
     a.play(1, 60);
     let parked = |w: &World| {
-        let marks =
-            |m: &Map| m.contains_key("_bw_parked_hidden") || m.contains_key("_bw_parked_disabled");
-        w.things.props.iter().filter(|p| marks(p)).count()
-            + w.brushes.records.iter().filter(|b| marks(b)).count()
+        (0..w.things.len()).filter(|&r| w.things.is_parked(r)).count()
+            + (0..w.brushes.len()).filter(|&r| w.brushes.is_parked(r)).count()
     };
     assert!(parked(&a.world) > 100, "{}", parked(&a.world));
     let save = through_text(&a.full());
@@ -852,7 +850,7 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     let player = a.session.players.body.pos;
     for (r, p) in a.world.things.props.iter().enumerate() {
         let d = (a.world.things.pos[r].x - f64::from(player.x)).abs();
-        if p.contains_key("_bw_parked_hidden") && d > at {
+        if a.world.things.is_parked(r) && d > at {
             (far, at) = (
                 p.get("id")
                     .and_then(Value::as_str)
@@ -876,18 +874,12 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     }
     let mut b = Play::start("BigWorld_streaming_test");
     b.load(save);
+    // (Parked, hidden by its own record.)
     let of = |w: &World| {
-        let r = w
-            .things
-            .props
-            .iter()
-            .position(|p| p.get("id").and_then(Value::as_str) == Some(far.as_str()));
-        w.things.props[r.expect("there")].clone()
+        let r = (0..w.things.len()).find(|&r| *w.things.ids[r] == *far).expect("there");
+        (w.things.is_parked(r), w.things.props[r].get("hidden").cloned())
     };
-    assert_eq!(
-        of(&b.world).get("_bw_parked_hidden"),
-        Some(&Value::Bool(true))
-    );
+    assert_eq!(of(&b.world), (true, Some(Value::Bool(true))));
     let r = b
         .world
         .things
@@ -897,12 +889,7 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     let at = b.world.things.pos[r.expect("there")];
     b.session.players.body.pos = fio_math::Vec3::new(at.x as f32, at.y as f32 + 200.0, at.z as f32);
     b.play(61, 90);
-    let p = of(&b.world);
-    assert!(
-        !p.contains_key("_bw_parked_hidden"),
-        "its cell is in: {p:?}"
-    );
-    assert_eq!(p.get("hidden"), Some(&Value::Bool(true)));
+    assert_eq!(of(&b.world), (false, Some(Value::Bool(true))), "its cell is in");
 }
 
 const WORLD: &str = "BigWorld_streaming_test";

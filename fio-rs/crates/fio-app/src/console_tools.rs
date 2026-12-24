@@ -639,7 +639,7 @@ impl App {
             let w = &self.ed.world;
             for r in (0..w.things.len()).filter(|&r| matches!(&*w.things.kind[r], "monster" | "deathmatchbot")) {
                 let p = &w.things.props[r];
-                if ["dead", "hidden"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
+                if w.things.hidden(r) || p.get("dead").is_some_and(Value::truthy) {
                     continue;
                 }
                 let at = w.things.pos[r];

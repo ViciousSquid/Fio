@@ -25,7 +25,7 @@ use fio_geometry::GeoCache;
 use fio_json::Value;
 use fio_logic::manager::IoManager;
 use fio_logic::EntityRef;
-use fio_world::journal::ALL;
+use fio_world::journal::{ALL, VISIBILITY};
 use fio_world::{Handle, World};
 
 use crate::index::EntityIndex;
@@ -64,7 +64,7 @@ impl Gameplay {
         let mut state = GameState { log: world.log_io.then(Vec::new), ..GameState::default() };
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
-        state.brush_cursor = Some(world.subscribe_brushes(ALL));
+        state.brush_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
         state.changers.refresh_levelchangers(world, index);
         io.triggers.reset_state();
         io.triggers.fired_once.clear();

@@ -382,6 +382,8 @@ pub struct EntityTable {
     version: u64,
     // -- what resolving a row reads --
     sources: Vec<Source>,
+    /// The world they are of (`World::identity`).
+    world: u64,
     state: Vec<RowState>,
     looks: Looks,
     /// Whether any row is drawn turned (so leaving Play can put them back).
@@ -628,6 +630,18 @@ impl EntityTable {
         put!(self, row, self.pos[row], pos);
     }
 
+    /// The sign over a monster's head: none over a dead or a hidden one.
+    fn show_alert(&mut self, props: &Map, row: usize) {
+        let alert = match self.class_bits[row] & ENT_MONSTER {
+            0 => 0,
+            _ if self.hidden[row] || props.get("dead").is_some_and(Value::truthy) => 0,
+            _ => props.get("alert_icon").and_then(Value::as_i64).unwrap_or(0) as u8,
+        };
+        self.alerted += usize::from(alert != 0);
+        self.alerted -= usize::from(self.alert[row] != 0);
+        self.alert[row] = alert;
+    }
+
     /// `refresh_rows` for one slot: `_resolve_row`, then the position.
     fn resolve_row(&mut self, world: &World, row: usize) {
         let props = &world.things.props[row];
@@ -638,12 +652,7 @@ impl EntityTable {
 
         let bits = rows::class_bits(class, props);
         put!(self, row, self.class_bits[row], bits);
-        put!(
-            self,
-            row,
-            self.hidden[row],
-            props.get("hidden").is_some_and(Value::truthy)
-        );
+        put!(self, row, self.hidden[row], world.things.hidden(row));
         put!(
             self,
             row,
@@ -665,15 +674,7 @@ impl EntityTable {
             self.sprite[row].fixed_yaw,
             fixed_yaw.map_or(FACES_CAMERA, |c| c as f32)
         );
-        let truthy = |k: &str| props.get(k).is_some_and(Value::truthy);
-        let alert = match bits & ENT_MONSTER {
-            0 => 0,
-            _ if truthy("dead") || truthy("hidden") => 0,
-            _ => props.get("alert_icon").and_then(Value::as_i64).unwrap_or(0) as u8,
-        };
-        self.alerted += usize::from(alert != 0);
-        self.alerted -= usize::from(self.alert[row] != 0);
-        self.alert[row] = alert;
+        self.show_alert(props, row);
         let wounds = props
             .get("_wounds")
             .and_then(Value::as_i64)
@@ -894,6 +895,11 @@ impl EntityTable {
         self.rows_read = 0;
         self.start_changes();
         self.note_play(session.is_some());
+        if self.world != world.identity() {
+            self.world = world.identity();
+            // (No row was ever read at this revision.)
+            self.sources.iter_mut().for_each(|s| s.revision = u32::MAX);
+        }
         let same_rows = n == self.count
             && self
                 .sources
@@ -920,7 +926,8 @@ impl EntityTable {
         slots: &[u32],
     ) {
         let things = &world.things;
-        let structural = things.len() != self.count
+        let structural = self.world != world.identity()
+            || things.len() != self.count
             || slots.iter().any(|&s| match things.slot_row(s) {
                 Some(row) => self.sources[row].handle != things.handle(row),
                 None => true,
@@ -966,6 +973,13 @@ impl EntityTable {
                 pos: pos_bits(world, row),
             };
         } else {
+            if self.hidden[row] != things.hidden(row) {
+                // Parked or brought back, which its record says nothing of.
+                self.rows_read += 1;
+                self.hidden[row] = things.hidden(row);
+                self.wrote(row);
+                self.show_alert(&things.props[row], row);
+            }
             let pos = pos_bits(world, row);
             if source.pos != pos {
                 self.rows_read += 1;

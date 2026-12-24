@@ -1,5 +1,4 @@
-//! `WriteLog::write_keys` (streaming's hot path: only the named keys are
-//! copied and compared) records, journals and restores exactly what the
+//! `WriteLog::write_keys` (only the named keys are copied and compared) records, journals and restores exactly what the
 //! general `begin` / mutate / `flush_one` path does.
 
 use fio_diff::{load_world, workspace_root};
@@ -7,26 +6,26 @@ use fio_json::Value;
 use fio_sim::writes::{StopPolicy, WriteLog};
 use fio_world::{ObjectRef, World};
 
-const KEYS: [&str; 4] = ["_bw_parked_hidden", "hidden", "bw_active", "sim_tier"];
+const KEYS: [&str; 4] = ["was_hidden", "hidden", "active", "note"];
 
-/// Park, as streaming does (a key appended, flags set).
-fn park(m: &mut fio_json::Map) {
-    if !m.contains_key("_bw_parked_hidden") {
+/// Keys appended, a flag set.
+fn put(m: &mut fio_json::Map) {
+    if !m.contains_key("was_hidden") {
         let was = m.get("hidden").is_some_and(Value::truthy);
-        m.insert("_bw_parked_hidden", Value::Bool(was));
+        m.insert("was_hidden", Value::Bool(was));
     }
     m.insert("hidden", Value::Bool(true));
-    m.insert("bw_active", Value::Bool(false));
-    m.insert("sim_tier", Value::Int(3));
+    m.insert("active", Value::Bool(false));
+    m.insert("note", Value::Int(3));
 }
 
-/// Unpark: the parked key removed, the hidden flag put back.
-fn unpark(m: &mut fio_json::Map) {
-    if let Some(was) = m.remove("_bw_parked_hidden") {
+/// Keys removed, the flag put back.
+fn take_back(m: &mut fio_json::Map) {
+    if let Some(was) = m.remove("was_hidden") {
         m.insert("hidden", was);
     }
-    m.remove("sim_tier");
-    m.insert("bw_active", Value::Bool(true));
+    m.remove("note");
+    m.insert("active", Value::Bool(true));
 }
 
 fn objects(w: &World) -> Vec<ObjectRef> {
@@ -58,12 +57,12 @@ fn keyed_writes_record_and_restore_as_whole_record_writes() {
         let cb = b.subscribe_brushes(0xff);
         let all = objects(&a);
         for &o in &all {
-            la.write_keys(&mut a, o, &KEYS, false, park);
-            general(&mut b, &mut lb, o, park);
+            la.write_keys(&mut a, o, &KEYS, false, put);
+            general(&mut b, &mut lb, o, put);
         }
         for &o in all.iter().step_by(3) {
-            la.write_keys(&mut a, o, &KEYS, false, unpark);
-            general(&mut b, &mut lb, o, unpark);
+            la.write_keys(&mut a, o, &KEYS, false, take_back);
+            general(&mut b, &mut lb, o, take_back);
         }
         // A write that changes nothing is not journalled on either path.
         la.write_keys(&mut a, all[0], &KEYS, false, |_| {});

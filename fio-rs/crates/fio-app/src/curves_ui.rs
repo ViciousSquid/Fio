@@ -657,7 +657,7 @@ impl App {
             let panel = self.panel_point().filter(|_| self.ui.curves.open && self.ed.bending().is_none());
             for h in curves {
                 let Some(rec) = self.ed.world.brushes.record(h) else { continue };
-                if rec.get("hidden").is_some_and(Value::truthy) {
+                if self.ed.world.is_hidden(fio_world::ObjectRef::Brush(h)) {
                     continue;
                 }
                 let Some(g) = patch::world_grid(rec) else { continue };

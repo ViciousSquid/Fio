@@ -360,12 +360,10 @@ impl GuiScreens {
         let mut out = Vec::new();
         match carrier {
             ObjectRef::Brush(h) => {
-                let Some(rec) = world.brushes.record(h) else {
+                let Some(r) = world.brushes.row(h).filter(|&r| !world.brushes.hidden(r)) else {
                     return out;
                 };
-                if rec.get("hidden").is_some_and(Value::truthy) {
-                    return out;
-                }
+                let rec = &world.brushes.records[r];
                 let now = runtime.and_then(|r| r.runtime(h));
                 if self.play {
                     // A GUI face with no GUI made for it: a dark screen.
@@ -420,13 +418,10 @@ impl GuiScreens {
                 }
             }
             ObjectRef::Thing(h) => {
-                let Some(r) = world.things.row(h) else {
+                let Some(r) = world.things.row(h).filter(|&r| !world.things.hidden(r)) else {
                     return out;
                 };
                 let props = &world.things.props[r];
-                if props.get("hidden").is_some_and(Value::truthy) {
-                    return out;
-                }
                 let path = gui_models::model_path_of(props);
                 if path.is_empty() {
                     return out;

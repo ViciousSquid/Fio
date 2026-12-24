@@ -21,7 +21,9 @@ use crate::fasthash::FastMap;
 pub const MOVED: u8 = 1;
 /// Something other than the transform that a row is resolved from changed.
 pub const STATE: u8 = 2;
-/// Only the live `hidden` flag changed (streaming park/unpark).
+/// Whether the object is live changed: its `hidden` (with [`STATE`]), or,
+/// alone, the streaming has parked it or brought it back (its record is what
+/// it was).
 pub const VISIBILITY: u8 = 4;
 /// Only the heading (`properties['angle']`) changed.
 pub const FACING: u8 = 8;
@@ -31,6 +33,9 @@ pub const TURNED: u8 = 16;
 /// structures must refile it. Rust-only: Python lumps this into STATE, which
 /// forced consumers to recompute bounds to tell a shape edit from a flag flip.
 pub const SHAPE: u8 = 32;
+/// A thing's simulation tier changed: nothing it is drawn or told by, so not
+/// in [`ALL`].
+pub const TIER: u8 = 64;
 pub const ALL: u8 = MOVED | STATE | VISIBILITY | FACING | TURNED | SHAPE;
 
 /// A lagging consumer is capped at this many pending entries, then refreshed.
@@ -88,6 +93,11 @@ impl Default for Journal {
 impl Journal {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// This journal among all there have been in the process.
+    pub fn uid(&self) -> u64 {
+        self.uid
     }
 
     /// Whether `c` is a live consumer of this journal.

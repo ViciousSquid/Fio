@@ -759,8 +759,7 @@ fn filters_put_on_and_off_do_not_grow_the_pools() {
     same_as_fresh(&s, &mut ed);
 }
 
-/// Brushes hidden and shown again by their live flags alone, as streaming
-/// parks them, are drawn from what was derived before: nothing is derived
+/// Brushes parked by the streaming and brought back are drawn from what was derived before: nothing is derived
 /// again, the pools do not grow, and what is drawn is what a scene made now
 /// draws. An edit while one is hidden is seen when it shows.
 #[test]
@@ -771,35 +770,22 @@ fn a_brush_shown_again_is_not_derived_again() {
     let brushes: Vec<fio_world::Handle> = (0..ed.world.brushes.len())
         .map(|r| ed.world.brushes.handle(r))
         .collect();
-    let live = |ed: &mut Editor, h: fio_world::Handle, hidden: bool, disabled: bool| {
-        let rec = ed.world.brush_record_mut(h).unwrap();
-        rec.insert("hidden", fio_json::Value::Bool(hidden));
-        rec.insert("disabled", fio_json::Value::Bool(disabled));
-        ed.world.commit_brush_live(
-            h,
-            fio_world::journal::STATE | fio_world::journal::VISIBILITY,
-        );
+    let park = |ed: &mut Editor, h: fio_world::Handle, parked: bool| {
+        let r = ed.world.brushes.row(h).unwrap();
+        ed.world.park_brushes([r], parked);
     };
-    let authored: Vec<(bool, bool)> = brushes
-        .iter()
-        .map(|&h| {
-            let rec = ed.world.brushes.record(h).unwrap();
-            let on = |k: &str| rec.get(k).is_some_and(fio_json::Value::truthy);
-            (on("hidden"), on("disabled"))
-        })
-        .collect();
     let held = |s: &Scene| s.pools.stats().iter().map(|p| p.1).sum::<usize>();
     let n = held(&s);
     for round in 0..6 {
         // Every third, or all of them (which is enough to derive in parallel).
         let step = if round % 2 == 0 { 3 } else { 1 };
         for &h in brushes.iter().step_by(step) {
-            live(&mut ed, h, true, round == 4);
+            park(&mut ed, h, true);
         }
         s.sync(&mut ed.world, &ed.selection);
         same_as_fresh(&s, &mut ed);
-        for (&h, &(hidden, disabled)) in brushes.iter().zip(&authored).step_by(step) {
-            live(&mut ed, h, hidden, disabled);
+        for &h in brushes.iter().step_by(step) {
+            park(&mut ed, h, false);
         }
         s.sync(&mut ed.world, &ed.selection);
         assert_eq!(s.rebuilt_last, 0, "round {round}: nothing to derive again");
@@ -808,7 +794,7 @@ fn a_brush_shown_again_is_not_derived_again() {
     }
     // Painted, moved and shown: as it is now.
     let h = brushes[0];
-    live(&mut ed, h, true, false);
+    park(&mut ed, h, true);
     s.sync(&mut ed.world, &ed.selection);
     let p = ed.world.brushes.pos[0];
     ed.world
@@ -817,7 +803,7 @@ fn a_brush_shown_again_is_not_derived_again() {
         .insert("pos", fio_json::Value::vec3([p.x + 64.0, p.y, p.z]));
     ed.world.commit_brush(h, fio_world::journal::MOVED);
     s.sync(&mut ed.world, &ed.selection);
-    live(&mut ed, h, false, false);
+    park(&mut ed, h, false);
     s.sync(&mut ed.world, &ed.selection);
     assert_eq!(s.rebuilt_last, 1);
     same_as_fresh(&s, &mut ed);

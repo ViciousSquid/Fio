@@ -550,7 +550,7 @@ fn a_distant_monster_does_not_notice_a_death() {
         }
         assert!(prop(&w, "M", "health") <= 0.0);
         let p = &w.things.props[r];
-        assert!(!p.get("hidden").is_some_and(Value::truthy), "not parked");
+        assert!(!w.things.hidden(r), "not parked");
         assert_eq!(noticed, notices, "activation {activation}: {p:?}");
     }
 }
@@ -637,8 +637,7 @@ fn the_world_is_there_round_every_player() {
     assert!(s.streaming.is_some());
     let there = |w: &World| {
         [1, 2, 3].map(|r| {
-            let rec = w.brushes.record(w.brushes.handle(r)).unwrap();
-            !rec.get("hidden").is_some_and(Value::truthy)
+            !w.brushes.hidden(r)
         })
     };
     run(&mut s, &mut w, 2);

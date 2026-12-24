@@ -2,7 +2,7 @@
 
 use crate::journal::{Cursor, Drained, Journal};
 use crate::slots::Handle;
-use crate::store::{BrushStore, ThingStore};
+use crate::store::{BrushStore, Parked, ThingStore};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use std::collections::HashMap;
@@ -149,18 +149,23 @@ impl World {
             match k.as_str() {
                 BRUSHES => {
                     for (i, b) in list(v, BRUSHES)?.into_iter().enumerate() {
-                        let Value::Object(rec) = b else {
+                        let Value::Object(mut rec) = b else {
                             return Err(LoadError::BadRecord(BRUSHES, i));
                         };
+                        // (A map saved during Play by an older Fio.)
+                        crate::spatial::forget_streaming(&mut rec);
                         w.add_brush(rec);
                     }
                     w.level_extra.insert(BRUSHES, Value::Null);
                 }
                 THINGS => {
                     for (i, t) in list(v, THINGS)?.into_iter().enumerate() {
-                        let Value::Object(rec) = t else {
+                        let Value::Object(mut rec) = t else {
                             return Err(LoadError::BadRecord(THINGS, i));
                         };
+                        if let Some(p) = rec.get_mut("properties").and_then(Value::as_object_mut) {
+                            crate::spatial::forget_streaming(p);
+                        }
                         w.add_thing_record(&rec);
                     }
                     w.level_extra.insert(THINGS, Value::Null);
@@ -605,47 +610,42 @@ impl World {
         self.epoch.wrapping_sub(self.thing_epoch)
     }
 
-    /// [`World::commit_brush`] of a change to live flags alone
-    /// ([`crate::store::is_live_key`]): [`BrushStore::content`] stays.
-    ///
-    /// [`BrushStore::content`]: crate::store::BrushStore::content
-    pub fn commit_brush_live(&mut self, h: Handle, flags: u8) -> bool {
-        let ok = self.commit_brush(h, flags);
-        if let Some(r) = self.brushes.row(h) {
-            self.brushes.live_writes[r] = self.brushes.live_writes[r].wrapping_add(1);
+    /// The streaming switches brushes off or on again: a flag of each row's
+    /// column. No record is read or written.
+    pub fn park_brushes(&mut self, rows: impl IntoIterator<Item = usize>, parked: bool) {
+        for r in rows {
+            self.brushes.park(r, parked, &mut self.brush_journal);
         }
-        ok
     }
 
-    /// [`World::commit_brush`] of row `r` for an in-place change that can only
-    /// have moved the mirrored flags, given as `columns`
-    /// ([`crate::store::brush_flags_of`] of the record, worked out by the
-    /// caller, perhaps on another core): no column is read again. `live`: of
-    /// live flags alone, as [`World::commit_brush_live`].
-    pub fn commit_brush_flags(&mut self, r: usize, columns: u16, flags: u8, live: bool) {
-        let b = &mut self.brushes;
-        debug_assert_eq!(columns, crate::store::brush_flags_of(&b.records[r]));
-        debug_assert_eq!(
-            &*b.ids[r],
-            b.records[r].get("id").and_then(Value::as_str).unwrap_or("")
-        );
-        b.flags[r] = columns;
-        b.revision[r] = b.revision[r].wrapping_add(1);
-        b.live_writes[r] = b.live_writes[r].wrapping_add(u32::from(live));
-        self.brush_journal.record(b.handle(r).slot, flags);
+    /// [`World::park_brushes`] for things.
+    pub fn park_things(&mut self, rows: impl IntoIterator<Item = usize>, parked: Parked) {
+        for r in rows {
+            self.things.park(r, parked, &mut self.thing_journal);
+        }
     }
 
-    /// [`World::commit_brush_flags`] for a thing's row.
-    pub fn commit_thing_flags(&mut self, r: usize, columns: u16, flags: u8) {
-        let t = &mut self.things;
-        debug_assert_eq!(columns, crate::store::thing_flags_of(&t.props[r]));
-        debug_assert_eq!(
-            &*t.ids[r],
-            t.props[r].get("id").and_then(Value::as_str).unwrap_or("")
-        );
-        t.flags[r] = columns;
-        t.revision[r] = t.revision[r].wrapping_add(1);
-        self.thing_journal.record(t.handle(r).slot, flags);
+    /// The simulation tier of the thing in row `r` (`crate::spatial`).
+    pub fn set_tier(&mut self, r: usize, tier: u8) {
+        self.things.set_tier(r, tier, &mut self.thing_journal);
+    }
+
+    /// Whether `o` is hidden in the running world: by its record, or parked.
+    pub fn is_hidden(&self, o: ObjectRef) -> bool {
+        let (b, t) = (&self.brushes, &self.things);
+        match o {
+            ObjectRef::Brush(h) => b.row(h).is_some_and(|r| b.hidden(r)),
+            ObjectRef::Thing(h) => t.row(h).is_some_and(|r| t.hidden(r)),
+        }
+    }
+
+    /// The streaming has stopped: everything is live, and has no tier.
+    pub fn unpark_all(&mut self) {
+        self.park_brushes(0..self.brushes.len(), false);
+        self.park_things(0..self.things.len(), Parked::No);
+        for r in 0..self.things.len() {
+            self.set_tier(r, crate::spatial::NO_TIER);
+        }
     }
 
     /// A thing's property bag, for in-place mutation; follow with
@@ -724,6 +724,11 @@ impl World {
     }
     pub fn drain_brushes(&mut self, c: Cursor) -> Drained {
         self.brush_journal.drain(c)
+    }
+    /// This world among all there have been in the process: two of them
+    /// give their first objects the same handles and revisions.
+    pub fn identity(&self) -> u64 {
+        self.brush_journal.uid()
     }
     /// Whether `c` is a live cursor on this world's brush journal.
     pub fn owns_brush_cursor(&self, c: Cursor) -> bool {

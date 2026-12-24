@@ -681,7 +681,7 @@ fn what_streaming_has_put_away_answers_as_if_it_were_here() {
         (told(&said), saved)
     };
     let (here, away) = (play_it(false), play_it(true));
-    assert_eq!(here.0[2], r#"Some("53") Some("false")"#, "as the map has it, not as parked");
+    assert_eq!(here.0[2], r#"Some("53") None"#, "as the map has it, not as parked");
     assert_eq!(here.0, away.0);
     assert!(here.1 == away.1);
 }

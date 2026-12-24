@@ -120,14 +120,15 @@ fn text(p: &Map, key: &str, default: &str) -> String {
     p.get(key).map_or_else(|| default.into(), py_str)
 }
 
-/// `_decision(props, state)`: what the monster is doing, in words.
-pub fn decision(p: &Map, st: Option<&MonsterState>) -> &'static str {
+/// `_decision(props, state)`: what the monster is doing, in words
+/// (`hidden`, `disabled`: whether it is, by its record or parked).
+pub fn decision(p: &Map, (hidden, disabled): (bool, bool), st: Option<&MonsterState>) -> &'static str {
     let on = |k| truthy(p, k);
     if on("dead") {
         return "Dead";
-    } else if on("disabled") {
+    } else if disabled {
         return "Disabled";
-    } else if on("hidden") {
+    } else if hidden {
         return "Hidden";
     } else if !on("awake") {
         return "Asleep";
@@ -168,7 +169,7 @@ pub fn decision(p: &Map, st: Option<&MonsterState>) -> &'static str {
 }
 
 /// `_icon(props, state)`: the icon over its head and what it reads out.
-fn icon(p: &Map, st: Option<&MonsterState>) -> String {
+fn icon(p: &Map, hidden: bool, st: Option<&MonsterState>) -> String {
     const WORDS: [&str; 5] = ["none", "yellow !", "red !", "yellow ?", "red ?"];
     let Some(st) = st else {
         return "none (calm)".into();
@@ -179,7 +180,7 @@ fn icon(p: &Map, st: Option<&MonsterState>) -> String {
         Some(inv) if inv.phase == Phase::Hunt => "hunt".into(),
         Some(inv) => format!("{} {}", inv.kind.name(), inv.phase.name()),
     };
-    format!("{} ({doing})", WORDS[icon_of(st, p) as usize])
+    format!("{} ({doing})", WORDS[icon_of(st, p, hidden) as usize])
 }
 
 fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
@@ -191,8 +192,9 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
     let st = ai.and_then(|a| a.states.get(&thing));
     let name = text(p, "name", "?");
     let playing = session.is_some();
+    let off = (world.things.hidden(r), world.things.disabled(r));
     let doing = if playing {
-        decision(p, st)
+        decision(p, off, st)
     } else {
         "Not running"
     };
@@ -249,7 +251,7 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             name.clone(),
             doing.into(),
             or_none(aware.or_else(|| playing.then(|| AWARENESS_NAMES[0].into()))),
-            or_none(playing.then(|| icon(p, st))),
+            or_none(playing.then(|| icon(p, off.0, st))),
             target.clone(),
             one(away),
             eye.clone(),
@@ -469,18 +471,18 @@ mod tests {
     fn decisions_read_as_python_words_them() {
         let p = |s: &str| fio_json::parse(s).unwrap().as_object().unwrap().clone();
         let mut st = MonsterState::new();
-        assert_eq!(decision(&p(r#"{"dead":true,"awake":true}"#), None), "Dead");
-        assert_eq!(decision(&p("{}"), Some(&st)), "Asleep");
+        assert_eq!(decision(&p(r#"{"dead":true,"awake":true}"#), (false, false), None), "Dead");
+        assert_eq!(decision(&p("{}"), (false, false), Some(&st)), "Asleep");
         let awake = p(r#"{"awake":true,"patrol":true}"#);
-        assert_eq!(decision(&awake, Some(&st)), "Patrolling");
+        assert_eq!(decision(&awake, (false, false), Some(&st)), "Patrolling");
         st.investigation = Some(Investigation::bare(Kind::Body, Phase::Alert, false));
-        assert_eq!(decision(&awake, Some(&st)), "Found a body");
-        assert_eq!(icon(&awake, Some(&st)), "yellow ! (body alert)");
+        assert_eq!(decision(&awake, (false, false), Some(&st)), "Found a body");
+        assert_eq!(icon(&awake, false, Some(&st)), "yellow ! (body alert)");
         st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Look, false));
-        assert_eq!(decision(&awake, Some(&st)), "Looking around for player");
-        assert_eq!(icon(&awake, Some(&st)), "red ? (lost look)");
+        assert_eq!(decision(&awake, (false, false), Some(&st)), "Looking around for player");
+        assert_eq!(icon(&awake, false, Some(&st)), "red ? (lost look)");
         st.in_sight = true;
-        assert_eq!(decision(&awake, Some(&st)), "Chasing");
+        assert_eq!(decision(&awake, (false, false), Some(&st)), "Chasing");
     }
 
     /// A monster in the open is watched along a green line; behind a wall

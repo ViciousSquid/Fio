@@ -65,10 +65,7 @@ fn walk(streams: bool) -> Vec<(f64, usize, i64)> {
         }
     }
     let tier = |h| {
-        w.things.props[w.things.row(h).unwrap()]
-            .get("_sim_tier")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
+        i64::from(w.things.tier_of(w.things.row(h).unwrap()))
     };
     (0..4)
         .map(|i| (last[i] - from[i], steps[i], tier(of[i])))

@@ -14,11 +14,42 @@ pub const TIER_ACTIVE: u8 = 1;
 pub const TIER_DISTANT: u8 = 2;
 pub const TIER_DORMANT: u8 = 3;
 pub const TIER_NAMES: [&str; 4] = ["NEAR", "ACTIVE", "DISTANT", "DORMANT"];
+/// [`ThingStore::tier`](crate::store::ThingStore::tier) of what no streaming
+/// has given one.
+pub const NO_TIER: u8 = u8::MAX;
 
-/// Property keys the streaming layer stashes authored flags under.
-pub const PARKED_HIDDEN_KEY: &str = "_bw_parked_hidden";
-pub const PARKED_DISABLED_KEY: &str = "_bw_parked_disabled";
-pub const SIM_TIER_KEY: &str = "_sim_tier";
+/// The keys Python's streaming writes into a record: what the map says of
+/// `hidden` and `disabled` while the object is parked, whether it is live,
+/// and its tier. Here they are columns (`crate::store`), and a record holds
+/// none of them; an old save or a map saved during Play may.
+const PARKED_KEYS: [(&str, &str); 2] = [
+    ("hidden", "_bw_parked_hidden"),
+    ("disabled", "_bw_parked_disabled"),
+];
+const LIVE_KEYS: [&str; 2] = ["bw_active", "_sim_tier"];
+
+/// Whether `key` is one that Python's streaming keeps in a record.
+pub fn is_streaming_key(key: &str) -> bool {
+    LIVE_KEYS.contains(&key) || PARKED_KEYS.iter().any(|(_, mark)| *mark == key)
+}
+
+/// A record as it is with nothing parked: what Python's streaming switched
+/// off gets back the flags it had, and the streaming's own keys go
+/// (`plugins/bigworld/persistence.py`'s `RUNTIME_KEYS`).
+pub fn forget_streaming(rec: &mut fio_json::Map) {
+    for (key, mark) in PARKED_KEYS {
+        if let Some(was) = rec.remove(mark) {
+            if was.truthy() {
+                rec.insert(key, fio_json::Value::Bool(true));
+            } else {
+                rec.remove(key);
+            }
+        }
+    }
+    for key in LIVE_KEYS {
+        rec.remove(key);
+    }
+}
 
 pub type Cell = (i64, i64);
 

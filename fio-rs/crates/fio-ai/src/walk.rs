@@ -22,7 +22,9 @@ impl MonsterAi {
     pub fn may_walk(world: &World, monster: Handle) -> bool {
         world.things.row(monster).is_some_and(|at| {
             let p = &world.things.props[at];
-            &*world.things.kind[at] == MONSTER_KIND && !["dead", "hidden", "_kill"].iter().any(|k| truthy(p, k))
+            &*world.things.kind[at] == MONSTER_KIND
+                && !world.things.hidden(at)
+                && !["dead", "_kill"].iter().any(|k| truthy(p, k))
         })
     }
 

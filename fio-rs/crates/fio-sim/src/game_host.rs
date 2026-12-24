@@ -542,7 +542,7 @@ impl PlaySession {
             if past == Some(ObjectRef::Thing(h)) {
                 continue;
             }
-            if ["dead", "hidden"].iter().any(|k| p.get(k).is_some_and(Value::truthy)) {
+            if t.hidden(r) || p.get("dead").is_some_and(Value::truthy) {
                 continue;
             }
             let (centre, radius) = crate::combat::hit_sphere(t.pos[r].to_array(), p);

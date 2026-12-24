@@ -222,7 +222,7 @@ fn ent_fire_reaches_only_the_object_whose_uuid_it_carries() {
     let mut play = PlaySession::start(&mut w).unwrap();
     let hidden = |w: &World, id: &str| {
         let r = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).unwrap();
-        w.things.props[r].get("hidden").is_some_and(Value::truthy)
+        w.things.hidden(r)
     };
     play.fire_input_to(&mut w, "twin", "bbbb-2", "Hide", "");
     assert!(hidden(&w, "bbbb-2"));

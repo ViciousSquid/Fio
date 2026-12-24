@@ -80,7 +80,7 @@ fn scene(world: &World, session: &PlaySession) -> Vec<(&'static str, Value)> {
     let rows = || 0..t.len();
     let floats = |v: &[f64]| Value::Array(v.iter().map(|x| Value::Float(*x)).collect());
     let disabled = rows()
-        .filter(|&r| t.props[r].get("disabled").is_some_and(Value::truthy))
+        .filter(|&r| t.disabled(r))
         .map(|r| Value::Int(r as i64));
     let marks = rows().filter(|&r| &*t.kind[r] == "monster").map(|r| {
         let mark = t.props[r].get("target_name").and_then(Value::as_str);

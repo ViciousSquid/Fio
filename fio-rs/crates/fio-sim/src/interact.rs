@@ -119,7 +119,7 @@ impl LevelChangers {
                 .push([c[0] as f32, c[1] as f32, c[2] as f32]);
             self.lc_radii
                 .push(p.get("radius").and_then(py_float).unwrap_or(128.0) as f32);
-            let disabled = p.get("disabled").is_some_and(Value::truthy);
+            let disabled = world.things.disabled(r);
             let usable = p.get("usable").map(Value::truthy).unwrap_or(true);
             self.lc_eligible.push(!disabled && usable);
         }

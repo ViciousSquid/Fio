@@ -11,7 +11,7 @@ use fio_json::Map;
 use fio_math::Vec3;
 use fio_world::Handle;
 
-use crate::ai::{glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, MonsterAi};
+use crate::ai::{disabled, glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, MonsterAi};
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
 use crate::facing::face_direction;
 use crate::host::PATH_NODE_KIND;
@@ -287,7 +287,7 @@ impl MonsterAi {
             let detour = cx
                 .host
                 .find_path_node(cx.world, &self.states[&monster].detour_node);
-            match detour.filter(|d| !truthy(props(cx.world, *d), "disabled")) {
+            match detour.filter(|d| !disabled(cx.world, *d)) {
                 None => self
                     .states
                     .get_mut(&monster)
@@ -700,7 +700,7 @@ impl MonsterAi {
             if name.is_empty() || name == blocked {
                 continue;
             }
-            if truthy(np, "disabled") || !node_accepts(np, flying) {
+            if cx.world.things.disabled(r) || !node_accepts(np, flying) {
                 continue;
             }
             let n_pos = pos32(cx.world, h);

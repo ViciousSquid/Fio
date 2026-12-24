@@ -242,7 +242,10 @@ impl PlacedDecals {
                 self.rows_made += 1;
                 (
                     h,
-                    self.entry([p.x, p.y, p.z], &world.things.props[r], picked, textures),
+                    match world.things.hidden(r) {
+                        true => None,
+                        false => self.entry([p.x, p.y, p.z], &world.things.props[r], picked, textures),
+                    },
                 )
             });
             if self.entries.get(&slot) == new.as_ref() {
@@ -259,7 +262,8 @@ impl PlacedDecals {
         }
     }
 
-    /// `DecalTable._row`: one decal, or `None` when it is not drawn.
+    /// `DecalTable._row`: one decal that is not hidden, or `None` when it is
+    /// not drawn.
     fn entry(
         &mut self,
         pos: [f64; 3],
@@ -267,9 +271,6 @@ impl PlacedDecals {
         picked: bool,
         textures: &mut Textures,
     ) -> Option<Entry> {
-        if props.get("hidden").is_some_and(Value::truthy) {
-            return None;
-        }
         let words = words_of(props);
         let name = image_name(props);
         let wet = fio_entities::env::is_wet_image(&name);
@@ -464,7 +465,7 @@ impl PlacedDecals {
         found
     }
 
-    /// `_decal_light`: an emissive decal's light, from its face: its image's
+    /// `_decal_light`: an emissive decal's light (one not hidden), from its face: its image's
     /// main colour times its tint.
     pub fn light_of(
         &mut self,
@@ -472,7 +473,7 @@ impl PlacedDecals {
         props: &Map,
         textures: Option<&mut Textures>,
     ) -> Option<crate::scene::LightRow> {
-        if !is_emissive(props) || props.get("hidden").is_some_and(Value::truthy) {
+        if !is_emissive(props) {
             return None;
         }
         let name = image_name(props);

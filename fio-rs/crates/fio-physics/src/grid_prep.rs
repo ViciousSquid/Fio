@@ -33,7 +33,7 @@ use fio_geometry::kinds;
 use fio_geometry::placement::{self, Bounds};
 use fio_json::{Map, Value};
 use fio_world::fasthash::FastMap as HashMap;
-use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::{Handle, World};
 
 use crate::classify::{self, Filing};
@@ -48,6 +48,8 @@ pub const PREP_PARALLEL_MIN: usize = 256;
 pub(crate) struct Prepared {
     /// The handle generation it was worked out for.
     pub gen: u32,
+    /// The record's revision it was worked out from.
+    pub revision: u32,
     /// `classify::filing(rec, physics_bodies)` for `physics_bodies` false
     /// and true.
     pub filing: [Filing; 2],
@@ -110,7 +112,7 @@ impl BrushPrep {
             None => {
                 // First use, or another world: start over on this one.
                 self.rows.clear();
-                self.cursor = Some(world.subscribe_brushes(ALL));
+                self.cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
             }
             Some(c) => match world.drain_brushes(c) {
                 // A brush whose record is away has not changed since its
@@ -135,7 +137,7 @@ impl BrushPrep {
         let solver = &self.solver;
         let made = fio_par::map(&missing, PREP_PARALLEL_MIN, |&r| {
             let h = store.handle(r);
-            (h.slot, prepare(h, &store.records[r], solver))
+            (h.slot, prepare(h, &store.records[r], store.revision[r], solver))
         });
         self.made += made.len() as u64;
         self.rows.extend(made);
@@ -144,37 +146,11 @@ impl BrushPrep {
     /// Bring brush `h`'s entry up to its record as it is now, whatever the
     /// journal still holds of it: the record is about to go away
     /// (`World::page_out_brush`), and until it is back the entry stands for
-    /// it. `parked`: nothing but its being switched off by the streaming has
-    /// changed since the entry was made.
-    pub(crate) fn settle(&mut self, h: Handle, rec: &Map, parked: bool) {
-        let solver = &self.solver;
-        match self
-            .rows
-            .get_mut(&h.slot)
-            // (Hiding a brush is no parking, though it writes the same keys.)
-            .filter(|p| parked && p.gen == h.gen && p.filing == filings(rec) && !matches!(p.data, Data::Water { .. }))
-        {
-            Some(p) => {
-                p.passes = kinds::passes_mask(rec);
-                if let Data::Static(c) = &mut p.data {
-                    c.blocks_player = classify::blocks_player(rec, p.passes);
-                }
-                if p.baked.is_some() != (brush_has_geometry(rec) && angled_brush_is_solid(rec)) {
-                    p.baked = baked(rec, solver);
-                }
-                #[cfg(debug_assertions)]
-                {
-                    let fresh = prepare(h, rec, solver);
-                    debug_assert_eq!(
-                        format!("{p:?}"),
-                        format!("{fresh:?}"),
-                        "settled entry of {h:?}"
-                    );
-                }
-            }
-            None => {
-                self.rows.insert(h.slot, prepare(h, rec, solver));
-            }
+    /// it. One made from the record at this `revision` does already.
+    pub(crate) fn settle(&mut self, h: Handle, rec: &Map, revision: u32) {
+        let made = |p: &Prepared| (p.gen, p.revision) == (h.gen, revision);
+        if !self.rows.get(&h.slot).is_some_and(made) {
+            self.rows.insert(h.slot, prepare(h, rec, revision, &self.solver));
         }
     }
 
@@ -211,7 +187,7 @@ fn filings(rec: &Map) -> [Filing; 2] {
 }
 
 /// Brush `h`'s entry, from its record alone.
-pub(crate) fn prepare(h: Handle, rec: &Map, solver: &dyn Solver) -> Prepared {
+pub(crate) fn prepare(h: Handle, rec: &Map, revision: u32, solver: &dyn Solver) -> Prepared {
     let filing = filings(rec);
     let passes = kinds::passes_mask(rec);
     let data = match filing[0] {
@@ -227,6 +203,7 @@ pub(crate) fn prepare(h: Handle, rec: &Map, solver: &dyn Solver) -> Prepared {
     };
     Prepared {
         gen: h.gen,
+        revision,
         filing,
         passes,
         data,
@@ -252,8 +229,8 @@ pub(crate) fn baked(rec: &Map, solver: &dyn Solver) -> Option<Option<Arc<MeshCol
 mod tests {
     use super::*;
 
-    /// Hidden or shown by the session, not by the streaming, with the same
-    /// keys: the entry kept for a record that goes away is of it as it is.
+    /// A brush written to since its entry was made has another when its
+    /// record goes; one only parked keeps its own.
     #[test]
     fn a_brush_hidden_before_its_record_goes_is_settled_as_hidden() {
         let doc = r#"{"things":[],"brushes":[
@@ -261,17 +238,25 @@ mod tests {
             {"id":"b","pos":[0,0,0],"size":[64,64,64],"hidden":true},
             {"id":"c","pos":[0,0,0],"size":[64,64,64],"is_water":true},
             {"id":"d","pos":[0,0,0],"size":[64,64,64],"is_gravity_volume":true}]}"#;
-        for edit in [("hidden", true), ("hidden", false), ("_bw_parked_hidden", true), ("_bw_parked_hidden", false)] {
+        for edit in [Some(true), Some(false), None] {
             let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
             let mut prep = BrushPrep::new();
             prep.refresh(&mut w);
+            let made = prep.made;
             for r in 0..w.brushes.len() {
                 let h = w.brushes.handle(r);
-                w.set_brush_field(h, edit.0, Value::Bool(edit.1));
-                let rec = &w.brushes.records[r];
-                prep.settle(h, rec, true);
-                let fresh = prepare(h, rec, &GeoCache::default());
+                if let Some(hidden) = edit {
+                    w.set_brush_field(h, "hidden", Value::Bool(hidden));
+                }
+                w.park_brushes([r], true);
+                let (rec, revision) = (&w.brushes.records[r], w.brushes.revision[r]);
+                prep.settle(h, rec, revision);
+                let fresh = prepare(h, rec, revision, &GeoCache::default());
                 assert_eq!(format!("{:?}", prep.get(h).unwrap()), format!("{fresh:?}"), "{edit:?}");
+            }
+            if edit.is_none() {
+                prep.refresh(&mut w);
+                assert_eq!(prep.made, made, "parking is no write");
             }
         }
     }

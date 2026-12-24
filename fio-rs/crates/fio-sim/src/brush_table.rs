@@ -120,7 +120,7 @@ fn placed(home: [f64; 3], runtime: Option<&Runtime>) -> ([f64; 3], [f32; 4]) {
     }
 }
 
-/// `RenderTable._resolve_warm_rows` for one brush. `runtime` is the brush's
+/// `RenderTable._resolve_warm_rows` for one brush, by its record. `runtime` is the brush's
 /// runtime transform as its source reports it; it is only read for a dynamic
 /// brush (`is_mover` / `is_door` / `is_physics`), as `runtime_of` does.
 pub fn resolve_row(rec: &Map, solver: &dyn Solver, runtime: Option<&Runtime>) -> Row {
@@ -145,7 +145,10 @@ pub fn rows(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime) -> V
             } else {
                 None
             };
-            resolve_row(rec, solver, rt.as_ref())
+            Row {
+                hidden: store.hidden(r),
+                ..resolve_row(rec, solver, rt.as_ref())
+            }
         })
         .collect()
 }
@@ -178,6 +181,8 @@ pub struct BrushTable {
     /// The runtime source the dynamic rows were last read from: whether a
     /// Play session supplied it, and its generation.
     runtime_seen: Option<(bool, u64)>,
+    /// The world the rows were read from (`World::identity`).
+    world: u64,
     /// Rows re-resolved from their records by the last [`BrushTable::sync`]
     /// (for tests and profiling).
     pub rows_resolved: usize,
@@ -212,28 +217,30 @@ impl BrushTable {
         let moved = self.runtime_seen != Some(stamp);
         self.runtime_seen = Some(stamp);
 
+        if self.world != world.identity() {
+            self.world = world.identity();
+            self.keys.fill(NO_ROW);
+        }
+
         for r in 0..n {
+            // (Not its record's alone to say: it may be parked.)
+            self.rows[r].hidden = store.hidden(r);
             let key = (store.handle(r), store.revision[r]);
             if self.keys[r] == key {
                 continue;
             }
             if store.is_away(r) {
-                // Parked and on the disk (disk streaming): only its being
-                // hidden can have changed. A table that never saw the
-                // record has its stated box until it is back.
+                // Parked and on the disk (disk streaming): as it was. A
+                // table that never saw the record has its stated box until
+                // it is back.
                 if self.keys[r].0 != key.0 {
                     let (p, s) = (store.pos[r], store.size[r]);
                     self.home[r] = [p.x, p.y, p.z];
                     membership |= std::mem::take(&mut self.is_dynamic[r]);
                     self.rows[r].place(self.home[r], [0.0; 4]);
                     self.rows[r].set_half([s.x / 2.0, s.y / 2.0, s.z / 2.0]);
-                } else if self.keys[r].1 != UNSEEN {
-                    self.keys[r] = key;
                 }
-                if self.keys[r] != key {
-                    self.keys[r] = (key.0, UNSEEN);
-                }
-                self.rows[r].hidden = true;
+                self.keys[r] = (key.0, UNSEEN);
                 continue;
             }
             self.keys[r] = key;
@@ -247,7 +254,6 @@ impl BrushTable {
                 membership = true;
             }
             self.rows[r].set_half([bx[3], bx[4], bx[5]]);
-            self.rows[r].hidden = rec.get("hidden").is_some_and(Value::truthy);
             if !dynamic || !moved {
                 // A dynamic row is placed below when the runtime moved.
                 let rt = if dynamic {
@@ -427,5 +433,20 @@ mod tests {
         // Stop: the editor's frame, with no runtime source, is authored again.
         publish(&w, None, &Still, &mut frame);
         assert_full(&w, &Still, &frame);
+    }
+
+    /// Two worlds give their first brush one handle and one revision.
+    #[test]
+    fn another_worlds_brush_is_not_taken_for_the_last_ones() {
+        let (one, two) = (
+            world(r#"[{"id":"a","pos":[1,2,3],"size":[2,2,2]}]"#),
+            world(r#"[{"id":"b","pos":[9,9,9],"size":[4,4,4]}]"#),
+        );
+        assert_eq!(one.brushes.handle(0), two.brushes.handle(0));
+        let mut table = BrushTable::default();
+        for w in [&one, &two, &one] {
+            table.sync(w, &GeoCache::new(), &Still, false);
+            assert_eq!(table.rows(), rows(w, &GeoCache::new(), &Still));
+        }
     }
 }

@@ -18,7 +18,6 @@ use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_world::fasthash::FastMap;
 use fio_world::journal::{MOVED, SHAPE, STATE, TURNED, VISIBILITY};
-use fio_world::store::is_live_key;
 use fio_world::{Handle, ObjectRef, World};
 
 /// One key's history in this session.
@@ -39,18 +38,6 @@ pub(crate) struct ObjectWrites {
     /// Stop restores the order from; the values are in `keys`).
     pub(crate) order: Vec<fio_json::Key>,
     pub(crate) keys: Vec<(fio_json::Key, KeyWrite)>,
-}
-
-impl ObjectWrites {
-    /// The entry of an object written once, from `was` to `now`.
-    pub(crate) fn between(was: &Map, now: &Map) -> ObjectWrites {
-        let mut keys = Vec::new();
-        diff_keys(&mut keys, was, now, false);
-        ObjectWrites {
-            order: was.keys().cloned().collect(),
-            keys,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -74,96 +61,8 @@ pub enum StopPolicy {
     KeepPlayChanges,
 }
 
-/// Rows from which [`WriteLog::write_rows`] works on every core.
+/// Objects from which [`WriteLog::restore`] works on every core.
 pub const ROWS_PARALLEL_MIN: usize = 512;
-
-/// Which of the World's stores [`WriteLog::write_rows`] writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Store {
-    Brushes,
-    Things,
-}
-
-impl Store {
-    fn object(self, world: &World, r: usize) -> ObjectRef {
-        match self {
-            Store::Brushes => ObjectRef::Brush(world.brushes.handle(r)),
-            Store::Things => ObjectRef::Thing(world.things.handle(r)),
-        }
-    }
-}
-
-/// What one row's steps wrote ([`write_steps`]).
-struct RowWrites {
-    /// The record's keys before them, for an object not logged before.
-    order: Vec<fio_json::Key>,
-    keys: Vec<(fio_json::Key, KeyWrite)>,
-    flags: u8,
-}
-
-/// Every step of one row, each logged as `write_keys` logs it. `None` when
-/// no step changed anything.
-fn write_steps(
-    rec: &mut Map,
-    keys: &[&str],
-    names: &[fio_json::Key],
-    new: bool,
-    internal: bool,
-    mut step: impl FnMut(usize, &mut Map) -> bool,
-) -> Option<RowWrites> {
-    #[cfg(debug_assertions)]
-    let whole = rec.clone();
-    let mut before: Vec<Option<Value>> = keys.iter().map(|k| rec.get(k).cloned()).collect();
-    rec.reserve_exact(before.iter().filter(|v| v.is_none()).count());
-    let order: Vec<fio_json::Key> = if new {
-        rec.keys().cloned().collect()
-    } else {
-        Vec::new()
-    };
-    let mut out: Vec<(fio_json::Key, KeyWrite)> = Vec::new();
-    let mut flags = 0;
-    let mut i = 0;
-    while step(i, rec) {
-        i += 1;
-        for ((key, name), b) in keys.iter().zip(names).zip(&mut before) {
-            let after = rec.get(key);
-            if b.as_ref() == after {
-                continue;
-            }
-            flags |= STATE | key_flags(name);
-            let after = after.cloned();
-            match out.iter_mut().find(|(n, _)| n == name) {
-                Some((_, kw)) => {
-                    kw.last = after.clone();
-                    *b = after;
-                }
-                None => {
-                    let original = std::mem::replace(b, after.clone());
-                    out.push((
-                        name.clone(),
-                        KeyWrite {
-                            original,
-                            last: after,
-                            internal,
-                        },
-                    ));
-                }
-            }
-        }
-    }
-    #[cfg(debug_assertions)]
-    for (k, v) in whole.iter().chain(rec.iter()) {
-        debug_assert!(
-            keys.contains(&k.as_str()) || whole.get(k) == rec.get(k),
-            "write_rows: {k} changed but was not named ({v:?})"
-        );
-    }
-    (!out.is_empty()).then_some(RowWrites {
-        order,
-        keys: out,
-        flags,
-    })
-}
 
 /// The journal flags a change of `key` adds to `STATE`.
 fn key_flags(key: &str) -> u8 {
@@ -391,8 +290,7 @@ impl WriteLog {
     /// Mutate `o`'s record in place with `f`, which changes only `keys`, and
     /// record and journal the change: what `begin`, the mutation and
     /// `flush_one` do, without copying or comparing the rest of the record
-    /// (a brush's geometry). The streaming hot path (thousands of parks at
-    /// F5). Returns whether anything changed.
+    /// (a brush's geometry). Returns whether anything changed.
     pub fn write_keys(
         &mut self,
         world: &mut World,
@@ -431,14 +329,13 @@ impl WriteLog {
             );
         }
         let mut flags = STATE;
-        let (mut changed, mut live) = (false, true);
+        let mut changed = false;
         for (k, b) in keys.iter().zip(before) {
             let a = rec.get(*k);
             if a == b.as_ref() {
                 continue;
             }
             changed = true;
-            live &= is_live_key(k);
             flags |= key_flags(k);
             let a = a.cloned();
             if let Some(order) = &order {
@@ -471,135 +368,11 @@ impl WriteLog {
         }
         if changed {
             match o {
-                ObjectRef::Brush(h) if live => world.commit_brush_live(h, flags),
                 ObjectRef::Brush(h) => world.commit_brush(h, flags),
                 ObjectRef::Thing(h) => world.commit_thing(h, flags),
             };
         }
         changed
-    }
-
-    /// [`WriteLog::write_keys`] over many rows of one store at once, on every
-    /// core: the objects of `rows`, each named once. The `n`th of them gets
-    /// `step(n, 0, rec)`, `step(n, 1, rec)`, ... until one answers `false`
-    /// (no such step, `rec` untouched): the writes `write_keys` would have
-    /// been given one after another. A step changes only `keys`, and depends
-    /// only on the row and its record.
-    ///
-    /// The log is what those `write_keys` calls make it, in the order of
-    /// `rows`. The journal gets one entry a changed row, the union of its
-    /// steps' flags, and the row's revision goes up once. Streaming's Play
-    /// start (every object of a big map parked), and the cells it switches
-    /// as the player walks.
-    pub fn write_rows(
-        &mut self,
-        world: &mut World,
-        store: Store,
-        rows: &[usize],
-        keys: &[&str],
-        internal: bool,
-        step: impl Fn(usize, usize, &mut Map) -> bool + Sync + Send,
-    ) {
-        let live = keys.iter().all(|k| is_live_key(k));
-        // Interned once, not once a row.
-        let names: Vec<fio_json::Key> = keys.iter().map(|k| fio_json::Key::new(k)).collect();
-        // (row, its place in `rows`, the object), by row: the records are
-        // lent out in one pass over the store.
-        let mut listed: Vec<(usize, usize, ObjectRef)> = rows
-            .iter()
-            .enumerate()
-            .map(|(n, &r)| (r, n, store.object(world, r)))
-            .collect();
-        listed.sort_unstable_by_key(|&(r, n, _)| (r, n));
-        debug_assert!(
-            listed.windows(2).all(|w| w[0].0 < w[1].0),
-            "write_rows: a row named twice"
-        );
-        listed.dedup_by_key(|l| l.0);
-        let mut records = match store {
-            Store::Brushes => &mut world.brushes.records[..],
-            Store::Things => &mut world.things.props[..],
-        };
-        let mut work: Vec<(usize, usize, ObjectRef, &mut Map)> = Vec::with_capacity(listed.len());
-        let mut from = 0;
-        for (r, n, o) in listed {
-            let (rec, rest) = std::mem::take(&mut records)[r - from..]
-                .split_first_mut()
-                .expect("a row of the store");
-            work.push((r, n, o, rec));
-            (records, from) = (rest, r + 1);
-        }
-        let logged = &self.objects;
-        let stage = fio_prof::Scope::new("rows written");
-        let mut done = fio_par::map_owned(work, ROWS_PARALLEL_MIN, |(r, n, o, rec)| {
-            let new = !logged.contains_key(&o);
-            let w = write_steps(rec, keys, &names, new, internal, |i, rec| step(n, i, rec));
-            let columns = match store {
-                Store::Brushes => fio_world::store::brush_flags_of(rec),
-                Store::Things => fio_world::store::thing_flags_of(rec),
-            };
-            (n, r, o, columns, w)
-        });
-        drop(stage);
-        fio_prof::scope!("rows logged");
-        done.sort_unstable_by_key(|d| d.0);
-        self.objects.reserve(done.len());
-        for (_, r, o, columns, w) in done {
-            let Some(w) = w else { continue };
-            match self.objects.get_mut(&o) {
-                None => {
-                    self.order.push(o);
-                    self.objects.insert(
-                        o,
-                        ObjectWrites {
-                            order: w.order,
-                            keys: w.keys,
-                        },
-                    );
-                }
-                Some(have) => {
-                    for (k, kw) in w.keys {
-                        match have.keys.iter_mut().find(|(n, _)| *n == k) {
-                            Some((_, old)) => {
-                                old.last = kw.last;
-                                old.internal &= internal;
-                            }
-                            None => have.keys.push((k, kw)),
-                        }
-                    }
-                }
-            }
-            match store {
-                Store::Brushes => world.commit_brush_flags(r, columns, w.flags, live),
-                Store::Things => world.commit_thing_flags(r, columns, w.flags),
-            }
-        }
-    }
-
-    /// `write(n, rec)` on the `n`th object of `rows`, each named once, as
-    /// that many [`WriteLog::write_keys`]: on every core when there are rows
-    /// enough and cores to share them ([`WriteLog::write_rows`]), else one
-    /// after another, which one core does sooner.
-    pub fn write_each(
-        &mut self,
-        world: &mut World,
-        store: Store,
-        rows: &[usize],
-        keys: &[&str],
-        write: impl Fn(usize, &mut Map) + Sync + Send,
-    ) {
-        if rows.len() >= ROWS_PARALLEL_MIN && fio_par::threads() > 1 {
-            return self.write_rows(world, store, rows, keys, false, |n, step, rec| {
-                if step == 0 {
-                    write(n, rec);
-                }
-                step == 0
-            });
-        }
-        for (n, &r) in rows.iter().enumerate() {
-            let o = store.object(world, r);
-            self.write_keys(world, o, keys, false, |rec| write(n, rec));
-        }
     }
 
     /// Every object the session has written to, in no order worth anything.

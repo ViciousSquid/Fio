@@ -454,6 +454,12 @@ impl Cx<'_> {
         Some(&self.parts.world.things.props[r])
     }
 
+    /// Whether it is switched off, by its record or parked.
+    pub(crate) fn is_disabled(&self, h: Handle) -> bool {
+        let t = &self.parts.world.things;
+        t.row(h).is_some_and(|r| t.disabled(r))
+    }
+
     fn pos(&self, h: Handle) -> Option<[f64; 3]> {
         let r = self.parts.world.things.row(h)?;
         Some(self.parts.world.things.pos[r].to_array())
@@ -904,7 +910,7 @@ impl Pickups {
         let mut done = false;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || !for_players(p) || activation_by_use(p, &cx.parts.players.arms) {
+            if cx.is_disabled(h) || !collectable(p) || !for_players(p) || activation_by_use(p, &cx.parts.players.arms) {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
@@ -929,7 +935,7 @@ impl Pickups {
         let mut best: Option<(Handle, f64)> = None;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if !collectable(p) || !for_players(p) || !activation_by_use(p, &cx.parts.players.arms) {
+            if cx.is_disabled(h) || !collectable(p) || !for_players(p) || !activation_by_use(p, &cx.parts.players.arms) {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
@@ -1078,7 +1084,7 @@ impl Pickups {
         use fio_ai::{inventory, supplies};
         let mut found = std::mem::take(&mut self.found);
         for &m in takers {
-            let Some(p) = cx.props(m).filter(|p| supplies::about(p)) else {
+            let Some(p) = cx.props(m).filter(|_| supplies::about(cx.parts.world, m)) else {
                 continue;
             };
             let full = cx.parts.writes.began_with(cx.parts.world, m);
@@ -1104,7 +1110,7 @@ impl Pickups {
                 continue;
             };
             let arms = &cx.parts.players.arms;
-            let Some(supply) = cx.props(h).and_then(|p| supply_of(p, arms)) else {
+            let Some(supply) = supply_of(cx.parts.world, h, arms) else {
                 continue;
             };
             let again = cx
@@ -1215,6 +1221,7 @@ impl Pickups {
     /// `collect_prop(prop)`: the `Collect` input, for the player.
     pub fn collect_prop(&mut self, cx: &mut Cx<'_>, h: Handle) -> bool {
         let can = self.props.contains(&h)
+            && !cx.is_disabled(h)
             && cx
                 .props(h)
                 .is_some_and(|p| collectable(p) && for_players(p));
@@ -1367,7 +1374,11 @@ impl Pickups {
     /// along `forward` (`_carry_in_view`'s test of one Prop).
     fn reaches(cx: &Cx<'_>, o: ObjectRef, eye: [f64; 3], forward: [f64; 3]) -> Option<f64> {
         let p = cx.settings(o)?;
-        if truthy(p, "disabled") || !truthy(p, "carry_enabled") {
+        let off = match o {
+            ObjectRef::Thing(h) => cx.is_disabled(h),
+            ObjectRef::Brush(_) => truthy(p, "disabled"),
+        };
+        if off || !truthy(p, "carry_enabled") {
             return None;
         }
         if truthy(p, "collect_collected") || too_heavy(cx.mass(o, p).as_ref()) {
@@ -2040,9 +2051,9 @@ fn interaction_reach(p: &Map) -> f64 {
     reach
 }
 
-/// `_collectable(prop)`.
+/// `_collectable(prop)`, of one that is not disabled.
 fn collectable(p: &Map) -> bool {
-    truthy(p, "collect_enabled") && !truthy(p, "collect_collected") && !truthy(p, "disabled")
+    truthy(p, "collect_enabled") && !truthy(p, "collect_collected")
 }
 
 /// "Who can collect?" (`collect_by`; Rust only): everyone unless it says.
@@ -2062,9 +2073,11 @@ enum Supply {
 
 /// What a monster gets from a pickup lying about; armour, and what is taken
 /// with the use key, are left to players.
-fn supply_of(p: &Map, arms: &Arms) -> Option<Supply> {
+fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
+    let r = world.things.row(h).filter(|&r| !world.things.is_off(r))?;
+    let p = &world.things.props[r];
     let theirs = p.get("collect_by").and_then(Value::as_str) != Some("players");
-    if !collectable(p) || !theirs || truthy(p, "hidden") || activation_by_use(p, arms) {
+    if !collectable(p) || !theirs || activation_by_use(p, arms) {
         return None;
     }
     let value = || {
@@ -2122,7 +2135,7 @@ pub(crate) fn supply_at(
         .filter(|&r| is_prop_kind(&world.things.kind[r]))?;
     let lacks =
         |of: Option<&Map>, name: &str| of.is_some_and(|p| fio_ai::inventory::count(p, name) == 0);
-    let wanted = match supply_of(&world.things.props[r], &players.arms)? {
+    let wanted = match supply_of(world, h, &players.arms)? {
         Supply::Health(_) => want.health,
         Supply::Ammo(_) => want.ammo,
         Supply::Weapon(id, _) => lacks(want.weapons, id),

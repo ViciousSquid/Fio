@@ -10,7 +10,6 @@ use fio_json::{Map, Value};
 use fio_logic::connection::{self, *};
 use fio_logic::groups::{visgroups_from_json, GroupScene, Visgroup};
 use fio_logic::index::*;
-use fio_logic::manager::{PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY};
 use fio_logic::registry::IoDef;
 use fio_logic::{
     entity_type_for_io, register_all_input_handlers, EntityKind, EntityRef, IoHost, IoManager, IoRegistry, GENERIC_INPUTS,
@@ -510,31 +509,8 @@ fn pathnode_graph_validation() {
 
 // --- test_io_validation_and_dormancy.py: dormancy -------------------------------------------------
 
-fn park(h: &mut MockHost, e: EntityRef) {
-    let hidden = h.get(e, "hidden").cloned().unwrap_or(Value::Bool(false));
-    let disabled = h.get(e, "disabled").cloned().unwrap_or(Value::Bool(false));
-    let p = h.props_mut(e).unwrap();
-    if !p.contains_key(PARKED_HIDDEN_KEY) {
-        p.insert(PARKED_HIDDEN_KEY, hidden);
-    }
-    if !p.contains_key(PARKED_DISABLED_KEY) {
-        p.insert(PARKED_DISABLED_KEY, disabled);
-    }
-    p.insert("hidden", t());
-    p.insert("disabled", t());
-    p.insert("bw_active", Value::Bool(false));
-}
-fn unpark(h: &mut MockHost, e: EntityRef) {
-    let p = h.props_mut(e).unwrap();
-    if let Some(v) = p.remove(PARKED_HIDDEN_KEY) {
-        p.insert("hidden", v);
-    }
-    if let Some(v) = p.remove(PARKED_DISABLED_KEY) {
-        p.insert("disabled", v);
-    }
-    p.insert("bw_active", t());
-}
-
+/// The streaming parks an entity without a word in its record, so what an
+/// input writes meanwhile is there when it wakes up.
 #[test]
 fn dormant_entities_keep_their_changes() {
     // test_a_delayed_event_still_reaches_an_entity_parked_in_the_meantime / test_the_change_survives_the_entity_waking_up
@@ -545,11 +521,9 @@ fn dormant_entities_keep_their_changes() {
     let i = h.connect(button, "OnTrigger", light, "Enable", true);
     h.conn_mut(button, i).delay = 2.0;
     io.fire_output(&mut h, button, "OnTrigger", None, None);
-    park(&mut h, light);
+    h.parked.push(light);
     io.update(&mut h, 3.0);
     assert!(!fio_logic::authored_flag(h.props(light), "disabled", false));
-    unpark(&mut h, light);
-    assert_eq!(h.get(light, "disabled"), Some(&Value::Bool(false)));
     // hide / show / toggle on a parked entity
     for (input, start_hidden, expect) in [("Hide", false, true), ("Show", true, false), ("ToggleVisibility", true, false)] {
         let mut io = IoManager::new();
@@ -557,9 +531,8 @@ fn dormant_entities_keep_their_changes() {
         let button = h.brush("button", &[("is_trigger", t())]);
         let prop = h.brush("statue", &[("hidden", Value::Bool(start_hidden))]);
         h.connect(button, "OnTrigger", prop, input, true);
-        park(&mut h, prop);
+        h.parked.push(prop);
         io.fire_output(&mut h, button, "OnTrigger", None, None);
-        unpark(&mut h, prop);
         assert_eq!(h.get(prop, "hidden"), Some(&Value::Bool(expect)), "{input}");
     }
     // test_an_entity_that_was_never_parked_behaves_exactly_as_before
@@ -570,7 +543,6 @@ fn dormant_entities_keep_their_changes() {
     h.connect(button, "OnTrigger", light, "Enable", true);
     io.fire_output(&mut h, button, "OnTrigger", None, None);
     assert_eq!(h.get(light, "disabled"), Some(&Value::Bool(false)));
-    assert!(!h.props_of(light).contains_key(PARKED_DISABLED_KEY));
 }
 
 #[test]
@@ -578,7 +550,7 @@ fn idle_managers_do_no_work() {
     let mut io = IoManager::new();
     let mut h = MockHost::new();
     let prop = h.brush("statue", &[]);
-    park(&mut h, prop);
+    h.parked.push(prop);
     let before = h.props_of(prop).clone();
     for _ in 0..100 {
         io.update(&mut h, 0.1);

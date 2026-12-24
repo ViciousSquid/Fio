@@ -790,7 +790,7 @@ fn brush_toggle_vis(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
     set_authored_flag(host, e, "hidden", !h);
     host.mark_collision_dirty();
     let n = name_of(host, e);
-    let state = if get_truthy(host, e, "hidden") { "hidden" } else { "visible" };
+    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 { "hidden" } else { "visible" };
     host.log("IO", &format!("Brush '{}' toggled → {}", n, state));
     Ok(())
 }
@@ -866,7 +866,7 @@ fn thing_toggle_vis(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
         host.wake_physics_body(e);
     }
     let n = name_of(host, e);
-    let state = if get_truthy(host, e, "hidden") { "hidden" } else { "visible" };
+    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 { "hidden" } else { "visible" };
     host.log("IO", &format!("Entity '{}' toggled → {}", n, state));
     Ok(())
 }
@@ -876,7 +876,7 @@ fn thing_toggle_vis(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
 // ===========================================================================
 
 fn command_run(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
-    if get_truthy(host, e, "disabled") {
+    if get_truthy(host, e, "disabled") || host.parked(e).1 {
         return Ok(());
     }
     let raw = if !p.is_empty() {

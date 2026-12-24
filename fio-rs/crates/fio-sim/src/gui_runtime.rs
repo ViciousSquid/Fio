@@ -716,21 +716,19 @@ impl GuiRuntime {
                 let Some(r) = world.things.row(h) else {
                     return false;
                 };
-                if world.things.props[r]
-                    .get("hidden")
-                    .is_some_and(Value::truthy)
-                {
+                if world.things.hidden(r) {
                     return false;
                 }
                 (world.things.pos[r].to_array(), THING_SCREEN_SLACK)
             }
             ObjectRef::Brush(h) => {
-                let Some(rec) = world.brushes.record(h) else {
+                let Some(r) = world.brushes.row(h) else {
                     return false;
                 };
-                if rec.get("hidden").is_some_and(Value::truthy) {
+                if world.brushes.hidden(r) {
                     return false;
                 }
+                let rec = &world.brushes.records[r];
                 let b = placement::placed_box(rec, scene.solver, scene.runtime(h).as_ref());
                 (
                     [b[0], b[1], b[2]],
@@ -1059,7 +1057,7 @@ impl GuiRuntime {
         let z = cx.players.gui.zoom.as_ref()?;
         let (carrier, face) = (z.carrier, z.face.clone());
         let rec = Self::record(cx.world, carrier)?;
-        if rec.get("hidden").is_some_and(Value::truthy) {
+        if cx.world.is_hidden(carrier) {
             return None;
         }
         if !gui::layout_for(rec, &face).is_some_and(layout_on) {
@@ -1301,7 +1299,7 @@ pub fn blocked(
         if gui::carries_layouts(rec) && gui::brush_has_gui(rec) {
             continue;
         }
-        if !crate::combat::blocks_hitscan(rec) {
+        if store.hidden(r) || !crate::combat::blocks_hitscan(rec) {
             continue;
         }
         let b = placement::world_box(rec, scene.solver, scene.runtime(h).as_ref());

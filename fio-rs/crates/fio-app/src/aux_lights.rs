@@ -329,9 +329,9 @@ pub fn shape(screens: &[Screen], members: &[usize], clock: f64) -> (LightRow, f3
     (row, size as f32)
 }
 
-/// A brush's light: its row and its source's size.
+/// The light of a brush that is not hidden: its row and its source's size.
 fn brush_light(rec: &Map, solver: &GeoCache, runtime: Option<&placement::Runtime>) -> Option<(LightRow, f32)> {
-    if !rec.get("emissive").is_some_and(Value::truthy) || rec.get("hidden").is_some_and(Value::truthy) {
+    if !rec.get("emissive").is_some_and(Value::truthy) {
         return None;
     }
     let water = glows(rec)?;
@@ -550,14 +550,14 @@ impl AuxLights {
             let Some(row) = world.brushes.slot_row(slot) else { continue };
             let h = world.brushes.handle(row);
             let Some(rec) = world.brushes.record(h) else { continue };
-            if !rec.get("emissive").is_some_and(Value::truthy) {
+            if world.brushes.hidden(row) || !rec.get("emissive").is_some_and(Value::truthy) {
                 continue;
             }
             let now = runtime.and_then(|r| r.runtime(h));
             if let Some(l) = brush_light(rec, &self.solver, now.as_ref()) {
                 self.glows.insert(slot, l);
             }
-            if !brush_screens_emit(rec) || rec.get("hidden").is_some_and(Value::truthy) {
+            if !brush_screens_emit(rec) {
                 continue;
             }
             let mut out = Vec::new();

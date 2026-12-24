@@ -789,7 +789,7 @@ impl Player {
                                 scene.solver,
                                 rt.as_ref(),
                             ),
-                            hidden: rec.get("hidden").is_some_and(fio_json::Value::truthy),
+                            hidden: store.hidden(r),
                             tint: rec
                                 .get("water_tint")
                                 .and_then(fio_json::Value::as_array)

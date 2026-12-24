@@ -1155,7 +1155,7 @@ impl Scene {
             .get(h.slot as usize)?
             .as_ref()
             .filter(|it| it.gen == h.gen)?;
-        let now = Some((world.brushes.content(row), world.brushes.flags[row]));
+        let now = Some((world.brushes.revision[row], world.brushes.flags[row]));
         if it.made_of == now {
             return Some(Held::Drawn);
         }
@@ -1190,9 +1190,12 @@ impl Scene {
             if let Some((row, _)) = live_light.filter(|(r, _)| &*world.things.kind[*r] == "decal") {
                 let p = world.things.pos[row];
                 let props = &world.things.props[row];
-                l = self
-                    .placed
-                    .light_of([p.x, p.y, p.z], props, self.textures.as_mut());
+                l = match world.things.hidden(row) {
+                    true => None,
+                    false => self
+                        .placed
+                        .light_of([p.x, p.y, p.z], props, self.textures.as_mut()),
+                };
             }
             // A Light's cookie (`cookie_of`): its image's id and shadow
             // floor in the row's spare float.
@@ -1331,7 +1334,7 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
-                fresh.made_of = Some((world.brushes.content(row), world.brushes.flags[row]));
+                fresh.made_of = Some((world.brushes.revision[row], world.brushes.flags[row]));
             }
             match old {
                 // The same object: keep its spans (rewritten in place if it fits).
@@ -1572,11 +1575,9 @@ impl Scene {
             self.pickup_lights_version += 1;
             let things = &world.things;
             let hidden = |slot: usize| {
-                play && things.slot_row(slot as u32).is_some_and(|r| {
-                    things.props[r]
-                        .get("hidden")
-                        .is_some_and(fio_json::Value::truthy)
-                })
+                play && things
+                    .slot_row(slot as u32)
+                    .is_some_and(|r| things.hidden(r))
             };
             let mut fx = self.effects.lights.iter().peekable();
             let mut lights = Vec::new();
@@ -2177,9 +2178,7 @@ pub type LightRow = [f32; 16];
 /// gives no light in Play (`_get_active_lights`).
 fn hidden_light(world: &World, row: usize) -> bool {
     matches!(&*world.things.kind[row], "light" | "lightvolume" | "decal")
-        && world.things.props[row]
-            .get("hidden")
-            .is_some_and(Value::truthy)
+        && world.things.hidden(row)
 }
 
 /// A Light's or LightVolume's light row, as `EntityTable` fills its light

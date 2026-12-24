@@ -29,6 +29,8 @@ pub struct Ent {
 #[derive(Default)]
 pub struct MockHost {
     pub ents: Vec<Ent>,
+    /// What the streaming has parked.
+    pub parked: Vec<EntityRef>,
     pub registry: StoreRegistry,
     pub visgroups: Vec<Visgroup>,
     pub log: Vec<(String, String)>,
@@ -270,6 +272,9 @@ impl IoHost for MockHost {
     }
     fn props_mut(&mut self, e: EntityRef) -> Option<&mut Map> {
         self.ents.get_mut(e.0 as usize).map(|x| &mut x.props)
+    }
+    fn parked(&self, e: EntityRef) -> (bool, bool) {
+        (self.parked.contains(&e), self.parked.contains(&e))
     }
     fn solid_tool_kind(&self, e: EntityRef) -> Option<&'static str> {
         self.ents.get(e.0 as usize).and_then(|x| x.solid_tool)

@@ -42,14 +42,14 @@ use std::sync::atomic::Ordering;
 use fio_json::{Key, Map, Value};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::{FastMap, FastSet};
-use fio_world::spatial::{cells_within, Cell, PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY};
+use fio_world::spatial::{cells_within, Cell};
 use fio_world::{Handle, ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
-use super::{park_brush, park_light, park_thing, Cells, Filing, Players, Streaming, NONE};
+use super::{Cells, Filing, Players, NONE};
 use crate::entity_table::SPRITE_INPUTS;
 use crate::monsters::Monsters;
-use crate::writes::{ObjectWrites, WriteLog};
+use crate::writes::WriteLog;
 
 /// Where a paged out brush's middle is, in its stand-in, when that is not
 /// its `pos`.
@@ -213,7 +213,7 @@ fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
 
 /// Keys of a brush that is nothing but a shape and its looks: what one that
 /// may go is made of. A key not here may mean anything, so it stays.
-const PLAIN_BRUSH_KEYS: [&str; 33] = [
+const PLAIN_BRUSH_KEYS: [&str; 31] = [
     "id",
     "name",
     "pos",
@@ -245,8 +245,6 @@ const PLAIN_BRUSH_KEYS: [&str; 33] = [
     "glow_intensity",
     "hidden",
     "disabled",
-    "bw_active",
-    PARKED_HIDDEN_KEY,
 ];
 
 /// Keys that keep a light or a monster here when they say anything: what
@@ -267,7 +265,7 @@ const THING_STAYS: [&str; 11] = [
 
 /// What of a parked monster is still read: the AI's table (its team, dead or
 /// not, hostile or not, its size), and whoever lists monsters by name.
-const MONSTER_KEEPS: [&str; 22] = [
+const MONSTER_KEEPS: [&str; 20] = [
     "angle",
     "_sprite_up",
     "_wounds",
@@ -288,11 +286,9 @@ const MONSTER_KEEPS: [&str; 22] = [
     "health",
     "hidden",
     "disabled",
-    PARKED_HIDDEN_KEY,
-    PARKED_DISABLED_KEY,
 ];
 
-const LIGHT_KEEPS: [&str; 9] = [
+const LIGHT_KEEPS: [&str; 8] = [
     "sprite_size",
     "type",
     "name",
@@ -301,7 +297,6 @@ const LIGHT_KEEPS: [&str; 9] = [
     "state",
     "hidden",
     "disabled",
-    PARKED_HIDDEN_KEY,
 ];
 
 fn truthy(m: &Map, k: &str) -> bool {
@@ -700,7 +695,7 @@ impl Paging {
                     return false;
                 };
                 let rec = &world.brushes.records[r];
-                rec.contains_key(PARKED_HIDDEN_KEY)
+                world.brushes.is_parked(r)
                     && plain_brush(rec)
                     && !self.names.holds(&world.brushes.ids[r])
                     && !rec
@@ -717,7 +712,7 @@ impl Paging {
                     fio_ai::host::MONSTER_KIND => true,
                     _ => false,
                 };
-                kind && p.contains_key(PARKED_HIDDEN_KEY)
+                kind && t.is_parked(r)
                     && t.io[r].is_empty()
                     && !THING_STAYS.iter().any(|k| truthy(p, k))
                     && !self.names.holds(&t.ids[r])
@@ -758,24 +753,20 @@ impl Paging {
             if self.phase(o) != Phase::Here || self.is_wanted(cells, o) || !self.may_go(world, o) {
                 continue;
             }
-            let own = |k: &str| match o {
-                ObjectRef::Brush(_) => Streaming::BRUSH_KEYS.contains(&k),
-                ObjectRef::Thing(_) => Streaming::THING_KEYS.contains(&k),
-            };
             let written = log.writes(o).map_or(&[][..], |w| &w.keys);
-            let only_parked = written.iter().all(|(k, _)| own(k));
-            let mut changed = written.iter().any(|(k, w)| !own(k) && w.original != w.last);
+            let mut changed = written.iter().any(|(_, w)| w.original != w.last);
             let paged = match o {
                 ObjectRef::Brush(h) => {
-                    let Some(rec) = world.brushes.record(h) else {
+                    let Some(r) = world.brushes.row(h) else {
                         continue;
                     };
-                    grid.settle(h, rec, only_parked);
+                    let rec = &world.brushes.records[r];
+                    grid.settle(h, rec, world.brushes.revision[r]);
                     let mut stand_in = part_of(rec, &["name", "hidden", "lock"]);
                     // A shape need not have its middle at its `pos`.
                     let b = fio_geometry::placement::authored_box(rec, solver);
                     let centre = [b[0], b[1], b[2]];
-                    if world.brushes.row(h).is_some_and(|r| world.brushes.pos[r].to_array() != centre) {
+                    if world.brushes.pos[r].to_array() != centre {
                         stand_in.insert(CENTRE_KEY, Value::Array(centre.map(Value::Float).to_vec()));
                     }
                     world.page_out_brush(h, stand_in).map(|rec| (rec, None))
@@ -787,7 +778,7 @@ impl Paging {
                     let p = &world.things.props[r];
                     changed |= log.has_moved(h);
                     let monster = &*world.things.kind[r] == fio_ai::host::MONSTER_KIND;
-                    if monster && !monsters.settled(h, p) {
+                    if monster && !monsters.settled(world, h, p) {
                         self.left(cells, o); // next time
                         continue;
                     }
@@ -891,7 +882,7 @@ impl Paging {
     }
 
     /// The store could not give `o` back (a damaged file): as the map file
-    /// has it, parked; failing that, what the World's columns still say.
+    /// has it; failing that, what the World's columns still say.
     fn recover(&mut self, world: &World, o: ObjectRef) -> Paged {
         self.counts.lost += 1;
         if self.counts.lost == 1 {
@@ -938,7 +929,7 @@ impl Paging {
                     .find(|v| !id.is_empty() && id_of(v).as_deref() == Some(&*id))
             })
             .and_then(Value::as_object);
-        let (was, shape) = match (o, saved) {
+        let (rec, shape) = match (o, saved) {
             (ObjectRef::Brush(_), Some(rec)) => (rec.clone(), None),
             (ObjectRef::Thing(_), Some(rec)) => {
                 let (props, shape) = World::split_record(rec);
@@ -950,7 +941,7 @@ impl Paging {
                     .row(h)
                     .expect("only a live brush is brought back");
                 let mut m = world.brushes.records[r].clone();
-                m.remove("hidden");
+                m.remove(CENTRE_KEY);
                 m.insert("id", Value::Str(id.into()));
                 m.insert("pos", Value::vec3(world.brushes.pos[r].to_array()));
                 m.insert("size", Value::vec3(world.brushes.size[r].to_array()));
@@ -961,25 +952,14 @@ impl Paging {
                     .things
                     .row(h)
                     .expect("only a live thing is brought back");
-                let mut m = world.things.props[r].clone();
-                for k in [PARKED_HIDDEN_KEY, PARKED_DISABLED_KEY, "hidden", "disabled"] {
-                    m.remove(k);
-                }
+                let m = world.things.props[r].clone();
                 let mut shape = Map::new();
                 shape.insert("type", Value::Str(world.things.kind[r].to_string()));
                 (m, Some(shape))
             }
         };
-        let mut rec = was.clone();
-        match o {
-            ObjectRef::Brush(_) => park_brush(&mut rec),
-            ObjectRef::Thing(h) => match world.things.row(h) {
-                Some(r) if &*world.things.kind[r] == "light" => park_light(&mut rec),
-                _ => park_thing(&mut rec),
-            },
-        }
         Paged {
-            writes: Some(ObjectWrites::between(&was, &rec)),
+            writes: None,
             rec,
             shape,
         }

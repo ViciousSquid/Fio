@@ -2,7 +2,6 @@
 //! player sees and how high the camera floats follow their screen, after
 //! `plugins/bigworld/tests/test_bigworld_overhead_fit.py`.
 
-use fio_json::Value;
 use fio_sim::gui_runtime::ViewShape;
 use fio_sim::play_camera::CameraMode;
 use fio_sim::session::PlaySession;
@@ -54,9 +53,7 @@ fn radii(s: &PlaySession, place: usize) -> [f64; 3] {
 fn tier(w: &World, x: i32, z: i32) -> Option<i64> {
     let name = format!("{x},{z}");
     let r = (0..w.things.len()).find(|&r| *w.things.names[r] == *name).unwrap();
-    let p = &w.things.props[r];
-    let away = p.get("hidden").is_some_and(Value::truthy);
-    (!away).then(|| p.get("_sim_tier").and_then(Value::as_f64).unwrap() as i64)
+    (!w.things.hidden(r)).then(|| i64::from(w.things.tier[r]))
 }
 
 fn tiers(w: &World) -> Vec<Option<i64>> {

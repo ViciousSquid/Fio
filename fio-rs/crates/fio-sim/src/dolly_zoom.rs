@@ -97,9 +97,14 @@ pub fn fov_for(d0: f64, d: f64, fov0: f64, strength: f64, max_fov: f64) -> f64 {
 /// starts inside is not a wall in front of it.
 fn cast(world: &World, solver: &GeoCache, o: P3, axis: usize, sign: f64) -> f64 {
     let mut best = MAX_FOCUS_DISTANCE;
-    for rec in &world.brushes.records {
+    for (r, rec) in world.brushes.records.iter().enumerate() {
         let on = |k: &str| rec.get(k).is_some_and(Value::truthy);
-        if on("is_trigger") || on("is_door") || on("is_mover") || !is_solid_world_brush(rec) {
+        if world.brushes.hidden(r)
+            || on("is_trigger")
+            || on("is_door")
+            || on("is_mover")
+            || !is_solid_world_brush(rec)
+        {
             continue;
         }
         let b = aabb_of(&world_box(rec, solver, None));

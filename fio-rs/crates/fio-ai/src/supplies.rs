@@ -95,8 +95,10 @@ pub fn needs(p: &Map, full: (i64, i64)) -> Want<'_> {
 }
 
 /// Up, dressed and about: able to take anything.
-pub fn about(p: &Map) -> bool {
-    truthy(p, "awake") && !["dead", "hidden", "disabled"].iter().any(|k| truthy(p, k))
+pub fn about(world: &World, monster: Handle) -> bool {
+    let Some(r) = world.things.row(monster) else { return false };
+    let t = &world.things;
+    !(t.hidden(r) || t.disabled(r)) && truthy(&t.props[r], "awake") && !truthy(&t.props[r], "dead")
 }
 
 impl MonsterAi {

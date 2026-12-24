@@ -105,7 +105,7 @@ impl MonsterAi {
 
     fn sight_of(&self, cx: &Cx, h: Handle, out: &mut Vec<SightLine>) {
         let p = props(cx.world, h);
-        if ["dead", "hidden", "disabled"].iter().any(|k| truthy(p, k)) || !truthy(p, "awake") {
+        if !crate::supplies::about(cx.world, h) {
             return;
         }
         let me = pos32(cx.world, h);

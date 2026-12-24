@@ -506,7 +506,7 @@ impl Host<'_> {
             "stop" => self.ask_explosions(io, Asked::StopShake),
             "shake" => {
                 let Some(p) = self.props(target) else { return };
-                if p.get("disabled").is_some_and(Value::truthy) {
+                if p.get("disabled").is_some_and(Value::truthy) || self.parked(target).1 {
                     return;
                 }
                 // `shake_settings(props)`.
@@ -585,7 +585,7 @@ impl Host<'_> {
         props: &Map,
         name: &str,
     ) {
-        if props.get("disabled").is_some_and(Value::truthy) {
+        if self.world.things.disabled(row) {
             return;
         }
         let node_name = props.get("target_node").map(py_str).unwrap_or_default();

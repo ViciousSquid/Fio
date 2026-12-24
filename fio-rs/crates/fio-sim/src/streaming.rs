@@ -15,9 +15,13 @@
 //! * `plugins/bigworld/tiers.py::TierClassifier` -- the simulation tier
 //!   stamped on each resident thing ([`Tiers`]);
 //! * `plugins/bigworld/runtime.py::BigWorldSession` -- Play: everything is
-//!   parked (`hidden`, `disabled`), then the cells round the player are
+//!   parked (hidden and disabled), then the cells round the player are
 //!   switched on, and from then on only what a cell crossing brings in or
-//!   drops is touched ([`Streaming`]);
+//!   drops is touched ([`Streaming`]). Python writes that into the records
+//!   and keeps what it overwrote beside it; here it is a flag of each
+//!   object's column (`World::park_brushes`, `World::park_things`), and the
+//!   tier a column of its own: a record says what the map says, parked or
+//!   not, and Stop has nothing of the streaming's to put back;
 //! * `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data` --
 //!   Edit: the editor holds only the records resident around the
 //!   PlayerStart ([`edit_view`]).
@@ -69,13 +73,13 @@ use fio_geometry::placement;
 use fio_geometry::Solver;
 use fio_json::{Map, Value};
 use fio_world::spatial::{
-    cell_distance_sq, cell_of_point, cell_range, cells_within, Cell, CELL_SIZE,
-    PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY, SIM_TIER_KEY, TIER_ACTIVE, TIER_DISTANT, TIER_DORMANT,
-    TIER_NEAR,
+    cell_distance_sq, cell_of_point, cell_range, cells_within, Cell, CELL_SIZE, NO_TIER,
+    TIER_ACTIVE, TIER_DISTANT, TIER_DORMANT, TIER_NEAR,
 };
+use fio_world::store::Parked;
 use fio_world::{Handle, ObjectRef, World};
 
-use crate::writes::{Store, WriteLog};
+use crate::writes::WriteLog;
 
 /// The entity type that switches streaming on, and the name Python saves it
 /// under (both normalised: lower case, no underscores).
@@ -103,7 +107,6 @@ pub const INFINITE_HALF_EXTENT: f64 = 1.0e7;
 const INDEX_PARALLEL_MIN: usize = 512;
 
 const NONE: u32 = u32::MAX;
-const NO_TIER: u8 = u8::MAX;
 
 /// `_normalise_type`: lower case, underscores dropped.
 fn normalise_type(t: &str) -> String {
@@ -1233,71 +1236,6 @@ pub struct Streaming {
     pub(crate) paging: Option<paging::Paging>,
 }
 
-fn truthy(m: &Map, k: &str) -> Value {
-    m.get(k).cloned().unwrap_or(Value::Bool(false))
-}
-
-/// `_set_brush_active(brush, False)`.
-fn park_brush(b: &mut Map) {
-    if !b.contains_key(PARKED_HIDDEN_KEY) {
-        let was = truthy(b, "hidden");
-        b.insert(PARKED_HIDDEN_KEY, was);
-    }
-    b.insert("hidden", Value::Bool(true));
-    b.insert("bw_active", Value::Bool(false));
-}
-
-/// `_set_brush_active(brush, True)`.
-fn unpark_brush(b: &mut Map) {
-    if let Some(was) = b.remove(PARKED_HIDDEN_KEY) {
-        b.insert("hidden", was);
-    }
-    b.insert("bw_active", Value::Bool(true));
-}
-
-/// `_restore_thing(thing)`: also a light switched on.
-fn restore_thing(p: &mut Map) {
-    if let Some(was) = p.remove(PARKED_HIDDEN_KEY) {
-        p.insert("hidden", was);
-    }
-    if let Some(was) = p.remove(PARKED_DISABLED_KEY) {
-        p.insert("disabled", was);
-    }
-    p.insert("bw_active", Value::Bool(true));
-}
-
-/// `_set_thing_active(thing, False)`, its DORMANT stamp included.
-fn park_thing(p: &mut Map) {
-    p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_DORMANT)));
-    if !p.contains_key(PARKED_HIDDEN_KEY) {
-        let was = truthy(p, "hidden");
-        p.insert(PARKED_HIDDEN_KEY, was);
-    }
-    if !p.contains_key(PARKED_DISABLED_KEY) {
-        let was = truthy(p, "disabled");
-        p.insert(PARKED_DISABLED_KEY, was);
-    }
-    p.insert("hidden", Value::Bool(true));
-    p.insert("disabled", Value::Bool(true));
-    p.insert("bw_active", Value::Bool(false));
-}
-
-/// `_set_thing_active(thing, True)`.
-fn unpark_thing(p: &mut Map) {
-    restore_thing(p);
-    p.remove(SIM_TIER_KEY);
-}
-
-/// `_set_light_active(light, False)`.
-fn park_light(p: &mut Map) {
-    if !p.contains_key(PARKED_HIDDEN_KEY) {
-        let was = truthy(p, "hidden");
-        p.insert(PARKED_HIDDEN_KEY, was);
-    }
-    p.insert("hidden", Value::Bool(true));
-    p.insert("bw_active", Value::Bool(false));
-}
-
 impl Streaming {
     /// `BigWorldPlugin.on_play_start` + `BigWorldSession.start()`: `None`
     /// when the map has no switch entity or it is not `enabled`. Indexes
@@ -1305,7 +1243,6 @@ impl Streaming {
     /// player. The one pass over the whole world.
     pub fn start(
         world: &mut World,
-        log: &mut WriteLog,
         solver: &dyn Solver,
         players: Players,
     ) -> Option<Streaming> {
@@ -1333,70 +1270,17 @@ impl Streaming {
             paging: None,
         };
         // Python parks everything, switches on the cells round the player,
-        // then stamps their tiers. Neither the active cells nor the tiers
-        // read what parking writes, so they are settled first; each object
-        // then gets its writes in Python's order, all objects at once on
-        // every core, and the log and journal are filled in row order.
+        // then stamps their tiers. Each object is given what that comes to.
         let mut delta = std::mem::take(&mut s.delta);
         s.cells.update(players, true, &mut delta);
         s.tiers.update(&s.cells, players);
-        let (cells, tiers) = (&s.cells, &s.tiers);
-        let slots: Vec<u32> = (0..world.brushes.len())
-            .map(|r| world.brushes.handle(r).slot)
-            .collect();
-        let rows: Vec<usize> = (0..slots.len()).collect();
-        log.write_rows(
-            world,
-            Store::Brushes,
-            &rows,
-            &Self::BRUSH_KEYS,
-            false,
-            |r, step, b| {
-                match step {
-                    0 => park_brush(b),
-                    1 if cells.is_brush_active(slots[r]) => unpark_brush(b),
-                    _ => return false,
-                }
-                true
-            },
-        );
-        let slots: Vec<u32> = (0..world.things.len())
-            .map(|r| world.things.handle(r).slot)
-            .collect();
-        let rows: Vec<usize> = (0..slots.len()).collect();
-        log.write_rows(
-            world,
-            Store::Things,
-            &rows,
-            &Self::THING_KEYS,
-            false,
-            |r, step, p| {
-                let slot = slots[r];
-                match (cells.filing[slot as usize], step) {
-                    // `bw_active = True`, then `tiers.pin`.
-                    (Filing::Persistent, 0) => {
-                        p.insert("bw_active", Value::Bool(true));
-                    }
-                    (Filing::Persistent, 1) => {
-                        p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
-                    }
-                    (Filing::Persistent, _) => return false,
-                    (Filing::Light, 0) => park_light(p),
-                    (Filing::Light, 1) if cells.is_thing_active(slot) => restore_thing(p),
-                    (Filing::Light, _) => return false,
-                    (_, 0) => park_thing(p),
-                    (_, 1) if cells.is_thing_active(slot) => unpark_thing(p),
-                    (_, 2) => match tiers.cell_tier(cells.thing_cell[slot as usize]) {
-                        Some(tier) => {
-                            p.insert(SIM_TIER_KEY, Value::Int(i64::from(tier)));
-                        }
-                        None => return false,
-                    },
-                    _ => return false,
-                }
-                true
-            },
-        );
+        for r in 0..world.brushes.len() {
+            let live = s.cells.is_brush_active(world.brushes.handle(r).slot);
+            world.park_brushes([r], !live);
+        }
+        for r in 0..world.things.len() {
+            s.place(world, r);
+        }
         s.delta = delta;
         Some(s)
     }
@@ -1429,57 +1313,24 @@ impl Streaming {
         ])
     }
 
-    /// The keys streaming writes on a brush and on a thing: only these are
-    /// copied and compared (`WriteLog::write_keys`), not the whole record.
-    const BRUSH_KEYS: [&'static str; 3] = [PARKED_HIDDEN_KEY, "hidden", "bw_active"];
-    const THING_KEYS: [&'static str; 6] = [
-        PARKED_HIDDEN_KEY,
-        PARKED_DISABLED_KEY,
-        "hidden",
-        "disabled",
-        "bw_active",
-        SIM_TIER_KEY,
-    ];
-
-    #[cfg(test)]
-    fn write_brush(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
-        log.write_keys(world, ObjectRef::Brush(h), &Self::BRUSH_KEYS, false, f);
-    }
-
-    fn write_thing(world: &mut World, log: &mut WriteLog, h: Handle, f: impl FnOnce(&mut Map)) {
-        log.write_keys(world, ObjectRef::Thing(h), &Self::THING_KEYS, false, f);
-    }
-
-    /// `_set_brush_active(brush, active)`.
-    #[cfg(test)]
-    fn set_brush_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_brush(
-            world,
-            log,
-            h,
-            if active { unpark_brush } else { park_brush },
-        );
-    }
-
-    /// `_set_thing_active(thing, active)`: park or unpark one entity, its
-    /// DORMANT stamp included.
-    fn set_thing_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_thing(
-            world,
-            log,
-            h,
-            if active { unpark_thing } else { park_thing },
-        );
-    }
-
-    /// `_set_light_active(light, active)`.
-    fn set_light_active(&mut self, world: &mut World, log: &mut WriteLog, h: Handle, active: bool) {
-        Self::write_thing(
-            world,
-            log,
-            h,
-            if active { restore_thing } else { park_light },
-        );
+    /// Park the thing in row `r` or bring it in, and give it its tier, as its
+    /// cell stands now.
+    fn place(&self, world: &mut World, r: usize) {
+        let slot = world.things.handle(r).slot;
+        let live = self.cells.is_thing_active(slot);
+        let (parked, tier) = match self.cells.filing[slot as usize] {
+            // `bw_active = True`, then `tiers.pin`.
+            Filing::Persistent => (Parked::No, TIER_NEAR),
+            Filing::Light if live => (Parked::No, NO_TIER),
+            Filing::Light => (Parked::Light, NO_TIER),
+            _ if live => {
+                let cell = self.cells.thing_cell[slot as usize];
+                (Parked::No, self.tiers.cell_tier(cell).unwrap_or(NO_TIER))
+            }
+            _ => (Parked::Thing, TIER_DORMANT),
+        };
+        world.park_things([r], parked);
+        world.set_tier(r, tier);
     }
 
     /// `_apply_delta(delta)`: switch the world on and off for one delta.
@@ -1500,29 +1351,33 @@ impl Streaming {
                 .collect();
             paging.bring(world, log, cells, &coming);
         }
-        let brushes: [(_, fn(&mut Map)); 2] = [
-            (&delta.brushes_leaving, park_brush),
-            (&delta.brushes_entering, unpark_brush),
-        ];
-        for (slots, write) in brushes {
-            let handles = slots.iter().filter_map(|&s| self.cells.brush_handle(s));
-            let rows: Vec<usize> = handles.filter_map(|h| world.brushes.row(h)).collect();
-            log.write_each(world, Store::Brushes, &rows, &Self::BRUSH_KEYS, |_, b| {
-                write(b)
-            });
+        for (slots, parked) in [
+            (&delta.brushes_leaving, true),
+            (&delta.brushes_entering, false),
+        ] {
+            for &slot in slots {
+                let h = self.cells.brush_handle(slot);
+                let row = h.and_then(|h| world.brushes.row(h));
+                world.park_brushes(row, parked);
+            }
         }
-        let things: [(_, fn(&mut Map)); 4] = [
-            (&delta.things_leaving, park_thing),
-            (&delta.things_entering, unpark_thing),
-            (&delta.lights_leaving, park_light),
-            (&delta.lights_entering, restore_thing),
-        ];
-        for (slots, write) in things {
-            let handles = slots.iter().filter_map(|&s| self.cells.thing_handle(s));
-            let rows: Vec<usize> = handles.filter_map(|h| world.things.row(h)).collect();
-            log.write_each(world, Store::Things, &rows, &Self::THING_KEYS, |_, p| {
-                write(p)
-            });
+        for (slots, parked, tier) in [
+            (&delta.things_leaving, Parked::Thing, Some(TIER_DORMANT)),
+            // (Its cell's tier follows: `retier`, `place_refiled`.)
+            (&delta.things_entering, Parked::No, Some(NO_TIER)),
+            (&delta.lights_leaving, Parked::Light, None),
+            (&delta.lights_entering, Parked::No, None),
+        ] {
+            for &slot in slots {
+                let h = self.cells.thing_handle(slot);
+                let Some(row) = h.and_then(|h| world.things.row(h)) else {
+                    continue;
+                };
+                world.park_things([row], parked);
+                if let Some(tier) = tier {
+                    world.set_tier(row, tier);
+                }
+            }
         }
         if let Some(paging) = self.paging.as_mut() {
             for &slot in &delta.brushes_leaving {
@@ -1539,41 +1394,19 @@ impl Streaming {
     }
 
     /// `tiers.update(manager, px, pz)`, the stamps written.
-    fn retier(&mut self, world: &mut World, log: &mut WriteLog, players: Players) {
+    fn retier(&mut self, world: &mut World, players: Players) {
         fio_prof::scope!("tiers");
         self.tiers.update(&self.cells, players);
-        let row = |slot| {
-            self.cells
-                .thing_handle(slot)
-                .and_then(|h| world.things.row(h))
-        };
-        let stamps = self
-            .tiers
-            .stamps
-            .iter()
-            .filter_map(|&(slot, tier)| Some((row(slot)?, Value::Int(tier.into()))));
-        let (rows, tiers): (Vec<usize>, Vec<Value>) = stamps
-            .filter(|(r, tier)| world.things.props[*r].get(SIM_TIER_KEY) != Some(tier))
-            .unzip();
-        log.write_each(world, Store::Things, &rows, &[SIM_TIER_KEY], |n, p| {
-            p.insert(SIM_TIER_KEY, tiers[n].clone());
-        });
+        for &(slot, tier) in &self.tiers.stamps {
+            self.stamp(world, slot, tier);
+        }
     }
 
     /// `_stamp(obj, tier)`.
-    fn stamp(&mut self, world: &mut World, log: &mut WriteLog, slot: u32, tier: u8) {
-        let Some(h) = self.cells.thing_handle(slot) else {
-            return;
-        };
-        let tier = Value::Int(i64::from(tier));
-        let same = world
-            .things
-            .row(h)
-            .is_some_and(|r| world.things.props[r].get(SIM_TIER_KEY) == Some(&tier));
-        if !same {
-            Self::write_thing(world, log, h, |p| {
-                p.insert(SIM_TIER_KEY, tier);
-            });
+    fn stamp(&self, world: &mut World, slot: u32, tier: u8) {
+        let h = self.cells.thing_handle(slot);
+        if let Some(r) = h.and_then(|h| world.things.row(h)) {
+            world.set_tier(r, tier);
         }
     }
 
@@ -1598,9 +1431,9 @@ impl Streaming {
             self.apply(world, log, &moved);
             if !moved.entering_cells.is_empty() {
                 // An empty cell in range was activated for it.
-                self.retier(world, log, players);
+                self.retier(world, players);
             }
-            self.place_refiled(world, log, &moved);
+            self.place_refiled(world, &moved);
         }
         self.moved = moved;
         changed
@@ -1608,7 +1441,7 @@ impl Streaming {
 
     /// `_place_refiled(moved)`: a thing re-filed into a resident cell takes
     /// that cell's tier.
-    fn place_refiled(&mut self, world: &mut World, log: &mut WriteLog, moved: &Delta) {
+    fn place_refiled(&self, world: &mut World, moved: &Delta) {
         for i in 0..moved.things_refiled.len() {
             let slot = moved.things_refiled[i];
             if !self.cells.is_thing_active(slot) {
@@ -1616,7 +1449,7 @@ impl Streaming {
             }
             let id = self.cells.thing_cell[slot as usize];
             if let Some(tier) = (id != NONE).then(|| self.tiers.cell_tier(id)).flatten() {
-                self.stamp(world, log, slot, tier);
+                self.stamp(world, slot, tier);
             }
         }
     }
@@ -1639,24 +1472,21 @@ impl Streaming {
             let Some(h) = self.cells.thing_handle(slot) else {
                 continue;
             };
-            match self.cells.filing[slot as usize] {
-                Filing::Persistent => Self::write_thing(world, log, h, |p| {
-                    p.insert("bw_active", Value::Bool(true));
-                    p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
-                }),
-                _ if self.cells.is_thing_active(slot) => {}
-                Filing::Light => self.set_light_active(world, log, h, false),
-                _ => self.set_thing_active(world, log, h, false),
+            // (A live one is switched on with its cell, below.)
+            let live = self.cells.is_thing_active(slot);
+            let pinned = self.cells.filing[slot as usize] == Filing::Persistent;
+            if let Some(r) = world.things.row(h).filter(|_| pinned || !live) {
+                self.place(world, r);
             }
         }
         if changed {
             self.apply(world, log, &delta);
             if !delta.entering_cells.is_empty() {
-                self.retier(world, log, players);
+                self.retier(world, players);
             }
             // `tiers.place(manager, entities)`.
             delta.things_refiled = registered;
-            self.place_refiled(world, log, &delta);
+            self.place_refiled(world, &delta);
         }
         self.moved = delta;
         changed
@@ -1768,8 +1598,8 @@ impl Streaming {
         if delta.changed {
             self.apply(world, log, &delta);
         }
-        self.retier(world, log, players);
-        self.place_refiled(world, log, &moved);
+        self.retier(world, players);
+        self.place_refiled(world, &moved);
         let changed = synced || delta.changed || moved.changed;
         self.delta = delta;
         self.moved = moved;
@@ -1785,7 +1615,6 @@ mod tests {
     //! The whole system is held against the oracle tick by tick in
     //! `fio-diff` (`tests/trace.rs`, `tests/streaming.rs`).
     use super::*;
-    use crate::writes::{StopPolicy, ROWS_PARALLEL_MIN};
     use fio_geometry::GeoCache;
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
@@ -1862,16 +1691,21 @@ mod tests {
         w.brushes
             .records
             .iter()
-            .map(|b| b.get("hidden").is_some_and(Value::truthy))
+            .enumerate()
+            .map(|(r, _)| w.brushes.hidden(r))
             .collect()
     }
 
-    fn prop<'a>(w: &'a World, name: &str, key: &str) -> Option<&'a Value> {
+    /// Hidden, disabled, and its tier.
+    fn live(w: &World, name: &str) -> (bool, bool, u8) {
         let r = (0..w.things.len())
             .find(|&r| &*w.things.names[r] == name)
             .unwrap();
-        w.things.props[r].get(key)
+        (w.things.hidden(r), w.things.disabled(r), w.things.tier[r])
     }
+
+    const PARKED: (bool, bool, u8) = (true, true, TIER_DORMANT);
+    const NEAR: (bool, bool, u8) = (false, false, TIER_NEAR);
 
     /// Slots come and go in the order a plain list searched for each gives.
     #[test]
@@ -1936,8 +1770,8 @@ mod tests {
         assert!(Config::of(&w).is_none());
         assert!(edit_view(&w).is_none());
         let before = fio_json::dumps_compact(&w.to_level());
-        let mut log = WriteLog::default();
-        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).is_none());
+        let log = WriteLog::default();
+        assert!(Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).is_none());
         assert_eq!(
             fio_json::dumps_compact(&w.to_level()),
             before,
@@ -1952,8 +1786,7 @@ mod tests {
         let h = w.things.handle(0);
         w.set_thing_property(h, "enabled", Value::Bool(false));
         assert!(edit_view(&w).is_none());
-        let mut log = WriteLog::default();
-        assert!(Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).is_none());
+        assert!(Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).is_none());
     }
 
     #[test]
@@ -1966,8 +1799,7 @@ mod tests {
         ] {
             let mut w = world(name);
             assert_eq!(switch_row(&w), Some(0), "{name}");
-            let mut log = WriteLog::default();
-            let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]);
+            let s = Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]);
             assert!(s.is_some(), "{name}");
             assert!(
                 hidden_brushes(&w).iter().any(|&h| h),
@@ -1982,38 +1814,27 @@ mod tests {
         let authored = fio_json::dumps_compact(&w.to_level());
         let mut log = WriteLog::default();
         let solver = GeoCache::new();
-        let mut s = Streaming::start(&mut w, &mut log, &solver, &[[100.0, 50.0, 0.0]]).unwrap();
+        let mut s = Streaming::start(&mut w, &solver, &[[100.0, 50.0, 0.0]]).unwrap();
         // Cells whose nearest edge is within 1024 of x=100: columns 0..=2
         // (cell 2 starts at 1024: 924 away; cell 3 at 1536: 1436 away).
         let h = hidden_brushes(&w);
         assert_eq!(&h[..4], [false, false, false, true]);
         assert!(h[4..].iter().all(|&x| x));
-        assert_eq!(prop(&w, "m0", "hidden"), Some(&Value::Bool(false)));
-        assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(0)), "NEAR");
-        assert_eq!(prop(&w, "m0", "bw_active"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "m5", "hidden"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "m5", "disabled"), Some(&Value::Bool(true)));
-        assert_eq!(
-            prop(&w, "m5", SIM_TIER_KEY),
-            Some(&Value::Int(3)),
-            "DORMANT"
-        );
-        assert_eq!(prop(&w, "m5", PARKED_HIDDEN_KEY), Some(&Value::Bool(false)));
+        assert_eq!(live(&w, "m0"), NEAR);
+        assert_eq!(live(&w, "m5"), PARKED);
         // Globals are never parked, wherever they stand; a light is hidden
         // but not disabled.
-        assert_eq!(prop(&w, "Relay", "hidden"), None);
-        assert_eq!(prop(&w, "Relay", SIM_TIER_KEY), Some(&Value::Int(0)));
-        assert_eq!(prop(&w, "Lamp", "hidden"), Some(&Value::Bool(false)));
+        assert_eq!(live(&w, "Relay"), NEAR);
+        assert_eq!(live(&w, "Lamp"), (false, false, NO_TIER));
         // The switch entity and the start are ordinary things in Play.
-        assert_eq!(prop(&w, "Switch", "hidden"), Some(&Value::Bool(true)));
+        assert_eq!(live(&w, "Switch"), PARKED);
 
         // Within the cell: nothing is recomputed.
         assert!(!s.tick(&mut w, &mut log, &[[400.0, 50.0, 0.0]]));
         // Into cell 1 (x = 600): cell 3 (starts 1536, 936 away) comes in.
         assert!(s.tick(&mut w, &mut log, &[[600.0, 50.0, 0.0]]));
         assert_eq!(&hidden_brushes(&w)[..5], [false, false, false, false, true]);
-        assert_eq!(prop(&w, "m3", "hidden"), Some(&Value::Bool(false)));
-        assert_eq!(prop(&w, "m3", PARKED_HIDDEN_KEY), None);
+        assert_eq!(live(&w, "m3"), NEAR);
         // Back into cell 0 at x = 500: cell 3 is 1036 away, past the
         // activation radius but inside the deactivation radius: kept.
         s.tick(&mut w, &mut log, &[[500.0, 50.0, 0.0]]);
@@ -2022,13 +1843,17 @@ mod tests {
         assert!(s.tick(&mut w, &mut log, &[[5000.0, 50.0, 0.0]]));
         let h = hidden_brushes(&w);
         assert!(h[0] && h[1] && !h[9] && !h[10]);
-        assert_eq!(prop(&w, "m0", "disabled"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "Lamp", "hidden"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "Lamp", "disabled"), None);
+        assert_eq!(live(&w, "m0"), PARKED);
+        assert_eq!(live(&w, "Lamp"), (true, false, NO_TIER));
 
-        // Stop: every record is as authored again.
-        log.restore(&mut w, StopPolicy::RestoreAuthored);
+        // No record was written; Stop makes everything live again.
         assert_eq!(fio_json::dumps_compact(&w.to_level()), authored);
+        assert!(log.is_empty());
+        w.unpark_all();
+        assert!(hidden_brushes(&w).iter().all(|&h| !h));
+        for name in ["m0", "m5", "Relay", "Lamp"] {
+            assert_eq!(live(&w, name), (false, false, NO_TIER), "{name}");
+        }
     }
 
     #[test]
@@ -2036,7 +1861,7 @@ mod tests {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
         let mut s =
-            Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
+            Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let m1 = (0..w.things.len())
             .find(|&r| &*w.things.names[r] == "m1")
             .unwrap();
@@ -2045,16 +1870,10 @@ mod tests {
         w.set_thing_pos(h, fio_math::DVec3::new(4000.0, 0.0, 0.0));
         let m2 = w.things.handle(m1 + 1);
         w.set_thing_pos(m2, fio_math::DVec3::new(200.0, 0.0, 0.0));
-        assert_eq!(
-            prop(&w, "m1", "hidden"),
-            Some(&Value::Bool(false)),
-            "not until a crossing"
-        );
+        assert!(!live(&w, "m1").0, "not until a crossing");
         s.tick(&mut w, &mut log, &[[600.0, 50.0, 0.0]]);
-        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(true)));
-        assert_eq!(prop(&w, "m1", SIM_TIER_KEY), Some(&Value::Int(3)));
-        assert_eq!(prop(&w, "m2", "hidden"), Some(&Value::Bool(false)));
-        assert_eq!(prop(&w, "m2", SIM_TIER_KEY), Some(&Value::Int(0)));
+        assert_eq!(live(&w, "m1"), PARKED);
+        assert_eq!(live(&w, "m2"), NEAR);
     }
 
     /// `test_bigworld_soma_bodies.py`: the bodies a step reports as having
@@ -2066,7 +1885,7 @@ mod tests {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
         let mut s =
-            Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
+            Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let row = |w: &World, n: &str| {
             (0..w.things.len())
                 .find(|&r| &*w.things.names[r] == n)
@@ -2084,23 +1903,14 @@ mod tests {
         // Not crossed: nothing to do; the player stands where it stood.
         assert!(!s.refile_things(&mut w, &mut log, &[], &[[100.0, 50.0, 0.0]]));
         assert!(s.refile_things(&mut w, &mut log, &[h0, h1, h5], &[[100.0, 50.0, 0.0]]));
-        assert_eq!(
-            prop(&w, "m0", "hidden"),
-            Some(&Value::Bool(true)),
-            "rolled out of the live region"
-        );
-        assert_eq!(prop(&w, "m0", SIM_TIER_KEY), Some(&Value::Int(3)));
-        assert_eq!(prop(&w, "m1", "hidden"), Some(&Value::Bool(false)));
+        assert_eq!(live(&w, "m0"), PARKED, "rolled out of the live region");
         assert_ne!(
             s.cells.thing_cell[h1.slot as usize],
             before[h1.slot as usize]
         );
         let cell = s.cells.thing_cell[h1.slot as usize];
         let tier = s.tiers.cell_tier(cell).unwrap();
-        assert_eq!(
-            prop(&w, "m1", SIM_TIER_KEY),
-            Some(&Value::Int(i64::from(tier)))
-        );
+        assert_eq!(live(&w, "m1"), (false, false, tier));
         // m5 is parked, so not resident: skipped, filed where it was.
         assert_eq!(
             s.cells.thing_cell[h5.slot as usize],
@@ -2165,108 +1975,170 @@ mod tests {
     fn terrain_fill_asks_for_the_world_or_for_ever() {
         let mut w = world("bigworld");
         let h = w.things.handle(0);
-        let mut log = WriteLog::default();
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
+        let s = Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         assert_eq!(s.terrain_extent(), None);
-        log.restore(&mut w, StopPolicy::RestoreAuthored);
         w.set_thing_property(h, "terrain_fill", Value::Bool(true));
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
+        let s = Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         // Cells 0..=17 in x (the switch at 9000), -1..=0 in z (the lamp's reach).
         assert_eq!(s.terrain_extent(), Some([0.0, -512.0, 9216.0, 512.0]));
-        log.restore(&mut w, StopPolicy::RestoreAuthored);
         w.set_thing_property(h, "terrain_infinite", Value::Bool(true));
-        let s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
+        let s = Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).unwrap();
         assert_eq!(s.terrain_extent(), Some([-1.0e7, -1.0e7, 1.0e7, 1.0e7]));
     }
 
-    /// [`Streaming::start`] with every write made on its own, in Python's
-    /// order (`BigWorldSession.start`): park everything, pin the globals,
-    /// switch on the cells round the player, stamp their tiers.
-    fn start_one_by_one(
-        world: &mut World,
-        log: &mut WriteLog,
-        solver: &dyn Solver,
-        player: [f64; 3],
-    ) -> Streaming {
-        let config = Config::of(world).unwrap();
-        let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
-        cells.index_world(world, solver, &PERSISTENT_TYPES);
-        let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
-        let mut s = Streaming {
-            config,
-            cells,
-            tiers,
-            delta: Delta::default(),
-            moved: Delta::default(),
-            paging: None,
-            epoch: world.epoch,
-            fits: Vec::new(),
-            resized: false,
-        };
-        for r in 0..world.brushes.len() {
-            let h = world.brushes.handle(r);
-            s.set_brush_active(world, log, h, false);
+    const PARKED_HIDDEN_KEY: &str = "_bw_parked_hidden";
+    const PARKED_DISABLED_KEY: &str = "_bw_parked_disabled";
+    const SIM_TIER_KEY: &str = "_sim_tier";
+
+    fn truthy(m: &Map, k: &str) -> Value {
+        m.get(k).cloned().unwrap_or(Value::Bool(false))
+    }
+
+    /// `_set_brush_active(brush, False)`.
+    fn park_brush(b: &mut Map) {
+        if !b.contains_key(PARKED_HIDDEN_KEY) {
+            let was = truthy(b, "hidden");
+            b.insert(PARKED_HIDDEN_KEY, was);
         }
-        for r in 0..world.things.len() {
-            let h = world.things.handle(r);
-            match s.cells.filing[h.slot as usize] {
-                Filing::Persistent => {
-                    // `bw_active = True`, then `tiers.pin`.
-                    Streaming::write_thing(world, log, h, |p| {
-                        p.insert("bw_active", Value::Bool(true));
-                    });
+        b.insert("hidden", Value::Bool(true));
+        b.insert("bw_active", Value::Bool(false));
+    }
+
+    /// `_set_brush_active(brush, True)`.
+    fn unpark_brush(b: &mut Map) {
+        if let Some(was) = b.remove(PARKED_HIDDEN_KEY) {
+            b.insert("hidden", was);
+        }
+        b.insert("bw_active", Value::Bool(true));
+    }
+
+    /// `_restore_thing(thing)`: also a light switched on.
+    fn restore_thing(p: &mut Map) {
+        if let Some(was) = p.remove(PARKED_HIDDEN_KEY) {
+            p.insert("hidden", was);
+        }
+        if let Some(was) = p.remove(PARKED_DISABLED_KEY) {
+            p.insert("disabled", was);
+        }
+        p.insert("bw_active", Value::Bool(true));
+    }
+
+    /// `_set_thing_active(thing, False)`, its DORMANT stamp included.
+    fn park_thing(p: &mut Map) {
+        p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_DORMANT)));
+        if !p.contains_key(PARKED_HIDDEN_KEY) {
+            let was = truthy(p, "hidden");
+            p.insert(PARKED_HIDDEN_KEY, was);
+        }
+        if !p.contains_key(PARKED_DISABLED_KEY) {
+            let was = truthy(p, "disabled");
+            p.insert(PARKED_DISABLED_KEY, was);
+        }
+        p.insert("hidden", Value::Bool(true));
+        p.insert("disabled", Value::Bool(true));
+        p.insert("bw_active", Value::Bool(false));
+    }
+
+    /// `_set_thing_active(thing, True)`.
+    fn unpark_thing(p: &mut Map) {
+        restore_thing(p);
+        p.remove(SIM_TIER_KEY);
+    }
+
+    /// `_set_light_active(light, False)`.
+    fn park_light(p: &mut Map) {
+        if !p.contains_key(PARKED_HIDDEN_KEY) {
+            let was = truthy(p, "hidden");
+            p.insert(PARKED_HIDDEN_KEY, was);
+        }
+        p.insert("hidden", Value::Bool(true));
+        p.insert("bw_active", Value::Bool(false));
+    }
+
+    /// What Python's streaming makes of the records, object by object: what it
+    /// parks is hidden and disabled in them, what it brings in is as it was.
+    struct Python {
+        brushes: Vec<(bool, Map)>,
+        things: Vec<(bool, Map)>,
+    }
+
+    impl Python {
+        /// `BigWorldSession.start()`: everything parked, the globals pinned.
+        fn new(w: &World, cells: &Cells) -> Python {
+            let mut p = Python {
+                brushes: w.brushes.records.iter().map(|b| (false, b.clone())).collect(),
+                things: w.things.props.iter().map(|p| (false, p.clone())).collect(),
+            };
+            p.brushes.iter_mut().for_each(|(_, b)| park_brush(b));
+            for (r, (_, t)) in p.things.iter_mut().enumerate() {
+                match cells.filing[w.things.handle(r).slot as usize] {
+                    Filing::Persistent => {
+                        t.insert("bw_active", Value::Bool(true));
+                        t.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
+                    }
+                    Filing::Light => park_light(t),
+                    _ => park_thing(t),
                 }
-                Filing::Light => s.set_light_active(world, log, h, false),
-                _ => s.set_thing_active(world, log, h, false),
+            }
+            p
+        }
+
+        /// What has come in or gone, one after another, and the tiers.
+        fn follow(&mut self, w: &World, s: &Streaming) {
+            for (r, (was, b)) in self.brushes.iter_mut().enumerate() {
+                let now = s.cells.is_brush_active(w.brushes.handle(r).slot);
+                if std::mem::replace(was, now) != now {
+                    if now { unpark_brush(b) } else { park_brush(b) }
+                }
+            }
+            for (r, (was, t)) in self.things.iter_mut().enumerate() {
+                let slot = w.things.handle(r).slot;
+                let now = s.cells.is_thing_active(slot);
+                let turned = std::mem::replace(was, now) != now;
+                match s.cells.filing[slot as usize] {
+                    Filing::Persistent => {}
+                    Filing::Light if turned && now => restore_thing(t),
+                    Filing::Light if turned => park_light(t),
+                    Filing::Light => {}
+                    _ => {
+                        if turned {
+                            if now { unpark_thing(t) } else { park_thing(t) }
+                        }
+                        let cell = s.cells.thing_cell[slot as usize];
+                        if let Some(tier) = s.tiers.cell_tier(cell).filter(|_| now) {
+                            t.insert(SIM_TIER_KEY, Value::Int(i64::from(tier)));
+                        }
+                    }
+                }
             }
         }
-        for i in 0..s.cells.persistent.len() {
-            if let Some(h) = s.cells.thing_handle(s.cells.persistent[i]) {
-                Streaming::write_thing(world, log, h, |p| {
-                    p.insert(SIM_TIER_KEY, Value::Int(i64::from(TIER_NEAR)));
-                });
+
+        /// The World's columns say what these records say, and its own
+        /// records what they said before.
+        fn same(&self, w: &World, authored: &Value, what: &str) {
+            let on = |m: &Map, k: &str| m.get(k).is_some_and(Value::truthy);
+            for (r, (live, b)) in self.brushes.iter().enumerate() {
+                assert_eq!(w.brushes.hidden(r), on(b, "hidden"), "{what}: brush {r}");
+                assert_eq!(w.brushes.is_parked(r), !live, "{what}: brush {r}");
             }
-        }
-        let mut delta = std::mem::take(&mut s.delta);
-        s.cells.update(&[player], true, &mut delta);
-        // `_apply_active_snapshot()`.
-        for i in 0..delta.brushes_entering.len() {
-            if let Some(h) = s.cells.brush_handle(delta.brushes_entering[i]) {
-                s.set_brush_active(world, log, h, true);
+            for (r, (_, t)) in self.things.iter().enumerate() {
+                let tier = t.get(SIM_TIER_KEY).and_then(Value::as_i64);
+                assert_eq!(
+                    (w.things.hidden(r), w.things.disabled(r), w.things.tier[r]),
+                    (on(t, "hidden"), on(t, "disabled"), tier.map_or(NO_TIER, |t| t as u8)),
+                    "{what}: thing {r}"
+                );
+                assert_eq!(w.things.is_parked(r), !on(t, "bw_active"), "{what}: thing {r}");
+                for key in ["hidden", "disabled"] {
+                    let live = w.things.live_value(r, key).is_some_and(Value::truthy);
+                    assert_eq!(live, on(t, key), "{what}: thing {r} {key}");
+                }
             }
+            assert!(w.to_level() == *authored, "{what}: no record was written");
         }
-        for i in 0..delta.things_entering.len() {
-            if let Some(h) = s.cells.thing_handle(delta.things_entering[i]) {
-                s.set_thing_active(world, log, h, true);
-            }
-        }
-        for i in 0..delta.lights_entering.len() {
-            if let Some(h) = s.cells.thing_handle(delta.lights_entering[i]) {
-                s.set_light_active(world, log, h, true);
-            }
-        }
-        s.delta = delta;
-        s.retier(world, log, &[player]);
-        s
     }
 
-    fn state(
-        w: &mut World,
-        cursors: (fio_world::journal::Cursor, fio_world::journal::Cursor),
-    ) -> String {
-        format!(
-            "{:?} {:?} {:?} {:?} {:?} {:?}",
-            w.drain_brushes(cursors.0),
-            w.drain_things(cursors.1),
-            w.brushes.flags,
-            w.things.flags,
-            w.brushes.records,
-            w.things.props,
-        )
-    }
-
-    /// Objects with `hidden` / `disabled` authored either way, lights, globals,
-    /// and enough rows for the workers.
+    /// Objects with `hidden` / `disabled` authored either way, lights, globals.
     fn made() -> World {
         let mut w = world("bigworld");
         for i in 0..1400i64 {
@@ -2288,166 +2160,64 @@ mod tests {
         w
     }
 
-    /// Play start parks and brings in all objects at once, on 1 core or 4,
-    /// exactly as one write after another would: records (key order
-    /// included), columns, journals, the log and what Stop gives back.
+    /// Play start, a walk across cells and Stop leave every object as
+    /// Python's writes into its record do, with no record written.
     #[test]
-    fn start_writes_all_at_once_what_python_writes_one_by_one() {
-        let shipped = |name: &str| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../../../maps/{name}.json"));
-            let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
-            World::from_level_owned(doc).unwrap()
-        };
-        let maps: [(&str, &(dyn Fn() -> World + Sync)); 2] = [
-            ("made", &made),
-            ("Office_1970s", &|| shipped("Office_1970s")),
-        ];
-        for (name, load) in maps {
-            let at = crate::session::pick_start(&load()).unwrap().pos;
-            let run = |start: &dyn Fn(&mut World, &mut WriteLog) -> Streaming| {
-                let mut w = load();
-                let authored = w.to_level();
-                let mut log = WriteLog::default();
-                // Something the session wrote before streaming started.
-                for r in (0..w.brushes.len()).step_by(7) {
-                    let o = ObjectRef::Brush(w.brushes.handle(r));
-                    log.write_keys(&mut w, o, &["hidden"], true, |m| {
-                        m.insert("hidden", Value::Bool(r % 2 == 0));
-                    });
-                }
-                let cursors = (
-                    w.subscribe_brushes(fio_world::journal::ALL),
-                    w.subscribe_things(fio_world::journal::ALL),
-                );
-                let mut s = start(&mut w, &mut log);
-                let started = state(&mut w, cursors);
-                let logged = log.dump();
-                // Across a few cells and back: the crossings start from it.
-                let mut walked = Vec::new();
-                for x in [600.0, 2500.0, 6000.0, 100.0] {
-                    s.tick(&mut w, &mut log, &[[x, 0.0, at[2]]]);
-                    walked.push(state(&mut w, cursors));
-                }
-                log.restore(&mut w, StopPolicy::RestoreAuthored);
-                assert_eq!(w.to_level(), authored, "{name}: Stop gives the map back");
-                (started, logged, walked, state(&mut w, cursors))
-            };
-            let solver = GeoCache::new();
-            let want = run(&|w, log| start_one_by_one(w, log, &solver, at));
-            for threads in [1, 4] {
-                let got = fio_par::with_threads(threads, || {
-                    run(&|w: &mut World, log: &mut WriteLog| {
-                        Streaming::start(w, log, &GeoCache::new(), &[at]).unwrap()
-                    })
-                });
-                assert!(
-                    got.0 == want.0,
-                    "{name}, {threads} threads: the world after the start"
-                );
-                assert!(got.1 == want.1, "{name}, {threads} threads: the write log");
-                assert!(got.2 == want.2, "{name}, {threads} threads: the walk");
-                assert!(got.3 == want.3, "{name}, {threads} threads: after Stop");
-            }
-        }
-    }
-
-    /// [`Streaming::apply`] with every write made on its own.
-    fn apply_one_by_one(s: &mut Streaming, world: &mut World, log: &mut WriteLog, d: &Delta) {
-        for (slots, active) in [(&d.brushes_leaving, false), (&d.brushes_entering, true)] {
-            for h in slots
-                .iter()
-                .map(|&b| s.cells.brush_handle(b).unwrap())
-                .collect::<Vec<_>>()
-            {
-                s.set_brush_active(world, log, h, active);
-            }
-        }
-        for (slots, active) in [(&d.things_leaving, false), (&d.things_entering, true)] {
-            for h in slots
-                .iter()
-                .map(|&t| s.cells.thing_handle(t).unwrap())
-                .collect::<Vec<_>>()
-            {
-                s.set_thing_active(world, log, h, active);
-            }
-        }
-        for (slots, active) in [(&d.lights_leaving, false), (&d.lights_entering, true)] {
-            for h in slots
-                .iter()
-                .map(|&t| s.cells.thing_handle(t).unwrap())
-                .collect::<Vec<_>>()
-            {
-                s.set_light_active(world, log, h, active);
-            }
-        }
-    }
-
-    /// The cells a player walks into and out of are switched as one write
-    /// after another would, on 1 core or 4: some objects the session has
-    /// written before, most it has not.
-    #[test]
-    fn cells_are_switched_as_python_switches_one_by_one() {
-        let run = |all_at_once: bool| {
-            let mut w = made();
-            // A cell full enough for the workers.
-            for i in 0..900i64 {
-                let at = [4000.0 + (i % 30) as f64, 0.0, (i / 30) as f64];
-                w.add_brush(brush(&format!("full{i}"), at[0], at[2]));
-                w.add_thing_record(&thing("monster", &format!("crowd{i}"), at, &[]));
-            }
+    fn columns_say_what_python_writes_into_the_records() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../maps/Office_1970s.json");
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).unwrap()).unwrap();
+        for (name, mut w) in [
+            ("made", made()),
+            ("Office_1970s", World::from_level_owned(doc).unwrap()),
+        ] {
+            let at = crate::session::pick_start(&w).unwrap().pos;
             let authored = w.to_level();
+            let before = (w.brushes.flags.clone(), w.things.flags.clone());
+            let written = (w.brushes.revision.clone(), w.things.revision.clone());
             let mut log = WriteLog::default();
-            let config = Config::of(&w).unwrap();
-            let mut s = Streaming::start(&mut w, &mut log, &GeoCache::new(), &[[0.0; 3]]).unwrap();
-            // As if this session had not written them: a log that is new to
-            // two objects in three.
-            let mut log = WriteLog::default();
-            for r in (0..w.brushes.len()).step_by(3) {
-                let o = ObjectRef::Brush(w.brushes.handle(r));
-                log.write_keys(&mut w, o, &["bw_active"], true, |m| {
-                    m.insert("bw_active", Value::Int(r as i64));
-                });
-            }
-            let cursors = (
-                w.subscribe_brushes(fio_world::journal::ALL),
-                w.subscribe_things(fio_world::journal::ALL),
-            );
-            let (mut walked, mut switched) = (Vec::new(), 0);
-            for x in [600.0, 9000.0, 4000.0, -9000.0, 100.0] {
-                let mut d = Delta::default();
-                s.cells.update(&[[x, 0.0, 0.0]], false, &mut d);
-                switched = switched
-                    .max(d.brushes_entering.len())
-                    .max(d.brushes_leaving.len());
-                if all_at_once {
-                    s.apply(&mut w, &mut log, &d);
-                } else {
-                    apply_one_by_one(&mut s, &mut w, &mut log, &d);
+            let mut s = Streaming::start(&mut w, &GeoCache::new(), &[at]).unwrap();
+            let mut python = Python::new(&w, &s.cells);
+            python.follow(&w, &s);
+            python.same(&w, &authored, name);
+            // The journals name what was hidden or shown, and what was given
+            // a tier.
+            let all = fio_world::journal::ALL | fio_world::journal::TIER;
+            let (b, t) = (w.subscribe_brushes(all), w.subscribe_things(all));
+            for x in [600.0, 2500.0, 6000.0, 100.0] {
+                let was: Vec<_> = (w.things.flags.iter().copied())
+                    .zip(w.things.tier.iter().copied())
+                    .collect();
+                let hid: Vec<bool> = (0..w.brushes.len()).map(|r| w.brushes.hidden(r)).collect();
+                s.tick(&mut w, &mut log, &[[x, 0.0, at[2]]]);
+                python.follow(&w, &s);
+                python.same(&w, &authored, &format!("{name} at {x}"));
+                let told = |d| match d {
+                    fio_world::journal::Drained::Rows(rows) => rows
+                        .into_iter()
+                        .map(|(slot, _)| slot)
+                        .collect::<std::collections::HashSet<u32>>(),
+                    _ => panic!("{name}: too much for the journal"),
+                };
+                let (b, t) = (told(w.drain_brushes(b)), told(w.drain_things(t)));
+                for (r, was) in hid.into_iter().enumerate() {
+                    let h = w.brushes.handle(r);
+                    assert!(was == w.brushes.hidden(r) || b.contains(&h.slot));
                 }
-                let content: Vec<u32> =
-                    (0..w.brushes.len()).map(|r| w.brushes.content(r)).collect();
-                walked.push((
-                    state(&mut w, cursors),
-                    log.dump(),
-                    w.brushes.revision.clone(),
-                    content,
-                ));
+                for (r, was) in was.into_iter().enumerate() {
+                    let h = w.things.handle(r);
+                    let live = |f: u16| {
+                        use fio_world::store::thing_flags::{DISABLED, HIDDEN};
+                        f & (HIDDEN | DISABLED)
+                    };
+                    let same = live(was.0) == live(w.things.flags[r]) && was.1 == w.things.tier[r];
+                    assert!(same || t.contains(&h.slot));
+                }
             }
-            assert!(config.enabled && authored != w.to_level());
-            (walked, switched)
-        };
-        let want = fio_par::with_threads(1, || run(false));
-        assert!(
-            want.1 > ROWS_PARALLEL_MIN,
-            "enough for the workers: {}",
-            want.1
-        );
-        for threads in [1, 4] {
-            assert!(
-                fio_par::with_threads(threads, || run(true)) == want,
-                "{threads} threads"
-            );
+            assert!(log.is_empty(), "{name}");
+            w.unpark_all();
+            assert!((&w.brushes.flags, &w.things.flags) == (&before.0, &before.1), "{name}");
+            assert!((&w.brushes.revision, &w.things.revision) == (&written.0, &written.1));
         }
     }
 }

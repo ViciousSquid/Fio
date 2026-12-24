@@ -244,13 +244,11 @@ impl MonsterHost for Host<'_> {
         })
     }
     fn mover(&self, world: &World, brush: Handle) -> Option<fio_ai::host::MoverView> {
-        let gone = |rec: &Map| {
-            ["disabled", "hidden"]
-                .iter()
-                .any(|k| rec.get(k).is_some_and(Value::truthy))
-        };
         let view = self.gameplay.state.movers.mover_view(brush)?;
-        let off = world.brushes.record(brush).is_none_or(gone);
+        let b = &world.brushes;
+        let off = b.row(brush).is_none_or(|r| {
+            b.hidden(r) || b.records[r].get("disabled").is_some_and(Value::truthy)
+        });
         Some(fio_ai::host::MoverView {
             running: view.running && !off,
             ..view
@@ -562,13 +560,14 @@ impl Monsters {
     }
 
     /// Whether everything `h`'s record says is in the write log already,
-    /// and nothing will write it while it is parked: an alert runs down
-    /// (and changes its icon) wherever the monster is.
-    pub(crate) fn settled(&self, h: Handle, rec: &Map) -> bool {
+    /// and nothing will write it while it is parked: the AI has tidied it up
+    /// since, and no alert runs down (and changes its icon).
+    pub(crate) fn settled(&self, world: &World, h: Handle, rec: &Map) -> bool {
         let calm = self.ai.states.get(&h).is_none_or(|s| {
             !(s.investigation.is_some() || s.alert_on() || s.seen_icon_on() || s.in_sight)
         });
-        calm && self.place(h).is_some_and(|i| self.shadow[i] == *rec)
+        let done = |i: usize| self.ai.at_rest(world, i, h) && self.shadow[i] == *rec;
+        calm && self.place(h).is_some_and(done)
     }
 
     fn place(&self, h: Handle) -> Option<usize> {

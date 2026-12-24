@@ -3,25 +3,19 @@
 //! share (`is_solid_world_brush`, `_blocks_player`), and how the spatial
 //! grid files it (`SpatialGrid.populate`).
 //!
+//! What is hidden here is what the record hides. A brush the streaming has
+//! parked (`BrushStore::is_parked`) is what it was, only not there now: who
+//! asks about now asks that too.
+//!
 //! These read the record, so they run when a row is filed or when the
 //! world's journal says the row changed -- never per query.
 
 use fio_geometry::kinds::{self, PASS_PLAYER};
 use fio_json::{Map, Value};
-use fio_world::spatial::PARKED_HIDDEN_KEY;
 
 #[inline]
 fn t(rec: &Map, key: &str) -> bool {
     rec.get(key).is_some_and(Value::truthy)
-}
-
-/// `engine.spatial.authored_hidden(brush)`: the map's own `hidden`,
-/// ignoring a streaming layer's park.
-pub fn authored_hidden(rec: &Map) -> bool {
-    match rec.get(PARKED_HIDDEN_KEY) {
-        Some(v) => v.truthy(),
-        None => t(rec, "hidden"),
-    }
 }
 
 /// `is_curve_brush`.
@@ -96,7 +90,7 @@ pub enum Filing {
 /// `is_physics` brushes are simulated this session (then `_physics_body`
 /// would be set on them in Python and the grid leaves them out).
 pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
-    if authored_hidden(rec) || t(rec, "is_fog") {
+    if t(rec, "hidden") || t(rec, "is_fog") {
         return Filing::Skip;
     }
     if t(rec, "_physics_body") || (physics_bodies && t(rec, kinds::PHYSICS_FLAG)) {
@@ -174,8 +168,6 @@ mod tests {
         assert_eq!(filing(&rec(r#"{"is_trigger": true, "is_mover": true}"#), false), Filing::Moving);
         assert_eq!(filing(&rec(r#"{"is_trigger": true, "is_door": true}"#), false), Filing::Moving);
         assert_eq!(filing(&rec(r#"{"is_water": true}"#), false), Filing::Water);
-        assert_eq!(filing(&rec(r#"{"hidden": true, "_bw_parked_hidden": false}"#), false), Filing::Static);
-        assert_eq!(filing(&rec(r#"{"hidden": true, "_bw_parked_hidden": true}"#), false), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_physics": true}"#), true), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_physics": true}"#), false), Filing::Static);
         assert_eq!(filing(&rec(r#"{"patch": {}}"#), false), Filing::Skip);

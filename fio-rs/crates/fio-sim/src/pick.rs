@@ -30,9 +30,7 @@ pub fn physics_body_at(props: &mut PropPhysics, world: &World, origin: [f64; 3],
     let (row, distance) = props.soma.raycast(origin, direction, reach)?;
     let h = *props.things.get(row)?;
     let r = world.things.row(h)?;
-    let p = &world.things.props[r];
-    let set = |k: &str| p.get(k).is_some_and(Value::truthy);
-    if set("hidden") || set("disabled") || distance > reach {
+    if world.things.is_off(r) || distance > reach {
         return None;
     }
     Some(h)
@@ -106,7 +104,7 @@ pub fn target_at(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime,
             return (f64::INFINITY, f64::INFINITY);
         }
         let row = resolve_row(rec, solver, placed[r].as_ref());
-        let t = if row.hidden { f64::INFINITY } else { entry(&row, o, d) };
+        let t = if brushes.hidden(r) { f64::INFINITY } else { entry(&row, o, d) };
         (if hides { t } else { f64::INFINITY }, if moves { t } else { f64::INFINITY })
     });
     let wall = met.iter().fold(f64::INFINITY, |a, m| a.min(m.0));
@@ -121,7 +119,7 @@ pub fn target_at(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime,
     let mut actor: Option<(ObjectRef, f64)> = None;
     for r in 0..things.len() {
         let p = &things.props[r];
-        if !matches!(&*things.kind[r], "monster" | "deathmatchbot") || p.get("hidden").is_some_and(Value::truthy) {
+        if !matches!(&*things.kind[r], "monster" | "deathmatchbot") || things.hidden(r) {
             continue;
         }
         let side = |k: &str| crate::entity_rows::float_property(p, k, 128.0);

@@ -91,6 +91,11 @@ pub trait IoHost {
     /// The property bag: a brush's dict, a Thing's `properties`.
     fn props(&self, e: EntityRef) -> Option<&Map>;
     fn props_mut(&mut self, e: EntityRef) -> Option<&mut Map>;
+    /// What the streaming, having parked it, makes of it whatever its record
+    /// says: hidden, disabled.
+    fn parked(&self, _e: EntityRef) -> (bool, bool) {
+        (false, false)
+    }
     /// `engine.brush_faces.solid_tool_kind(brush)`: `"clip"` / `"nodraw"`
     /// when every face is that tool texture (needs the faces, so the world
     /// answers).
@@ -346,43 +351,16 @@ fn cut(text: &mut String, most: usize) {
 /// letters (Rust only: Python fires them without one).
 const TOLD_IF_ASKED: [&str; 4] = ["onspawn", "ondeath", "ondamaged", "onplayerdeath"];
 
-/// `PARKED_HIDDEN_KEY` / `PARKED_DISABLED_KEY` (engine/spatial.py).
-pub const PARKED_HIDDEN_KEY: &str = "_bw_parked_hidden";
-pub const PARKED_DISABLED_KEY: &str = "_bw_parked_disabled";
-
-fn parked_key(flag: &str) -> Option<&'static str> {
-    match flag {
-        "hidden" => Some(PARKED_HIDDEN_KEY),
-        "disabled" => Some(PARKED_DISABLED_KEY),
-        _ => None,
-    }
-}
-
-/// `engine.spatial.authored_flag(obj, flag)`.
+/// `engine.spatial.authored_flag(obj, flag)`: what the record says, parked or
+/// not ([`IoHost::parked`] is no part of a record).
 pub fn authored_flag(props: Option<&Map>, flag: &str, default: bool) -> bool {
-    let Some(props) = props else { return default };
-    if let Some(mark) = parked_key(flag) {
-        if let Some(v) = props.get(mark) {
-            return v.truthy();
-        }
-    }
-    match props.get(flag) {
-        Some(v) => v.truthy(),
-        None => default,
-    }
+    props.and_then(|p| p.get(flag)).map_or(default, Value::truthy)
 }
 
 /// `engine.spatial.set_authored_flag(obj, flag, value)` (and its `touch`).
 pub fn set_authored_flag(host: &mut dyn IoHost, e: EntityRef, flag: &str, value: bool) -> bool {
     let Some(props) = host.props_mut(e) else { return false };
-    match parked_key(flag) {
-        Some(mark) if props.contains_key(mark) => {
-            props.insert(mark, Value::Bool(value));
-        }
-        _ => {
-            props.insert(flag, Value::Bool(value));
-        }
-    }
+    props.insert(flag, Value::Bool(value));
     host.touch(e);
     true
 }

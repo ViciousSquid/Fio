@@ -9,8 +9,12 @@
 use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{Handle, Slots};
+use crate::spatial::NO_TIER;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
+
+/// What a switch the streaming has thrown reads as.
+static TRUE: Value = Value::Bool(true);
 
 /// Brush flags mirrored from the record for per-tick filtering.
 pub mod brush_flags {
@@ -22,33 +26,22 @@ pub mod brush_flags {
     pub const MOVER: u16 = 1 << 5;
     pub const DOOR: u16 = 1 << 6;
     pub const PATCH: u16 = 1 << 7;
+    /// The streaming has parked it: [`HIDDEN`], whatever its record says.
+    pub const PARKED: u16 = 1 << 8;
+    /// Its record says `hidden`.
+    pub const HIDDEN_ITSELF: u16 = 1 << 9;
 }
 
 fn flag(rec: &Map, key: &str) -> bool {
     rec.get(key).map(Value::truthy).unwrap_or(false)
 }
 
-/// Whether `key` only says if an object is live: hidden, disabled, or
-/// parked by the streaming. A brush's geometry and look do not depend on it.
-pub fn is_live_key(key: &str) -> bool {
-    use crate::spatial::{PARKED_DISABLED_KEY, PARKED_HIDDEN_KEY, SIM_TIER_KEY};
-    matches!(
-        key,
-        "hidden"
-            | "disabled"
-            | "bw_active"
-            | PARKED_HIDDEN_KEY
-            | PARKED_DISABLED_KEY
-            | SIM_TIER_KEY
-    )
-}
-
-/// [`BrushStore::flags`] of a record.
+/// [`BrushStore::flags`] of a record, not parked.
 pub fn brush_flags_of(rec: &Map) -> u16 {
     use brush_flags::*;
     let mut f = 0;
     if flag(rec, "hidden") {
-        f |= HIDDEN;
+        f |= HIDDEN | HIDDEN_ITSELF;
     }
     if flag(rec, "disabled") {
         f |= DISABLED;
@@ -74,6 +67,14 @@ pub fn brush_flags_of(rec: &Map) -> u16 {
     f
 }
 
+/// `flags`, parked or not.
+fn brush_parked(flags: u16, parked: bool) -> u16 {
+    use brush_flags::*;
+    let f = flags & !(PARKED | HIDDEN);
+    let hidden = parked || flags & HIDDEN_ITSELF != 0;
+    f | if parked { PARKED } else { 0 } | if hidden { HIDDEN } else { 0 }
+}
+
 /// Which journal flags a write to `key` implies.
 fn change_kind(key: &str) -> u8 {
     match key {
@@ -97,18 +98,45 @@ pub struct BrushStore {
     /// The record's `size` (zero when absent, e.g. an angled brush whose size
     /// is derived from its planes; the geometry layer fills `size` then).
     pub size: Vec<DVec3>,
+    /// `brush_flags`. `HIDDEN` is whether it is out of the running world:
+    /// by its record, or parked. The record says only what the map (or the
+    /// session) made of it, so whoever asks whether a brush is there asks
+    /// here ([`BrushStore::hidden`]).
     pub flags: Vec<u16>,
-    /// Bumped on every write; caches key on `(handle, revision)`.
+    /// Bumped on every write of the record; caches key on
+    /// `(handle, revision)`. Parking writes none.
     pub revision: Vec<u32>,
-    /// How many of those writes were of live flags alone
-    /// ([`is_live_key`]): see [`BrushStore::content`].
-    pub(crate) live_writes: Vec<u32>,
     /// The record is away (`World::page_out_brush`): `records[row]` is a
     /// stand-in, and the columns still say what the whole record says.
     pub(crate) away: Vec<bool>,
 }
 
 impl BrushStore {
+    /// Out of the running world: hidden by its record, or parked.
+    pub fn hidden(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::HIDDEN != 0
+    }
+    /// Switched off by the streaming.
+    pub fn is_parked(&self, row: usize) -> bool {
+        self.flags[row] & brush_flags::PARKED != 0
+    }
+    /// `key` of the brush in `row`, `hidden` as it is in the running world
+    /// (see [`ThingStore::live_value`]).
+    pub fn live_value(&self, row: usize, key: &str) -> Option<&Value> {
+        if key == "hidden" && self.is_parked(row) {
+            return Some(&TRUE);
+        }
+        self.records[row].get(key)
+    }
+    /// Park the brush in `row`, or bring it back: a flag of its column. The
+    /// journal is told when that hides or shows it.
+    pub(crate) fn park(&mut self, row: usize, parked: bool, journal: &mut Journal) {
+        let was = self.flags[row];
+        self.flags[row] = brush_parked(was, parked);
+        if (was ^ self.flags[row]) & brush_flags::HIDDEN != 0 {
+            journal.record(self.slots.handle(row).slot, crate::journal::VISIBILITY);
+        }
+    }
     /// Whether the row's record is away, a stand-in in its place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -146,7 +174,6 @@ impl BrushStore {
         self.size.push(hold(&mut record, "size", None));
         self.flags.push(brush_flags_of(&record));
         self.revision.push(0);
-        self.live_writes.push(0);
         self.away.push(false);
         self.records.push(record);
         journal.record(h.slot, STATE | MOVED);
@@ -167,7 +194,6 @@ impl BrushStore {
         self.size.pop();
         self.flags.pop();
         self.revision.pop();
-        self.live_writes.pop();
         self.away.pop();
         journal.record(h.slot, STATE);
         self.records.pop()
@@ -191,7 +217,6 @@ impl BrushStore {
         self.size.swap(a, b);
         self.flags.swap(a, b);
         self.revision.swap(a, b);
-        self.live_writes.swap(a, b);
         self.away.swap(a, b);
     }
 
@@ -230,14 +255,6 @@ impl BrushStore {
         old
     }
 
-    /// Moves with every write of row `r`'s record but the streaming's, of its
-    /// live flags alone (`commit_brush_live`): what is made from the rest of the record (its geometry,
-    /// its colours) is still right while this and the [`flags`](Self::flags)
-    /// it was made with are the same.
-    pub fn content(&self, r: usize) -> u32 {
-        self.revision[r].wrapping_sub(self.live_writes[r])
-    }
-
     /// After the record at `h` was mutated in place (a caller holding
     /// `&mut records[row]`): re-derive the hot columns, bump the revision and
     /// journal `flags`.
@@ -255,7 +272,8 @@ impl BrushStore {
         debug_assert!(!self.away[r], "a write to a brush whose record is away");
         hold_id(&mut self.ids[r], &mut self.records[r]);
         self.hold_place(r);
-        self.flags[r] = brush_flags_of(&self.records[r]);
+        let parked = self.is_parked(r);
+        self.flags[r] = brush_parked(brush_flags_of(&self.records[r]), parked);
     }
 
     /// Where the record puts row `r`; put out of the world, it stays where
@@ -294,20 +312,56 @@ pub mod thing_flags {
     pub const HIDDEN: u16 = 1 << 0;
     pub const DISABLED: u16 = 1 << 1;
     pub const IO_ENABLED: u16 = 1 << 2;
+    /// The streaming has parked it: [`HIDDEN`], whatever its record says.
+    pub const PARKED: u16 = 1 << 3;
+    /// Parked as anything but a light is: [`DISABLED`] too.
+    pub const PARKED_OFF: u16 = 1 << 4;
+    /// Its record says `hidden`, `disabled`.
+    pub const HIDDEN_ITSELF: u16 = 1 << 5;
+    pub const DISABLED_ITSELF: u16 = 1 << 6;
 }
 
-/// [`ThingStore::flags`] of a thing's properties.
+/// How the streaming has switched a thing off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parked {
+    /// Not: it is live.
+    No,
+    /// A light: hidden.
+    Light,
+    /// Anything else: hidden and disabled.
+    Thing,
+}
+
+/// [`ThingStore::flags`] of a thing's properties, not parked.
 pub fn thing_flags_of(props: &Map) -> u16 {
     use thing_flags::*;
     let mut f = 0;
     if flag(props, "hidden") {
-        f |= HIDDEN;
+        f |= HIDDEN | HIDDEN_ITSELF;
     }
     if flag(props, "disabled") {
-        f |= DISABLED;
+        f |= DISABLED | DISABLED_ITSELF;
     }
     if props.get("io_enabled").map(Value::truthy).unwrap_or(true) {
         f |= IO_ENABLED;
+    }
+    f
+}
+
+/// `flags`, parked as `parked` says.
+fn thing_parked(flags: u16, parked: Parked) -> u16 {
+    use thing_flags::*;
+    let mark = match parked {
+        Parked::No => 0,
+        Parked::Light => PARKED,
+        Parked::Thing => PARKED | PARKED_OFF,
+    };
+    let mut f = flags & !(PARKED | PARKED_OFF | HIDDEN | DISABLED) | mark;
+    if f & (PARKED | HIDDEN_ITSELF) != 0 {
+        f |= HIDDEN;
+    }
+    if f & (PARKED_OFF | DISABLED_ITSELF) != 0 {
+        f |= DISABLED;
     }
     f
 }
@@ -326,7 +380,15 @@ pub struct ThingStore {
     pub io: Vec<Vec<Value>>,
     pub ids: Vec<Box<str>>,
     pub names: Vec<Box<str>>,
+    /// `thing_flags`. `HIDDEN` and `DISABLED` are whether it is out of the
+    /// running world, or off: by its record, or parked. The record says only
+    /// what the map (or the session) made of it, so whoever asks whether a
+    /// thing is there asks here ([`ThingStore::hidden`]).
     pub flags: Vec<u16>,
+    /// The simulation tier the streaming has given it (`crate::spatial`):
+    /// [`NO_TIER`] when none has.
+    pub tier: Vec<u8>,
+    /// Bumped on every write of the record; parking and tiers write none.
     pub revision: Vec<u32>,
     /// The record's own layout: its keys in file order with `properties` /
     /// `io_connections` as placeholders, the authored `type` and `pos`
@@ -342,6 +404,71 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// Out of the running world: hidden by its record, or parked.
+    pub fn hidden(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::HIDDEN != 0
+    }
+    /// Switched off: disabled by its record, or parked.
+    pub fn disabled(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::DISABLED != 0
+    }
+    /// Hidden or disabled: nothing it does is done.
+    pub fn is_off(&self, row: usize) -> bool {
+        self.flags[row] & (thing_flags::HIDDEN | thing_flags::DISABLED) != 0
+    }
+    /// Switched off by the streaming.
+    pub fn is_parked(&self, row: usize) -> bool {
+        self.flags[row] & thing_flags::PARKED != 0
+    }
+    /// What that makes of it whatever its record says: hidden, disabled.
+    pub fn parked(&self, row: usize) -> (bool, bool) {
+        let on = |flag| self.flags[row] & flag != 0;
+        (on(thing_flags::PARKED), on(thing_flags::PARKED_OFF))
+    }
+    /// The tier it is simulated at: `NEAR` when it was given none.
+    pub fn tier_of(&self, row: usize) -> u8 {
+        match self.tier[row] {
+            NO_TIER => crate::spatial::TIER_NEAR,
+            tier => tier,
+        }
+    }
+    /// `key` of the thing in `row`, `hidden` and `disabled` as they are in
+    /// the running world: what a rule, a script or a GUI that names a
+    /// property reads.
+    pub fn live_value(&self, row: usize, key: &str) -> Option<&Value> {
+        let parked = match key {
+            "hidden" => thing_flags::PARKED,
+            "disabled" => thing_flags::PARKED_OFF,
+            _ => 0,
+        };
+        if self.flags[row] & parked != 0 {
+            return Some(&TRUE);
+        }
+        self.props[row].get(key)
+    }
+    /// Park the thing in `row`, or bring it back: flags of its column. The
+    /// journal is told when that changes whether it is hidden or disabled.
+    pub(crate) fn park(&mut self, row: usize, parked: Parked, journal: &mut Journal) {
+        let was = self.flags[row];
+        self.flags[row] = thing_parked(was, parked);
+        if (was ^ self.flags[row]) & (thing_flags::HIDDEN | thing_flags::DISABLED) != 0 {
+            journal.record(self.slots.handle(row).slot, crate::journal::VISIBILITY);
+        }
+    }
+    pub(crate) fn set_tier(&mut self, row: usize, tier: u8, journal: &mut Journal) {
+        if std::mem::replace(&mut self.tier[row], tier) != tier {
+            journal.record(self.slots.handle(row).slot, crate::journal::TIER);
+        }
+    }
+    /// The flags after a write of the record in `row`, parked as it is.
+    fn flags_now(&self, row: usize) -> u16 {
+        let parked = match self.flags[row] {
+            f if f & thing_flags::PARKED_OFF != 0 => Parked::Thing,
+            f if f & thing_flags::PARKED != 0 => Parked::Light,
+            _ => Parked::No,
+        };
+        thing_parked(thing_flags_of(&self.props[row]), parked)
+    }
     /// Whether the row's properties are away, a stand-in in their place.
     pub fn is_away(&self, row: usize) -> bool {
         self.away[row]
@@ -387,6 +514,7 @@ impl ThingStore {
                 .into(),
         );
         self.flags.push(thing_flags_of(&props));
+        self.tier.push(NO_TIER);
         self.revision.push(0);
         self.props.push(props);
         self.io.push(io);
@@ -405,6 +533,7 @@ impl ThingStore {
         self.ids.swap(a, b);
         self.names.swap(a, b);
         self.flags.swap(a, b);
+        self.tier.swap(a, b);
         self.revision.swap(a, b);
     }
 
@@ -438,6 +567,7 @@ impl ThingStore {
         self.ids.pop();
         self.names.pop();
         self.flags.pop();
+        self.tier.pop();
         self.revision.pop();
         journal.record(h.slot, STATE);
         true
@@ -474,7 +604,7 @@ impl ThingStore {
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = thing_flags_of(p);
+        self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, flags);
         true
@@ -495,7 +625,7 @@ impl ThingStore {
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = thing_flags_of(p);
+        self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         true
@@ -510,7 +640,7 @@ impl ThingStore {
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));
-        self.flags[r] = thing_flags_of(p);
+        self.flags[r] = self.flags_now(r);
         self.revision[r] = self.revision[r].wrapping_add(1);
         journal.record(h.slot, change_kind(key));
         Some(old)

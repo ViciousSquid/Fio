@@ -546,6 +546,14 @@ impl<'a> IoHost for Host<'a> {
             ObjectRef::Thing(h) => self.world.thing_props_mut(h),
         }
     }
+    fn parked(&self, e: EntityRef) -> (bool, bool) {
+        let (b, t) = (&self.world.brushes, &self.world.things);
+        match self.index.object(e) {
+            Some(ObjectRef::Brush(h)) => (b.row(h).is_some_and(|r| b.is_parked(r)), false),
+            Some(ObjectRef::Thing(h)) => t.row(h).map_or((false, false), |r| t.parked(r)),
+            None => (false, false),
+        }
+    }
     fn solid_tool_kind(&self, e: EntityRef) -> Option<&'static str> {
         let h = self.index.brush_handle(e)?;
         fio_geometry::kinds::solid_tool_kind(self.world.brushes.record(h)?)
@@ -1407,7 +1415,7 @@ impl<'a> Host<'a> {
     fn actors(&self, kind: &str) -> Vec<(EntityRef, [f64; 3])> {
         let t = &self.world.things;
         (0..t.len())
-            .filter(|&r| &*t.kind[r] == kind && !truthy(&t.props[r], "disabled"))
+            .filter(|&r| &*t.kind[r] == kind && !t.disabled(r))
             .filter_map(|r| {
                 let e = self.index.lookup(ObjectRef::Thing(t.handle(r)))?;
                 Some((e, t.pos[r].to_array()))

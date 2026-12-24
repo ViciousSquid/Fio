@@ -894,7 +894,7 @@ impl Gunfire {
                     continue;
                 }
                 let p = &t.props[r];
-                if truthy(p, "dead") || truthy(p, "hidden") {
+                if truthy(p, "dead") || t.hidden(r) {
                     continue;
                 }
                 // The player's allies: a shot passes them by, as a
@@ -1253,7 +1253,7 @@ impl Gunfire {
                     }
                     let Some(r) = t.row(m) else { return false };
                     let p = &t.props[r];
-                    if truthy(p, "dead") || truthy(p, "hidden") {
+                    if truthy(p, "dead") || t.hidden(r) {
                         return false;
                     }
                     if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
@@ -1454,7 +1454,7 @@ impl Gunfire {
                 continue;
             }
             let p = &t.props[r];
-            if truthy(p, "dead") || truthy(p, "hidden") {
+            if truthy(p, "dead") || t.hidden(r) {
                 continue;
             }
             if let (Some(a), Some(b)) = (owner_team, fio_ai::props::team(p)) {
@@ -1977,7 +1977,7 @@ impl Walls<'_> {
         let store = &self.world.brushes;
         (0..store.len()).filter_map(move |r| {
             let rec = &store.records[r];
-            stops_shots(rec).then(|| {
+            (!store.hidden(r) && stops_shots(rec)).then(|| {
                 let runtime = self.runtime.runtime(store.handle(r));
                 fio_geometry::placement::world_bounds(rec, self.solver, runtime.as_ref())
             })
@@ -2046,7 +2046,7 @@ impl Walls<'_> {
         let store = &self.world.brushes;
         for r in 0..store.len() {
             let rec = &store.records[r];
-            if !blocks_hitscan(rec) {
+            if store.hidden(r) || !blocks_hitscan(rec) {
                 continue;
             }
             // The brush's derived bounds, corners rounded as `lo32` / `hi32`.

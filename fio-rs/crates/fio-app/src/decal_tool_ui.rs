@@ -218,7 +218,7 @@ impl App {
                     "prop" | "propphysics"
                 )
                 || text("render_mode") == "billboard"
-                || p.get("hidden").is_some_and(Value::truthy)
+                || t.hidden(r)
                 || self.scene.filtered.contains(&ObjectRef::Thing(t.handle(r)))
             {
                 continue;

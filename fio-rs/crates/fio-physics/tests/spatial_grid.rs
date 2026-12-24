@@ -110,9 +110,12 @@ fn parked_brushes_follow_their_authored_flag() {
         "parked",
         [0.0; 3],
         [64.0; 3],
-        &[("hidden", t()), ("_bw_parked_hidden", Value::Bool(false))],
+        &[],
     )]);
+    w.park_brushes([0], true);
     let g = grid_of(&mut w);
+    let row = g.row_of(handle(&w, "parked")).unwrap();
+    assert!(!g.collider(row).blocks_player);
     assert_eq!(
         g.get_nearby_brushes(0.0, 0.0, 0.0),
         vec![handle(&w, "parked")]
@@ -121,8 +124,9 @@ fn parked_brushes_follow_their_authored_flag() {
         "authored_hidden",
         [0.0; 3],
         [64.0; 3],
-        &[("hidden", t()), ("_bw_parked_hidden", t())],
+        &[("hidden", t())],
     )]);
+    w.park_brushes([0], true);
     let g = grid_of(&mut w);
     assert!(g.cells().is_empty());
 }
@@ -155,13 +159,22 @@ fn a_brush_hidden_in_play_leaves_the_grid_and_a_parked_one_stays() {
     g.sync(&mut w, &Still, &Solve);
     assert!(g.filing_dump() == filed, "back as it was");
     // Parked: still filed, whatever comes and goes meanwhile.
-    for h in [wall, pool] {
-        w.set_brush_field(h, "_bw_parked_hidden", Value::Bool(false));
-    }
-    hide(&mut w, true);
     let times = g.populations;
+    let solid = |g: &SpatialGrid| g.collider(g.row_of(wall).unwrap()).blocks_player;
+    let rows = [wall, pool].map(|h| w.brushes.row(h).unwrap());
+    w.park_brushes(rows, true);
     g.sync(&mut w, &Still, &Solve);
     assert_eq!(filed_names(&w, &g).len(), 2);
+    assert!(!solid(&g) && g.water()[0].hidden, "not there for now");
+    w.park_brushes(rows, false);
+    g.sync(&mut w, &Still, &Solve);
+    assert!(solid(&g) && !g.water()[0].hidden);
+    assert!(g.filing_dump() == filed, "back as it was");
+    // Written to while it is parked, it is still parked.
+    w.park_brushes(rows, true);
+    w.set_brush_field(wall, "note", Value::Int(1));
+    g.sync(&mut w, &Still, &Solve);
+    assert!(!solid(&g));
     let light =
         fio_json::parse(r#"{"type": "light", "pos": [0, 0, 0], "properties": {}}"#).unwrap();
     let light = w.add_thing_record(light.as_object().unwrap());
@@ -599,7 +612,6 @@ fn add_static_answers_as_a_full_populate() {
     let _ = &mut added;
     let mut hidden = base.clone();
     hidden.extend(ps.iter().cloned().map(|mut p| {
-        p.insert("_bw_parked_hidden", Value::Bool(true));
         p.insert("hidden", Value::Bool(true));
         p
     }));
@@ -610,7 +622,6 @@ fn add_static_answers_as_a_full_populate() {
         .collect();
     for r in base.len()..w2.brushes.len() {
         let h = w2.brushes.handle(r);
-        w2.remove_brush_field(h, "_bw_parked_hidden");
         w2.remove_brush_field(h, "hidden");
     }
     assert!(added.add_static(&w2, &prop_handles[..50], &Solve));

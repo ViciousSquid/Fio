@@ -376,7 +376,7 @@ fn curve_wires(w: &fio_world::World, kept: &mut CurveWires, wire: &mut Wire) {
     for (r, rec) in w.brushes.records.iter().enumerate() {
         let is = |k: &str| rec.get(k).is_some_and(fio_json::Value::truthy);
         let cut = rec.get("operation").and_then(fio_json::Value::as_str) == Some("subtract");
-        if !patch::is_curve(rec) || !patch::collides(rec) || is("hidden") || is("authored_hidden") || cut {
+        if !patch::is_curve(rec) || !patch::collides(rec) || w.brushes.hidden(r) || is("authored_hidden") || cut {
             continue;
         }
         let (h, revision) = (w.brushes.handle(r), w.brushes.revision[r]);

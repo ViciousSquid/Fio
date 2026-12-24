@@ -42,8 +42,8 @@ use fio_physics::player::Player;
 use fio_physics::soma::player::SteppedPlayer;
 use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, SpatialGrid};
-use fio_world::journal::{Cursor, Drained, STATE, VISIBILITY};
-use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE, SIM_TIER_KEY};
+use fio_world::journal::{Cursor, Drained, STATE, TIER, VISIBILITY};
+use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -203,8 +203,8 @@ fn body_parts(
         solid: !truthy(props, "no_collision", true),
         physics_enabled: truthy(props, "physics_enabled", false),
         inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
-        // `_pack` reads it afresh for a new row.
-        tier: tier_of(props),
+        // (By its record. One the streaming has parked: `flags_of`.)
+        tier: TIER_NEAR,
         mesh: None,
         faces: None,
     };
@@ -385,7 +385,7 @@ impl PropPhysics {
         p.writes = writes;
         p.bounds = bounds;
         // `JOURNAL.drain(self)`: from now on, the flags written are heard.
-        p.cursor = Some(world.subscribe_things(STATE | VISIBILITY));
+        p.cursor = Some(world.subscribe_things(STATE | VISIBILITY | TIER));
         p
     }
 
@@ -748,7 +748,7 @@ impl PropPhysics {
     }
 
     /// `_refresh_flags`: the `hidden` / `disabled` flags and simulation
-    /// tiers the thing journal says have changed (`STATE | VISIBILITY`),
+    /// tiers the thing journal says have changed,
     /// the only way Soma hears of them; an overflowing journal falls back to
     /// every body. One shown again is settled at the next step, one hidden
     /// lets what rests on it fall; a parked one (hidden or disabled, and
@@ -1338,18 +1338,7 @@ impl PropPhysics {
 /// `_refresh_flags` read them.
 fn flags_of(world: &World, h: Handle) -> Option<(bool, i8)> {
     let r = world.things.row(h)?;
-    let p = &world.things.props[r];
-    let inactive = truthy(p, "disabled", false) || truthy(p, "hidden", false);
-    Some((inactive, tier_of(p)))
-}
-
-/// `props.get(SIM_TIER_KEY) or TIER_NEAR`.
-fn tier_of(props: &Map) -> i8 {
-    props
-        .get(SIM_TIER_KEY)
-        .filter(|v| v.truthy())
-        .and_then(Value::as_f64)
-        .map_or(TIER_NEAR, |t| t as i8)
+    Some((world.things.is_off(r), world.things.tier_of(r) as i8))
 }
 
 #[cfg(test)]

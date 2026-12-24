@@ -642,7 +642,7 @@ impl EffectTable {
                 let row = EffectRender {
                     thing: h,
                     pos: [p.x as f32, p.y as f32, p.z as f32],
-                    hidden: t.props[r].get("hidden").is_some_and(Value::truthy),
+                    hidden: t.hidden(r),
                     look: EffectLook::of(&t.props[r]),
                     family: 0,
                     lifetime: 0.5,
@@ -691,7 +691,7 @@ impl EffectTable {
                 let p = t.pos[r];
                 let pos = [p.x as f32, p.y as f32, p.z as f32];
                 let look = EffectLook::of(&t.props[r]);
-                let hidden = t.props[r].get("hidden").is_some_and(Value::truthy);
+                let hidden = t.hidden(r);
                 if row.pos != pos || row.look != look || row.hidden != hidden {
                     row.pos = pos;
                     row.look = look;

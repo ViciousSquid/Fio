@@ -17,11 +17,11 @@ use fio_json::{Map, Value};
 use fio_math::det;
 use fio_math::Vec3;
 use fio_world::fasthash::FastMap as HashMap;
-use fio_world::spatial::{SIM_TIER_KEY, TIER_DISTANT};
+use fio_world::spatial::TIER_DISTANT;
 use fio_world::{Handle, World};
 
 use crate::ai::{
-    glen, pos32, pos64, props, record_home, set_pos_v, set_render_flag, v3, Cx, MonsterAi,
+    glen, hidden, pos32, pos64, props, record_home, set_pos_v, set_render_flag, v3, Cx, MonsterAi,
 };
 use crate::constants::*;
 use crate::doors;
@@ -54,9 +54,9 @@ pub struct Alerts {
     near: Vec<(Handle, f64)>,
 }
 
-/// `icon_of(state, props)`.
-pub fn icon_of(st: &MonsterState, p: &Map) -> i64 {
-    if truthy(p, "dead") || truthy(p, "hidden") {
+/// `icon_of(state, props)`, of a monster that is hidden or not.
+pub fn icon_of(st: &MonsterState, p: &Map, hidden: bool) -> i64 {
+    if hidden || truthy(p, "dead") {
         return ALERT_ICON_NONE;
     }
     if st.certain() {
@@ -105,7 +105,7 @@ pub fn hearing_range(p: &Map, st: Option<&MonsterState>) -> f64 {
 /// `_show(monster, st)`: publish what it shows, note how aware it is.
 pub(crate) fn show(world: &mut World, monster: Handle, st: &mut MonsterState) -> i64 {
     st.awareness = Some(awareness_of(st));
-    let icon = icon_of(st, props(world, monster));
+    let icon = icon_of(st, props(world, monster), hidden(world, monster));
     set_render_flag(world, monster, "alert_icon", Value::Int(icon));
     icon
 }
@@ -162,7 +162,7 @@ impl MonsterAi {
         body: Option<Handle>,
     ) -> bool {
         let p = props(cx.world, monster);
-        if truthy(p, "dead") || truthy(p, "hidden") {
+        if hidden(cx.world, monster) || truthy(p, "dead") {
             return false;
         }
         let awake = truthy(p, "awake");
@@ -444,7 +444,7 @@ impl MonsterAi {
         }
         let states = &self.states;
         near.retain(|&(m, _)| {
-            Some(m) != exclude && !busy(states, m) && awake_and_about(props(cx.world, m))
+            Some(m) != exclude && !busy(states, m) && awake_and_about(cx.world, m)
         });
     }
 
@@ -607,7 +607,7 @@ impl MonsterAi {
             let spots = &mut a.body_spots;
             a.bodies.retain(|&body| {
                 let p = props(cx.world, body);
-                if !truthy(p, "dead") || truthy(p, "hidden") {
+                if !truthy(p, "dead") || hidden(cx.world, body) {
                     return false; // gone (or up again)
                 }
                 spots.push((body, pos64(cx.world, body)));
@@ -1014,10 +1014,7 @@ impl MonsterAi {
 
     /// `_look_for_bodies(monster, st)`.
     fn look_for_bodies(&mut self, cx: &mut Cx, monster: Handle) {
-        if props(cx.world, monster)
-            .get(SIM_TIER_KEY)
-            .is_some_and(distant)
-        {
+        if distant(cx.world, monster) {
             return;
         }
         let [hx, hy, hz] = pos64(cx.world, monster);
@@ -1200,25 +1197,16 @@ impl MonsterAi {
     }
 }
 
-/// Whether a `_sim_tier` stamp is of a tier not simulated
-/// (`tier_of(m) >= TIER_DISTANT`).
-fn distant(tier: &Value) -> bool {
-    tier.as_i64().is_some_and(|t| t >= i64::from(TIER_DISTANT))
+/// Whether its tier is one not simulated (`tier_of(m) >= TIER_DISTANT`).
+fn distant(world: &World, h: Handle) -> bool {
+    let row = world.things.row(h);
+    row.is_some_and(|r| world.things.tier_of(r) >= TIER_DISTANT)
 }
 
 /// `props.get('awake', False)`, none of `dead`, `hidden`, `disabled` truthy
-/// and not [`distant`]: the record read once, not once per key.
-fn awake_and_about(p: &fio_json::Map) -> bool {
-    let mut awake = false;
-    for (k, v) in p.entries() {
-        match &**k {
-            "awake" => awake = v.truthy(),
-            "dead" | "hidden" | "disabled" if v.truthy() => return false,
-            SIM_TIER_KEY if distant(v) => return false,
-            _ => {}
-        }
-    }
-    awake
+/// and not [`distant`].
+fn awake_and_about(world: &World, h: Handle) -> bool {
+    !distant(world, h) && crate::supplies::about(world, h)
 }
 
 #[cfg(test)]
@@ -1238,25 +1226,25 @@ mod tests {
         let p = Map::new();
         let mut st = MonsterState::new();
         assert_eq!(
-            (icon_of(&st, &p), awareness_of(&st)),
+            (icon_of(&st, &p, false), awareness_of(&st)),
             (ALERT_ICON_NONE, AWARENESS_CALM)
         );
         st.investigation = Some(Investigation::bare(Kind::Heard, Phase::Alert, false));
         assert_eq!(
-            (icon_of(&st, &p), awareness_of(&st)),
+            (icon_of(&st, &p, false), awareness_of(&st)),
             (ALERT_ICON_HEARD, AWARENESS_SUSPICIOUS)
         );
         st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Look, false));
-        assert_eq!(icon_of(&st, &p), ALERT_ICON_LOST);
+        assert_eq!(icon_of(&st, &p, false), ALERT_ICON_LOST);
         st.investigation = Some(Investigation::bare(Kind::Body, Phase::Investigate, false));
-        assert_eq!(icon_of(&st, &p), ALERT_ICON_INVESTIGATING);
+        assert_eq!(icon_of(&st, &p, false), ALERT_ICON_INVESTIGATING);
         st.in_sight = true;
         st.seen_icon = Some(1.0);
         assert_eq!(
-            (icon_of(&st, &p), awareness_of(&st)),
+            (icon_of(&st, &p, false), awareness_of(&st)),
             (ALERT_ICON_SEEN, AWARENESS_CERTAIN)
         );
         st.seen_icon = None;
-        assert_eq!(icon_of(&st, &p), ALERT_ICON_NONE);
+        assert_eq!(icon_of(&st, &p, false), ALERT_ICON_NONE);
     }
 }

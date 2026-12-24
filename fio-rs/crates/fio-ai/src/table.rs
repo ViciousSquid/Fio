@@ -117,6 +117,8 @@ pub struct MonsterTable {
 
     /// Each row's record as it was read into the columns below: its
     /// revision, or `None` when it has to be read again.
+    /// (Whether it is hidden or disabled is the world's to say, record
+    /// written or not: read every tick.)
     read: Vec<Option<u32>>,
 
     pub pos: Vec<[f64; 3]>,
@@ -289,6 +291,8 @@ impl MonsterTable {
                 continue;
             };
             self.pos[row] = world.things.pos[r].to_array();
+            self.hidden[row] = world.things.hidden(r);
+            self.disabled[row] = world.things.disabled(r);
             let revision = revision_of(world, r);
             if !all && self.is_read(row, revision) {
                 #[cfg(debug_assertions)]
@@ -298,8 +302,6 @@ impl MonsterTable {
             self.read[row] = revision;
             let f = Fields::of(&world.things.props[r]);
             let t = |v: Option<&Value>| v.is_some_and(Value::truthy);
-            self.hidden[row] = t(f.hidden);
-            self.disabled[row] = t(f.disabled);
             self.dead[row] = t(f.dead);
             self.awake[row] = t(f.awake);
             self.triggered[row] = t(f.triggered);
@@ -348,9 +350,7 @@ impl MonsterTable {
     #[cfg(debug_assertions)]
     fn check_read(&self, row: usize, p: &Map) {
         let flags = [
-            (self.hidden[row], truthy(p, "hidden")),
             (self.dead[row], truthy(p, "dead")),
-            (self.disabled[row], truthy(p, "disabled")),
             (self.awake[row], truthy(p, "awake")),
             (self.speed[row] != 1.0, crate::props::pace(p) != 1.0),
         ];
@@ -384,8 +384,7 @@ impl MonsterTable {
     fn live_of(world: &World, h: Handle) -> bool {
         match world.things.row(h) {
             Some(r) => {
-                let p = &world.things.props[r];
-                !(truthy(p, "dead") || truthy(p, "hidden"))
+                !(world.things.hidden(r) || truthy(&world.things.props[r], "dead"))
             }
             None => false,
         }
@@ -682,8 +681,6 @@ struct Fields<'a> {
     supplied: bool,
     set_apart: bool,
     speed: Option<&'a Value>,
-    hidden: Option<&'a Value>,
-    disabled: Option<&'a Value>,
     dead: Option<&'a Value>,
     awake: Option<&'a Value>,
     triggered: Option<&'a Value>,
@@ -702,8 +699,6 @@ impl<'a> Fields<'a> {
         let mut f = Fields::default();
         for (k, v) in p.entries() {
             match k.as_str() {
-                "hidden" => f.hidden = Some(v),
-                "disabled" => f.disabled = Some(v),
                 "dead" => f.dead = Some(v),
                 "awake" => f.awake = Some(v),
                 "triggered" => f.triggered = Some(v),

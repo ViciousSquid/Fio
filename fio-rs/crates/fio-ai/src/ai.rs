@@ -113,6 +113,16 @@ const QUARRY_TICKS: u64 = 8;
 
 static EMPTY: std::sync::OnceLock<Map> = std::sync::OnceLock::new();
 
+/// Whether monster `h` is out of the running world, by its record or parked.
+pub(crate) fn hidden(world: &World, h: Handle) -> bool {
+    world.things.row(h).is_some_and(|r| world.things.hidden(r))
+}
+
+/// Whether it is switched off, likewise.
+pub(crate) fn disabled(world: &World, h: Handle) -> bool {
+    world.things.row(h).is_some_and(|r| world.things.disabled(r))
+}
+
 /// `thing.properties` (an empty bag for a monster that is gone).
 #[inline]
 pub(crate) fn props(world: &World, h: Handle) -> &Map {
@@ -335,7 +345,7 @@ impl MonsterAi {
         entries.retain_mut(|entry| {
             let (monster, mut vx, mut vz) = *entry;
             let p = props(cx.world, monster);
-            if truthy(p, "dead") || truthy(p, "hidden") {
+            if truthy(p, "dead") || hidden(cx.world, monster) {
                 return false;
             }
             let flying = monster_type(p) == "flying";
@@ -507,7 +517,7 @@ impl MonsterAi {
                 continue;
             }
             let p = props(cx.world, h);
-            if truthy(p, "dead") || truthy(p, "hidden") {
+            if truthy(p, "dead") || hidden(cx.world, h) {
                 continue;
             }
             let at = pos32(cx.world, h);
@@ -1566,14 +1576,14 @@ impl MonsterAi {
     pub(crate) fn update_monster(&mut self, cx: &mut Cx, thing: Handle, delta: f64) {
         self.hunt_for(cx, thing);
         let p = props(cx.world, thing);
-        if truthy(p, "hidden") {
+        if hidden(cx.world, thing) {
             pop_prop(cx.world, thing, "is_shooting");
             if truthy(props(cx.world, thing), "alert_icon") {
                 self.alerts_clear(cx, thing);
             }
             return;
         }
-        if truthy(p, "disabled") {
+        if disabled(cx.world, thing) {
             return;
         }
 
@@ -1728,7 +1738,7 @@ impl MonsterAi {
         if let Some(named) = target_entity.filter(|&h| ally && h != thing) {
             let row = cx.world.things.row(named).expect("found");
             let p = &cx.world.things.props[row];
-            if &*cx.world.things.kind[row] == MONSTER_KIND && !truthy(p, "hidden") {
+            if &*cx.world.things.kind[row] == MONSTER_KIND && !cx.world.things.hidden(row) {
                 if truthy(p, "dead") {
                     pop_prop(cx.world, thing, "target_name");
                     override_target = None;
@@ -2410,14 +2420,17 @@ impl MonsterAi {
                 if asked.pos[i] != world.things.pos[r].to_array() {
                     return false;
                 }
+                let (dead, hidden, code) = asked.said[i];
+                if hidden != world.things.hidden(r) {
+                    return false;
+                }
                 let revision = revision_of(world, r);
                 if revision.is_some() && revision == asked.revision[i] {
                     return true;
                 }
                 let p = &world.things.props[r];
-                let (dead, hidden, code) = asked.said[i];
                 let was = usize::try_from(code).ok().map(|c| asked.teams[c].as_str());
-                let same = (dead, hidden, was) == (truthy(p, "dead"), truthy(p, "hidden"), team(p));
+                let same = (dead, was) == (truthy(p, "dead"), team(p));
                 if same {
                     asked.revision[i] = revision;
                 }
@@ -2439,8 +2452,9 @@ impl MonsterAi {
             let revision = r.and_then(|r| revision_of(world, r));
             asked.revision.push(revision);
             asked.pos.push(pos64(world, h));
+            let hidden = r.is_some_and(|r| world.things.hidden(r));
             if t.count > i && t.monsters[i] == h && t.is_read(i, revision) {
-                asked.said.push((t.dead[i], t.hidden[i], t.team[i]));
+                asked.said.push((t.dead[i], hidden, t.team[i]));
                 continue;
             }
             let p = props(world, h);
@@ -2454,7 +2468,7 @@ impl MonsterAi {
             });
             asked
                 .said
-                .push((truthy(p, "dead"), truthy(p, "hidden"), code));
+                .push((truthy(p, "dead"), hidden, code));
         }
         self.asked = Some(asked);
     }
@@ -2479,7 +2493,7 @@ impl MonsterAi {
                 continue;
             }
             let p = props(world, t);
-            if truthy(p, "dead") || truthy(p, "hidden") {
+            if truthy(p, "dead") || hidden(world, t) {
                 continue;
             }
             let whom = Whom::Monster {
@@ -2524,7 +2538,7 @@ impl MonsterAi {
                 continue;
             }
             let p = props(cx.world, t);
-            if truthy(p, "dead") || truthy(p, "hidden") {
+            if truthy(p, "dead") || hidden(cx.world, t) {
                 continue;
             }
             if let (Some(a), Some(b)) = (shooter_team, team(p)) {

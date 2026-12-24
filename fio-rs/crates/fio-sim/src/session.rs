@@ -838,8 +838,7 @@ impl PlaySession {
         drop(stage);
         let stage = fio_prof::Scope::new("streaming");
         let (at, n) = s.players.positions();
-        s.streaming =
-            crate::streaming::Streaming::start(world, &mut s.write_log, &s.solver, &at[..n]);
+        s.streaming = crate::streaming::Streaming::start(world, &s.solver, &at[..n]);
         if let Some(streaming) = s.streaming.as_ref() {
             fio_prof::scope!("grid sync");
             s.grid.sync(world, &s.gameplay.state.movers, &s.solver);
@@ -1123,6 +1122,9 @@ impl PlaySession {
         self.gameplay.stop(world);
         self.pickups.stop_tidy(world, &mut self.write_log);
         self.write_log.restore(world, policy);
+        if self.streaming.is_some() {
+            world.unpark_all();
+        }
         let made = self.map_edits.made_records(world);
         // `remove_session_things()`: a spawner's things go with the session.
         // (The last first: taking one out moves every row after it.)
@@ -1474,7 +1476,7 @@ impl PlaySession {
         for &m in self.monsters.handles() {
             let Some(r) = t.row(m) else { continue };
             let mp = &t.props[r];
-            if truthy(mp, "dead") || truthy(mp, "hidden") || truthy(mp, "disabled") {
+            if t.is_off(r) || truthy(mp, "dead") {
                 continue;
             }
             let size = |key: &str, default: f64| match mp.get(key) {
@@ -2439,10 +2441,7 @@ impl PlaySession {
         };
         if monster {
             let p = &world.things.props[row];
-            if ["dead", "hidden", "disabled"]
-                .iter()
-                .any(|k| p.get(k).is_some_and(Value::truthy))
-            {
+            if world.things.is_off(row) || p.get("dead").is_some_and(Value::truthy) {
                 return Err("is dead, hidden or disabled");
             }
             let (x, z) = (u[0] * speed, u[2] * speed);

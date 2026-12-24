@@ -13,8 +13,7 @@
 //!
 //! `<who>` is `player` (or `!player`, `!player2`), a name or a UUID.
 
-use fio_json::{Map, Value};
-use fio_logic::manager::IoHost;
+use fio_json::Value;
 use fio_logic::values::{load_json_value, StateValue};
 use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_math::{DVec3, Vec3};
@@ -52,11 +51,20 @@ pub(crate) fn is_kind(kind: &str, word: &str) -> bool {
     kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).eq(word.chars())
 }
 
-fn gone(p: &Map) -> bool {
-    ["dead", "hidden", "disabled"].iter().any(|k| p.get(k).is_some_and(Value::truthy))
+fn gone(world: &World, r: usize) -> bool {
+    world.things.is_off(r) || world.things.props[r].get("dead").is_some_and(Value::truthy)
 }
 
 impl Host<'_> {
+    /// A property as it is in the running world.
+    fn live_property(&self, e: fio_logic::EntityRef, key: &str) -> Option<&Value> {
+        let w = &*self.world;
+        match self.index.object(e)? {
+            ObjectRef::Brush(h) => w.brushes.live_value(w.brushes.row(h)?, key),
+            ObjectRef::Thing(h) => w.things.live_value(w.things.row(h)?, key),
+        }
+    }
+
     /// The middle of what a word names, a brush's as triggers measure it.
     pub(crate) fn whereabouts(&self, word: &str) -> Option<DVec3> {
         self.body(word).map(|b| b.at)
@@ -116,7 +124,7 @@ impl Host<'_> {
                     let far = (t.pos[r] - at).length_squared();
                     // (The place first: few are nearer than all before.)
                     let nearer = near.is_none_or(|(least, _)| far.total_cmp(&least).is_lt());
-                    if nearer && is_kind(&t.kind[r], &kind) && *t.ids[r] != *who && !gone(&t.props[r]) {
+                    if nearer && is_kind(&t.kind[r], &kind) && *t.ids[r] != *who && !gone(self.world, r) {
                         near = Some((far, r));
                     }
                 }
@@ -133,7 +141,7 @@ impl Host<'_> {
                         _ => None,
                     }
                 }
-                None => match self.props(self.index.find_by_id(self.world, who)?)?.get(of)? {
+                None => match self.live_property(self.index.find_by_id(self.world, who)?, of)? {
                     Value::Array(_) | Value::Object(_) => None,
                     v => Some(load_json_value(v)),
                 },

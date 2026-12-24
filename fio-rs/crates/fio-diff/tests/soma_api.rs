@@ -18,6 +18,8 @@ use fio_physics::soma::Soma;
 use fio_sim::assets::Assets;
 use fio_sim::writes::WriteLog;
 use fio_sim::PlaySession;
+use fio_world::spatial::NO_TIER;
+use fio_world::store::thing_flags::{DISABLED, DISABLED_ITSELF};
 use fio_world::{Handle, World};
 
 fn f(v: &Value) -> f64 {
@@ -430,6 +432,16 @@ impl Run {
                 let h = self.handle(usz("thing"));
                 let journal = op.get("journal").and_then(Value::as_bool).unwrap_or(true);
                 for (k, v) in get("set").as_object().unwrap().iter() {
+                    // The streaming's stamp is a column here, no key.
+                    if k == "_sim_tier" {
+                        let r = self.world.things.row(h).unwrap();
+                        let tier = v.as_i64().map_or(NO_TIER, |t| t as u8);
+                        match journal {
+                            true => self.world.set_tier(r, tier),
+                            false => self.world.things.tier[r] = tier,
+                        }
+                        continue;
+                    }
                     match (journal, v) {
                         (true, Value::Null) => {
                             self.world.remove_thing_property(h, k);
@@ -443,6 +455,10 @@ impl Run {
                         }
                         (false, v) => {
                             self.world.thing_props_mut(h).unwrap().insert(k, v.clone());
+                            if k == "disabled" {
+                                let r = self.world.things.row(h).unwrap();
+                                self.world.things.flags[r] |= DISABLED | DISABLED_ITSELF;
+                            }
                         }
                     }
                 }

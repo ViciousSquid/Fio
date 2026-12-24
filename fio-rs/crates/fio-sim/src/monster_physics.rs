@@ -525,7 +525,7 @@ impl MonsterPhysics {
                 Some(&row) if row < t.count && t.monsters[row] == monster && t.g[row].active => row,
                 _ => return false,
             };
-            if flag("dead") || flag("hidden") || !v.iter().all(|c| c.is_finite()) {
+            if flag("dead") || cx.world.things.hidden(r) || !v.iter().all(|c| c.is_finite()) {
                 return false;
             }
             // In steps no longer than the wall margin, as the knockback.

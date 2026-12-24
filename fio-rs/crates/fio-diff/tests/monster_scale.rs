@@ -272,7 +272,15 @@ fn run(name: &str, n: usize, ticks: u64, stages: bool) -> Run {
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     use std::hash::{Hash, Hasher};
     for r in 0..w.things.len() {
-        format!("{:?}", w.things.props[r]).hash(&mut hash);
+        // (The streaming's keys and switches apart: by what they say.)
+        let mut own = w.things.props[r].clone();
+        own.retain(|k, _| {
+            let streams = k.starts_with("_bw_") || matches!(k, "bw_active" | "_sim_tier");
+            !streams && !matches!(k, "hidden" | "disabled")
+        });
+        format!("{own:?}").hash(&mut hash);
+        let t = &w.things;
+        (t.hidden(r), t.disabled(r), t.tier_of(r)).hash(&mut hash);
         w.things.pos[r].to_array().map(f64::to_bits).hash(&mut hash);
         let dead = w.things.props[r].get("dead").is_some_and(Value::truthy);
         out.alive += usize::from(&*w.things.kind[r] == "monster" && !dead);

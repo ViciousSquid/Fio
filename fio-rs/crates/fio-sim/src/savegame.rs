@@ -27,6 +27,8 @@ use fio_ai::state::MonsterState;
 use fio_format::savegame::{self as doc, Plan};
 use fio_format::validation::WORLD_COORDINATE_LIMIT;
 use fio_geometry::placement;
+use std::borrow::Cow;
+
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
 use fio_logic::timing::LightFade;
@@ -35,7 +37,7 @@ use fio_logic::PendingEvent;
 use fio_math::DVec3;
 use fio_physics::gravity_frame::frame_for;
 use fio_physics::MoverRuntime;
-use fio_world::spatial::SIM_TIER_KEY;
+use fio_world::spatial::{forget_streaming, is_streaming_key};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::players::PlayerSlot;
@@ -53,10 +55,6 @@ const PARALLEL_MIN: usize = 512;
 /// The fastest a saved player may be going on any axis, in units a second.
 const MAX_SAVED_SPEED: f64 = 1.0e6;
 
-const PARKED: [(&str, &str); 2] = [
-    ("hidden", "_bw_parked_hidden"),
-    ("disabled", "_bw_parked_disabled"),
-];
 /// `_TRANSIENT_THING_KEYS`: the `_` keys a restore takes off when the
 /// record has none.
 const TRANSIENT: [&str; 3] = ["_aggro_target", "_vel_y", "_kill"];
@@ -132,53 +130,36 @@ fn object_id(world: &World, o: ObjectRef) -> String {
     }
 }
 
-/// A record as it is with nothing parked: what streaming switched off gets
-/// back the flags it had, and streaming's own keys go
-/// (`plugins/bigworld/persistence.py`'s `RUNTIME_KEYS`; Rust-only for an
-/// ordinary save, which Python writes with whatever was parked hidden).
-fn unparked(rec: &mut Map) {
-    for (key, mark) in PARKED {
-        if let Some(was) = rec.remove(mark) {
-            if was.truthy() {
-                rec.insert(key, Value::Bool(true));
-            } else {
-                rec.remove(key);
-            }
-        }
-    }
-    rec.remove(SIM_TIER_KEY);
-    rec.remove("bw_active");
-}
+/// The switches a save says on or off, written or not.
+const FLAGS: [&str; 2] = ["hidden", "disabled"];
 
-/// Keys only the session or streaming owns: never taken from a save.
+/// Keys only the session or (in Python's saves) the streaming owns: never
+/// taken from a save. The [`FLAGS`] go by what they say.
 fn session_key(key: &str) -> bool {
-    key == "_io_connections"
-        || key == "bw_active"
-        || key == SIM_TIER_KEY
-        || PARKED.iter().any(|(k, mark)| key == *k || key == *mark)
+    key == "_io_connections" || FLAGS.contains(&key) || is_streaming_key(key)
 }
 
-/// `_overlay_parkable`: whether `key` has to be written to say `want`, and
-/// the write.
-fn parkable_differs(live: &Map, (key, mark): (&str, &str), want: bool) -> bool {
-    match live.get(mark) {
-        Some(stash) => stash.truthy() != want,
-        None => truthy(live, key) != want,
+/// Have `key` say `want`, if it does not.
+fn overlay_flag(live: &mut Map, key: &str, want: bool) {
+    match (truthy(live, key), want) {
+        (false, true) => {
+            live.insert(key, Value::Bool(true));
+        }
+        (true, false) => {
+            live.remove(key);
+        }
+        _ => {}
     }
 }
 
-fn overlay_parkable(live: &mut Map, (key, mark): (&str, &str), want: bool) {
-    if !parkable_differs(live, (key, mark), want) {
-        return;
+/// A saved record; one of Python's, saved while it was parked, as unparked.
+fn plain(saved: &Map) -> Cow<'_, Map> {
+    if !saved.keys().any(|k| is_streaming_key(k)) {
+        return Cow::Borrowed(saved);
     }
-    if live.contains_key(mark) {
-        // Parked: streaming owns the flag; this is what it gives back.
-        live.insert(mark, Value::Bool(want));
-    } else if want {
-        live.insert(key, Value::Bool(true));
-    } else {
-        live.remove(key);
-    }
+    let mut plain = saved.clone();
+    forget_streaming(&mut plain);
+    Cow::Owned(plain)
 }
 
 fn dropped(key: &str, saved: &Map) -> bool {
@@ -357,8 +338,7 @@ impl PlaySession {
     /// The records of some rows as they are now.
     fn capture_rows(&self, world: &World, brushes: &[usize], things: &[usize]) -> (Value, Value) {
         let brushes = fio_par::map_range(brushes.len(), PARALLEL_MIN, |i| {
-            let mut rec = world.brushes.records[brushes[i]].clone();
-            unparked(&mut rec);
+            let rec = world.brushes.records[brushes[i]].clone();
             Value::Object(fio_world::saved_brush(rec))
         });
         let index = &self.index;
@@ -370,7 +350,6 @@ impl PlaySession {
             }
             let mut rec = world.thing_record(r);
             if let Some(props) = rec.get_mut("properties").and_then(Value::as_object_mut) {
-                unparked(props);
                 // A handle of this session's; kept by UUID (`capture_rust`).
                 props.remove("_aggro_target");
             }
@@ -1575,15 +1554,7 @@ impl PlaySession {
 fn overlay_thing(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) {
     let Some(r) = world.things.row(h) else { return };
     let live = &world.things.props[r];
-    // A save of a parked thing (Python's, on a streamed map): as unparked.
-    let mut plain;
-    let saved = if PARKED.iter().any(|(_, mark)| saved.contains_key(mark)) {
-        plain = saved.clone();
-        unparked(&mut plain);
-        &plain
-    } else {
-        saved
-    };
+    let saved = &*plain(saved);
     // A number that names a monster of another session names none here.
     let theirs = |k: &str, v: &Value| session_key(k) || (k == "_aggro_target" && !v.is_null());
     let differs = saved
@@ -1591,9 +1562,7 @@ fn overlay_thing(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) 
         .any(|(k, v)| !theirs(k, v) && live.get(k) != Some(v))
         || live.keys().any(|k| dropped(k, saved))
         || live.contains_key("_aggro_target")
-        || PARKED
-            .iter()
-            .any(|&p| parkable_differs(live, p, truthy(saved, p.0)));
+        || FLAGS.iter().any(|k| truthy(live, k) != truthy(saved, k));
     if !differs {
         return;
     }
@@ -1606,8 +1575,8 @@ fn overlay_thing(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) 
             }
         }
         live.retain(|k, _| !dropped(k, saved) && k != "_aggro_target");
-        for p in PARKED {
-            overlay_parkable(live, p, truthy(saved, p.0));
+        for k in FLAGS {
+            overlay_flag(live, k, truthy(saved, k));
         }
     }
     log.flush_one(world, o);
@@ -1619,14 +1588,7 @@ fn overlay_brush(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) 
     let Some(live) = world.brushes.record(h) else {
         return;
     };
-    let mut plain;
-    let saved = if saved.contains_key(PARKED[0].1) {
-        plain = saved.clone();
-        unparked(&mut plain);
-        &plain
-    } else {
-        saved
-    };
+    let saved = &*plain(saved);
     let whole = truthy(saved, "is_gravity_volume");
     let keys = || {
         doc::BRUSH_OVERLAY_KEYS
@@ -1647,7 +1609,7 @@ fn overlay_brush(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) 
         });
     let hidden = truthy(saved, "hidden");
     let differs = faces.is_some()
-        || parkable_differs(live, PARKED[0], hidden)
+        || truthy(live, "hidden") != hidden
         || keys().any(|k| match saved.get(k) {
             Some(v) => live.get(k) != Some(v),
             None => goes(k) && live.contains_key(k),
@@ -1669,7 +1631,7 @@ fn overlay_brush(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) 
                 None => {}
             }
         }
-        overlay_parkable(live, PARKED[0], hidden);
+        overlay_flag(live, "hidden", hidden);
         if let Some(faces) = faces {
             live.insert("gui_faces", faces);
         }
