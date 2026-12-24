@@ -93,10 +93,10 @@ median tick; the per-monster movement pass is serial.
 
 **Odd one:** Topdown_example (6 brushes, 10 things) spends 190-290 ms in
 `Scene::sync_entities`, on the UI thread. Its custom monster sprites are
-small (256 px), so decoding is not it. *Explained and fixed 2026-12-24:* a
-human's picture is put together from two, and that was done twice over (put
-together, written as a file for its size's sake, and read again) for all its
-views before the first was shown. See "Start-up", at the end.
+small (256 px), so decoding is not it. *2026-12-24:* pictures put together from
+two files (humans) are no longer made twice over, and scaling is quicker: 303 ->
+226 ms. The rest is still not explained. An ordinary start no longer waits for
+the views nobody sees yet ("Start-up", at the end).
 
 ## Findings, by what a player or mapper feels
 
