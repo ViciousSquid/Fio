@@ -1383,6 +1383,8 @@ pub struct Gfx {
     hd_set: advanced::Set,
     /// What went wrong on the card that nobody asked about.
     pub trouble: Arc<Trouble>,
+    /// The card was lost while Advanced was being made.
+    pub lost_to_advanced: bool,
     /// A failure of Advanced's asked for (advanced.rs).
     fault: Option<advanced::Fault>,
     /// Group 0's layout.
@@ -2505,6 +2507,7 @@ impl Gfx {
             news: None,
             hd_set: Default::default(),
             trouble,
+            lost_to_advanced: false,
             fault: Self::fault_asked(),
             view_layout: bgl,
             gui,

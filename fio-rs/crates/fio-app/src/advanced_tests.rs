@@ -32,10 +32,10 @@ fn app(tag: &str, map: &str, gfx: Gfx) -> crate::App {
 
 /// The 3D view as the next frame has it.
 fn picture(a: &mut crate::App) -> Vec<u8> {
-    let (cam, _) = crate::frame_camera(&a.scene);
     a.sync_scene();
     a.scene.textures.as_mut().unwrap().wait();
     a.sync_scene();
+    let (cam, _) = crate::frame_camera(&a.scene);
     let g = a.gfx.as_mut().unwrap();
     g.bench_3d(&[cam], 240, 160, true)
         .1
@@ -123,9 +123,22 @@ fn nothing_of_advanced_is_made_before_it_is_picked() {
     assert_eq!(held(g), classic, "none of it is left");
 }
 
+fn same(a: &[u8], b: &[u8], when: &str) {
+    let other = a
+        .chunks_exact(4)
+        .zip(b.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!((other, a.len()), (0, b.len()), "{when}: pixels that differ");
+}
+
 fn says(a: &crate::App) -> Vec<String> {
     let plain = a.ui.console.entries().iter().map(Entry::plain);
     plain.filter(|t| t.contains("Advanced")).collect()
+}
+
+fn g_news(a: &crate::App) -> bool {
+    a.gfx.as_ref().unwrap().news.is_none()
 }
 
 /// Each way Advanced can fail to be made: Classic's picture is what it was,
@@ -142,7 +155,7 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
         picture(&mut app(&(tag + "-want"), MAP, g))
     };
     if !first {
-        assert!(picture(&mut a) == want, "{fault:?}: as another draws it");
+        same(&picture(&mut a), &want, "as another draws it");
     }
     let g = a.gfx.as_mut().unwrap();
     g.fail_with(Some(fault));
@@ -166,13 +179,16 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
         assert!(g.trouble.said().is_some());
         let mut again = app("adv-again", MAP, open(None).unwrap());
         assert!(picture(&mut again) == want);
+        // (Told once, by who makes the graphics again.)
+        assert!(says(&a).is_empty() && g_news(&a), "{:?}", says(&a));
+        return;
     } else {
         assert!(
             g.trouble.said().is_none(),
             "{fault:?}: {:?}",
             g.trouble.said()
         );
-        assert!(picture(&mut a) == want, "{fault:?}: another picture");
+        same(&picture(&mut a), &want, "after the failure");
     }
     let said = says(&a);
     assert_eq!(said.len(), 1, "{fault:?}: {said:?}");
@@ -188,20 +204,20 @@ fn classic_goes_on(fault: Fault, first: bool, says_so: &str) {
 
 #[test]
 fn classic_goes_on_without_a_limit() {
-    classic_goes_on(Fault::Limit, true, "");
-    classic_goes_on(Fault::Limit, false, "");
+    classic_goes_on(Fault::Limit, true, "refused a part");
+    classic_goes_on(Fault::Limit, false, "refused a part");
 }
 
 #[test]
 fn classic_goes_on_without_a_feature() {
-    classic_goes_on(Fault::Feature, true, "");
-    classic_goes_on(Fault::Feature, false, "");
+    classic_goes_on(Fault::Feature, true, "refused a part");
+    classic_goes_on(Fault::Feature, false, "refused a part");
 }
 
 #[test]
 fn classic_goes_on_without_a_shader() {
-    classic_goes_on(Fault::Shader, true, "");
-    classic_goes_on(Fault::Shader, false, "");
+    classic_goes_on(Fault::Shader, true, "refused a part");
+    classic_goes_on(Fault::Shader, false, "refused a part");
 }
 
 #[test]
@@ -218,8 +234,8 @@ fn classic_goes_on_without_memory() {
 
 #[test]
 fn classic_goes_on_on_a_card_that_was_lost() {
-    classic_goes_on(Fault::Lost, true, "stopped answering");
-    classic_goes_on(Fault::Lost, false, "stopped answering");
+    classic_goes_on(Fault::Lost, true, "");
+    classic_goes_on(Fault::Lost, false, "");
 }
 
 /// A card that lacks one of Advanced's needs: it is not made at all, one line
@@ -251,7 +267,7 @@ fn a_card_without_its_needs_is_not_given_advanced() {
         let said = says(&a);
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains(why), "{said:?}");
-        assert!(picture(&mut a) == want, "{why}: another picture");
+        same(&picture(&mut a), &want, why);
     }
 }
 
@@ -323,4 +339,65 @@ fn a_device_is_asked_for_no_more_than_there_is() {
         .check_limits_with_fail_fn(&has, false, |name, asked, has| {
             panic!("{name}: {asked} of {has}")
         });
+}
+
+/// What the first switch to Advanced costs while Classic draws, on
+/// `SWITCH_MAP` (_SHOWCASE): `cargo test --release -p fio-app --bin fio-app
+/// -- the_first_switch --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn the_first_switch_to_advanced_timed() {
+    let Some(g) = open(None) else { return };
+    let map = std::env::var("SWITCH_MAP").unwrap_or("_SHOWCASE".into());
+    let mut a = app("adv-timed", &map, g);
+    let (cam, _) = crate::frame_camera(&a.scene);
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let frame = |a: &mut crate::App| {
+        let t = std::time::Instant::now();
+        a.sync_scene();
+        let synced = ms(t);
+        let g = a.gfx.as_mut().unwrap();
+        g.bench_3d(&[cam], 1280, 800, false);
+        (synced, ms(t))
+    };
+    for _ in 0..5 {
+        frame(&mut a);
+    }
+    a.gfx.as_ref().unwrap().later.make_all(2);
+    // (As though the first picture were long out.)
+    a.gfx.as_mut().unwrap().presented = Some((0.0, std::time::Instant::now()));
+    let middle = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let before = middle((0..9).map(|_| frame(&mut a).1).collect());
+    let t = std::time::Instant::now();
+    a.set_renderer(Renderer::Advanced, None);
+    let asked = ms(t);
+    let mut meanwhile = Vec::new();
+    while a.gfx.as_ref().unwrap().renderer() == Renderer::Classic {
+        let (synced, all) = frame(&mut a);
+        if a.gfx.as_ref().unwrap().renderer() == Renderer::Classic {
+            meanwhile.push(all);
+            continue;
+        }
+        let waited = ms(t) - all;
+        println!("{map}: a Classic frame {before:.0} ms; the switch itself {asked:.0} ms; {waited:.0} ms till Advanced drew, {} Classic frames of {:.0} ms in between (the longest {:.0})", meanwhile.len(), middle(meanwhile.clone()), meanwhile.iter().copied().fold(0.0, f64::max));
+        println!("its first frame {all:.0} ms, {synced:.0} of them before drawing");
+    }
+    let next: Vec<f64> = (0..9).map(|_| frame(&mut a).1).collect();
+    println!(
+        "the next {:.0} ms, a usual one {:.0}",
+        next[0],
+        middle(next[1..].to_vec())
+    );
+    a.set_renderer(Renderer::Classic, None);
+    frame(&mut a);
+    let t = std::time::Instant::now();
+    a.set_renderer(Renderer::Advanced, None);
+    println!(
+        "a second switch {:.0} ms, and its frame {:.0}",
+        ms(t),
+        frame(&mut a).1
+    );
 }

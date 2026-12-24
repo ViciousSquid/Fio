@@ -214,6 +214,9 @@ impl Gfx {
     /// too if it is made, else once it is. ([`Gfx::renderer`]: what draws
     /// now.)
     pub fn set_renderer(&mut self, r: Renderer) {
+        if self.trouble.said().is_some() {
+            return; // (nothing more is made on it)
+        }
         self.wanted = r;
         if r == Renderer::Classic {
             return self.show(r);
@@ -263,8 +266,9 @@ impl Gfx {
     /// has a terrain), or tell what was refused.
     pub(super) fn settle(&mut self, has_ground: bool) {
         let Some(a) = &mut self.advanced else { return };
-        // (A device lost says nothing where it is asked.)
-        if let Some(why) = a.later.refused().or_else(|| self.trouble.said()) {
+        // (A device lost says so here, not where something is asked of it.)
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        if let Some(why) = self.trouble.said().or_else(|| a.later.refused()) {
             return self.advanced_failed(&why);
         }
         // (Nobody who has no ground waits for them for his first picture.)
@@ -274,13 +278,13 @@ impl Gfx {
         }
         a.whole = a.later.ready(|_| true);
         let ready = a.whole || (!has_ground && a.later.ready(|name| !ground(name)));
+        if ready && self.renderer != Renderer::Advanced {
+            self.news = Some(Ok(()));
+        }
         self.show(match ready {
             true => Renderer::Advanced,
             false => Renderer::Classic,
         });
-        if ready && self.news.is_none() {
-            self.news = Some(Ok(()));
-        }
     }
 
     /// Wait until Advanced draws, if it is asked for, or cannot (at start:
@@ -300,12 +304,27 @@ impl Gfx {
         self.wanted = Renderer::Classic;
         self.show(Renderer::Classic);
         self.let_go();
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        if self.trouble.said().is_some() {
+            // The card is lost to Classic too: the app makes it all again,
+            // and tells it (`App::graphics_again`).
+            self.lost_to_advanced = true;
+            return;
+        }
         // (What a card lacks is said as a whole sentence already.)
         let here = self
             .advanced_unmet()
             .map(|why| fio_app::renderers::not_here(&why));
+        // (What wgpu or the driver said is for the log.)
+        let plain = match why == crate::later::FULL {
+            true => why,
+            false => "the graphics card or its driver refused a part of it",
+        };
+        if here.is_none() {
+            eprintln!("fio-app: Advanced was refused: {why}");
+        }
         self.news = Some(Err(here.unwrap_or_else(|| {
-            format!("The Advanced renderer could not be started: {why}. Classic is used.")
+            format!("The Advanced renderer could not be started: {plain}. Classic is used.")
         })));
     }
 

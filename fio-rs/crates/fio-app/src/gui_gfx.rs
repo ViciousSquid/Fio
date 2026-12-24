@@ -346,10 +346,13 @@ impl GuiPass {
     }
 
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: PictureKey, p: &Picture) {
-        let levels = mip_chain(p);
+        // (No wider than the card's pictures: `card::Classic`.)
+        let most = device.limits().max_texture_dimension_2d;
+        let mut levels = mip_chain(p);
+        levels.retain(|(w, h, _)| (*w).max(*h) <= most);
         let size = wgpu::Extent3d {
-            width: p.w,
-            height: p.h,
+            width: levels[0].0,
+            height: levels[0].1,
             depth_or_array_layers: 1,
         };
         if let Some(h) = self

@@ -233,11 +233,15 @@ impl Sky {
         p: &fio_app::sky::Panorama,
         size: u32,
     ) -> Held {
+        // (No wider than the card's pictures: `card::Classic`.)
+        let most = device.limits().max_texture_dimension_2d;
+        let (width, height, rgba) = fio_app::card::within(p.width, p.height, &p.rgba, most);
+        let size = size.min(most);
         let pano = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
             size: wgpu::Extent3d {
-                width: p.width,
-                height: p.height,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -249,11 +253,11 @@ impl Sky {
         });
         queue.write_texture(
             pano.as_image_copy(),
-            &p.rgba,
+            &rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(p.width * 4),
-                rows_per_image: Some(p.height),
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
             },
             pano.size(),
         );

@@ -578,7 +578,14 @@ impl App {
         self.gfx = Some(done.gfx);
         self.ui.render_ms = done.ms;
         self.frame_done(done.ms);
-        if let Some(msg) = done.panic {
+        // (A frame on a card that is lost fails first; then the card says so,
+        // and `redraw` sees to it.)
+        let lost = |g: &Gfx| {
+            let _ = g.device.poll(wgpu::PollType::Poll);
+            g.trouble.said().is_some()
+        };
+        let failed = done.panic.filter(|_| !self.gfx.as_ref().is_some_and(lost));
+        if let Some(msg) = failed {
             eprintln!("fio-app: a render frame failed: {msg}");
             let text = format!("A render frame failed: {msg}");
             self.ui.status.clone_from(&text);

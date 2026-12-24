@@ -97,7 +97,9 @@ impl App {
         let Some(window) = self.window.clone() else {
             return;
         };
-        let had = self.renderer;
+        // (Lost to it, or while it drew.)
+        let advanced = self.renderer == Renderer::Advanced
+            || self.gfx.as_ref().is_some_and(|g| g.lost_to_advanced);
         self.graphics_lost += 1;
         if self.graphics_lost > TRIES {
             return self.no_graphics(&format!("The graphics card failed again and again: {why}"));
@@ -126,11 +128,9 @@ impl App {
         self.scene_anew();
         self.tell_renderer(
             ToastLevel::Error,
-            match had {
-                Renderer::Advanced => {
-                    format!("The Advanced renderer stopped: {why}. Classic is used.")
-                }
-                Renderer::Classic => format!("The graphics were started again: {why}."),
+            match advanced {
+                true => format!("The Advanced renderer stopped: {why}. Classic is used."),
+                false => format!("The graphics were started again: {why}."),
             },
         );
     }

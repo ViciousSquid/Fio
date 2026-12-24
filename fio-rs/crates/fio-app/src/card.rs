@@ -8,6 +8,8 @@
 //! Advanced has no lesser forms: a card that lacks one of its needs is not
 //! offered it ([`crate::renderers::advanced_here`]).
 
+use std::borrow::Cow;
+
 /// What Fio would like: wgpu's own defaults, room for a big map's textures
 /// in one array, and as many textures at once as Advanced reads.
 pub fn wanted() -> wgpu::Limits {
@@ -134,7 +136,7 @@ pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<
 /// | layers than 64 | as many light cookies, frames of an animation and pictures of decals as fit |
 /// | layers than 48 | shadow maps for as many lights as fit, 6 layers each |
 /// | layers than a terrain's painted tiles | the tiles past them plain (as ever) |
-/// | texture width than a shadow map's or a view's | the map and the view no wider than that |
+/// | texture width than a shadow map's, a view's, a sky's or a screen's | each no wider than that |
 /// | textures at once than 16 | water without the reflections of fires and explosions |
 /// | than 15 | no fires, explosions, particles, blood |
 /// | than 13 | no fog volumes |
@@ -243,9 +245,39 @@ pub fn levels_for(mut mips: Vec<Vec<u8>>, mut side: u32, to: u32) -> Vec<Vec<u8>
     mips
 }
 
+/// A `width` x `height` picture (RGBA8), halved till neither side is more than
+/// `most`: the widest the card has.
+pub fn within(width: u32, height: u32, rgba: &[u8], most: u32) -> (u32, u32, Cow<'_, [u8]>) {
+    let (mut w, mut h, mut px) = (width, height, Cow::Borrowed(rgba));
+    while w.max(h) > most.max(1) {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut half = Vec::with_capacity((nw * nh * 4) as usize);
+        for (y, x) in (0..nh).flat_map(|y| (0..nw).map(move |x| (y, x))) {
+            for c in 0..4 {
+                let at = |x: u32, y: u32| {
+                    u32::from(px[((y.min(h - 1) * w + x.min(w - 1)) * 4 + c) as usize])
+                };
+                let (x, y) = (2 * x, 2 * y);
+                let sum = at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1);
+                half.push(((sum + 2) / 4) as u8);
+            }
+        }
+        (w, h, px) = (nw, nh, Cow::Owned(half));
+    }
+    (w, h, px)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_held_to_the_cards_width() {
+        let rgba: Vec<u8> = (0..8 * 4 * 4).map(|i| i as u8).collect();
+        assert!(matches!(within(8, 4, &rgba, 8), (8, 4, Cow::Borrowed(_))));
+        let (w, h, px) = within(8, 4, &rgba, 3);
+        assert_eq!((w, h, px.len()), (2, 1, 2 * 4));
+    }
 
     /// Over every limit there is, on adapters of several sizes: no more is
     /// asked for than the adapter has, and no less than is wanted where it

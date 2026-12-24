@@ -94,18 +94,23 @@ pub fn asked<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, St
     }
 }
 
+/// What is said when the card gives no more memory.
+pub const FULL: &str = "the graphics card's memory is full";
+
 /// What wgpu refused, in a line.
 pub fn plain(e: &wgpu::Error) -> String {
     match e {
-        wgpu::Error::OutOfMemory { .. } => "the graphics card's memory is full".into(),
+        wgpu::Error::OutOfMemory { .. } => FULL.into(),
         e => first_words(&e.to_string()),
     }
 }
 
 /// wgpu's errors tell where they came from first and what it was last: that,
-/// on one line.
+/// on one line. (Under a shader's comes a picture of the place, whose lines
+/// begin with no letter.)
 fn first_words(said: &str) -> String {
-    let lines = said.lines().map(str::trim).filter(|l| !l.is_empty());
+    let lines = said.lines().map(str::trim);
+    let lines = lines.filter(|l| l.starts_with(char::is_alphabetic));
     let last = lines.last().unwrap_or(said);
     last.chars().take(200).collect()
 }

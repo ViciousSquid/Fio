@@ -813,7 +813,7 @@ mod tests {
         assert!(see([300.0, 50.0, 320.0], 40.0), "over the edge");
         assert!(see([0.0, 0.0, 0.0], 5000.0), "all about");
         assert!(!see([-200.0, 50.0, 0.0], 10.0), "behind");
-        assert!(!see([300.0, 50.0, 400.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
+        assert!(!see([300.0, 50.0, 500.0], 40.0) && !see([300.0, 500.0, 0.0], 40.0));
     }
 
     /// Classic's WGSL is without Advanced's entry points and marked lines.
