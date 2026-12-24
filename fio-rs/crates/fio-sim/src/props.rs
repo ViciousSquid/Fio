@@ -94,15 +94,14 @@ fn is_barrel_model(path: &str) -> bool {
 
 /// The body `build_model_collision_brushes` + `register_body` make of one
 /// thing, or `None` when it is not a physics body.
-pub fn body_of(
-    kind: &str,
-    pos: [f64; 3],
-    props: &Map,
+fn body_of(
+    world: &World,
+    r: usize,
     assets: &mut Assets,
     bounds: &mut ModelBounds,
     collision: &mut ModelCollision,
 ) -> Option<BodyDesc> {
-    let (mut desc, placed) = body_parts(kind, pos, props, assets, bounds, collision)?;
+    let (mut desc, placed) = body_parts(world, r, assets, bounds, collision)?;
     desc.mesh = placed.and_then(|e| e.columns());
     Some(desc)
 }
@@ -120,13 +119,14 @@ fn body_kind(world: &World, r: usize) -> &str {
 /// [`body_of`] with its mesh not worked out yet: the body with no mesh, and
 /// the placed model (`placed_cache` entry) whose columns are its mesh.
 fn body_parts(
-    kind: &str,
-    pos: [f64; 3],
-    props: &Map,
+    world: &World,
+    r: usize,
     assets: &mut Assets,
     bounds: &mut ModelBounds,
     collision: &mut ModelCollision,
 ) -> Option<(BodyDesc, Option<Arc<crate::placed_cache::Entry>>)> {
+    let (kind, things) = (body_kind(world, r), &world.things);
+    let (pos, props) = (things.pos[r].to_array(), &things.props[r]);
     let model_path = props.get("model_path").filter(|v| v.truthy())?;
     let model_path = fio_logic::pystr::py_str(model_path);
     // Only a prop_physics is ever a body.
@@ -202,9 +202,8 @@ fn body_parts(
         linear_damping: float_or(props.get("linear_damping"), 0.08),
         solid: !truthy(props, "no_collision", true),
         physics_enabled: truthy(props, "physics_enabled", false),
-        inactive: truthy(props, "disabled", false) || truthy(props, "hidden", false),
-        // (By its record. One the streaming has parked: `flags_of`.)
-        tier: TIER_NEAR,
+        inactive: things.is_off(r),
+        tier: things.tier_of(r) as i8,
         mesh: None,
         faces: None,
     };
@@ -317,15 +316,7 @@ impl PropPhysics {
         // the bodies from them, in row order.
         bounds.collect();
         for r in 0..world.things.len() {
-            let t = &world.things;
-            body_of(
-                body_kind(world, r),
-                t.pos[r].to_array(),
-                &t.props[r],
-                assets,
-                &mut bounds,
-                &mut p.collision,
-            );
+            body_of(world, r, assets, &mut bounds, &mut p.collision);
         }
         bounds.read_asked(assets);
         // The bodies' placed meshes: kept from the last session, or worked
@@ -333,15 +324,7 @@ impl PropPhysics {
         p.collision.keep_placed = true;
         let mut bodies = Vec::new();
         for r in 0..world.things.len() {
-            let t = &world.things;
-            if let Some(parts) = body_parts(
-                body_kind(world, r),
-                t.pos[r].to_array(),
-                &t.props[r],
-                assets,
-                &mut bounds,
-                &mut p.collision,
-            ) {
+            if let Some(parts) = body_parts(world, r, assets, &mut bounds, &mut p.collision) {
                 bodies.push((r, parts));
             }
         }
@@ -916,15 +899,7 @@ impl PropPhysics {
         h: Handle,
     ) -> Option<usize> {
         let r = world.things.row(h)?;
-        let t = &world.things;
-        let desc = body_of(
-            body_kind(world, r),
-            t.pos[r].to_array(),
-            &t.props[r],
-            assets,
-            &mut self.bounds,
-            &mut self.collision,
-        )?;
+        let desc = body_of(world, r, assets, &mut self.bounds, &mut self.collision)?;
         let mut writes = std::mem::take(&mut self.writes);
         let row = self.soma.add_body(&desc, grid, &mut writes);
         self.soma.set_rest_callback(row, true);
@@ -952,15 +927,7 @@ impl PropPhysics {
             let Some(r) = world.things.row(h) else {
                 continue;
             };
-            let t = &world.things;
-            if let Some(d) = body_of(
-                body_kind(world, r),
-                t.pos[r].to_array(),
-                &t.props[r],
-                assets,
-                &mut self.bounds,
-                &mut self.collision,
-            ) {
+            if let Some(d) = body_of(world, r, assets, &mut self.bounds, &mut self.collision) {
                 descs.push(d);
                 self.note_mass(&world.things, r);
                 self.things.push(h);
@@ -1004,16 +971,7 @@ impl PropPhysics {
         for &h in present {
             let wants = !blown.contains(&h)
                 && world.things.row(h).is_some_and(|r| {
-                    let t = &world.things;
-                    body_of(
-                        body_kind(world, r),
-                        t.pos[r].to_array(),
-                        &t.props[r],
-                        assets,
-                        &mut self.bounds,
-                        &mut self.collision,
-                    )
-                    .is_some()
+                    body_of(world, r, assets, &mut self.bounds, &mut self.collision).is_some()
                 });
             match (has(self, h), wants) {
                 (true, false) => remove.push(h),
