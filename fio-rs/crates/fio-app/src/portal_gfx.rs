@@ -179,9 +179,9 @@ pub struct PortalPass {
     layout: wgpu::BindGroupLayout,
     /// The aperture quad (Classic, Advanced), the straddled screen, the
     /// shimmer.
-    quad: [wgpu::RenderPipeline; 2],
-    full: [wgpu::RenderPipeline; 2],
-    shimmer: [wgpu::RenderPipeline; 2],
+    quad: [crate::later::RenderPipeline; 2],
+    full: [crate::later::RenderPipeline; 2],
+    shimmer: [crate::later::RenderPipeline; 2],
     align: u64,
     ubuf: wgpu::Buffer,
     drawn: Vec<Drawn>,
@@ -192,8 +192,8 @@ impl PortalPass {
     /// view's groups 0..2; `clamp` whether the device draws depth-clamped
     /// (`DEPTH_CLIP_CONTROL`).
     pub fn new(
-        device: &wgpu::Device,
-        module: &wgpu::ShaderModule,
+        device: &crate::later::Device,
+        module: &crate::later::ShaderModule,
         groups: [&wgpu::BindGroupLayout; 3],
         formats: [wgpu::TextureFormat; 2],
         depth_format: wgpu::TextureFormat,
@@ -264,16 +264,16 @@ impl PortalPass {
                     blend,
                     depth: wgpu::DepthStencilState,
                     unclipped: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),

@@ -18,6 +18,9 @@ Fio, so they are left out (see "Not measured").
   commands and the Play tick, `fio_sim::runner`), the renderer
   (`fio-app/src/render_thread.rs`), audio output, and two `fio_par` pools: the
   work pool (all cores) and the background pool (`fio-bg`, cores - 1).
+* At start, beside all of that: `fio-gfx-start` opens the graphics card and
+  makes what is drawn with, and `fio-pipes-N` make render pipelines (see
+  "Done: the renderer made while the map is read", at the end).
 * In Play on a Big World map, `fio-paging` (`fio-sim::streaming::page_store`):
   writes parked objects' records to its file and reads them back, decoding on
   the background pool. The tick only sends and receives; what it needs and
@@ -523,3 +526,37 @@ rest had come. Figures: PERFORMANCE.md, "Start-up". Tests:
 the same bounds and 2D views, and the same triangles once they are switched on;
 what is loaded before what; the same ids as when all is asked for at once),
 `resample`, `splash`.
+
+## Done: the renderer made while the map is read (2026-12-24)
+
+The renderer used to be made on the main thread, whole, after the map, its
+pictures and its models, though it needs none of them.
+
+* `fio-gfx-start` (`fio-app/src/gfx_start.rs`) starts before the map is read:
+  instance, adapter, device, then `Gfx::make`: every layout, buffer and pass.
+  It waits only for the window's surface, which the main thread makes (macOS
+  wants window and surface there) and sends it; the thread hands the `Gfx`
+  back and ends. The adapter is asked for without a surface. wgpu takes the
+  first in its order that can draw to the surface, so if the first of all
+  can, it is the same one; if it cannot, or the thread failed, the main
+  thread makes the renderer as before (`Gfx::new`).
+* Pipelines are made late (`later.rs`). A pass describes them as it would to
+  wgpu and holds a `later::RenderPipeline`: a `OnceLock` and the description,
+  made by whoever needs it first. Two who need one at the same time: one
+  makes it, the other waits. What a pipeline is does not depend on who made
+  it, so neither does the picture.
+* `fio-pipes-N` make them ahead of use, in three calls: while the map is read,
+  what nearly every first picture draws with; once the window is there, the
+  rest of the renderer in use (the ground's only if the map has any); after
+  the first picture, on one thread, everything else, so that Play and the
+  other renderer find theirs made. Half the cores, four at most, for the
+  first two. They end before the program does (`later::Device::stop`).
+* A script's run (`--frames`, `--bench`, `--bench-suite`, `--play-audit`)
+  makes them all before its first frame and stops at one that fails, as
+  before; the measuring ones do not start the thread, whose work would be in
+  the map's figures.
+
+Tests: `later.rs` (made once by eight threads at a time; one that fails; one
+wgpu refuses, on a thread and where it is drawn with) and `gfx_start.rs`
+(every pipeline Fio has is made; the lists of names match the shaders).
+Figures: PERFORMANCE.md, "The renderer at start".
