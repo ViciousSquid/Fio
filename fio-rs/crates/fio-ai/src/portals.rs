@@ -148,7 +148,7 @@ impl MonsterAi {
         let tabled = self.table.rows_read != 0;
         self.sync(cx.world);
         // Who stands about an entrance, and who is not where the table has it.
-        let mut about = self.roll.waiting(Queue::Table).to_vec();
+        let mut about = self.roll.waiting(Queue::Displaced).to_vec();
         for (k, pair) in self.portal_sight.pairs.iter().enumerate() {
             let [w, h] = [pair.w2, pair.h2].map(|v| v + PORTAL_NEAR);
             let reach = (w * w + h * h + PORTAL_NEAR * PORTAL_NEAR).sqrt();

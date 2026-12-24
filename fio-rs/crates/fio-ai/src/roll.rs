@@ -203,6 +203,10 @@ pub struct Body {
 pub(crate) enum Queue {
     /// The table's columns, at its next gather.
     Table,
+    /// Of those, the ones the table has somewhere else, or on another side,
+    /// than they are: who looks for monsters by where the table has them does
+    /// not find these where they are filed.
+    Displaced,
     /// Who asks for a nearest enemy ([`MonsterAi::columns_for_asking`]).
     Asked,
     /// The sleepers a monster may wake.
@@ -212,7 +216,7 @@ pub(crate) enum Queue {
     /// What the dead leave behind (`fio_sim::monsters`).
     Left,
 }
-const QUEUES: usize = 5;
+const QUEUES: usize = 6;
 
 /// A row as it was when a nearest enemy was last asked for: where it is, and
 /// whether it is dead, hidden, there at all, and on which side.
@@ -227,6 +231,9 @@ pub struct Roll {
     facts: Vec<Fact>,
     /// The revision each fact was read at (`None`: to be read).
     read_at: Vec<Option<u32>>,
+    /// The navigation's mesh each goes by, if any (`crate::nav`); `None`
+    /// until it is looked for in its record as it is.
+    meshes: Vec<Option<Option<usize>>>,
     /// Out of the running world: parked, or its record is away.
     pub(crate) parked: Vec<bool>,
     noted: Vec<Noted>,
@@ -304,6 +311,11 @@ impl Roll {
         }
     }
 
+    /// Nobody waits in `queue` any more.
+    pub(crate) fn empty(&mut self, queue: Queue) {
+        while self.pop(queue).is_some() {}
+    }
+
     /// The next row of `queue`, taken out of it. (Last in, first out: who
     /// takes them in an order that matters sorts them.)
     pub(crate) fn pop(&mut self, queue: Queue) -> Option<usize> {
@@ -365,6 +377,23 @@ impl Roll {
         done
     }
 
+    /// The mesh `monster` was found to go by, if its record says what it did.
+    pub(crate) fn mesh_of(&self, world: &World, monster: Handle) -> Option<Option<usize>> {
+        let row = self.row(monster).filter(|&row| self.is_read(world, row))?;
+        self.meshes[row]
+    }
+
+    pub(crate) fn goes_by(&mut self, world: &World, monster: Handle, mesh: Option<usize>) {
+        if let Some(row) = self.row(monster).filter(|&row| self.is_read(world, row)) {
+            self.meshes[row] = Some(mesh);
+        }
+    }
+
+    /// Another navigation: its meshes are others.
+    pub(crate) fn forget_meshes(&mut self) {
+        self.meshes.fill(None);
+    }
+
     /// Give the journal its cursor back.
     pub fn detach(&mut self, world: &mut World) {
         if let Some(c) = self.cursor.take() {
@@ -384,11 +413,11 @@ impl MonsterAi {
     /// many, and some twice. (After [`MonsterAi::sync`].)
     pub fn standing_in(&self, lo: [f64; 2], hi: [f64; 2], mut f: impl FnMut(usize)) {
         self.roll.living.each(lo, hi, |h| {
-            if !self.roll.is_queued(Queue::Table, h.row as usize) {
+            if !self.roll.is_queued(Queue::Displaced, h.row as usize) {
                 f(h.row as usize);
             }
         });
-        for &row in self.roll.waiting(Queue::Table) {
+        for &row in self.roll.waiting(Queue::Displaced) {
             f(row as usize);
         }
     }
@@ -564,6 +593,8 @@ impl MonsterAi {
             column.clear();
             column.resize(n, 0);
         }
+        roll.meshes.clear();
+        roll.meshes.resize(n, None);
         roll.read_at.clear();
         roll.read_at.resize(n, None);
         roll.parked.clear();
@@ -604,6 +635,7 @@ impl MonsterAi {
                 fact.side = roll.side_id(&name);
             }
             roll.facts[row] = fact;
+            roll.meshes[row] = None;
             roll.read_at[row] = Some(revision);
             // (No number is never the widest; nor is one below none.)
             roll.widest_sight = roll.widest_sight.max(fact.sight);
@@ -644,6 +676,9 @@ impl MonsterAi {
             )
         {
             roll.tell(Queue::Table, row);
+            if !table.has(row, pos, parked, fact.side) {
+                roll.tell(Queue::Displaced, row);
+            }
         }
         if roll.noted[row] != (pos, fact.dead, hidden, !parked, fact.side) {
             roll.tell(Queue::Asked, row);

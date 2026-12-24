@@ -7,7 +7,7 @@
 
 use fio_world::fasthash::FastMap;
 
-type Cell = (i64, i64);
+type At = (i64, i64);
 
 /// One monster, as it is filed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,13 +21,28 @@ pub struct Here {
     pub hidden: bool,
 }
 
+/// Those in one cell.
+#[derive(Debug, Default)]
+struct Cell {
+    list: Vec<Here>,
+    /// Whether they are all of the first one's side.
+    one_side: bool,
+}
+
+impl Cell {
+    fn look(&mut self) {
+        let first = self.list.first().map(|h| h.side);
+        self.one_side = self.list.iter().all(|h| Some(h.side) == first);
+    }
+}
+
 /// Where a row is filed: its cell, and its place there.
-type Filed = Option<(Cell, u32)>;
+type Filed = Option<(At, u32)>;
 
 #[derive(Debug, Default)]
 pub struct Crowd {
     size: f64,
-    cells: FastMap<Cell, Vec<Here>>,
+    cells: FastMap<At, Cell>,
     filed: Vec<Filed>,
     len: usize,
 }
@@ -64,10 +79,10 @@ impl Crowd {
     /// As the row is filed.
     pub fn get(&self, row: usize) -> Option<&Here> {
         let (cell, at) = self.filed[row]?;
-        Some(&self.cells[&cell][at as usize])
+        Some(&self.cells[&cell].list[at as usize])
     }
 
-    fn cell(&self, x: f64, z: f64) -> Cell {
+    fn cell(&self, x: f64, z: f64) -> At {
         (
             (x / self.size).floor() as i64,
             (z / self.size).floor() as i64,
@@ -80,14 +95,20 @@ impl Crowd {
         let to = self.cell(here.pos[0], here.pos[2]);
         if let Some((cell, at)) = self.filed[row] {
             if cell == to {
-                self.cells.get_mut(&cell).expect("filed")[at as usize] = here;
+                let cell = self.cells.get_mut(&cell).expect("filed");
+                let was = std::mem::replace(&mut cell.list[at as usize], here);
+                if was.side != here.side {
+                    cell.look();
+                }
                 return;
             }
             self.take(row);
         }
-        let list = self.cells.entry(to).or_default();
-        list.push(here);
-        self.filed[row] = Some((to, list.len() as u32 - 1));
+        let cell = self.cells.entry(to).or_default();
+        let first = cell.list.first().map_or(here.side, |h| h.side);
+        cell.one_side = (cell.one_side || cell.list.is_empty()) && here.side == first;
+        cell.list.push(here);
+        self.filed[row] = Some((to, cell.list.len() as u32 - 1));
         self.len += 1;
     }
 
@@ -96,12 +117,15 @@ impl Crowd {
         let Some((cell, at)) = self.filed[row].take() else {
             return false;
         };
-        let list = self.cells.get_mut(&cell).expect("filed");
-        list.swap_remove(at as usize);
-        if let Some(moved) = list.get(at as usize) {
+        let from = self.cells.get_mut(&cell).expect("filed");
+        from.list.swap_remove(at as usize);
+        if let Some(moved) = from.list.get(at as usize) {
             self.filed[moved.row as usize] = Some((cell, at));
-        } else if list.is_empty() {
+        }
+        if from.list.is_empty() {
             self.cells.remove(&cell);
+        } else if !from.one_side {
+            from.look();
         }
         self.len -= 1;
         true
@@ -117,17 +141,17 @@ impl Crowd {
         // (More cells than there are filled ones: those, then.)
         let across = |a: i64, b: i64| b.saturating_sub(a).saturating_add(1).max(0) as u64;
         if across(a.0, b.0).saturating_mul(across(a.1, b.1)) > self.cells.len() as u64 {
-            for (&(x, z), list) in &self.cells {
+            for (&(x, z), cell) in &self.cells {
                 if a.0 <= x && x <= b.0 && a.1 <= z && z <= b.1 {
-                    list.iter().for_each(&mut f);
+                    cell.list.iter().for_each(&mut f);
                 }
             }
             return;
         }
         for x in a.0..=b.0 {
             for z in a.1..=b.1 {
-                if let Some(list) = self.cells.get(&(x, z)) {
-                    list.iter().for_each(&mut f);
+                if let Some(cell) = self.cells.get(&(x, z)) {
+                    cell.list.iter().for_each(&mut f);
                 }
             }
         }
@@ -147,11 +171,13 @@ impl Crowd {
 
     /// Outward from `at`, ring by ring of cells, `to` finding what it is after
     /// as it goes, while `more` says so: it is given how far away, at least,
-    /// whoever is in the next ring is.
+    /// whoever is in the next ring is. A cell all of a side that `skips` says
+    /// is passed over whole.
     pub fn outward<T>(
         &self,
         at: [f64; 3],
         to: &mut T,
+        skips: impl Fn(u32) -> bool,
         f: impl Fn(&mut T, &Here),
         more: impl Fn(&T, f64) -> bool,
     ) {
@@ -162,10 +188,12 @@ impl Crowd {
         let (x, z) = (at[0] - cx as f64 * self.size, at[2] - cz as f64 * self.size);
         let edge = x.min(z).min(self.size - x).min(self.size - z);
         let mut left = self.len;
-        let mut visit = |cell: Cell, to: &mut T| {
-            if let Some(list) = self.cells.get(&cell) {
-                left -= list.len();
-                list.iter().for_each(|h| f(to, h));
+        let mut visit = |cell: At, to: &mut T| {
+            if let Some(cell) = self.cells.get(&cell) {
+                left -= cell.list.len();
+                if !(cell.one_side && skips(cell.list[0].side)) {
+                    cell.list.iter().for_each(|h| f(to, h));
+                }
             }
             left > 0
         };
@@ -239,6 +267,7 @@ mod tests {
             crowd.outward(
                 [x, 0.0, z],
                 &mut best,
+                |_| false,
                 |best, h| *best = best.min(far(&[h.pos[0], h.pos[2]])),
                 |best, least| least <= *best,
             );

@@ -28,6 +28,8 @@ mod rest;
 pub mod rng;
 pub mod roll;
 pub mod saved;
+#[cfg(test)]
+mod standing_tests;
 pub mod state;
 pub mod supplies;
 pub mod table;

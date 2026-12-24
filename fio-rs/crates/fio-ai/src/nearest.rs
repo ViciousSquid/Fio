@@ -35,12 +35,16 @@ impl Best {
         }
     }
 
-    /// (NaN and infinity are never taken.)
+    /// `row`, at `pos`, if it is nearer and `counts`: which is asked only then,
+    /// as few are. (NaN and infinity are never taken.)
     #[inline]
-    pub fn offer(&mut self, pos: [f64; 3], row: u32) {
-        let [dx, dy, dz] = [0, 1, 2].map(|a| self.at[a] - pos[a] as f32);
+    pub fn offer(&mut self, pos: [f64; 3], row: u32, counts: impl FnOnce() -> bool) {
+        let dx = self.at[0] - pos[0] as f32;
+        let dy = self.at[1] - pos[1] as f32;
+        let dz = self.at[2] - pos[2] as f32;
         let d = (dx * dx + dy * dy) + dz * dz;
-        if d < f32::INFINITY && (d < self.d || (d == self.d && row < self.row)) {
+        let nearer = d < self.d || (d == self.d && row < self.row);
+        if nearer && d < f32::INFINITY && counts() {
             (self.d, self.row) = (d, row);
         }
     }
@@ -127,14 +131,13 @@ mod tests {
             crowd.outward(
                 pos[r],
                 &mut best,
+                |_| false,
                 |best, h| {
                     let whom = Whom::Monster {
                         side: side[h.row as usize],
                         non_hostile: h.non_hostile,
                     };
-                    if hostile(side[r], whom) {
-                        best.offer(h.pos, h.row);
-                    }
+                    best.offer(h.pos, h.row, || hostile(side[r], whom));
                 },
                 |best, least| best.reaches(least),
             );

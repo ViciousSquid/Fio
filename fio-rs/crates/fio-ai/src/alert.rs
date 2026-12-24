@@ -442,30 +442,27 @@ impl MonsterAi {
         near.clear();
         let (t, roll) = (&self.table, &self.roll);
         let r_sq = radius * radius;
+        let tabled = t.rows_read != 0;
         let mut offer = |row: usize, pos: [f64; 3]| {
-            let [dx, dy, dz] = [0, 1, 2].map(|a| pos[a] - centre[a]);
+            let (dx, dy, dz) = (pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]);
             let dist_sq = (dx * dx + dy * dy) + dz * dz;
-            if dist_sq <= r_sq {
+            if dist_sq <= r_sq && (!tabled || t.awake[row] && t.is_live(row)) {
                 near.push((row, dist_sq));
             }
         };
-        let tabled = t.rows_read != 0;
         roll.living.near(centre, radius, |h| {
             let row = h.row as usize;
             if !tabled {
                 offer(row, h.pos);
-            } else if !roll.is_queued(Queue::Table, row) {
+            } else if !roll.is_queued(Queue::Displaced, row) {
                 offer(row, t.pos[row]);
             }
         });
         if tabled {
             // (Those that are not where the table has them.)
-            for &row in roll.waiting(Queue::Table) {
+            for &row in roll.waiting(Queue::Displaced) {
                 offer(row as usize, t.pos[row as usize]);
             }
-            near.retain(|&(row, _)| {
-                t.awake[row] && !(t.dead[row] || t.hidden[row] || t.disabled[row] || t.parked[row])
-            });
         }
         near.retain(|&(row, _)| {
             let m = roll.monsters()[row];
@@ -473,6 +470,12 @@ impl MonsterAi {
         });
         near.sort_unstable_by_key(|n| n.0);
         self.alerts.near = near;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn who_is_near(&mut self, cx: &mut Cx, at: [f64; 3], radius: f64) -> Vec<usize> {
+        self.awake_near(cx, at, radius, None, |_, _| false);
+        self.alerts.near.iter().map(|n| n.0).collect()
     }
 
     /// `props.get('awake', False)`, none of `dead`, `hidden`, `disabled`
@@ -1109,7 +1112,7 @@ impl MonsterAi {
         let here = pos64(cx.world, monster);
         let mut near: Vec<(u32, Handle, [f64; 3])> = Vec::new();
         self.alerts.lying.near(here, MONSTER_SIGHT_RANGE, |b| {
-            let [dx, dy, dz] = [0, 1, 2].map(|a| b.pos[a] - here[a]);
+            let (dx, dy, dz) = (b.pos[0] - here[0], b.pos[1] - here[1], b.pos[2] - here[2]);
             let body = self.roll.monsters()[b.row as usize];
             let far = dx * dx + dy * dy + dz * dz > MONSTER_SIGHT_RANGE * MONSTER_SIGHT_RANGE;
             if !far && body != monster {

@@ -178,6 +178,7 @@ impl MonsterAi {
     pub(crate) fn sleeps(&mut self, row: usize) {
         if let Some(&here) = self.roll.living.get(row) {
             self.sleepers.put(here, self.pace.list_of(row));
+            self.table.keeps(row);
             self.pace.rest(row);
         }
     }
@@ -186,6 +187,7 @@ impl MonsterAi {
     pub(crate) fn lies(&mut self, grid: &SpatialGrid, row: usize, at: [f64; 3]) {
         if !grid.moving_over(at[0], at[2]) {
             self.laid.rows.push(row as u32);
+            self.table.keeps(row);
             self.pace.rest(row);
         }
     }

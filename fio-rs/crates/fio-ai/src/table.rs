@@ -92,6 +92,30 @@ const UNCODED: i32 = i32::MIN;
 pub const TARGET_NONE: i32 = -2;
 pub const TARGET_PLAYER: i32 = -1;
 
+/// The ground last found under a monster.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Floor {
+    /// Where it stood then, and the grid's [`fio_physics::SpatialGrid::still`]:
+    /// while neither has changed it is what it was.
+    pub at: [f32; 3],
+    pub still: u64,
+    /// NaN: none.
+    pub ground: f64,
+    /// It is the terrain's.
+    pub hill: bool,
+}
+
+impl Default for Floor {
+    fn default() -> Self {
+        Floor {
+            at: [f32::NAN; 3],
+            still: u64::MAX,
+            ground: f64::NAN,
+            hill: false,
+        }
+    }
+}
+
 /// The dense columns over the live monster list.
 #[derive(Clone, Debug, Default)]
 pub struct MonsterTable {
@@ -142,11 +166,14 @@ pub struct MonsterTable {
     pub fired: Vec<bool>,
     /// Where an awake one stood, in `f32`, as the tick's pass began.
     pub(crate) stood: Vec<[f32; 3]>,
+    pub(crate) floor: Vec<Floor>,
     /// The `g_*` columns (see [`GRow`]).
     pub g: Vec<GRow>,
 
     /// Rows whose own columns of a tick (`target` to `fired`) were written.
     used: Vec<u32>,
+    /// By row: it is at rest since, and they say what they would say again.
+    kept: Vec<bool>,
     /// Rows written since gravity volumes were last asked about.
     pub(crate) gathered: Vec<u32>,
     /// Rows moved since bodies last met them (`fio_sim::monster_physics`),
@@ -202,6 +229,8 @@ impl MonsterTable {
         self.ray_cast.resize(cap, false);
         self.fired.resize(cap, false);
         self.stood.resize(cap, [0.0; 3]);
+        self.floor.resize(cap, Floor::default());
+        self.kept.resize(cap, false);
         self.g.resize(cap, GRow::default());
     }
 
@@ -210,6 +239,7 @@ impl MonsterTable {
     /// others are written when it is gathered: every one of them has changed.
     pub(crate) fn follow(&mut self, monsters: &[Handle], from: &[Option<usize>]) {
         let n = monsters.len();
+        self.kept.fill(false);
         self.reset_used();
         self.resize(n);
         let kept: Vec<GRow> = from
@@ -219,6 +249,7 @@ impl MonsterTable {
         let end = n.max(self.count);
         self.g[..end].fill(GRow::default());
         self.g[..n].copy_from_slice(&kept);
+        self.floor.fill(Floor::default());
         self.gathered.clear();
         self.moved.clear();
         self.is_moved.fill(false);
@@ -246,6 +277,12 @@ impl MonsterTable {
             && (self.dead[row], self.awake[row]) == (dead, awake)
             && (self.hidden[row], self.disabled[row], self.parked[row])
                 == (hidden, disabled, parked)
+    }
+
+    /// Whether the row's monster is where, and on the side, the table has it.
+    #[inline]
+    pub(crate) fn has(&self, row: usize, pos: [f64; 3], parked: bool, side: u32) -> bool {
+        self.pos[row] == pos && self.parked[row] == parked && self.side[row] == side
     }
 
     /// The row's `pos` as Python's `float32`.
@@ -319,17 +356,36 @@ impl MonsterTable {
         self.used.push(row as u32);
     }
 
+    /// The row is at rest from here on: what its columns of this tick say
+    /// stands until it is gone over again.
+    pub(crate) fn keeps(&mut self, row: usize) {
+        self.kept[row] = true;
+    }
+
+    /// These rows are gone over this tick.
+    pub(crate) fn goes_over(&mut self, rows: &[u32]) {
+        for &row in rows {
+            self.kept[row as usize] = false;
+        }
+    }
+
     /// The columns that are a tick's own, as they were before any had one.
     fn reset_used(&mut self) {
-        for row in self.used.drain(..) {
+        let mut used = std::mem::take(&mut self.used);
+        used.retain(|&row| {
             let row = row as usize;
+            if self.kept[row] {
+                return true;
+            }
             self.target[row] = TARGET_NONE;
             self.dist_sq[row] = 0.0;
             self.ground_y[row] = f64::NAN;
             self.mode[row] = MODE_SKIPPED;
             self.ray_cast[row] = false;
             self.fired[row] = false;
-        }
+            false
+        });
+        self.used = used;
         self.rays_cast = 0;
         self.python_rows = 0;
     }
@@ -435,6 +491,7 @@ impl MonsterAi {
             t.write(row, self.roll.fact(row));
             teams_same &= t.side[row] == side && t.team[row] != UNCODED;
         }
+        self.roll.empty(Queue::Displaced);
         let t = &mut self.table;
         t.rows_read = t.count;
         t.reset_used();
@@ -543,12 +600,12 @@ impl MonsterAi {
         let hi = [0, 2].map(|a| start[a].max(end[a]) + pad);
         roll.living.each(lo, hi, |h| {
             let row = h.row as usize;
-            if !h.hidden && !roll.is_queued(Queue::Table, row) {
+            if !h.hidden && !roll.is_queued(Queue::Displaced, row) {
                 meet(row);
             }
         });
         // Those that are not where the table has them.
-        for &row in roll.waiting(Queue::Table) {
+        for &row in roll.waiting(Queue::Displaced) {
             if roll.living.get(row as usize).is_some_and(|h| !h.hidden) {
                 meet(row as usize);
             }

@@ -34,19 +34,20 @@ use fio_world::{Handle, World};
 
 use crate::blow::{lands, Blow};
 use crate::constants::*;
+use crate::crowd::Here;
 use crate::debug::name_of;
 use crate::host::{MonsterHost, PlayerView, ProjectileSpawn, MONSTER_KIND};
 use crate::nearest::Best;
 use crate::portal_sight::PortalSight;
 use crate::portals::{mouth_clear, ShotLegs, Wall};
 use crate::projectile::owner_handle;
-use crate::props::{get_f64_or, hostile, py_eq, py_int, truthy, Whom};
+use crate::props::{get_f64_or, hostile, py_eq, py_int, truthy, Side, Whom};
 use crate::rest::{Laid, Sleepers, Stirred};
 use crate::roll::{side, Aggro, Queue, Roll, NO_SIDE};
 use crate::state::{MonsterState, StuckRec};
 use crate::table::{
-    MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH, MODE_WAITING,
-    TARGET_NONE, TARGET_PLAYER,
+    Floor, MonsterTable, MODE_ASLEEP, MODE_CHASE, MODE_DEAD, MODE_SCALAR, MODE_SEARCH,
+    MODE_WAITING, TARGET_NONE, TARGET_PLAYER,
 };
 use crate::terrain;
 
@@ -277,6 +278,8 @@ pub struct MonsterAi {
     pub(crate) knockback: Vec<(Handle, f64, f64)>,
     /// `_chase_stuck` (insertion order).
     pub(crate) chase_stuck: Vec<(Handle, StuckRec)>,
+    /// Who is in it.
+    pub(crate) is_stuck: HashSet<Handle>,
     pub flyer_floor_checks: u64,
     /// `_path_nodes()`'s cache: (thing count, the PathNodes).
     pub(crate) path_nodes: Option<(usize, Vec<Handle>)>,
@@ -531,6 +534,7 @@ impl MonsterAi {
         let mut steps = std::mem::take(&mut self.steps);
         self.pace.choose(cx.world, self.roll.monsters(), &mut steps);
         self.roll.rows_looked_at += steps.len() as u64;
+        self.table.goes_over(&steps);
         self.steps = steps;
     }
 
@@ -738,6 +742,7 @@ impl MonsterAi {
                 awake_rows.push(row);
             } else if t.triggered[row] {
                 t.uses(row, MODE_WAITING);
+                t.keeps(row);
                 self.pace.rest(row);
             } else if !t.wake_on_sight[row] {
                 self.scalar[row] = true;
@@ -1036,48 +1041,62 @@ impl MonsterAi {
             s.x.clear();
             s.y.clear();
             s.z.clear();
+            // (One that stands where it stood knows the ground under it.)
+            let still = cx.grid.still();
+            let mut asked: Vec<usize> = Vec::new();
             for (i, &row) in rows.iter().enumerate() {
-                if !self.table.flying[row] {
+                let known = &self.table.floor[row];
+                if !self.table.flying[row] && !(known.still == still && known.at == p32[i]) {
                     s.x.push(p32[i][0] as f64);
                     s.y.push(p32[i][1] as f64 + 10.0);
                     s.z.push(p32[i][2] as f64);
+                    asked.push(i);
                 }
             }
-            if !s.x.is_empty() {
+            if !asked.is_empty() {
                 let (ground, on_terrain) = terrain::ground_under_batch(cx.grid, &s.x, &s.z, &s.y);
-                let mut j = 0;
-                for (i, &row) in rows.iter().enumerate() {
-                    if self.table.flying[row] {
-                        continue;
+                for (j, &i) in asked.iter().enumerate() {
+                    // (Under what moves it is asked for again.)
+                    let moving = cx.grid.moving_over(s.x[j], s.z[j]);
+                    self.table.floor[rows[i]] = Floor {
+                        at: p32[i],
+                        still: if moving { u64::MAX } else { still },
+                        ground: ground[j],
+                        hill: on_terrain.get(j).copied().unwrap_or(false),
+                    };
+                }
+            }
+            for (i, &row) in rows.iter().enumerate() {
+                if self.table.flying[row] {
+                    continue;
+                }
+                let Floor {
+                    ground: g, hill, ..
+                } = self.table.floor[row];
+                self.table.ground_y[row] = g;
+                let y = p32[i][1] as f64;
+                let half = self.table.sprite_height[row] / 2.0;
+                if g.is_nan() {
+                    continue;
+                }
+                let foot = y - half;
+                let (stands, rest) = terrain::stands(foot, vel[i], g, hill);
+                if !stands {
+                    let delta = self.pace.delta(row);
+                    let mut fv = (vel[i] + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
+                    let mut new_foot = foot + fv * delta;
+                    if new_foot <= g {
+                        new_foot = g;
+                        fv = 0.0;
                     }
-                    let g = ground[j];
-                    let hill = on_terrain.get(j).copied().unwrap_or(false);
-                    j += 1;
-                    self.table.ground_y[row] = g;
-                    let y = p32[i][1] as f64;
-                    let half = self.table.sprite_height[row] / 2.0;
-                    if g.is_nan() {
-                        continue;
+                    gravity_y[i] = new_foot + half;
+                    vel[i] = fv;
+                } else {
+                    let desired = g + half;
+                    if (y - desired).abs() > rest {
+                        gravity_y[i] = desired;
                     }
-                    let foot = y - half;
-                    let (stands, rest) = terrain::stands(foot, vel[i], g, hill);
-                    if !stands {
-                        let delta = self.pace.delta(row);
-                        let mut fv = (vel[i] + cx.gravity * delta).max(MONSTER_TERMINAL_VEL);
-                        let mut new_foot = foot + fv * delta;
-                        if new_foot <= g {
-                            new_foot = g;
-                            fv = 0.0;
-                        }
-                        gravity_y[i] = new_foot + half;
-                        vel[i] = fv;
-                    } else {
-                        let desired = g + half;
-                        if (y - desired).abs() > rest {
-                            gravity_y[i] = desired;
-                        }
-                        vel[i] = 0.0;
-                    }
+                    vel[i] = 0.0;
                 }
             }
         }
@@ -1409,9 +1428,11 @@ impl MonsterAi {
             }
             let mut at = 0;
             // (Those begun this tick are behind the ones it began with.)
-            self.chase_stuck.retain(|_| {
+            let is_stuck = &mut self.is_stuck;
+            self.chase_stuck.retain(|(h, _)| {
                 at += 1;
-                stuck_row.get(at - 1) != Some(&NO_ROW)
+                let stays = stuck_row.get(at - 1) != Some(&NO_ROW);
+                stays || !is_stuck.remove(h)
             });
         }
 
@@ -1573,6 +1594,7 @@ impl MonsterAi {
                     };
                     rec.blocked(self.pace.steps(self.pace.delta(row)));
                     self.chase_stuck.push((self.table.monsters[row], rec));
+                    self.is_stuck.insert(self.table.monsters[row]);
                 }
                 continue;
             }
@@ -1599,7 +1621,7 @@ impl MonsterAi {
     }
 
     pub(crate) fn chase_stuck_pop(&mut self, h: Handle) {
-        if !self.chase_stuck.is_empty() {
+        if self.is_stuck.remove(&h) {
             self.chase_stuck.retain(|e| e.0 != h);
         }
     }
@@ -1974,7 +1996,9 @@ impl MonsterAi {
                         self.chase_stuck_pop(thing);
                     }
                     Some(direction) if dir_len > 0.001 => {
-                        let rec = self.chase_stuck.iter().find(|e| e.0 == thing).map(|e| e.1);
+                        let stuck = self.is_stuck.contains(&thing);
+                        let rec = self.chase_stuck.iter().find(|e| stuck && e.0 == thing);
+                        let rec = rec.map(|e| e.1);
                         let out = self.stuck_step(
                             cx,
                             thing,
@@ -1989,6 +2013,7 @@ impl MonsterAi {
                         self.chase_stuck_pop(thing);
                         if let Some(rec) = out.rec {
                             self.chase_stuck.push((thing, rec));
+                            self.is_stuck.insert(thing);
                         }
                         if let Some(moved) = out.moved {
                             let moved = self.landed(cx, thing, flying, thing_pos, moved);
@@ -2414,35 +2439,22 @@ impl MonsterAi {
     /// The nearest living enemy of the monster in `row` within `range`, the
     /// first of those as near, all of them where the table has them. (After
     /// a [`MonsterAi::sync`].)
-    fn nearest_of(&self, row: usize, range: f64) -> Option<usize> {
+    pub(crate) fn nearest_of(&self, row: usize, range: f64) -> Option<usize> {
         let t = &self.table;
-        let mut best = Best::within(t.pos[row], range);
         let me = side(t.side[row]);
-        // (Those that are not where the table has them are asked apart.)
-        self.roll.living.outward(
-            t.pos[row],
-            &mut best,
-            |best, h| {
-                let whom = Whom::Monster {
-                    side: side(h.side),
-                    non_hostile: h.non_hostile,
-                };
-                let moved = self.roll.is_queued(Queue::Table, h.row as usize);
-                if !h.hidden && !moved && hostile(me, whom) {
-                    best.offer(h.pos, h.row);
-                }
-            },
-            |best, least| best.reaches(least),
-        );
+        // (Those that are not as the table has them are asked apart.)
+        let mut best = self.nearest_from(t.pos[row], me, range, |h| {
+            !self.roll.is_queued(Queue::Table, h.row as usize)
+        });
         for &r in self.roll.waiting(Queue::Table) {
             let o = r as usize;
             let whom = Whom::Monster {
                 side: side(t.side[o]),
                 non_hostile: t.non_hostile[o],
             };
-            if !(t.dead[o] || t.hidden[o] || t.parked[o]) && hostile(me, whom) {
-                best.offer(t.pos[o], r);
-            }
+            best.offer(t.pos[o], r, || {
+                !(t.dead[o] || t.hidden[o] || t.parked[o]) && hostile(me, whom)
+            });
         }
         best.row()
     }
@@ -2451,24 +2463,37 @@ impl MonsterAi {
     /// of them where the World has them.
     pub(crate) fn nearest_now(&self, world: &World, row: usize, range: f64) -> Option<usize> {
         let h = self.roll.monsters()[row];
-        let at = pos64(world, h);
         let me = side(self.fact(world, h).side);
+        let other = |h: &Here| h.row as usize != row;
+        self.nearest_from(pos64(world, h), me, range, other).row()
+    }
+
+    /// The nearest to `at` of the living whom `me` goes for, and of whom `f`
+    /// is so.
+    fn nearest_from(
+        &self,
+        at: [f64; 3],
+        me: Side<u32>,
+        range: f64,
+        f: impl Fn(&Here) -> bool,
+    ) -> Best {
+        let foe = |side_of: u32, non_hostile: bool| {
+            let side = side(side_of);
+            hostile(me, Whom::Monster { side, non_hostile })
+        };
         let mut best = Best::within(at, range);
         self.roll.living.outward(
             at,
             &mut best,
+            |side| !foe(side, false),
             |best, h| {
-                let whom = Whom::Monster {
-                    side: side(h.side),
-                    non_hostile: h.non_hostile,
-                };
-                if !h.hidden && h.row as usize != row && hostile(me, whom) {
-                    best.offer(h.pos, h.row);
-                }
+                best.offer(h.pos, h.row, || {
+                    !h.hidden && foe(h.side, h.non_hostile) && f(h)
+                });
             },
             |best, least| best.reaches(least),
         );
-        best.row()
+        best
     }
 
     /// `_find_monster_in_crossfire(shooter, ray_start, ray_end)`.
