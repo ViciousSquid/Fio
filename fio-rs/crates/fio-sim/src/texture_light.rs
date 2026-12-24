@@ -11,13 +11,17 @@
 //! times `colour_gain`, tinted by its own colour or the sky cycle's). A
 //! picture is measured once for the whole process. The colours are written
 //! through the session's write log, which puts the authored ones back at Stop.
+//! A light is looked at when its picture's next frame is due or its tint
+//! changes; one lit by a still, once.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fio_json::{Map, Value};
+use fio_logic::due::Due;
 use fio_math::det;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -69,6 +73,18 @@ pub fn frame_at(ends: &[f64], clock: f64) -> usize {
             ends.partition_point(|e| *e <= t).min(ends.len() - 1)
         }
         _ => 0,
+    }
+}
+
+/// When [`frame_at`] may next give another frame than it does at `clock`; a
+/// hair early, never late.
+fn next_frame(ends: &[f64], clock: f64) -> f64 {
+    match ends.last() {
+        Some(&last) if ends.len() > 1 && last > 0.0 => {
+            let left = ends[frame_at(ends, clock)] - clock.max(0.0) % last;
+            clock + left - 1e-9 * (1.0 + clock.abs())
+        }
+        _ => f64::INFINITY,
     }
 }
 
@@ -378,6 +394,15 @@ struct Follower {
 pub struct TextureLights {
     pub clock: f64,
     lights: Vec<Follower>,
+    /// When each light's picture shows its next frame.
+    due: Due,
+    of: FastMap<Handle, u32>,
+    /// The lights with a new tint.
+    tinted: Vec<u64>,
+    /// Scratch.
+    now: Vec<u64>,
+    /// How many lights have been looked at.
+    pub looked: u64,
 }
 
 impl TextureLights {
@@ -410,7 +435,23 @@ impl TextureLights {
                 })
             })
             .collect();
-        TextureLights { clock: 0.0, lights }
+        let mut out = TextureLights {
+            lights,
+            ..Default::default()
+        };
+        out.of = out
+            .lights
+            .iter()
+            .zip(0..)
+            .map(|(f, i)| (f.thing, i))
+            .collect();
+        out.look_at_all();
+        out
+    }
+
+    fn look_at_all(&mut self) {
+        self.due.clear();
+        (0..self.lights.len() as u64).for_each(|i| self.due.push(f64::NEG_INFINITY, i));
     }
 
     /// The things that follow a picture (`follows`): the sky cycle tints
@@ -421,8 +462,9 @@ impl TextureLights {
 
     /// `set_tint(thing, colour)`.
     pub fn set_tint(&mut self, thing: Handle, colour: [f64; 3]) {
-        if let Some(f) = self.lights.iter_mut().find(|f| f.thing == thing) {
-            f.tint = colour.map(|c| c.clamp(0.0, 255.0));
+        if let Some(&i) = self.of.get(&thing) {
+            self.lights[i as usize].tint = colour.map(|c| c.clamp(0.0, 255.0));
+            self.tinted.push(i.into());
         }
     }
 
@@ -434,7 +476,21 @@ impl TextureLights {
 
     /// `refresh()`: write the colours that changed.
     pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
-        for f in &mut self.lights {
+        let mut now = std::mem::take(&mut self.now);
+        if self.due.take(self.clock, &mut now) {
+            for &i in &now {
+                let ends = &self.lights[i as usize].frames.ends;
+                self.due.push(next_frame(ends, self.clock), i);
+            }
+        }
+        if !self.tinted.is_empty() {
+            now.append(&mut self.tinted);
+            now.sort_unstable();
+            now.dedup();
+        }
+        self.looked += now.len() as u64;
+        for &i in &now {
+            let f = &mut self.lights[i as usize];
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
             if f.written == Some(colour) {
                 continue;
@@ -443,6 +499,17 @@ impl TextureLights {
             writes.write_keys(world, ObjectRef::Thing(f.thing), &["colour"], true, |m| {
                 m.insert("colour", list(colour));
             });
+        }
+        self.now = now;
+        if cfg!(debug_assertions) {
+            for f in &self.lights {
+                let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
+                assert_eq!(
+                    f.written,
+                    Some(colour),
+                    "a frame came and its light was not looked at"
+                );
+            }
         }
     }
 
@@ -503,6 +570,39 @@ impl TextureLights {
         for f in &mut self.lights {
             f.written = None;
         }
+        self.look_at_all();
         self.refresh(world, writes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_is_never_missed_between_two_looks() {
+        // However the clock comes to run (ticks added up, a restored save),
+        // the frame is another only at or after the time it was said to be.
+        for ends in [
+            vec![0.1],
+            vec![0.1, 0.2, 0.3],
+            vec![0.02, 0.07, 1.3, 1.3000001],
+            vec![0.0, 0.0],
+        ] {
+            for from in [0.0, 0.013, 1234.5, 1.0e6] {
+                let mut clock: f64 = from;
+                let (mut shown, mut due) = (frame_at(&ends, clock), next_frame(&ends, clock));
+                let mut looks = 0;
+                for _ in 0..20_000 {
+                    clock += 1.0 / 60.0;
+                    if due <= clock {
+                        looks += 1;
+                        (shown, due) = (frame_at(&ends, clock), next_frame(&ends, clock));
+                    }
+                    assert_eq!(shown, frame_at(&ends, clock), "{ends:?} at {clock}");
+                }
+                assert!(ends.len() > 2 || looks == 0);
+            }
+        }
     }
 }

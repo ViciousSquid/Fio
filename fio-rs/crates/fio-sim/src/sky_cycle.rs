@@ -822,6 +822,12 @@ pub struct SkyCycleRuntime {
     matches: Vec<Vec<Option<usize>>>,
     /// Per driven light: the `(colour, intensity)` last written.
     written: Vec<Option<([f64; 3], f64)>>,
+    /// The clock of the moment shown, and where between which keyframes the
+    /// lights were last set: while it is the same they are right.
+    shown: Option<u64>,
+    lit: Option<(usize, usize, u64)>,
+    /// How many lights have been looked at.
+    pub looked: u64,
     skies: Vec<String>,
     hd_base: Map,
     /// The lights that follow a picture (`texture_light_runtime.follows`):
@@ -844,6 +850,9 @@ impl Default for SkyCycleRuntime {
             lights: Vec::new(),
             matches: Vec::new(),
             written: Vec::new(),
+            shown: None,
+            lit: None,
+            looked: 0,
             skies: Vec::new(),
             hd_base: Map::new(),
             tinting: Vec::new(),
@@ -964,7 +973,11 @@ impl SkyCycleRuntime {
         }
         self.since += delta.max(0.0);
         if self.since >= UPDATE_INTERVAL {
-            self.refresh(world, writes);
+            if self.shown == Some(self.clock.to_bits()) {
+                self.since = 0.0; // it stands still
+            } else {
+                self.refresh(world, writes);
+            }
         }
     }
 
@@ -994,7 +1007,15 @@ impl SkyCycleRuntime {
             return;
         };
         let (a, b, t) = position(cycle, self.clock);
-        for (index, light) in self.lights.iter().enumerate() {
+        self.shown = Some(self.clock.to_bits());
+        let lit = Some((a, b, t.to_bits()));
+        let lights = if std::mem::replace(&mut self.lit, lit) == lit {
+            0
+        } else {
+            self.lights.len()
+        };
+        self.looked += lights as u64;
+        for (index, light) in self.lights[..lights].iter().enumerate() {
             let first = self.matches[a][index].map(|i| &cycle.keyframes[a].lights[i]);
             let second = self.matches[b][index].map(|i| &cycle.keyframes[b].lights[i]);
             let (colour, intensity) = light_at(light.colour, light.intensity, first, second, t);
@@ -1119,6 +1140,7 @@ impl SkyCycleRuntime {
             return;
         }
         self.written = vec![None; self.lights.len()];
+        self.lit = None;
         let Some(saved) = saved.and_then(Value::as_object) else {
             self.refresh(world, writes);
             return;
