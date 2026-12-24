@@ -529,19 +529,17 @@ pub fn ray_hits(
 ) -> Vec<ObjectRef> {
     let mut around = Vec::new();
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if hidden_brush(rec) || world.brushes.is_parked(r) {
-            continue;
-        }
+        // (Its bounds first: they leave out all but a few.)
         let h = world.brushes.handle(r);
-        if skip(ObjectRef::Brush(h)) {
-            continue;
-        }
         let mut inside = false;
         if let Some((lo, hi)) = idx.bounds(h) {
             if !ray_meets_box(o, d, lo, hi, 0.01) {
                 continue;
             }
             inside = (0..3).all(|k| lo[k] <= o[k] && o[k] <= hi[k]);
+        }
+        if hidden_brush(rec) || world.brushes.is_parked(r) || skip(ObjectRef::Brush(h)) {
+            continue;
         }
         if let Some(t) = brush_ray_entry(rec, o, d) {
             hit(ObjectRef::Brush(h), t);

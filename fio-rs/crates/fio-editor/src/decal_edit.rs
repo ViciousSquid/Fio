@@ -6,8 +6,9 @@
 //! All of it is a function of the entity's `pos` and properties; the tool
 //! (fio-app) makes the undo steps.
 
+use crate::bounds::BoundsIndex;
 use crate::grid::ViewKind;
-use crate::pick::box_face;
+use crate::pick::{box_face, ray_meets_box};
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
 use fio_geometry::convex::ray_convex_face;
 use fio_geometry::patch_mesh::world_hit;
@@ -284,10 +285,47 @@ pub fn resize(
 
 // -- where the cursor is ------------------------------------------------------
 
+/// Whether the 3D view draws a solid surface for the brush in row `r`:
+/// volumes, clip, glass and hidden brushes are looked through.
+fn has_surface(world: &World, r: usize) -> bool {
+    let rec = &world.brushes.records[r];
+    !(world.brushes.is_parked(r)
+        || py::truthy(rec, "hidden")
+        || py::truthy(rec, "is_trigger")
+        || kinds::is_water_or_fog(rec)
+        || kinds::is_gravity_volume(rec)
+        || faces::is_clip(rec)
+        || rec.get("shader").and_then(Value::as_str) == Some("Glass"))
+}
+
+/// Where a world ray meets one brush: how far (in lengths of `d`), and the
+/// way it faces there.
+fn surface_hit(rec: &Map, o: DVec3, d: DVec3) -> Option<(f64, DVec3)> {
+    if is_curve(rec) {
+        return world_hit(rec, o, d, true);
+    }
+    if brush_has_geometry(rec) {
+        let c = get_convex(rec, &Solve).filter(|c| c.is_valid())?;
+        return ray_convex_face(&c, o, d, 1e-6, true).map(|(t, f)| (t, c.face(f).normal));
+    }
+    let b = world_box(rec, &Solve, None);
+    ray_box_entry(&b, o, d, 1e-6).map(|t| {
+        let n = match box_face(o, d, t, &b) {
+            "east" => [1.0, 0.0, 0.0],
+            "west" => [-1.0, 0.0, 0.0],
+            "top" => [0.0, 1.0, 0.0],
+            "down" => [0.0, -1.0, 0.0],
+            "north" => [0.0, 0.0, 1.0],
+            _ => [0.0, 0.0, -1.0],
+        };
+        (t, DVec3::new(n[0], n[1], n[2]))
+    })
+}
+
 /// The brush surface a world ray meets first: how far (in lengths of `d`),
-/// and the way it faces. Volumes, clip, glass and hidden brushes are
-/// looked through: what the 3D view draws no solid surface for. (Python
-/// reads its depth buffer; the app adds the terrain and the models.)
+/// and the way it faces. What has none ([`has_surface`]) is looked through.
+/// (Python reads its depth buffer; the app adds the terrain and the models.)
+/// Solves every brush: the app asks [`brush_surface_indexed`].
 pub fn brush_surface(
     world: &World,
     o: DVec3,
@@ -296,43 +334,45 @@ pub fn brush_surface(
 ) -> Option<(f64, DVec3)> {
     let mut best: Option<(f64, DVec3)> = None;
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if world.brushes.is_parked(r)
-            || py::truthy(rec, "hidden")
-            || py::truthy(rec, "is_trigger")
-            || kinds::is_water_or_fog(rec)
-            || kinds::is_gravity_volume(rec)
-            || faces::is_clip(rec)
-            || rec.get("shader").and_then(Value::as_str) == Some("Glass")
-            || skip(ObjectRef::Brush(world.brushes.handle(r)))
-        {
+        if !has_surface(world, r) || skip(ObjectRef::Brush(world.brushes.handle(r))) {
             continue;
         }
-        let hit = if is_curve(rec) {
-            world_hit(rec, o, d, true)
-        } else if brush_has_geometry(rec) {
-            let Some(c) = get_convex(rec, &Solve).filter(|c| c.is_valid()) else {
-                continue;
-            };
-            ray_convex_face(&c, o, d, 1e-6, true).map(|(t, f)| (t, c.face(f).normal))
-        } else {
-            let b = world_box(rec, &Solve, None);
-            ray_box_entry(&b, o, d, 1e-6).map(|t| {
-                let n = match box_face(o, d, t, &b) {
-                    "east" => [1.0, 0.0, 0.0],
-                    "west" => [-1.0, 0.0, 0.0],
-                    "top" => [0.0, 1.0, 0.0],
-                    "down" => [0.0, -1.0, 0.0],
-                    "north" => [0.0, 0.0, 1.0],
-                    _ => [0.0, 0.0, -1.0],
-                };
-                (t, DVec3::new(n[0], n[1], n[2]))
-            })
-        };
-        if let Some((t, n)) = hit {
+        if let Some((t, n)) = surface_hit(rec, o, d) {
             if best.is_none_or(|(b, _)| t < b) {
                 best = Some((t, n));
             }
         }
     }
     best
+}
+
+/// [`brush_surface`] through the bounds index (the same answer): the ray
+/// goes from cell to cell and stops where it has met something, and only a
+/// brush whose bounds it meets is solved.
+pub fn brush_surface_indexed(
+    world: &World,
+    idx: &mut BoundsIndex,
+    o: DVec3,
+    d: DVec3,
+    skip: impl Fn(ObjectRef) -> bool,
+) -> Option<(f64, DVec3)> {
+    // (Of two as near, the earlier brush's.)
+    let mut best: Option<(f64, usize, DVec3)> = None;
+    idx.along(o, d, |slot, (lo, hi)| {
+        let Some(r) = world.brushes.slot_row(slot) else {
+            return best.map(|b| b.0);
+        };
+        if ray_meets_box(o, d, lo, hi, 0.01)
+            && has_surface(world, r)
+            && !skip(ObjectRef::Brush(world.brushes.handle(r)))
+        {
+            if let Some((t, n)) = surface_hit(&world.brushes.records[r], o, d) {
+                if best.is_none_or(|(b, row, _)| t < b || (t == b && r < row)) {
+                    best = Some((t, r, n));
+                }
+            }
+        }
+        best.map(|b| b.0)
+    });
+    best.map(|(t, _, n)| (t, n))
 }

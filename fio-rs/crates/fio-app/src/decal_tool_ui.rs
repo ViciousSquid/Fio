@@ -143,8 +143,12 @@ impl App {
     /// `surface_at`: the point of the brush, terrain or model a world ray
     /// meets first, and the way it faces. (Python reads its depth buffer.)
     pub(crate) fn surface_at(&mut self, o: DVec3, d: DVec3) -> Option<(DVec3, DVec3)> {
+        self.ed.refresh_bounds();
         let scene = &self.scene;
-        let mut best = de::brush_surface(&self.ed.world, o, d, |r| scene.filtered.contains(&r));
+        let ed = &mut self.ed;
+        let mut best = de::brush_surface_indexed(&ed.world, &mut ed.bounds, o, d, |r| {
+            scene.filtered.contains(&r)
+        });
         let mut take = |hit: Option<(f64, DVec3)>| {
             if let Some((t, n)) = hit {
                 if best.is_none_or(|(b, _)| t < b) {
@@ -155,7 +159,11 @@ impl App {
         if !scene.terrain.hidden {
             take(self.terrain_surface(o, d));
         }
-        take(self.model_surface(o, d));
+        let within = best.map_or(f64::INFINITY, |b| b.0);
+        best = self
+            .model_surface(o, d, within)
+            .filter(|(t, _)| *t < within)
+            .or(best);
         let (t, n) = best?;
         // The side that is seen.
         Some((o + d * t, if n.dot(d) > 0.0 { -n } else { n }))
@@ -202,8 +210,9 @@ impl App {
         None
     }
 
-    /// The model triangle a ray meets first.
-    fn model_surface(&mut self, o: DVec3, d: DVec3) -> Option<(f64, DVec3)> {
+    /// The model triangle a ray meets first; one behind `within` need not be
+    /// looked for.
+    fn model_surface(&mut self, o: DVec3, d: DVec3, within: f64) -> Option<(f64, DVec3)> {
         use fio_app::collision::Record;
         let mut bounds = std::mem::take(&mut self.ui.decal.bounds);
         let mut best: Option<(f64, DVec3)> = None;
@@ -211,35 +220,36 @@ impl App {
             let t = &self.ed.world.things;
             let p = &t.props[r];
             let text = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
-            let path = text("model_path").to_string();
+            if !matches!(&*t.kind[r], "prop" | "propphysics") {
+                continue;
+            }
+            let path = text("model_path");
             if path.is_empty()
-                || !matches!(
-                    fio_app::props::token(&t.kind[r]).as_str(),
-                    "prop" | "propphysics"
-                )
                 || text("render_mode") == "billboard"
                 || t.hidden(r)
                 || self.scene.filtered.contains(&ObjectRef::Thing(t.handle(r)))
             {
                 continue;
             }
-            // As it is drawn: its own triangles, whatever it collides as.
-            let mut p = p.clone();
-            p.insert("collision_shape", Value::Str("mesh".into()));
-            p.insert("no_collision", Value::Bool(false));
-            p.remove("collision_size");
-            let (kind, pos) = (t.kind[r].to_string(), vec3(t.pos[r]));
-            let local = *bounds.entry(path.clone()).or_insert_with(|| {
-                let mesh = self.models().model_mesh(&path)?;
-                let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
-                for v in &mesh.vertices {
-                    for k in 0..3 {
-                        b.0[k] = b.0[k].min(v[k]);
-                        b.1[k] = b.1[k].max(v[k]);
-                    }
+            let local = match bounds.get(path) {
+                Some(b) => *b,
+                None => {
+                    let path = path.to_string();
+                    let b = self.models().model_mesh(&path).map(|mesh| {
+                        let mut b = ([f64::MAX; 3], [f64::MIN; 3]);
+                        for v in &mesh.vertices {
+                            for k in 0..3 {
+                                b.0[k] = b.0[k].min(v[k]);
+                                b.1[k] = b.1[k].max(v[k]);
+                            }
+                        }
+                        b
+                    });
+                    *bounds.entry(path).or_insert(b)
                 }
-                Some(b)
-            });
+            };
+            let t = &self.ed.world.things;
+            let p = &t.props[r];
             // A ball that holds the turned, scaled model.
             let Some((lo, hi)) = local else { continue };
             let scale = match p.get("scale") {
@@ -252,12 +262,21 @@ impl App {
             };
             let far: f64 = (0..3).map(|k| lo[k].abs().max(hi[k].abs()).powi(2)).sum();
             let radius = far.sqrt() * scale + 1.0;
-            let at = DVec3::new(pos[0], pos[1], pos[2]);
-            if (at - o).length() > radius
-                && fio_editor::pick::ray_sphere(o, d, at, radius).is_none()
-            {
-                continue;
+            let at = t.pos[r];
+            if (at - o).length() > radius {
+                // Beside the ray, or behind what it has met.
+                let near = fio_editor::pick::ray_sphere(o, d, at, radius);
+                let met = best.map_or(within, |b| within.min(b.0));
+                if near.is_none_or(|t| met < t) {
+                    continue;
+                }
             }
+            let (kind, pos) = (t.kind[r].to_string(), vec3(at));
+            // As it is drawn: its own triangles, whatever it collides as.
+            let mut p = p.clone();
+            p.insert("collision_shape", Value::Str("mesh".into()));
+            p.insert("no_collision", Value::Bool(false));
+            p.remove("collision_size");
             for rec in self.models().records(&kind, pos, &p, &Default::default()) {
                 let Record::Mesh { corners, .. } = rec else {
                     continue;
@@ -776,5 +795,52 @@ fn turned(thing: Handle, props: Map, label: &str) -> Command {
         thing,
         label: label.into(),
         props,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model behind what the ray has met is not looked at, and that never
+    /// changes the surface found.
+    #[test]
+    fn the_surface_is_the_nearest_of_every_brush_and_model() {
+        let root = fio_sim::assets::default_project_root();
+        let ed = fio_editor::Editor::open(
+            &root.join("maps/Office_1970s.json"),
+            fio_editor::default_registry(Some(&root)),
+            fio_entities::EntityContext::deterministic(),
+        )
+        .unwrap();
+        let dir = std::env::temp_dir().join(format!("fio-surface-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = crate::headless_app(ed, dir.clone());
+        a.root = root;
+        // From beside the props, at them and past them.
+        let t = &a.ed.world.things;
+        let props: Vec<DVec3> = (0..t.len())
+            .filter(|&r| &*t.kind[r] == "prop")
+            .map(|r| t.pos[r])
+            .collect();
+        let (mut models, mut brushes) = (0, 0);
+        for i in 0..60 {
+            let at = props[i * 97 % props.len()];
+            let k = i as f64;
+            let o = at + DVec3::new(40.0 + k * 3.0, 30.0, k * 5.0 - 150.0);
+            let d = (at + DVec3::new(0.0, 4.0, 0.0) - o) * [0.01, 1.0][i % 2];
+            let brush = de::brush_surface(&a.ed.world, o, d, |_| false);
+            let model = a.model_surface(o, d, f64::INFINITY);
+            let want = match (brush, model) {
+                (Some(b), Some(m)) if m.0 < b.0 => Some(m),
+                (b, m) => b.or(m),
+            };
+            models += usize::from(want.is_some() && want == model);
+            brushes += usize::from(want.is_some() && want == brush);
+            let want = want.map(|(t, n)| (o + d * t, if n.dot(d) > 0.0 { -n } else { n }));
+            assert_eq!(a.surface_at(o, d), want, "{i}");
+        }
+        assert!(models > 5 && brushes > 5, "{models} {brushes}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
