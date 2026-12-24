@@ -168,6 +168,9 @@ struct Names {
     words: FastSet<Box<str>>,
     /// Strings of more than one word, for names that have spaces.
     phrases: Vec<Box<str>>,
+    /// The names with spaces that were asked for: how many of the phrases
+    /// have been looked through for it, or that one of them has it.
+    asked: FastMap<Box<str>, Option<usize>>,
 }
 
 fn is_word(c: char) -> bool {
@@ -191,10 +194,26 @@ impl Names {
         self.phrases.push(s.into());
     }
 
-    fn holds(&self, name: &str) -> bool {
-        !name.is_empty()
-            && (self.words.contains(name)
-                || name.contains(|c| !is_word(c)) && self.phrases.iter().any(|p| p.contains(name)))
+    /// Each phrase is looked through once for a name, however often it is
+    /// asked for: they only ever get more.
+    fn holds(&mut self, name: &str) -> bool {
+        if name.is_empty() || self.words.contains(name) {
+            return !name.is_empty();
+        }
+        if !name.contains(|c| !is_word(c)) {
+            return false;
+        }
+        let looked = match self.asked.get(name) {
+            Some(None) => return true,
+            Some(Some(n)) => *n,
+            None => 0,
+        };
+        let all = self.phrases.len();
+        let found = self.phrases[looked..].iter().any(|p| p.contains(name));
+        if found || looked < all || looked == 0 {
+            self.asked.insert(name.into(), (!found).then_some(all));
+        }
+        found
     }
 }
 
@@ -698,7 +717,7 @@ impl Paging {
 
     /// Whether the record of the parked object `o` says nothing to anyone
     /// until it is switched on again.
-    fn may_go(&self, world: &World, o: ObjectRef) -> bool {
+    fn may_go(&mut self, world: &World, o: ObjectRef) -> bool {
         if self.held.contains(&o) {
             return false;
         }
@@ -1044,6 +1063,18 @@ mod tests {
     use super::*;
 
     /// Letters of more than one byte where a file's ending would be.
+    #[test]
+    fn a_name_with_spaces_is_looked_for_once_in_each_phrase() {
+        let mut names = Names::default();
+        names.add("open the old gate now");
+        assert!(names.holds("old gate") && names.holds("gate") && !names.holds(""));
+        assert!(!names.holds("red lamp") && !names.holds("red lamp"));
+        assert_eq!(names.asked["red lamp"], Some(1));
+        names.add("light the red lamp");
+        assert!(names.holds("red lamp") && names.holds("old gate"));
+        assert_eq!(names.asked["red lamp"], None);
+    }
+
     #[test]
     fn a_name_in_any_letters_names_no_cutscene() {
         let mut names = Names::default();
