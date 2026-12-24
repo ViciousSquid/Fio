@@ -489,11 +489,19 @@ rest is loaded once it is on the screen.** In order, on the main thread:
 5. `Scene::wait_for_loads` sleeps on a channel (`Textures::wake`,
    `ModelCache::wake`) that every picture and model that has come is told on. A
    model asks for its own pictures the moment it is there.
-6. The window opens. After its first picture `App::load_rest` lets go what
-   waited (`Textures::load_rest`, `ModelCache::load_rest`), asks for what Play
-   wants at any moment (`Sprites::precache`: the players, every pose of the
-   monsters), and starts the collision warm-up, the other models' screens and
-   the look for missing files.
+6. The window opens and is given the renderer, made meanwhile (below). After
+   its first picture `App::load_rest` lets go what waited: the models first,
+   for they have pictures of their own to ask for, then the pictures, with what
+   Play wants at any moment (`Sprites::precache`: the players, every pose of
+   the monsters); and it looks for missing files.
+7. While a frame is drawn the main thread has nothing to do but wait for the
+   renderer (`App::render_home`). As long as models are coming it takes them up
+   there (`Scene::take_models`) and has their pictures loaded. Left to the next
+   frame, each model's pictures were a whole frame later: over a second with
+   the software renderer on the office map.
+8. When the last of it has come (`App::rest_has_come`), the other models'
+   screens and collision are read ahead (`App::warm_rest`). They share the
+   background pool, so they are not begun before: nobody sees them.
 
 What counts as shown: all that is not parked or hidden; and the icon of every
 thing, for the 2D views have them all. So nothing near the camera appears late.
@@ -503,8 +511,19 @@ the streaming's radius if someone flies there at once. View > Camera > Editor >
 Streaming at "Off" brings all of it, as ever.
 
 * **Play** needs the rest: pressed before it has come, it waits behind the
-  "Loading" panel and no tick runs (`App::rest_for_play`). Collision not read by
-  then is read as Play starts, as before.
+  "Loading" panel and no tick runs (`App::rest_for_play`). The collision is
+  read ahead from then on; what is not read by the time it is needed is read as
+  Play starts, as before.
+* **Kiosk mode at start** (and `--play`) has everything loaded behind the
+  splash. **A game package** at start opens an empty Fio first and then the
+  package's map, whose rest is waited for behind the panel, for it is played.
+* **Nothing may wait on the background pool** (`fio_par::background`): it has
+  one thread less than there are cores. What measured the colours that screens
+  throw (`aux_lights`) waited there for its next job and so held a thread for
+  good, on two cores the only one; and since a thread that waits for the rest
+  of its batch takes up other work meanwhile, a batch of models could end up
+  under it and never be done. Work that comes one by one now goes to the pool
+  one by one.
 * **`[Editor] preload_assets` off:** the same order, and nothing is waited for.
 * **Scripts and tests** (`--frames`, `--bench`, no window) have everything at
   once, in the order they always had, and wait for all of it.
@@ -527,8 +546,10 @@ Streaming at "Off" brings all of it, as ever.
 rest had come. Figures: PERFORMANCE.md, "Start-up". Tests:
 `fio-app/tests/shown_first.rs` (every shipped map with every other brush parked:
 the same bounds and 2D views, and the same triangles once they are switched on;
-what is loaded before what; the same ids as when all is asked for at once),
-`resample`, `splash`.
+what is loaded before what; the same ids as when all is asked for at once; a
+model that comes between two frames), `fio-app/src/start_up_tests.rs` (Play
+pressed at once with `preload_assets` on and off, streaming switched off at
+once), `aux_lights` (no thread of the pool is kept), `resample`, `splash`.
 
 ## Done: the renderer made while the map is read (2026-12-24)
 
