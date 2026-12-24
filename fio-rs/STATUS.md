@@ -3378,5 +3378,5 @@ through `fio_app::drawn` (`begin_counted`, `draw_list`, ...); a new one that doe
 `frame_figures.rs` keeps them by view and reads the culling's answer back; `sysmon.rs` (`Monitor`) says which frame is measured and what
 is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no window), `cull.rs`, `sysmon.rs`, `present_stats.rs`.
 Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
-the triangles by its pipeline statistics: 250 measured frames on 5 maps, all equal but for the first two of a run, in which wgpu
+the triangles by its pipeline statistics: 255 measured frames on DevTest, Portal_Test and _SHOWCASE, all equal but for the passes of the first one or two of a run, in which wgpu
 clears new textures with passes of its own.
