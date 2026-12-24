@@ -70,25 +70,44 @@ impl RenderThread {
                 for Job { mut gfx, frame } in rx {
                     fio_prof::scope!("render");
                     let t0 = std::time::Instant::now();
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(&mut gfx, frame)));
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        draw(&mut gfx, frame)
+                    }));
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
                     let (capture, panic) = match r {
                         Ok(c) => (c, None),
                         Err(e) => (None, Some(panic_text(&e))),
                     };
-                    if tx.send(Done { gfx, capture, ms, panic }).is_err() {
+                    if tx
+                        .send(Done {
+                            gfx,
+                            capture,
+                            ms,
+                            panic,
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
             })
             .expect("spawn the render thread");
-        Self { jobs: Some(jobs), done, thread: Some(thread), away: false }
+        Self {
+            jobs: Some(jobs),
+            done,
+            thread: Some(thread),
+            away: false,
+        }
     }
 
     /// Hand `gfx` over to draw `frame`.
     pub fn send(&mut self, gfx: Gfx, frame: FrameJob) {
         debug_assert!(!self.away, "one frame at a time");
-        self.jobs.as_ref().expect("render thread").send(Job { gfx, frame }).expect("render thread alive");
+        self.jobs
+            .as_ref()
+            .expect("render thread")
+            .send(Job { gfx, frame })
+            .expect("render thread alive");
         self.away = true;
     }
 
@@ -99,7 +118,11 @@ impl RenderThread {
             return None;
         }
         self.away = false;
-        Some(self.done.recv().expect("the render thread hands the renderer back"))
+        Some(
+            self.done
+                .recv()
+                .expect("the render thread hands the renderer back"),
+        )
     }
 }
 
@@ -118,7 +141,16 @@ fn draw(gfx: &mut Gfx, f: FrameJob) -> Option<Capture> {
             gfx.view_texture(slot, w, h);
         }
     }
-    gfx.frame(&f.views, f.generation, &f.prims, f.textures, f.ppp, f.capture, f.grey, f.panels)
+    gfx.frame(
+        &f.views,
+        f.generation,
+        &f.prims,
+        f.textures,
+        f.ppp,
+        f.capture,
+        f.grey,
+        f.panels,
+    )
 }
 
 fn panic_text(e: &Box<dyn std::any::Any + Send>) -> String {
