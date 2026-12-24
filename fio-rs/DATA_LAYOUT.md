@@ -404,8 +404,9 @@ were timed where there are two (us, median):
   view distance is not known where the table is made.
 * **A mover moved:** each pane and glowing brush that Play may move is asked
   where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
-  on the office map, 140 on a map of 9,461 loaded brushes). The runtime says
-  that something moved and not what.
+  on the office map, 140 on a map of 9,461 loaded brushes). The runtime can
+  now say which (`MoverRuntime::moved_since`, number 17 above); the renderer
+  does not ask it yet.
 * **A decal that comes or goes, a water that changes, a glowing brush that
   does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
   on a shipped map: 9, 1 and 9.
