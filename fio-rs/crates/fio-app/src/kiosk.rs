@@ -41,14 +41,27 @@ pub(crate) fn resolution(ini: &str) -> (u32, u32) {
             .and_then(|v| v.trim().parse::<u32>().ok())
             .map_or(otherwise, |v| v.clamp(low, high))
     };
-    (get("res_width", 640, 7680, 1280), get("res_height", 480, 4320, 720))
+    (
+        get("res_width", 640, 7680, 1280),
+        get("res_height", 480, 4320, 720),
+    )
 }
 
 /// A window of `want` on the monitor at `at` of size `area`: no larger than
 /// it, and in its middle.
-pub(crate) fn centred(want: (u32, u32), at: (i32, i32), area: (u32, u32)) -> ((u32, u32), (i32, i32)) {
+pub(crate) fn centred(
+    want: (u32, u32),
+    at: (i32, i32),
+    area: (u32, u32),
+) -> ((u32, u32), (i32, i32)) {
     let (w, h) = (want.0.min(area.0), want.1.min(area.1));
-    ((w, h), (at.0 + ((area.0 - w) / 2) as i32, at.1 + ((area.1 - h) / 2) as i32))
+    (
+        (w, h),
+        (
+            at.0 + ((area.0 - w) / 2) as i32,
+            at.1 + ((area.1 - h) / 2) as i32,
+        ),
+    )
 }
 
 impl App {
@@ -113,7 +126,11 @@ impl App {
     /// Play carries on with the mouse taken (`last_mouse_pos` recentred and
     /// the blank cursor), unless a menu or the console has it.
     fn retake_mouse(&mut self) {
-        if self.playing() && self.pause.is_none() && !self.ui.console_overlay && self.console_pick.is_none() {
+        if self.playing()
+            && self.pause.is_none()
+            && !self.ui.console_overlay
+            && self.console_pick.is_none()
+        {
             self.want_grab = true;
         }
         self.request_redraw();
@@ -129,7 +146,9 @@ impl App {
 
     /// `_apply_kiosk_window_mode`.
     pub(crate) fn apply_kiosk_window(&mut self) {
-        let Some(w) = self.window.clone().filter(|_| self.kiosk.on) else { return };
+        let Some(w) = self.window.clone().filter(|_| self.kiosk.on) else {
+            return;
+        };
         let mode = self.ui.settings.kiosk_window_mode();
         w.set_decorations(mode != "Borderless");
         if mode == "Fullscreen" {
@@ -171,15 +190,27 @@ mod tests {
 
     #[test]
     fn a_window_fits_its_monitor_and_sits_in_its_middle() {
-        assert_eq!(centred((1280, 720), (0, 0), (1920, 1080)), ((1280, 720), (320, 180)));
+        assert_eq!(
+            centred((1280, 720), (0, 0), (1920, 1080)),
+            ((1280, 720), (320, 180))
+        );
         // The second monitor, smaller than what was asked.
-        assert_eq!(centred((1280, 720), (1920, 40), (1024, 600)), ((1024, 600), (1920, 40)));
+        assert_eq!(
+            centred((1280, 720), (1920, 40), (1024, 600)),
+            ((1024, 600), (1920, 40))
+        );
     }
 
     #[test]
     fn the_resolution_is_the_settings_own() {
         assert_eq!(resolution(""), (1280, 720));
-        assert_eq!(resolution("[Kiosk]\nres_width = 1024\nres_height = 768\n"), (1024, 768));
-        assert_eq!(resolution("[Kiosk]\nres_width = 10\nres_height = x\n"), (640, 720));
+        assert_eq!(
+            resolution("[Kiosk]\nres_width = 1024\nres_height = 768\n"),
+            (1024, 768)
+        );
+        assert_eq!(
+            resolution("[Kiosk]\nres_width = 10\nres_height = x\n"),
+            (640, 720)
+        );
     }
 }

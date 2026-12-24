@@ -28,12 +28,24 @@ impl FileKind {
     fn takes(&self, name: &str) -> bool {
         let lower = name.to_lowercase();
         self.extensions.is_empty()
-            || self.extensions.iter().any(|e| lower.strip_suffix(e).is_some_and(|stem| stem.ends_with('.')))
+            || self.extensions.iter().any(|e| {
+                lower
+                    .strip_suffix(e)
+                    .is_some_and(|stem| stem.ends_with('.'))
+            })
     }
 
     fn shown(&self) -> String {
         let exts: Vec<String> = self.extensions.iter().map(|e| format!("*.{e}")).collect();
-        format!("{} ({})", self.label, if exts.is_empty() { "*".into() } else { exts.join(" ") })
+        format!(
+            "{} ({})",
+            self.label,
+            if exts.is_empty() {
+                "*".into()
+            } else {
+                exts.join(" ")
+            }
+        )
     }
 }
 
@@ -91,17 +103,41 @@ pub struct FileDialog {
 
 impl FileDialog {
     /// Open a file, starting in `folder`.
-    pub fn open(title: &str, folder: &Path, kinds: &[FileKind], places: Vec<(String, PathBuf)>) -> FileDialog {
+    pub fn open(
+        title: &str,
+        folder: &Path,
+        kinds: &[FileKind],
+        places: Vec<(String, PathBuf)>,
+    ) -> FileDialog {
         Self::new(title, folder, "", kinds, places, false)
     }
 
     /// Save as `file`, unless told otherwise.
-    pub fn save(title: &str, file: &Path, kinds: &[FileKind], places: Vec<(String, PathBuf)>) -> FileDialog {
+    pub fn save(
+        title: &str,
+        file: &Path,
+        kinds: &[FileKind],
+        places: Vec<(String, PathBuf)>,
+    ) -> FileDialog {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        Self::new(title, file.parent().unwrap_or(file), &name, kinds, places, true)
+        Self::new(
+            title,
+            file.parent().unwrap_or(file),
+            &name,
+            kinds,
+            places,
+            true,
+        )
     }
 
-    fn new(title: &str, folder: &Path, name: &str, kinds: &[FileKind], mut places: Vec<(String, PathBuf)>, saving: bool) -> FileDialog {
+    fn new(
+        title: &str,
+        folder: &Path,
+        name: &str,
+        kinds: &[FileKind],
+        mut places: Vec<(String, PathBuf)>,
+        saving: bool,
+    ) -> FileDialog {
         places.extend(usual_places());
         let mut seen: Vec<PathBuf> = Vec::new();
         places.retain(|(_, p)| {
@@ -109,7 +145,8 @@ impl FileDialog {
             seen.push(p.clone());
             new
         });
-        let mut folder = tidy(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
+        let mut folder =
+            tidy(&std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf()));
         while !folder.is_dir() && folder.pop() {}
         FileDialog {
             title: title.into(),
@@ -199,8 +236,15 @@ impl FileDialog {
         if !self.saving {
             // A name typed without its extension.
             if !fio_format::pack_maps::is_file(&path) {
-                let full = self.kinds.get(self.kind).into_iter().flat_map(|k| k.extensions);
-                match full.map(|e| with_extension(&path, e)).find(|p| fio_format::pack_maps::is_file(p)) {
+                let full = self
+                    .kinds
+                    .get(self.kind)
+                    .into_iter()
+                    .flat_map(|k| k.extensions);
+                match full
+                    .map(|e| with_extension(&path, e))
+                    .find(|p| fio_format::pack_maps::is_file(p))
+                {
                     Some(p) => path = p,
                     None => return Named::Refused(format!("There is no file {}", path.display())),
                 }
@@ -214,7 +258,12 @@ impl FileDialog {
         }
         match path.parent() {
             Some(p) if p.is_dir() => {}
-            _ => return Named::Refused(format!("There is no folder {}", path.parent().unwrap_or(&path).display())),
+            _ => {
+                return Named::Refused(format!(
+                    "There is no folder {}",
+                    path.parent().unwrap_or(&path).display()
+                ))
+            }
         }
         if path.is_dir() {
             Named::Refused(format!("{} is a folder", path.display()))
@@ -263,20 +312,30 @@ impl FileDialog {
         let all = ui.available_rect_before_wrap();
         ui.allocate_rect(all, egui::Sense::hover());
         let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
-        let head = all.with_max_y(all.min.y + row * if self.new_folder.is_some() { 2.0 } else { 1.0 });
+        let head =
+            all.with_max_y(all.min.y + row * if self.new_folder.is_some() { 2.0 } else { 1.0 });
         let foot = all.with_min_y(all.max.y - row * if self.error.is_empty() { 2.0 } else { 3.0 });
-        let mid = egui::Rect::from_min_max(egui::pos2(all.min.x, head.max.y + 6.0), egui::pos2(all.max.x, foot.min.y - 8.0));
+        let mid = egui::Rect::from_min_max(
+            egui::pos2(all.min.x, head.max.y + 6.0),
+            egui::pos2(all.max.x, foot.min.y - 8.0),
+        );
         let line = egui::Stroke::new(1.0, crate::qt::p().border);
         ui.painter().hline(all.x_range(), mid.min.y - 5.0, line);
         ui.painter().hline(all.x_range(), mid.max.y + 3.0, line);
-        ui.painter().vline(all.min.x + PLACES + 5.0, mid.y_range(), line);
+        ui.painter()
+            .vline(all.min.x + PLACES + 5.0, mid.y_range(), line);
         let part = |rect| egui::UiBuilder::new().max_rect(rect);
         ui.scope_builder(part(head), |ui| self.head(ui));
         let places = mid.with_max_x(mid.min.x + PLACES);
-        ui.scope_builder(part(places).layout(Layout::top_down_justified(Align::Min)), |ui| self.places(ui));
+        ui.scope_builder(
+            part(places).layout(Layout::top_down_justified(Align::Min)),
+            |ui| self.places(ui),
+        );
         let listing = self.listing(ui.ctx());
         let list = mid.with_min_x(places.max.x + 11.0);
-        let opened = ui.scope_builder(part(list), |ui| self.files(ui, &listing)).inner;
+        let opened = ui
+            .scope_builder(part(list), |ui| self.files(ui, &listing))
+            .inner;
         let answer = ui.scope_builder(part(foot), |ui| self.foot(ui)).inner;
         let answer = opened.or(answer);
         if answer.is_none() && !inner && ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -287,19 +346,28 @@ impl FileDialog {
 
     fn head(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.back.is_empty(), egui::Button::new("Back")).clicked() {
+            if ui
+                .add_enabled(!self.back.is_empty(), egui::Button::new("Back"))
+                .clicked()
+            {
                 self.folder = self.back.pop().unwrap();
                 self.arrived();
             }
             let up = self.folder.parent().map(Path::to_path_buf);
-            if ui.add_enabled(up.is_some(), egui::Button::new("Up")).clicked() {
+            if ui
+                .add_enabled(up.is_some(), egui::Button::new("Up"))
+                .clicked()
+            {
                 self.go(up.unwrap());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("New Folder").clicked() {
                     self.new_folder = Some(String::new());
                 }
-                let r = ui.add(egui::TextEdit::singleline(&mut self.folder_text).desired_width(ui.available_width()));
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.folder_text)
+                        .desired_width(ui.available_width()),
+                );
                 if r.lost_focus() {
                     let typed = tidy(&self.folder.join(from_home(self.folder_text.trim())));
                     if typed.is_dir() {
@@ -320,7 +388,8 @@ impl FileDialog {
                 if ui.memory(|m| m.focused().is_none()) && !r.lost_focus() {
                     r.request_focus();
                 }
-                make = ui.button("Make").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
+                make = ui.button("Make").clicked()
+                    || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)));
                 drop = ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape));
             });
             if make && !name.trim().is_empty() {
@@ -337,25 +406,30 @@ impl FileDialog {
     }
 
     fn places(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().id_salt("places").auto_shrink([false, false]).show(ui, |ui| {
-            let mut to = None;
-            for (name, path) in &self.places {
-                let r = ui.add(egui::Button::selectable(*path == self.folder, name).truncate());
-                if r.on_hover_text(path.to_string_lossy()).clicked() {
-                    to = Some(path.clone());
+        egui::ScrollArea::vertical()
+            .id_salt("places")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let mut to = None;
+                for (name, path) in &self.places {
+                    let r = ui.add(egui::Button::selectable(*path == self.folder, name).truncate());
+                    if r.on_hover_text(path.to_string_lossy()).clicked() {
+                        to = Some(path.clone());
+                    }
                 }
-            }
-            if let Some(p) = to {
-                self.go(p);
-            }
-        });
+                if let Some(p) = to {
+                    self.go(p);
+                }
+            });
     }
 
     fn foot(&mut self, ui: &mut egui::Ui) -> Option<Answer> {
         let mut answer = None;
         ui.horizontal(|ui| {
             ui.label("File name:");
-            let r = ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.name).desired_width(ui.available_width()),
+            );
             if !std::mem::replace(&mut self.opened, true) {
                 r.request_focus();
             }
@@ -374,7 +448,10 @@ impl FileDialog {
         if let Some(path) = self.replace.clone() {
             ui.horizontal(|ui| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                ui.label(RichText::new(format!("{name} already exists. Do you want to replace it?")).strong());
+                ui.label(
+                    RichText::new(format!("{name} already exists. Do you want to replace it?"))
+                        .strong(),
+                );
                 if ui.button("Replace").clicked() {
                     answer = Some(Answer::Chosen(path.clone(), self.kind));
                 }
@@ -395,14 +472,21 @@ impl FileDialog {
                         ui.selectable_value(&mut self.kind, i, s);
                     }
                 });
-            ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter by name").desired_width(130.0));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.filter)
+                    .hint_text("Filter by name")
+                    .desired_width(130.0),
+            );
             ui.checkbox(&mut self.hidden, "Hidden files");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Cancel").clicked() {
                     answer = Some(Answer::Cancelled);
                 }
                 let verb = if self.saving { "Save" } else { "Open" };
-                if ui.add_enabled(!self.name.trim().is_empty(), egui::Button::new(verb)).clicked() {
+                if ui
+                    .add_enabled(!self.name.trim().is_empty(), egui::Button::new(verb))
+                    .clicked()
+                {
                     let name = self.name.clone();
                     answer = self.submit(&name);
                 }
@@ -420,7 +504,10 @@ impl FileDialog {
                 return None;
             }
             Some(Err(e)) => {
-                ui.colored_label(ui.visuals().error_fg_color, format!("This folder cannot be read: {e}"));
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("This folder cannot be read: {e}"),
+                );
                 return None;
             }
             Some(Ok(all)) => all,
@@ -434,21 +521,33 @@ impl FileDialog {
             .filter(|e| filter.is_empty() || e.name.to_lowercase().contains(&filter))
             .collect();
         if shown.is_empty() {
-            ui.weak(if all.is_empty() { "This folder is empty." } else { "Nothing of this kind here." });
+            ui.weak(if all.is_empty() {
+                "This folder is empty."
+            } else {
+                "Nothing of this kind here."
+            });
         }
         let mut at = shown.iter().position(|e| e.name == self.name);
-        let step = ui.input(|i| i.key_pressed(Key::ArrowDown) as isize - i.key_pressed(Key::ArrowUp) as isize);
+        let step = ui.input(|i| {
+            i.key_pressed(Key::ArrowDown) as isize - i.key_pressed(Key::ArrowUp) as isize
+        });
         if step != 0 && !shown.is_empty() {
-            let next = at.map_or(0, |i| (i as isize + step).clamp(0, shown.len() as isize - 1) as usize);
+            let next = at.map_or(0, |i| {
+                (i as isize + step).clamp(0, shown.len() as isize - 1) as usize
+            });
             at = Some(next);
             self.name = shown[next].name.clone();
             self.follow = true;
         }
         let row = ui.spacing().interact_size.y;
         let gap = ui.spacing().item_spacing.y;
-        let mut area = egui::ScrollArea::vertical().id_salt(("files", &self.folder)).auto_shrink([false, false]);
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt(("files", &self.folder))
+            .auto_shrink([false, false]);
         if let Some(i) = at.filter(|_| std::mem::take(&mut self.follow)) {
-            area = area.vertical_scroll_offset(((i as f32 + 0.5) * (row + gap) - ui.available_height() * 0.5).max(0.0));
+            area = area.vertical_scroll_offset(
+                ((i as f32 + 0.5) * (row + gap) - ui.available_height() * 0.5).max(0.0),
+            );
         }
         let now = SystemTime::now();
         let mut open = None;
@@ -457,11 +556,27 @@ impl FileDialog {
                 let e = shown[i];
                 ui.horizontal(|ui| {
                     let wide = ui.available_width();
-                    let name = if e.folder { format!("{}/", e.name) } else { e.name.clone() };
-                    let text = if e.folder { RichText::new(name).strong() } else { RichText::new(name) };
-                    let r = ui.add_sized(vec2((wide - 210.0).max(80.0), row), egui::Button::selectable(at == Some(i), text).truncate().right_text(""));
+                    let name = if e.folder {
+                        format!("{}/", e.name)
+                    } else {
+                        e.name.clone()
+                    };
+                    let text = if e.folder {
+                        RichText::new(name).strong()
+                    } else {
+                        RichText::new(name)
+                    };
+                    let r = ui.add_sized(
+                        vec2((wide - 210.0).max(80.0), row),
+                        egui::Button::selectable(at == Some(i), text)
+                            .truncate()
+                            .right_text(""),
+                    );
                     if !e.folder {
-                        ui.add_sized(vec2(65.0, row), egui::Label::new(RichText::new(size_text(e.size)).weak()));
+                        ui.add_sized(
+                            vec2(65.0, row),
+                            egui::Label::new(RichText::new(size_text(e.size)).weak()),
+                        );
                     } else {
                         ui.add_space(65.0 + ui.spacing().item_spacing.x);
                     }
@@ -491,13 +606,27 @@ fn read_folder(folder: &Path) -> Result<Vec<Entry>, String> {
         .filter_map(|e| {
             // Through a link: what it leads to.
             let m = std::fs::metadata(e.path()).ok()?;
-            Some(Entry { name: e.file_name().to_string_lossy().into(), folder: m.is_dir(), size: m.len(), changed: m.modified().ok() })
+            Some(Entry {
+                name: e.file_name().to_string_lossy().into(),
+                folder: m.is_dir(),
+                size: m.len(),
+                changed: m.modified().ok(),
+            })
         })
         .collect();
-    out.extend(fio_format::pack_maps::in_folder(folder).into_iter().filter_map(|name| {
-        let (size, changed) = fio_format::pack_maps::size_and_time(&folder.join(&name))?;
-        Some(Entry { name, folder: false, size, changed })
-    }));
+    out.extend(
+        fio_format::pack_maps::in_folder(folder)
+            .into_iter()
+            .filter_map(|name| {
+                let (size, changed) = fio_format::pack_maps::size_and_time(&folder.join(&name))?;
+                Some(Entry {
+                    name,
+                    folder: false,
+                    size,
+                    changed,
+                })
+            }),
+    );
     out.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase(), e.name.clone()));
     Ok(out)
 }
@@ -524,7 +653,11 @@ fn usual_places() -> Vec<(String, PathBuf)> {
     } else {
         out.push(("Computer".into(), PathBuf::from("/")));
         if cfg!(target_os = "macos") {
-            for e in std::fs::read_dir("/Volumes").into_iter().flatten().flatten() {
+            for e in std::fs::read_dir("/Volumes")
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 out.push((e.file_name().to_string_lossy().into(), e.path()));
             }
         }
@@ -587,8 +720,16 @@ fn age_text(seconds: u64) -> String {
 mod tests {
     use super::*;
 
-    const MAPS: [FileKind; 2] =
-        [FileKind { label: "Map", extensions: &["json"] }, FileKind { label: "All files", extensions: &[] }];
+    const MAPS: [FileKind; 2] = [
+        FileKind {
+            label: "Map",
+            extensions: &["json"],
+        },
+        FileKind {
+            label: "All files",
+            extensions: &[],
+        },
+    ];
 
     #[test]
     fn a_name_typed_is_a_folder_a_file_or_a_question() {
@@ -602,28 +743,52 @@ mod tests {
         assert_eq!(open.named("sub"), Named::Folder(t.join("sub")));
         assert_eq!(open.named("sub/.."), Named::Folder(t.clone()));
         assert_eq!(open.named("a"), Named::File(t.join("a.json")));
-        assert_eq!(open.named(&t.join("a.json").to_string_lossy()), Named::File(t.join("a.json")));
+        assert_eq!(
+            open.named(&t.join("a.json").to_string_lossy()),
+            Named::File(t.join("a.json"))
+        );
         assert!(matches!(open.named("c.json"), Named::Refused(_)));
 
         let save = FileDialog::save("Save World As", &t.join("a.json"), &MAPS, Vec::new());
         assert_eq!((save.folder(), save.name.as_str()), (t.as_path(), "a.json"));
         assert_eq!(save.named("a"), Named::Replace(t.join("a.json")));
         assert_eq!(save.named("sub/new"), Named::File(t.join("sub/new.json")));
-        assert_eq!(save.named("new.v2.json"), Named::File(t.join("new.v2.json")));
+        assert_eq!(
+            save.named("new.v2.json"),
+            Named::File(t.join("new.v2.json"))
+        );
         assert!(matches!(save.named("nowhere/x.json"), Named::Refused(_)));
 
         let read = read_folder(&t).unwrap();
         let names: Vec<&str> = read.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["sub", "a.json", "b.txt"]);
-        assert!(MAPS[0].takes("A.JSON") && !MAPS[0].takes("json") && !MAPS[0].takes("b.txt") && MAPS[1].takes("b.txt"));
+        assert!(
+            MAPS[0].takes("A.JSON")
+                && !MAPS[0].takes("json")
+                && !MAPS[0].takes("b.txt")
+                && MAPS[1].takes("b.txt")
+        );
         // A folder that is gone: the nearest one there is.
-        assert_eq!(FileDialog::open("x", &t.join("gone/deep"), &MAPS, Vec::new()).folder(), t);
+        assert_eq!(
+            FileDialog::open("x", &t.join("gone/deep"), &MAPS, Vec::new()).folder(),
+            t
+        );
         std::fs::remove_dir_all(&t).unwrap();
     }
 
     #[test]
     fn sizes_and_ages() {
-        assert_eq!((size_text(12), size_text(2048), size_text(3 << 20)), ("12 B".into(), "2 KB".into(), "3.0 MB".into()));
-        assert_eq!((age_text(5), age_text(90), age_text(200_000)), ("just now".into(), "1 minute ago".into(), "2 days ago".into()));
+        assert_eq!(
+            (size_text(12), size_text(2048), size_text(3 << 20)),
+            ("12 B".into(), "2 KB".into(), "3.0 MB".into())
+        );
+        assert_eq!(
+            (age_text(5), age_text(90), age_text(200_000)),
+            (
+                "just now".into(),
+                "1 minute ago".into(),
+                "2 days ago".into()
+            )
+        );
     }
 }

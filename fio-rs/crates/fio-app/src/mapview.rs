@@ -27,8 +27,10 @@ pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
     fio_entities::plugins::register_shipped_plugins(&mut reg).map_err(|e| format!("{e:?}"))?;
     let mut cx = EntityContext::deterministic();
     let mut ids = OsUuids;
-    let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || "1970-01-01T00:00:00".into())
-        .map_err(|e| format!("load_map: {e:?}"))?;
+    let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || {
+        "1970-01-01T00:00:00".into()
+    })
+    .map_err(|e| format!("load_map: {e:?}"))?;
     for w in report.warnings.iter().take(5) {
         eprintln!("map warning: {}", fio_format::user_files::said(&w));
     }
@@ -37,7 +39,11 @@ pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
 
 /// First PlayerStart position, if any.
 pub fn player_start(world: &World) -> Option<[f64; 3]> {
-    let i = world.things.kind.iter().position(|k| &**k == "playerstart")?;
+    let i = world
+        .things
+        .kind
+        .iter()
+        .position(|k| &**k == "playerstart")?;
     let p = world.things.pos[i];
     Some([p.x, p.y, p.z])
 }
@@ -106,7 +112,11 @@ pub(crate) fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
     };
     let c = |i: usize| {
         let x = a[i].as_f64().unwrap_or(0.0) as f32;
-        if x > 1.0 { x / 255.0 } else { x }
+        if x > 1.0 {
+            x / 255.0
+        } else {
+            x
+        }
     };
     [c(0), c(1), c(2)]
 }
@@ -116,7 +126,10 @@ pub(crate) fn normalize_color(v: Option<&fio_json::Value>) -> [f32; 3] {
 /// (what the colour's Reset writes). Rust only: Python draws them in white.
 pub fn texture_tint(rec: &fio_json::Map) -> [f32; 3] {
     let own = rec.get("tint").filter(|v| v.truthy());
-    let list = |v: Option<&fio_json::Value>| v.and_then(fio_json::Value::as_array).is_some_and(|a| a.len() >= 3);
+    let list = |v: Option<&fio_json::Value>| {
+        v.and_then(fio_json::Value::as_array)
+            .is_some_and(|a| a.len() >= 3)
+    };
     let colour = rec.get("colour");
     if list(own) {
         normalize_color(own)
@@ -132,7 +145,13 @@ pub fn texture_tint(rec: &fio_json::Map) -> [f32; 3] {
 /// scaled and shifted, as `textured.vert` does. Affine in the base, so
 /// working it out per vertex is the shader's interpolation exactly. `v` is
 /// flipped: Python uploads images bottom row first.
-pub(crate) fn face_uv(bu: f64, bv: f64, angle: f64, scale: (f64, f64), shift: (f64, f64)) -> [f64; 2] {
+pub(crate) fn face_uv(
+    bu: f64,
+    bv: f64,
+    angle: f64,
+    scale: (f64, f64),
+    shift: (f64, f64),
+) -> [f64; 2] {
     let (s, c) = angle.sin_cos();
     let (x, y) = (bu - 0.5, bv - 0.5);
     let (rx, ry) = (x * c - y * s, x * s + y * c);
@@ -154,7 +173,9 @@ pub(crate) fn face_uvs(
 ) -> Vec<[f64; 2]> {
     // Face-space base coordinates and the natural repeats.
     let (base, extent): (Vec<(f64, f64)>, (f64, f64)) = if convex {
-        let (ua, va) = face.uv_axes.unwrap_or_else(|| fio_geometry::planes::render_uv_axes(face.normal));
+        let (ua, va) = face
+            .uv_axes
+            .unwrap_or_else(|| fio_geometry::planes::render_uv_axes(face.normal));
         let d = |p: &fio_math::DVec3, a: &fio_math::DVec3| p.x * a.x + p.y * a.y + p.z * a.z;
         let us: Vec<f64> = pts.iter().map(|p| d(p, &ua)).collect();
         let vs: Vec<f64> = pts.iter().map(|p| d(p, &va)).collect();
@@ -162,11 +183,21 @@ pub(crate) fn face_uvs(
         let hi = |v: &[f64]| v.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let (u0, v0) = (lo(&us), lo(&vs));
         let (eu, ev) = ((hi(&us) - u0).max(1e-6), (hi(&vs) - v0).max(1e-6));
-        (us.iter().zip(&vs).map(|(u, v)| ((u - u0) / eu, (v - v0) / ev)).collect(), (eu, ev))
+        (
+            us.iter()
+                .zip(&vs)
+                .map(|(u, v)| ((u - u0) / eu, (v - v0) / ev))
+                .collect(),
+            (eu, ev),
+        )
     } else {
         let local = |p: &fio_math::DVec3, k: usize| {
             let c = [p.x, p.y, p.z][k];
-            if size[k] != 0.0 { (c - pos[k]) / size[k] } else { 0.0 }
+            if size[k] != 0.0 {
+                (c - pos[k]) / size[k]
+            } else {
+                0.0
+            }
         };
         let tag = face.tag_str().unwrap_or("");
         let base = pts
@@ -194,7 +225,9 @@ pub(crate) fn face_uvs(
         mat.uv_scale.unwrap_or((1.0, 1.0))
     };
     let angle = mat.uv_angle.to_radians();
-    base.iter().map(|&(bu, bv)| face_uv(bu, bv, angle, scale, mat.uv_shift)).collect()
+    base.iter()
+        .map(|&(bu, bv)| face_uv(bu, bv, angle, scale, mat.uv_shift))
+        .collect()
 }
 
 /// Append one brush's faces to `verts` / `indices` (relative to the start
@@ -221,7 +254,9 @@ pub fn brush_mesh(
         let m = crate::curve_mesh::mesh(rec, None);
         return m.is_some_and(|m| crate::curve_mesh::emit(rec, &m, verts, indices, tex));
     }
-    let Some(shape) = brush::get_shape(rec, &brush::Solve) else { return false };
+    let Some(shape) = brush::get_shape(rec, &brush::Solve) else {
+        return false;
+    };
     if !shape.is_valid() {
         return false;
     }
@@ -236,7 +271,11 @@ pub fn brush_mesh(
         && !rec.get("glow_off").is_some_and(fio_json::Value::truthy);
     let neon = glow && rec.get("emissive").is_some_and(fio_json::Value::truthy);
     let textured = !glow && faces::is_textured(rec);
-    let mut col = if textured { texture_tint(rec) } else { normalize_color(tint) };
+    let mut col = if textured {
+        texture_tint(rec)
+    } else {
+        normalize_color(tint)
+    };
     if glow {
         let base = match tint.and_then(fio_json::Value::as_array) {
             Some(a) if a.len() >= 3 => normalize_color(tint),
@@ -250,7 +289,9 @@ pub fn brush_mesh(
         col = [0, 1, 2].map(|i| (base[i] * k).min(10.0));
     }
     let vec = |k: &str| match rec.get(k) {
-        Some(fio_json::Value::Array(a)) if a.len() >= 3 => [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0)),
+        Some(fio_json::Value::Array(a)) if a.len() >= 3 => {
+            [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0))
+        }
         _ => [0.0; 3],
     };
     let (pos, size) = (vec("pos"), vec("size"));
@@ -295,8 +336,16 @@ pub fn brush_mesh(
             _ => (0, UNLOADED_SIZE),
         };
         let px = (px.0.max(1) as f64, px.1.max(1) as f64);
-        let pts: Vec<fio_math::DVec3> = face.indices.iter().map(|&i| shape.mesh.verts[i as usize]).collect();
-        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let pts: Vec<fio_math::DVec3> = face
+            .indices
+            .iter()
+            .map(|&i| shape.mesh.verts[i as usize])
+            .collect();
+        let n = [
+            face.normal.x as f32,
+            face.normal.y as f32,
+            face.normal.z as f32,
+        ];
         let first = verts.len() as u32;
         let uvs = face_uvs(convex, (pos, size), &face, &pts, &mat, px);
         // The face's tangent frame, from the UVs it is drawn with (so it
@@ -310,8 +359,22 @@ pub fn brush_mesh(
         };
         for (p, uv) in pts.iter().zip(&uvs) {
             verts.push([
-                p.x as f32, p.y as f32, p.z as f32, n[0], n[1], n[2], col[0], col[1], col[2], bits, uv[0] as f32,
-                uv[1] as f32, layer as f32, axes[0], axes[1], axes[2],
+                p.x as f32,
+                p.y as f32,
+                p.z as f32,
+                n[0],
+                n[1],
+                n[2],
+                col[0],
+                col[1],
+                col[2],
+                bits,
+                uv[0] as f32,
+                uv[1] as f32,
+                layer as f32,
+                axes[0],
+                axes[1],
+                axes[2],
             ]);
         }
         for t in 1..face.indices.len() as u32 - 1 {
@@ -345,7 +408,11 @@ pub fn solid_mesh(
     let col = normalize_color(rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")));
     let from = indices.len();
     for face in shape.faces().filter(|f| f.indices.len() >= 3) {
-        let n = [face.normal.x as f32, face.normal.y as f32, face.normal.z as f32];
+        let n = [
+            face.normal.x as f32,
+            face.normal.y as f32,
+            face.normal.z as f32,
+        ];
         let first = verts.len() as u32;
         for &i in face.indices {
             let p = shape.mesh.verts[i as usize];
@@ -371,7 +438,13 @@ pub fn build_mesh(world: &World) -> Mesh {
         bounds: ([f64::MAX; 3], [f64::MIN; 3]),
     };
     for (row, rec) in world.brushes.records.iter().enumerate() {
-        if brush_mesh(rec, world.brushes.flags[row], &mut m.vertices, &mut m.indices, None) {
+        if brush_mesh(
+            rec,
+            world.brushes.flags[row],
+            &mut m.vertices,
+            &mut m.indices,
+            None,
+        ) {
             m.brushes_drawn += 1;
         }
     }
@@ -381,7 +454,13 @@ pub fn build_mesh(world: &World) -> Mesh {
 
 impl Mesh {
     pub fn empty() -> Mesh {
-        Mesh { vertices: vec![], indices: vec![], brushes_total: 0, brushes_drawn: 0, bounds: ([f64::MAX; 3], [f64::MIN; 3]) }
+        Mesh {
+            vertices: vec![],
+            indices: vec![],
+            brushes_total: 0,
+            brushes_drawn: 0,
+            bounds: ([f64::MAX; 3], [f64::MIN; 3]),
+        }
     }
     pub fn grow_bounds_from_vertices(&mut self) {
         for v in &self.vertices {
@@ -399,9 +478,14 @@ mod tint_tests {
 
     /// A box's colour as drawn, for a texture and colour keys.
     fn drawn(texture: &str, keys: &str) -> [f32; 3] {
-        let faces = ["north", "south", "east", "west", "top", "down"].map(|f| format!(r#""{f}": "{texture}""#)).join(",");
-        let text = format!(r#"{{"pos": [0,0,0], "size": [64,64,64], "textures": {{{faces}}}{keys}}}"#);
-        let fio_json::Value::Object(rec) = fio_json::parse_bytes(text.as_bytes()).unwrap() else { panic!() };
+        let faces = ["north", "south", "east", "west", "top", "down"]
+            .map(|f| format!(r#""{f}": "{texture}""#))
+            .join(",");
+        let text =
+            format!(r#"{{"pos": [0,0,0], "size": [64,64,64], "textures": {{{faces}}}{keys}}}"#);
+        let fio_json::Value::Object(rec) = fio_json::parse_bytes(text.as_bytes()).unwrap() else {
+            panic!()
+        };
         let (mut v, mut i) = (Vec::new(), Vec::new());
         assert!(brush_mesh(&rec, 0, &mut v, &mut i, None));
         [v[0][6], v[0][7], v[0][8]]
@@ -410,10 +494,27 @@ mod tint_tests {
     #[test]
     fn a_colour_tints_the_textures() {
         assert_eq!(drawn("brick.jpg", ""), [1.0; 3]);
-        assert_eq!(drawn("brick.jpg", r#", "colour": [0.8, 0.8, 0.8]"#), [1.0; 3], "the default");
-        assert_eq!(drawn("brick.jpg", r#", "colour": [0.25, 0.5, 1.0]"#), [0.25, 0.5, 1.0]);
-        assert_eq!(drawn("brick.jpg", r#", "colour": [1, 0, 0], "tint": [0, 255, 0]"#), [0.0, 1.0, 0.0]);
-        assert_eq!(drawn("tools/nodraw.jpg", r#", "colour": [1, 0, 0]"#), [1.0; 3]);
-        assert_eq!(drawn("default.png", r#", "colour": [0.8, 0.8, 0.8]"#), [0.8; 3], "a plain brush is its colour");
+        assert_eq!(
+            drawn("brick.jpg", r#", "colour": [0.8, 0.8, 0.8]"#),
+            [1.0; 3],
+            "the default"
+        );
+        assert_eq!(
+            drawn("brick.jpg", r#", "colour": [0.25, 0.5, 1.0]"#),
+            [0.25, 0.5, 1.0]
+        );
+        assert_eq!(
+            drawn("brick.jpg", r#", "colour": [1, 0, 0], "tint": [0, 255, 0]"#),
+            [0.0, 1.0, 0.0]
+        );
+        assert_eq!(
+            drawn("tools/nodraw.jpg", r#", "colour": [1, 0, 0]"#),
+            [1.0; 3]
+        );
+        assert_eq!(
+            drawn("default.png", r#", "colour": [0.8, 0.8, 0.8]"#),
+            [0.8; 3],
+            "a plain brush is its colour"
+        );
     }
 }

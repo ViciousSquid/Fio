@@ -11,7 +11,7 @@
 //! Normalisation matches the emitter: sequential uuids renamed by first
 //! appearance, `created` and `_flash_until` dropped.
 
-use fio_editor::{default_registry, Command, ComponentMode, Arrow, Editor, Mods, Tool, ViewKind};
+use fio_editor::{default_registry, Arrow, Command, ComponentMode, Editor, Mods, Tool, ViewKind};
 use fio_entities::EntityContext;
 use fio_json::Value;
 use fio_world::ObjectRef;
@@ -97,7 +97,8 @@ fn normalised(ed: &Editor, source: &str) -> (String, Value) {
         }
     }
     // Rust names a new one as the editor calls it (PARITY.md).
-    let text = fio_json::dumps_compact(&Value::Object(level)).replace("\"WorldChanger_", "\"LevelChanger_");
+    let text = fio_json::dumps_compact(&Value::Object(level))
+        .replace("\"WorldChanger_", "\"LevelChanger_");
     let text = rename_ids(&text, source);
     let v = fio_json::parse(&text).unwrap();
     (text, v)
@@ -199,7 +200,8 @@ fn apply(ed: &mut Editor, op: &Value) {
             let v = view(op.get("view").unwrap());
             let m = Mods {
                 shift: op.get("shift").is_some_and(Value::truthy),
-                alt: op.get("alt").is_some_and(Value::truthy), ..Default::default()
+                alt: op.get("alt").is_some_and(Value::truthy),
+                ..Default::default()
             };
             ed.press_2d(v, Tool::Select, pt(op.get("at").unwrap()), m, 1.0);
             ed.release_2d(m, 1.0);
@@ -208,7 +210,8 @@ fn apply(ed: &mut Editor, op: &Value) {
             let v = view(op.get("view").unwrap());
             let m = Mods {
                 shift: false,
-                alt: op.get("alt").is_some_and(Value::truthy), ..Default::default()
+                alt: op.get("alt").is_some_and(Value::truthy),
+                ..Default::default()
             };
             ed.press_2d(
                 v,
@@ -230,9 +233,22 @@ fn apply(ed: &mut Editor, op: &Value) {
         }
         "gesture" => {
             let on = |k: &str| op.get(k).is_some_and(Value::truthy);
-            let mods = Mods { shift: on("shift"), alt: on("alt"), ctrl: on("ctrl") };
+            let mods = Mods {
+                shift: on("shift"),
+                alt: on("alt"),
+                ctrl: on("ctrl"),
+            };
             let at = pt(op.get("from").unwrap());
-            run(ed, Command::Press2d { view: view(op.get("view").unwrap()), tool: Tool::Select, at, mods, zoom: 1.0 });
+            run(
+                ed,
+                Command::Press2d {
+                    view: view(op.get("view").unwrap()),
+                    tool: Tool::Select,
+                    at,
+                    mods,
+                    zoom: 1.0,
+                },
+            );
             for p in op.get("path").unwrap().as_array().unwrap() {
                 run(ed, Command::Move2d { at: pt(p) });
             }
@@ -251,28 +267,67 @@ fn apply(ed: &mut Editor, op: &Value) {
             let v = view(op.get("view").unwrap());
             run(ed, Command::SetClipMode(true));
             for k in ["a", "b"] {
-                run(ed, Command::Press2d { view: v, tool: Tool::Select, at: pt(op.get(k).unwrap()), mods, zoom: 1.0 });
+                run(
+                    ed,
+                    Command::Press2d {
+                        view: v,
+                        tool: Tool::Select,
+                        at: pt(op.get(k).unwrap()),
+                        mods,
+                        zoom: 1.0,
+                    },
+                );
                 run(ed, Command::Release2d { mods, zoom: 1.0 });
             }
-            run(ed, Command::Hover2d { view: v, at: pt(op.get("keep").unwrap()), zoom: 1.0 });
-            run(ed, Command::ApplyClip { split: op.get("split").is_some_and(Value::truthy) });
+            run(
+                ed,
+                Command::Hover2d {
+                    view: v,
+                    at: pt(op.get("keep").unwrap()),
+                    zoom: 1.0,
+                },
+            );
+            run(
+                ed,
+                Command::ApplyClip {
+                    split: op.get("split").is_some_and(Value::truthy),
+                },
+            );
             run(ed, Command::SetClipMode(false));
         }
         "gravity" => {
             let rows = op.get("brushes").unwrap().as_array().unwrap();
-            let brushes = rows.iter().map(|i| ed.world.brushes.handle(i.as_i64().unwrap() as usize)).collect();
+            let brushes = rows
+                .iter()
+                .map(|i| ed.world.brushes.handle(i.as_i64().unwrap() as usize))
+                .collect();
             run(ed, Command::ToggleGravityVolumes(brushes));
         }
         "light_volume" => {
-            let h = ed.world.brushes.handle(op.get("brush").unwrap().as_i64().unwrap() as usize);
+            let h = ed
+                .world
+                .brushes
+                .handle(op.get("brush").unwrap().as_i64().unwrap() as usize);
             run(ed, Command::LightVolumeFromBrush(h));
         }
         "inside" => {
-            let brush = ed.world.brushes.handle(op.get("brush").unwrap().as_i64().unwrap() as usize);
-            run(ed, Command::SelectInside { brush, view: view(op.get("view").unwrap()) });
+            let brush = ed
+                .world
+                .brushes
+                .handle(op.get("brush").unwrap().as_i64().unwrap() as usize);
+            run(
+                ed,
+                Command::SelectInside {
+                    brush,
+                    view: view(op.get("view").unwrap()),
+                },
+            );
         }
         "link" => {
-            let (source, target) = (object(ed, op.get("from").unwrap()), object(ed, op.get("to").unwrap()));
+            let (source, target) = (
+                object(ed, op.get("from").unwrap()),
+                object(ed, op.get("to").unwrap()),
+            );
             run(ed, Command::Link { source, target });
         }
         "nudge" => {
@@ -315,7 +370,16 @@ fn apply(ed: &mut Editor, op: &Value) {
                 run(ed, Command::PlacePortalPair { view: v, at });
                 return;
             }
-            ed.place_entity(if class == "PropPhysics" { "prop_physics" } else { class }, v, at).unwrap();
+            ed.place_entity(
+                if class == "PropPhysics" {
+                    "prop_physics"
+                } else {
+                    class
+                },
+                v,
+                at,
+            )
+            .unwrap();
         }
         "undo" => {
             ed.undo();
