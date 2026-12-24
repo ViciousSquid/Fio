@@ -3375,4 +3375,4 @@ a thing came or went.
 new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
 table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
 read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
-**A fault mended on the way:** when a thing went, every soldier after it in the map wore another's step for a frame.
+**A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).

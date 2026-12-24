@@ -485,8 +485,7 @@ the editor's undo puts a thing back between others.
   what it keeps of a row with no `handle`.
 * `rows_version` moves when the rows are numbered anew; `renumbered` says where
   each went, which the soldiers' steps follow. (They stayed by the old numbers
-  before: after a thing went, every soldier after it had another's step for a
-  frame.)
+  before: after a thing went, every soldier after it took over another's.)
 * `rank` is a row's number in the map without the gaps, for the alert icons.
 * The oracle and the debug tables read a table that is always read whole, and
   so has no gaps.

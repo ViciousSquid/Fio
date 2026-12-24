@@ -2133,6 +2133,73 @@ mod tests {
         t
     }
 
+    /// Soldiers walk on in their own steps while another goes: as its row is
+    /// left a gap, and when the rows are numbered anew.
+    #[test]
+    fn a_soldier_keeps_his_own_step_when_another_goes() {
+        let soldier = |i: usize| {
+            format!(
+                r#"{{"type":"monster","pos":[{},0,0],"properties":{{"name":"M{i}","id":"m{i}"}}}}"#,
+                i * 200
+            )
+        };
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{}]}}"#,
+            [0, 1, 2, 3].map(soldier).join(",")
+        );
+        let mut w = fio_world::World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let all = [0, 1, 2, 3].map(|row| w.things.handle(row));
+        let (mut t, mut s) = (EntityTable::default(), Sprites::default());
+        t.begin_frame(&w, None);
+        let mut now = 0.0;
+        // Each at a pace of his own; how far each of those there has come.
+        let mut frame = |w: &mut fio_world::World, t: &mut EntityTable, whole: bool| {
+            now += 1.0 / 60.0;
+            let mut slots = Vec::new();
+            for (i, &h) in all.iter().enumerate() {
+                slots.push(h.slot);
+                if let Some(row) = w.things.row(h) {
+                    let p = w.things.pos[row].to_array();
+                    let to = [p[0], p[1], p[2] + 1.0 + i as f64];
+                    w.set_thing_pos(h, fio_math::DVec3::from_array(to));
+                }
+            }
+            match whole {
+                true => t.begin_frame(w, None),
+                false => t.begin_frame_changes(w, None, &slots),
+            }
+            s.step_walkers(t, Some(now));
+            s.update(t, true, [0.0, 0.0, 900.0], |_| None);
+            let rows = all.map(|h| t.row(h).map(|row| row as u32));
+            let come = rows.map(|row| s.gaits.get(&row?).map(|gait| gait.walked));
+            let there = rows.iter().flatten().count();
+            if now > 0.05 {
+                assert_eq!((s.gaits.len(), s.stepping.len()), (there, there));
+            }
+            come
+        };
+        // (The first two frames say where they are.)
+        let mut last = [0; 3].map(|_| frame(&mut w, &mut t, false))[2];
+        let gone = [(all[0], false), (all[2], true)];
+        for step in 0..12 {
+            let mut whole = false;
+            if step % 6 == 3 {
+                let (h, anew) = gone[step / 6];
+                w.remove_thing(h);
+                whole = anew;
+            }
+            let come = frame(&mut w, &mut t, whole);
+            for i in 0..4 {
+                if let (Some(was), Some(is)) = (last[i], come[i]) {
+                    assert_eq!(is - was, 1.0 + i as f64, "soldier {i}, step {step}");
+                }
+            }
+            last = come;
+        }
+        assert_eq!(last.map(|l| l.is_some()), [false, true, false, true]);
+        assert_eq!((t.count(), t.len()), (2, 2), "numbered anew");
+    }
+
     #[test]
     fn sprites_are_back_to_front_and_kept_while_nothing_moves() {
         let t = table(
