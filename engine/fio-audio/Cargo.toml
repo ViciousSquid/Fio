@@ -1,0 +1,36 @@
+[package]
+name = "fio-audio"
+description = "Fio's audio: WAV/MP3/Ogg Vorbis decoding, resampling, a lock-free mixer, positional mixing against the camera (Python parity with engine/view_audio.py), the output device with a null fallback, and offline rendering."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["device"]
+# Sound out of the machine's audio device. Without it (or with no device)
+# the mixer still runs offline (`Mixer::render`): tests, headless runs.
+device = ["dep:cpal"]
+
+[dependencies]
+# Archive members (`assets/sounds.fiopak`, `music.fiopak`) and the
+# speaker path rules (`audio_paths`).
+fio-format = { path = "../fio-format" }
+# MP3 decoding (9 of the shipped sounds are MP3). Pure Rust, no unsafe, no
+# dependencies but its own core; a bit-exact port of minimp3, the decoder
+# SDL_mixer (pygame's mixer) uses, so the samples are pygame's. Writing an
+# MP3 decoder by hand would be thousands of lines for no gain.
+nanomp3 = { version = "0.2", default-features = false, features = ["std"] }
+# Ogg Vorbis decoding: the packets only (`ogg.rs` reads the file round them,
+# so its `ogg` feature is off, and refuses the headers it cannot be trusted
+# with). Pure Rust, no unsafe, MIT or Apache; the standard one. Symphonia's,
+# the other, is kept up better but is MPL, and brings ten crates with it.
+lewton = { version = "0.10", default-features = false }
+# The output device (ALSA / CoreAudio / WASAPI). The one dependency audio
+# output cannot avoid: the platforms' audio APIs are C interfaces and their
+# callback threads; cpal is the standard Rust binding. On Linux it needs the
+# ALSA development headers (libasound2-dev) to build.
+cpal = { version = "0.18", optional = true }
+
+[dev-dependencies]
+# Reads the Python oracle's fixtures (tests/diff/fixtures/audio).
+fio-json = { path = "../fio-json" }

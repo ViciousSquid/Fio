@@ -10,3 +10,6 @@ logs/
 
 # What a crash writes (fio-app/src/crash_log.rs).
 fio_crash.log*
+
+# Built by cargo.
+target/

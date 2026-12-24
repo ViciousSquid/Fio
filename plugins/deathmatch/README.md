@@ -2,7 +2,7 @@
 
 > This plugin was Python Fio's and is not in Fio 4.0, multiplayer included. What
 > is left here are its maps and flags, which 4.0 opens, and this description of
-> its rules. 4.0's own example is `fio-rs/sdk/examples/deathmatch`. The plugin
+> its rules. 4.0's own example is `sdk/examples/deathmatch`. The plugin
 > itself is on the branch `3.6.0.0_Latest`.
 
 A Deathmatch, Team Deathmatch and Capture the Flag plugin for Fio's **desktop editor Play mode**, using plugin

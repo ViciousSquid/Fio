@@ -3,7 +3,14 @@ name: Rust workspace
 on:
   push:
     paths:
-      - "fio-rs/**"
+      - "engine/**"
+      - "editor/**"
+      - "app/**"
+      - "tests/**"
+      - "sdk/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "version.txt"
       - "maps/**"
       - "assets/**"
       - "plugins/**"
@@ -11,7 +18,14 @@ on:
       - ".github/workflows/rust-workspace.yml"
   pull_request:
     paths:
-      - "fio-rs/**"
+      - "engine/**"
+      - "editor/**"
+      - "app/**"
+      - "tests/**"
+      - "sdk/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "version.txt"
       - "maps/**"
       - "assets/**"
       - "plugins/**"
@@ -54,16 +68,15 @@ jobs:
         with:
           fetch-depth: 0
           sparse-checkout: |
-            fio-rs
+            engine
+            editor
+            app
+            tests
+            sdk
             maps
             assets
             plugins
             cutscenes
-            editor
-            engine
-            tests
-            tools
-            player
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -74,7 +87,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fio-rs -> target
+          workspaces: . -> target
           key: ${{ matrix.half }}
 
       # The existing Rust tree contains pre-existing rustfmt drift. Keep this
@@ -89,13 +102,26 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             base="$(git rev-parse HEAD^)"
           fi
-          files="$(git diff --name-only "$base" "$GITHUB_SHA" -- 'fio-rs/**/*.rs')"
+          # A file that was only moved has not changed. One moved and changed
+          # must be formatted if it was before the move.
+          formatted() { rustfmt --edition 2021 < "$1" | cmp -s - "$1"; }
+          files="$(git diff --name-status --find-renames -l 9999 --diff-filter=AMR "$base" "$GITHUB_SHA" -- '*.rs')"
           if [ -z "$files" ]; then
             echo "No Rust source files changed."
             exit 0
           fi
-          while IFS= read -r file; do
-            [ -z "$file" ] || rustfmt --edition 2021 --check --config skip_children=true "$file"
+          while IFS=$'\t' read -r status file moved; do
+            case "$status" in
+              R100) ;;
+              R*)
+                git show "$base:$file" > "$RUNNER_TEMP/before.rs"
+                if formatted "$RUNNER_TEMP/before.rs" && ! formatted "$moved"; then
+                  echo "$moved is not formatted, and was before it moved."
+                  exit 1
+                fi
+                ;;
+              *) rustfmt --edition 2021 --check --config skip_children=true "$file" ;;
+            esac
           done <<< "$files"
 
       # Lavapipe supplies a primary wgpu backend for the headless postfx
@@ -112,7 +138,6 @@ jobs:
 
       - name: Compile every crate, target and test target
         if: ${{ matrix.half == 'rest' }}
-        working-directory: fio-rs
         run: cargo check --workspace --all-targets
 
       # Python's fixtures carry glibc's rounding of sin, cos, exp, ... The
@@ -122,19 +147,16 @@ jobs:
       # rigid/svml.rs), so the committed fixtures need no regenerating.
       - name: Compare with Python (glibc's rounding)
         if: ${{ matrix.half == 'python' }}
-        working-directory: fio-rs
         run: cargo test -p fio-diff --all-targets --no-fail-fast --features platform-libm
 
       - name: Run every other workspace test
         if: ${{ matrix.half == 'rest' }}
-        working-directory: fio-rs
         run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
 
       # The shipped maths (fio_math::det, correctly rounded): the same
       # digests here as on the macOS and Windows runners below.
       - name: Run the portable-maths tests and simulation digests
         if: ${{ matrix.half == 'python' }}
-        working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
 
   portable:
@@ -157,7 +179,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            fio-rs
+            engine
+            editor
+            app
+            tests
+            sdk
             maps
             assets
             plugins
@@ -183,10 +209,9 @@ jobs:
         if: ${{ runner.environment == 'github-hosted' }}
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: fio-rs -> target
+          workspaces: . -> target
 
       - name: Run the portable-maths tests and simulation digests
-        working-directory: fio-rs
         run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
 
       # What a game's own code and a stranger's files may do, monsters finding
@@ -194,7 +219,6 @@ jobs:
       # (On the owner's Mac among all the others, below.)
       - name: Test the sandbox, files and paths, navigation and the example game
         if: ${{ runner.environment == 'github-hosted' }}
-        working-directory: fio-rs
         # (PowerShell goes on past a command that failed.)
         shell: bash
         run: |
@@ -208,13 +232,11 @@ jobs:
       # chip.
       - name: Run every workspace test but the comparisons with Python (own Mac)
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        working-directory: fio-rs
         run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
 
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        working-directory: fio-rs
         run: cargo test -p fio-app --test macos_menu
 
       # Old builds pile up: past 15 GB it starts anew.
@@ -244,7 +266,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            fio-rs
+            engine
+            editor
+            app
+            tests
+            sdk
             maps
             assets
             plugins
@@ -269,7 +295,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: ${{ runner.environment == 'github-hosted' }}
         with:
-          workspaces: fio-rs -> target
+          workspaces: . -> target
           shared-key: package-${{ matrix.os }}
 
       - uses: actions/download-artifact@v7
@@ -280,7 +306,6 @@ jobs:
 
       - name: Export and play here
         if: ${{ github.job == 'package-out' }}
-        working-directory: fio-rs
         env:
           FIO_CROSS_OUT: ${{ runner.temp }}/packages-out
           FIO_TRANSFER_WORLDS: 24
@@ -288,7 +313,6 @@ jobs:
 
       - name: Play what every system exported
         if: ${{ github.job == 'package-in' }}
-        working-directory: fio-rs
         env:
           FIO_CROSS_IN: ${{ runner.temp }}/packages-in
         run: cargo test --release -p fio-app --test transfer_worlds from_another -- --nocapture

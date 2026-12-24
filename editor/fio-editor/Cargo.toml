@@ -1,0 +1,17 @@
+[package]
+name = "fio-editor"
+description = "The Fio editor's model: one authoritative World, selection, undo/redo, and the editing operations (Python's EditorState + the View2D/MainWindow gestures), GPU- and UI-free."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json.workspace = true
+fio-math.workspace = true
+fio-world = { path = "../../engine/fio-world" }
+fio-format = { path = "../../engine/fio-format" }
+fio-geometry = { path = "../../engine/fio-geometry" }
+fio-entities = { path = "../../engine/fio-entities" }
+fio-physics = { path = "../../engine/fio-physics" }
+fio-logic = { path = "../../engine/fio-logic" }
+fio-nav = { path = "../../engine/fio-nav" }

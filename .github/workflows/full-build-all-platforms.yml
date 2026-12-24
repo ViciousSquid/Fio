@@ -2,11 +2,11 @@ name: FULL BUILD ALL PLATFORMS
 
 # One run for a release of Fio: every test, the packages for Windows x64,
 # Windows ARM64, macOS (one universal DMG) and Linux x64, then one GitHub
-# release with all four, named by the version in fio-rs/version.txt.
+# release with all four, named by the version in version.txt.
 #
 # Actions > FULL BUILD ALL PLATFORMS > Run workflow, on the branch to release.
 # The tests and builds are those every push runs (rust-workspace.yml,
-# fio-rs-build.yml), on the commit released.
+# fio-build.yml), on the commit released.
 
 on:
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: fio-rs/version.txt
+          sparse-checkout: /version.txt
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -46,15 +46,15 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
-          version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+){3})$/\1/p' fio-rs/version.txt)"
+          version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+){3})$/\1/p' version.txt)"
           if [ -z "$version" ]; then
-            echo "fio-rs/version.txt does not say 'version A.B.C.D': $(cat fio-rs/version.txt)"
+            echo "version.txt does not say 'version A.B.C.D': $(cat version.txt)"
             exit 1
           fi
           # (Tags cover releases too: a release is made with its tag.)
           tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" --jq '.[].ref')"
           if [ "$RELEASE" = true ] && grep -qxF "refs/tags/$version" <<< "$tags"; then
-            echo "$version is released already: raise fio-rs/version.txt first."
+            echo "$version is released already: raise version.txt first."
             exit 1
           fi
           echo "Fio $version"
@@ -70,7 +70,7 @@ jobs:
   build:
     name: Build
     needs: version
-    uses: ./.github/workflows/fio-rs-build.yml
+    uses: ./.github/workflows/fio-build.yml
     with:
       own_mac: ${{ inputs.own_mac }}
 

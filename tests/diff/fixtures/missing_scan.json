@@ -1,0 +1,992 @@
+{
+ "made": {
+  "mass_unit": "kg",
+  "brushes": [
+   {
+    "id": "f0857423-99fa-5eaf-b3d4-8120bafeeaca",
+    "name": "wall",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     64.0,
+     64.0,
+     64.0
+    ],
+    "textures": {
+     "north": "gone/a.jpg",
+     "south": "gone/a.jpg",
+     "east": "caulk.jpg",
+     "top": "../../x.png"
+    }
+   },
+   {
+    "id": "901af83f-df75-5006-b2f5-fb928becafc3",
+    "name": "",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     64.0,
+     64.0,
+     64.0
+    ],
+    "textures": {
+     "north": "gone/a.jpg",
+     "west": "gone/b.jpg"
+    }
+   }
+  ],
+  "things": [
+   {
+    "type": "playerstart",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "sky_image": "assets/backgrounds/none.webp",
+     "sky_cycle": {
+      "keyframes": [
+       {
+        "name": "a",
+        "sky_image": "assets/backgrounds/no_day.webp"
+       },
+       {
+        "name": "b",
+        "sky_image": "//host/x.webp"
+       },
+       {
+        "name": "c"
+       }
+      ]
+     },
+     "name": "spawn",
+     "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+     "type": "playerstart",
+     "io_enabled": true,
+     "angle": 0.0,
+     "primary": false
+    },
+    "io_connections": []
+   },
+   {
+    "type": "monster",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "monster_type": "human",
+     "name": "imp",
+     "id": "928b4d52-c2c0-55c8-94ac-b5e526c0db23",
+     "type": "monster",
+     "io_enabled": true,
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    },
+    "io_connections": []
+   },
+   {
+    "type": "monster",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "monster_type": "human",
+     "variant": "<None>",
+     "custom_dead": "assets/sprites/monsters/lost.png",
+     "name": "odd",
+     "id": "bf0adda3-d722-5de0-ae68-b6f1bf532675",
+     "type": "monster",
+     "io_enabled": true,
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "sprite_width": 128,
+     "sprite_height": 192
+    },
+    "io_connections": []
+   },
+   {
+    "type": "monster",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "name": "plain",
+     "id": "aa07fe06-5f99-5ae0-9ddd-f2b336148b5b",
+     "type": "monster",
+     "io_enabled": true,
+     "monster_type": "human",
+     "monster_id": 0,
+     "angle": 0.0,
+     "health": 100,
+     "damage": 10,
+     "triggered": false,
+     "wake_on_sight": true,
+     "awake": false,
+     "patrol": false,
+     "patrol_target": "",
+     "patrol_mode": "loop",
+     "portal_aware": false,
+     "variant": "<None>",
+     "sprite_width": 128,
+     "sprite_height": 192
+    },
+    "io_connections": []
+   },
+   {
+    "type": "prop",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "model_path": "assets/models/nope.obj",
+     "name": "crate",
+     "id": "b67c7580-0bfb-5a25-b258-1dfa9d37cd6a",
+     "type": "prop",
+     "io_enabled": true,
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "io_connections": []
+   },
+   {
+    "type": "prop",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "model_path": "nope_too.glb",
+     "name": "bare",
+     "id": "96d4c21c-7b01-5c2c-a42c-c8ad89f78c3c",
+     "type": "prop",
+     "io_enabled": true,
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "io_connections": []
+   },
+   {
+    "type": "prop",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "model",
+     "model_path": "Oil_Drum.obj",
+     "texture": "no_paint.png",
+     "name": "painted",
+     "id": "416bc35c-9a90-54ea-af91-278788d21fcf",
+     "type": "prop",
+     "io_enabled": true,
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "sprite_path": "assets/sprites/pickup.png",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "io_connections": []
+   },
+   {
+    "type": "prop",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "render_mode": "billboard",
+     "sprite_path": "assets/sprites/none.png",
+     "name": "flat",
+     "id": "f36d590a-369b-5672-8282-864301e7bbf2",
+     "type": "prop",
+     "io_enabled": true,
+     "no_collision": false,
+     "collision_shape": "mesh",
+     "model_path": "",
+     "sprite_size": [
+      32.0,
+      32.0
+     ],
+     "collision_size": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "disabled": false,
+     "rotate_enabled": false,
+     "rotate_mode": "continuous",
+     "rotate_axis": "auto",
+     "rotate_speed": 90.0,
+     "rotate_angle": 90.0,
+     "rotate_ease": 0.6,
+     "rotate_autostart": false,
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "io_connections": []
+   },
+   {
+    "type": "speaker",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "sound_file": "nothing.wav",
+     "name": "horn",
+     "id": "f7251053-af54-5c4c-95d6-8478c62e0c85",
+     "type": "speaker",
+     "io_enabled": true,
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "speaker",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "sound_file": "music/nothing.ogg",
+     "name": "band",
+     "id": "1dff8de1-d886-5953-af75-dffdc2e4ee80",
+     "type": "speaker",
+     "io_enabled": true,
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "speaker",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "sound_file": "../secret.wav",
+     "name": "bad",
+     "id": "2837635f-6bf0-53f3-93fb-4f9f7d0c88f8",
+     "type": "speaker",
+     "io_enabled": true,
+     "radius": 512.0,
+     "global": false,
+     "show_radius": false,
+     "volume": 1.0,
+     "looping": false,
+     "play_on_start": false,
+     "state": "off"
+    },
+    "io_connections": []
+   },
+   {
+    "type": "portal",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "transit_sound": "whoosh_none.wav",
+     "name": "door",
+     "id": "574e001f-5ccf-5408-88ad-89c92c5a3bfa",
+     "type": "portal",
+     "io_enabled": true,
+     "portal_target": "",
+     "width": 128.0,
+     "height": 256.0,
+     "fade_distance": 2048.0,
+     "rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "angle": 0.0,
+     "active": true,
+     "portal_direction": "both",
+     "color": [
+      255,
+      255,
+      255
+     ],
+     "show_rim": true,
+     "glasses": false,
+     "auto_open": false,
+     "auto_open_distance": 512.0,
+     "shimmer": "feather",
+     "shimmer_pulse": true,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "parent_local_pos": null,
+     "parent_local_yaw": 0.0
+    },
+    "io_connections": []
+   },
+   {
+    "type": "decal",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "texture": "no_sign.png",
+     "text": "hi",
+     "font": "O.K. Retro",
+     "name": "sign",
+     "id": "7e0708d0-3c8e-56ab-ab2f-9240d7a881ab",
+     "type": "decal",
+     "io_enabled": true,
+     "width": 128.0,
+     "height": 128.0,
+     "depth": 32.0,
+     "yaw": 0.0,
+     "pitch": -90.0,
+     "roll": 0.0,
+     "mirrored": false,
+     "opacity": 1.0,
+     "tint": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "text_colour": "Black",
+     "text_scale": 1.0,
+     "text_offset_x": 0.0,
+     "text_offset_y": 0.0,
+     "emissive": false,
+     "emissive_intensity": 1.0,
+     "emissive_radius": 256.0
+    },
+    "io_connections": []
+   },
+   {
+    "type": "effect",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "effect_type": "FIRE",
+     "name": "fire",
+     "id": "ecdd5df5-0419-5c91-bd0c-fc76ff2b80fc",
+     "type": "effect",
+     "io_enabled": true,
+     "preview": false,
+     "silent": false,
+     "fire_texture": "assets/textures/effects/fire01.gif",
+     "orb_texture": "assets/textures/effects/orb01.gif",
+     "custom_gif": "",
+     "custom_loop": true,
+     "width": 32.0,
+     "height": 46.0,
+     "intensity": 1.0,
+     "colour": [
+      255,
+      110,
+      25
+     ],
+     "lifetime": 0.5,
+     "light_enabled": true,
+     "light_radius": 128.0,
+     "light_intensity": 2.5,
+     "light_colour": [
+      255,
+      165,
+      70
+     ],
+     "emitter": "NONE",
+     "emitter_rate": 1.0,
+     "emitter_scale": 1.0,
+     "emitter_tint": [
+      255,
+      255,
+      255
+     ],
+     "effect_seed": 539025393
+    },
+    "io_connections": []
+   },
+   {
+    "type": "effect",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "effect_type": "CUSTOM",
+     "custom_gif": "assets/effects/none.gif",
+     "name": "gif",
+     "id": "353388a6-4d95-57e4-b7c2-d22e571d8803",
+     "type": "effect",
+     "io_enabled": true,
+     "preview": false,
+     "silent": false,
+     "fire_texture": "assets/textures/effects/fire01.gif",
+     "orb_texture": "assets/textures/effects/orb01.gif",
+     "custom_loop": true,
+     "width": 32.0,
+     "height": 46.0,
+     "intensity": 1.0,
+     "colour": [
+      255,
+      110,
+      25
+     ],
+     "lifetime": 0.5,
+     "light_enabled": true,
+     "light_radius": 128.0,
+     "light_intensity": 2.5,
+     "light_colour": [
+      255,
+      165,
+      70
+     ],
+     "emitter": "NONE",
+     "emitter_rate": 1.0,
+     "emitter_scale": 1.0,
+     "emitter_tint": [
+      255,
+      255,
+      255
+     ],
+     "effect_seed": 2578475294
+    },
+    "io_connections": []
+   },
+   {
+    "type": "light",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "cookie_enabled": true,
+     "cookie_texture": "assets/cookies/none.png",
+     "name": "lamp",
+     "id": "3d2ffe18-b279-5d0e-ac21-c2da351f60ee",
+     "type": "light",
+     "io_enabled": true,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   },
+   {
+    "type": "light",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "cookie_enabled": "no",
+     "cookie_texture": "assets/cookies/none2.png",
+     "name": "lamp2",
+     "id": "1cd721dd-1259-59f0-9f32-267a0ea441f7",
+     "type": "light",
+     "io_enabled": true,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   },
+   {
+    "type": "light",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "colour_from_texture": " gone/colours.png ",
+     "name": "follow",
+     "id": "1a223b8c-49a1-5ced-b382-8a9c60d6b363",
+     "type": "light",
+     "io_enabled": true,
+     "colour": [
+      255,
+      255,
+      255
+     ],
+     "intensity": 1.0,
+     "radius": 512.0,
+     "state": "on",
+     "show_radius": false,
+     "casts_shadows": false,
+     "shadow_map_size": 0,
+     "shadow_softness": 1.25,
+     "shadow_bias": 1.0,
+     "cookie_enabled": false,
+     "cookie_texture": "",
+     "cookie_shadow_floor": 0.15,
+     "parent_mover": "",
+     "parent_offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "path_target": "",
+     "path_speed": 64.0,
+     "path_start_on": true
+    },
+    "io_connections": []
+   },
+   {
+    "type": "levelchanger",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "target_map": "nowhere",
+     "name": "exit",
+     "id": "bffc59e1-824a-5c37-b4cf-02181fe369ec",
+     "type": "levelchanger",
+     "io_enabled": true,
+     "delay": 0.0,
+     "fade_time": 0.5,
+     "show_radius": false,
+     "radius": 128.0,
+     "usable": false,
+     "destination_spawn": "",
+     "generate_level": false
+    },
+    "io_connections": []
+   },
+   {
+    "type": "levelchanger",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "target_map": "../nowhere",
+     "name": "climb",
+     "id": "d81cbeae-2e0c-5a0a-bc20-11ffb6ccd2a5",
+     "type": "levelchanger",
+     "io_enabled": true,
+     "delay": 0.0,
+     "fade_time": 0.5,
+     "show_radius": false,
+     "radius": 128.0,
+     "usable": false,
+     "destination_spawn": "",
+     "generate_level": false
+    },
+    "io_connections": []
+   },
+   {
+    "type": "logic_camera",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "cutscene_file": "cutscenes/none.json",
+     "name": "film",
+     "id": "715d8b09-5df3-57b0-acd5-69eb870deeed",
+     "type": "logic_camera",
+     "io_enabled": true,
+     "path_target": "",
+     "speed": 200.0,
+     "fov_override": 0.0,
+     "look_ahead": true,
+     "lookat_return_time": 5.0
+    },
+    "io_connections": []
+   },
+   {
+    "type": "logic_camera",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "cutscene_file": "maps/none.json",
+     "name": "out",
+     "id": "dc9ef9ae-98b2-59b5-81ad-6a0455600b04",
+     "type": "logic_camera",
+     "io_enabled": true,
+     "path_target": "",
+     "speed": 200.0,
+     "fov_override": 0.0,
+     "look_ahead": true,
+     "lookat_return_time": 5.0
+    },
+    "io_connections": []
+   },
+   {
+    "type": "logic_gate",
+    "pos": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "properties": {
+     "logic_type": "nand",
+     "name": "gate",
+     "id": "3b320cdc-d6dc-5202-aca3-feb16fc280e9",
+     "type": "logic_gate",
+     "io_enabled": true,
+     "initial_state": "off"
+    },
+    "io_connections": []
+   }
+  ],
+  "items": {
+   "custom1": {
+    "name": "Zap",
+    "kind": "weapon",
+    "world_sprite": "assets/sprites/zap.png",
+    "hud_sprite": "assets/sprites/zap_hud.png"
+   }
+  }
+ },
+ "maps": {
+  "made": [
+   [
+    "HUD sprite",
+    "assets/sprites/zap_hud.png",
+    [
+     "item custom1 (Zap)"
+    ]
+   ],
+   [
+    "cutscene",
+    "cutscenes/none.json",
+    [
+     "logic_camera 'film'"
+    ]
+   ],
+   [
+    "decal image",
+    "assets/textures/decals/no_sign.png",
+    [
+     "decal 'sign'"
+    ]
+   ],
+   [
+    "effect texture",
+    "assets/effects/none.gif",
+    [
+     "effect 'gif'"
+    ]
+   ],
+   [
+    "light cookie",
+    "assets/cookies/none.png",
+    [
+     "light 'lamp'"
+    ]
+   ],
+   [
+    "map",
+    "maps/nowhere.json",
+    [
+     "levelchanger 'exit'"
+    ]
+   ],
+   [
+    "model",
+    "assets/models/nope.obj",
+    [
+     "prop 'crate'"
+    ]
+   ],
+   [
+    "model",
+    "assets/models/nope_too.glb",
+    [
+     "prop 'bare'"
+    ]
+   ],
+   [
+    "music",
+    "assets/music/nothing.ogg",
+    [
+     "speaker 'band'"
+    ]
+   ],
+   [
+    "sky image",
+    "assets/backgrounds/no_day.webp",
+    [
+     "playerstart 'spawn'"
+    ]
+   ],
+   [
+    "sky image",
+    "assets/backgrounds/none.webp",
+    [
+     "playerstart 'spawn'"
+    ]
+   ],
+   [
+    "sound",
+    "assets/sounds/nothing.wav",
+    [
+     "speaker 'horn'"
+    ]
+   ],
+   [
+    "sound",
+    "assets/sounds/whoosh_none.wav",
+    [
+     "portal 'door'"
+    ]
+   ],
+   [
+    "sprite",
+    "assets/sprites/monsters/lost.png",
+    [
+     "monster 'odd'"
+    ]
+   ],
+   [
+    "sprite",
+    "assets/sprites/none.png",
+    [
+     "prop 'flat'"
+    ]
+   ],
+   [
+    "sprite",
+    "assets/sprites/zap.png",
+    [
+     "item custom1 (Zap)"
+    ]
+   ],
+   [
+    "texture",
+    "assets/textures/gone/a.jpg",
+    [
+     "brush wall (north, south)",
+     "brush 901af83f (north)"
+    ]
+   ],
+   [
+    "texture",
+    "assets/textures/gone/b.jpg",
+    [
+     "brush 901af83f (west)"
+    ]
+   ],
+   [
+    "texture",
+    "assets/textures/gone/colours.png",
+    [
+     "light 'follow'"
+    ]
+   ],
+   [
+    "texture",
+    "assets/textures/no_paint.png",
+    [
+     "prop 'painted'"
+    ]
+   ]
+  ],
+  "maps/_SHOWCASE.json": [],
+  "tests/diff/maps/brush_groups.json": [],
+  "tests/diff/fixtures/play_inputs/maps/looks.json": []
+ }
+}

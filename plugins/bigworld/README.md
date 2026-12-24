@@ -1,9 +1,9 @@
 # Big World — large persistent worlds for Fio
 
-> In Fio 4.0 Big World is part of the engine (`fio-rs/crates/fio-sim/src/streaming`),
+> In Fio 4.0 Big World is part of the engine (`engine/fio-sim/src/streaming`),
 > not a plugin. This guide was written for the Python plugin: the ideas and a
 > map's settings hold, the names of modules and classes do not. See
-> `fio-rs/PARITY.md`, "Disk streaming in detail" and "Monsters by tier".
+> `docs/PARITY.md`, "Disk streaming in detail" and "Monsters by tier".
 
 **Big World** is Fio's optional large-world runtime layer. It allows a single map to contain a very large number of brushes and entities while keeping only the region around the player **resident, active, and simulated**.
 

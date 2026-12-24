@@ -1,0 +1,31 @@
+[package]
+name = "fio-diff"
+description = "Differential harness: replays the Python reference's per-tick Play traces (diff/python/emit_trace_fixtures.py, an itemised tools/trace_play.py) through fio-sim and reports the first divergence per component."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fio-json = { workspace = true }
+fio-math = { workspace = true }
+fio-world = { path = "../../engine/fio-world" }
+fio-entities = { path = "../../engine/fio-entities" }
+fio-format = { path = "../../engine/fio-format" }
+fio-sim = { path = "../../engine/fio-sim" }
+fio-editor = { path = "../../editor/fio-editor" }
+
+[features]
+# Python's fixtures carry glibc's rounding of sin, cos, exp, ... (not always
+# correctly rounded). With this feature (Linux only) the simulation uses the
+# platform libm, as Python did, and the parity tests that depend on that
+# rounding run bit-exact; without it they are skipped. Never ship a build with
+# it: see fio_math::det.
+platform-libm = ["fio-math/platform-libm"]
+
+[dev-dependencies]
+fio-physics = { path = "../../engine/fio-physics" }
+fio-par = { path = "../../engine/fio-par" }
+fio-prof = { path = "../../engine/fio-prof" }
+# Brush solving, to file test brushes in a grid (rigid_world, rigid_solver).
+fio-geometry = { path = "../../engine/fio-geometry" }
+fio-logic = { path = "../../engine/fio-logic" }

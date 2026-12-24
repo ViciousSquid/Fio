@@ -258,7 +258,7 @@ plugins/tidy/assets/
 
 ## Implementation
 
-Tidy is part of Fio 4.0 (`fio-rs/crates/fio-sim/src/pickups.rs`).
+Tidy is part of Fio 4.0 (`engine/fio-sim/src/pickups.rs`).
 
 The important boundary is intentional: **Prop is the object; Tidy is what
 happens when that object is put away.**
