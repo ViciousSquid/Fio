@@ -66,6 +66,7 @@ pub mod plugin_events;
 pub mod portals;
 pub mod props;
 pub mod publish;
+pub mod reach;
 pub mod ride_spin;
 pub mod runner;
 pub mod savegame;
@@ -77,6 +78,7 @@ pub mod sky_cycle;
 pub mod sounds;
 pub mod splitflap;
 pub mod texture_light;
+pub mod watch;
 pub mod writes;
 
 pub use session::{Eye, Held, PlaySession, Start, TICK_DT, TICK_HZ};

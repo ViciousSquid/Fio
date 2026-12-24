@@ -33,10 +33,10 @@ use std::sync::mpsc;
 
 use fio_sim::entity_rows::{render_kind, ENT_EDITOR_MODEL, ENT_MONSTER, KIND_MODEL};
 use fio_sim::entity_table::EntityTable;
-use fio_sim::model_file::{self, Model as Model3d, Parsed, Reader, Reading};
+use fio_sim::model_file::{self, Model as Model3d, Parsed, Reader};
 
 use crate::model_glb;
-use crate::model_obj::{self, AssetSource, Mesh, ModelVertex, TexRef};
+use crate::model_obj::{self, Mesh, ModelVertex, TexRef};
 use crate::model_wire::Wire;
 
 /// One model instance as the shader reads it: the model matrix (its
@@ -492,7 +492,7 @@ fn lay_out(parsed: &Parsed, looks: Looks) -> Option<Mesh> {
     (!mesh.vertices.is_empty()).then_some(mesh)
 }
 
-/// [`AssetSource`] for loads made on this thread (tests, tools).
+/// [`crate::model_obj::AssetSource`] for loads made on this thread (tests, tools).
 pub fn load_now(
     assets: &mut fio_sim::assets::Assets,
     root: &std::path::Path,
@@ -731,6 +731,10 @@ impl Models {
                 // (Quicker planned again than run by run.)
                 Some(rows) if rows.len() > table.count().max(1024) => full = true,
                 Some(rows) => {
+                    // (Those of things that came.)
+                    self.row_class.resize(table.count(), NONE);
+                    self.row_recipe.resize(table.count(), -1);
+                    self.row_instance.resize(table.count(), u32::MAX);
                     for &row in rows {
                         let row = row as usize;
                         self.rows_read += 1;

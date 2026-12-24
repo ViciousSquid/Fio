@@ -11,13 +11,17 @@
 //! times `colour_gain`, tinted by its own colour or the sky cycle's). A
 //! picture is measured once for the whole process. The colours are written
 //! through the session's write log, which puts the authored ones back at Stop.
+//! A light is looked at when its picture's next frame is due or its tint
+//! changes; one lit by a still, once.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use fio_json::{Map, Value};
+use fio_logic::due::Due;
 use fio_math::det;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -72,6 +76,18 @@ pub fn frame_at(ends: &[f64], clock: f64) -> usize {
     }
 }
 
+/// When [`frame_at`] may next give another frame than it does at `clock`; a
+/// hair early, never late.
+fn next_frame(ends: &[f64], clock: f64) -> f64 {
+    match ends.last() {
+        Some(&last) if ends.len() > 1 && last > 0.0 => {
+            let left = ends[frame_at(ends, clock)] - clock.max(0.0) % last;
+            clock + left - 1e-9 * (1.0 + clock.abs())
+        }
+        _ => f64::INFINITY,
+    }
+}
+
 /// `region_of(value)`: None for the whole picture.
 pub fn region_of(value: Option<&Value>) -> Option<Region> {
     let a = value?.as_array().filter(|a| a.len() >= 4)?;
@@ -112,7 +128,10 @@ pub struct Frames {
 /// (its first alone when over the animation budget), a still as one.
 pub fn decode(bytes: &[u8]) -> Option<Frames> {
     let fits = |w: u32, h: u32| {
-        w > 0 && h > 0 && w.max(h) <= MAX_TEXTURE_DIMENSION && u64::from(w) * u64::from(h) <= MAX_TEXTURE_PIXELS
+        w > 0
+            && h > 0
+            && w.max(h) <= MAX_TEXTURE_DIMENSION
+            && u64::from(w) * u64::from(h) <= MAX_TEXTURE_PIXELS
     };
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -137,7 +156,11 @@ pub fn decode(bytes: &[u8]) -> Option<Frames> {
         let (num, den) = frame.delay().numer_denom_ms();
         let s = f64::from(num) / f64::from(den.max(1)) / 1000.0;
         rgba.push(frame.into_buffer().into_raw());
-        seconds.push(if s < 0.011 { DEFAULT_FRAME_SECONDS } else { s.max(MIN_FRAME_SECONDS) });
+        seconds.push(if s < 0.011 {
+            DEFAULT_FRAME_SECONDS
+        } else {
+            s.max(MIN_FRAME_SECONDS)
+        });
         let over = rgba.len() > MAX_GIF_FRAMES
             || rgba.len() as u64 * u64::from(w) * u64::from(h) > MAX_GIF_TOTAL_PIXELS;
         if !animates || over {
@@ -153,7 +176,11 @@ pub fn decode(bytes: &[u8]) -> Option<Frames> {
             Some(*t)
         })
         .collect();
-    (!rgba.is_empty()).then_some(Frames { size: (w, h), rgba, ends })
+    (!rgba.is_empty()).then_some(Frames {
+        size: (w, h),
+        rgba,
+        ends,
+    })
 }
 
 /// Display value (0..255) to linear light, as `np.power(x / 255, 2.2)`.
@@ -229,18 +256,33 @@ fn cache() -> &'static Mutex<Measured> {
 }
 
 fn key_of(root: &Path, name: &str, region: Option<Region>) -> Key {
-    (root.to_path_buf(), name.trim().to_string(), region.map(|r| r.map(f64::to_bits)))
+    (
+        root.to_path_buf(),
+        name.trim().to_string(),
+        region.map(|r| r.map(f64::to_bits)),
+    )
 }
 
 /// `frame_colours(name, region)` if it was measured already (the inner None:
 /// it cannot be read).
-pub fn measured(root: &Path, name: &str, region: Option<Region>) -> Option<Option<Arc<FrameColours>>> {
-    cache().lock().unwrap().get(&key_of(root, name, region)).cloned()
+pub fn measured(
+    root: &Path,
+    name: &str,
+    region: Option<Region>,
+) -> Option<Option<Arc<FrameColours>>> {
+    cache()
+        .lock()
+        .unwrap()
+        .get(&key_of(root, name, region))
+        .cloned()
 }
 
 /// `frame_colours(name, region)` for each of `wants`, measured once for the
 /// process; a picture several of them want parts of is decoded once.
-pub fn measure(assets: &mut Assets, wants: &[(String, Option<Region>)]) -> Vec<Option<Arc<FrameColours>>> {
+pub fn measure(
+    assets: &mut Assets,
+    wants: &[(String, Option<Region>)],
+) -> Vec<Option<Arc<FrameColours>>> {
     let root = assets.root().to_path_buf();
     let mut left: Vec<(String, Option<Region>)> = Vec::new();
     for w in wants {
@@ -257,10 +299,18 @@ pub fn measure(assets: &mut Assets, wants: &[(String, Option<Region>)]) -> Vec<O
         for (_, region) in same {
             let found = frames.as_ref().map(|f| {
                 let mut colours = vec![[0.0f32; 3]; f.rgba.len()];
-                fio_par::for_each_mut(&mut colours, 2, |i, c| *c = mean_colour(&f.rgba[i], f.size, region));
-                Arc::new(FrameColours { colours, ends: f.ends.clone() })
+                fio_par::for_each_mut(&mut colours, 2, |i, c| {
+                    *c = mean_colour(&f.rgba[i], f.size, region)
+                });
+                Arc::new(FrameColours {
+                    colours,
+                    ends: f.ends.clone(),
+                })
             });
-            cache().lock().unwrap().insert(key_of(&root, &name, region), found);
+            cache()
+                .lock()
+                .unwrap()
+                .insert(key_of(&root, &name, region), found);
         }
     }
     wants
@@ -274,7 +324,10 @@ fn followed(kind: &str, props: &Map) -> Option<(String, Option<Region>)> {
     if !matches!(kind, "light" | "lightvolume") {
         return None;
     }
-    let name = props.get(PROPERTY)?.as_str().filter(|n| !n.trim().is_empty())?;
+    let name = props
+        .get(PROPERTY)?
+        .as_str()
+        .filter(|n| !n.trim().is_empty())?;
     Some((name.to_string(), region_of(props.get(REGION))))
 }
 
@@ -282,15 +335,19 @@ fn followed(kind: &str, props: &Map) -> Option<(String, Option<Region>)> {
 /// Play finds them measured.
 pub fn warm(root: PathBuf, world: &World) {
     let t = &world.things;
-    let wants: Vec<_> = (0..t.len()).filter_map(|r| followed(&t.kind[r], &t.props[r])).collect();
+    let wants: Vec<_> = (0..t.len())
+        .filter_map(|r| followed(&t.kind[r], &t.props[r]))
+        .collect();
     if wants.is_empty() {
         return;
     }
-    let spawned = std::thread::Builder::new().name("fio-picture-warm".into()).spawn(move || {
-        fio_par::background(|| {
-            measure(&mut Assets::new(&root), &wants);
-        })
-    });
+    let spawned = std::thread::Builder::new()
+        .name("fio-picture-warm".into())
+        .spawn(move || {
+            fio_par::background(|| {
+                measure(&mut Assets::new(&root), &wants);
+            })
+        });
     if let Err(e) = spawned {
         eprintln!("[Light] pictures not measured ahead: {e}");
     }
@@ -337,6 +394,13 @@ struct Follower {
 pub struct TextureLights {
     pub clock: f64,
     lights: Vec<Follower>,
+    /// When each light's picture shows its next frame.
+    due: Due,
+    of: FastMap<Handle, u32>,
+    /// The lights with a new tint.
+    tinted: Vec<u64>,
+    /// Scratch.
+    now: Vec<u64>,
 }
 
 impl TextureLights {
@@ -369,7 +433,23 @@ impl TextureLights {
                 })
             })
             .collect();
-        TextureLights { clock: 0.0, lights }
+        let mut out = TextureLights {
+            lights,
+            ..Default::default()
+        };
+        out.of = out
+            .lights
+            .iter()
+            .zip(0..)
+            .map(|(f, i)| (f.thing, i))
+            .collect();
+        out.look_at_all();
+        out
+    }
+
+    fn look_at_all(&mut self) {
+        self.due.clear();
+        (0..self.lights.len() as u64).for_each(|i| self.due.push(f64::NEG_INFINITY, i));
     }
 
     /// The things that follow a picture (`follows`): the sky cycle tints
@@ -380,8 +460,9 @@ impl TextureLights {
 
     /// `set_tint(thing, colour)`.
     pub fn set_tint(&mut self, thing: Handle, colour: [f64; 3]) {
-        if let Some(f) = self.lights.iter_mut().find(|f| f.thing == thing) {
-            f.tint = colour.map(|c| c.clamp(0.0, 255.0));
+        if let Some(&i) = self.of.get(&thing) {
+            self.lights[i as usize].tint = colour.map(|c| c.clamp(0.0, 255.0));
+            self.tinted.push(i.into());
         }
     }
 
@@ -393,7 +474,21 @@ impl TextureLights {
 
     /// `refresh()`: write the colours that changed.
     pub fn refresh(&mut self, world: &mut World, writes: &mut WriteLog) {
-        for f in &mut self.lights {
+        let mut now = std::mem::take(&mut self.now);
+        if self.due.take(self.clock, &mut now) {
+            for &i in &now {
+                let ends = &self.lights[i as usize].frames.ends;
+                self.due.push(next_frame(ends, self.clock), i);
+            }
+        }
+        if !self.tinted.is_empty() {
+            now.append(&mut self.tinted);
+            now.sort_unstable();
+            now.dedup();
+        }
+        fio_prof::tally::rows(now.len());
+        for &i in &now {
+            let f = &mut self.lights[i as usize];
             let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
             if f.written == Some(colour) {
                 continue;
@@ -403,18 +498,34 @@ impl TextureLights {
                 m.insert("colour", list(colour));
             });
         }
+        self.now = now;
+        if cfg!(debug_assertions) {
+            for f in &self.lights {
+                let colour = tinted(f.frames.colour_at(self.clock), f.tint, f.gain);
+                assert_eq!(
+                    f.written,
+                    Some(colour),
+                    "a frame came and its light was not looked at"
+                );
+            }
+        }
     }
 
     /// `snapshot()`: the clock and the lights' own colours, by id.
     pub fn snapshot(&self, world: &World) -> Value {
         let mut lights = Map::new();
         for f in &self.lights {
-            let Some(r) = world.things.row(f.thing) else { continue };
+            let Some(r) = world.things.row(f.thing) else {
+                continue;
+            };
             let id = crate::savegame::id_of(&world.things.props[r]);
             if id.is_empty() {
                 continue;
             }
-            let own = f.original.clone().filter(|v| display_colour(Some(v)).is_some());
+            let own = f
+                .original
+                .clone()
+                .filter(|v| display_colour(Some(v)).is_some());
             let mut entry = Map::new();
             entry.insert("authored", own.unwrap_or_else(|| list(f.authored)));
             entry.insert("tint", list(f.tint));
@@ -428,15 +539,25 @@ impl TextureLights {
 
     /// `restore(saved)`: carry on from [`Self::snapshot`].
     pub fn restore(&mut self, world: &mut World, writes: &mut WriteLog, saved: Option<&Value>) {
-        let Some(saved) = saved.and_then(Value::as_object) else { return };
-        if let Some(c) = saved.get("clock").and_then(number).filter(|c| c.abs() <= crate::savegame::LARGEST) {
+        let Some(saved) = saved.and_then(Value::as_object) else {
+            return;
+        };
+        if let Some(c) = saved
+            .get("clock")
+            .and_then(number)
+            .filter(|c| c.abs() <= crate::savegame::LARGEST)
+        {
             self.clock = c.max(0.0);
         }
         if let Some(bases) = saved.get("lights").and_then(Value::as_object) {
             for f in &mut self.lights {
-                let Some(r) = world.things.row(f.thing) else { continue };
+                let Some(r) = world.things.row(f.thing) else {
+                    continue;
+                };
                 let id = crate::savegame::id_of(&world.things.props[r]);
-                let Some(entry) = bases.get(&id).and_then(Value::as_object) else { continue };
+                let Some(entry) = bases.get(&id).and_then(Value::as_object) else {
+                    continue;
+                };
                 if let Some(own) = display_colour(entry.get("authored")) {
                     f.authored = own;
                     f.original = entry.get("authored").cloned();
@@ -447,6 +568,39 @@ impl TextureLights {
         for f in &mut self.lights {
             f.written = None;
         }
+        self.look_at_all();
         self.refresh(world, writes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_is_never_missed_between_two_looks() {
+        // However the clock comes to run (ticks added up, a restored save),
+        // the frame is another only at or after the time it was said to be.
+        for ends in [
+            vec![0.1],
+            vec![0.1, 0.2, 0.3],
+            vec![0.02, 0.07, 1.3, 1.3000001],
+            vec![0.0, 0.0],
+        ] {
+            for from in [0.0, 0.013, 1234.5, 1.0e6] {
+                let mut clock: f64 = from;
+                let (mut shown, mut due) = (frame_at(&ends, clock), next_frame(&ends, clock));
+                let mut looks = 0;
+                for _ in 0..20_000 {
+                    clock += 1.0 / 60.0;
+                    if due <= clock {
+                        looks += 1;
+                        (shown, due) = (frame_at(&ends, clock), next_frame(&ends, clock));
+                    }
+                    assert_eq!(shown, frame_at(&ends, clock), "{ends:?} at {clock}");
+                }
+                assert!(ends.len() > 2 || looks == 0);
+            }
+        }
     }
 }

@@ -31,8 +31,14 @@ const LOG_BORDER: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
 
 /// The green filter button (`FILTER_BUTTON_STYLE`): its fills at rest and
 /// under the pointer, shut and open.
-const FILTER_SHUT: [Color32; 2] = [Color32::from_rgb(0x2E, 0x7D, 0x32), Color32::from_rgb(0x38, 0x8E, 0x3C)];
-const FILTER_OPEN: [Color32; 2] = [Color32::from_rgb(0x43, 0xA0, 0x47), Color32::from_rgb(0x4C, 0xAF, 0x50)];
+const FILTER_SHUT: [Color32; 2] = [
+    Color32::from_rgb(0x2E, 0x7D, 0x32),
+    Color32::from_rgb(0x38, 0x8E, 0x3C),
+];
+const FILTER_OPEN: [Color32; 2] = [
+    Color32::from_rgb(0x43, 0xA0, 0x47),
+    Color32::from_rgb(0x4C, 0xAF, 0x50),
+];
 /// The filter column's width.
 const FILTER_PANEL_W: f32 = 150.0;
 /// A card: its bar, its body's padding (left, right, top and bottom), and
@@ -53,8 +59,14 @@ enum Look {
     /// A typed command: a blank line above it.
     Echo,
     /// An accent bar, then a body.
-    Card { bar: Color32, body: Color32 },
-    Toast { level: ToastLevel, serial: u64 },
+    Card {
+        bar: Color32,
+        body: Color32,
+    },
+    Toast {
+        level: ToastLevel,
+        serial: u64,
+    },
     Group,
 }
 
@@ -83,14 +95,30 @@ struct Blocks {
 
 impl Blocks {
     /// Lay out what is not yet, for `entries` in a column `wrap` wide.
-    fn lay_out<'a>(&mut self, ui: &egui::Ui, entries: impl Iterator<Item = (u64, &'a Entry)>, wrap: f32, px: f32, linked: (&HashSet<String>, u64)) {
-        let key = (wrap as u32, (px * 16.0) as u32, linked.1, ui.ctx().pixels_per_point().to_bits());
+    fn lay_out<'a>(
+        &mut self,
+        ui: &egui::Ui,
+        entries: impl Iterator<Item = (u64, &'a Entry)>,
+        wrap: f32,
+        px: f32,
+        linked: (&HashSet<String>, u64),
+    ) {
+        let key = (
+            wrap as u32,
+            (px * 16.0) as u32,
+            linked.1,
+            ui.ctx().pixels_per_point().to_bits(),
+        );
         if self.key != Some(key) {
             self.key = Some(key);
             self.by_id.clear();
         }
         for (id, e) in entries {
-            let n = if let Entry::Toast { count, .. } = e { *count } else { 0 };
+            let n = if let Entry::Toast { count, .. } = e {
+                *count
+            } else {
+                0
+            };
             if self.by_id.get(&id).is_none_or(|b| b.count != n) {
                 self.by_id.insert(id, block(ui, e, wrap, px, linked.0));
             }
@@ -112,8 +140,7 @@ impl Blocks {
 pub(crate) struct LogCache {
     dock: Blocks,
     overlay: Blocks,
-    names: HashSet<String>,
-    names_key: Option<(u64, usize, usize, u64)>,
+    names: text::LinkedNames,
     /// Bumped when `names` changes: the words are laid out again.
     pub(crate) names_rev: u64,
     /// How full the letters' picture was when last looked at.
@@ -162,16 +189,33 @@ fn mono_bold(px: f32) -> FontId {
 fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>) -> Block {
     let line_h = ui.fonts_mut(|f| f.row_height(&mono(px)));
     let mut job = LayoutJob::default();
-    let plain = |color: Color32| TextFormat { font_id: mono(px), color, ..Default::default() };
+    let plain = |color: Color32| TextFormat {
+        font_id: mono(px),
+        color,
+        ..Default::default()
+    };
     let mut targets: Vec<(usize, usize, Link)> = Vec::new();
     // The words with their links and colours, `ink` elsewhere.
     let mut rich = |job: &mut LayoutJob, words: &str, ink: Color32| {
         for p in highlight(words, linked) {
             let color = p.color.map_or(ink, rgb);
             let font_id = if p.bold { mono_bold(px) } else { mono(px) };
-            let underline = if matches!(p.link, Some(Link::Url(_))) { Stroke::new(1.0, color) } else { Stroke::NONE };
+            let underline = if matches!(p.link, Some(Link::Url(_))) {
+                Stroke::new(1.0, color)
+            } else {
+                Stroke::NONE
+            };
             let from = job.text.chars().count();
-            job.append(&p.text, 0.0, TextFormat { font_id, color, underline, ..Default::default() });
+            job.append(
+                &p.text,
+                0.0,
+                TextFormat {
+                    font_id,
+                    color,
+                    underline,
+                    ..Default::default()
+                },
+            );
             if let Some(l) = p.link {
                 targets.push((from, job.text.chars().count(), l));
             }
@@ -182,41 +226,103 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
     let (look, pad, tail) = match e {
         Entry::Echo(c) => {
             // `<br>] cmd<br>`: a blank line above it.
-            job.append(&format!("] {c}"), 0.0, TextFormat { font_id: mono_bold(px), ..plain(rgb(ECHO_COLOR)) });
+            job.append(
+                &format!("] {c}"),
+                0.0,
+                TextFormat {
+                    font_id: mono_bold(px),
+                    ..plain(rgb(ECHO_COLOR))
+                },
+            );
             (Look::Echo, [0.0, line_h, 0.0, 0.0], 0.0)
         }
         Entry::Log { category, text } => {
             let colour = line_colour(category, text);
             let card = card_colours(category, colour);
-            rich(&mut job, &format!("[{category}] {text}"), rgb(card.map_or(colour, |c| c.1)));
+            rich(
+                &mut job,
+                &format!("[{category}] {text}"),
+                rgb(card.map_or(colour, |c| c.1)),
+            );
             match card {
                 Some((bar, _, body)) => {
-                    let look = Look::Card { bar: rgb(bar), body: rgb(body) };
-                    (look, [CARD_BAR + CARD_PAD[0], CARD_PAD[2] + CARD_GAP, CARD_PAD[1], CARD_PAD[2] + CARD_GAP], 0.0)
+                    let look = Look::Card {
+                        bar: rgb(bar),
+                        body: rgb(body),
+                    };
+                    (
+                        look,
+                        [
+                            CARD_BAR + CARD_PAD[0],
+                            CARD_PAD[2] + CARD_GAP,
+                            CARD_PAD[1],
+                            CARD_PAD[2] + CARD_GAP,
+                        ],
+                        0.0,
+                    )
                 }
                 None => (Look::Line, [0.0; 4], 0.0),
             }
         }
-        Entry::Toast { level, text, serial, count, .. } => {
+        Entry::Toast {
+            level,
+            text,
+            serial,
+            count,
+            ..
+        } => {
             // Its ink is its fade's, given when it is drawn. `\u{d7}N` goes
             // after its first line.
-            let (first, rest) = text.split_once('\n').map_or((text.as_str(), None), |(a, b)| (a, Some(b)));
+            let (first, rest) = text
+                .split_once('\n')
+                .map_or((text.as_str(), None), |(a, b)| (a, Some(b)));
             job.append(first, 0.0, plain(Color32::PLACEHOLDER));
             if *count > 1 {
-                job.append(&format!("  \u{d7}{count}"), 0.0, TextFormat { font_id: mono_bold(px), ..plain(Color32::PLACEHOLDER) });
+                job.append(
+                    &format!("  \u{d7}{count}"),
+                    0.0,
+                    TextFormat {
+                        font_id: mono_bold(px),
+                        ..plain(Color32::PLACEHOLDER)
+                    },
+                );
             }
             if let Some(rest) = rest {
                 job.append(&format!("\n{rest}"), 0.0, plain(Color32::PLACEHOLDER));
             }
-            let copy = if *level == ToastLevel::Error { BUTTON_GAP + COPY_W } else { 0.0 };
-            let look = Look::Toast { level: *level, serial: *serial };
-            (look, [CARD_BAR + CARD_PAD[0], CARD_PAD[2] + CARD_GAP, CARD_PAD[1], CARD_PAD[2] + CARD_GAP], copy + BUTTON_GAP + CLOSE_W)
+            let copy = if *level == ToastLevel::Error {
+                BUTTON_GAP + COPY_W
+            } else {
+                0.0
+            };
+            let look = Look::Toast {
+                level: *level,
+                serial: *serial,
+            };
+            (
+                look,
+                [
+                    CARD_BAR + CARD_PAD[0],
+                    CARD_PAD[2] + CARD_GAP,
+                    CARD_PAD[1],
+                    CARD_PAD[2] + CARD_GAP,
+                ],
+                copy + BUTTON_GAP + CLOSE_W,
+            )
         }
-        Entry::Group { category, title, lines } => {
+        Entry::Group {
+            category,
+            title,
+            lines,
+        } => {
             let colour = rgb(fio_app::console::category_color(category));
             // The start-up banner's version is large (`VERSION_BANNER_PX`).
             let head = if title.starts_with(BANNER) {
-                TextFormat { font_id: mono_bold(px.max(18.0)), color: Color32::WHITE, ..Default::default() }
+                TextFormat {
+                    font_id: mono_bold(px.max(18.0)),
+                    color: Color32::WHITE,
+                    ..Default::default()
+                }
             } else {
                 plain(colour)
             };
@@ -237,9 +343,18 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
         for row in &galley.rows {
             for g in &row.row.glyphs {
                 if let Some((_, _, l)) = targets.iter().find(|(a, b, _)| (*a..*b).contains(&at)) {
-                    let r = Rect::from_min_size(row.pos + vec2(g.pos.x, 0.0), vec2(g.advance_width, row.row.size.y));
+                    let r = Rect::from_min_size(
+                        row.pos + vec2(g.pos.x, 0.0),
+                        vec2(g.advance_width, row.row.size.y),
+                    );
                     match links.last_mut() {
-                        Some((last, m)) if m == l && last.min.y == r.min.y && (last.max.x - r.min.x).abs() < 1.0 => *last = last.union(r),
+                        Some((last, m))
+                            if m == l
+                                && last.min.y == r.min.y
+                                && (last.max.x - r.min.x).abs() < 1.0 =>
+                        {
+                            *last = last.union(r)
+                        }
                         _ => links.push((r, l.clone())),
                     }
                 }
@@ -250,18 +365,38 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
     }
     let last = galley.rows.last().map_or(0.0, |r| r.pos.x + r.row.size.x);
     let words = vec2(galley.size().x.max(last + tail), galley.size().y);
-    let count = if let Entry::Toast { count, .. } = e { *count } else { 0 };
-    Block { look, inset: vec2(pad[0], pad[1]), size: words + vec2(pad[0] + pad[2], pad[1] + pad[3]), galley, links, count }
+    let count = if let Entry::Toast { count, .. } = e {
+        *count
+    } else {
+        0
+    };
+    Block {
+        look,
+        inset: vec2(pad[0], pad[1]),
+        size: words + vec2(pad[0] + pad[2], pad[1] + pad[3]),
+        galley,
+        links,
+        count,
+    }
 }
 
 /// A block's frame at `at`: a card's bar and body, a group's outline. The
 /// words' colour where they have none of their own.
-fn paint_frame(p: &egui::Painter, b: &Block, at: egui::Pos2, amounts: (f32, f32)) -> (Color32, Color32) {
+fn paint_frame(
+    p: &egui::Painter,
+    b: &Block,
+    at: egui::Pos2,
+    amounts: (f32, f32),
+) -> (Color32, Color32) {
     let r = Rect::from_min_size(at, b.size);
     let card = |bar: Color32, body: Color32| {
         let r = r.shrink2(vec2(0.0, CARD_GAP));
         p.rect_filled(r, 0.0, body);
-        p.rect_filled(Rect::from_min_max(r.min, pos2(r.min.x + CARD_BAR, r.max.y)), 0.0, bar);
+        p.rect_filled(
+            Rect::from_min_max(r.min, pos2(r.min.x + CARD_BAR, r.max.y)),
+            0.0,
+            bar,
+        );
     };
     match b.look {
         Look::Line | Look::Echo => {}
@@ -274,7 +409,12 @@ fn paint_frame(p: &egui::Painter, b: &Block, at: egui::Pos2, amounts: (f32, f32)
         Look::Group => {
             let r = r.shrink2(vec2(0.0, 4.0));
             p.rect_filled(r, 0.0, rgb(text::GROUP_BODY));
-            p.rect_stroke(r, 0.0, Stroke::new(1.0, rgb(text::GROUP_BORDER)), egui::StrokeKind::Inside);
+            p.rect_stroke(
+                r,
+                0.0,
+                Stroke::new(1.0, rgb(text::GROUP_BORDER)),
+                egui::StrokeKind::Inside,
+            );
         }
     }
     (Color32::WHITE, Color32::TRANSPARENT)
@@ -283,7 +423,9 @@ fn paint_frame(p: &egui::Painter, b: &Block, at: egui::Pos2, amounts: (f32, f32)
 /// Where a toast's (copy, close) buttons are, its block at `at`: after its
 /// last line, the copy button an error's only.
 fn toast_buttons(b: &Block, at: egui::Pos2) -> (Option<Rect>, Rect) {
-    let Some(row) = b.galley.rows.last() else { return (None, Rect::NOTHING) };
+    let Some(row) = b.galley.rows.last() else {
+        return (None, Rect::NOTHING);
+    };
     let y = at.y + b.inset.y + row.pos.y + row.row.size.y * 0.5;
     let mut x = at.x + b.inset.x + row.pos.x + row.row.size.x;
     let mut next = |w: f32| {
@@ -291,38 +433,80 @@ fn toast_buttons(b: &Block, at: egui::Pos2) -> (Option<Rect>, Rect) {
         x = r.max.x;
         r
     };
-    let copy = matches!(b.look, Look::Toast { level: ToastLevel::Error, .. }).then(|| next(COPY_W));
+    let copy = matches!(
+        b.look,
+        Look::Toast {
+            level: ToastLevel::Error,
+            ..
+        }
+    )
+    .then(|| next(COPY_W));
     (copy, next(CLOSE_W))
 }
 
 /// The copy button: an orange "i" in an orange circle (`_toast_copy_image`),
 /// sunk with its card by `faint`.
 fn paint_copy(p: &egui::Painter, r: Rect, faint: f32) {
-    let c = rgb(text::mix(ECHO_COLOR, text::CONSOLE_BG, text::TOAST_FAINT * faint));
+    let c = rgb(text::mix(
+        ECHO_COLOR,
+        text::CONSOLE_BG,
+        text::TOAST_FAINT * faint,
+    ));
     let at = r.center() - vec2(8.0, 8.0);
     p.circle_stroke(r.center(), 6.8, Stroke::new(1.4, c));
-    p.line_segment([at + vec2(8.0, 7.0), at + vec2(8.0, 11.6)], Stroke::new(1.4, c));
+    p.line_segment(
+        [at + vec2(8.0, 7.0), at + vec2(8.0, 11.6)],
+        Stroke::new(1.4, c),
+    );
     p.circle_filled(at + vec2(8.0, 4.6), 1.0, c);
 }
 
 /// A drawing pin: solid and upright when it holds, a leaning outline when
 /// it does not.
 fn paint_pin(p: &egui::Painter, c: egui::Pos2, held: bool, colour: Color32) {
-    let turn = egui::emath::Rot2::from_angle(if held { 0.0 } else { std::f32::consts::FRAC_PI_4 });
+    let turn = egui::emath::Rot2::from_angle(if held {
+        0.0
+    } else {
+        std::f32::consts::FRAC_PI_4
+    });
     let at = |x: f32, y: f32| c + turn * vec2(x, y);
     if !held {
         let line = Stroke::new(1.5, colour);
         p.add(egui::Shape::closed_line(
-            vec![at(-4.0, -8.0), at(4.0, -8.0), at(2.6, -5.0), at(2.6, -1.0), at(5.5, 2.5), at(-5.5, 2.5), at(-2.6, -1.0), at(-2.6, -5.0)],
+            vec![
+                at(-4.0, -8.0),
+                at(4.0, -8.0),
+                at(2.6, -5.0),
+                at(2.6, -1.0),
+                at(5.5, 2.5),
+                at(-5.5, 2.5),
+                at(-2.6, -1.0),
+                at(-2.6, -5.0),
+            ],
             line,
         ));
         p.line_segment([at(0.0, 2.5), at(0.0, 9.0)], line);
         return;
     }
     let shape = |v: Vec<egui::Pos2>| egui::Shape::convex_polygon(v, colour, Stroke::NONE);
-    p.add(shape(vec![at(-4.5, -8.0), at(4.5, -8.0), at(4.5, -5.5), at(-4.5, -5.5)]));
-    p.add(shape(vec![at(-2.8, -5.5), at(2.8, -5.5), at(2.8, -0.5), at(-2.8, -0.5)]));
-    p.add(shape(vec![at(-2.8, -0.5), at(2.8, -0.5), at(6.0, 2.5), at(-6.0, 2.5)]));
+    p.add(shape(vec![
+        at(-4.5, -8.0),
+        at(4.5, -8.0),
+        at(4.5, -5.5),
+        at(-4.5, -5.5),
+    ]));
+    p.add(shape(vec![
+        at(-2.8, -5.5),
+        at(2.8, -5.5),
+        at(2.8, -0.5),
+        at(-2.8, -0.5),
+    ]));
+    p.add(shape(vec![
+        at(-2.8, -0.5),
+        at(2.8, -0.5),
+        at(6.0, 2.5),
+        at(-6.0, 2.5),
+    ]));
     p.line_segment([at(0.0, 2.5), at(0.0, 9.0)], Stroke::new(1.6, colour));
 }
 
@@ -349,11 +533,24 @@ impl App {
         }
         let curves = self.curves_docked();
         let names = ["Properties", "Console", "Navigation", "Curves"];
-        let mut tab = if curves && self.ui.curves.tab && !playing { 3 } else if self.ui.nav.tab && !playing { 2 } else { self.ui.console_tab as usize };
+        let mut tab = if curves && self.ui.curves.tab && !playing {
+            3
+        } else if self.ui.nav.tab && !playing {
+            2
+        } else {
+            self.ui.console_tab as usize
+        };
         let was = tab;
         let w = ui
             .scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                qt::vertical_tab_bar_in(ui, inner.min, ui.scope_id().with("props-tabs"), &names[..3 + usize::from(curves)], &mut tab, inner.height())
+                qt::vertical_tab_bar_in(
+                    ui,
+                    inner.min,
+                    ui.scope_id().with("props-tabs"),
+                    &names[..3 + usize::from(curves)],
+                    &mut tab,
+                    inner.height(),
+                )
             })
             .inner;
         if tab != was {
@@ -375,30 +572,31 @@ impl App {
         } else if self.ui.console_tab {
             self.console_panel(ui, page);
         } else {
-            ui.scope_builder(egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))), |ui| {
-                ui.add_enabled_ui(!playing, |ui| {
-                    egui::ScrollArea::vertical().id_salt("props").auto_shrink(false).show(ui, |ui| {
-                        let quiet = crate::ui::hush(ui.ctx(), self.ui.settings.prefs.editor_tooltips);
-                        self.property_page(ui);
-                        crate::ui::unhush(ui.ctx(), quiet);
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))),
+                |ui| {
+                    ui.add_enabled_ui(!playing, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("props")
+                            .auto_shrink(false)
+                            .show(ui, |ui| {
+                                let quiet = crate::ui::hush(
+                                    ui.ctx(),
+                                    self.ui.settings.prefs.editor_tooltips,
+                                );
+                                self.property_page(ui);
+                                crate::ui::unhush(ui.ctx(), quiet);
+                            });
                     });
-                });
-            });
+                },
+            );
         }
     }
 
-    /// The wired names (`linked_entity_names`), gathered again only when the
-    /// World's epoch or an edit moved, and while the World is here.
+    /// The wired names (`linked_entity_names`), brought up to date while the
+    /// World is here.
     fn refresh_console_names(&mut self) {
-        let w = &self.ed.world;
-        let key = (w.epoch, w.brushes.len(), w.things.len(), self.edits_applied);
-        if self.owner.away() || self.console_log.names_key == Some(key) {
-            return;
-        }
-        let names = text::linked_names(w);
-        self.console_log.names_key = Some(key);
-        if names != self.console_log.names {
-            self.console_log.names = names;
+        if !self.owner.away() && self.console_log.names.sync(&mut self.ed.world) {
             self.console_log.names_rev += 1;
         }
     }
@@ -419,44 +617,89 @@ impl App {
         let lead = row_h + 8.0;
         let combo_room = r.width() - lead - label_w - 8.0;
         let two = combo_room - rest_w - 8.0 < 90.0;
-        let combo_w = 200.0f32.min(if two { combo_room } else { combo_room - rest_w - 8.0 }).max(40.0);
-        let bar = Rect::from_min_size(r.min, vec2(r.width(), if two { row_h * 2.0 + 4.0 } else { row_h }));
-        ui.painter().text(pos2(bar.min.x + lead, bar.min.y + row_h * 0.5), Align2::LEFT_CENTER, "Filter:", qt::bold(ui), Color32::from_gray(0x88));
+        let combo_w = 200.0f32
+            .min(if two {
+                combo_room
+            } else {
+                combo_room - rest_w - 8.0
+            })
+            .max(40.0);
+        let bar = Rect::from_min_size(
+            r.min,
+            vec2(r.width(), if two { row_h * 2.0 + 4.0 } else { row_h }),
+        );
+        ui.painter().text(
+            pos2(bar.min.x + lead, bar.min.y + row_h * 0.5),
+            Align2::LEFT_CENTER,
+            "Filter:",
+            qt::bold(ui),
+            Color32::from_gray(0x88),
+        );
         let mut labels: Vec<&str> = CATEGORY_COLORS.iter().map(|(c, _)| *c).collect();
         labels.sort_unstable();
         labels.insert(0, "All");
         // The entity filtered by is a choice of its own while it is chosen.
-        let entity = self.ui.console.entity.as_ref().map(|n| format!("Entity: {n}"));
+        let entity = self
+            .ui
+            .console
+            .entity
+            .as_ref()
+            .map(|n| format!("Entity: {n}"));
         labels.extend(entity.as_deref());
         let mut current = match (&entity, &self.ui.console.filter) {
             (Some(_), _) => labels.len() - 1,
             (None, Some(f)) => labels.iter().position(|l| l == f).unwrap_or(0),
             (None, None) => 0,
         };
-        let combo = Rect::from_min_size(pos2(bar.min.x + lead + label_w + 8.0, bar.min.y), vec2(combo_w, row_h));
-        if qt::combo(ui, combo, ui.scope_id().with("console-filter"), &mut current, &labels) {
+        let combo = Rect::from_min_size(
+            pos2(bar.min.x + lead + label_w + 8.0, bar.min.y),
+            vec2(combo_w, row_h),
+        );
+        if qt::combo(
+            ui,
+            combo,
+            ui.scope_id().with("console-filter"),
+            &mut current,
+            &labels,
+        ) {
             self.ui.console.filter = (current > 0).then(|| labels[current].to_string());
             self.ui.console.entity = None;
             self.ui.console.scroll_to_end = true;
         }
-        let (mut x, y) = if two { (bar.min.x, bar.min.y + row_h + 4.0) } else { (combo.max.x + 8.0, bar.min.y) };
+        let (mut x, y) = if two {
+            (bar.min.x, bar.min.y + row_h + 4.0)
+        } else {
+            (combo.max.x + 8.0, bar.min.y)
+        };
         let mut place = |w: f32| {
             let b = Rect::from_min_size(pos2(x, y), vec2(w, row_h));
             x += w + 8.0;
             b
         };
         let mut only = !self.ui.console.show_empty;
-        if qt::check(ui, place(empty_w), ui.scope_id().with("console-empty"), &mut only, "Filter Empty")
-            .on_hover_text("Hide messages about 0 connections")
-            .clicked()
+        if qt::check(
+            ui,
+            place(empty_w),
+            ui.scope_id().with("console-empty"),
+            &mut only,
+            "Filter Empty",
+        )
+        .on_hover_text("Hide messages about 0 connections")
+        .clicked()
         {
             self.ui.console.show_empty = !only;
             self.ui.console.scroll_to_end = true;
         }
         let n = self.ui.console.entries().len();
-        if qt::button(ui, place(button_w), ui.scope_id().with("console-clear"), "Clear", false)
-            .on_hover_text(format!("{n} message{}", if n == 1 { "" } else { "s" }))
-            .clicked()
+        if qt::button(
+            ui,
+            place(button_w),
+            ui.scope_id().with("console-clear"),
+            "Clear",
+            false,
+        )
+        .on_hover_text(format!("{n} message{}", if n == 1 { "" } else { "s" }))
+        .clicked()
         {
             self.ui.console.clear();
         }
@@ -467,22 +710,57 @@ impl App {
         #[cfg(test)]
         self.console_log.places.insert("filter", burger);
         let open = self.ui.console.hide_open;
-        let resp = ui.interact(burger, ui.scope_id().with("console-hide"), Sense::click()).on_hover_text("Show / hide entity filters");
-        ui.painter().rect_filled(burger, 0.0, if open { FILTER_OPEN } else { FILTER_SHUT }[resp.hovered() as usize]);
-        let rim = if open { Color32::WHITE } else { Color32::from_rgb(0x1B, 0x5E, 0x20) };
-        ui.painter().rect_stroke(burger, 0.0, Stroke::new(1.0, rim), egui::StrokeKind::Inside);
+        let resp = ui
+            .interact(burger, ui.scope_id().with("console-hide"), Sense::click())
+            .on_hover_text("Show / hide entity filters");
+        ui.painter().rect_filled(
+            burger,
+            0.0,
+            if open { FILTER_OPEN } else { FILTER_SHUT }[resp.hovered() as usize],
+        );
+        let rim = if open {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(0x1B, 0x5E, 0x20)
+        };
+        ui.painter()
+            .rect_stroke(burger, 0.0, Stroke::new(1.0, rim), egui::StrokeKind::Inside);
         for dy in [-5.0, 0.0, 5.0] {
             let c = burger.center() + vec2(0.0, dy);
-            ui.painter().line_segment([c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)], Stroke::new(2.0, Color32::WHITE));
+            ui.painter().line_segment(
+                [c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)],
+                Stroke::new(2.0, Color32::WHITE),
+            );
         }
         if resp.clicked() {
             self.ui.console.hide_open = !open;
         }
         let pinned = self.ui.docks.console_pinned;
-        let resp = ui.interact(pin, ui.scope_id().with("console-pin"), Sense::click()).on_hover_text(if pinned { "Pinned: the console stays in view in Play. Click to unpin." } else { "Not pinned. Click to keep the console in view in Play." });
+        let resp = ui
+            .interact(pin, ui.scope_id().with("console-pin"), Sense::click())
+            .on_hover_text(if pinned {
+                "Pinned: the console stays in view in Play. Click to unpin."
+            } else {
+                "Not pinned. Click to keep the console in view in Play."
+            });
         let p = ui.painter();
-        p.rect_filled(pin, 0.0, if pinned { q.accent } else if resp.hovered() { q.sub_button_hover } else { q.field });
-        paint_pin(p, pin.center(), pinned, if pinned { Color32::BLACK } else { q.text });
+        p.rect_filled(
+            pin,
+            0.0,
+            if pinned {
+                q.accent
+            } else if resp.hovered() {
+                q.sub_button_hover
+            } else {
+                q.field
+            },
+        );
+        paint_pin(
+            p,
+            pin.center(),
+            pinned,
+            if pinned { Color32::BLACK } else { q.text },
+        );
         if resp.clicked() {
             self.ui.docks.console_pinned = !pinned;
             self.request_redraw();
@@ -490,12 +768,21 @@ impl App {
         // The command line, at the foot, after its "]".
         let foot = Rect::from_min_max(pos2(r.min.x, r.max.y - row_h), r.max);
         let prompt = FontId::new(14.0, FontFamily::Name("mono-bold".into()));
-        ui.painter().text(pos2(foot.min.x + 1.0, foot.center().y), Align2::LEFT_CENTER, "]", prompt, rgb(ECHO_COLOR));
+        ui.painter().text(
+            pos2(foot.min.x + 1.0, foot.center().y),
+            Align2::LEFT_CENTER,
+            "]",
+            prompt,
+            rgb(ECHO_COLOR),
+        );
         let input = Rect::from_min_max(pos2(foot.min.x + 14.0, foot.min.y), foot.max);
         #[cfg(test)]
         self.console_log.places.insert("line", input);
         // The log between, and the filter column at its right.
-        let mut log = Rect::from_min_max(pos2(r.min.x, bar.max.y + 4.0), pos2(r.max.x, foot.min.y - 4.0));
+        let mut log = Rect::from_min_max(
+            pos2(r.min.x, bar.max.y + 4.0),
+            pos2(r.max.x, foot.min.y - 4.0),
+        );
         if open && log.height() > 8.0 {
             let w = FILTER_PANEL_W.min(log.width() * 0.5).round();
             let column = Rect::from_min_max(pos2(log.max.x - w, log.min.y), log.max);
@@ -504,10 +791,19 @@ impl App {
         }
         if log.height() > 8.0 {
             ui.painter().rect_filled(log, 0.0, LOG_FILL);
-            ui.painter().rect_stroke(log, 0.0, Stroke::new(1.0, LOG_BORDER), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                log,
+                0.0,
+                Stroke::new(1.0, LOG_BORDER),
+                egui::StrokeKind::Inside,
+            );
             self.console_log_view(ui, log);
         }
-        let id = if self.playing() { play_console_id() } else { ui.scope_id().with("console-input") };
+        let id = if self.playing() {
+            play_console_id()
+        } else {
+            ui.scope_id().with("console-input")
+        };
         if self.console_line(ui, input, id, INPUT_HINT, Some(q.field)) {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -535,13 +831,26 @@ impl App {
             (false, true) => "Click a tab, or in the console",
             _ => "Esc pauses · the console key types here",
         };
-        ui.painter().text(title.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, hint, qt::font(ui), q.dim);
+        ui.painter().text(
+            title.right_center() - vec2(8.0, 0.0),
+            Align2::RIGHT_CENTER,
+            hint,
+            qt::font(ui),
+            q.dim,
+        );
         let body = Rect::from_min_max(pos2(r.min.x, title.max.y), r.max).shrink(6.0);
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
             let mut tab = usize::from(self.ui.console_tab);
             let was = tab;
-            let w = qt::vertical_tab_bar_in(ui, body.min, ui.scope_id().with("play-tabs"), &["Properties", "Console"], &mut tab, body.height());
+            let w = qt::vertical_tab_bar_in(
+                ui,
+                body.min,
+                ui.scope_id().with("play-tabs"),
+                &["Properties", "Console"],
+                &mut tab,
+                body.height(),
+            );
             if tab != was {
                 self.ui.console_tab = tab == 1;
                 self.ui.console.scroll_to_end = true;
@@ -553,9 +862,15 @@ impl App {
             }
             // (A tick may have the world: the page reads it.)
             self.sim_home();
-            ui.scope_builder(egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))), |ui| {
-                egui::ScrollArea::vertical().id_salt("play-props").auto_shrink(false).show(ui, |ui| self.property_page(ui));
-            });
+            ui.scope_builder(
+                egui::UiBuilder::new().max_rect(page.shrink2(vec2(4.0, 0.0))),
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("play-props")
+                        .auto_shrink(false)
+                        .show(ui, |ui| self.property_page(ui));
+                },
+            );
         });
         if !self.ui.console_overlay && ui.memory(|m| m.has_focus(play_console_id())) {
             self.ui.console_overlay = true;
@@ -570,22 +885,43 @@ impl App {
 
     /// "Hide:": the boxes that hide some lines from the log.
     fn console_hide_column(&mut self, ui: &mut egui::Ui, r: Rect) {
-        ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x25, 0x25, 0x25));
-        ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, LOG_BORDER), egui::StrokeKind::Inside);
+        ui.painter()
+            .rect_filled(r, 0.0, Color32::from_rgb(0x25, 0x25, 0x25));
+        ui.painter().rect_stroke(
+            r,
+            0.0,
+            Stroke::new(1.0, LOG_BORDER),
+            egui::StrokeKind::Inside,
+        );
         let id = ui.scope_id().with("console-hide-column");
         let before = self.ui.console.hide;
         ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink(6.0)), |ui| {
-            egui::ScrollArea::vertical().id_salt("console-hide-scroll").auto_shrink(false).show(ui, |ui| {
-                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-                ui.painter().text(row.left_center(), Align2::LEFT_CENTER, "Hide:", qt::bold(ui), Color32::from_gray(0x88));
-                ui.painter().hline(row.x_range(), row.max.y + 1.0, Stroke::new(1.0, Color32::from_gray(0x44)));
-                for (words, tip, on) in self.ui.console.hide.boxes() {
-                    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-                    #[cfg(test)]
-                    self.console_log.places.insert(words, row);
-                    qt::check(ui, row, id.with(words), on, words).on_hover_text(tip);
-                }
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("console-hide-scroll")
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    let (row, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+                    ui.painter().text(
+                        row.left_center(),
+                        Align2::LEFT_CENTER,
+                        "Hide:",
+                        qt::bold(ui),
+                        Color32::from_gray(0x88),
+                    );
+                    ui.painter().hline(
+                        row.x_range(),
+                        row.max.y + 1.0,
+                        Stroke::new(1.0, Color32::from_gray(0x44)),
+                    );
+                    for (words, tip, on) in self.ui.console.hide.boxes() {
+                        let (row, _) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+                        #[cfg(test)]
+                        self.console_log.places.insert(words, row);
+                        qt::check(ui, row, id.with(words), on, words).on_hover_text(tip);
+                    }
+                });
         });
         if self.ui.console.hide != before {
             self.ui.console.scroll_to_end = true;
@@ -600,7 +936,13 @@ impl App {
         let wrap = (log.width() - 22.0).max(40.0);
         let cache = &mut self.console_log;
         let console = &mut self.ui.console;
-        cache.dock.lay_out(ui, console.shown_with_ids(), wrap, px, (&cache.names, cache.names_rev));
+        cache.dock.lay_out(
+            ui,
+            console.shown_with_ids(),
+            wrap,
+            px,
+            (&cache.names.names, cache.names_rev),
+        );
         cache.dock.trim(console);
         // Bring the cards' fades to now, and wake for the next of them.
         if let Some(wait) = console.fades.step(now) {
@@ -630,7 +972,10 @@ impl App {
             .scope_builder(egui::UiBuilder::new().max_rect(log.shrink(4.0)), |ui| {
                 // Kept at the end while it is there; a new message brings
                 // it back (`_scroll_to_latest`).
-                let mut area = egui::ScrollArea::vertical().id_salt("console-log").auto_shrink(false).stick_to_bottom(true);
+                let mut area = egui::ScrollArea::vertical()
+                    .id_salt("console-log")
+                    .auto_shrink(false)
+                    .stick_to_bottom(true);
                 if stick {
                     area = area.vertical_scroll_offset(1.0e7); // egui clamps it (f32::MAX overflows to NaN)
                 }
@@ -640,7 +985,11 @@ impl App {
                     // A selection reaches over blocks out of sight: every
                     // block takes part while there is one, so that Copy has
                     // all of it.
-                    let selecting = ui.ctx().plugin::<LabelSelectionState>().lock().has_selection();
+                    let selecting = ui
+                        .ctx()
+                        .plugin::<LabelSelectionState>()
+                        .lock()
+                        .has_selection();
                     for (id, top) in &rows {
                         let b = &cache.dock.by_id[id];
                         if !selecting && (top + b.size.y < view.min.y || *top > view.max.y) {
@@ -654,23 +1003,49 @@ impl App {
                         let (ink, close_ink) = paint_frame(ui.painter(), b, at, amounts);
                         let words = Rect::from_min_size(at + b.inset, b.galley.size());
                         #[cfg(test)]
-                        cache.links.extend(b.links.iter().map(|(r, l)| (r.translate(words.min.to_vec2()), l.clone())));
-                        let resp = ui.interact(words, ui.scope_id().with(("console-block", id)), Sense::click_and_drag());
-                        LabelSelectionState::label_text_selection(ui, &resp, words.min, b.galley.clone(), ink, Stroke::NONE);
+                        cache.links.extend(
+                            b.links
+                                .iter()
+                                .map(|(r, l)| (r.translate(words.min.to_vec2()), l.clone())),
+                        );
+                        let resp = ui.interact(
+                            words,
+                            ui.scope_id().with(("console-block", id)),
+                            Sense::click_and_drag(),
+                        );
+                        LabelSelectionState::label_text_selection(
+                            ui,
+                            &resp,
+                            words.min,
+                            b.galley.clone(),
+                            ink,
+                            Stroke::NONE,
+                        );
                         if let Some(p) = resp.hover_pos() {
-                            if let Some((_, l)) = b.links.iter().find(|(r, _)| r.contains(p - words.min.to_vec2())) {
+                            if let Some((_, l)) = b
+                                .links
+                                .iter()
+                                .find(|(r, _)| r.contains(p - words.min.to_vec2()))
+                            {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                 if resp.clicked() {
                                     clicked = Some(Click::Link(l.clone()));
                                 }
                                 resp.on_hover_text(match l {
                                     Link::Entity(n) => format!("Click to filter by {n}"),
-                                    Link::Url(u) if u.to_lowercase().starts_with("https://github.com/vicioussquid/fio") => "Open Fio on GitHub".into(),
+                                    Link::Url(u)
+                                        if u.to_lowercase()
+                                            .starts_with("https://github.com/vicioussquid/fio") =>
+                                    {
+                                        "Open Fio on GitHub".into()
+                                    }
                                     Link::Url(_) => "Open this link in your browser".into(),
                                 });
                             }
                         }
-                        let Look::Toast { serial, .. } = b.look else { continue };
+                        let Look::Toast { serial, .. } = b.look else {
+                            continue;
+                        };
                         let card = Rect::from_min_size(at, b.size).shrink2(vec2(0.0, CARD_GAP));
                         if ui.rect_contains_pointer(card) {
                             pointed = Some(serial);
@@ -678,18 +1053,33 @@ impl App {
                         let (copy, close) = toast_buttons(b, at);
                         if let Some(r) = copy {
                             paint_copy(ui.painter(), r, amounts.0);
-                            let resp = ui.interact(r, ui.scope_id().with(("toast-copy", serial)), Sense::click());
-                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            let resp = ui.interact(
+                                r,
+                                ui.scope_id().with(("toast-copy", serial)),
+                                Sense::click(),
+                            );
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
                                 clicked = Some(Click::Copy(serial));
                             }
                         }
                         // The close button shows only on the card pointed at.
                         let m = close.center();
                         for d in [vec2(3.5, 3.5), vec2(3.5, -3.5)] {
-                            ui.painter().line_segment([m - d, m + d], Stroke::new(1.4, close_ink));
+                            ui.painter()
+                                .line_segment([m - d, m + d], Stroke::new(1.4, close_ink));
                         }
-                        let resp = ui.interact(close, ui.scope_id().with(("toast-close", serial)), Sense::click());
-                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        let resp = ui.interact(
+                            close,
+                            ui.scope_id().with(("toast-close", serial)),
+                            Sense::click(),
+                        );
+                        if resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
                             clicked = Some(Click::Close(serial));
                         }
                         cache.cards.push((serial, card, close, copy));
@@ -725,20 +1115,37 @@ impl App {
 
     /// A command line: Up/Down walk the history, Enter runs the line. True
     /// when a line ran (the field keeps the keyboard).
-    fn console_line(&mut self, ui: &mut egui::Ui, r: Rect, id: egui::Id, hint: &str, fill: Option<Color32>) -> bool {
+    fn console_line(
+        &mut self,
+        ui: &mut egui::Ui,
+        r: Rect,
+        id: egui::Id,
+        hint: &str,
+        fill: Option<Color32>,
+    ) -> bool {
         let focused = ui.memory(|m| m.has_focus(id));
         if focused {
             let (up, down) = ui.input_mut(|i| {
-                (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown))
+                (
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                    i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+                )
             });
             let c = &mut self.ui.console;
-            let step = if up { c.history_up().map(str::to_string) } else if down { c.history_down().map(str::to_string) } else { None };
+            let step = if up {
+                c.history_up().map(str::to_string)
+            } else if down {
+                c.history_down().map(str::to_string)
+            } else {
+                None
+            };
             if let Some(line) = step {
                 c.input = line;
                 // The cursor to the line's end.
                 if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) {
                     let end = egui::text::CCursor::new(c.input.chars().count());
-                    st.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                    st.cursor
+                        .set_char_range(Some(egui::text::CCursorRange::one(end)));
                     st.store(ui.ctx(), id);
                 }
             } else if down {
@@ -787,14 +1194,26 @@ impl App {
         let console = &self.ui.console;
         let skip = console.entries().len().saturating_sub(OVERLAY_LINES);
         let latest = || console.ids().zip(console.entries()).skip(skip);
-        cache.overlay.lay_out(ui, latest(), r.width() - 20.0, px, (&cache.names, cache.names_rev));
+        cache.overlay.lay_out(
+            ui,
+            latest(),
+            r.width() - 20.0,
+            px,
+            (&cache.names.names, cache.names_rev),
+        );
         cache.overlay.trim(console);
-        let height: f32 = latest().map(|(id, _)| cache.overlay.by_id[&id].size.y).sum();
+        let height: f32 = latest()
+            .map(|(id, _)| cache.overlay.by_id[&id].size.y)
+            .sum();
         if height > 0.0 {
             // At most a dozen lines tall (`help` is longer): its foot shows.
             let shown = height.min(12.0 * px * 1.3);
-            let back = Rect::from_min_max(pos2(r.min.x, r.min.y - shown - 12.0), pos2(r.max.x, r.min.y));
-            ui.painter().rect_filled(back, 0.0, Color32::from_rgba_unmultiplied(10, 10, 10, 200));
+            let back = Rect::from_min_max(
+                pos2(r.min.x, r.min.y - shown - 12.0),
+                pos2(r.max.x, r.min.y),
+            );
+            ui.painter()
+                .rect_filled(back, 0.0, Color32::from_rgba_unmultiplied(10, 10, 10, 200));
             let painter = ui.painter().with_clip_rect(back.shrink2(vec2(0.0, 6.0)));
             let mut at = pos2(r.min.x + 10.0, r.min.y - 6.0 - height);
             for (id, _) in latest() {
@@ -805,8 +1224,17 @@ impl App {
                 at.y += b.size.y;
             }
         }
-        let ran = self.console_line(ui, r.shrink2(vec2(0.0, 2.0)).translate(vec2(0.0, 1.0)), id, OVERLAY_HINT, None);
-        ui.painter().line_segment([r.left_top(), r.right_top()], Stroke::new(2.0, rgb(ECHO_COLOR)));
+        let ran = self.console_line(
+            ui,
+            r.shrink2(vec2(0.0, 2.0)).translate(vec2(0.0, 1.0)),
+            id,
+            OVERLAY_HINT,
+            None,
+        );
+        ui.painter().line_segment(
+            [r.left_top(), r.right_top()],
+            Stroke::new(2.0, rgb(ECHO_COLOR)),
+        );
         if std::mem::take(&mut self.console_focus) || !ran && !ui.memory(|m| m.has_focus(id)) {
             ui.memory_mut(|m| m.request_focus(id));
         }
@@ -827,7 +1255,11 @@ impl App {
             return;
         }
         use fio_app::docks::DockId;
-        let shown = self.ui.docks.get(DockId::Properties).is_some_and(|d| d.visible);
+        let shown = self
+            .ui
+            .docks
+            .get(DockId::Properties)
+            .is_some_and(|d| d.visible);
         self.ui.docks.set_visible(DockId::Properties, true);
         let nav = self.ui.nav.tab || self.ui.curves.tab;
         self.nav_put_by(true);
@@ -853,12 +1285,17 @@ impl App {
 
     pub(crate) fn close_console_overlay(&mut self) {
         self.ui.console_overlay = false;
-        self.egui_ctx.memory_mut(|m| m.surrender_focus(play_console_id()));
+        self.egui_ctx
+            .memory_mut(|m| m.surrender_focus(play_console_id()));
         if self.playing() && self.pause.is_none() {
             // Closing the console after a successful pick ends it: what was
             // typed happens and Play resumes. Closing it before a click leaves the picker
             // armed and the cursor free for the viewport.
-            if self.console_pick.as_ref().is_some_and(|p| p.selected.is_some()) {
+            if self
+                .console_pick
+                .as_ref()
+                .is_some_and(|p| p.selected.is_some())
+            {
                 self.end_pick();
             }
             if self.console_pick.is_some() {

@@ -1055,12 +1055,14 @@ without embedding a developer machine's absolute checkout path.
   convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
   pen, the grid colours above, no
   grid under 4px spacing, QPainter's aliased pixel convention and square caps.
-  The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
-  renames) or a filter change.
+  What the outliner shows of an object is read again on its STATE journal
+  entries, and the tree is built again only when that is another (adds,
+  removes, kinds, groups) or a filter changed; a new name is written into it.
 * fio-editor indices: `BoundsIndex` (journal-driven per-brush bounds and
   per-plane 512-unit cell grids) serves click picking, the 2D candidate list and
   marquee (`pick::*_indexed`, equal to the brute force over random points, rects
-  and rays through edits: `tests/indexed.rs`); undo keeps field deltas
+  and rays through edits: `tests/indexed.rs`), and the surface a ray meets
+  (`decal_edit::brush_surface_indexed`); undo keeps field deltas
   (`delta::Patch`), verified by replay in both directions, not whole records.
 * Verified by eye (screenshots) on conference_room: both layouts, selection
   highlight in all views and 3D, inspector, outliner, Debug Tables (idle: 0
@@ -3394,3 +3396,18 @@ the table's rows change whenever one is parked.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+**Things come and go (2026-12-24):** the entity table's rows keep their place. One that goes leaves a gap, one that comes takes a
+new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
+table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
+read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
+**A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).
+
+## What rests on a mover goes with it (2026-12-24)
+
+A body asleep on a lift was not woken by it and the lift went up through it. `fio_physics::soma::aboard` now asks, before each step of the
+bodies, what the movers that moved have on them and against them, and nothing else; `rigid::carry` is their part of the step, `soma::cells`
+the grid of the bodies' boxes that finds them. `Soma::board` must be called before every `fixed_step` (`PropPhysics::board` does). What plays
+otherwise than in Python, and the two recordings in which bodies ride (`play_inputs`, `io_table`, listed there with where they have to be):
+`PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
+whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.

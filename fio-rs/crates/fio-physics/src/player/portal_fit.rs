@@ -6,7 +6,7 @@
 use fio_math::Vec3;
 
 use super::{Extras, Player, Scene};
-use crate::grid::{Collider, Shape};
+use crate::grid::{Collider, Shape, SpatialGrid};
 use crate::num::v3;
 
 /// Overlap with a wall the fit test lets pass (`_SAFE_EXIT_SKIN`).
@@ -69,19 +69,37 @@ impl Player {
     /// `LogicPortals._box_fits(lo, hi, holes)`: `true` without a grid.
     pub fn box_fits(scene: &Scene<'_>, ex: &Extras<'_>, lo: [f64; 3], hi: [f64; 3]) -> bool {
         let Some(grid) = scene.grid else { return true };
+        // (The movers that meet the box are filed in its cells.)
+        let moving = Self::unfiled_moving(scene, grid);
+        let fits = Self::box_fits_among(scene, grid, ex, lo, hi, &moving);
+        debug_assert!(
+            !fits
+                || fio_prof::tally::aside(|| {
+                    let all = Self::all_moving(scene);
+                    Self::box_fits_among(scene, grid, ex, lo, hi, &all)
+                }),
+            "a mover met the box that is not filed there"
+        );
+        fits
+    }
+
+    fn box_fits_among(
+        scene: &Scene<'_>,
+        grid: &SpatialGrid,
+        ex: &Extras<'_>,
+        lo: [f64; 3],
+        hi: [f64; 3],
+        moving: &[Collider],
+    ) -> bool {
         let (vlo, vhi): (Vec3, Vec3) = (v3(lo[0], lo[1], lo[2]), v3(hi[0], hi[1], hi[2]));
         let colliders: Vec<Collider> = grid
             .get_potential_colliders(vlo, vhi)
             .into_iter()
             .map(|r| grid.collider(r))
             .collect();
-        let moving: Vec<Collider> = Self::canonical(scene.movers, scene.doors)
-            .iter()
-            .filter_map(|&h| Self::collider_of(scene, h))
-            .collect();
         // World space: the portal's box is a world box.
         let world = Extras { frame: None, ..*ex };
-        let g = Self::gather(&colliders, &moving, scene, &world, &mut Default::default());
+        let g = Self::gather(&colliders, moving, scene, &world, &mut Default::default());
         let skin = SAFE_EXIT_SKIN;
         for c in &g.aabb {
             let b = &c.aabb;

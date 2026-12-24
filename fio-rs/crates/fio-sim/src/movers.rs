@@ -41,9 +41,16 @@
 //! Only rows that can move cost anything in a tick: the table keeps sorted
 //! lists of the *live* doors (not closed-at-rest) and the *active* movers
 //! (`start_on`, not `move_once`), maintained where state changes, so a map
-//! of thousands of idle doors walks none of them. The walk allocates
-//! nothing. Brush parameters are copied into the rows at Play start and
-//! re-read only for rows the brush journal names ([`MoverTable::sync`]).
+//! of thousands of idle doors walks none of them. A row whose tick left it as
+//! it was leaves its list too (a stopped door, a mover with nowhere to go),
+//! until something writes it. The walk allocates nothing. Brush parameters
+//! are copied into the rows at Play start and re-read only for rows the brush
+//! journal names ([`MoverTable::resync`]). Who goes with a mover (groups,
+//! parented lights and decals) is told when it has moved
+//! ([`MoverTable::take_moved_since`]), the
+//! door sounds are of the doors whose state changed
+//! ([`MoverTable::take_recoded`]), and the use key's doors are found by cell
+//! ([`MoverTable::doors_near`]).
 //!
 //! # Not ported
 //!
@@ -290,6 +297,15 @@ pub struct DoorRow {
     /// (`LogicInteraction.handle`), refreshed with the row.
     pub reach_pos: [f64; 3],
     pub reach_size: [f64; 3],
+    /// `door_auto_open`, `door_locked`, `door_needs_key` and
+    /// `door_key_name`, refreshed with the row.
+    pub auto_open: bool,
+    pub locked: bool,
+    pub needs_key: bool,
+    pub key_name: Box<str>,
+    /// Open, and standing where that puts it: until something writes the row
+    /// only its timer changes.
+    settled: bool,
     /// `door_link`, stripped (empty: none).
     pub link: Box<str>,
 }
@@ -304,13 +320,15 @@ pub struct PathState {
     pub waiting: bool,
     pub wait_remaining: f64,
     pub stop_here: bool,
+    /// The node as it was read, and [`MoverCtx::nodes_version`] then.
+    seen: Option<(u64, PathNodeView)>,
     /// Identity of this state object (a handler that replaces the state
     /// while the step that fired it is running gets a new one).
     serial: u64,
 }
 
 /// A PathNode as a path step reads it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PathNodeView {
     pub thing: Handle,
     pub pos: [f64; 3],
@@ -366,6 +384,12 @@ pub trait MoverCtx {
     fn player_pos(&self) -> Option<[f64; 3]>;
     /// `world_runtime.find_path_node_by_name(name)`.
     fn path_node(&self, name: &str) -> Option<PathNodeView>;
+    /// Moves on whenever a PathNode may have changed: what
+    /// [`MoverCtx::path_node`] answered stands while it does. `None`: just
+    /// now it is not known, nor whether a mover's brush is as its row has it.
+    fn nodes_version(&mut self) -> Option<u64> {
+        None
+    }
     /// A PathNode's `get_next_node_name()` (read when a mover arrives).
     fn path_next(&self, node: Handle) -> String;
     /// `_unit_direction(brush.get('direction', [0, 1, 0]))`.
@@ -420,6 +444,10 @@ pub struct MoverTable {
     monster_requests: VecDeque<(Handle, [f64; 3], f64)>,
     /// Ticks walked (`_Group.ticks`).
     pub ticks: u64,
+    /// The doors a player may reach, by cell.
+    reach: crate::reach::Reach,
+    /// Doors whose state code was written since [`MoverTable::take_recoded`].
+    recoded: Vec<u32>,
     scratch_rows: Vec<u32>,
     scratch_players: Vec<([f64; 3], [f64; 3], Option<Handle>)>,
     /// The carried or turning models' collision proxies, by scenery handle
@@ -540,6 +568,7 @@ impl MoverTable {
                     waiting: false,
                     wait_remaining: 0.0,
                     stop_here: false,
+                    seen: None,
                     serial: self.path_serial,
                 },
             );
@@ -582,6 +611,11 @@ impl MoverTable {
             waiting: false,
             reach_pos: [0.0; 3],
             reach_size: [0.0; 3],
+            auto_open: false,
+            locked: false,
+            needs_key: false,
+            key_name: "".into(),
+            settled: false,
             link: "".into(),
         };
         resync_door(&mut d, rec, solver);
@@ -616,6 +650,7 @@ impl MoverTable {
         d.dir_valid = true;
         self.door_of.insert(h, row);
         self.doors.push(d);
+        self.file_reach(row);
     }
 
     /// `_link_twins()`: a brush that is both a mover and a door.
@@ -630,6 +665,48 @@ impl MoverTable {
                 self.doors[other as usize].twin = Some(row as u32);
                 self.any_twin = true;
             }
+        }
+    }
+
+    fn file_reach(&mut self, row: u32) {
+        let d = &self.doors[row as usize];
+        let half = [0, 2].map(|k| d.reach_size[k] / 2.0 + crate::interact::REACH_DISTANCE);
+        self.reach.file(row, [d.reach_pos[0], d.reach_pos[2]], half);
+    }
+
+    /// The doors that may be in reach from `(x, z)`, in door order.
+    pub fn doors_near(&mut self, x: f64, z: f64) -> impl Iterator<Item = (usize, &DoorRow)> {
+        let doors = &self.doors;
+        let near = self.reach.at(x, z).iter();
+        near.map(|&r| (r as usize, &doors[r as usize]))
+    }
+
+    /// The movers and doors that have moved or turned since the caller last
+    /// asked, into `out`, some more than once. False: it has not asked yet,
+    /// or they were too many to tell; any may have.
+    pub fn take_moved_since(&self, asked: &mut Option<u64>, out: &mut Vec<Handle>) -> bool {
+        out.clear();
+        let from = asked.replace(self.generation);
+        match from.and_then(|g| self.moved_since(g)) {
+            Some(moved) => out.extend(moved),
+            None => return false,
+        }
+        true
+    }
+
+    /// The doors whose state may have changed since the last call, ascending.
+    pub fn take_recoded(&mut self, out: &mut Vec<u32>) {
+        out.clear();
+        out.append(&mut self.recoded);
+        out.sort_unstable();
+        out.dedup();
+    }
+
+    /// Something has written mover `row`: it is walked again, if it may be.
+    pub fn wake_mover(&mut self, row: usize) {
+        let m = &self.movers[row];
+        if m.start_on && !m.move_once {
+            insert_sorted(&mut self.active_movers, row as u32);
         }
     }
 
@@ -691,7 +768,7 @@ impl MoverTable {
         let row = *self.mover_of.get(&brush)?;
         let m = &self.movers[row as usize];
         let goes = m.on_path || (m.distance > 0.0 && m.speed != 0.0);
-        let running = goes && self.active_movers.binary_search(&row).is_ok();
+        let running = goes && m.start_on && !m.move_once;
         Some(fio_ai::host::MoverView {
             pos: m.pos,
             original: m.original,
@@ -899,6 +976,7 @@ impl MoverTable {
         let Some(rec) = world.brushes.record(brush) else {
             return;
         };
+        let (stood, told) = (self.position_of(brush), self.generation);
         if let Some(&r) = self.mover_of.get(&brush) {
             let m = &mut self.movers[r as usize];
             resync_mover(m, rec, solver);
@@ -915,7 +993,14 @@ impl MoverTable {
             if d.swing_max > 0.0 {
                 self.any_swing = true;
             }
+            self.file_reach(r);
+            self.note_door(r as usize);
             self.publish_door(r as usize);
+        }
+        if told == self.generation && self.position_of(brush) != stood {
+            // Put elsewhere by its author, and its transform none still.
+            self.generation += 1;
+            self.announce(brush);
         }
     }
 
@@ -925,7 +1010,9 @@ impl MoverTable {
         d.has_state && !(d.code == CLOSED && d.progress == 0.0)
     }
 
+    /// Something has written door `row`.
     fn note_door(&mut self, row: usize) {
+        self.doors[row].settled = false;
         if Self::door_is_live(&self.doors[row]) {
             insert_sorted(&mut self.live_doors, row as u32);
         }
@@ -935,6 +1022,7 @@ impl MoverTable {
     /// `door_states[i]["state"] = code`.
     pub fn set_door_code(&mut self, row: usize, code: u8) {
         self.doors[row].code = code;
+        self.recoded.push(row as u32);
         self.note_door(row);
     }
 
@@ -1042,6 +1130,7 @@ impl MoverTable {
         renumber(&mut self.active_movers, &movers);
         renumber(&mut self.live_doors, &doors);
         renumber(&mut self.waiting, &doors);
+        renumber(&mut self.recoded, &doors);
         for m in &mut self.movers {
             m.twin = m.twin.and_then(|t| doors[t as usize]);
         }
@@ -1060,6 +1149,8 @@ impl MoverTable {
             .enumerate()
             .map(|(r, d)| (d.handle, r as u32))
             .collect();
+        self.reach = Default::default();
+        (0..self.doors.len() as u32).for_each(|r| self.file_reach(r));
         self.monster_requests.retain(|(h, ..)| !gone.contains(h));
         self.moved.retain(|h| !gone.contains(h));
         for h in gone {
@@ -1087,11 +1178,13 @@ impl MoverTable {
                 waiting: false,
                 wait_remaining: 0.0,
                 stop_here,
+                seen: None,
                 serial: self.path_serial,
             },
         );
         if let Some(&r) = self.mover_of.get(&brush) {
             self.movers[r as usize].on_path = true;
+            self.wake_mover(r as usize);
         }
     }
 
@@ -1100,6 +1193,7 @@ impl MoverTable {
         if self.paths.remove(&brush).is_some() {
             if let Some(&r) = self.mover_of.get(&brush) {
                 self.movers[r as usize].on_path = false;
+                self.wake_mover(r as usize);
             }
         }
     }
@@ -1108,6 +1202,7 @@ impl MoverTable {
     pub fn drop_mover_state(&mut self, brush: Handle) {
         if let Some(&r) = self.mover_of.get(&brush) {
             self.movers[r as usize].has_state = false;
+            self.wake_mover(r as usize);
         }
     }
 
@@ -1115,6 +1210,7 @@ impl MoverTable {
     pub fn move_to(&mut self, brush: Handle, position: [f64; 3]) -> bool {
         match self.mover_of.get(&brush) {
             Some(&r) => {
+                self.wake_mover(r as usize);
                 self.store_mover(r as usize, position);
                 true
             }
@@ -1129,10 +1225,12 @@ impl MoverTable {
         if let Some(&r) = self.mover_of.get(&brush) {
             found = true;
             self.movers[r as usize].rot_angle = angle;
+            self.wake_mover(r as usize);
             self.store_mover(r as usize, position);
         }
         if let Some(&r) = self.door_of.get(&brush) {
             found = true;
+            self.note_door(r as usize);
             self.store_door(r as usize, position);
         }
         found
@@ -1332,13 +1430,15 @@ impl MoverTable {
                 .unwrap_or(0.0);
             m.forward = state.get("forward").is_none_or(Value::truthy);
         }
+        (0..self.movers.len()).for_each(|r| self.wake_mover(r));
     }
 
     /// `mover_path_states = {...}` from a save.
     pub fn restore_paths(&mut self, saved: &Map, brush: impl Fn(&str) -> Option<Handle>) {
         self.paths.clear();
-        for m in &mut self.movers {
-            m.on_path = false;
+        for r in 0..self.movers.len() {
+            self.movers[r].on_path = false;
+            self.wake_mover(r);
         }
         for (key, state) in saved.iter() {
             let (Some(h), Some(state)) = (brush(key), state.as_object()) else {
@@ -1377,6 +1477,19 @@ impl MoverTable {
     }
 }
 
+impl MoverRow {
+    /// All of it that a tick changes, bit for bit.
+    fn stands(&self) -> (bool, bool, u64, u64, [u64; 3]) {
+        (
+            self.has_state && self.dir_valid,
+            self.forward,
+            self.progress.to_bits(),
+            self.rot_angle.to_bits(),
+            self.pos.map(f64::to_bits),
+        )
+    }
+}
+
 /// `_Group.resync` + `LinearMovers.resync`.
 fn resync_mover(m: &mut MoverRow, rec: &Map, solver: &dyn Solver) {
     let b = authored_box(rec, solver);
@@ -1394,6 +1507,27 @@ fn resync_mover(m: &mut MoverRow, rec: &Map, solver: &dyn Solver) {
     };
 }
 
+impl DoorRow {
+    /// What the use key asks of a door, as its brush says it.
+    fn use_as(&mut self, rec: &Map) {
+        self.auto_open = flag(rec, "door_auto_open");
+        self.locked = flag(rec, "door_locked");
+        self.needs_key = flag(rec, "door_needs_key");
+        self.key_name = rec
+            .get("door_key_name")
+            .map(py_str)
+            .unwrap_or_default()
+            .into();
+    }
+
+    /// The row with that read from `rec` now.
+    pub(crate) fn as_used(&self, rec: &Map) -> DoorRow {
+        let mut d = self.clone();
+        d.use_as(rec);
+        d
+    }
+}
+
 /// `_Group.resync` + `Doors.resync` (`_swing_setup`).
 fn resync_door(d: &mut DoorRow, rec: &Map, solver: &dyn Solver) {
     let b = authored_box(rec, solver);
@@ -1402,6 +1536,7 @@ fn resync_door(d: &mut DoorRow, rec: &Map, solver: &dyn Solver) {
     d.open_time = num(rec, "open_time", 3.0);
     d.reach_pos = vec3_of(rec.get("pos"), [0.0; 3]);
     d.reach_size = vec3_of(rec.get("size"), [0.0; 3]);
+    d.use_as(rec);
     d.link = match rec.get("door_link") {
         Some(v) if v.truthy() => py_str(v).trim().into(),
         _ => "".into(),
@@ -1454,6 +1589,7 @@ pub fn tick_movers<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().active_movers, cursor) {
         cursor = row + 1;
+        fio_prof::tally::rows(1);
         if mover_one(cx, row as usize, delta, &ride) {
             cx.sync_table();
         }
@@ -1467,9 +1603,18 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) ->
     let t = cx.table();
     let brush = t.movers[row].handle;
     if t.movers[row].on_path {
+        if t.paths
+            .get(&brush)
+            .is_some_and(|p| p.current_node.is_empty())
+        {
+            // Bound for nowhere, until it is sent somewhere.
+            remove_sorted(&mut t.active_movers, row as u32);
+            return false;
+        }
         update_mover_path(cx, brush, delta);
         return true;
     }
+    let was = t.movers[row].stands();
     // Resolved on first use (and with a state created lazily), from the
     // brush as it is then.
     if !t.movers[row].has_state || !t.movers[row].dir_valid {
@@ -1543,7 +1688,13 @@ fn mover_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) ->
         brush,
         [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
     );
-    cx.table().store_mover(row, new);
+    let t = cx.table();
+    t.store_mover(row, new);
+    // Left as it was: so will every tick leave it, until it is written. (A
+    // door of the same brush moves it.)
+    if event.is_none() && t.movers[row].twin.is_none() && t.movers[row].stands() == was {
+        remove_sorted(&mut t.active_movers, row as u32);
+    }
     event.is_some()
 }
 
@@ -1555,7 +1706,12 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
     if state.current_node.is_empty() {
         return;
     }
-    let Some(node) = cx.path_node(&state.current_node) else {
+    let version = cx.nodes_version();
+    let seen = state.seen.take().filter(|(v, _)| Some(*v) == version);
+    let node = seen
+        .map(|(_, n)| n)
+        .or_else(|| cx.path_node(&state.current_node));
+    let Some(node) = node else {
         let message = format!(
             "Mover path: node '{}' not found — stopping",
             state.current_node
@@ -1564,6 +1720,7 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
         cx.table().stop_path(brush);
         return;
     };
+    state.seen = version.map(|v| (v, node.clone()));
     // Writes go to the state object the step started with: one a handler
     // replaced meanwhile keeps its own values.
     fn write_back<C: MoverCtx>(cx: &mut C, brush: Handle, state: &PathState) {
@@ -1583,6 +1740,7 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
             if !next.is_empty() {
                 state.origin = position(cx);
                 state.current_node = next.into();
+                state.seen = None;
                 state.lerp_t = 0.0;
                 write_back(cx, brush, &state);
             } else {
@@ -1610,7 +1768,9 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
     if segment_len < 1.0 {
         state.lerp_t = 1.0;
     } else {
-        let speed = cx.brush_speed(brush) * node.speed;
+        let row = version.and_then(|_| cx.table().mover_row(brush));
+        let own = row.map(|r| cx.table().movers[r].speed);
+        let speed = own.unwrap_or_else(|| cx.brush_speed(brush)) * node.speed;
         state.lerp_t += (speed * delta) / segment_len;
     }
     let riding = cx.grounds();
@@ -1641,6 +1801,7 @@ fn update_mover_path<C: MoverCtx>(cx: &mut C, brush: Handle, delta: f64) {
         } else if let Some(next) = Some(cx.path_next(node.thing)).filter(|n| !n.is_empty()) {
             state.origin = position(cx);
             state.current_node = next.into();
+            state.seen = None;
             state.lerp_t = 0.0;
             write_back(cx, brush, &state);
         } else {
@@ -1679,6 +1840,7 @@ pub fn tick_doors<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut cursor = 0u32;
     while let Some(row) = next_from(&cx.table().live_doors, cursor) {
         cursor = row + 1;
+        fio_prof::tally::rows(1);
         if !MoverTable::door_is_live(&cx.table().doors[row as usize]) {
             // Shut and at rest since it was listed.
             remove_sorted(&mut cx.table().live_doors, row);
@@ -1707,6 +1869,8 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
     } else {
         0.0
     };
+    let was = (d.pos.map(f64::to_bits), d.swing_now.to_bits());
+    let code = d.code;
     let mut event: Option<&'static str> = None;
     match d.code {
         OPENING => {
@@ -1723,6 +1887,8 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
             if d.open_timer <= 0.0 {
                 d.code = CLOSING;
                 event = Some("OnClose");
+            } else if d.settled {
+                return false;
             }
         }
         CLOSING => {
@@ -1734,6 +1900,10 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
             }
         }
         _ => {}
+    }
+    if d.code != code {
+        t.recoded.push(row as u32);
+        t.doors[row].settled = false;
     }
     let fired = event.is_some() && io;
     if fired {
@@ -1762,7 +1932,18 @@ fn door_one<C: MoverCtx>(cx: &mut C, row: usize, delta: f64, ride: &Grounds) -> 
         brush,
         [new[0] - cur[0], new[1] - cur[1], new[2] - cur[2]],
     );
-    cx.table().store_door(row, new);
+    let t = cx.table();
+    t.store_door(row, new);
+    let d = &mut t.doors[row];
+    let stood = event.is_none()
+        && d.twin.is_none()
+        && was == (d.pos.map(f64::to_bits), d.swing_now.to_bits());
+    if stood && d.code == OPEN {
+        d.settled = true;
+    } else if stood && !matches!(d.code, OPENING | CLOSING) {
+        // Stopped: nothing more happens until something writes it.
+        remove_sorted(&mut t.live_doors, row as u32);
+    }
     fired
 }
 
@@ -1776,6 +1957,7 @@ fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
     let mut rows = std::mem::take(&mut t.scratch_rows);
     rows.clear();
     // The moving rows are among the live ones.
+    fio_prof::tally::rows(t.live_doors.len());
     for &r in &t.live_doors {
         let c = t.doors[r as usize].code;
         if c == OPENING || c == CLOSING {
@@ -1839,7 +2021,10 @@ fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
                 let mut linked: Vec<(usize, Handle)> = Vec::new();
                 if !t.doors[row].link.is_empty() {
                     let link = &t.doors[row].link;
-                    for (other, o) in t.doors.iter().enumerate() {
+                    // (One that closes is among the live.)
+                    for &other in &t.live_doors {
+                        let other = other as usize;
+                        let o = &t.doors[other];
                         if other != row && o.code == CLOSING && o.link == *link {
                             linked.push((other, o.handle));
                         }

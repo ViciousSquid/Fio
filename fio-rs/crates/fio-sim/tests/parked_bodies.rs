@@ -199,6 +199,84 @@ fn bodies_at_rest_near_the_player() {
     }
 }
 
+/// A tick with 5,000 crates at rest near the player and one lift elsewhere:
+/// standing, going with nothing on it, and with a stack of four crates; the
+/// mean of 600 ticks, five times each, milliseconds, and the part of it that
+/// is physics.
+#[test]
+#[ignore]
+fn a_lift_goes_and_5000_rest_elsewhere() {
+    for (what, goes, on) in [
+        ("standing", false, 0),
+        ("going, nothing on it", true, 0),
+        ("going, 4 crates on it", true, 4),
+        ("going, 100 crates on it", true, 100),
+    ] {
+        let (mut world, session, _) = standing(5000, false);
+        session.stop(&mut world);
+        let mut doc = world.to_level();
+        let lift = r#"{"pos":[4000,56,4000],"size":[512,16,512],"id":"lift","name":"lift","is_mover":true,"speed":8,"distance":400,"direction":[0,1,0]}"#;
+        let list = |doc: &mut fio_json::Value, key: &str, text: &str| {
+            let list = doc.as_object_mut().unwrap().get_mut(key).unwrap();
+            let new = fio_json::parse(text).unwrap();
+            list.as_array_mut().unwrap().push(new);
+        };
+        list(&mut doc, "brushes", lift);
+        for k in 0..on {
+            let (c, y) = (k / 4, 72 + 16 * (k % 4));
+            let at = [3850 + 40 * (c % 5), y, 3850 + 40 * (c / 5)];
+            list(
+                &mut doc,
+                "things",
+                &format!(
+                    r#"{{"type":"prop_physics","pos":[{},{},{}],"properties":{{"model_path":"m.obj","mass":5,"physics_enabled":true,"no_collision":false,"collision_size":[16,16,16]}}}}"#,
+                    at[0], at[1], at[2]
+                ),
+            );
+        }
+        world = World::from_level(&doc).unwrap();
+        let mut session = PlaySession::start(&mut world).unwrap();
+        fio_par::with_threads(1, || {
+            for _ in 0..60 {
+                session.tick_on(&mut world);
+            }
+            if goes {
+                session.fire_input(&mut world, "lift", "Open", "");
+            }
+            // (The dearest of the first ticks: every body is filed once.)
+            let mut first = 0f64;
+            for _ in 0..60 {
+                let t = Instant::now();
+                session.tick_on(&mut world);
+                first = first.max(t.elapsed().as_secs_f64() * 1e3);
+            }
+            let (mut whole, mut physics) = (Vec::new(), Vec::new());
+            for _ in 0..5 {
+                fio_prof::set_enabled(true);
+                let _ = fio_prof::take();
+                let t = Instant::now();
+                for _ in 0..600 {
+                    session.tick_on(&mut world);
+                }
+                whole.push(t.elapsed().as_secs_f64() * 1e3 / 600.0);
+                fio_prof::set_enabled(false);
+                let spans = fio_prof::take().into_iter().flat_map(|t| t.spans);
+                let ns: u64 = spans
+                    .filter(|s| s.name == "physics")
+                    .map(|s| s.end_ns - s.start_ns)
+                    .sum();
+                physics.push(ns as f64 * 1e-6 / 600.0);
+            }
+            let ends = |v: &[f64]| {
+                let least = v.iter().copied().fold(f64::INFINITY, f64::min);
+                (least, median(v.to_vec()))
+            };
+            let ((a, b), (c, d)) = (ends(&whole), ends(&physics));
+            println!("{what:<24} | tick {a:.4} least {b:.4} middle | physics {c:.4} {d:.4} | first {first:.3}");
+        });
+    }
+}
+
 /// What tells whether bodies stand on anything, over them all (Play start,
 /// and the step after a body comes): on the floor, in stacks of five, and
 /// hanging in the air. Middle of 15, milliseconds.

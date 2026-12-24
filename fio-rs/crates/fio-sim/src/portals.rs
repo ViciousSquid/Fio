@@ -1971,6 +1971,51 @@ mod tests {
         }
     }
 
+    /// What comes and goes leaves the links alone, unless it is a portal or
+    /// has the name one leads to; so does a name given to another.
+    #[test]
+    fn links_are_sought_again_when_a_name_may_be_anothers() {
+        let mut w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [500.0, 0.0, 0.0], 0.0, &[]),
+        ]);
+        let mut p = Portals::default();
+        let mut linked = |w: &World| {
+            p.refresh(w);
+            let mut fresh = Portals::default();
+            fresh.refresh(w);
+            let of = |p: &Portals| -> Vec<_> {
+                let rows = p.rows.iter();
+                rows.map(|r| (r.row, r.handle, r.target)).collect()
+            };
+            assert_eq!(of(&p), of(&fresh));
+            p.rows.iter().map(|r| r.target).collect::<Vec<_>>()
+        };
+        let lamp = |w: &mut World, name: &str| {
+            let text =
+                format!(r#"{{"type":"light","pos":[0,0,0],"properties":{{"name":"{name}"}}}}"#);
+            w.add_thing_record(fio_json::parse(&text).unwrap().as_object().unwrap())
+        };
+        let both = [Some(1), Some(0)];
+        assert_eq!(linked(&w), both);
+        let passing = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), both);
+        // The last thing of a name answers for it.
+        let other = lamp(&mut w, "B");
+        assert_eq!(linked(&w), [None, Some(0)]);
+        w.remove_thing(other);
+        assert_eq!(linked(&w), both);
+        w.set_thing_property(passing, "name", Value::Str("A".into()));
+        let third = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), [Some(1), None]);
+        // A portal goes, and what lay after it moves up.
+        w.remove_thing(passing);
+        w.remove_thing(w.things.handle(0));
+        assert_eq!(linked(&w), [None]);
+        w.remove_thing(third);
+        assert_eq!(linked(&w), [None]);
+    }
+
     #[test]
     fn links_resolve_once_and_only_open_pairs_cut_holes() {
         let w = world_of(&[

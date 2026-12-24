@@ -87,7 +87,7 @@ test and say so here.
 | GUI screens | `gui_surface*.py` (3k) | `fio-sim::gui*`, `fio-app::gui_*` | done | layouts, bindings, presses, GUI I/O, aim, bake (modern, terminal, split-flap), the GUI pass in Classic and Advanced; plus the owner's Zoom toggle (Tab leaves). Panel draws in Play (GUI-checked); every gui_control_test button works (test: aims, presses, readouts, Stop restore). Aim, focus, hover hit, Use / fire presses (no shot while a screen takes the click), `published_focus` and every output fired match Python tick by tick (`diff/python/emit_gui_fixtures.py`, `fio-diff --test gui_screens`: panel, armed, gui_control_test). Deviation (better): a wall blocks the aim in every map; Python's `_blocked` sees nothing below 16 collision brushes (`collision_rows()` None). Split-flap boards turn cell by cell and clatter (`fio-sim::splitflap`; cells, motion, bursts, file, volume and position match Python, `fio-diff --test splitflap`). Deviations: they go by the session clock, not the wall clock, so a replay sounds the same; the flap falls as Python's (`gui_flap::board_quads`, fixture `splitflap_quads`), drawn as quads over the screen from one atlas of characters a colour, so a board that turns, or is told another text, bakes nothing; its falling flaps are drawn last, furthest row first, since the pass writes no depth, and the cursor over them. Elements scroll and blink at Python's speed by the session's clock (still while paused), in both renderers: each moving element is baked once as a picture of its own and moved by a uniform (offset or alpha), so nothing is baked again and a still screen costs nothing. Deviation: they move on screens with nothing to press too (signs, a terminal's cursor), which Python draws still. In Advanced their soft edges are corrected for blending in linear light, or moving words outshone still ones. Aim, press and Zoom not GUI-checked yet. GIFs play (Rust-only, owner's request; Python shows the first frame): as an element or the background, both styles, in Play by Play's clock, in the editor's 3D view and on the GUI Editor's canvas (`gui_film`: decoded and drawn on a thread, each drawn picture kept while there is room) |
 | Model collision (meshes, simplified, `.collision.json`, scenery proxies) | `collision_simplify.py`, `collision_file.py`, `logic_collision.py` (model parts) | `fio-physics::{collision_simplify, collision_file, model_mesh}`, `fio-sim::model_collision` | done | model triangles, simplified meshes and collision files exact (`collision`, 339 models); Mesh / Simplified prop_physics as Soma mesh bodies (`soma_step` `soma_mesh`); scenery proxies built at Play start exact (`scenery`, 3,331 proxies on 38 maps): boxes in the grid, meshes for the player, the test map `scenery_props` traced exactly for 600 ticks. Mesh proxies and solid curves are grid rows (sight, monsters and rays down by the box, Soma by the triangles, found by ground square: one column of a 900-triangle mesh 0.9 us instead of 88 us, debug build; fixture `play_inputs/stands_on_meshes`), carried, turning and exploded models included. Deviation: Big World's far models are built at Play start, not later |
 | Gravity volumes / frames | `gravity_volumes.py`, `gravity_frame.py`, `monster_gravity.py` | `fio-physics::{gravity_volumes, gravity_frame}`, `fio-sim` | done | volume runtime on the grid's gravity index, I/O inputs with blends and outputs at Python's times, the player's pull, frames, reorientation, roll and rolled Play camera; exact on three Play fixtures (`fio-diff/tests/gravity.rs`). Portal frame carry done (`portal_cases`). Monster gravity (`fio-ai::gravity`, `monster_gravity.py`: `select` with cells, held rows, grace, the smallest and nested volumes, `_take` / `_release`, `update_row`, `fall` with zero-g drift and the standing cache, `_blocked` / `_ground` / `floor_clamp` / `try_step` along the up, eyes, flyers' hover aim, `unreachable`; the `MonsterAI` hooks: rows under gravity sit out the dense pass, `_flatten`, `_ground_vector`, `_side_direction`, `_step_blocked`, alerts' `_reachable`, doors only upright; `GRow` per table row carried by `_reconcile`; `_sprite_up` reaches the entity table's fixed-yaw column as Python's code) exact bit for bit on fixture `monster_gravity` (`diff/python/emit_monster_gravity_fixtures.py`, 2 maps x 360 ticks: ceiling, east wall, zero-g, weak and I/O-flipped volumes; positions, health, `_sprite_up`, `g_*` rows, bodies). Soma bodies' pull exact (`soma::gravity`). Deviations: a portal's mouth does not unblock a monster's step under gravity (portal holes in `_blocked` not ported); Stop puts `_sprite_up` back through the write log rather than `drop_sprites`. A saved monster's `gravity_vel` is put back, and Player 2 has a pull of its own. Missing: registered actors under gravity (plugin bots) |
-| Sound | `view_audio.py`, `speaker_audio.py`, `gameplay_sounds.py`, `audio_archives.py`, `sound_debug.py` (1k) | `fio-audio`, `fio-sim` (`SoundRequest`, `take_sounds`), `fio-app::sound` | done | **owner priority (2026-12-16)**. `fio-audio`: own WAV reader, MP3 (nanomp3), library, positional mix, lock-free 32-voice mixer, sinc resampler, cpal device; checked against pygame (`tests/{decode_fixture,spatial_fixture,view}.rs`). Simulation's sound requests exact (`fio-diff/tests/sounds.rs`, 89 requests). App wiring (`fio-app::sound`: preload, level sounds, queue played against the Play camera, loops follow, stop on leaving Play, `[Audio]` volumes) is in but not yet checked by ear or by test. Sounds and music inside `.fiopak` archives play as loose files do (`library.rs`), and `debugsounds` shows where each is heard from (`debug_draw.rs`, `sound_debug.py`) |
+| Sound | `view_audio.py`, `speaker_audio.py`, `gameplay_sounds.py`, `audio_archives.py`, `sound_debug.py` (1k) | `fio-audio`, `fio-sim` (`SoundRequest`, `take_sounds`), `fio-app::sound` | done | **owner priority (2026-12-16)**. `fio-audio`: own WAV reader, MP3 (nanomp3), library, positional mix, lock-free 32-voice mixer, sinc resampler, cpal device; checked against pygame (`tests/{decode_fixture,spatial_fixture,view}.rs`). Simulation's sound requests exact (`fio-diff/tests/sounds.rs`, 89 requests). App wiring (`fio-app::sound`: preload, level sounds, queue played against the Play camera, loops follow, stop on leaving Play, `[Audio]` volumes) is in but not yet checked by ear or by test. Sounds and music inside `.fiopak` archives play as loose files do (`library.rs`), and `debugsounds` shows where each is heard from (`debug_draw.rs`, `sound_debug.py`). Deviation: a looping sound has a voice only where it is heard, and comes in where it would be had it played all along (Python plays it at no volume, and plays none past its 8 channels, wherever they are) |
 | Savegames | `savegame.py` (1.6k), `logic_session.py` (`save_session`, `load_session`), `console_commands.py` (save / load) | `fio-format::savegame` (document, modes, `plan`), `fio-sim::savegame` (`capture_save`, `restore_save`), `savegame_bodies`, `fio-ai::saved`, `fio-app::savegame_ui`, `local_time` | done | Full, delta and both, and Big World's per-cell saves; `restore_auto` with exact / related / incompatible bases and the "Base map mismatch" question; versions 1-3; malformed and newer files refused with Python's messages before anything changes; written atomically. `save` `load` `quicksave` `quickload`, the pause menu's slots, a map's own slots (at most 16). Files work in both directions: on 15 maps Rust's save after 151 ticks is Python's value for value, each side loads the other's, and the 120 ticks after agree (`fio-diff/tests/savegame.rs`, `diff/python/emit_savegame_fixtures.py`). What is and is not kept, and every deviation: "Savegames in detail" below |
 | World streaming (BigWorld) | `plugins/bigworld` (core in Rust) | `fio-sim::streaming` | done | core streaming in Play (Rust-only: Play start works out the active cells first, then writes every object once on every core; same records, log and Stop as Python's park-then-activate order); per-cell saves (see Savegames); disk streaming, on by default (Rust-only design, see "Disk streaming in detail"); what comes and goes during Play is filed (`sync_world`, below). The overhead camera's fit (`streaming::fit`) is per player. The menu, the switch and the debug overlay: see "The shipped plugins" |
 
@@ -197,7 +197,7 @@ Played in both versions and compared after every input (2026-12-22):
 |---|---|---|
 | Every input a class lists, the generic ones and a bogus one, on 33 kinds of object (every core type, GUI faces, fog, water, ladders, `io_enabled` off, an unknown type), with well-formed and odd parameters, each in many states | `diff/python/emit_io_table_fixtures.py`, `fio-diff --test io_table`: every output fired with its tick and value, every changed value of every object, the queue, fire-once marks, gates, doors, movers, camera, commands, level changes | all the same: 225 sessions, 7382 inputs |
 | Wirings: same names, stale names, dead ids, ids typed as names, brush groups and visgroups by id and name, nesting, delays (also negative), `{value}`, fire once, loops and the depth guard, explosion chains, `CancelPending`, `Kill` with events queued, gates with several sources, odd hand-written records, spawned things | the same test, `wiring.json` | the same |
-| What no input fires: a player at a locked door, a level changer, carrying, dropping and throwing Props, pickups, a barrel shot until it burns and goes up, monsters shot, killed, losing sight of the player, attacking, killing him, patrolling; movers, lights and the camera along PathNodes; portals walked through; and inputs to what a mover carries or a journey moves in that same tick | the same test, `playing.json` (keys, mouse, use and shots scripted) | the same, but for what is marked in the deviations |
+| What no input fires: a player at a locked door, a level changer, carrying, dropping and throwing Props, pickups, a barrel shot until it burns and goes up, monsters shot, killed, losing sight of the player, attacking, killing him, patrolling; movers, lights and the camera along PathNodes; portals walked through; and inputs to what a mover carries or a journey moves in that same tick | the same test, `playing.json` (keys, mouse, use and shots scripted) | the same, but for what is marked in the deviations, and `playing/ridden` since 2026-12-24 ("What rests on a brush that moves goes with it") |
 | The I/O tables (names, order, tooltips, parameter types, what a group accepts, which inputs have code) | `diff/python/emit_io_registry_fixtures.py`, `fio-logic --test io_registry` | the same |
 | Ids and connections through load, clone, copy, paste, delete, rename, hide, undo, redo and save, with duplicate, empty and missing ids, old records and unknown types | `io_copies`, `io_edits` in `fio-editor --test editor_fixtures` | the same |
 
@@ -836,6 +836,53 @@ says `neon` keeps Neon.
 
 The interface says "colour" throughout (the owner is British). Keys in files
 keep Python's spelling, and so do inputs (`SetColor`).
+
+## What rests on a brush that moves goes with it (Rust-only; owner, 2026-12-24)
+
+Python wakes no body for a mover: one asleep on a lift stays where it is and
+the lift goes up through it, and one awake is left behind by a train. In Rust
+(`fio_physics::soma::aboard`, `rigid::carry`; tests
+`fio-sim/tests/movers_carry.rs`):
+
+* A prop_physics (or a brush made one) that rests on a mover, a door, a part
+  of a group or a carried or turning model goes with it, up, down, sideways
+  and round, and so does what is stacked on it. Asleep, it is carried as it
+  lies and sleeps on, unless something is in its way or it stands partly on
+  something that stays: then it wakes, and walls and other bodies hold it
+  back while the mover goes on. Nothing is thrown: when the mover stops, what
+  is on it stops, as the player does.
+* What a mover comes into is woken and pushed.
+* Parked by Big World, it goes with its mover all the same. What the map or an
+  input has hidden stays where it is, parked or not.
+* A brush made prop_physics that starts to go wakes what rests on it, though
+  that has rested there since Play began or was parked since. How well it
+  holds on is friction's matter.
+* A load carries nothing: movers and bodies are where the save has them.
+* A mover that goes more than 64 units in a step of the bodies (`SetPosition`,
+  or a very fast train) was put there: nothing is given its speed. What rests
+  on it goes along, as the player does, where nothing is between; else it
+  stays, awake, and falls. One that travels while it is hidden carries nothing.
+  While a cutscene plays the bodies stand still, but what is on a mover stays
+  on it.
+
+* In a Big World a body whose cell nobody has come near is not made yet
+  (`fio_sim::approach`). As a mover leaves its authored place, those over it
+  are made, and go with it as if they had been there since Play began.
+
+With no body on or against a mover, play is as before to the bit (every map
+that ships). Two recordings from Python hold its behaviour and are left as they
+are; the tests list the bodies in them that ride, with where they have to be
+instead, and compare all the rest to the end:
+
+* `play_inputs`, `stands_on_meshes`: the drum `on_riding` falls on a table
+  that rides a lift. In Python it falls asleep at a height of 145 and the
+  table goes on through it to 192 and back; here it goes up and down with the
+  table, 20.7 over it, and rests 12 ticks sooner. The drum `on_wheel`, on a
+  table that turns at 30 degrees a second, turns with it.
+* `io_table`, `playing/ridden`: the body `bd` comes down on a train. In Python
+  it stays behind at x = 600 and falls to the floor; here it goes along. It
+  comes to rest (`OnRest`) sooner, and what that sets off comes as long after
+  it as in Python.
 
 ## Small differences (Rust-only)
 

@@ -12,7 +12,6 @@
 
 use crate::editor::Editor;
 use crate::grid::ViewKind;
-use fio_json::Value;
 use fio_world::ObjectRef;
 
 /// Which area selection.
@@ -50,17 +49,7 @@ impl Editor {
         match o {
             ObjectRef::Brush(h) => {
                 let r = self.world.brushes.row(h)?;
-                let rec = &self.world.brushes.records[r];
-                let v3 = |key: &str| -> [f64; 3] {
-                    let mut out = [0.0; 3];
-                    if let Some(Value::Array(a)) = rec.get(key) {
-                        for (o, v) in out.iter_mut().zip(a) {
-                            *o = v.as_f64().unwrap_or(0.0);
-                        }
-                    }
-                    out
-                };
-                let (p, s) = (v3("pos"), v3("size"));
+                let (p, s) = (self.world.brushes.pos[r], self.world.brushes.size[r]);
                 Some((
                     std::array::from_fn(|i| p[i] - s[i] * 0.5),
                     std::array::from_fn(|i| p[i] + s[i] * 0.5),
@@ -95,7 +84,6 @@ impl Editor {
         };
         let (lo, hi) = self.object_bounds(marker).ok_or(NEED_ONE_BRUSH)?;
         let (a1, a2) = view.axes();
-        let truthy = |m: &fio_json::Map, k: &str| m.get(k).is_some_and(Value::truthy);
         let mut hits = Vec::new();
         let brushes =
             (0..self.world.brushes.len()).map(|r| ObjectRef::Brush(self.world.brushes.handle(r)));
@@ -108,12 +96,14 @@ impl Editor {
             // `is_selectable`: hidden never; locked by the setting.
             let (hidden, locked) = match o {
                 ObjectRef::Brush(h) => {
-                    let rec = &self.world.brushes.records[self.world.brushes.row(h).unwrap()];
-                    (truthy(rec, "hidden"), truthy(rec, "lock"))
+                    let b = &self.world.brushes;
+                    let r = b.row(h).unwrap();
+                    (b.hidden_itself(r), b.locked(r))
                 }
                 ObjectRef::Thing(h) => {
-                    let p = &self.world.things.props[self.world.things.row(h).unwrap()];
-                    (truthy(p, "hidden"), truthy(p, "lock"))
+                    let t = &self.world.things;
+                    let r = t.row(h).unwrap();
+                    (t.hidden_itself(r), t.locked(r))
                 }
             };
             if hidden || (skip_locked && locked) {

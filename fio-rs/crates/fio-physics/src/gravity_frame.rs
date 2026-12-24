@@ -480,15 +480,15 @@ pub fn hull_fits(
                 return false;
             }
         }
+        // (The movers that meet the box are filed in its cells.)
+        let fits = Player::unfiled_moving(scene, grid).iter().all(clear);
+        debug_assert!(
+            !fits || fio_prof::tally::aside(|| Player::all_moving(scene).iter().all(clear)),
+            "a mover met the hull that is not filed there"
+        );
+        return fits;
     }
-    for &h in scene.movers.iter().chain(scene.doors) {
-        if let Some(c) = Player::collider_of(scene, h) {
-            if !clear(&c) {
-                return false;
-            }
-        }
-    }
-    true
+    Player::all_moving(scene).iter().all(clear)
 }
 
 /// `_try_reorient(player, frame, grid, moving)`: stand the player up in
