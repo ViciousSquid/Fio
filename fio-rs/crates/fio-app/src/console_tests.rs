@@ -1107,50 +1107,29 @@ fn renderer_switches_set_what_the_renderer_reads() {
     assert!(!a.scene.no_reflections);
     // Radiosity: off at first; it shows nowhere here (Classic, no sky).
     let only = " (it shows only in the Advanced renderer, under a sky)";
-    assert_eq!(a.scene.radiosity(), 0);
+    assert!(!a.scene.radiosity());
     assert_eq!(
         run(&mut a, "radiosity"),
-        [format!("[Info] Radiosity: 1 bounce{only}")]
+        [format!("[Info] Radiosity: on{only}")]
     );
     a.renderer = fio_app::renderers::Renderer::Advanced;
     a.scene.look.sky = fio_app::hd::Sky::Panorama;
-    // (Alone it is one bounce each time, and never switches over.)
-    for (line, says, bounces) in [
-        ("radiosity", "1 bounce", 1),
-        ("radiosity 2", "2 bounces", 2),
-        ("radiosity on", "1 bounce", 1),
-        ("radiosity 8", "8 bounces", 8),
-        ("radiosity 0", "off", 0),
-        ("radiosity 1", "1 bounce", 1),
-        ("radiosity OFF", "off", 0),
+    // (Alone it is on each time, and never switches over.)
+    for (line, on) in [
+        ("radiosity", true),
+        ("radiosity off", false),
+        ("radiosity 1", true),
+        ("radiosity 0", false),
+        ("radiosity ON", true),
     ] {
-        assert_eq!(run(&mut a, line), [format!("[Info] Radiosity: {says}")]);
-        assert_eq!(
-            (a.scene.radiosity(), &a.ui.status),
-            (bounces, &format!("Radiosity: {says}"))
-        );
+        let says = format!("Radiosity: {}", if on { "on" } else { "off" });
+        assert_eq!(run(&mut a, line), [format!("[Info] {says}")]);
+        assert_eq!((a.scene.radiosity(), &a.ui.status), (on, &says));
     }
-    for line in ["radiosity 9", "radiosity 99999999999999999999999"] {
-        assert_eq!(
-            run(&mut a, line),
-            [
-                "[Warning] Radiosity clamped to 8 bounces.",
-                "[Info] Radiosity: 8 bounces"
-            ]
-        );
-    }
-    for line in [
-        "radiosity -1",
-        "radiosity 1.5",
-        "radiosity much",
-        "radiosity 1 2",
-        "radiosity +3",
-    ] {
-        assert_eq!(
-            run(&mut a, line),
-            ["[Error] Usage: radiosity [bounces]  (0 = off, 1 = default, at most 8)"]
-        );
-        assert_eq!(a.scene.radiosity(), 8);
+    // How many bounces is not to be chosen.
+    for line in ["radiosity 4", "radiosity -1", "radiosity much"] {
+        assert_eq!(run(&mut a, line), ["[Error] Usage: radiosity [1|0]"]);
+        assert!(a.scene.radiosity());
     }
     a.renderer = fio_app::renderers::Renderer::Classic;
     assert_eq!(
@@ -2398,8 +2377,7 @@ fn sound_and_pause_are_the_games_own() {
     assert!(a.pause.is_none());
 }
 
-/// The primary PlayerStart's `radiosity`: on is as many bounces as were
-/// last chosen at the console, else one. No other start is asked.
+/// The primary PlayerStart's `radiosity`. No other start is asked.
 #[test]
 fn a_map_is_loaded_with_its_radiosity() {
     let start = |id: &str, primary: bool, on: &str| {
@@ -2417,21 +2395,20 @@ fn a_map_is_loaded_with_its_radiosity() {
         app_with(tag, &starts)
     };
     let mut a = map("rad-off", "false", "true");
-    assert_eq!(sync(&mut a), 0, "only the primary start has a say");
+    assert!(!sync(&mut a), "only the primary start has a say");
     let mut a = map("rad-on", "true", "false");
-    assert_eq!(sync(&mut a), 1);
+    assert!(sync(&mut a));
     // The console's word stands until another map, or another setting.
-    run(&mut a, "radiosity 4");
     run(&mut a, "radiosity 0");
-    assert_eq!(sync(&mut a), 0);
+    assert!(!sync(&mut a));
     a.after_load();
-    assert_eq!(sync(&mut a), 4, "loaded again");
-    // What a map's own command chose is for its Play alone.
+    assert!(sync(&mut a), "loaded again");
+    // What a map's own command says is for its Play alone.
     a.toggle_play();
-    a.hold_view("radiosity 2", |a| a.cmd_radiosity("2"));
-    assert_eq!((a.scene.radiosity(), a.scene.bounces), (2, 4));
+    a.hold_view("radiosity 0", |a| a.cmd_radiosity("0"));
+    assert!(!a.scene.radiosity());
     a.toggle_play();
-    assert_eq!(sync(&mut a), 4);
+    assert!(sync(&mut a));
     let ObjectRef::Thing(h) = thing(&a, "s-1") else {
         panic!("a thing")
     };
@@ -2439,5 +2416,5 @@ fn a_map_is_loaded_with_its_radiosity() {
     let mut p = a.ed.world.things.props[r].clone();
     p.insert("radiosity", fio_json::Value::Bool(false));
     a.ed.set_thing_props(h, "Radiosity", p);
-    assert_eq!(sync(&mut a), 0, "the box unticked");
+    assert!(!sync(&mut a), "the box unticked");
 }

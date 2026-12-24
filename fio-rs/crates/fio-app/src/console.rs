@@ -975,7 +975,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["sg"], "- Toggle spatial grid visualisation"),
         (&["hitboxes"], "[1|0] - Outline monsters' actual hit spheres (pink)"),
         (&["reflections"], "[1|0] - All screen-space reflections (water, Advanced's surfaces) on or off"),
-        (&["radiosity"], "[0..8] - Advanced, under a sky: how often sky light goes on from the surfaces it meets, in their colours (alone: 1; 0 or off: not at all, as Fio starts)"),
+        (&["radiosity"], "[1|0] - Advanced, under a sky: bounce lighting from the sky (off as Fio starts, unless the map has it on)"),
         (&["decalfade"], "[distance] - How far wet decals reflect (default 1536; 0 = never)"),
         (&["showcollision", "collisionvis", "collision", "collisions"], "[on|off|mesh|aabb|all] - Collision wireframes"),
         (&["god"], "- Toggle invincibility"),

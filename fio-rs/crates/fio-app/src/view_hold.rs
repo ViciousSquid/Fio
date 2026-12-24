@@ -50,7 +50,7 @@ view! {
     camera: CameraMode,
     water_cheap: bool,
     no_reflections: bool,
-    radiosity: u8,
+    radiosity: bool,
     decal_fade: Option<f32>,
     sounds: bool,
     collision: VisMode,
@@ -113,10 +113,7 @@ impl App {
             .to_lowercase();
         let shadows = matches!(word.as_str(), "r_shadows" | "shadows");
         let before = self.view_now(shadows);
-        // (How many bounces a map's `radiosity` means is the user's to say.)
-        let bounces = self.scene.bounces;
         run(self);
-        self.scene.bounces = bounces;
         // (One that ended the Play has had it put back.)
         if !self.playing() {
             return;

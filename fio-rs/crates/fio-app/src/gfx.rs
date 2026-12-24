@@ -2906,7 +2906,7 @@ impl Gfx {
         }
         // The sky light's volume is of those that stand still.
         // The console's `radiosity`: the light the surfaces give back.
-        let bounces = (scene.radiosity() > 0).then(|| (scene.radiosity(), self.hd_env.bounce_sun(&self.look)));
+        let bounces = scene.radiosity().then(|| (fio_app::radiosity::BOUNCES, self.hd_env.bounce_sun(&self.look)));
         let key = (scene.standing_version, self.hd_sky, bounces);
         let fresh = self.env_scene_seen != Some(key);
         if fresh {

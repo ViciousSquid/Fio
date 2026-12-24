@@ -25,8 +25,10 @@
 use crate::mapview::{Vertex, V_BITS, V_LAYER};
 use crate::skylight::Grid;
 
-/// The most bounces there are to ask for (owner).
-pub const MOST_BOUNCES: u8 = 8;
+/// How often the sky's light goes on from the surfaces it meets, at the most:
+/// a bounce too faint to be seen is the last. (The owner's number; it is only
+/// the time the volume is worked out in that grows with it, not a frame's.)
+pub const BOUNCES: u8 = 5;
 /// The lightest a surface is taken to be (it never gives back all).
 const MOST_ALBEDO: f32 = 0.9;
 /// What a side is taken to give back while its texture is still loading.

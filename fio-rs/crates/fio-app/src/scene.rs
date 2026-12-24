@@ -545,13 +545,10 @@ pub struct Scene {
     /// `reflections off`: no screen-space reflections anywhere.
     pub no_reflections: bool,
     /// `radiosity` ([`Scene::set_radiosity`]).
-    radiosity: u8,
+    radiosity: bool,
     /// The map's own ([`Scene::sync_radiosity`]), and the `starts_version`
     /// it was read at.
     map_radiosity: (Option<u64>, bool),
-    /// How many bounces were last chosen at the console: what a map that
-    /// has `radiosity` on gets. Outlives a map (`App::open_level`).
-    pub bounces: u8,
     /// Thing slots the journal named since the table's last refresh, and
     /// whether the whole table must be read (first sync, journal overflow).
     thing_changes: Vec<u32>,
@@ -710,9 +707,8 @@ impl Scene {
             debug: Default::default(),
             water_cheap: false,
             no_reflections: false,
-            radiosity: 0,
+            radiosity: false,
             map_radiosity: (None, false),
-            bounces: 1,
             thing_changes: Vec::new(),
             things_full: true,
             asked: false,
@@ -1563,7 +1559,7 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
-                if self.radiosity > 0 {
+                if self.radiosity {
                     fresh.wear_skin(true);
                 }
                 fresh.made_of = Some((world.brushes.revision[row], flags));
@@ -2348,18 +2344,17 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| self.standing_caster(slot))
     }
 
-    /// The console's `radiosity`: how often Advanced's sky light goes on
-    /// from the surfaces it meets (`crate::radiosity`); 0: off.
-    pub fn radiosity(&self) -> u8 {
+    /// The console's `radiosity`: whether Advanced's sky light goes on from
+    /// the surfaces it meets (`crate::radiosity`).
+    pub fn radiosity(&self) -> bool {
         self.radiosity
     }
 
     /// Set it: from off, every brush there has its sides' colours worked
     /// out, and to off, dropped. While it is on a brush made or changed
     /// brings its own.
-    pub fn set_radiosity(&mut self, bounces: u8) {
-        let on = bounces > 0;
-        if (std::mem::replace(&mut self.radiosity, bounces) > 0) == on {
+    pub fn set_radiosity(&mut self, on: bool) {
+        if std::mem::replace(&mut self.radiosity, on) == on {
             return;
         }
         for it in self.brushes.iter_mut().flatten() {
@@ -2372,10 +2367,9 @@ impl Scene {
     }
 
     /// The map's own `radiosity`, its primary PlayerStart's
-    /// ([`fio_sim::hd_sky::map_radiosity`]): on is [`Scene::bounces`]. Read
-    /// again only when a PlayerStart changed, and taken only when it is another
-    /// than it was, so the console's stands until then. Call after
-    /// [`Scene::sync`].
+    /// ([`fio_sim::hd_sky::map_radiosity`]). Read again only when a
+    /// PlayerStart changed, and taken only when it is another than it was, so
+    /// the console's stands until then. Call after [`Scene::sync`].
     pub fn sync_radiosity(&mut self, world: &World) {
         let (seen, was) = self.map_radiosity;
         if seen == Some(self.starts_version) {
@@ -2384,7 +2378,7 @@ impl Scene {
         let on = fio_sim::hd_sky::map_radiosity(world);
         self.map_radiosity = (Some(self.starts_version), on);
         if on != was {
-            self.set_radiosity(if on { self.bounces } else { 0 });
+            self.set_radiosity(on);
         }
     }
 

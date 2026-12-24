@@ -3407,17 +3407,17 @@ whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.
 
 ## Radiosity (owner, 2026-12-24)
 
-Console command `radiosity X`: Advanced's sky light goes on from the surfaces it meets, in their colours, X times. Alone or `on`: 1;
-`0` or `off`: off, as Fio starts; above 8 it is 8 and says so. Never saved (as `reflections`); a map may run it, and what it set goes
-with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded with it on: the number last
-chosen at the console, else 1. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
+Console command `radiosity [1|0]`: Advanced's sky light goes on from the surfaces it meets, in their colours, up to 5 times
+(`radiosity::BOUNCES`; the number is not to be chosen). Off as Fio starts. Never saved (as `reflections`); a map may run it, and what it set goes
+with its Play. The primary PlayerStart's `radiosity` (`Scene::sync_radiosity`) has the map loaded
+with it on. `fio_app::radiosity`, made with the sky light volume (`hd_env.rs`), read by `bounced` in gfx.rs.
 
 * **Light sent through the volume** along 26 directions, on cells of twice the size: first the sky's (and the sun's on what it
   reaches), then what the surfaces give back, bounce by bounce, at the surfaces only; what they give together goes out once more to
   every cell. It stops when no more of a bounce can be seen.
 * **Six ways a cell** in one small texture of its own (`Rg11b10Ufloat`): what falls on a surface facing each. So a box has red on
   the side of a red wall and green on the other. A brush's flat side reads it once a pixel, a slanted or curved one two or three
-  times. Its size and its reads are the same for any X.
+  times. Its size and its reads are the same however many bounces.
 * **What is there stays.** The sky light volume and its light are as before; that lets more grey light into a room than truly gets
   there, so the bounces are added to it with the hue all the true light would have (`shown`).
 * **Against the true answer**: `radiosity_truth.rs` follows rays in two scenes of boxes and holds the volume to them. At 15 places
