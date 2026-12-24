@@ -18,7 +18,7 @@ use fio_editor::paths::{Path, PathEdit, PathKind};
 use fio_editor::{Command, Outcome, ViewKind};
 use fio_format::ids::OsUuids;
 use fio_nav::{Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
-use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::ObjectRef;
 
 use crate::App;
@@ -31,7 +31,14 @@ pub(crate) const OFFER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x3A);
 pub(crate) const TROUBLE: Color32 = Color32::from_rgb(0xFF, 0x4B, 0x3A);
 pub(crate) const NOTE: Color32 = Color32::from_rgb(0x8D, 0x95, 0xA3);
 /// What a new mesh is given, in turn: none of the colours above.
-const NEW_MESH: [[u8; 3]; 6] = [[92, 124, 250], [120, 220, 255], [240, 240, 240], [255, 150, 170], [60, 180, 75], [185, 150, 120]];
+const NEW_MESH: [[u8; 3]; 6] = [
+    [92, 124, 250],
+    [120, 220, 255],
+    [240, 240, 240],
+    [255, 150, 170],
+    [60, 180, 75],
+    [185, 150, 120],
+];
 
 /// How long the map is left alone before it is looked over again (seconds).
 const SETTLE: f64 = 0.4;
@@ -133,7 +140,11 @@ pub(crate) enum Drag {
     /// A link's middle, not pulled yet.
     Middle { line: String },
     /// A new link from a dot to where the pointer is, or the dot it is over.
-    Link { from: String, to: P3, over: Option<String> },
+    Link {
+        from: String,
+        to: P3,
+        over: Option<String>,
+    },
     /// A box over what is to be selected.
     Box { from: egui::Pos2, add: bool },
 }
@@ -263,15 +274,38 @@ pub(crate) fn count(n: usize, one: &str) -> String {
 }
 
 pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
-    let row: HashMap<&str, usize> = m.nodes.iter().enumerate().map(|(i, n)| (&*n.id, i)).collect();
-    let mut dots: Vec<Dot> = m.nodes.iter().map(|n| Dot { id: n.id.clone(), pos: n.pos, on: n.on, portal: false }).collect();
+    let row: HashMap<&str, usize> = m
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (&*n.id, i))
+        .collect();
+    let mut dots: Vec<Dot> = m
+        .nodes
+        .iter()
+        .map(|n| Dot {
+            id: n.id.clone(),
+            pos: n.pos,
+            on: n.on,
+            portal: false,
+        })
+        .collect();
     let mut lines = Vec::with_capacity(m.links.len());
     for l in &m.links {
-        let (Some(&a), Some(&b)) = (row.get(&*l.a), row.get(&*l.b)) else { continue };
+        let (Some(&a), Some(&b)) = (row.get(&*l.a), row.get(&*l.b)) else {
+            continue;
+        };
         if l.kind == LinkKind::Portal {
             (dots[a].portal, dots[b].portal) = (true, true);
         }
-        lines.push(Line { id: l.id.clone(), a, b, one_way: l.one_way, kind: l.kind, on: l.on });
+        lines.push(Line {
+            id: l.id.clone(),
+            a,
+            b,
+            one_way: l.one_way,
+            kind: l.kind,
+            on: l.on,
+        });
     }
     Net {
         on: On::Mesh(m.id.clone()),
@@ -287,13 +321,33 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
 
 /// (Its name is not in it: that takes the World, [`App::path_name`].)
 pub(crate) fn path_net(p: &Path) -> Net {
-    let dots = p.stops.iter().map(|s| Dot { id: s.id.clone(), pos: s.pos, on: true, portal: false }).collect();
-    let line = |(a, b): (usize, usize)| Line { id: p.stops[a].id.clone(), a, b, one_way: true, kind: LinkKind::Walk, on: true };
+    let dots = p
+        .stops
+        .iter()
+        .map(|s| Dot {
+            id: s.id.clone(),
+            pos: s.pos,
+            on: true,
+            portal: false,
+        })
+        .collect();
+    let line = |(a, b): (usize, usize)| Line {
+        id: p.stops[a].id.clone(),
+        a,
+        b,
+        one_way: true,
+        kind: LinkKind::Walk,
+        on: true,
+    };
     Net {
         on: On::Path(p.kind, p.id().into()),
         name: String::new(),
         colour: path_colour(p.kind),
-        shape: if p.kind == PathKind::Patrol { Shape::Diamond } else { Shape::Square },
+        shape: if p.kind == PathKind::Patrol {
+            Shape::Diamond
+        } else {
+            Shape::Square
+        },
         visible: true,
         flies: true,
         dots,
@@ -309,7 +363,12 @@ impl App {
 
     /// Change it as `f` says, as one undo step (edits of one `run` are one).
     /// Whether anything changed.
-    pub(crate) fn nav_edit(&mut self, label: &str, run: u64, f: impl FnOnce(&mut Navigation) -> bool) -> bool {
+    pub(crate) fn nav_edit(
+        &mut self,
+        label: &str,
+        run: u64,
+        f: impl FnOnce(&mut Navigation) -> bool,
+    ) -> bool {
         if let Some(why) = &self.ui.nav.broken {
             // What cannot be read is not to be written over.
             self.ui.status = format!("Navigation is not changed: {why}");
@@ -319,13 +378,24 @@ impl App {
         if !f(&mut doc) {
             return false;
         }
-        let c = Command::Navigation { label: label.into(), to: Some(Arc::new(doc)), run };
+        let c = Command::Navigation {
+            label: label.into(),
+            to: Some(Arc::new(doc)),
+            run,
+        };
         matches!(self.edit_now(c), Outcome::Changed(Some(_)))
     }
 
     /// The same of the mesh being edited.
-    pub(crate) fn mesh_edit<T>(&mut self, label: &str, run: u64, f: impl FnOnce(&mut fio_nav::Mesh) -> Option<T>) -> Option<T> {
-        let Some(On::Mesh(id)) = self.ui.nav.on.clone() else { return None };
+    pub(crate) fn mesh_edit<T>(
+        &mut self,
+        label: &str,
+        run: u64,
+        f: impl FnOnce(&mut fio_nav::Mesh) -> Option<T>,
+    ) -> Option<T> {
+        let Some(On::Mesh(id)) = self.ui.nav.on.clone() else {
+            return None;
+        };
         let mut out = None;
         self.nav_edit(label, run, |nav| {
             out = nav.mesh_mut(&id).and_then(f);
@@ -336,9 +406,19 @@ impl App {
 
     /// Change a patrol or a mover path: the stops made.
     pub(crate) fn path_edit(&mut self, e: PathEdit) -> Vec<String> {
-        let Outcome::Made(made) = self.edit_now(Command::Path(e)) else { return Vec::new() };
+        let Outcome::Made(made) = self.edit_now(Command::Path(e)) else {
+            return Vec::new();
+        };
         let t = &self.ed.world.things;
-        made.iter().filter_map(|o| if let ObjectRef::Thing(h) = o { t.row(*h).map(|r| t.ids[r].to_string()) } else { None }).collect()
+        made.iter()
+            .filter_map(|o| {
+                if let ObjectRef::Thing(h) = o {
+                    t.row(*h).map(|r| t.ids[r].to_string())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn nav_run(&mut self) -> u64 {
@@ -362,7 +442,9 @@ impl App {
         nav.ends.clear();
         self.ui.curves.tab &= !open;
         if open {
-            self.ui.docks.set_visible(fio_app::docks::DockId::Properties, true);
+            self.ui
+                .docks
+                .set_visible(fio_app::docks::DockId::Properties, true);
             self.ui.docks.select(fio_app::docks::DockId::Properties);
         }
     }
@@ -386,10 +468,22 @@ impl App {
     /// Another map is open: read its navigation.
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
-        self.ui.nav = NavUi { open: old.open, tab: old.tab, runs: old.runs, show: old.show.kept(), ..Default::default() };
+        self.ui.nav = NavUi {
+            open: old.open,
+            tab: old.tab,
+            runs: old.runs,
+            show: old.show.kept(),
+            ..Default::default()
+        };
         // (A package's map is no file: it goes by its name in there.)
-        let member = self.package.as_ref().and(self.saves.world.as_ref()).map(PathBuf::from);
-        let Some(path) = self.ed.path.clone().or(member) else { return };
+        let member = self
+            .package
+            .as_ref()
+            .and(self.saves.world.as_ref())
+            .map(PathBuf::from);
+        let Some(path) = self.ed.path.clone().or(member) else {
+            return;
+        };
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
                 let nav = nav.map(Arc::new);
@@ -397,7 +491,9 @@ impl App {
                 self.ed.navigation = nav;
             }
             Err(e) => {
-                self.ui.console.toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
+                self.ui
+                    .console
+                    .toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
                 self.ui.nav.broken = Some(e);
             }
         }
@@ -432,7 +528,9 @@ impl App {
                 None
             }
             Err(e) => {
-                self.ui.console.toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
+                self.ui
+                    .console
+                    .toast(fio_app::console::ToastLevel::Error, e.as_str(), None);
                 Some(e)
             }
         }
@@ -440,7 +538,11 @@ impl App {
 
     /// The navigation file's project path, as the tab's title shows it.
     pub(crate) fn nav_file(&self) -> String {
-        let named = self.ed.path.as_ref().and_then(|p: &PathBuf| fio_nav::path_for(p));
+        let named = self
+            .ed
+            .path
+            .as_ref()
+            .and_then(|p: &PathBuf| fio_nav::path_for(p));
         named.unwrap_or_else(|| "saved with the map".into())
     }
 
@@ -448,12 +550,20 @@ impl App {
         let nav = &mut self.ui.nav;
         if !self.owner.away() {
             let w = &mut self.ed.world;
-            let (b, t) = *nav.cursors.get_or_insert_with(|| (w.subscribe_brushes(ALL), w.subscribe_things(ALL)));
+            let (b, t) = *nav.cursors.get_or_insert_with(|| {
+                (
+                    w.subscribe_brushes(ALL & !VISIBILITY),
+                    w.subscribe_things(ALL & !VISIBILITY),
+                )
+            });
             let still = |d: &Drained| matches!(d, Drained::Rows(r) if r.is_empty());
             let (b, t) = (w.drain_brushes(b), w.drain_things(t));
             nav.map_changes += u64::from(!still(&b) || !still(&t));
         }
-        (self.ed.navigation.as_ref().map(|n| Arc::as_ptr(n) as usize), nav.map_changes)
+        (
+            self.ed.navigation.as_ref().map(|n| Arc::as_ptr(n) as usize),
+            nav.map_changes,
+        )
     }
 
     /// The nets as the map has them now, and the suggestions for it once it
@@ -488,7 +598,10 @@ impl App {
         }
         paths.sort_by_key(|p| p.kind == PathKind::Mover);
         for p in &paths {
-            nets.push(Net { visible: !nav.hidden.contains(p.id()), ..path_net(p) });
+            nets.push(Net {
+                visible: !nav.hidden.contains(p.id()),
+                ..path_net(p)
+            });
         }
         nav.paths = paths;
         for net in &mut nets {
@@ -502,7 +615,11 @@ impl App {
         nav.on = match nav.on.take() {
             Some(On::Mesh(id)) if doc.mesh(&id).is_some() => Some(On::Mesh(id)),
             Some(On::Path(k, id)) if id.is_empty() => Some(On::Path(k, id)),
-            Some(On::Path(_, id)) => nav.paths.iter().find(|p| p.stop(&id).is_some()).map(|p| On::Path(p.kind, p.id().into())),
+            Some(On::Path(_, id)) => nav
+                .paths
+                .iter()
+                .find(|p| p.stop(&id).is_some())
+                .map(|p| On::Path(p.kind, p.id().into())),
             _ => None,
         };
         if nav.on.is_none() {
@@ -510,7 +627,12 @@ impl App {
         }
         nav.nets = nets;
         let known: HashSet<Pick> = (nav.net().into_iter())
-            .flat_map(|n| n.dots.iter().map(|d| Pick::Dot(d.id.clone())).chain(n.lines.iter().map(|l| Pick::Line(l.id.clone()))))
+            .flat_map(|n| {
+                n.dots
+                    .iter()
+                    .map(|d| Pick::Dot(d.id.clone()))
+                    .chain(n.lines.iter().map(|l| Pick::Line(l.id.clone())))
+            })
             .collect();
         nav.picked.retain(|p| known.contains(p));
     }
@@ -519,15 +641,27 @@ impl App {
         let t = &self.ed.world.things;
         let r = (0..t.len()).find(|&r| &*t.ids[r] == id && &*t.kind[r] == "pathnode")?;
         let name = t.names[r].to_string();
-        let stop = fio_editor::paths::Stop { id: id.into(), name, thing: t.handle(r), pos: t.pos[r].to_array() };
-        Some(Path { kind, stops: vec![stop], back_to: None, users: Vec::new() })
+        let stop = fio_editor::paths::Stop {
+            id: id.into(),
+            name,
+            thing: t.handle(r),
+            pos: t.pos[r].to_array(),
+        };
+        Some(Path {
+            kind,
+            stops: vec![stop],
+            back_to: None,
+            users: Vec::new(),
+        })
     }
 
     /// Who takes a path; else its first stop.
     pub(crate) fn path_name(&self, p: &Path) -> String {
         let name = |o: &ObjectRef| {
-            let n = fio_editor::link::fields(&self.ed.world, *o).and_then(|p| p.get("name")?.as_str().map(str::to_string));
-            n.filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed".into())
+            let n = fio_editor::link::fields(&self.ed.world, *o)
+                .and_then(|p| p.get("name")?.as_str().map(str::to_string));
+            n.filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "Unnamed".into())
         };
         match &p.users[..] {
             [] => p.stops.first().map_or(String::new(), |s| s.name.clone()),
@@ -546,7 +680,12 @@ impl App {
                 return s.clone();
             }
         }
-        let ground = self.scene.terrain.ground.source().filter(|_| !self.scene.terrain.hidden);
+        let ground = self
+            .scene
+            .terrain
+            .ground
+            .source()
+            .filter(|_| !self.scene.terrain.hidden);
         let terrain = ground.map(|s| s.set.clone() as Arc<dyn fio_physics::Terrain>);
         let s = Arc::new(Scene::of(&self.ed.world, terrain));
         self.ui.nav.scene = Some((key, s.clone()));
@@ -559,7 +698,9 @@ impl App {
             match work.try_recv() {
                 Ok(found) => {
                     let old = nav.advice.get(nav.at).map(|s| s.key.clone());
-                    nav.at = old.and_then(|k| found.iter().position(|s| s.key == k)).unwrap_or(nav.at.min(found.len().saturating_sub(1)));
+                    nav.at = old
+                        .and_then(|k| found.iter().position(|s| s.key == k))
+                        .unwrap_or(nav.at.min(found.len().saturating_sub(1)));
                     nav.advice = found;
                     nav.work = None;
                 }
@@ -572,7 +713,9 @@ impl App {
         }
         let first = nav.advised.is_none();
         match nav.changed {
-            Some((was, since)) if was == seen && (now - since >= SETTLE || first) && nav.work.is_none() => {
+            Some((was, since))
+                if was == seen && (now - since >= SETTLE || first) && nav.work.is_none() =>
+            {
                 (nav.advised, nav.changed) = (Some(seen), None);
                 let doc = self.nav_doc();
                 let scene = self.nav_scene();
@@ -595,13 +738,25 @@ impl App {
     /// The suggestion pointed at.
     pub(crate) fn nav_told(&self) -> Option<&Suggestion> {
         let nav = &self.ui.nav;
-        nav.advice.get(nav.at).filter(|_| nav.open && !nav.quiet && nav.picked.is_empty() && nav.tool == Tool::Select && nav.join.is_none())
+        nav.advice.get(nav.at).filter(|_| {
+            nav.open
+                && !nav.quiet
+                && nav.picked.is_empty()
+                && nav.tool == Tool::Select
+                && nav.join.is_none()
+        })
     }
 
     /// Point at a suggestion, and show the place in every view.
     pub(crate) fn nav_tell(&mut self, i: usize) {
-        let Some(s) = self.ui.nav.advice.get(i).cloned() else { return };
-        let on = if s.chain.is_empty() { On::Mesh(s.mesh.clone()) } else { On::Path(PathKind::Patrol, s.chain.clone()) };
+        let Some(s) = self.ui.nav.advice.get(i).cloned() else {
+            return;
+        };
+        let on = if s.chain.is_empty() {
+            On::Mesh(s.mesh.clone())
+        } else {
+            On::Path(PathKind::Patrol, s.chain.clone())
+        };
         self.nav_edit_on(on);
         let nav = &mut self.ui.nav;
         (nav.at, nav.quiet, nav.tool) = (i, false, Tool::Select);
@@ -611,7 +766,11 @@ impl App {
     pub(crate) fn nav_step(&mut self, by: isize) {
         let n = self.ui.nav.advice.len();
         if n > 0 {
-            let from = if self.nav_told().is_some() { self.ui.nav.at as isize + by } else { self.ui.nav.at as isize };
+            let from = if self.nav_told().is_some() {
+                self.ui.nav.at as isize + by
+            } else {
+                self.ui.nav.at as isize
+            };
             self.nav_tell(from.rem_euclid(n as isize) as usize);
         }
     }
@@ -629,14 +788,22 @@ impl App {
 
     /// Carry out the suggestion pointed at.
     pub(crate) fn nav_take(&mut self, i: usize) {
-        let Some(s) = self.ui.nav.advice.get(i).cloned() else { return };
+        let Some(s) = self.ui.nav.advice.get(i).cloned() else {
+            return;
+        };
         let done = match &s.fix {
             Fix::MoveStop { stop, to } => {
-                self.path_edit(PathEdit::Move { stops: vec![(stop.clone(), *to)], run: 0 });
+                self.path_edit(PathEdit::Move {
+                    stops: vec![(stop.clone(), *to)],
+                    run: 0,
+                });
                 true
             }
             Fix::AddStops { after, at } => {
-                self.path_edit(PathEdit::Add { after: after.clone(), at: at.clone() });
+                self.path_edit(PathEdit::Add {
+                    after: after.clone(),
+                    at: at.clone(),
+                });
                 true
             }
             _ => self.nav_edit(s.button, 0, |nav| fio_nav::apply(nav, &s, &mut OsUuids)),
@@ -649,7 +816,9 @@ impl App {
 
     /// Not to be told again, for this map.
     pub(crate) fn nav_ignore(&mut self, i: usize) {
-        let Some(key) = self.ui.nav.advice.get(i).map(|s| s.key.clone()) else { return };
+        let Some(key) = self.ui.nav.advice.get(i).map(|s| s.key.clone()) else {
+            return;
+        };
         let done = self.nav_edit("Ignore suggestion", 0, |nav| {
             nav.ignored.push(key);
             true
@@ -685,17 +854,32 @@ impl App {
             let wide = (hi[a1] - lo[a1]).max(hi[a2] - lo[a2]).max(1.0);
             if least > 0.0 {
                 // As near as it is, unless that is too near or too far off.
-                v.zoom = v.zoom.clamp(0.25f64.min(least * 0.8 / wide), least * 0.8 / wide.max(80.0));
+                v.zoom = v.zoom.clamp(
+                    0.25f64.min(least * 0.8 / wide),
+                    least * 0.8 / wide.max(80.0),
+                );
             }
             self.ui.framed[i] = true;
         }
         // One place, or several: then along the longest leg, from behind it,
         // as whoever walks it sees it. (From far enough off to see them all
         // there is mostly only a roof.)
-        let long = places.windows(2).max_by(|a, b| fio_nav::distance(a[0], a[1]).total_cmp(&fio_nav::distance(b[0], b[1])));
-        let (eye, mid) = match long.map(|w| (w[0], w[1])).filter(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) > 16.0) {
-            Some((a, b)) => (self.nav_behind(a, b), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * 0.5)),
-            None => (self.nav_before(mid).unwrap_or_else(|| self.nav_eye(mid, back)), mid),
+        let long = places
+            .windows(2)
+            .max_by(|a, b| fio_nav::distance(a[0], a[1]).total_cmp(&fio_nav::distance(b[0], b[1])));
+        let (eye, mid) = match long
+            .map(|w| (w[0], w[1]))
+            .filter(|(a, b)| (b[0] - a[0]).hypot(b[2] - a[2]) > 16.0)
+        {
+            Some((a, b)) => (
+                self.nav_behind(a, b),
+                std::array::from_fn(|k| a[k] + (b[k] - a[k]) * 0.5),
+            ),
+            None => (
+                self.nav_before(mid)
+                    .unwrap_or_else(|| self.nav_eye(mid, back)),
+                mid,
+            ),
         };
         let to = fio_math::DVec3::from_array(mid) - eye;
         self.cam.pos = [eye.x as f32, eye.y as f32, eye.z as f32];
@@ -709,7 +893,9 @@ impl App {
         let from = fio_math::DVec3::new(a[0], a[1] + 50.0, a[2]);
         let d = fio_math::DVec3::new(a[0] - b[0], 0.0, a[2] - b[2]).normalize_or_zero();
         let d = (d + fio_math::DVec3::Y * 0.2).normalize_or_zero();
-        let clear = self.surface_at(from, d).map_or(150.0, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, 150.0));
+        let clear = self.surface_at(from, d).map_or(150.0, |(p, _)| {
+            ((p - from).length() - 12.0).clamp(0.0, 150.0)
+        });
         from + d * clear
     }
 
@@ -729,16 +915,24 @@ impl App {
     /// is and there is room.
     fn nav_before(&mut self, mid: P3) -> Option<fio_math::DVec3> {
         let known = fio_nav::scene::portals_of(&self.ed.world);
-        let n = known.iter().find(|p| fio_nav::distance(p.pos, mid) < 1.0)?.normal;
+        let n = known
+            .iter()
+            .find(|p| fio_nav::distance(p.pos, mid) < 1.0)?
+            .normal;
         let from = fio_math::DVec3::from_array(mid);
         let n = fio_math::DVec3::from_array(n);
         let side = fio_math::DVec3::new(-n.z, 0.3, n.x);
         let room = [0.4, -0.4, 0.0].map(|by| {
             let d = (n + side * by).normalize_or_zero();
-            let clear = self.surface_at(from + n * 4.0, d).map_or(300.0, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, 300.0));
+            let clear = self.surface_at(from + n * 4.0, d).map_or(300.0, |(p, _)| {
+                ((p - from).length() - 12.0).clamp(0.0, 300.0)
+            });
             (clear, from + d * clear)
         });
-        room.into_iter().reduce(|a, b| if b.0 > a.0 + 20.0 { b } else { a }).filter(|r| r.0 > 90.0).map(|r| r.1)
+        room.into_iter()
+            .reduce(|a, b| if b.0 > a.0 + 20.0 { b } else { a })
+            .filter(|r| r.0 > 90.0)
+            .map(|r| r.1)
     }
 
     /// Where to look at `mid` from, `far` away: of eight ways round and a
@@ -750,14 +944,19 @@ impl App {
         let from = fio_math::DVec3::new(mid[0], mid[1] + 24.0, mid[2]);
         let mut best = (0.0, from);
         // (Under a low ceiling the way up is short: level, then.)
-        for (up, i) in [0.42, 0.04].into_iter().flat_map(|up| (0..8).map(move |i| (up, i))) {
+        for (up, i) in [0.42, 0.04]
+            .into_iter()
+            .flat_map(|up| (0..8).map(move |i| (up, i)))
+        {
             if up < 0.1 && i == 0 && best.0 > 150.0 {
                 break;
             }
             let turn = f64::from([0, 1, -1, 2, -2, 3, -3, 4][i]) * std::f64::consts::FRAC_PI_4;
             let a = now + turn;
             let d = fio_math::DVec3::new(a.cos(), up, a.sin()).normalize_or_zero();
-            let clear = self.surface_at(from, d).map_or(far, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, far));
+            let clear = self
+                .surface_at(from, d)
+                .map_or(far, |(p, _)| ((p - from).length() - 12.0).clamp(0.0, far));
             if clear > best.0 + 40.0 {
                 best = (clear, from + d * clear);
             }
@@ -768,12 +967,31 @@ impl App {
     /// A new mesh, in a colour not used yet.
     pub(crate) fn nav_new_mesh(&mut self) {
         let doc = self.nav_doc();
-        let colour = NEW_MESH.into_iter().find(|c| doc.meshes.iter().all(|m| m.colour != *c)).unwrap_or(NEW_MESH[doc.meshes.len() % NEW_MESH.len()]);
-        let name = (1..).map(|n| if n == 1 { "New mesh".to_string() } else { format!("New mesh {n}") });
-        let name = name.into_iter().find(|n| doc.meshes.iter().all(|m| m.name != *n)).unwrap_or_default();
+        let colour = NEW_MESH
+            .into_iter()
+            .find(|c| doc.meshes.iter().all(|m| m.colour != *c))
+            .unwrap_or(NEW_MESH[doc.meshes.len() % NEW_MESH.len()]);
+        let name = (1..).map(|n| {
+            if n == 1 {
+                "New mesh".to_string()
+            } else {
+                format!("New mesh {n}")
+            }
+        });
+        let name = name
+            .into_iter()
+            .find(|n| doc.meshes.iter().all(|m| m.name != *n))
+            .unwrap_or_default();
         let id = fio_format::ids::UuidSource::uuid4(&mut OsUuids);
         let made = self.nav_edit("New mesh", 0, |nav| {
-            nav.meshes.push(fio_nav::Mesh::new(id.clone(), &name, colour, 64.0, 96.0, 18.0));
+            nav.meshes.push(fio_nav::Mesh::new(
+                id.clone(),
+                &name,
+                colour,
+                64.0,
+                96.0,
+                18.0,
+            ));
             true
         });
         if made {
@@ -795,7 +1013,9 @@ impl App {
 
     /// What is selected in the map that could take a path of `kind`.
     pub(crate) fn nav_takers(&self, kind: PathKind) -> Vec<ObjectRef> {
-        let takes = |o: &ObjectRef| fio_editor::paths::start_key(&self.ed.world, *o).is_some_and(|(k, _)| k == kind);
+        let takes = |o: &ObjectRef| {
+            fio_editor::paths::start_key(&self.ed.world, *o).is_some_and(|(k, _)| k == kind)
+        };
         self.ed.selection.iter().copied().filter(takes).collect()
     }
 }
@@ -815,11 +1035,29 @@ impl NavUi {
     }
 
     pub fn dots(&self) -> Vec<String> {
-        self.picked.iter().filter_map(|p| if let Pick::Dot(id) = p { Some(id.clone()) } else { None }).collect()
+        self.picked
+            .iter()
+            .filter_map(|p| {
+                if let Pick::Dot(id) = p {
+                    Some(id.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.picked.iter().filter_map(|p| if let Pick::Line(id) = p { Some(id.clone()) } else { None }).collect()
+        self.picked
+            .iter()
+            .filter_map(|p| {
+                if let Pick::Line(id) = p {
+                    Some(id.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// The map as it was last read, if it was.

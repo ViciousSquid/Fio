@@ -880,6 +880,7 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("streaming");
         let (at, n) = s.players.positions();
         if let Some(plan) = plan.as_mut() {
+            plan.note_entered(s.approach.is_some());
             plan.park(world, &s.solver, &at[..n]);
         }
         s.streaming = plan;

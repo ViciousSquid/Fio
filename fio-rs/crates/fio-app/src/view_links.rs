@@ -18,7 +18,7 @@ use fio_json::{Map, Value};
 use fio_logic::connection::OutputConnection;
 use fio_logic::groups::{Visgroup, GROUP_KEY};
 use fio_logic::pystr::{py_str, py_strip};
-use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::{Handle, ObjectRef, World};
 
 /// What a link stands for; how it looks follows from it.
@@ -115,11 +115,24 @@ fn io_wants(list: &[Value], kind: Kind, out: &mut Vec<Want>) {
 }
 
 fn brush_entry(rec: &Map, gen: u32, id: &str) -> Entry {
-    let mut e = Entry { gen, name: text(rec, "name"), id: id.into(), group: stripped(rec, GROUP_KEY), ..Entry::default() };
+    let mut e = Entry {
+        gen,
+        name: text(rec, "name"),
+        id: id.into(),
+        group: stripped(rec, GROUP_KEY),
+        ..Entry::default()
+    };
     let trigger = flag(rec, "is_trigger");
     if let Some(list) = rec.get("io_connections").and_then(Value::as_array) {
-        let logic = trigger || ["is_mover", "is_door", "is_gravity_volume"].iter().any(|k| flag(rec, k));
-        io_wants(list, if logic { Kind::Logic } else { Kind::Io }, &mut e.wants);
+        let logic = trigger
+            || ["is_mover", "is_door", "is_gravity_volume"]
+                .iter()
+                .any(|k| flag(rec, k));
+        io_wants(
+            list,
+            if logic { Kind::Logic } else { Kind::Io },
+            &mut e.wants,
+        );
     }
     if flag(rec, "is_mover") {
         let node = stripped(rec, "path_target");
@@ -137,8 +150,22 @@ fn brush_entry(rec: &Map, gen: u32, id: &str) -> Entry {
 }
 
 fn thing_entry(kind: &str, p: &Map, io: &[Value], gen: u32) -> Entry {
-    let mut e = Entry { gen, name: text(p, "name"), id: text(p, "id"), group: stripped(p, GROUP_KEY), ..Entry::default() };
-    io_wants(io, if kind == "logicgate" { Kind::Logic } else { Kind::Io }, &mut e.wants);
+    let mut e = Entry {
+        gen,
+        name: text(p, "name"),
+        id: text(p, "id"),
+        group: stripped(p, GROUP_KEY),
+        ..Entry::default()
+    };
+    io_wants(
+        io,
+        if kind == "logicgate" {
+            Kind::Logic
+        } else {
+            Kind::Io
+        },
+        &mut e.wants,
+    );
     let mut node = |key: &str, k: Kind| {
         let n = stripped(p, key);
         if !n.is_empty() {
@@ -156,7 +183,10 @@ fn thing_entry(kind: &str, p: &Map, io: &[Value], gen: u32) -> Entry {
         "logiccamera" if stripped(p, "cutscene_file").is_empty() => node("path_target", Kind::Path),
         "deathmatchnode" => {
             e.nav = true;
-            for n in stripped(p, "links").split([',', ' ']).filter(|n| !n.is_empty()) {
+            for n in stripped(p, "links")
+                .split([',', ' '])
+                .filter(|n| !n.is_empty())
+            {
                 e.wants.push(Want::Nav(n.into()));
             }
         }
@@ -188,8 +218,14 @@ impl<'a> Finder<'a> {
         if ids.is_empty() {
             return self.groups.get(name).cloned().unwrap_or_default();
         }
-        let has = |e: &Entry| (!name.is_empty() && &*e.group == name) || (!e.id.is_empty() && ids.contains(&*e.id));
-        self.objects.iter().filter(|(_, e)| has(e)).map(|(o, _)| *o).collect()
+        let has = |e: &Entry| {
+            (!name.is_empty() && &*e.group == name) || (!e.id.is_empty() && ids.contains(&*e.id))
+        };
+        self.objects
+            .iter()
+            .filter(|(_, e)| has(e))
+            .map(|(o, _)| *o)
+            .collect()
     }
 
     /// Whom an input reaches (`IoManager::execute_input`).
@@ -209,7 +245,12 @@ impl<'a> Finder<'a> {
             return vec![*o];
         }
         let name = py_strip(name);
-        let named = self.visgroups.iter().filter(|g| g.name == name).flat_map(|g| g.ids.iter().map(String::as_str)).collect();
+        let named = self
+            .visgroups
+            .iter()
+            .filter(|g| g.name == name)
+            .flat_map(|g| g.ids.iter().map(String::as_str))
+            .collect();
         self.members(&named, name)
     }
 }
@@ -223,7 +264,10 @@ impl Links {
         self.groups_seen = Some(groups);
         let (b, t) = match self.cursors {
             None => {
-                self.cursors = Some((world.subscribe_brushes(ALL), world.subscribe_things(ALL)));
+                self.cursors = Some((
+                    world.subscribe_brushes(ALL & !VISIBILITY),
+                    world.subscribe_things(ALL & !VISIBILITY),
+                ));
                 full = true;
                 (Vec::new(), Vec::new())
             }
@@ -239,26 +283,51 @@ impl Links {
             let w = &*world;
             let read = fio_par::map_range(w.brushes.len(), 512, |r| {
                 let h = w.brushes.handle(r);
-                (h.slot, brush_entry(&w.brushes.records[r], h.gen, &w.brushes.ids[r]))
+                (
+                    h.slot,
+                    brush_entry(&w.brushes.records[r], h.gen, &w.brushes.ids[r]),
+                )
             });
             file(&mut self.brushes, read);
             let read = fio_par::map_range(w.things.len(), 512, |r| {
                 let h = w.things.handle(r);
-                (h.slot, thing_entry(&w.things.kind[r], &w.things.props[r], &w.things.io[r], h.gen))
+                (
+                    h.slot,
+                    thing_entry(
+                        &w.things.kind[r],
+                        &w.things.props[r],
+                        &w.things.io[r],
+                        h.gen,
+                    ),
+                )
             });
             file(&mut self.things, read);
             stale = true;
         }
         for (slot, _) in b {
-            let now = world.brushes.slot_row(slot).map(|r| brush_entry(&world.brushes.records[r], world.brushes.handle(r).gen, &world.brushes.ids[r]));
+            let now = world.brushes.slot_row(slot).map(|r| {
+                brush_entry(
+                    &world.brushes.records[r],
+                    world.brushes.handle(r).gen,
+                    &world.brushes.ids[r],
+                )
+            });
             stale |= put(&mut self.brushes, slot, now);
-            moved |= self.ends.iter().any(|o| matches!(o, ObjectRef::Brush(h) if h.slot == slot));
+            moved |= self
+                .ends
+                .iter()
+                .any(|o| matches!(o, ObjectRef::Brush(h) if h.slot == slot));
         }
         for (slot, _) in t {
             let w = &world.things;
-            let now = w.slot_row(slot).map(|r| thing_entry(&w.kind[r], &w.props[r], &w.io[r], w.handle(r).gen));
+            let now = w
+                .slot_row(slot)
+                .map(|r| thing_entry(&w.kind[r], &w.props[r], &w.io[r], w.handle(r).gen));
             stale |= put(&mut self.things, slot, now);
-            moved |= self.ends.iter().any(|o| matches!(o, ObjectRef::Thing(h) if h.slot == slot));
+            moved |= self
+                .ends
+                .iter()
+                .any(|o| matches!(o, ObjectRef::Thing(h) if h.slot == slot));
         }
         if stale {
             self.resolve(world);
@@ -269,11 +338,18 @@ impl Links {
 
     /// Match every link's target up.
     fn resolve(&mut self, world: &World) {
-        let groups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
+        let groups = world
+            .level_value("visgroups")
+            .map(fio_logic::groups::visgroups_from_json)
+            .unwrap_or_default();
         let f = self.finder(world, &groups);
         let (mut nodes, mut navs, mut portals) = (HashMap::new(), HashMap::new(), HashMap::new());
         for &(o, e) in f.objects.iter().filter(|(_, e)| !e.name.is_empty()) {
-            for (is, of) in [(e.node, &mut nodes), (e.nav, &mut navs), (e.portal, &mut portals)] {
+            for (is, of) in [
+                (e.node, &mut nodes),
+                (e.nav, &mut navs),
+                (e.portal, &mut portals),
+            ] {
                 if is {
                     of.insert(&*e.name, o);
                 }
@@ -282,7 +358,9 @@ impl Links {
         let mut links = Vec::new();
         let mut seen = HashSet::new();
         let mut add = |from: ObjectRef, to: Option<ObjectRef>, kind: Kind| {
-            let Some(to) = to.filter(|t| *t != from) else { return };
+            let Some(to) = to.filter(|t| *t != from) else {
+                return;
+            };
             // A pair is one line, whichever end names the other.
             let both = matches!(kind, Kind::Nav | Kind::Pair);
             if !(both && seen.contains(&(to, from, kind))) && seen.insert((from, to, kind)) {
@@ -308,7 +386,9 @@ impl Links {
     }
 
     fn finder<'a>(&'a self, world: &World, visgroups: &'a [Visgroup]) -> Finder<'a> {
-        let at = |table: &'a [Option<Entry>], h: Handle| table.get(h.slot as usize).and_then(Option::as_ref);
+        let at = |table: &'a [Option<Entry>], h: Handle| {
+            table.get(h.slot as usize).and_then(Option::as_ref)
+        };
         let mut f = Finder {
             objects: Vec::with_capacity(world.brushes.len() + world.things.len()),
             names: HashMap::new(),
@@ -317,9 +397,11 @@ impl Links {
             groups: HashMap::new(),
         };
         let brushes = (0..world.brushes.len()).map(|r| world.brushes.handle(r));
-        f.objects.extend(brushes.filter_map(|h| Some((ObjectRef::Brush(h), at(&self.brushes, h)?))));
+        f.objects
+            .extend(brushes.filter_map(|h| Some((ObjectRef::Brush(h), at(&self.brushes, h)?))));
         let things = (0..world.things.len()).map(|r| world.things.handle(r));
-        f.objects.extend(things.filter_map(|h| Some((ObjectRef::Thing(h), at(&self.things, h)?))));
+        f.objects
+            .extend(things.filter_map(|h| Some((ObjectRef::Thing(h), at(&self.things, h)?))));
         // The last holder of a name or an id wins, things over brushes, as
         // the runtime's caches are filled.
         for &(o, e) in &f.objects {
@@ -338,13 +420,19 @@ impl Links {
 
     /// The slots of the portals.
     pub fn portals(&self) -> impl Iterator<Item = u32> + '_ {
-        self.things.iter().enumerate().filter(|(_, e)| e.as_ref().is_some_and(|e| e.portal)).map(|(s, _)| s as u32)
+        self.things
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.as_ref().is_some_and(|e| e.portal))
+            .map(|(s, _)| s as u32)
     }
 
     /// The portal a portal named `target` leads to (`portal_target`).
     pub fn has_portal(&self, target: &str, but: u32) -> bool {
         !target.is_empty()
-            && self.things.iter().enumerate().any(|(s, e)| s as u32 != but && e.as_ref().is_some_and(|e| e.portal && &*e.name == target))
+            && self.things.iter().enumerate().any(|(s, e)| {
+                s as u32 != but && e.as_ref().is_some_and(|e| e.portal && &*e.name == target)
+            })
     }
 }
 
@@ -362,7 +450,9 @@ fn connections(world: &World, o: ObjectRef) -> &[Value] {
     match o {
         ObjectRef::Brush(h) => {
             let rec = world.brushes.row(h).map(|r| &world.brushes.records[r]);
-            rec.and_then(|r| r.get("io_connections")).and_then(Value::as_array).map_or(&[], |v| v)
+            rec.and_then(|r| r.get("io_connections"))
+                .and_then(Value::as_array)
+                .map_or(&[], |v| v)
         }
         ObjectRef::Thing(h) => world.things.row(h).map_or(&[], |r| &world.things.io[r]),
     }
@@ -377,24 +467,52 @@ pub fn wires_of(world: &World, target: ObjectRef) -> Vec<Wire> {
     let w = world;
     let read = fio_par::map_range(w.brushes.len(), 512, |r| {
         let h = w.brushes.handle(r);
-        (h.slot, brush_entry(&w.brushes.records[r], h.gen, &w.brushes.ids[r]))
+        (
+            h.slot,
+            brush_entry(&w.brushes.records[r], h.gen, &w.brushes.ids[r]),
+        )
     });
     file(&mut links.brushes, read);
     let read = fio_par::map_range(w.things.len(), 512, |r| {
         let h = w.things.handle(r);
-        (h.slot, thing_entry(&w.things.kind[r], &w.things.props[r], &w.things.io[r], h.gen))
+        (
+            h.slot,
+            thing_entry(
+                &w.things.kind[r],
+                &w.things.props[r],
+                &w.things.io[r],
+                h.gen,
+            ),
+        )
     });
     file(&mut links.things, read);
-    let groups = world.level_value("visgroups").map(fio_logic::groups::visgroups_from_json).unwrap_or_default();
+    let groups = world
+        .level_value("visgroups")
+        .map(fio_logic::groups::visgroups_from_json)
+        .unwrap_or_default();
     let f = links.finder(world, &groups);
-    let Some((_, me)) = f.objects.iter().find(|(o, _)| *o == target) else { return Vec::new() };
+    let Some((_, me)) = f.objects.iter().find(|(o, _)| *o == target) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     let mut add = |from: ObjectRef, to: ObjectRef, c: &OutputConnection| {
-        let output = if c.output_name.is_empty() { "?" } else { &c.output_name };
-        let text = if c.input_name.is_empty() { output.to_string() } else { format!("{output} → {}", c.input_name) };
+        let output = if c.output_name.is_empty() {
+            "?"
+        } else {
+            &c.output_name
+        };
+        let text = if c.input_name.is_empty() {
+            output.to_string()
+        } else {
+            format!("{output} → {}", c.input_name)
+        };
         out.push(Wire { from, to, text });
     };
-    let read = |o: ObjectRef| connections(world, o).iter().filter_map(|v| OutputConnection::from_value(v).ok());
+    let read = |o: ObjectRef| {
+        connections(world, o)
+            .iter()
+            .filter_map(|v| OutputConnection::from_value(v).ok())
+    };
     for c in read(target) {
         for to in f.targets(&c.target_id, &c.target_name) {
             if to != target {
@@ -402,7 +520,11 @@ pub fn wires_of(world: &World, target: ObjectRef) -> Vec<Wire> {
             }
         }
     }
-    for &(o, _) in f.objects.iter().filter(|(o, e)| *o != target && !e.wants.is_empty()) {
+    for &(o, _) in f
+        .objects
+        .iter()
+        .filter(|(o, e)| *o != target && !e.wants.is_empty())
+    {
         for c in read(o) {
             let by_id = !me.id.is_empty() && *c.target_id == *me.id;
             if by_id || (!me.name.is_empty() && *c.target_name == *me.name) {
@@ -416,7 +538,11 @@ pub fn wires_of(world: &World, target: ObjectRef) -> Vec<Wire> {
         let old = rec.get("target").and_then(Value::as_str).unwrap_or("");
         let this = !old.is_empty() && (*old == *me.name || *old == *me.id);
         if this && from != target && (flag(rec, "is_trigger") || flag(rec, "is_mover")) {
-            out.push(Wire { from, to: target, text: "target".into() });
+            out.push(Wire {
+                from,
+                to: target,
+                text: "target".into(),
+            });
         }
     }
     out

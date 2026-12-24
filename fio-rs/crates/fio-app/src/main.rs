@@ -333,6 +333,9 @@ pub(crate) struct App {
     pub(crate) inspectors: inspect_ui::Inspectors,
     /// Big World's debug overlay (`bigworld_ui.rs`).
     big_world: Option<bigworld_ui::BigWorldView>,
+    /// A Big World map streamed round the 3D view's camera while it is
+    /// edited (View > Camera > Editor > Streaming).
+    pub(crate) editor_stream: fio_sim::streaming::editor::EditorStream,
     /// The start-up splash, until the first frame is out.
     splash: Option<splash::Splash>,
     /// The start in greys, Play alone in colour.
@@ -901,6 +904,8 @@ impl App {
                 self.stores = Default::default();
             }
             let stores = self.next_stores.take();
+            // Play streams the world itself, from all of it.
+            self.editor_stream.stop(&mut self.ed.world);
             self.session = PlaySession::start_with_stores(
                 &mut self.ed.world,
                 &self.root,
@@ -1020,6 +1025,14 @@ impl App {
         {
             self.write_view_filters();
         }
+        if !self.playing() {
+            self.editor_stream.frame(
+                &mut self.ed.world,
+                &fio_geometry::GeoCache::new(),
+                self.cam.pos.map(f64::from),
+            );
+        }
+        self.scene.set_editing(!self.playing());
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
         self.scene.set_filters(filters);
@@ -2238,6 +2251,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         ai_debug: Default::default(),
         inspectors: Default::default(),
         big_world: None,
+        editor_stream: Default::default(),
         splash: None,
         grey: Default::default(),
         sysmon: Default::default(),
@@ -2779,6 +2793,7 @@ fn main() {
         ai_debug: Default::default(),
         inspectors: Default::default(),
         big_world: None,
+        editor_stream: Default::default(),
         splash,
         grey: Default::default(),
         sysmon,

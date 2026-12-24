@@ -83,24 +83,23 @@ Objects are indexed by their existing **stable UUIDs**. A brush spanning several
 
 ## Editor camera streaming
 
-Big World maps open with **Show whole world** checked by default. The checkbox
-beside the status bar's **Display** dropdown remembers your choice. Clear it
-to limit live brushes and entities to cells around the 3D editor camera;
-check it to load every editor cell. The configured startup map still opens.
+While a Big World map is edited, the 3D view is streamed round its camera by
+the same code that streams Play round the player: the same 512-unit cells,
+activation radius, hysteresis and end of the view, with the same distance fog
+before it.
 
-While camera streaming is enabled, crossing a cell boundary loads nearby
-cells and releases distant objects, using the same 512-unit cells, activation
-radius and hysteresis as Play. Selected objects stay resident until the
-selection is released. Switching either way preserves edits and undo history.
+**View > Camera > Editor > Streaming** has two settings:
 
-The existing JSON file is read once to build an index of serialized records;
-in camera streaming mode, distant records do not become live editor entities
-or renderer geometry.
-Edits are committed before objects leave residency. Save and undo include the
-whole authored world, including cells never visited. Play receives the complete
-authored world through its existing Big World lifecycle; Stop restores the
-chosen editor residency mode. The map's **Stream around editor camera** setting can disable
-this editor behavior when a full-world authoring pass is needed.
+- **On (Default)**: the 3D view holds what is near its camera.
+- **Off (Whole world)**: the 3D view shows the whole map.
+
+Opening a Big World map, or giving a map its `BigWorldSettings`, turns it on.
+In a map without the entity (or with **Streaming enabled** cleared) the menu is
+greyed and says Off, and nothing is streamed.
+
+The editor holds the whole map either way. The 2D views show all of it, and
+saving, exporting, undo and Play have all of it. What is out of range is only
+not drawn, lit or clickable in the 3D view.
 
 In Play, the renderer lights only the lights near the player (within 2048
 units by default, nearest first, with the same kind of hysteresis as cells),
@@ -729,9 +728,10 @@ You can:
 - inspect UUIDs
 - work on the whole map
 
-Big World does not permanently hide distant content from the editor.
+With **View > Camera > Editor > Streaming** on, distant content is left out of
+the 3D view; the 2D views always show it.
 
-Runtime parking occurs during Play mode and is reversed when Play mode stops.
+Parking never changes the map: what Play parked is back when Play stops.
 
 This preserves Fio's central editor/runtime model: the map remains the same world rather than being converted into a separate compiled representation.
 
@@ -744,7 +744,7 @@ The `BigWorldSettings` entity provides:
 | Property | Default | Description |
 |---|---:|---|
 | `enabled` | `true` | Enable Big World for this map. |
-| `editor_streaming` | `true` | Stream cells around the 3D editor camera while editing (with **Show whole world** cleared). |
+| `editor_streaming` | `true` | Read by the Python version only; kept in the map. Use **View > Camera > Editor > Streaming**. |
 | `activation_radius` | `2048` | Radius within which cells become resident/active. |
 | `deactivation_radius` | `2304` | Radius beyond which active cells may be removed. Provides hysteresis. |
 | `sim_near_radius` | `1024` | Radius used for NEAR/full simulation fidelity. |

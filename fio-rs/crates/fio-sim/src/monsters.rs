@@ -11,11 +11,10 @@
 //!   (armour first, buddha floor, one `random.choice` per pain cry).
 //!
 //! The AI writes monsters straight into the `World` (positions, `angle`,
-//! `awake`, `dead`, `is_shooting`, `alert_icon`, ...). [`Monsters`] keeps a
-//! shadow of each monster's record and position as last logged, and after
-//! each AI step records what changed in the session's write log, so Stop
-//! restores the authored world. A monster that did nothing costs one record
-//! comparison and no allocation.
+//! `awake`, `dead`, `is_shooting`, `alert_icon`, ...). While it runs the World
+//! notes what each write replaced (`ThingStore::note`), and after each step
+//! [`Monsters`] puts the notes in the session's write log, so Stop restores the
+//! authored world. A monster that did nothing costs nothing.
 //!
 //! I/O outputs fired by monsters and PathNodes go through the session's
 //! I/O manager, synchronously; doors are read from, and asked through, the
@@ -37,7 +36,6 @@ use fio_ai::projectile::{owner_key, ProjectileStore};
 use fio_ai::rng::PyRandom;
 use fio_ai::{Cx, MonsterAi};
 use fio_json::{Map, Value};
-use fio_math::DVec3;
 use fio_physics::SpatialGrid;
 use fio_world::{Handle, ObjectRef, World};
 
@@ -53,7 +51,9 @@ use crate::gameplay::Gameplay;
 use crate::index::EntityIndex;
 use crate::io_host::Parts;
 use crate::players::{PlayerSlot, Players};
-use crate::writes::{diff_records, WriteLog};
+use fio_world::store::Note;
+
+use crate::writes::WriteLog;
 
 mod walk;
 
@@ -411,15 +411,10 @@ pub struct Monsters {
     thing_count: usize,
     /// `World::thing_epoch` when the list was last read.
     thing_epoch: u64,
-    /// Each monster's record and position as the write log last saw them.
-    shadow: Vec<Map>,
-    /// The record's revision when it was last compared with its shadow
-    /// (`None`: compare it whatever it is). Every write moves it, so a
-    /// monster nothing has written is not read again.
-    shadow_rev: Vec<Option<u32>>,
     /// Where in `handles` each monster is.
     places: fio_world::fasthash::FastMap<Handle, u32>,
-    shadow_pos: Vec<DVec3>,
+    /// Room for the notes of a step.
+    notes: Vec<Note>,
     /// The monsters that take pickups (`None`: not looked through yet).
     takers: Option<Vec<Handle>>,
     /// Those that drop what they carry, and have not died yet.
@@ -463,15 +458,13 @@ impl Monsters {
             handles,
             thing_count: 0,
             thing_epoch: 0,
-            shadow: Vec::new(),
-            shadow_rev: Vec::new(),
             places: Default::default(),
-            shadow_pos: Vec::new(),
+            notes: Vec::new(),
             takers: None,
             droppers: None,
             walked: Default::default(),
         };
-        m.reshadow(world);
+        m.relist(world);
         m
     }
 
@@ -483,22 +476,15 @@ impl Monsters {
     /// A saved game was put back over the monsters, already logged: take
     /// them as they are now.
     pub(crate) fn resync(&mut self, world: &World) {
-        self.handles = monster_handles(world);
-        self.reshadow(world);
+        self.relist(world);
     }
 
-    /// The records of `paged` (every one a monster's) were taken away or
-    /// brought back (`crate::paging`): what stands in the World for each is
-    /// no change of the AI's. Whether `h` may go is asked first
+    /// Whether records of monsters were taken away or brought back
+    /// (`crate::paging`). Whether one may go is asked first
     /// ([`Monsters::settled`]).
-    pub(crate) fn paged(&mut self, paged: Vec<(Handle, Map)>) {
-        if !paged.is_empty() {
+    pub(crate) fn paged(&mut self, paged: bool) {
+        if paged {
             (self.takers, self.droppers) = (None, None);
-        }
-        for (h, rec) in paged {
-            if let Some(i) = self.place(h) {
-                (self.shadow[i], self.shadow_rev[i]) = (rec, None);
-            }
         }
     }
 
@@ -568,14 +554,13 @@ impl Monsters {
         left
     }
 
-    /// Whether everything `h`'s record says is in the write log already,
-    /// and nothing will write it while it is parked: the AI has tidied it up
-    /// since, and no alert runs down (and changes its icon).
-    pub(crate) fn settled(&self, world: &World, h: Handle, rec: &Map) -> bool {
+    /// Whether nothing will write `h`'s record while it is parked: the AI has
+    /// tidied it up since, and no alert runs down (and changes its icon).
+    pub(crate) fn settled(&self, world: &World, h: Handle) -> bool {
         let calm = self.ai.states.get(&h).is_none_or(|s| {
             !(s.investigation.is_some() || s.alert_on() || s.seen_icon_on() || s.in_sight)
         });
-        let done = |i: usize| self.ai.at_rest(world, i, h) && self.shadow[i] == *rec;
+        let done = |i: usize| self.ai.at_rest(world, i, h);
         calm && self.place(h).is_some_and(done)
     }
 
@@ -583,25 +568,19 @@ impl Monsters {
         self.places.get(&h).map(|&i| i as usize)
     }
 
-    fn reshadow(&mut self, world: &World) {
+    fn relist(&mut self, world: &World) {
         fio_prof::scope!("monsters listed");
         self.thing_count = world.things.len();
         self.thing_epoch = world.thing_epoch;
         (self.takers, self.droppers) = (None, None);
+        let handles = monster_handles(world);
+        if handles == self.handles && self.places.len() == handles.len() {
+            return;
+        }
+        self.handles = handles;
         self.places.clear();
         let places = self.handles.iter().enumerate().map(|(i, &h)| (h, i as u32));
         self.places.extend(places);
-        self.shadow.clear();
-        self.shadow_rev.clear();
-        self.shadow_pos.clear();
-        for &h in &self.handles {
-            let r = world.things.row(h);
-            self.shadow_rev.push(r.map(|r| world.things.revision[r]));
-            self.shadow
-                .push(r.map(|r| world.things.props[r].clone()).unwrap_or_default());
-            self.shadow_pos
-                .push(r.map_or(DVec3::new(0.0, 0.0, 0.0), |r| world.things.pos[r]));
-        }
     }
 
     /// Whether a thing came or went since the list was read: one of each
@@ -621,8 +600,7 @@ impl Monsters {
         {
             return;
         }
-        self.handles = monster_handles(world);
-        self.reshadow(world);
+        self.relist(world);
     }
 
     /// One `MonsterAI.update(delta)` and its writes into the log. `now` is
@@ -657,6 +635,7 @@ impl Monsters {
             }
             return;
         }
+        self.note_writes(world);
         let view = view_of(players);
         let everyone = views_of(players);
         let mut host = Host {
@@ -708,6 +687,7 @@ impl Monsters {
             grid: _,
         } = parts;
         self.refresh(world);
+        self.note_writes(world);
         let view = view_of(players);
         let everyone = views_of(players);
         let mut host = Host {
@@ -738,110 +718,16 @@ impl Monsters {
         out
     }
 
-    /// Record what the AI changed since the last step: only a record whose
-    /// revision has moved is looked at. Comparing one with its shadow is
-    /// read-only and independent, so it runs across cores from
-    /// [`LOG_PARALLEL_MIN`] of them; the changes are then logged in monster
-    /// order (exactly as one pass would), and the shadows brought up to date.
+    /// Put what the AI wrote since `ThingStore::note` in the log.
     fn log_writes(&mut self, world: &mut World, log: &mut WriteLog) {
         fio_prof::scope!("ai writes logged");
-        let mut written: Vec<(usize, usize)> = Vec::new();
-        for (i, &h) in self.handles.iter().enumerate() {
-            let Some(r) = world.things.row(h) else {
-                continue;
-            };
-            let revision = Some(world.things.revision[r]);
-            if self.shadow_rev[i] != revision {
-                self.shadow_rev[i] = revision;
-                written.push((i, r));
-            } else {
-                debug_assert!(
-                    diff_records(&self.shadow[i], &world.things.props[r]).is_none(),
-                    "a write that was not committed"
-                );
-            }
-        }
-        let (props, shadow) = (&world.things.props, &self.shadow);
-        let diffs = fio_par::map(&written, LOG_PARALLEL_MIN, |&(i, r)| {
-            diff_records(&shadow[i], &props[r])
-        });
-        for (&(i, _), changes) in written.iter().zip(&diffs) {
-            if let Some(changes) = changes {
-                let o = ObjectRef::Thing(self.handles[i]);
-                log.record_changes(o, &shadow[i], changes, false);
-            }
-        }
-        let changed: Vec<bool> = diffs.iter().map(Option::is_some).collect();
-        for (&(i, r), _) in written.iter().zip(changed).filter(|(_, c)| *c) {
-            sync_shadow(&mut self.shadow[i], &props[r]);
-        }
-        for (i, &h) in self.handles.iter().enumerate() {
-            let Some(r) = world.things.row(h) else {
-                continue;
-            };
-            let at = world.things.pos[r];
-            let was = self.shadow_pos[i];
-            if at != was {
-                // Through the log's own position write, from where it was.
-                world.things.pos[r] = was;
-                log.set_thing_pos(world, h, at, false);
-                self.shadow_pos[i] = at;
-            }
-        }
+        let notes = world.things.noted();
+        log.record_notes(world, &notes, |h| self.places.contains_key(&h));
+        self.notes = notes;
     }
-}
 
-/// Records written by a step from which [`Monsters::log_writes`] compares
-/// them on all cores: below it one is done before the others are awake.
-const LOG_PARALLEL_MIN: usize = 4096;
-
-/// Make `shadow` equal `now`: values that did not change move across
-/// (no copy), the rest are copied.
-fn sync_shadow(shadow: &mut Map, now: &Map) {
-    let ne = now.entries();
-    if shadow.same_keys(now) {
-        for (j, (_, a)) in ne.iter().enumerate() {
-            if shadow.entries()[j].1 != *a {
-                *shadow.value_at_mut(j) = a.clone();
-            }
-        }
-        return;
-    }
-    let old = std::mem::take(shadow);
-    let mut moved = old.into_entries();
-    let mut fresh = Vec::with_capacity(ne.len());
-    for (j, (k, a)) in ne.iter().enumerate() {
-        match fio_json::find_hinted(&moved, k, j) {
-            Some(i) if moved[i].1 == *a => {
-                fresh.push((k.clone(), std::mem::replace(&mut moved[i].1, Value::Null)))
-            }
-            _ => fresh.push((k.clone(), a.clone())),
-        }
-    }
-    *shadow = Map::from_unique_entries(fresh);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sync_shadow_tracks_sets_moves_and_removes() {
-        let mut shadow = Map::new();
-        shadow.insert("a", Value::Int(1));
-        shadow.insert("gone", Value::Bool(true));
-        shadow.insert("is_shooting", Value::Bool(true));
-        shadow.insert("name", Value::Str("m".into()));
-        let mut now = Map::new();
-        now.insert("a", Value::Int(2));
-        now.insert("name", Value::Str("m".into()));
-        now.insert("new", Value::Float(0.5));
-        now.insert("is_shooting", Value::Bool(true));
-        sync_shadow(&mut shadow, &now);
-        assert_eq!(shadow, now);
-        // Same keys, same order: values only.
-        now.insert("a", Value::Int(3));
-        sync_shadow(&mut shadow, &now);
-        assert_eq!(shadow, now);
+    /// The World notes what is written from here to [`Monsters::log_writes`].
+    fn note_writes(&mut self, world: &mut World) {
+        world.things.note(std::mem::take(&mut self.notes));
     }
 }

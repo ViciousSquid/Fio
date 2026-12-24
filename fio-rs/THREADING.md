@@ -25,11 +25,9 @@ Fio, so they are left out (see "Not measured").
 * On the pools, in input order (the same result on any core count): map
   load (brush meshes and 2D outlines), texture decode and mips, models
   loaded for drawing, model bounds and collision files read at Play start,
-  monster AI (nearest enemy, write log) above a row threshold, ground-ray and
+  monster AI (nearest enemy) above a row threshold, ground-ray and
   wall-overlap batches, asset browser thumbnails, sky and fog fields, HD
-  material maps, the records a Big World cell switch writes
-  (`WriteLog::write_each`: worked out on every core, committed and logged in
-  row order) and the brushes the scene derives again, from 64 of them.
+  material maps and the brushes the scene derives again, from 64 of them.
 * Kept on one thread on purpose: the Play tick. On every shipped map it is
   microseconds, less than handing work to another thread costs.
 
@@ -340,10 +338,9 @@ The stages the last section left are now each read on every core and merged
 in row order, so the result does not depend on the core count:
 
 - **Streaming's start.** The active cells and tiers never read what parking
-  writes, so they are settled first. Then every object gets its writes in
-  one pass (`WriteLog::write_rows`: park, bring in, stamp the tier, in
-  Python's order) in place of up to three logged and committed passes. A
-  changed row is journalled once, with the union of the flags. The cell
+  writes, so they are settled first. Then every object is given its flags and
+  tier in one pass over the columns, in place of up to three logged and
+  committed passes. (A row that this hides or shows is journalled once.) The cell
   index and the grid's reading of the changes (`SpatialGrid::sync`) are
   worked out on every core too.
 - **Entity index** (`EntityIndex::rebuild`): names, ids and connections read

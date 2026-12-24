@@ -9,8 +9,8 @@
 use crate::grid::ViewKind;
 use crate::pick::box_face;
 use fio_geometry::brush::{brush_has_geometry, get_convex, is_curve, Solve};
-use fio_geometry::patch_mesh::world_hit;
 use fio_geometry::convex::ray_convex_face;
+use fio_geometry::patch_mesh::world_hit;
 use fio_geometry::placement::{ray_box_entry, world_box};
 use fio_geometry::{faces, kinds, py};
 use fio_json::{Map, Value};
@@ -296,7 +296,8 @@ pub fn brush_surface(
 ) -> Option<(f64, DVec3)> {
     let mut best: Option<(f64, DVec3)> = None;
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        if py::truthy(rec, "hidden")
+        if world.brushes.is_parked(r)
+            || py::truthy(rec, "hidden")
             || py::truthy(rec, "is_trigger")
             || kinds::is_water_or_fog(rec)
             || kinds::is_gravity_volume(rec)

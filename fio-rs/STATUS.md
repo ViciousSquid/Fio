@@ -878,8 +878,9 @@ without embedding a developer machine's absolute checkout path.
 * Built binaries (`.github/workflows/fio-rs-build.yml`): Windows x64,
   Windows ARM64 (native runner), macOS (universal `Fio.app` in a DMG,
   ad-hoc signed) and Linux x64 (tar.gz, built on Ubuntu 22.04 for glibc
-  2.35+); on a manual run, a push touching fio-rs, and a `fio-rs-v*` tag
-  (which also publishes a pre-release). Each package carries assets,
+  2.35+); on a manual run and a push touching fio-rs. The release is made by
+  FULL BUILD ALL PLATFORMS (`full-build-all-platforms.yml`, by hand): every
+  test, these packages, one GitHub release named by `version.txt`. Each package carries assets,
   maps, cutscenes, the plugins' bundled files and the default
   settings.ini beside the executable (macOS: `Contents/Resources`); each
   job checks the architecture and runs the unpacked package from another
@@ -1048,7 +1049,8 @@ without embedding a developer machine's absolute checkout path.
   after draw, nudge, selection, undo, redo, delete, every pool equals a fresh
   build, an idle sync uploads nothing, a drawn box uploads exactly its 36
   triangle vertices and 3 x (6 + 4 + 4) 2D elements.
-* Gaps (editor): BigWorld editor streaming (Python edits a resident window);
+* Gaps (editor): BigWorld editor streaming (Python edits a resident window;
+  since done otherwise: `fio-sim::streaming::editor`);
   brush groups (`movable_with_mates`, `regroup_copies`); `sync_item_props`;
   terrain in placement; the history byte budget; resize handles, group
   scale/rotate, vertex/face editing, texture browser, I/O editor; clone

@@ -325,6 +325,8 @@ impl PlaySession {
         }
         if !a.scenery.is_empty() || self.props.waits() {
             self.approach = Some(a);
+        } else if let Some(streaming) = self.streaming.as_mut() {
+            streaming.note_entered(false);
         }
     }
 
@@ -371,6 +373,9 @@ impl PlaySession {
         scenery.sort_unstable_by_key(|w| w.index);
         let bodies = in_order(world, self.props.waiting().map(|w| w.0));
         self.make(world, scenery, bodies);
+        if let Some(streaming) = self.streaming.as_mut() {
+            streaming.note_entered(false);
+        }
     }
 
     /// The bodies of `hs` that wait and have been put somewhere since Play
