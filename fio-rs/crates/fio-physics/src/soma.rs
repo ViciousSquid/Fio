@@ -265,16 +265,16 @@ pub struct Soma {
     fixed_scratch: fixed::FixedScratch,
 }
 
-pub mod control;
-pub mod api;
-pub mod query;
-pub mod monsters;
-pub mod stow;
 pub mod after;
-pub mod gravity;
-pub mod player;
-pub mod fixed;
+pub mod api;
+pub mod control;
 pub mod debug_rows;
+pub mod fixed;
+pub mod gravity;
+pub mod monsters;
+pub mod player;
+pub mod query;
+pub mod stow;
 
 impl Soma {
     /// `FIXED_DT`, `MAX_CATCHUP_STEPS`.
@@ -357,7 +357,8 @@ impl Soma {
         self.rows.kind.push(kind);
         self.rows.half.push(half);
         self.rows.inv_mass.push(1.0 / mass);
-        self.rows.inv_moments
+        self.rows
+            .inv_moments
             .push([1.0 / moments[0], 1.0 / moments[1], 1.0 / moments[2]]);
         self.rows.restitution.push(if d.bounciness != 0.0 {
             rules::restitution(d.bounciness, mass)
@@ -366,7 +367,8 @@ impl Soma {
         });
         self.rows.falls.push(d.falls);
         self.rows.coarse.push(d.coarse);
-        self.rows.spin_damping
+        self.rows
+            .spin_damping
             .push(rigid::ANGULAR_DAMPING.max(d.angular_damping));
         // Set from Soma's own columns at each fixed step (`_fixed_step`);
         // `_allocate`'s defaults until then.
@@ -393,11 +395,13 @@ impl Soma {
         // Owner rule (Rust Fio): a drum meets other bodies as its cylinder
         // and a ball as its ball, never as its model's mesh.
         self.meshed.push(match &d.mesh {
-            Some(mesh) if kind != CYLINDER && kind != SPHERE => Some(std::sync::Arc::new(rigid::bodies::MeshModel {
-                mesh: mesh.clone(),
-                centre,
-                placed: rigid::qmat(q),
-            })),
+            Some(mesh) if kind != CYLINDER && kind != SPHERE => {
+                Some(std::sync::Arc::new(rigid::bodies::MeshModel {
+                    mesh: mesh.clone(),
+                    centre,
+                    placed: rigid::qmat(q),
+                }))
+            }
             _ => None,
         });
         self.brush.push(false);
@@ -445,11 +449,15 @@ impl Soma {
         }
         let mb = self.rows.meshes.get_or_insert_with(Default::default);
         let same = mb.model.len() == self.meshed.len()
-            && mb.model.iter().zip(&self.meshed).all(|(a, b)| match (a, b) {
-                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            });
+            && mb
+                .model
+                .iter()
+                .zip(&self.meshed)
+                .all(|(a, b)| match (a, b) {
+                    (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                });
         if !same {
             mb.model.clone_from(&self.meshed);
         }
