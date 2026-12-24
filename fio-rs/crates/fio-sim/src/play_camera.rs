@@ -546,8 +546,9 @@ impl PlaySession {
         let far = self.clear(eye.pos, d, AIM_REACH, 0.0);
         let things = &world.things;
         let dead = |r: usize| things.props[r].get("dead").is_some_and(|v| v.truthy());
-        let near = (0..things.len())
-            .filter(|&r| &*things.kind[r] == fio_ai::host::MONSTER_KIND)
+        let monsters = self.monsters.handles().iter();
+        let near = monsters
+            .filter_map(|&h| things.row(h))
             .filter(|&r| !dead(r) && !things.hidden(r))
             .filter_map(|r| {
                 let (c, radius) =

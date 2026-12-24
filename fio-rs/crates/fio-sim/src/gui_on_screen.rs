@@ -199,12 +199,54 @@ pub struct ScreenGui {
 
 type Key = (u64, usize, usize);
 
+/// What says whether a GUI is up, for whom and over which others: read from
+/// its layout when its carrier has been written, and not before.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Facts {
+    enabled: bool,
+    takes_pointer: bool,
+    order: f64,
+    /// Those it is shown to, where that is not everyone.
+    only: Option<Vec<i64>>,
+}
+
+impl Facts {
+    fn of(layout: &Map) -> Facts {
+        let ids = layout
+            .get(SHOWN_TO)
+            .and_then(Value::as_array)
+            .filter(|_| for_activator(layout));
+        Facts {
+            enabled: is_on_screen(layout) && layout.get("enabled").is_none_or(Value::truthy),
+            takes_pointer: takes_pointer(layout),
+            order: order_of(layout),
+            only: ids.map(|ids| ids.iter().filter_map(Value::as_i64).collect()),
+        }
+    }
+
+    /// [`seen_by`].
+    fn seen_by(&self, id: u32) -> bool {
+        self.enabled
+            && self
+                .only
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&i64::from(id)))
+    }
+}
+
+/// One of [`OnScreen::faces`]: the carrier and its face, and its facts as of
+/// the carrier's revision.
+struct Face {
+    at: (ObjectRef, String),
+    read: Option<(u32, Facts)>,
+}
+
 /// The GUIs on the screens of a session.
 #[derive(Default)]
 pub struct OnScreen {
     /// The carriers' faces that say so, in the map's order, with the key
     /// they were found for.
-    faces: Vec<(ObjectRef, String)>,
+    faces: Vec<Face>,
     key: Option<Key>,
     /// What each player's screen shows, by place, the lowest first.
     shown: Vec<Vec<ScreenGui>>,
@@ -257,7 +299,10 @@ impl OnScreen {
             };
             let on = |f: &String| gui::layout_for(rec, f).is_some_and(is_on_screen);
             self.faces
-                .extend(faces.into_iter().filter(on).map(|f| (c, f)));
+                .extend(faces.into_iter().filter(on).map(|f| Face {
+                    at: (c, f),
+                    read: None,
+                }));
         }
     }
 
@@ -265,18 +310,34 @@ impl OnScreen {
         self.faces.is_empty()
     }
 
+    /// The facts of those whose carrier has been written read again; a face
+    /// that has gone has none.
+    fn read(&mut self, world: &World) {
+        for f in &mut self.faces {
+            let now = revision(world, f.at.0);
+            if now.is_none() || f.read.as_ref().map(|r| r.0) != now {
+                f.read = now.and_then(|r| Some((r, Facts::of(layout(world, &f.at)?))));
+            }
+            debug_assert_eq!(
+                f.read.as_ref().map(|r| r.1.clone()),
+                layout(world, &f.at).map(Facts::of)
+            );
+        }
+    }
+
     /// The GUIs that take player `id`'s pointer now, the uppermost first.
-    fn takers(&self, world: &World, id: u32) -> Vec<(ObjectRef, String)> {
-        let taken = |f: &&(ObjectRef, String)| {
-            layout(world, f).is_some_and(|l| takes_pointer(l) && seen_by(l, id))
-        };
-        let mut out: Vec<_> = self.faces.iter().filter(taken).cloned().collect();
-        out.sort_by(|a, b| {
-            let order = |f| layout(world, f).map_or(0.0, order_of);
-            order(a).total_cmp(&order(b))
-        });
+    fn takers(&mut self, world: &World, id: u32) -> Vec<(ObjectRef, String)> {
+        self.read(world);
+        let known = self
+            .faces
+            .iter()
+            .filter_map(|f| Some((&f.at, &f.read.as_ref()?.1)));
+        let mut out: Vec<_> = known
+            .filter(|(_, x)| x.takes_pointer && x.seen_by(id))
+            .collect();
+        out.sort_by(|a, b| a.1.order.total_cmp(&b.1.order));
         out.reverse();
-        out
+        out.into_iter().map(|(at, _)| at.clone()).collect()
     }
 
     /// What the screen of the player at `place` shows, brought up to date
@@ -293,15 +354,17 @@ impl OnScreen {
             self.shown.resize_with(place + 1, Vec::new);
         }
         let id = id_at(players, place);
+        self.read(world);
         let mut held = std::mem::take(&mut self.shown[place]);
         let mut now = Vec::new();
-        for face in &self.faces {
-            let (Some(l), Some(revision)) = (layout(world, face), revision(world, face.0)) else {
+        for f in &self.faces {
+            let Some((revision, _)) = f.read.as_ref().filter(|r| r.1.seen_by(id)) else {
                 continue;
             };
-            if !seen_by(l, id) {
+            let (face, revision) = (&f.at, *revision);
+            let Some(l) = layout(world, face) else {
                 continue;
-            }
+            };
             let kept = held
                 .iter()
                 .position(|g| g.carrier == face.0 && g.face == face.1);
