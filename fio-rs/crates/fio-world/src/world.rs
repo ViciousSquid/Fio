@@ -1231,7 +1231,8 @@ mod tests {
                 w.brushes.len()
             };
             let row = roll(len.max(1));
-            let what = if len == 0 { 0 } else { roll(9) };
+            let what = if len == 0 { 0 } else { roll(12) };
+            let more = [ids[roll(ids.len())], id, ids[roll(ids.len())]];
             let new = Value::Str(id.into());
             let brush = |w: &World| w.brushes.handle(row);
             let a_thing = |w: &World| w.things.handle(row);
@@ -1257,6 +1258,38 @@ mod tests {
                     w.commit_brush(h, crate::journal::ALL);
                 }
                 (7, true) => drop(w.remove_thing_property(a_thing(&w), "id")),
+                // Many at once.
+                (9, true) => {
+                    let recs = more.map(|id| map(id, true));
+                    let recs: Vec<(usize, &Map)> = recs.iter().map(|r| (row, r)).collect();
+                    w.insert_thing_records_at(&recs);
+                }
+                (9, false) => {
+                    let recs = more.iter().map(|id| (row, map(id, false)));
+                    w.insert_brushes_at(recs.collect());
+                }
+                (10, true) => {
+                    let hs: Vec<_> = (row..len.min(row + 3))
+                        .map(|r| w.things.handle(r))
+                        .collect();
+                    gone.extend(w.remove_things(&hs).into_iter().map(|r| (true, r.1)));
+                }
+                (10, false) => {
+                    let hs: Vec<_> = (row..len.min(row + 3))
+                        .map(|r| w.brushes.handle(r))
+                        .collect();
+                    gone.extend(w.remove_brushes(&hs).into_iter().map(|r| (false, r.1)));
+                }
+                (11, true) => {
+                    let h = a_thing(&w);
+                    w.thing_props_mut(h).unwrap().insert("id", new);
+                    w.commit_thing_keys(h, &["id"], crate::journal::ALL);
+                }
+                (11, false) => {
+                    let h = brush(&w);
+                    w.brush_record_mut(h).unwrap().insert("id", new);
+                    w.commit_brush_keys(h, &["id"], crate::journal::ALL);
+                }
                 (7, false) => drop(w.remove_brush_field(brush(&w), "id")),
                 _ => match gone.pop() {
                     Some((true, rec)) => drop(w.insert_thing_record_at(row, &rec)),
