@@ -198,9 +198,18 @@ impl App {
         self.rest_since = Some(Instant::now());
         self.scene
             .load_rest(&self.ed.world, self.ui.settings.prefs.preload_assets);
-        warm_screens(&self.root, self.ed.world.things.props.iter());
-        self.warm_collision();
+        self.warm_waits = true;
         self.scan_missing_files();
+    }
+
+    /// Read ahead the models' screens and collision, which nobody sees: after
+    /// the pictures and models ([`App::rest_has_come`]), whose threads it
+    /// shares, or as Play starts ([`App::rest_for_play`]).
+    fn warm_rest(&mut self) {
+        if std::mem::take(&mut self.warm_waits) {
+            warm_screens(&self.root, self.ed.world.things.props.iter());
+            self.warm_collision();
+        }
     }
 
     /// Note when the last of it has come.
@@ -208,6 +217,7 @@ impl App {
         if let Some(since) = self.rest_since.filter(|_| !self.scene.arriving()) {
             self.rest_since = None;
             crate::splash::all_here(since);
+            self.warm_rest();
         }
     }
 
@@ -216,6 +226,7 @@ impl App {
     /// panel, and Play stands still meanwhile.
     pub(crate) fn rest_for_play(&mut self) {
         self.load_rest();
+        self.warm_rest();
         let waits = self.rest_since.is_some()
             && self.loading.is_none()
             && self.ui.settings.prefs.preload_assets;

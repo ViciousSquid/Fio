@@ -1111,6 +1111,12 @@ impl Scene {
     /// The map is on the screen: load what waited for that, and with
     /// `precache` what Play will want at any moment.
     pub fn load_rest(&mut self, world: &World, precache: bool) {
+        // The models first: they have pictures of their own to ask for, which
+        // then load among the others and not after them.
+        if let Some(m) = self.models.as_mut() {
+            m.shown_first = false;
+            m.cache.load_rest();
+        }
         if precache {
             self.precache(world);
         }
@@ -1118,10 +1124,6 @@ impl Scene {
         if let Some(t) = self.textures.as_mut() {
             (t.shown_first, t.wake) = (false, None);
             t.load_rest();
-        }
-        if let Some(m) = self.models.as_mut() {
-            m.shown_first = false;
-            m.cache.load_rest();
         }
     }
 
@@ -1887,6 +1889,19 @@ impl Scene {
                 pos: t.pos(slot),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
             });
+        }
+    }
+
+    /// Whether models are still on their way.
+    pub fn models_coming(&self) -> bool {
+        self.models.as_ref().is_some_and(|m| m.cache.loading())
+    }
+
+    /// Between two frames: the models that have come ask for their pictures.
+    /// (They are drawn from the next `sync_entities`.)
+    pub fn take_models(&mut self) {
+        if let Some(m) = self.models.as_mut() {
+            m.take(&self.entities, self.textures.as_mut());
         }
     }
 

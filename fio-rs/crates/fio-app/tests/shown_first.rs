@@ -178,6 +178,53 @@ fn what_is_shown_is_loaded_before_the_rest() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A model that comes while a frame is being drawn asks for its picture then,
+/// not at the next frame, which draws it as if it had come there.
+#[test]
+fn a_model_that_comes_between_frames_asks_for_its_pictures() {
+    let dir = project("between");
+    let ball = dir.join("assets/models/ball.obj");
+    std::fs::write(
+        &ball,
+        "mtllib ball.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nusemtl a\nf 1/1 2/1 3/1\n",
+    )
+    .unwrap();
+    let mtl = "newmtl a\nKd 1 1 1\nmap_Kd skin.png\n";
+    std::fs::write(dir.join("assets/models/ball.mtl"), mtl).unwrap();
+    std::fs::copy(
+        dir.join("assets/textures/wood.png"),
+        dir.join("assets/models/skin.png"),
+    )
+    .unwrap();
+    let mut w = world();
+    let mut s = with_assets(&dir);
+    let long = Duration::from_secs(60);
+    s.ask(&w, EYE);
+    s.sync(&mut w, &[]);
+    s.wait_for_loads(&w, EYE, long, |_, _| {});
+    s.load_rest(&w, false);
+    let since = std::time::Instant::now();
+    while s.models_coming() && since.elapsed() < long {
+        s.take_models();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(matches!(model(&s, 1), Model::Ready { .. }));
+    let skin = |s: &Scene| {
+        let t = s.textures.as_ref().unwrap();
+        t.lookup_path("assets/models/skin.png")
+    };
+    let id = skin(&s).expect("asked for");
+    // The frame after takes it up, and asks for nothing again.
+    let version = s.models.as_ref().unwrap().version;
+    s.wait_for_loads(&w, EYE, long, |_, _| {});
+    let m = s.models.as_ref().unwrap();
+    assert!(m.version > version && m.materials.iter().any(|g| g.tex == id));
+    assert!(skin(&s) == Some(id));
+    let t = s.textures.as_ref().unwrap();
+    assert!(t.ready.iter().any(|r| r.1 == id));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A parked thing that comes near before the rest was asked for, and a
 /// scripted run's wait, find everything.
 #[test]

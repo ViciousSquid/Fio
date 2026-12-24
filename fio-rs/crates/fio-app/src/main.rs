@@ -342,6 +342,8 @@ pub(crate) struct App {
     /// ([`App::load_rest`]), and since when that has been loading.
     pub(crate) rest_waits: bool,
     pub(crate) rest_since: Option<Instant>,
+    /// ... and what is read ahead after that ([`App::warm_rest`]) waits.
+    pub(crate) warm_waits: bool,
     /// The renderer, begun before there was a window (gfx_start.rs).
     start: Option<gfx_start::Start>,
     /// The start-up splash, until the first frame is out.
@@ -573,6 +575,12 @@ impl App {
     }
 
     fn render_home(&mut self) -> Option<gfx::Capture> {
+        // A model that comes while a frame is drawn asks for its pictures
+        // now: at the next frame they would be a whole frame later.
+        let beat = std::time::Duration::from_millis(10);
+        while self.scene.models_coming() && !self.render.drawn_within(beat) {
+            self.scene.take_models();
+        }
         let done = self.render.collect()?;
         self.gfx = Some(done.gfx);
         self.ui.render_ms = done.ms;
@@ -2278,6 +2286,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         editor_stream: Default::default(),
         rest_waits: false,
         rest_since: None,
+        warm_waits: false,
         start: None,
         splash: None,
         grey: Default::default(),
@@ -2848,6 +2857,7 @@ fn main() {
         editor_stream,
         rest_waits: !scripted,
         rest_since: None,
+        warm_waits: false,
         start,
         splash,
         grey: Default::default(),

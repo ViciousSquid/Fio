@@ -661,8 +661,14 @@ impl Models {
         false
     }
 
-    /// `_entity_visible`'s class of one visible row: not a model row
-    /// (`classify_slots`), no recipe, or fading / editor / opaque.
+    /// Take the models that have come since the last update, and have their
+    /// pictures loaded; the next update draws them. With none: a compare.
+    pub fn take(&mut self, table: &EntityTable, textures: Option<&mut crate::textures::Textures>) {
+        if self.cache.loading() && self.cache.poll() {
+            self.resolve_recipes(table, textures);
+        }
+    }
+
     /// Draw none of `rows`: what the editor's view filters hide.
     pub fn leave_out(&mut self, rows: &std::collections::HashSet<u32>) {
         if self.left_out != *rows {
@@ -671,6 +677,8 @@ impl Models {
         }
     }
 
+    /// `_entity_visible`'s class of one visible row: not a model row
+    /// (`classify_slots`), no recipe, or fading / editor / opaque.
     fn classify(&self, table: &EntityTable, row: usize, play: bool) -> u8 {
         if !self.visible.get(row).copied().unwrap_or(false) {
             return NONE;

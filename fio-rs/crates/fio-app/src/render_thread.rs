@@ -52,6 +52,8 @@ pub struct RenderThread {
     done: Receiver<Done>,
     thread: Option<std::thread::JoinHandle<()>>,
     away: bool,
+    /// The frame sent last, drawn and not collected yet.
+    drawn: Option<Done>,
 }
 
 const _: () = {
@@ -97,6 +99,7 @@ impl RenderThread {
             done,
             thread: Some(thread),
             away: false,
+            drawn: None,
         }
     }
 
@@ -111,6 +114,19 @@ impl RenderThread {
         self.away = true;
     }
 
+    /// Whether the frame sent last is drawn, waiting `longest` for it at
+    /// most: for who has something to do meanwhile.
+    pub fn drawn_within(&mut self, longest: std::time::Duration) -> bool {
+        if self.away && self.drawn.is_none() {
+            use std::sync::mpsc::RecvTimeoutError::Timeout;
+            match self.done.recv_timeout(longest) {
+                Ok(done) => self.drawn = Some(done),
+                Err(e) => return e != Timeout, // (`collect` says what is wrong)
+            }
+        }
+        true
+    }
+
     /// Wait for the frame sent last and take the renderer back (None when
     /// none is away).
     pub fn collect(&mut self) -> Option<Done> {
@@ -118,6 +134,9 @@ impl RenderThread {
             return None;
         }
         self.away = false;
+        if let Some(done) = self.drawn.take() {
+            return Some(done);
+        }
         Some(
             self.done
                 .recv()
