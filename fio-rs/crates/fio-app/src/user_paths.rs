@@ -27,7 +27,9 @@ pub fn user_data_dir() -> PathBuf {
     let base = if cfg!(target_os = "macos") {
         home.join("Library").join("Application Support")
     } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or(home)
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or(home)
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -41,7 +43,9 @@ pub fn user_data_dir() -> PathBuf {
 /// streaming's page file; Rust-only): `~/Library/Caches/Fio`,
 /// `%LOCALAPPDATA%/Fio/Cache`, `$XDG_CACHE_HOME/Fio` (`~/.cache/Fio`).
 pub fn user_cache_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "macos") {
         home.join("Library").join("Caches").join(APP_NAME)
     } else if cfg!(windows) {
@@ -63,7 +67,11 @@ pub fn user_cache_dir() -> PathBuf {
 /// nothing there).
 pub fn can_write(dir: &Path) -> bool {
     let probe = dir.join(format!(".fio-write-test-{}", std::process::id()));
-    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
         Ok(f) => {
             drop(f);
             let _ = std::fs::remove_file(&probe);
@@ -128,7 +136,10 @@ pub fn own_files_dir(root: &Path) -> Option<PathBuf> {
 /// `Documents/Fio/maps` (the home folder's when there is no Documents).
 pub fn user_maps_dir() -> PathBuf {
     let home = || dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-    dirs::document_dir().unwrap_or_else(home).join(APP_NAME).join("maps")
+    dirs::document_dir()
+        .unwrap_or_else(home)
+        .join(APP_NAME)
+        .join("maps")
 }
 
 /// `inside(path, folder)`: whether `path` is `folder` or lies in it.
@@ -144,7 +155,13 @@ pub fn map_dialog_dir(root: &Path, current: Option<&Path>, saving: bool) -> Path
     map_dialog_dir_in(root, current, saving, is_packaged(), &user_maps_dir())
 }
 
-pub fn map_dialog_dir_in(root: &Path, current: Option<&Path>, saving: bool, packaged: bool, user: &Path) -> PathBuf {
+pub fn map_dialog_dir_in(
+    root: &Path,
+    current: Option<&Path>,
+    saving: bool,
+    packaged: bool,
+    user: &Path,
+) -> PathBuf {
     // From a checkout too, a map of the user's own elsewhere: its folder.
     if let Some(folder) = current.filter(|p| !inside(p, root)).and_then(Path::parent) {
         return folder.to_path_buf();
@@ -158,7 +175,9 @@ pub fn map_dialog_dir_in(root: &Path, current: Option<&Path>, saving: bool, pack
     }
     let holds = |d: &Path| {
         let names = std::fs::read_dir(d).into_iter().flatten().flatten();
-        names.map(|e| e.file_name()).any(|n| n.to_string_lossy().to_lowercase().ends_with(".json"))
+        names
+            .map(|e| e.file_name())
+            .any(|n| n.to_string_lossy().to_lowercase().ends_with(".json"))
     };
     if holds(user) {
         user.to_path_buf()
@@ -219,18 +238,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         let (root, user) = (t.join("install"), t.join("user/Fio"));
         std::fs::create_dir_all(&root).unwrap();
-        assert_eq!(writable_dir_in(&root, "saves", false, &user), root.join("saves"));
+        assert_eq!(
+            writable_dir_in(&root, "saves", false, &user),
+            root.join("saves")
+        );
         assert!(root.join("saves").is_dir() && !user.exists());
         // A built Fio takes the install's saves with it, once.
         std::fs::write(root.join("saves/slot1.fiosave"), "one").unwrap();
         std::fs::write(root.join("saves/notes.txt"), "no").unwrap();
         let p = writable_dir_in(&root, "saves", true, &user);
         assert_eq!(p, user.join("saves"));
-        assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "one");
+        assert_eq!(
+            std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(),
+            "one"
+        );
         assert!(!p.join("notes.txt").exists());
         std::fs::write(p.join("slot1.fiosave"), "two").unwrap();
         assert_eq!(writable_dir_in(&root, "saves", true, &user), p);
-        assert_eq!(std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(), "two");
+        assert_eq!(
+            std::fs::read_to_string(p.join("slot1.fiosave")).unwrap(),
+            "two"
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 
@@ -243,7 +271,9 @@ mod tests {
         std::fs::create_dir_all(t.join("mine")).unwrap();
         let shipped = root.join("maps/a.json");
         std::fs::write(&shipped, "{}").unwrap();
-        let at = |current: Option<&Path>, saving, packaged| map_dialog_dir_in(&root, current, saving, packaged, &user);
+        let at = |current: Option<&Path>, saving, packaged| {
+            map_dialog_dir_in(&root, current, saving, packaged, &user)
+        };
         assert_eq!(at(None, true, false), root.join("maps"));
         assert_eq!(at(Some(&shipped), false, true), root.join("maps"));
         assert!(!user.exists());
@@ -262,21 +292,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&t);
         let root = t.join("install");
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("settings.ini"), "[Renderer]\nrenderer = Classic\n").unwrap();
+        std::fs::write(
+            root.join("settings.ini"),
+            "[Renderer]\nrenderer = Classic\n",
+        )
+        .unwrap();
         let user = t.join("user/Fio");
 
         // A checkout: its own file, nothing made elsewhere.
-        assert_eq!(settings_path_in(&root, false, &user), root.join("settings.ini"));
+        assert_eq!(
+            settings_path_in(&root, false, &user),
+            root.join("settings.ini")
+        );
         assert!(!user.exists());
 
         // A built Fio: the user folder's copy of the shipped defaults, kept
         // from then on (a later build does not overwrite it).
         let p = settings_path_in(&root, true, &user);
         assert_eq!(p, user.join("settings.ini"));
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "[Renderer]\nrenderer = Classic\n");
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "[Renderer]\nrenderer = Classic\n"
+        );
         std::fs::write(&p, "[Renderer]\nrenderer = HD_High\n").unwrap();
         assert_eq!(settings_path_in(&root, true, &user), p);
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "[Renderer]\nrenderer = HD_High\n");
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            "[Renderer]\nrenderer = HD_High\n"
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 }
