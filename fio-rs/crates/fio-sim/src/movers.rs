@@ -406,6 +406,12 @@ pub struct MoverTable {
     runtime: HashMap<Handle, Runtime>,
     generation: u64,
     moved: Vec<Handle>,
+    /// Who moved the last generations on, one each.
+    movings: VecDeque<Handle>,
+    /// The generation of the last change those do not tell.
+    untold: u64,
+    /// `moved` had no room for more: any row may have.
+    moved_over: bool,
     any_swing: bool,
     any_twin: bool,
     /// `Doors.fallback`.
@@ -432,7 +438,18 @@ impl MoverRuntime for MoverTable {
     fn generation(&self) -> u64 {
         self.generation
     }
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        if generation < self.untold {
+            return None;
+        }
+        let n = usize::try_from(self.generation.checked_sub(generation)?).ok()?;
+        let from = self.movings.len().checked_sub(n)?;
+        Some(self.movings.range(from..).copied().collect())
+    }
 }
+
+/// How many publications [`MoverTable::moved_since`] can tell.
+const MOVINGS_KEPT: usize = 1024;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -627,7 +644,15 @@ impl MoverTable {
                 self.carried.remove(&proxy);
             }
         }
+        self.announce(proxy);
+    }
+
+    fn announce(&mut self, h: Handle) {
         self.generation += 1;
+        if self.movings.len() == MOVINGS_KEPT {
+            self.movings.pop_front();
+        }
+        self.movings.push_back(h);
     }
 
     /// `reset()` at Stop: no row is displaced or turned any more.
@@ -635,6 +660,7 @@ impl MoverTable {
         let generation = self.generation + 1;
         *self = MoverTable::default();
         self.generation = generation;
+        self.untold = generation;
     }
 
     // -- lookups -------------------------------------------------------------
@@ -685,6 +711,15 @@ impl MoverTable {
             .map(|&r| self.movers[r as usize].pos)
     }
 
+    /// Every brush of the table; one that is a mover and a door comes twice.
+    pub(crate) fn brushes(&self) -> impl Iterator<Item = Handle> + '_ {
+        let doors = self.doors.iter().map(|d| d.handle);
+        self.movers.iter().map(|m| m.handle).chain(doors)
+    }
+    pub(crate) fn has(&self, brush: Handle) -> bool {
+        self.mover_of.contains_key(&brush) || self.door_of.contains_key(&brush)
+    }
+
     /// Where a brush of the table was made, and its half extents unturned.
     pub(crate) fn home_of(&self, brush: Handle) -> Option<[f64; 3]> {
         let door = self
@@ -701,11 +736,42 @@ impl MoverTable {
         door.or_else(|| Some(self.movers[*self.mover_of.get(&brush)? as usize].half))
     }
 
+    /// The box a mover or a door is in now, by its row alone.
+    pub fn bounds_now(&self, brush: Handle) -> Option<[f64; 6]> {
+        let (rest, half) = match self.door_of.get(&brush) {
+            Some(&r) => (self.doors[r as usize].original, self.doors[r as usize].half),
+            None => {
+                let m = &self.movers[*self.mover_of.get(&brush)? as usize];
+                (m.original, m.half)
+            }
+        };
+        let (c, h) = match self.runtime.get(&brush) {
+            None => (rest, half),
+            Some(p) => {
+                let ([hx, hy, hz], [ax, ay, az]) = (half, p.axis);
+                (p.centre, turned_half_now(hx, hy, hz, ax, ay, az, p.angle))
+            }
+        };
+        Some([
+            c[0] - h[0],
+            c[1] - h[1],
+            c[2] - h[2],
+            c[0] + h[0],
+            c[1] + h[1],
+            c[2] + h[2],
+        ])
+    }
+
     /// The brushes whose runtime transform was published since the last
     /// call (a brush may repeat), for a render table's incremental write.
     pub fn take_moved(&mut self, out: &mut Vec<Handle>) {
         out.clear();
         out.append(&mut self.moved);
+        if std::mem::take(&mut self.moved_over) {
+            out.clear();
+            out.extend(self.movers.iter().map(|m| m.handle));
+            out.extend(self.doors.iter().map(|d| d.handle));
+        }
     }
 
     // -- publication ---------------------------------------------------------
@@ -726,11 +792,13 @@ impl MoverTable {
                 }
             }
         }
-        // Taken every tick (`crate::motion`); bounded should nobody.
-        if self.moved.len() < 1 << 16 {
+        // Bounded between drains: a headless run never takes them.
+        if self.moved.len() < 4096 {
             self.moved.push(h);
+        } else {
+            self.moved_over = true;
         }
-        self.generation += 1;
+        self.announce(h);
     }
 
     /// `_publish_row(movers, row, ...)`.
@@ -1001,6 +1069,7 @@ impl MoverTable {
             self.runtime.remove(h);
         }
         self.generation += 1;
+        self.untold = self.generation;
     }
 
     // -- path followers ------------------------------------------------------

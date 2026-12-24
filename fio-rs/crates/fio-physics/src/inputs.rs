@@ -20,6 +20,11 @@ pub trait MoverRuntime {
     fn runtime(&self, brush: Handle) -> Option<Runtime>;
     /// Bumped by every change of any transform.
     fn generation(&self) -> u64;
+    /// The brushes whose transforms have changed since `generation` was
+    /// this, some more than once. `None`: any may have.
+    fn moved_since(&self, _generation: u64) -> Option<Vec<Handle>> {
+        None
+    }
 }
 
 /// No mover has moved: every dynamic brush stands where it was authored.
@@ -87,7 +92,10 @@ pub trait Terrain: Send + Sync {
     }
     /// Heights at many points, NaN outside (`get_heights_at_safe`).
     fn heights(&self, x: &[f64], z: &[f64]) -> Vec<f64> {
-        x.iter().zip(z).map(|(&x, &z)| self.height_in_batch(x, z)).collect()
+        x.iter()
+            .zip(z)
+            .map(|(&x, &z)| self.height_in_batch(x, z))
+            .collect()
     }
     /// Whether it has solid walls round it (Rust-only: the strata at a
     /// terrain's edge, a terrain on top of another).

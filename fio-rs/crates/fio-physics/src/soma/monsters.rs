@@ -32,7 +32,7 @@ impl Soma {
         extent: [f64; 3],
         out: &mut Vec<([f64; 3], f64)>,
     ) {
-        self.rows.rotations(&mut self.rot);
+        self.rows.rotations_of(rows.iter().copied(), &mut self.rot);
         let b = &self.rows;
         rigid::pairs::overlap_box(
             &b.kind,

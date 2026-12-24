@@ -1309,7 +1309,8 @@ impl Soma {
             if s.pa.is_empty() {
                 break;
             }
-            self.rows.rotations(&mut s.rotations);
+            let met = s.pa.iter().chain(&s.pb).map(|&r| r as usize);
+            self.rows.rotations_of(met, &mut s.rotations);
             s.pushed.clear();
             s.pushed.resize(n, [0.0; 3]);
             s.touched.clear();

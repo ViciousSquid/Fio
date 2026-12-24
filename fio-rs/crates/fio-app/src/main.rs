@@ -1027,6 +1027,8 @@ impl App {
             self.write_view_filters();
         }
         if !self.playing() {
+            self.editor_stream
+                .select(&mut self.ed.world, &self.ed.selection);
             self.editor_stream.frame(
                 &mut self.ed.world,
                 &fio_geometry::GeoCache::new(),

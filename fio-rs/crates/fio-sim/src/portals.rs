@@ -52,7 +52,6 @@
 //! are handed to the AI by [`Portals::update_sight`].
 
 use fio_math::det;
-use std::collections::HashMap;
 
 use crate::players::PlayerSlot;
 use fio_geometry::placement::{self, rotation_matrix};
@@ -62,6 +61,7 @@ use fio_physics::gravity_frame::carry_view_through;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_PLAYER};
 use fio_physics::portal_holes::{hole_box, Basis, PortalHole};
 use fio_physics::{Extras, GravityState, MeshWorld, Player, Scene};
+use fio_world::fasthash::FastMap;
 use fio_world::world::ObjectRef;
 use fio_world::{Handle, World};
 
@@ -331,8 +331,12 @@ fn auto_open_distance(props: &fio_json::Map) -> f64 {
 
 pub(crate) fn portal_rows(world: &World) -> Vec<usize> {
     (0..world.things.len())
-        .filter(|&r| &*world.things.kind[r] == "portal")
+        .filter(|&r| is_portal(world, r))
         .collect()
+}
+
+fn is_portal(world: &World, row: usize) -> bool {
+    &*world.things.kind[row] == "portal"
 }
 
 /// `portal_group(portal, things)`: the thing rows of `row`'s portal and
@@ -528,6 +532,8 @@ struct AutoOpen {
 pub struct Portals {
     pub rows: Vec<PortalRow>,
     epoch: Option<u64>,
+    /// `World::thing_epoch` then.
+    thing_epoch: u64,
     /// The holes handed to this tick's physics (reused buffer).
     holes: Vec<PortalHole>,
     planes: Vec<(P3, P3)>,
@@ -610,15 +616,15 @@ impl Portals {
     /// `rebuild_links()`: resolve `portal_target` names to partner rows.
     pub fn rebuild_links(&mut self, world: &World) {
         let t = &world.things;
-        // {name: slot}: the last thing of a name answers for it.
-        let mut name_to_row: HashMap<&str, usize> = HashMap::new();
-        for r in 0..t.len() {
-            if !t.names[r].is_empty() {
-                name_to_row.insert(&t.names[r], r);
-            }
-        }
+        // With no portal among those there were, only one that came can be.
+        let passed = self
+            .epoch
+            .and_then(|_| world.things_since(self.thing_epoch));
+        self.thing_epoch = world.thing_epoch;
+        let came = |p: &(Handle, bool)| t.row(p.0).is_some_and(|r| is_portal(world, r));
+        let none = self.rows.is_empty() && passed.is_some_and(|p| !p.iter().any(came));
+        let thing_rows = if none { Vec::new() } else { portal_rows(world) };
         let old = std::mem::take(&mut self.rows);
-        let thing_rows = portal_rows(world);
         for &row in &thing_rows {
             let handle = t.handle(row);
             let mut pr = match old.iter().find(|o| o.handle == handle) {
@@ -652,15 +658,27 @@ impl Portals {
             Self::read_row(world, row, &mut pr);
             self.rows.push(pr);
         }
-        for i in 0..self.rows.len() {
-            let row = self.rows[i].row;
-            let target = t.props[row]
-                .get("portal_target")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            self.rows[i].target = name_to_row
-                .get(target)
-                .and_then(|tr| thing_rows.iter().position(|r| r == tr))
+        // The last thing of a name answers for it.
+        let target_of = |row: usize| {
+            let target = t.props[row].get("portal_target");
+            target.and_then(Value::as_str).unwrap_or("")
+        };
+        let mut named: FastMap<&str, Option<usize>> = FastMap::default();
+        for &row in &thing_rows {
+            named.insert(target_of(row), None);
+        }
+        named.remove("");
+        if !named.is_empty() {
+            for (r, name) in t.names.iter().enumerate() {
+                if let Some(of) = named.get_mut(&**name) {
+                    *of = Some(r);
+                }
+            }
+        }
+        for (pr, &row) in self.rows.iter_mut().zip(&thing_rows) {
+            let to = named.get(target_of(row)).copied().flatten();
+            pr.target = to
+                .and_then(|to| thing_rows.iter().position(|&r| r == to))
                 .map(|p| p as u32);
         }
         // A carried portal whose thing has gone is carried no longer.

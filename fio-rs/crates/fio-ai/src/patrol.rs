@@ -9,12 +9,11 @@
 
 use fio_json::Map;
 use fio_math::Vec3;
-use fio_world::Handle;
+use fio_world::{Handle, Kind};
 
 use crate::ai::{disabled, glen, pop_prop, pos32, props, record_home, set_pos_v, Cx, MonsterAi};
 use crate::constants::{MONSTER_DETOUR_RANGE, MONSTER_MOVE_SPEED, MONSTER_STUCK_THRESHOLD};
 use crate::facing::face_direction;
-use crate::host::PATH_NODE_KIND;
 use crate::nav::Went;
 use crate::props::{floor_i, get_f64_or, get_str, truthy};
 
@@ -488,7 +487,8 @@ impl MonsterAi {
         let fio_world::ObjectRef::Thing(h) = cx.world.lookup_id(to)? else {
             return None;
         };
-        let node = &*cx.world.things.kind[cx.world.things.row(h)?] == PATH_NODE_KIND;
+        let row = cx.world.things.row(h)?;
+        let node = cx.world.things.kinds[row] == Kind::PathNode;
         Some((pos32(cx.world, h), node.then_some(h)))
     }
 
@@ -682,10 +682,7 @@ impl MonsterAi {
             let t = &cx.world.things;
             self.path_nodes = Some((
                 count,
-                (0..count)
-                    .filter(|&r| &*t.kind[r] == PATH_NODE_KIND)
-                    .map(|r| t.handle(r))
-                    .collect(),
+                t.of_kind(Kind::PathNode).map(|r| t.handle(r)).collect(),
             ));
         }
         let blocked = &self.states[&monster].patrol_chain[idx];

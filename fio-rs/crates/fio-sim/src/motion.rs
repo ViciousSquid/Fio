@@ -29,8 +29,8 @@
 //! further than [`PUT_THERE`] a tick) is drawn there at once.
 //!
 //! Written at the end of every tick ([`Motion::after_tick`],
-//! [`Motion::after_monsters`]) from the lists the tick leaves: the movers'
-//! published rows, Soma's `stepped`, the things journal. What did not move is
+//! [`Motion::after_monsters`]) from the lists the tick leaves: what the
+//! mover table tells ([`MoverRuntime::moved_since`]), Soma's `stepped`, the things journal. What did not move is
 //! not looked at. Worked out once a frame ([`PlaySession::place_things`]);
 //! the entity table, the lights, the effects, the decals, the portals and
 //! the moving brushes read that. A frame that falls just on a tick (a
@@ -41,10 +41,11 @@ use fio_geometry::placement::Runtime;
 use fio_math::det;
 use fio_physics::rigid::{self, qmul, Quat, UNTURNED};
 use fio_physics::MoverRuntime;
+use fio_prof::tally;
 use fio_world::fasthash::FastMap;
 use fio_world::journal::{Cursor, Drained, MOVED, VISIBILITY};
 use fio_world::spatial::{TIER_DORMANT, TIER_NEAR};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::brush_bodies::BrushPoses;
 use crate::movers::MoverTable;
@@ -277,13 +278,16 @@ pub struct Motion {
     rows: Vec<Row>,
     brush_rows: FastMap<Handle, u32>,
     movers: Vec<Moving>,
+    /// The mover table's generation at the last look.
+    told: Option<u64>,
     mover_rows: FastMap<Handle, u32>,
     /// Each brush the mover table has ever moved, where it is.
     known: FastMap<Handle, Runtime>,
     /// Around all of `movers`, for what may stand on one.
     around: Option<(V3, V3)>,
-    /// The Rotate animations' angles a tick ago and now, in their own order.
-    spins: Vec<(Handle, f64, f64)>,
+    /// The tick turned the Rotate animations, whose clock was then at this.
+    turned: bool,
+    turned_at: Option<f64>,
     /// The tick moved the projectiles.
     pub(crate) flew: bool,
     /// Put somewhere in this tick.
@@ -314,8 +318,6 @@ pub struct Motion {
     generation: u64,
     /// The tick and the part last placed at, and whether a brush was moving.
     placed: (u64, Option<u64>, bool),
-    // -- scratch --
-    moved: Vec<Handle>,
 }
 
 impl Motion {
@@ -324,7 +326,7 @@ impl Motion {
         self.drop_rows();
         self.movers.clear();
         self.mover_rows.clear();
-        self.spins.clear();
+        self.turned = false;
         self.slots.clear();
         self.cuts.clear();
         self.eyes = [None; MAX_PLAYERS];
@@ -373,6 +375,7 @@ impl Motion {
     /// At the end of the logic tick, before the monsters step.
     pub(crate) fn after_tick(&mut self, s: &mut PlaySession, world: &mut World) {
         fio_prof::scope!("motion");
+        tally::stage("drawn between ticks");
         self.tick += 1;
         let tick = self.tick;
         for (place, p) in s.players.iter().enumerate() {
@@ -401,14 +404,12 @@ impl Motion {
         for place in s.players.len()..MAX_PLAYERS {
             (self.held[place], self.eyes[place]) = (None, None);
         }
-        let mut moved = std::mem::take(&mut self.moved);
-        s.gameplay.state.movers.take_moved(&mut moved);
-        self.movers_moved(&s.gameplay.state.movers, &moved);
-        self.moved = moved;
+        self.movers_moved(&s.gameplay.state.movers);
         for i in 0..s.gameplay.state.bodies_moved.len() {
             self.placed_at(s.gameplay.state.bodies_moved[i], tick);
         }
         // What had its last tick is where it is now.
+        tally::rows(self.rows.len());
         for i in (0..self.rows.len()).rev() {
             let r = &self.rows[i];
             let (over, held) = (
@@ -442,17 +443,8 @@ impl Motion {
                 }
             }
         }
-        // (The tick has just stepped every one of these.)
-        let items = s.gameplay.state.rotations.items();
-        self.spins.truncate(items.len());
-        for (k, item) in items.iter().enumerate() {
-            let now = item.motion.angle;
-            match self.spins.get_mut(k) {
-                Some(spin) if spin.0 == item.handle => *spin = (spin.0, spin.2, now),
-                Some(spin) => *spin = (item.handle, now, now),
-                None => self.spins.push((item.handle, now, now)),
-            }
-        }
+        let turned_at = s.gameplay.state.rotations.pickup_clock;
+        self.turned = self.turned_at.replace(turned_at) != Some(turned_at);
     }
 
     /// After the monsters' step.
@@ -461,15 +453,25 @@ impl Motion {
             return;
         }
         fio_prof::scope!("motion");
+        tally::stage("drawn between ticks");
         self.cut_all();
         self.things_moved(s, world, true);
     }
 
-    fn movers_moved(&mut self, table: &MoverTable, moved: &[Handle]) {
+    fn movers_moved(&mut self, table: &MoverTable) {
         self.movers.clear();
         self.mover_rows.clear();
         self.around = None;
-        for &brush in moved {
+        let told = self.told.replace(table.generation());
+        let moved = told.and_then(|told| table.moved_since(told));
+        // (Play's first tick, or more than the list tells: whichever moved.)
+        let moved = moved.unwrap_or_else(|| table.brushes().collect());
+        tally::rows(moved.len());
+        for brush in moved {
+            // (A carried model's collision is told of too. It is not drawn.)
+            if !table.has(brush) {
+                continue;
+            }
             let home = |centre| Runtime {
                 centre,
                 axis: [0.0, 1.0, 0.0],
@@ -479,10 +481,14 @@ impl Motion {
                 MoverRuntime::runtime(table, brush).or_else(|| table.position_of(brush).map(home));
             let Some(to) = to else { continue };
             // (Never moved before: it stood where it was made.)
-            let from = self.known.insert(brush, to);
+            let from = self.known.get(&brush).copied();
             let from = from
                 .or_else(|| table.home_of(brush).map(home))
                 .unwrap_or(to);
+            if from == to && !self.mover_rows.contains_key(&brush) {
+                continue;
+            }
+            self.known.insert(brush, to);
             if let Some(&i) = self.mover_rows.get(&brush) {
                 self.movers[i as usize].to = to;
                 continue;
@@ -510,6 +516,7 @@ impl Motion {
     /// The bodies Soma's step moved.
     fn bodies_stepped(&mut self, s: &PlaySession, world: &World) {
         let (props, soma) = (&s.props, &s.props.soma);
+        tally::rows(soma.stepped.len());
         for &i in &soma.stepped {
             if i >= soma.len() || soma.kinematic[i] {
                 continue;
@@ -552,6 +559,7 @@ impl Motion {
             }
             self.drop_rows();
             self.cuts.clear();
+            tally::rows(world.things.len());
             for r in 0..world.things.len() {
                 self.see(world.things.handle(r), world.things.pos[r].to_array());
             }
@@ -561,6 +569,7 @@ impl Motion {
             }
             return;
         };
+        tally::rows(rows.len());
         for (slot, flags) in rows {
             let Some(r) = world.things.slot_row(slot) else {
                 // Gone, its row with it.
@@ -590,13 +599,13 @@ impl Motion {
             if row.is_some_and(|r| r.body && r.since == self.tick) {
                 continue; // Soma's step
             }
-            let ticks = match &*world.things.kind[r] {
-                fio_ai::host::MONSTER_KIND if monsters => {
+            let ticks = match world.things.kinds[r] {
+                Kind::Monster if monsters => {
                     let tier = world.things.tier_of(r).clamp(TIER_NEAR, TIER_DORMANT - 1);
                     STEP * fio_ai::pace::EVERY[usize::from(tier)] as u32
                 }
                 // The barrel's own step.
-                crate::explosions::effects::EFFECT_KIND => STEP,
+                Kind::Effect => STEP,
                 _ => 1,
             };
             let Some((to, offset, body)) = pose_now(s, world, who) else {
@@ -717,15 +726,15 @@ impl Motion {
             _ => None,
         };
         if let (ObjectRef::Thing(h), Some(r)) = (who, row) {
-            let fixed = match &*world.things.kind[r] {
-                crate::explosions::effects::EFFECT_KIND => {
+            let fixed = match world.things.kinds[r] {
+                Kind::Effect => {
                     let fires = &s.explosions.burning;
                     let on = fires.iter().find(|b| b.fire == Some(h));
                     return on.map_or(By::World, |b| By::Follow(b.prop));
                 }
-                "decal" => s.gameplay.state.parenting.decal_mover(h),
-                "portal" => s.portals.mover_of(h),
-                fio_ai::host::MONSTER_KIND => None,
+                Kind::Decal => s.gameplay.state.parenting.decal_mover(h),
+                Kind::Portal => s.portals.mover_of(h),
+                Kind::Monster => None,
                 _ => return By::World,
             };
             if let Some(brush) = fixed {
@@ -1002,12 +1011,10 @@ impl Motion {
         self.len() == 0
     }
 
-    /// The `k`th Rotate animation's angle, `now` at the last tick.
-    pub(crate) fn spin(&self, k: usize, h: Handle, now: f64) -> f64 {
-        match (self.part, self.spins.get(k)) {
-            (Some(u), Some(&(of, was, to))) if of == h && was != to && to == now => {
-                degrees_between(was, now, u)
-            }
+    /// A Rotate animation's angle, `now` at the last tick and `was` before it.
+    pub(crate) fn spin(&self, was: f64, now: f64) -> f64 {
+        match self.part {
+            Some(u) if self.turned && was != now => degrees_between(was, now, u),
             _ => now,
         }
     }
@@ -1054,7 +1061,7 @@ fn body_pose(s: &PlaySession, row: usize) -> Pose {
 fn pose_now(s: &PlaySession, world: &World, who: ObjectRef) -> Option<(Pose, V3, Option<usize>)> {
     let row = match who {
         ObjectRef::Brush(h) => Some(s.props.row_of_brush(h)?),
-        ObjectRef::Thing(h) if &*world.things.kind[world.things.row(h)?] == "propphysics" => {
+        ObjectRef::Thing(h) if world.things.kinds[world.things.row(h)?] == Kind::PropPhysics => {
             s.props.row_of(h).filter(|&i| !s.props.soma.kinematic[i])
         }
         ObjectRef::Thing(_) => None,
@@ -1223,8 +1230,7 @@ impl PlaySession {
     /// The clock the weapon pickups turn by, as this frame sees it.
     pub fn drawn_pickup_clock(&self) -> f64 {
         let clock = self.gameplay.state.rotations.pickup_clock;
-        self.motion
-            .part
-            .map_or(clock, |u| clock + TICK_DT * (u - 1.0))
+        let part = self.motion.part.filter(|_| self.motion.turned);
+        part.map_or(clock, |u| clock + TICK_DT * (u - 1.0))
     }
 }

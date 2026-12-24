@@ -15,7 +15,7 @@ use fio_geometry::kinds;
 use fio_geometry::placement::rotation_matrix;
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::brush_table::{resolve_row, Row};
 use crate::props::PropPhysics;
@@ -140,7 +140,7 @@ pub fn target_at(
     let mut actor: Option<(ObjectRef, f64)> = None;
     for r in 0..things.len() {
         let p = &things.props[r];
-        if !matches!(&*things.kind[r], "monster" | "deathmatchbot") || things.hidden(r) {
+        if !matches!(things.kinds[r], Kind::Monster | Kind::DeathmatchBot) || things.hidden(r) {
             continue;
         }
         let side = |k: &str| crate::entity_rows::float_property(p, k, 128.0);
