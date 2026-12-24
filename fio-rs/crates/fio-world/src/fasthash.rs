@@ -64,6 +64,8 @@ impl Hasher for FxHasher {
     }
     #[inline]
     fn finish(&self) -> u64 {
+        // (A map asked for a key asks for its hash once.)
+        fio_prof::tally::lookup();
         self.hash
     }
 }

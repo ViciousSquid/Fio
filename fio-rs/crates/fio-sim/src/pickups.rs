@@ -77,6 +77,7 @@ use fio_math::DVec3;
 use fio_physics::gravity_volumes::{GravityState, AFFECTS_PHYSICS};
 use fio_physics::rules::{HEAVY_MASS, MIN_MASS, STANDARD_MASS};
 use fio_physics::SpatialGrid;
+use fio_prof::tally;
 use fio_world::fasthash::FastSet;
 use fio_world::spatial::{cell_distance_sq, cell_of_point, Cell, CELL_SIZE};
 use fio_world::{Handle, Kind, ObjectRef, World};
@@ -683,7 +684,10 @@ impl Pickups {
     /// came or went (a spawner, a projectile's light).
     pub(crate) fn refresh(&mut self, world: &World, players: &mut Players) {
         if world.thing_epoch == self.thing_epoch {
-            debug_assert!(self.props.iter().all(|&h| world.things.row(h).is_some()));
+            debug_assert!(tally::aside(|| {
+                let is = |&h: &Handle| world.things.row(h).is_some();
+                self.props.iter().all(is)
+            }));
             return;
         }
         fio_prof::scope!("props listed");
