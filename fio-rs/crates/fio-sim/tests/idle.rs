@@ -133,3 +133,188 @@ fn what_a_tick_looks_at_does_not_grow_with_what_is_idle() {
     assert!(few[2].1 >= 60 && few[2].1 < 80, "{few:?}");
     assert_eq!((few[3].1, few[4].1, few[5].1), (0, 0, 0), "{few:?}");
 }
+
+/// The loops that are left (DATA_LAYOUT.md, "The stages between the player and
+/// the physics"): each on 4,000 of what it goes over.
+/// `cargo test --release -p fio-sim --test idle -- --ignored --nocapture`
+#[test]
+#[ignore = "prints times"]
+fn what_is_left_costs() {
+    use fio_game::{Event, Game, Hit, Host};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+    const N: usize = 4000;
+
+    fn median(mut f: impl FnMut()) -> f64 {
+        let mut took: Vec<f64> = (0..101)
+            .map(|_| {
+                let from = Instant::now();
+                f();
+                from.elapsed().as_secs_f64() * 1e6
+            })
+            .collect();
+        took.sort_by(f64::total_cmp);
+        took[50]
+    }
+
+    /// A game that asks once and times the answers.
+    struct Asks(Arc<Mutex<Vec<(&'static str, f64)>>>);
+    impl Game for Asks {
+        fn start(&mut self, _: &mut dyn Host) {}
+        fn tick(&mut self, host: &mut dyn Host, _: f64) {
+            let mut out = self.0.lock().unwrap();
+            if !out.is_empty() {
+                return;
+            }
+            let (from, to) = ([0.0, 60.0, 0.0], [0.0, 60.0, 900.0]);
+            let mut time = |what, f: &mut dyn FnMut(&mut dyn Host)| {
+                out.push((what, median(|| f(host))));
+            };
+            time("a game: count(\"light\")", &mut |h| {
+                assert_eq!(h.count("light"), 0);
+            });
+            time("a game: find(\"light\")", &mut |h| {
+                assert!(h.find("light").is_empty());
+            });
+            time("a live value: nearest:monster", &mut |h| {
+                assert!(h.value("start", "nearest:monster").is_some());
+            });
+            time("a game: a ray past the monsters", &mut |h| {
+                h.ray(from, to, "");
+            });
+        }
+        fn event(&mut self, _: &mut dyn Host, _: &Event) {}
+        fn before_hit(&mut self, hit: &Hit) -> f64 {
+            hit.damage
+        }
+        fn minds_hits(&self) -> bool {
+            false
+        }
+        fn save(&mut self) -> Vec<u8> {
+            Vec::new()
+        }
+        fn load(&mut self, _: &mut dyn Host, _: &[u8]) {}
+        fn take_fault(&mut self) -> Option<String> {
+            None
+        }
+        fn running(&self) -> bool {
+            true
+        }
+    }
+
+    let play = |things: Vec<String>, brushes: Vec<String>| {
+        let start = r#"{"type":"playerstart","pos":[0,40,0],"properties":{"id":"start","name":"start","primary":true,"angle":0}}"#;
+        let floor = r#"{"id":"floor","pos":[0,-8,0],"size":[1024,16,1024]}"#;
+        let text = format!(
+            r#"{{"version":5,"brushes":[{floor}{}],"things":[{start}{}]}}"#,
+            brushes.concat(),
+            things.concat()
+        );
+        let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+        let s = PlaySession::start_in(&mut w, Path::new(ROOT)).unwrap();
+        (w, s)
+    };
+    let many = |kind: &str, more: &str| -> Vec<String> {
+        let at = |i: usize| {
+            (
+                (i % 64) as f64 * 96.0 + 3000.0,
+                (i / 64) as f64 * 96.0 + 3000.0,
+            )
+        };
+        (0..N)
+            .map(|i| {
+                let (x, z) = at(i);
+                format!(
+                    r#",{{"type":"{kind}","pos":[{x},40,{z}],"properties":{{"type":"{kind}","id":"{kind}{i}"{more}}}}}"#
+                )
+            })
+            .collect()
+    };
+    let step = |s: &mut PlaySession, w: &mut World| {
+        s.step(w, &TickInput::default());
+    };
+
+    println!("microseconds, the median of 101; over {N} of what each goes over");
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let (mut w, mut s) = play(many("monster", r#","triggered":true"#), Vec::new());
+    s.game = Some(Box::new(Asks(told.clone())));
+    step(&mut s, &mut w);
+    for (what, us) in told.lock().unwrap().iter() {
+        println!("{what:<44} {us:>8.1}");
+    }
+    s.game = None;
+    let effect = r#",{"type":"effect","pos":[0,40,500],"properties":{"type":"effect","id":"boom","name":"boom","effect_type":"EXPLOSION","explosion_radius":200,"explosion_damage":10}}"#;
+    let blast =
+        |s: &mut PlaySession, w: &mut World| median(|| s.fire_input(w, "boom", "Explode", ""));
+    for (what, kind, more) in [
+        (
+            "a blast, monsters out of reach",
+            "monster",
+            r#","triggered":true"#,
+        ),
+        (
+            "a blast, explosive Props out of reach",
+            "prop",
+            r#","explosive":true"#,
+        ),
+    ] {
+        let mut things = many(kind, more);
+        things.push(effect.into());
+        let (mut w, mut s) = play(things, Vec::new());
+        step(&mut s, &mut w);
+        println!("{what:<44} {:>8.1}", blast(&mut s, &mut w));
+    }
+    let gui = r##","gui_faces":{"front":{"on_screen":true,"enabled":true,"takes_pointer":false,"elements":[]}}"##;
+    for (what, n) in [
+        ("a tick with no GUI on the screen", 0),
+        ("a tick with 64 GUIs on the screen", 64),
+    ] {
+        let mut things = many("prop", gui);
+        things.truncate(n);
+        let (mut w, mut s) = play(things, Vec::new());
+        println!("{what:<44} {:>8.1}", median(|| step(&mut s, &mut w)));
+    }
+    let walls = |more: &str| -> Vec<String> {
+        (0..N)
+            .map(|i| {
+                let (x, z) = (
+                    (i % 64) as f64 * 96.0 + 3000.0,
+                    (i / 64) as f64 * 96.0 + 3000.0,
+                );
+                format!(r#",{{"id":"b{i}","pos":[{x},40,{z}],"size":[64,64,64]{more}}}"#)
+            })
+            .collect()
+    };
+    let (mut w, mut s) = play(Vec::new(), walls(""));
+    step(&mut s, &mut w);
+    let (solver, key) = (Default::default(), fio_logic::TriggerKey::Int(1));
+    let mut dolly = fio_sim::dolly_zoom::DollyZoom::default();
+    let floor = w.brushes.handle(0);
+    let us = median(|| dolly.begin(&w, &solver, &key, floor, [0.0, 60.0, 0.0], (0.0, 0.0)));
+    println!("{:<44} {us:>8.1}", "stepping into a dolly trigger, brushes");
+    let mut volumes = walls(r#","is_gravity_volume":true"#);
+    volumes.truncate(256);
+    let (mut w, mut s) = play(Vec::new(), volumes);
+    println!(
+        "{:<44} {:>8.1}",
+        "a tick with 256 gravity volumes",
+        median(|| step(&mut s, &mut w))
+    );
+    let wires = vec![
+        r#"{"output":"OnTrigger","target":"nobody","input":"Trigger","parameter":"","delay":900.0,"fire_once":false}"#;
+        N
+    ];
+    let relays = |name: &str, wires: &str| {
+        format!(
+            r#",{{"type":"logic_relay","pos":[0,0,0],"properties":{{"type":"logic_relay","id":"{name}","name":"{name}"}},"io_connections":[{wires}]}}"#
+        )
+    };
+    let (mut w, mut s) = play(
+        vec![relays("many", &wires.join(",")), relays("other", "")],
+        Vec::new(),
+    );
+    s.fire_input(&mut w, "many", "Trigger", "");
+    assert_eq!(s.gameplay.io.pending_events().len(), N);
+    let us = median(|| s.fire_input(&mut w, "other", "CancelPending", ""));
+    println!("{:<44} {us:>8.1}", "CancelPending, inputs waiting");
+}

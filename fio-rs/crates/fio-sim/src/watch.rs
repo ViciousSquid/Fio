@@ -87,7 +87,7 @@ pub struct Watch {
     /// worked out from them is right while it stands.
     pub nodes: u64,
     /// How many records of the journal and rows of the stages' tables have
-    /// been looked at (`crate::watch::tests`).
+    /// been looked at (`tests/idle.rs`).
     pub looked: u64,
 }
 

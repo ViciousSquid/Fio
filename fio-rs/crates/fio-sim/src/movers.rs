@@ -1959,7 +1959,10 @@ fn give_way<C: MoverCtx>(cx: &mut C, delta: f64) {
                 let mut linked: Vec<(usize, Handle)> = Vec::new();
                 if !t.doors[row].link.is_empty() {
                     let link = &t.doors[row].link;
-                    for (other, o) in t.doors.iter().enumerate() {
+                    // (One that closes is among the live.)
+                    for &other in &t.live_doors {
+                        let other = other as usize;
+                        let o = &t.doors[other];
                         if other != row && o.code == CLOSING && o.link == *link {
                             linked.push((other, o.handle));
                         }
