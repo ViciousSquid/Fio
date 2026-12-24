@@ -47,20 +47,33 @@ impl Outline {
         }
         let mut stale = match self.cursors {
             None => {
-                self.cursors = Some((ed.world.subscribe_things(STATE), ed.world.subscribe_brushes(STATE)));
+                self.cursors = Some((
+                    ed.world.subscribe_things(STATE),
+                    ed.world.subscribe_brushes(STATE),
+                ));
                 true
             }
             Some((t, b)) => [ed.world.drain_things(t), ed.world.drain_brushes(b)]
                 .into_iter()
-                .fold(false, |s, d| s | !matches!(d, Drained::Rows(r) if r.is_empty())),
+                .fold(false, |s, d| {
+                    s | !matches!(d, Drained::Rows(r) if r.is_empty())
+                }),
         };
-        let asked = (search.trim().to_string(), self.sort, self.whole_word, terrains);
+        let asked = (
+            search.trim().to_string(),
+            self.sort,
+            self.whole_word,
+            terrains,
+        );
         stale |= self.built.as_ref() != Some(&asked);
         if !stale {
             return;
         }
-        let found: Option<HashSet<ObjectRef>> =
-            (!asked.0.is_empty()).then(|| hierarchy::find(&ed.world, &asked.0, asked.2).into_iter().collect());
+        let found: Option<HashSet<ObjectRef>> = (!asked.0.is_empty()).then(|| {
+            hierarchy::find(&ed.world, &asked.0, asked.2)
+                .into_iter()
+                .collect()
+        });
         self.nodes = tree::build(&ed.world, self.sort, &asked.3, found.as_ref());
         self.built = Some(asked);
         self.rebuilt += 1;
@@ -79,17 +92,25 @@ impl Outline {
     fn under(&self, i: usize) -> Vec<ObjectRef> {
         self.nodes[i..self.nodes[i].end as usize]
             .iter()
-            .filter_map(|n| if let Item::Object(o) = n.item { Some(o) } else { None })
+            .filter_map(|n| {
+                if let Item::Object(o) = n.item {
+                    Some(o)
+                } else {
+                    None
+                }
+            })
             .collect()
     }
 
     /// The rows from the anchor to `to`, as they are drawn.
     fn range_to(&self, to: ObjectRef) -> Vec<ObjectRef> {
         let drawn = || {
-            self.rows.iter().filter_map(|&i| match self.nodes[i as usize].item {
-                Item::Object(o) => Some(o),
-                _ => None,
-            })
+            self.rows
+                .iter()
+                .filter_map(|&i| match self.nodes[i as usize].item {
+                    Item::Object(o) => Some(o),
+                    _ => None,
+                })
         };
         let at = |o: ObjectRef| drawn().position(|d| d == o);
         match (self.anchor.and_then(at), at(to)) {
@@ -107,14 +128,26 @@ fn status(ed: &Editor, o: ObjectRef) -> (bool, bool, Option<Color32>) {
         ObjectRef::Thing(h) => (w.things.row(h).map(|r| &w.things.props[r]), THING_TAG_KEY),
     };
     let on = |k: &str| record.and_then(|r| r.get(k)).is_some_and(Value::truthy);
-    let tag = record.and_then(|r| fio_app::scene::tag_of(r, key)).map(|[r, g, b]| Color32::from_rgb(r, g, b));
+    let tag = record
+        .and_then(|r| fio_app::scene::tag_of(r, key))
+        .map(|[r, g, b]| Color32::from_rgb(r, g, b));
     (on("hidden"), on("lock"), tag)
 }
 
 /// A crossed-out eye, 12 wide.
 fn eye(p: &egui::Painter, c: egui::Pos2) {
     let line = Stroke::new(1.2, HIDDEN);
-    let half = |s: f32| [(-6.0, 0.0), (-3.0, -3.5), (0.0, -4.5), (3.0, -3.5), (6.0, 0.0)].map(|(x, y)| c + vec2(x, y * s)).to_vec();
+    let half = |s: f32| {
+        [
+            (-6.0, 0.0),
+            (-3.0, -3.5),
+            (0.0, -4.5),
+            (3.0, -3.5),
+            (6.0, 0.0),
+        ]
+        .map(|(x, y)| c + vec2(x, y * s))
+        .to_vec()
+    };
     p.line(half(1.0), line);
     p.line(half(-1.0), line);
     p.circle_filled(c, 1.6, HIDDEN);
@@ -124,17 +157,39 @@ fn eye(p: &egui::Painter, c: egui::Pos2) {
 /// A padlock, 9 wide.
 fn padlock(p: &egui::Painter, c: egui::Pos2) {
     let colour = Color32::from_rgb(190, 198, 210);
-    let shackle = [(-2.8, 0.0), (-2.8, -2.6), (-1.4, -4.6), (1.4, -4.6), (2.8, -2.6), (2.8, 0.0)];
-    p.line(shackle.map(|(x, y)| c + vec2(x, y)).to_vec(), Stroke::new(1.3, colour));
-    p.rect_filled(Rect::from_center_size(c + vec2(0.0, 2.6), vec2(9.0, 6.0)), 1.0, colour);
+    let shackle = [
+        (-2.8, 0.0),
+        (-2.8, -2.6),
+        (-1.4, -4.6),
+        (1.4, -4.6),
+        (2.8, -2.6),
+        (2.8, 0.0),
+    ];
+    p.line(
+        shackle.map(|(x, y)| c + vec2(x, y)).to_vec(),
+        Stroke::new(1.3, colour),
+    );
+    p.rect_filled(
+        Rect::from_center_size(c + vec2(0.0, 2.6), vec2(9.0, 6.0)),
+        1.0,
+        colour,
+    );
 }
 
 /// The triangle that opens and closes a row.
 fn triangle(p: &egui::Painter, c: egui::Pos2, open: bool, colour: Color32) {
     let pts = if open {
-        vec![c + vec2(-4.0, -2.0), c + vec2(4.0, -2.0), c + vec2(0.0, 3.0)]
+        vec![
+            c + vec2(-4.0, -2.0),
+            c + vec2(4.0, -2.0),
+            c + vec2(0.0, 3.0),
+        ]
     } else {
-        vec![c + vec2(-2.0, -4.0), c + vec2(3.0, 0.0), c + vec2(-2.0, 4.0)]
+        vec![
+            c + vec2(-2.0, -4.0),
+            c + vec2(3.0, 0.0),
+            c + vec2(-2.0, 4.0),
+        ]
     };
     p.add(egui::Shape::convex_polygon(pts, colour, Stroke::NONE));
 }
@@ -146,17 +201,26 @@ impl App {
         let playing = self.playing();
         self.hierarchy_bar(ui);
 
-        let terrains: Vec<(String, bool)> = if self.active_terrain().is_some() && (playing || self.refresh_terrain_shown()) {
-            self.ui.terrain.shown.iter().flat_map(|s| &s.names).map(|n| (n.0.clone(), n.2)).collect()
-        } else {
-            Vec::new()
-        };
+        let terrains: Vec<(String, bool)> =
+            if self.active_terrain().is_some() && (playing || self.refresh_terrain_shown()) {
+                self.ui
+                    .terrain
+                    .shown
+                    .iter()
+                    .flat_map(|s| &s.names)
+                    .map(|n| (n.0.clone(), n.2))
+                    .collect()
+            } else {
+                Vec::new()
+            };
         // Something else selected lets the terrain go.
         if !self.ed.selection.is_empty() {
             self.ui.terrain.selected = false;
         }
         let names = terrains.iter().map(|t| t.0.clone()).collect();
-        self.ui.outline.refresh(&mut self.ed, &self.ui.filter, names, playing);
+        self.ui
+            .outline
+            .refresh(&mut self.ed, &self.ui.filter, names, playing);
         let o = &mut self.ui.outline;
         let mut scroll = None;
         if o.seen != self.ed.selection {
@@ -180,12 +244,15 @@ impl App {
         let small = FontId::new(font.size - 1.0, font.family.clone());
         let row_h = (font.size * 1.28).round().max(14.0);
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut area = egui::ScrollArea::vertical().auto_shrink(false).id_salt("hierarchy");
+        let mut area = egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .id_salt("hierarchy");
         if let Some(i) = scroll {
             // As little as shows it (a third down when it was out of view).
             let id = ui.make_persistent_id("hierarchy");
             let y = i as f32 * row_h;
-            let now = egui::scroll_area::State::load(ui.ctx(), id).map_or(0.0, |s| s.clamped_offset().y);
+            let now =
+                egui::scroll_area::State::load(ui.ctx(), id).map_or(0.0, |s| s.clamped_offset().y);
             if y < now || y + row_h > now + ui.available_height() {
                 area = area.vertical_scroll_offset((y - ui.available_height() / 3.0).max(0.0));
             }
@@ -198,14 +265,24 @@ impl App {
         let nodes = std::mem::take(&mut self.ui.outline.nodes);
         if rows.is_empty() {
             let r = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.0));
-            qt::label(ui, r, if self.ui.outline.searching() { "Nothing found" } else { "The map is empty" }, q.dim);
+            qt::label(
+                ui,
+                r,
+                if self.ui.outline.searching() {
+                    "Nothing found"
+                } else {
+                    "The map is empty"
+                },
+                q.dim,
+            );
         }
         area.show_rows(ui, row_h, rows.len(), |ui, range| {
             for k in range {
                 let i = rows[k] as usize;
                 let n = &nodes[i];
                 let o = &self.ui.outline;
-                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                let (r, resp) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                 let p = ui.painter_at(r);
                 let c = r.left_center();
                 let (hidden, locked, tag) = match n.item {
@@ -223,7 +300,9 @@ impl App {
                 // A closed row that holds something chosen says so.
                 let holds = opens && !open && !o.chosen.is_empty() && {
                     let under = &nodes[i + 1..n.end as usize];
-                    under.iter().any(|n| matches!(n.item, Item::Object(ob) if o.chosen.contains(&ob)))
+                    under
+                        .iter()
+                        .any(|n| matches!(n.item, Item::Object(ob) if o.chosen.contains(&ob)))
                 };
                 if sel {
                     p.rect_filled(r, 0.0, q.select);
@@ -242,7 +321,13 @@ impl App {
                 } else {
                     // The branch to it.
                     let from = (x - INDENT).round() + 0.5;
-                    p.line_segment([pos2(from, c.y.round() + 0.5), pos2(x - 4.0, c.y.round() + 0.5)], Stroke::new(1.0, LINE));
+                    p.line_segment(
+                        [
+                            pos2(from, c.y.round() + 0.5),
+                            pos2(x - 4.0, c.y.round() + 0.5),
+                        ],
+                        Stroke::new(1.0, LINE),
+                    );
                     x += 1.0;
                 }
                 let colour = egui::Rgba::from_rgb(n.colour[0], n.colour[1], n.colour[2]);
@@ -262,14 +347,24 @@ impl App {
                         x += 12.0;
                     }
                     _ => {
-                        p.rect_filled(Rect::from_center_size(pos2(x + 4.0, c.y), vec2(7.0, 7.0)), 1.0, colour);
+                        p.rect_filled(
+                            Rect::from_center_size(pos2(x + 4.0, c.y), vec2(7.0, 7.0)),
+                            1.0,
+                            colour,
+                        );
                         x += 12.0;
                     }
                 }
                 // Right to left: how many, or its states.
                 let mut right = r.max.x - 4.0;
                 if opens {
-                    let g = p.text(pos2(right, c.y), Align2::RIGHT_CENTER, n.held.to_string(), small.clone(), if holds { q.accent } else { q.note });
+                    let g = p.text(
+                        pos2(right, c.y),
+                        Align2::RIGHT_CENTER,
+                        n.held.to_string(),
+                        small.clone(),
+                        if holds { q.accent } else { q.note },
+                    );
                     right = g.min.x - 6.0;
                 }
                 if hidden {
@@ -296,11 +391,22 @@ impl App {
                 let cut = Rect::from_min_max(r.min, pos2(right, r.max.y));
                 let cut_p = p.with_clip_rect(cut.intersect(p.clip_rect()));
                 let g = cut_p.text(pos2(x, c.y), Align2::LEFT_CENTER, &n.label, f, ink);
-                let resp = if g.max.x > right { resp.on_hover_text(&n.label) } else { resp };
+                let resp = if g.max.x > right {
+                    resp.on_hover_text(&n.label)
+                } else {
+                    resp
+                };
 
-                let on_triangle = opens && resp.interact_pointer_pos().is_some_and(|p| p.x < x - 1.0);
+                let on_triangle =
+                    opens && resp.interact_pointer_pos().is_some_and(|p| p.x < x - 1.0);
                 if resp.clicked() || resp.secondary_clicked() || resp.double_clicked() {
-                    hit = Some((i, resp.clicked(), resp.secondary_clicked(), resp.double_clicked(), on_triangle));
+                    hit = Some((
+                        i,
+                        resp.clicked(),
+                        resp.secondary_clicked(),
+                        resp.double_clicked(),
+                        on_triangle,
+                    ));
                 }
                 match n.item {
                     Item::Terrain(t) => {
@@ -311,7 +417,11 @@ impl App {
                     }
                     Item::Object(_) | Item::Group(_) => {
                         resp.context_menu(|ui| {
-                            let entries = fio_app::hierarchy_menu::build(&self.ed.world, &self.ui.view_filters, &self.ui.hierarchy_targets);
+                            let entries = fio_app::hierarchy_menu::build(
+                                &self.ed.world,
+                                &self.ui.view_filters,
+                                &self.ui.hierarchy_targets,
+                            );
                             if let Some(c) = hierarchy_ui::draw(ui, &entries) {
                                 act = Some(c);
                             }
@@ -335,7 +445,15 @@ impl App {
         }
     }
 
-    fn hierarchy_hit(&mut self, ui: &Ui, i: usize, clicked: bool, menu: bool, twice: bool, on_triangle: bool) {
+    fn hierarchy_hit(
+        &mut self,
+        ui: &Ui,
+        i: usize,
+        clicked: bool,
+        menu: bool,
+        twice: bool,
+        on_triangle: bool,
+    ) {
         let (add, range) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
         let o = &mut self.ui.outline;
         let node = o.nodes[i].clone();
@@ -349,7 +467,11 @@ impl App {
             Item::Object(ob) if menu => {
                 // The menu is for the chosen rows; an unchosen one is
                 // chosen first.
-                let targets = if o.chosen.contains(&ob) { self.ed.selection.clone() } else { vec![ob] };
+                let targets = if o.chosen.contains(&ob) {
+                    self.ed.selection.clone()
+                } else {
+                    vec![ob]
+                };
                 o.anchor = Some(ob);
                 self.hierarchy_targets(targets);
             }
@@ -361,7 +483,11 @@ impl App {
                     self.edit(Command::Select(rows));
                 } else {
                     o.anchor = Some(ob);
-                    self.edit(if add { Command::ToggleSelected(ob) } else { Command::Select(vec![ob]) });
+                    self.edit(if add {
+                        Command::ToggleSelected(ob)
+                    } else {
+                        Command::Select(vec![ob])
+                    });
                 }
                 // Chosen here: the row is where it was clicked.
                 self.ui.outline.seen.clone_from(&self.ed.selection);
@@ -404,11 +530,18 @@ impl App {
         let f = qt::font(ui);
         let f = FontId::new(f.size - 1.5, f.family);
         let short = |s: Sort| ["Made", "A-Z", "Type"][s as usize];
-        let sort_w = Sort::ALL.iter().map(|&s| qt::text_width(ui, short(s), &f)).fold(0.0, f32::max) + 10.0;
+        let sort_w = Sort::ALL
+            .iter()
+            .map(|&s| qt::text_width(ui, short(s), &f))
+            .fold(0.0, f32::max)
+            + 10.0;
         let sort_r = Rect::from_min_max(pos2(r.max.x - sort_w, r.min.y), r.max);
         let field = Rect::from_min_max(r.min, pos2(sort_r.min.x - 3.0, r.max.y));
         // Match Whole Word stands in the box while there is something to match.
-        let word_r = Rect::from_min_max(pos2(field.max.x - 36.0, r.min.y + 2.0), pos2(field.max.x - 18.0, r.max.y - 2.0));
+        let word_r = Rect::from_min_max(
+            pos2(field.max.x - 36.0, r.min.y + 2.0),
+            pos2(field.max.x - 18.0, r.max.y - 2.0),
+        );
 
         let id = ui.scope_id().with("hierarchy-search");
         let clear = !self.ui.filter.is_empty();
@@ -427,16 +560,26 @@ impl App {
         }
         if clear {
             let c = pos2(field.max.x - 10.0, field.center().y);
-            let x = ui.interact(Rect::from_center_size(c, vec2(16.0, h)), id.with("clear"), Sense::click()).on_hover_text("Clear");
+            let x = ui
+                .interact(
+                    Rect::from_center_size(c, vec2(16.0, h)),
+                    id.with("clear"),
+                    Sense::click(),
+                )
+                .on_hover_text("Clear");
             let s = Stroke::new(1.4, if x.hovered() { Color32::WHITE } else { q.dim });
-            ui.painter().line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
-            ui.painter().line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
+            ui.painter()
+                .line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
+            ui.painter()
+                .line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
             if x.clicked() {
                 self.ui.filter.clear();
             }
         }
         let button = |ui: &mut Ui, r: Rect, salt: &str, text: &str, on: bool, tip: &str| {
-            let resp = ui.interact(r, id.with(salt), Sense::click()).on_hover_text(tip);
+            let resp = ui
+                .interact(r, id.with(salt), Sense::click())
+                .on_hover_text(tip);
             let fill = if on {
                 q.accent
             } else if resp.hovered() {
@@ -445,13 +588,35 @@ impl App {
                 q.field
             };
             ui.painter().rect_filled(r, 2.0, fill);
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, text, f.clone(), if on { Color32::WHITE } else { q.dim });
+            ui.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                text,
+                f.clone(),
+                if on { Color32::WHITE } else { q.dim },
+            );
             resp.clicked()
         };
-        if clear && button(ui, word_r, "word", "W", self.ui.outline.whole_word, "Match whole word") {
+        if clear
+            && button(
+                ui,
+                word_r,
+                "word",
+                "W",
+                self.ui.outline.whole_word,
+                "Match whole word",
+            )
+        {
             self.ui.outline.whole_word ^= true;
         }
-        if button(ui, sort_r, "sort", short(sort), false, "The order: as made, A to Z, or by type") {
+        if button(
+            ui,
+            sort_r,
+            "sort",
+            short(sort),
+            false,
+            "The order: as made, A to Z, or by type",
+        ) {
             self.ui.outline.sort = sort.next();
         }
     }

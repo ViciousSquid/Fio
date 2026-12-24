@@ -240,13 +240,27 @@ fn a_picked_objects_wires_are_pythons() {
         let things = (0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)));
         // Of a big map some objects, those with wires among them.
         let step = (w.brushes.len() + w.things.len()) / 60 + 1;
-        let wired = want.as_object().unwrap().iter().step_by(step / 8 + 1).filter_map(|(id, _)| w.lookup_id(id));
+        let wired = want
+            .as_object()
+            .unwrap()
+            .iter()
+            .step_by(step / 8 + 1)
+            .filter_map(|(id, _)| w.lookup_id(id));
         for o in brushes.chain(things).step_by(step).chain(wired) {
             let wires = fio_app::view_links::wires_of(&w, o);
-            let mut got: Vec<[String; 3]> = wires.into_iter().map(|l| [id(l.from), id(l.to), l.text]).collect();
+            let mut got: Vec<[String; 3]> = wires
+                .into_iter()
+                .map(|l| [id(l.from), id(l.to), l.text])
+                .collect();
             got.sort();
-            let list = want.get(&id(o)).and_then(Value::as_array).map_or(&[][..], |l| l);
-            let want: Vec<[String; 3]> = list.iter().map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into())).collect();
+            let list = want
+                .get(&id(o))
+                .and_then(Value::as_array)
+                .map_or(&[][..], |l| l);
+            let want: Vec<[String; 3]> = list
+                .iter()
+                .map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into()))
+                .collect();
             assert_eq!(got, want, "{map} {}", id(o));
             seen += got.len();
         }
@@ -263,16 +277,29 @@ fn the_inspect_window_shows_pythons_rows() {
     for (map, want) in fixture.as_object().unwrap().iter() {
         let w = fio_app::mapview::load_world(&format!("{root}/../maps/{map}.json")).unwrap();
         for (id, want) in want.as_object().unwrap().iter() {
-            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else { panic!("{map} {id}") };
+            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else {
+                panic!("{map} {id}")
+            };
             let d = fio_app::inspect::Inspected::new(&w, h).unwrap();
             let text = |s: &str| Value::Str(s.into());
             let sections = d.sections.iter().map(|(heading, rows)| {
-                let rows = rows.iter().map(|(a, b)| Value::Array(vec![text(a), text(b)])).collect();
+                let rows = rows
+                    .iter()
+                    .map(|(a, b)| Value::Array(vec![text(a), text(b)]))
+                    .collect();
                 Value::Array(vec![text(heading), Value::Array(rows)])
             });
             // Python's name of the class here called `bigworld`.
-            let kind = if d.subtitle == "bigworld" { "bigworldsettings" } else { &d.subtitle };
-            let got = Value::Array(vec![text(&d.title), text(kind), Value::Array(sections.collect())]);
+            let kind = if d.subtitle == "bigworld" {
+                "bigworldsettings"
+            } else {
+                &d.subtitle
+            };
+            let got = Value::Array(vec![
+                text(&d.title),
+                text(kind),
+                Value::Array(sections.collect()),
+            ]);
             assert_eq!(&got, want, "{map} {id}");
             seen += 1;
         }

@@ -32,14 +32,16 @@ pub const CARD_CATEGORIES: [&str; 3] = ["IO", "Collision", "Speaker"];
 
 /// `_FILE_EXTENSIONS`.
 const FILE_EXTENSIONS: [&str; 36] = [
-    "png", "jpg", "jpeg", "gif", "bmp", "tga", "webp", "hdr", "exr", "dds", "ktx", "svg", "ico", "wav", "mp3",
-    "ogg", "flac", "json", "obj", "mtl", "glb", "gltf", "bin", "fbx", "ttf", "otf", "fiopak", "txt", "md", "csv",
-    "py", "cfg", "ini", "log", "mp4", "webm",
+    "png", "jpg", "jpeg", "gif", "bmp", "tga", "webp", "hdr", "exr", "dds", "ktx", "svg", "ico",
+    "wav", "mp3", "ogg", "flac", "json", "obj", "mtl", "glb", "gltf", "bin", "fbx", "ttf", "otf",
+    "fiopak", "txt", "md", "csv", "py", "cfg", "ini", "log", "mp4", "webm",
 ];
 
 /// `_mix` / `_tint`: `colour` moved `amount` (0..1) of the way to `toward`.
 pub fn mix(colour: Rgb, toward: Rgb, amount: f32) -> Rgb {
-    std::array::from_fn(|i| (colour[i] as f32 + (toward[i] as f32 - colour[i] as f32) * amount).round_ties_even() as u8)
+    std::array::from_fn(|i| {
+        (colour[i] as f32 + (toward[i] as f32 - colour[i] as f32) * amount).round_ties_even() as u8
+    })
 }
 
 /// A card's (bar, ink, body) for a line of `category`: I/O in the info
@@ -65,7 +67,15 @@ pub fn line_colour(category: &str, text: &str) -> Rgb {
             let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
             // The words are looked for after the "[Plugins]" tag, as well
             // as in it (it holds none of them).
-            if has(&["fail", "error", "exception", "traceback", "not a fioplugin", "exposes no", "skipped"]) {
+            if has(&[
+                "fail",
+                "error",
+                "exception",
+                "traceback",
+                "not a fioplugin",
+                "exposes no",
+                "skipped",
+            ]) {
                 [0xEF, 0x53, 0x50]
             } else if has(&["load", "enabled", "bundled", "register"]) {
                 [0x66, 0xBB, 0x6A]
@@ -113,7 +123,8 @@ fn extension_at(s: &str, at: usize) -> Option<usize> {
     let n = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
     let ext = rest[..n].to_ascii_lowercase();
     let next = rest[n..].chars().next();
-    (FILE_EXTENSIONS.contains(&ext.as_str()) && next.is_none_or(|c| !is_wide_word(c) && c != '-')).then_some(at + 1 + n)
+    (FILE_EXTENSIONS.contains(&ext.as_str()) && next.is_none_or(|c| !is_wide_word(c) && c != '-'))
+        .then_some(at + 1 + n)
 }
 
 /// `text` (one shown line or more) cut into runs: wired names become links
@@ -123,7 +134,14 @@ fn extension_at(s: &str, at: usize) -> Option<usize> {
 pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
     // (start, end, shown instead, colour, bold, link), none overlapping:
     // the first to claim a run keeps it, in Python's order of passes.
-    type Mark = (usize, usize, Option<&'static str>, Option<Rgb>, bool, Option<Link>);
+    type Mark = (
+        usize,
+        usize,
+        Option<&'static str>,
+        Option<Rgb>,
+        bool,
+        Option<Link>,
+    );
     let mut marks: Vec<Mark> = Vec::new();
     fn add(marks: &mut Vec<Mark>, m: Mark) {
         if marks.iter().all(|o| m.1 <= o.0 || o.1 <= m.0) {
@@ -139,10 +157,19 @@ pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
                 continue;
             }
             let tail = i + lead.len();
-            let end = text[tail..].find(|c: char| c.is_whitespace() || "<>\"'".contains(c)).map_or(text.len(), |n| tail + n);
+            let end = text[tail..]
+                .find(|c: char| c.is_whitespace() || "<>\"'".contains(c))
+                .map_or(text.len(), |n| tail + n);
             if end > tail {
-                let url = if lead.starts_with("http") { text[i..end].to_string() } else { format!("https://{}", &text[i..end]) };
-                add(&mut marks, (i, end, None, Some(URL), true, Some(Link::Url(url))));
+                let url = if lead.starts_with("http") {
+                    text[i..end].to_string()
+                } else {
+                    format!("https://{}", &text[i..end])
+                };
+                add(
+                    &mut marks,
+                    (i, end, None, Some(URL), true, Some(Link::Url(url))),
+                );
             }
         }
     }
@@ -175,7 +202,17 @@ pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
         let rest = text[e..].trim_start();
         let typed = rest.len() < text.len() - e && rest.starts_with("(type=");
         if quoted || dotted || typed {
-            add(&mut marks, (s, e, None, Some(ENTITY), true, Some(Link::Entity(word.into()))));
+            add(
+                &mut marks,
+                (
+                    s,
+                    e,
+                    None,
+                    Some(ENTITY),
+                    true,
+                    Some(Link::Entity(word.into())),
+                ),
+            );
         }
     }
     for &(s, e) in &words {
@@ -183,19 +220,36 @@ pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
             add(&mut marks, (s, e, None, Some(FIRE), false, None));
         }
     }
-    for (what, colour) in [("no connections", EMPTY), ("0 connections", EMPTY), ("[Delayed]", DELAYED)] {
+    for (what, colour) in [
+        ("no connections", EMPTY),
+        ("0 connections", EMPTY),
+        ("[Delayed]", DELAYED),
+    ] {
         for (i, m) in text.match_indices(what) {
-            add(&mut marks, (i, i + m.len(), None, Some(colour), false, None));
+            add(
+                &mut marks,
+                (i, i + m.len(), None, Some(colour), false, None),
+            );
         }
     }
     for (i, _) in text.match_indices(" -> ") {
-        add(&mut marks, (i + 1, i + 3, Some("\u{2192}"), Some(FIRE), false, None));
+        add(
+            &mut marks,
+            (i + 1, i + 3, Some("\u{2192}"), Some(FIRE), false, None),
+        );
     }
     // A file's name (not its folders) in bold.
     for (i, c) in text.char_indices() {
-        let Some(end) = (c == '.').then(|| extension_at(text, i)).flatten() else { continue };
+        let Some(end) = (c == '.').then(|| extension_at(text, i)).flatten() else {
+            continue;
+        };
         let name = |c: char| is_wide_word(c) || c == '-' || c == '.';
-        let s = text[..i].char_indices().rev().take_while(|(_, c)| name(*c)).last().map_or(i, |(j, _)| j);
+        let s = text[..i]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| name(*c))
+            .last()
+            .map_or(i, |(j, _)| j);
         let s = s + text[s..i].len() - text[s..i].trim_start_matches('.').len();
         if s < i {
             add(&mut marks, (s, end, None, None, true, None));
@@ -204,12 +258,22 @@ pub fn highlight(text: &str, linked: &HashSet<String>) -> Vec<Piece> {
     marks.sort_unstable_by_key(|m| m.0);
     let mut out = Vec::new();
     let mut at = 0;
-    let plain = |t: &str| Piece { text: t.into(), color: None, bold: false, link: None };
+    let plain = |t: &str| Piece {
+        text: t.into(),
+        color: None,
+        bold: false,
+        link: None,
+    };
     for (s, e, instead, color, bold, link) in marks {
         if s > at {
             out.push(plain(&text[at..s]));
         }
-        out.push(Piece { text: instead.unwrap_or(&text[s..e]).into(), color, bold, link });
+        out.push(Piece {
+            text: instead.unwrap_or(&text[s..e]).into(),
+            color,
+            bold,
+            link,
+        });
         at = e;
     }
     if at < text.len() {
@@ -236,12 +300,32 @@ impl Hide {
     pub fn boxes(&mut self) -> [(&'static str, &'static str, &mut bool); 7] {
         [
             ("Movers", "Hide I/O messages from Movers", &mut self.movers),
-            ("Triggers", "Hide I/O messages from Triggers", &mut self.triggers),
+            (
+                "Triggers",
+                "Hide I/O messages from Triggers",
+                &mut self.triggers,
+            ),
             ("Doors", "Hide I/O messages from Doors", &mut self.doors),
-            ("Monsters", "Hide MonsterAI debug messages", &mut self.monsters),
-            ("Pathfinding", "Hide monster pathfinding / patrol debug messages", &mut self.pathfinding),
-            ("Cutscenes", "Hide cutscene load / error messages", &mut self.cutscenes),
-            ("Plugins", "Hide plugin load / error / debug messages", &mut self.plugins),
+            (
+                "Monsters",
+                "Hide MonsterAI debug messages",
+                &mut self.monsters,
+            ),
+            (
+                "Pathfinding",
+                "Hide monster pathfinding / patrol debug messages",
+                &mut self.pathfinding,
+            ),
+            (
+                "Cutscenes",
+                "Hide cutscene load / error messages",
+                &mut self.cutscenes,
+            ),
+            (
+                "Plugins",
+                "Hide plugin load / error / debug messages",
+                &mut self.plugins,
+            ),
         ]
     }
 
@@ -281,7 +365,11 @@ pub fn says_empty(text: &str) -> bool {
 /// and an I/O connection out of them or into them (the older `target`
 /// included). Only these are links.
 pub fn linked_names(world: &World) -> HashSet<String> {
-    let text = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    let text = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
     let list = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(|a| !a.is_empty());
     let mut aimed: HashSet<String> = HashSet::new();
     let mut aim = |c: &Value| {
@@ -292,7 +380,13 @@ pub fn linked_names(world: &World) -> HashSet<String> {
         }
     };
     for rec in world.brushes.records.iter() {
-        for c in rec.get("_io_connections").or_else(|| rec.get("io_connections")).and_then(Value::as_array).into_iter().flatten() {
+        for c in rec
+            .get("_io_connections")
+            .or_else(|| rec.get("io_connections"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             aim(c);
         }
     }
@@ -301,21 +395,33 @@ pub fn linked_names(world: &World) -> HashSet<String> {
     }
     // The older `target` property of a trigger or a mover aims too.
     for rec in world.brushes.records.iter() {
-        if ["is_trigger", "is_mover"].iter().any(|k| rec.get(k).is_some_and(Value::truthy)) {
+        if ["is_trigger", "is_mover"]
+            .iter()
+            .any(|k| rec.get(k).is_some_and(Value::truthy))
+        {
             aimed.extend(text(rec.get("target")));
         }
     }
     let mut names = HashSet::new();
     for (r, rec) in world.brushes.records.iter().enumerate() {
-        let Some(name) = text(rec.get("name")) else { continue };
-        let wired = list(rec.get("_io_connections")) || list(rec.get("io_connections")) || text(rec.get("target")).is_some();
+        let Some(name) = text(rec.get("name")) else {
+            continue;
+        };
+        let wired = list(rec.get("_io_connections"))
+            || list(rec.get("io_connections"))
+            || text(rec.get("target")).is_some();
         if wired || aimed.contains(&name) || aimed.contains(&*world.brushes.ids[r].to_string()) {
             names.insert(name);
         }
     }
     for (r, p) in world.things.props.iter().enumerate() {
-        let Some(name) = text(p.get("name")) else { continue };
-        if !world.things.io[r].is_empty() || aimed.contains(&name) || aimed.contains(&*world.things.ids[r].to_string()) {
+        let Some(name) = text(p.get("name")) else {
+            continue;
+        };
+        if !world.things.io[r].is_empty()
+            || aimed.contains(&name)
+            || aimed.contains(&*world.things.ids[r].to_string())
+        {
             names.insert(name);
         }
     }
@@ -353,7 +459,14 @@ impl ToastFades {
     /// starting over.
     pub fn logged(&mut self, serial: u64, now: Instant) {
         let on = self.highlighted == Some(serial);
-        self.cards.insert(serial, Fade { since: now, shown: (0.0, on as u8 as f32), at: now });
+        self.cards.insert(
+            serial,
+            Fade {
+                since: now,
+                shown: (0.0, on as u8 as f32),
+                at: now,
+            },
+        );
     }
 
     pub fn remove(&mut self, serial: u64) {
@@ -399,9 +512,19 @@ impl ToastFades {
             let faint = !on && now >= due;
             let target = (faint as u8 as f32, on as u8 as f32);
             // A fade begins when it falls due, not when it is first drawn.
-            let from = if faint && c.shown.0 == 0.0 { c.at.max(due) } else { c.at };
+            let from = if faint && c.shown.0 == 0.0 {
+                c.at.max(due)
+            } else {
+                c.at
+            };
             let step = now.saturating_duration_since(from).as_secs_f32() / TOAST_TRANSITION;
-            let ease = |v: f32, t: f32| if (t - v).abs() <= step { t } else { v + step * (t - v).signum() };
+            let ease = |v: f32, t: f32| {
+                if (t - v).abs() <= step {
+                    t
+                } else {
+                    v + step * (t - v).signum()
+                }
+            };
             c.shown = (ease(c.shown.0, target.0), ease(c.shown.1, target.1));
             c.at = now;
             let wait = if c.shown != target {
@@ -433,9 +556,20 @@ pub struct CardColours {
 
 pub fn toast_colours(level: ToastLevel, (faint, close): (f32, f32)) -> CardColours {
     let s = level.style();
-    let sink = |c: Rgb| if faint > 0.0 { mix(c, CONSOLE_BG, TOAST_FAINT * faint) } else { c };
+    let sink = |c: Rgb| {
+        if faint > 0.0 {
+            mix(c, CONSOLE_BG, TOAST_FAINT * faint)
+        } else {
+            c
+        }
+    };
     let (bar, ink, body) = (sink(s.accent), sink(s.text), sink(s.body));
-    CardColours { bar, ink, body, close: mix(body, ink, close) }
+    CardColours {
+        bar,
+        ink,
+        body,
+        close: mix(body, ink, close),
+    }
 }
 
 #[cfg(test)]
@@ -457,7 +591,9 @@ mod tests {
                 let what = match p.link {
                     Some(Link::Entity(n)) => format!("entity {n}"),
                     Some(Link::Url(u)) => format!("url {u}"),
-                    None => p.color.map_or("bold".into(), |c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])),
+                    None => p.color.map_or("bold".into(), |c| {
+                        format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+                    }),
                 };
                 (p.text, what)
             })
@@ -465,7 +601,9 @@ mod tests {
     }
 
     fn m(v: &[(&str, &str)]) -> Vec<(String, String)> {
-        v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
     }
 
     /// `_format_message_html`'s passes: the three ways a name is written,
@@ -473,13 +611,29 @@ mod tests {
     #[test]
     fn a_wired_name_is_a_link_and_nothing_else_is() {
         let l = ["Door1", "lamp"];
-        assert_eq!(marked("[IO] Door1.Open -> lamp.TurnOn", &l), m(&[("Door1", "entity Door1"), ("\u{2192}", "66bb6a"), ("lamp", "entity lamp")]));
-        assert_eq!(marked("[Info]   lamp  (type=light)", &l), m(&[("lamp", "entity lamp")]));
-        assert_eq!(marked("[Error] Entity 'Door1' not found, 'other' neither", &l), m(&[("Door1", "entity Door1")]));
+        assert_eq!(
+            marked("[IO] Door1.Open -> lamp.TurnOn", &l),
+            m(&[
+                ("Door1", "entity Door1"),
+                ("\u{2192}", "66bb6a"),
+                ("lamp", "entity lamp")
+            ])
+        );
+        assert_eq!(
+            marked("[Info]   lamp  (type=light)", &l),
+            m(&[("lamp", "entity lamp")])
+        );
+        assert_eq!(
+            marked("[Error] Entity 'Door1' not found, 'other' neither", &l),
+            m(&[("Door1", "entity Door1")])
+        );
         // A word alone, a value after "=", a path and a file of that name.
         assert_eq!(marked("[Info] Door1 opened; x=Door1.5", &l), m(&[]));
         assert_eq!(marked("[Info] sounds/Door1.x", &l), m(&[]));
-        assert_eq!(marked("[Info] Loaded maps/Door1.json", &l), m(&[("Door1.json", "bold")]));
+        assert_eq!(
+            marked("[Info] Loaded maps/Door1.json", &l),
+            m(&[("Door1.json", "bold")])
+        );
         assert_eq!(marked("[Info] Door1.Open", &[]), m(&[]));
         // Part of a longer word is not the name.
         assert_eq!(marked("[Info] xDoor1.Open Door12.Open", &l), m(&[]));
@@ -488,16 +642,39 @@ mod tests {
     #[test]
     fn the_words_python_colours() {
         assert_eq!(
-            marked("[IO] [Delayed] fire_output (no connections) \u{e9}t\u{e9}", &[]),
-            m(&[("[Delayed]", "ffb74d"), ("fire_output", "66bb6a"), ("no connections", "e35335")])
+            marked(
+                "[IO] [Delayed] fire_output (no connections) \u{e9}t\u{e9}",
+                &[]
+            ),
+            m(&[
+                ("[Delayed]", "ffb74d"),
+                ("fire_output", "66bb6a"),
+                ("no connections", "e35335")
+            ])
         );
-        assert_eq!(marked("Type 'help' for list", &["help"]), m(&[("help", "f08000")]), "a command, not an entity");
         assert_eq!(
-            marked("see https://example.org/a?b=1 or github.com/ViciousSquid/Fio", &["github"]),
-            m(&[("https://example.org/a?b=1", "url https://example.org/a?b=1"), ("github.com/ViciousSquid/Fio", "url https://github.com/ViciousSquid/Fio")])
+            marked("Type 'help' for list", &["help"]),
+            m(&[("help", "f08000")]),
+            "a command, not an entity"
+        );
+        assert_eq!(
+            marked(
+                "see https://example.org/a?b=1 or github.com/ViciousSquid/Fio",
+                &["github"]
+            ),
+            m(&[
+                ("https://example.org/a?b=1", "url https://example.org/a?b=1"),
+                (
+                    "github.com/ViciousSquid/Fio",
+                    "url https://github.com/ViciousSquid/Fio"
+                )
+            ])
         );
         // The folders are not bold, the name is; a version number is no file.
-        assert_eq!(marked("assets/textures/wall.v2.PNG at 1.20.3", &[]), m(&[("wall.v2.PNG", "bold")]));
+        assert_eq!(
+            marked("assets/textures/wall.v2.PNG at 1.20.3", &[]),
+            m(&[("wall.v2.PNG", "bold")])
+        );
         assert_eq!(marked("a.pngx .json", &[]), m(&[]));
     }
 
@@ -515,7 +692,14 @@ mod tests {
             ("Plugins", "x"),
             ("Info", "Door9.OnOpen"),
         ];
-        let hidden = |h: Hide| lines.iter().enumerate().filter(|(_, (c, t))| h.hides(c, t)).map(|(i, _)| i).collect::<Vec<_>>();
+        let hidden = |h: Hide| {
+            lines
+                .iter()
+                .enumerate()
+                .filter(|(_, (c, t))| h.hides(c, t))
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>()
+        };
         let want: [&[usize]; 7] = [&[0], &[1, 3], &[2], &[5], &[6], &[7], &[8]];
         assert_eq!(hidden(Hide::default()), Vec::<usize>::new());
         for (i, w) in want.iter().enumerate() {
@@ -525,19 +709,28 @@ mod tests {
             let name = b[i].0;
             assert_eq!(hidden(h), *w, "{name}");
         }
-        assert!(says_empty("Door1.OnOpen fired (0 connections)") && says_empty("a (no connections for output 'x')"));
+        assert!(
+            says_empty("Door1.OnOpen fired (0 connections)")
+                && says_empty("a (no connections for output 'x')")
+        );
         assert!(says_empty("Door1.OnOpen (no connections)") && !says_empty("0 connections"));
     }
 
     #[test]
     fn plugin_and_cutscene_lines_are_coloured_by_what_they_say() {
-        assert_eq!(line_colour("Plugins", "register() failed"), [0xEF, 0x53, 0x50]);
+        assert_eq!(
+            line_colour("Plugins", "register() failed"),
+            [0xEF, 0x53, 0x50]
+        );
         assert_eq!(line_colour("Plugins", "Loaded bots"), [0x66, 0xBB, 0x6A]);
         assert_eq!(line_colour("Plugins", "hello"), [0x42, 0xA5, 0xF5]);
         assert_eq!(line_colour("Cutscene", "FAILED: x"), [0xEF, 0x53, 0x50]);
         assert_eq!(line_colour("Cutscene", "intro"), [0x66, 0xBB, 0x6A]);
         // `_tint('#81C784', 0.16)` as Python gives it.
-        assert_eq!(card_colours("Speaker", [0x81, 0xC7, 0x84]).unwrap().2, [0x2b, 0x37, 0x2c]);
+        assert_eq!(
+            card_colours("Speaker", [0x81, 0xC7, 0x84]).unwrap().2,
+            [0x2b, 0x37, 0x2c]
+        );
         assert_eq!(card_colours("Info", [255; 3]), None);
     }
 
@@ -561,7 +754,11 @@ mod tests {
         assert!((f.amounts(1).0 - 0.5).abs() < 1e-3 && (f.amounts(1).1 - 0.5).abs() < 1e-3);
         f.step(at(5500));
         assert_eq!(f.amounts(1), (0.0, 1.0));
-        assert_eq!(f.step(at(20_000)), None, "it stays while the pointer is on it");
+        assert_eq!(
+            f.step(at(20_000)),
+            None,
+            "it stays while the pointer is on it"
+        );
         f.highlight(None, at(20_000));
         f.step(at(20_600));
         assert_eq!(f.amounts(1), (0.0, 0.0));
@@ -578,9 +775,20 @@ mod tests {
     #[test]
     fn a_faint_card_is_mixed_into_the_ground() {
         let full = toast_colours(ToastLevel::Error, (0.0, 0.0));
-        assert_eq!((full.bar, full.ink, full.body, full.close), ([0xe5, 0x53, 0x3d], [0xf3, 0x83, 0x6f], [0x2b, 0x16, 0x13], [0x2b, 0x16, 0x13]));
+        assert_eq!(
+            (full.bar, full.ink, full.body, full.close),
+            (
+                [0xe5, 0x53, 0x3d],
+                [0xf3, 0x83, 0x6f],
+                [0x2b, 0x16, 0x13],
+                [0x2b, 0x16, 0x13]
+            )
+        );
         let faint = toast_colours(ToastLevel::Error, (1.0, 0.0));
-        assert_eq!((faint.bar, faint.ink, faint.body), ([0x43, 0x25, 0x21], [0x45, 0x2f, 0x2b], [0x1d, 0x19, 0x19]));
+        assert_eq!(
+            (faint.bar, faint.ink, faint.body),
+            ([0x43, 0x25, 0x21], [0x45, 0x2f, 0x2b], [0x1d, 0x19, 0x19])
+        );
         assert_eq!(toast_colours(ToastLevel::Error, (0.0, 1.0)).close, full.ink);
     }
 }

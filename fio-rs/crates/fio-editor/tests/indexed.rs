@@ -54,14 +54,30 @@ fn check(ed: &mut Editor, rng: &mut Rng, n: usize) {
             let tol = 1.0 + rng.f() * 40.0;
             assert_eq!(
                 pick::candidates_2d(&ed.world, &ed.shapes, view, p, tol),
-                pick::candidates_2d_indexed(&ed.world, &ed.shapes, &mut ed.bounds, view, p, tol, |_| false),
+                pick::candidates_2d_indexed(
+                    &ed.world,
+                    &ed.shapes,
+                    &mut ed.bounds,
+                    view,
+                    p,
+                    tol,
+                    |_| false
+                ),
                 "candidates {view:?} {p:?}"
             );
             let q = [at(rng, i1), at(rng, i2)];
             for enclosed in [false, true] {
                 assert_eq!(
                     pick::objects_in_rect(&ed.world, view, p, q, enclosed),
-                    pick::objects_in_rect_indexed(&ed.world, &mut idx, view, p, q, enclosed, |_| false),
+                    pick::objects_in_rect_indexed(
+                        &ed.world,
+                        &mut idx,
+                        view,
+                        p,
+                        q,
+                        enclosed,
+                        |_| false
+                    ),
                     "rect {view:?} {p:?} {q:?} {enclosed}"
                 );
             }

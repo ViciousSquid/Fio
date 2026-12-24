@@ -40,7 +40,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [Section::Terrain, Section::Brushes, Section::Curves, Section::Things];
+    pub const ALL: [Section; 4] = [
+        Section::Terrain,
+        Section::Brushes,
+        Section::Curves,
+        Section::Things,
+    ];
 
     pub fn title(self) -> &'static str {
         ["Terrain", "Brushes", "Curves", "Things"][self as usize]
@@ -88,7 +93,9 @@ fn on(p: &Map, key: &str) -> bool {
 }
 
 fn name_in(p: &Map) -> Option<String> {
-    p.get("name").filter(|v| v.truthy()).map(fio_logic::pystr::py_str)
+    p.get("name")
+        .filter(|v| v.truthy())
+        .map(fio_logic::pystr::py_str)
 }
 
 /// `_get_brush_display_name`: a brush's name, else what it is and its place.
@@ -117,13 +124,19 @@ pub fn thing_label(w: &World, row: usize) -> String {
 
 pub fn label(w: &World, o: ObjectRef) -> Option<String> {
     match o {
-        ObjectRef::Brush(h) => w.brushes.row(h).map(|r| brush_label(&w.brushes.records[r], r)),
+        ObjectRef::Brush(h) => w
+            .brushes
+            .row(h)
+            .map(|r| brush_label(&w.brushes.records[r], r)),
         ObjectRef::Thing(h) => w.things.row(h).map(|r| thing_label(w, r)),
     }
 }
 
 fn group_name(p: &Map) -> String {
-    p.get(GROUP_KEY).filter(|v| v.truthy()).map(|v| fio_logic::pystr::py_str(v).trim().to_string()).unwrap_or_default()
+    p.get(GROUP_KEY)
+        .filter(|v| v.truthy())
+        .map(|v| fio_logic::pystr::py_str(v).trim().to_string())
+        .unwrap_or_default()
 }
 
 /// `brush_groups.ordered`: each group's members made adjacent, where its
@@ -158,7 +171,13 @@ fn sorted<K: Ord>(sort: Sort, labels: &[String], kind: impl Fn(usize) -> K) -> V
     order
 }
 
-fn rows(order: &[usize], labels: &mut [String], group: &[String], colours: &HashMap<String, [u8; 3]>, object: impl Fn(usize) -> ObjectRef) -> Vec<Row> {
+fn rows(
+    order: &[usize],
+    labels: &mut [String],
+    group: &[String],
+    colours: &HashMap<String, [u8; 3]>,
+    object: impl Fn(usize) -> ObjectRef,
+) -> Vec<Row> {
     let same = |i: usize, j: Option<&usize>| j.is_some_and(|&j| group[order[i]] == group[j]);
     (0..order.len())
         .map(|i| {
@@ -176,11 +195,20 @@ fn rows(order: &[usize], labels: &mut [String], group: &[String], colours: &Hash
 
 /// `_rebuild_items`: every row in the order of `sort`.
 pub fn build(w: &World, sort: Sort) -> Rows {
-    let colours: HashMap<String, [u8; 3]> =
-        brush_groups::groups(w).into_iter().enumerate().map(|(i, (n, _))| (n, PALETTE[i % PALETTE.len()])).collect();
+    let colours: HashMap<String, [u8; 3]> = brush_groups::groups(w)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (n, _))| (n, PALETTE[i % PALETTE.len()]))
+        .collect();
 
     let brush = |r: usize| &w.brushes.records[r];
-    let mut labels: Vec<String> = w.brushes.records.iter().enumerate().map(|(r, p)| brush_label(p, r)).collect();
+    let mut labels: Vec<String> = w
+        .brushes
+        .records
+        .iter()
+        .enumerate()
+        .map(|(r, p)| brush_label(p, r))
+        .collect();
     let group: Vec<String> = w.brushes.records.iter().map(group_name).collect();
     let order = sorted(sort, &labels, |r| match brush(r) {
         p if p.contains_key("color") => 3u8,
@@ -188,8 +216,9 @@ pub fn build(w: &World, sort: Sort) -> Rows {
         p if on(p, "is_trigger") => 1,
         _ => 0,
     });
-    let (curves, plain): (Vec<usize>, Vec<usize>) =
-        grouped(order, &group).into_iter().partition(|&r| fio_geometry::brush::is_curve(brush(r)));
+    let (curves, plain): (Vec<usize>, Vec<usize>) = grouped(order, &group)
+        .into_iter()
+        .partition(|&r| fio_geometry::brush::is_curve(brush(r)));
     let object = |r| ObjectRef::Brush(w.brushes.handle(r));
     let brushes = rows(&plain, &mut labels, &group, &colours, object);
     let curves = rows(&curves, &mut labels, &group, &colours, object);
@@ -198,12 +227,23 @@ pub fn build(w: &World, sort: Sort) -> Rows {
     let group: Vec<String> = w.things.props.iter().map(group_name).collect();
     let order = sorted(sort, &labels, |r| {
         let p = &w.things.props[r];
-        let place = if p.contains_key("color") || p.contains_key(crate::hierarchy_menu::THING_TAG_KEY) { 2u8 } else { u8::from(on(p, "hidden")) };
+        let place =
+            if p.contains_key("color") || p.contains_key(crate::hierarchy_menu::THING_TAG_KEY) {
+                2u8
+            } else {
+                u8::from(on(p, "hidden"))
+            };
         (w.things.kind[r].to_lowercase(), place)
     });
     let order = grouped(order, &group);
-    let things = rows(&order, &mut labels, &group, &colours, |r| ObjectRef::Thing(w.things.handle(r)));
-    Rows { brushes, curves, things }
+    let things = rows(&order, &mut labels, &group, &colours, |r| {
+        ObjectRef::Thing(w.things.handle(r))
+    });
+    Rows {
+        brushes,
+        curves,
+        things,
+    }
 }
 
 /// `_searchable_text`: what a search finds an object by: its name and what
@@ -216,7 +256,9 @@ fn searchable(w: &World, o: ObjectRef) -> String {
     };
     match o {
         ObjectRef::Brush(h) => {
-            let Some(r) = w.brushes.row(h) else { return text };
+            let Some(r) = w.brushes.row(h) else {
+                return text;
+            };
             let p = &w.brushes.records[r];
             add(&brush_label(p, r));
             let mut plain = true;
@@ -239,7 +281,9 @@ fn searchable(w: &World, o: ObjectRef) -> String {
             }
         }
         ObjectRef::Thing(h) => {
-            let Some(r) = w.things.row(h) else { return text };
+            let Some(r) = w.things.row(h) else {
+                return text;
+            };
             let p = &w.things.props[r];
             add(&name_in(p).unwrap_or_default());
             add(p.get("type").and_then(Value::as_str).unwrap_or_default());
@@ -254,9 +298,14 @@ fn searchable(w: &World, o: ObjectRef) -> String {
 fn has_word(text: &str, needle: &str) -> bool {
     let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     // `\b` lies between a word character and one that is not.
-    let (head, tail) = (word(needle.chars().next()), word(needle.chars().next_back()));
-    text.match_indices(needle)
-        .any(|(i, m)| word(text[..i].chars().next_back()) != head && word(text[i + m.len()..].chars().next()) != tail)
+    let (head, tail) = (
+        word(needle.chars().next()),
+        word(needle.chars().next_back()),
+    );
+    text.match_indices(needle).any(|(i, m)| {
+        word(text[..i].chars().next_back()) != head
+            && word(text[i + m.len()..].chars().next()) != tail
+    })
 }
 
 /// `find_matches`: every object whose name or type has `text` in it.
@@ -291,7 +340,10 @@ pub fn focus_target(w: &World, objects: &[ObjectRef]) -> Option<([f64; 3], f64)>
             ObjectRef::Brush(h) => {
                 let p = &w.brushes.records[w.brushes.row(h)?];
                 let size: [f64; 3] = vec(p.get("size"), 64.0);
-                (vec(p.get("pos"), 0.0), size.into_iter().fold(f64::MIN, f64::max) * 0.5)
+                (
+                    vec(p.get("pos"), 0.0),
+                    size.into_iter().fold(f64::MIN, f64::max) * 0.5,
+                )
             }
             ObjectRef::Thing(h) => {
                 let r = w.things.row(h)?;
@@ -302,7 +354,13 @@ pub fn focus_target(w: &World, objects: &[ObjectRef]) -> Option<([f64; 3], f64)>
                     "pathnode" | "blackholeentity" | "blackhole" => 256.0,
                     _ => 0.0,
                 };
-                let own = if own > 0.0 { p.get("radius").and_then(fio_geometry::py::py_float).unwrap_or(own) } else { 0.0 };
+                let own = if own > 0.0 {
+                    p.get("radius")
+                        .and_then(fio_geometry::py::py_float)
+                        .unwrap_or(own)
+                } else {
+                    0.0
+                };
                 (w.things.pos[r].to_array(), own.max(48.0))
             }
         };
@@ -321,7 +379,10 @@ pub fn focus_target(w: &World, objects: &[ObjectRef]) -> Option<([f64; 3], f64)>
         radius = radius.max(*r);
     }
     let spread = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
-    Some((sum.map(|s| s / found.len() as f64), radius.max(spread * 0.5)))
+    Some((
+        sum.map(|s| s / found.len() as f64),
+        radius.max(spread * 0.5),
+    ))
 }
 
 /// The hierarchy's own state between frames.
