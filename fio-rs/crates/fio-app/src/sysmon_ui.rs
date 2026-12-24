@@ -15,7 +15,7 @@ pub(crate) struct SysMon {
     expanded: bool,
     /// Its place in the view, once it was moved.
     at: Option<[f32; 2]>,
-    frames: Frames,
+    pub(crate) frames: Frames,
     counts: Counts,
     /// The terrains' triangles, and those in view.
     ground: [usize; 2],
@@ -47,6 +47,8 @@ impl App {
     /// (Python frees the cursor over a panel that takes no clicks there).
     pub(crate) fn toggle_sysmon(&mut self) {
         self.sysmon.on = !self.sysmon.on;
+        // (Not the time it was shut as one long frame.)
+        self.sysmon.frames = Default::default();
         self.request_redraw();
     }
 
@@ -104,7 +106,6 @@ impl App {
         let [r, g, b] = self.ui.settings.colours.header;
         let header = Color32::from_rgb(r, g, b);
         let m = &mut self.sysmon;
-        m.frames.frame(ui.input(|i| i.time));
         let high = height(if m.expanded { 1 + m.counts.lines().len() } else { 0 });
         // Within the view, which may have shrunk since.
         let clamp = |[x, y]: [f32; 2]| {
@@ -188,7 +189,7 @@ impl SysMon {
         let x = panel.min.x + MARGIN;
         let y = |line: usize| graph.max.y + GAP + (line + 1) as f32 * LINE - 3.0;
         text(x, y(0), &format!("{ms:.1} ms"), white);
-        text(x + NAMES, y(0), &format!("{} FPS", fps as i64), white);
+        text(x + NAMES, y(0), &format!("{fps:.0} FPS"), white);
         let tps = format!("{:.0} TPS", self.counts.tps);
         text(panel.max.x - MARGIN - hud_text::advance(p, font, &tps), y(0), &tps, white);
         for (k, (name, value)) in self.counts.lines().iter().enumerate() {
