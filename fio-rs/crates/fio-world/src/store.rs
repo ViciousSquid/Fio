@@ -518,14 +518,15 @@ pub struct ThingStore {
     /// (the editor's Convert): with `World::thing_epoch`, whether a list of
     /// the things of one kind is still right.
     pub rekinded: u64,
+    /// Counts the things given another name where they stand: with
+    /// `World::thing_epoch`, whether what was found by name is still right.
+    pub renamed: u64,
     pub pos: Vec<DVec3>,
     pub props: Vec<Map>,
     /// `io_connections` as authored (the logic crate parses them).
     pub io: Vec<Vec<Value>>,
     pub ids: Vec<Box<str>>,
     pub names: Vec<Box<str>>,
-    /// Bumped when a thing that has a row is given another name.
-    pub renamed: u64,
     /// `thing_flags`. `HIDDEN` and `DISABLED` are whether it is out of the
     /// running world, or off: by its record, or parked. The record says only
     /// what the map (or the session) made of it, so whoever asks whether a

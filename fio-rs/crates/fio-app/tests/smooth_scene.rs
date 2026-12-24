@@ -108,7 +108,7 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
             .play
             .first()
             .map_or(f64::NAN, |i| f64::from(i.pos[1]));
-        let row = w.things.row(mark).unwrap();
+        let drawn = |h| scene.entities.pos(scene.entities.row(h).unwrap())[1];
         let now = vec![
             ("brush", lowest(tris.iter().filter(near).map(|v| v[1]))),
             ("its shadow", f64::from(shadow.lo[1])),
@@ -117,9 +117,9 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
             ("light", f64::from(light[1])),
             ("light's middle", f64::from(light[9])),
             ("decal", f64::from(scene.placed.rows[0].model[13])),
-            ("decal's row", scene.entities.pos(row)[1]),
+            ("decal's row", drawn(mark)),
             ("portal", scene.portals[0].pos[1]),
-            ("prop", scene.entities.pos(w.things.row(drum).unwrap())[1]),
+            ("prop", drawn(drum)),
             ("its fire", f64::from(scene.effects.fires[0].pos[1])),
             ("projectile", shot),
         ];
@@ -248,8 +248,19 @@ fn what_is_kept_of_what_moves_is_what_is_made_afresh() {
         let shadows = shadows.map(|(slot, c)| format!("{slot} {:?} {:?} {:?}", c.lo, c.hi, c.tris));
         let s = &scene.see_through;
         let rows = |t: &fio_sim::entity_table::EntityTable| {
-            let row = |r| format!("{:?} {:?}", t.pos(r), t.model_base_matrix(r));
-            (0..t.count()).map(row).collect::<Vec<_>>().join("\n")
+            // (Whose each is: the rows may have gaps.)
+            let row = |r| {
+                Some(format!(
+                    "{:?} {:?} {:?}",
+                    t.handle(r)?,
+                    t.pos(r),
+                    t.model_base_matrix(r)
+                ))
+            };
+            (0..t.count())
+                .filter_map(row)
+                .collect::<Vec<_>>()
+                .join("\n")
         };
         vec![
             ("brushes", of(scene.triangles())),
@@ -365,4 +376,179 @@ fn what_is_kept_of_what_moves_is_what_is_made_afresh() {
     afresh.textures = scene.textures.take();
     afresh.sync(&mut w, &[]);
     assert!(kept == set_of(&afresh), "as authored after Stop");
+}
+
+/// Things go and come while a lift with a lamp and a stain on it and loose
+/// drums are drawn between ticks: one before them all in the map, so that a
+/// gap lies before every row that moves; so many that the rows are numbered
+/// anew in the middle of it, more than once; and moving ones themselves. No
+/// step of what moves is broken, and what is kept is what a scene that sees
+/// the frame for the first time makes.
+#[test]
+fn a_gap_and_rows_numbered_anew_break_no_step() {
+    let root = fio_sim::assets::default_project_root();
+    let on = r#","parent_mover":"lift""#;
+    let mut things = vec![
+        r#"{"type":"playerstart","pos":[0,48,0],"properties":{"id":"start","name":"start","primary":true}}"#.to_string(),
+    ];
+    for i in 0..4 {
+        things.push(format!(r#"{{"type":"light","pos":[{},50,900],"properties":{{"id":"far{i}","name":"far{i}"}}}}"#, i * 100));
+    }
+    things.push(format!(
+        r#"{{"type":"light","pos":[600,80,0],"properties":{{"id":"lamp","name":"lamp"{on}}}}}"#
+    ));
+    things.push(format!(r#"{{"type":"decal","pos":[600,48,0],"properties":{{"id":"mark","name":"mark","texture":"Banner01.png","pitch":-90{on}}}}}"#));
+    for i in 0..3 {
+        things.push(format!(r#"{{"type":"prop_physics","pos":[{},400,-300],"properties":{{"id":"drum{i}","name":"drum{i}","render_mode":"model","model_path":"assets/models/Oil_Drum.obj","collision_size":[32,48,32],"physics_enabled":true,"no_collision":false,"gravity":false,"linear_damping":0.0}}}}"#, i * 300));
+    }
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"id":"floor","pos":[0,-8,0],"size":[8192,16,8192]}},{}],"things":[{}]}}"#,
+        brush("lift", 600.0, ""),
+        things.join(",")
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.fire_input(&mut w, "lift", "Open", "");
+    let up = Some([0.0, 120.0, 0.0]);
+    (0..3).for_each(|row| s.props.soma.wake(row, up));
+    for _ in 0..30 {
+        s.tick(&mut w, Held::default());
+    }
+    let new = || {
+        let mut scene = Scene::new();
+        let mut models = fio_app::models::Models::new(&root);
+        models.blocking = true;
+        scene.models = Some(models);
+        scene
+    };
+    let draw = |scene: &mut Scene, w: &mut World, s: &PlaySession| {
+        scene.sync(w, &[]);
+        let runtime = s.drawn_runtime();
+        scene.sync_brush_poses(w, Some(&runtime as &dyn MoverRuntime));
+        scene.sync_entities(w, Some(s), [0.0; 3]);
+        scene.sync_effects(w, Some(s), [0.0; 3]);
+    };
+    let taken = |scene: &Scene| -> Vec<(&'static str, String)> {
+        let t = &scene.entities;
+        let row = |r| {
+            let of = (t.pos(r), t.model_base_matrix(r), t.visible(r), t.rank(r));
+            Some(format!("{:?} {of:?}", t.handle(r)?))
+        };
+        let m = scene.models.as_ref().unwrap();
+        let runs = m.runs.iter().map(|r| {
+            let at = r.instances.start as usize..r.instances.end as usize;
+            format!("{} {:?}", r.class, &m.instances[at])
+        });
+        vec![
+            (
+                "things",
+                (0..t.count())
+                    .filter_map(row)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            ("models", runs.collect::<Vec<_>>().join("\n")),
+            ("sprites", format!("{:?}", scene.sprites.instances())),
+            (
+                "lights",
+                format!("{:?}", scene.lights.iter().collect::<Vec<_>>()),
+            ),
+            ("decals", format!("{:?}", scene.placed.rows)),
+        ]
+    };
+    let mut scene = new();
+    scene.textures = Some(fio_app::textures::Textures::new(&root));
+    let ids = ["lamp", "mark", "drum0", "drum1", "drum2"];
+    let moving = ids.map(|id| thing(&w, id));
+    let far = [0, 1, 2, 3].map(|i| thing(&w, &format!("far{i}")));
+    let (mut last, mut seed) = (Vec::<(Handle, f64)>::new(), 9u32);
+    let (mut anew, mut gaps, mut passed, mut checked) = (0, 0, 0, 0);
+    let mut some: Vec<Handle> = Vec::new();
+    // One that comes, and the frame its body was there to be set going.
+    let mut drum: Option<Handle> = None;
+    let (mut begun, mut drums) = (usize::MAX, 0);
+    for frame in 0..260 {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let dt = (1.0 + (f64::from(seed >> 24) / 256.0 - 0.5) * 0.25) / 144.0;
+        let came = w.things.len();
+        // One of the map's first, before all that moves.
+        if matches!(frame, 30 | 120) {
+            s.remove_objects(&mut w, &[fio_world::ObjectRef::Thing(far[frame / 100])]);
+        }
+        // Many: sixty in one frame, and gone in the next.
+        if frame > 40 {
+            if some.is_empty() {
+                for _ in 0..60 {
+                    s.clone_thing(&mut w, far[3], 8.0).unwrap();
+                    some.push(w.things.handle(w.things.len() - 1));
+                }
+            } else {
+                s.remove_session_things(&mut w, &std::mem::take(&mut some));
+            }
+        }
+        // A drum beside them, set going, and gone on its way.
+        match frame % 40 {
+            3 => {
+                s.clone_thing(&mut w, moving[4], 300.0).unwrap();
+                drum = Some(w.things.handle(w.things.len() - 1));
+                begun = usize::MAX;
+            }
+            35 => s.remove_session_things(&mut w, &[drum.take().unwrap()]),
+            _ => {}
+        }
+        let body = drum.and_then(|h| s.props.row_of(h));
+        if let Some(row) = body.filter(|_| begun == usize::MAX) {
+            s.props.soma.wake(row, up);
+            begun = frame;
+        }
+        passed += usize::from(w.things.len() != came);
+        s.advance(&mut w, dt, Held::default());
+        s.place_things(&w);
+        let numbered = scene.entities.rows_version();
+        draw(&mut scene, &mut w, &s);
+        let t = &scene.entities;
+        let squeezed = frame > 0 && t.rows_version() != numbered;
+        if squeezed {
+            assert!(s.motion.len() >= 5, "frame {frame}: in the middle of it");
+            anew += 1;
+        }
+        let first = t.row(moving[0]).unwrap();
+        gaps += usize::from((0..first).any(|r| t.handle(r).is_none()));
+        // Each a step of its speed times the frame's time from where it was.
+        let now: Vec<(Handle, f64)> = moving
+            .iter()
+            .chain(&drum)
+            .map(|&h| (h, t.pos(t.row(h).unwrap())[1]))
+            .collect();
+        for &(h, a) in last.iter().filter(|_| frame > 4) {
+            let Some(&(_, b)) = now.iter().find(|n| n.0 == h) else {
+                continue;
+            };
+            let off = ((b - a) - 120.0 * dt).abs() / 2.0;
+            // (One set going has its first step before it.)
+            let goes = Some(h) != drum || begun.saturating_add(12) < frame;
+            assert!(
+                !goes || off < 0.02,
+                "{h:?}, frame {frame}: {a} to {b} in {dt} ({off} ticks off)"
+            );
+            drums += usize::from(goes && Some(h) == drum);
+        }
+        last = now;
+        if squeezed || frame % 13 == 0 {
+            checked += 1;
+            let mut afresh = new();
+            std::mem::swap(&mut afresh.textures, &mut scene.textures);
+            draw(&mut afresh, &mut w, &s);
+            std::mem::swap(&mut afresh.textures, &mut scene.textures);
+            for ((what, kept), (_, made)) in taken(&scene).iter().zip(&taken(&afresh)) {
+                assert!(kept == made, "frame {frame}: {what}:\n{kept}\n\n{made}");
+            }
+        }
+    }
+    assert!(drums > 20, "a drum that came was seen to go: {drums}");
+    println!("things passed in {passed} frames, a gap before all that moves in {gaps}, numbered anew {anew} times, held to a fresh scene in {checked}");
+    assert!(
+        anew >= 2 && gaps > 40 && passed > 200,
+        "{anew} {gaps} {passed}"
+    );
 }

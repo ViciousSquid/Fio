@@ -406,7 +406,13 @@ impl Explosions {
         let (from, mut standing) = match self.standing.take() {
             Some((epoch, _, list)) if epoch == now.0 => (now.1, list),
             Some((epoch, count, mut list)) => {
-                list.retain(|&h| t.row(h).is_some());
+                match world.things_since(epoch) {
+                    Some(passed) => passed
+                        .iter()
+                        .filter(|p| !p.1)
+                        .for_each(|gone| list.retain(|&h| h != gone.0)),
+                    None => list.retain(|&h| t.row(h).is_some()),
+                }
                 // Every one that comes and every one that goes is counted
                 // once, and what comes is put last.
                 let changes = now.0.wrapping_sub(epoch) as usize;

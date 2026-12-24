@@ -489,7 +489,7 @@ impl GuiScreens {
     /// table, brought up to date for this frame (before [`sync`](Self::sync)).
     pub fn pose(&mut self, world: &World, table: &fio_sim::entity_table::EntityTable) {
         let things = &world.things;
-        if table.count() != things.len() {
+        if table.len() != things.len() {
             self.poses.clear();
             self.poses_seen = None;
             return;
@@ -499,7 +499,9 @@ impl GuiScreens {
             return;
         }
         let mut look = |row: usize| {
-            let slot = things.handle(row).slot;
+            let Some(slot) = table.handle(row).map(|h| h.slot) else {
+                return;
+            };
             if !self.carriers.contains_key(&Slot::Thing(slot)) {
                 return;
             }
@@ -512,7 +514,7 @@ impl GuiScreens {
         };
         match self.poses_seen.and_then(|seen| table.changes_since(seen)) {
             Some(rows) => rows.iter().for_each(|&r| look(r as usize)),
-            None => (0..things.len()).for_each(look),
+            None => (0..table.count()).for_each(look),
         }
         self.poses_seen = Some(version);
     }
