@@ -68,6 +68,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_sim::targets` | what a shot or an aim asks of each monster | a row a monster, by the record's revision | player shots, the third-person camera | **changed** |
 | `fio_app::Scene` | geometry, coloured and placed, for the GPU | items (CPU) and pools (as on the GPU) | the renderer | keep; see below |
 | `gfx::GpuPool`, `CasterPool` | the same on the graphics card | vertex buffers | the GPU | keep |
+| `fio_app::light_table`, `pickup_lights` | the lit lights; those the lit pick-ups are lit by | rows in slot order; the same by cell | light packing, shadows, sprites | see "The renderer's rows" |
 
 ### Why physics keeps its columns
 
@@ -166,7 +167,8 @@ on purpose.
     listed for a shot, the portals, the screens, the Effects, the
     streaming's cells and the wires a LogicGate counts take those few and look
     at no other thing. Further behind than that, or after a thing was put in
-    between others, they look at all.
+    between others, they look at all. (The Effects' drawn rows, `EffectTable`,
+    take the things their caller names instead: see "The renderer's rows".)
 16. **A brush hidden, shown or moved is put in its place in the grid**
     (`grid/refile.rs`), where every brush was filed again. `BrushPrep` says
     which entries were made anew. More than sixteen, or anything but a solid
@@ -400,6 +402,100 @@ lies where it lay, and not at the end beside the others (see "Left", 2).
 
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+## The renderer's rows
+
+What the lights, shadow maps, models, sprites, decals, water, glass and terrain
+of a frame look at (2026-12-24), under ARCHITECTURE.md's "No reaching back".
+With nothing changed and the camera still, nothing; `tests/frame_rows.rs`
+counts it on nine rooms and on eighty-one, and compares what was kept over
+random changes with what a scene made afresh has.
+
+**How a change travels.** A derived table notes the keys it writes in a
+`fio_world::change_log::ChangeLog`: a list with a version each. A reader keeps
+the version it last read at and asks for what came after; one that was off too
+long is told to read everything. Nobody subscribes, so a pass that is off
+costs nothing. (The journal is the World's, and has a cursor for each
+consumer; this is for the tables made from it.)
+
+| Table | Written by | Its log is read by |
+|---|---|---|
+| `EntityTable` (rows) | its refresh, from the things journal | sprites, models, the models' casters, GUI screens |
+| `Scene::caster_changes` (brush slots) | the scene's sync, when a caster is another `Arc` | the shadow pass, Advanced's caster boxes |
+| `CasterPool::changes` (a key and the bounds it left or took) | the shadow pass | each lamp's map (`Drawn::follow`), the sun's |
+| `LightTable` (the lit lights, by slot) | the scene's sync | light packing, shadows, the pick-ups' lights |
+| `PickupLights` (the places lights reached and reach) | the scene | the lit pick-ups near them |
+
+**How a place is looked up.** `cells::Cells` files a thing in the one cell of
+its centre, in a grid whose cells are no smaller than its reach. A lamp that
+comes finds its casters by it, a pick-up its lights, a light its pick-ups.
+
+### What was mended
+
+| Went over | When | Now |
+|---|---|---|
+| every thing, for the models' casters, the probes and the sprites' rows | any thing moved: in Play, every frame | the rows that changed |
+| every brush, for the shadow casters, the sun's box and Advanced's caster boxes | any brush moved (a door, a lift) | the brushes whose caster changed; the sun's box when a standing one did |
+| every caster in the map, eight times | any caster changed | the casters that changed, against the eight maps |
+| every sprite, sorted | any thing moved, a soldier stepped, a pick-up spun | the rows concerned, each taken out and put back |
+| every lit pick-up against every light | any thing moved, any fire flickered | the pick-ups in reach of a light that changed, against the lights that reach them |
+| every thing slot, for its light | any light changed (a fire: every frame) | the lit lights |
+| every sprite row, for a soldier's step | every frame of Play | the ones that moved |
+| every model instance against the view distance, up to three times | every drawn view | once a view, kept while neither moved |
+| every model row planned again | one joined or left a run (a fade, a cell parked) | the runs concerned |
+| every placed decal against the selection | every frame | when the selection changed |
+| every scorch and blood mark, for its age | every frame of Play | from when the first begins to fade |
+| every glowing brush, listed and compared | every frame; its record read again when any mover moved | when one changed; a mover's own |
+| all glass, water and fog made again | a pane of any of them moved | that kind |
+| every pane, volume, water body and terrain chunk put in order | every drawn view | when the eye or they moved |
+| every light, for the eight nearest that cast | every drawn view | when the camera went half the way to where another could be nearer |
+| every thing, for an Effect | any thing came or went | the Effect that did |
+| a lamp's map drawn again | a model turned in place near it (it casts a box that does not turn) | not at all |
+
+### The loops that are left
+
+Each was measured in the container (4 cores, software graphics; release build,
+`frame_rows -- --ignored`, and the frames in PERFORMANCE.md). "Every row
+changes" is a loop that does no more than is new.
+
+Two kinds. "Largest" is the most any shipped map has.
+
+**Kept because the loop is the quicker way, or every row is new.** Both ways
+were timed where there are two (us, median):
+
+| Goes over | When | Loop | The other way | Largest | Holds |
+|---|---|---|---|---|---|
+| model instances, against the view distance | the camera or an instance moved | 0.55 at 530, 9.4 at 9,500, 39 at 40,000 | by cell and put in order: 2.9, 74, 448 | 9,458 | at every size tried |
+| standing casters, for the sun's box (and the sky light's volume) | one that stands still changed | 0.55 at 530, 9.7 at 9,500 | the six edges kept sorted: 0.34 and 0.47 for each that changed | 9,406 | from some 20 changed at once, which a cell crossed or a map edited in bulk is; for a single one sorting is quicker by 9 us, and would be paid for by every brush of every crossing |
+| a lamp's casters, every one tried | a lamp takes a map or moves | 0.45 at 300 brushes, 3.8 at 3,072 | by cell: 0.66 and 0.46 | 9,406 | up to somewhere between 300 and 3,000: **cells are used** |
+| sprites, placed and sorted again | the camera moved, or more than 1 in 16 changed | 48 at 700, 437 at 7,168 | none: each is at another distance. One that moves alone is patched, under 1 | 4 props, 2 monsters, 530 lights in the editor | |
+| panes, waters, fog volumes, terrain chunks, put in order | the eye or they moved | in PERFORMANCE.md | none, as the sprites | 123 panes | |
+| lit lights, for Advanced's indoor exposure | a light changed | 0.48 at 530, 1.7 at 2,000 | a running sum: not the same to the last bit | 530 | |
+| lights that cast, for the eight nearest | one changed, or the camera left the room the last look gave it | 6.2 at 100, 61 at 1,024 | kept meanwhile: 0.05 | 1 | |
+| Effects' rows | each frame there are any | 0.08 at 5, 0.71 at 100, 7.0 at 1,000 (explosions not playing) | not timed; a burning one changes every frame | 5 | |
+
+**Not mended, and why.**
+
+* **Things come or go:** every row of the entity table and of what is made from
+  it. 0.33 ms with 800 things, 2.9 ms with 8,192, on the frame a thing is
+  spawned or removed. The rows are in the map's order and close up behind one
+  that goes, so all after it are others' rows. It wants rows that stay, as the
+  World's slots do; that touches every reader of the table.
+* **A prop with a Rotate animation:** each is turned every frame of Play, seen
+  or not (hidden ones not). About 1 us each; 12 at most on a shipped map. The
+  view distance is not known where the table is made.
+* **A mover moved:** each pane and glowing brush that Play may move is asked
+  where it is, and `Scene::sync_brush_poses` goes over every brush (22 to 26 us
+  on the office map, 140 on a map of 9,461 loaded brushes). The runtime can
+  now say which (`MoverRuntime::moved_since`, number 17 above); the renderer
+  does not ask it yet.
+* **A decal that comes or goes, a water that changes, a glowing brush that
+  does:** all of that kind, laid out again (0.2 ms with 1,024 decals). The most
+  on a shipped map: 9, 1 and 9.
+* **A model that joins or leaves a run:** the rows of that run, as they are
+  drawn in the map's order (4.4 us with 1,024 in it).
+* **The sun's map** is drawn whole when a caster in it changed: that is the
+  graphics card's work, and Python's second map for what stands is not ported.
 
 ## The stash of parked bodies
 

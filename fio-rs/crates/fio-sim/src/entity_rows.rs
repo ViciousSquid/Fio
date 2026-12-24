@@ -449,8 +449,13 @@ pub fn monster_sprite_candidates(
         key.push_str(&format!("|{head}"));
     }
     if human && variant_text == "<None>" {
-        if let Some(c) = props.get("tint").and_then(Value::as_array).filter(|c| c.len() >= 3) {
-            let c = [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(255.0).round().clamp(0.0, 255.0) as u8);
+        if let Some(c) = props
+            .get("tint")
+            .and_then(Value::as_array)
+            .filter(|c| c.len() >= 3)
+        {
+            let c =
+                [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(255.0).round().clamp(0.0, 255.0) as u8);
             key.push_str(&format!("|tint={:02x}{:02x}{:02x}|", c[0], c[1], c[2]));
         }
     }
@@ -468,7 +473,11 @@ pub fn monster_sprite_candidates(
         Some(v) => v.truthy(),
     } && variant_text != "<None>";
     if let Some(head) = head {
-        let folder = if has_variant { format!("{base_folder}/{variant_text}/{head}") } else { format!("{base_folder}/{head}") };
+        let folder = if has_variant {
+            format!("{base_folder}/{variant_text}/{head}")
+        } else {
+            format!("{base_folder}/{head}")
+        };
         candidates.push((key.clone(), filename.clone(), folder, true));
     }
     if has_variant {
@@ -512,7 +521,10 @@ fn other_head(props: &Map, variant: &str) -> Option<&'static str> {
     let want = props.get("helmet").and_then(Value::as_str)?;
     let can = fio_entities::core_types::helmets_of(variant);
     let other = can.iter().skip(1).any(|h| *h == want);
-    fio_entities::core_types::HELMETS.into_iter().find(|h| other && h.0 == want).map(|h| h.1)
+    fio_entities::core_types::HELMETS
+        .into_iter()
+        .find(|h| other && h.0 == want)
+        .map(|h| h.1)
 }
 
 /// The colour in a recipe's key (0 to 1), when it has one.
@@ -636,6 +648,61 @@ pub fn icon_of(props: &Map) -> Option<usize> {
         None => String::new(),
     };
     (WEAPON_ICONS[index].1 == sprite).then_some(index)
+}
+
+/// `_flag(properties.get('collect_lit'), True)`.
+fn lit_flag(v: Option<&Value>) -> bool {
+    match v {
+        None => true,
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Some(v) => v.truthy(),
+    }
+}
+
+/// `is_lit_pickup(properties)`: a collectible billboard lit by the world.
+pub fn is_lit_pickup(props: &Map) -> bool {
+    props.get("collect_enabled").is_some_and(Value::truthy)
+        && props
+            .get("render_mode")
+            .is_some_and(|v| fio_entities::pyval::py_str(v).to_lowercase() == "billboard")
+        && lit_flag(props.get("collect_lit"))
+}
+
+/// `spin_phase(entity_id)`: where in its turn a pickup starts, from its id.
+pub fn spin_phase(id: &str) -> f32 {
+    let crc = fio_format::crc32::crc32(id.as_bytes());
+    ((crc % 3600) as f64 * (2.0 * std::f64::consts::PI / 3600.0)) as f32
+}
+
+/// A Prop row's pickup columns (`_resolve_pickup`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickupRow {
+    /// `pickup_icon`.
+    pub icon: Option<u8>,
+    pub lit: bool,
+    pub phase: f32,
+}
+
+impl PickupRow {
+    /// Of a Prop's properties: `None` when it has no icon and is not lit.
+    pub fn of(props: &Map) -> Option<PickupRow> {
+        let icon = icon_of(props).map(|i| i as u8);
+        let lit = is_lit_pickup(props);
+        (icon.is_some() || lit).then(|| {
+            let id = match props.get("id") {
+                Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
+                _ => String::new(),
+            };
+            PickupRow {
+                icon,
+                lit,
+                phase: spin_phase(&id),
+            }
+        })
+    }
 }
 
 /// `sprite_size(thing)`, then an Effect's `(width, height)` over it
@@ -1028,7 +1095,8 @@ mod tests {
     /// nothing about one without them or one they do not apply to.
     #[test]
     fn a_human_wears_what_it_is_given() {
-        let recipe = |p: &[(&str, Value)]| monster_sprite_candidates(&obj(p), MonsterState::Live, Some(3));
+        let recipe =
+            |p: &[(&str, Value)]| monster_sprite_candidates(&obj(p), MonsterState::Live, Some(3));
         let plain = recipe(&[("variant", s("hazmat"))]);
         assert_eq!(plain[0].0, "msprite_human_hazmat_idle__rotation_3");
         // His own hood, never off, and never the soldier's helmet.
@@ -1036,16 +1104,36 @@ mod tests {
             assert_eq!(recipe(&[("variant", s("hazmat")), ("helmet", s(h))]), plain);
         }
         // The Brute comes bareheaded; a helmet is his to choose.
-        let brute = |h: &[(&str, Value)]| recipe(&[&[("variant", s("variant1"))], h].concat())[0].2.clone();
+        let brute = |h: &[(&str, Value)]| {
+            recipe(&[&[("variant", s("variant1"))], h].concat())[0]
+                .2
+                .clone()
+        };
         assert_eq!(brute(&[]), "sprites/monsters/human/variant1");
-        assert_eq!(brute(&[("helmet", s("variant2"))]), "sprites/monsters/human/variant1/helmet_variant2");
-        assert_eq!(recipe(&[("helmet", s("variant2"))])[0].2, "sprites/monsters/human/helmet_variant2");
+        assert_eq!(
+            brute(&[("helmet", s("variant2"))]),
+            "sprites/monsters/human/variant1/helmet_variant2"
+        );
+        assert_eq!(
+            recipe(&[("helmet", s("variant2"))])[0].2,
+            "sprites/monsters/human/helmet_variant2"
+        );
         let rgb = Value::Array([200, 20, 255].map(|v| Value::Int(v)).to_vec());
         let red = recipe(&[("variant", s("<None>")), ("tint", rgb.clone())]);
-        assert_eq!(tint_of_key(&red[0].0), Some([200.0 / 255.0, 20.0 / 255.0, 1.0]));
-        assert_eq!(tint_of_key(&recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())])[0].0), None);
-        let flying = |more: &[(&str, Value)]| recipe(&[&[("monster_type", s("flying"))], more].concat());
-        assert_eq!(flying(&[("helmet", s("variant2")), ("tint", rgb)]), flying(&[]));
+        assert_eq!(
+            tint_of_key(&red[0].0),
+            Some([200.0 / 255.0, 20.0 / 255.0, 1.0])
+        );
+        assert_eq!(
+            tint_of_key(&recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())])[0].0),
+            None
+        );
+        let flying =
+            |more: &[(&str, Value)]| recipe(&[&[("monster_type", s("flying"))], more].concat());
+        assert_eq!(
+            flying(&[("helmet", s("variant2")), ("tint", rgb)]),
+            flying(&[])
+        );
     }
 
     #[test]
