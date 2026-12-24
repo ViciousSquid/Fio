@@ -1,0 +1,46 @@
+{
+  "engine": "rust",
+  "renderer": "Classic",
+  "map": "Office_1970s.json",
+  "seconds": 20.061,
+  "played": true,
+  "view_3d": [
+    1230,
+    714
+  ],
+  "load_s": 0.749,
+  "rss_mb": {
+    "start": 6.523,
+    "loaded": 238.824,
+    "playing": 2049.891,
+    "peak": 2050.352,
+    "timeline": [
+      2046.641,
+      2048.43,
+      2048.973,
+      2048.973,
+      2049.59,
+      2049.879,
+      2049.879,
+      2049.887,
+      2049.891
+    ]
+  },
+  "cpu_cores_total": 3.453,
+  "cpu_cores_by_thread": {
+    "llvmpipe": 3.241,
+    "main": 0.145,
+    "fio-sim": 0.02,
+    "fio-render": 0.019,
+    "fio-bg": 0.014,
+    "WSI swapchain q": 0.013
+  },
+  "ticks_per_s": 59.169,
+  "paints_per_s": 14.356,
+  "paint_ms": {
+    "p50": 64.655,
+    "p95": 78.528,
+    "p99": 85.502,
+    "max": 408.905
+  }
+}

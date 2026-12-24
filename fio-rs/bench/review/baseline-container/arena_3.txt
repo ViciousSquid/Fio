@@ -1,0 +1,10 @@
+
+running 1 test
+   arena  monsters     1 thread          all  speedup  (AI ms per AI tick, 300 ticks; 4 threads)
+    4x12        48        0.045        0.042    1.07x
+    4x64       256        0.210        0.253    0.83x
+    8x64       512        0.591        0.654    0.90x
+   8x128      1024        1.978        1.865    1.06x
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 2.90s
+

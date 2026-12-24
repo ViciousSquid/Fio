@@ -1,0 +1,6 @@
+
+running 1 test
+open 389.2 ms, 9406 brushes
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.43s
+

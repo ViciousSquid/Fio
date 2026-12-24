@@ -1,0 +1,374 @@
+
+running 2 tests
+.Angled_Brush_Test walk 1: median 0.0016 mean 0.0024 p99 0.0138 worst 0.0737 ms
+Angled_Brush_Test walk 4: median 0.0032 mean 0.0046 p99 0.0249 worst 0.2084 ms
+Angled_Brush_Test walk 8: median 0.0027 mean 0.0039 p99 0.0227 worst 0.0660 ms
+Angled_Brush_Test rove 1: median 0.0037 mean 0.0066 p99 0.0319 worst 0.3900 ms
+Angled_Brush_Test rove 4: median 0.0042 mean 0.0074 p99 0.0388 worst 0.4674 ms
+Angled_Brush_Test rove 8: median 0.0036 mean 0.0064 p99 0.0295 worst 0.3717 ms
+Angled_Brush_Test pair 1: median 0.0047 mean 0.0077 p99 0.0360 worst 0.4743 ms
+Angled_Brush_Test pair 4: median 0.0046 mean 0.0074 p99 0.0354 worst 0.3124 ms
+Angled_Brush_Test pair 8: median 0.0046 mean 0.0074 p99 0.0342 worst 0.3574 ms
+BigWorld_streaming_test walk 1: median 0.0085 mean 0.0101 p99 0.1901 worst 1.1553 ms
+BigWorld_streaming_test walk 4: median 0.0086 mean 0.0097 p99 0.1562 worst 1.0199 ms
+BigWorld_streaming_test walk 8: median 0.0071 mean 0.0081 p99 0.1662 worst 0.8539 ms
+BigWorld_streaming_test rove 1: median 0.0138 mean 0.0350 p99 0.4119 worst 4.8899 ms
+BigWorld_streaming_test rove 4: median 0.0169 mean 0.0406 p99 0.5710 worst 3.9197 ms
+BigWorld_streaming_test rove 8: median 0.0134 mean 0.0334 p99 0.4930 worst 3.4637 ms
+BigWorld_streaming_test pair 1: median 0.0215 mean 0.0493 p99 0.4825 worst 5.8178 ms
+BigWorld_streaming_test pair 4: median 0.0212 mean 0.0471 p99 0.5645 worst 3.7640 ms
+BigWorld_streaming_test pair 8: median 0.0184 mean 0.0423 p99 0.5140 worst 3.4339 ms
+Blood_Decal_Demo walk 1: median 0.0017 mean 0.0018 p99 0.0052 worst 0.0359 ms
+Blood_Decal_Demo walk 4: median 0.0021 mean 0.0023 p99 0.0080 worst 0.1935 ms
+Blood_Decal_Demo walk 8: median 0.0021 mean 0.0020 p99 0.0064 worst 0.0500 ms
+Blood_Decal_Demo rove 1: median 0.0018 mean 0.0024 p99 0.0084 worst 0.3142 ms
+Blood_Decal_Demo rove 4: median 0.0019 mean 0.0024 p99 0.0076 worst 0.2995 ms
+Blood_Decal_Demo rove 8: median 0.0021 mean 0.0027 p99 0.0103 worst 0.4336 ms
+Blood_Decal_Demo pair 1: median 0.0026 mean 0.0035 p99 0.0103 worst 0.4907 ms
+Blood_Decal_Demo pair 4: median 0.0021 mean 0.0026 p99 0.0074 worst 0.3141 ms
+Blood_Decal_Demo pair 8: median 0.0027 mean 0.0036 p99 0.0138 worst 0.3430 ms
+DevTest walk 1: median 0.0015 mean 0.0025 p99 0.0235 worst 0.1088 ms
+DevTest walk 4: median 0.0015 mean 0.0022 p99 0.0179 worst 0.0510 ms
+DevTest walk 8: median 0.0025 mean 0.0036 p99 0.0267 worst 0.1201 ms
+DevTest rove 1: median 0.0035 mean 0.0057 p99 0.0316 worst 0.4285 ms
+DevTest rove 4: median 0.0026 mean 0.0046 p99 0.0174 worst 0.5625 ms
+DevTest rove 8: median 0.0027 mean 0.0045 p99 0.0211 worst 0.3074 ms
+DevTest pair 1: median 0.0036 mean 0.0061 p99 0.0306 worst 0.3052 ms
+DevTest pair 4: median 0.0032 mean 0.0055 p99 0.0289 worst 0.2814 ms
+DevTest pair 8: median 0.0036 mean 0.0061 p99 0.0349 worst 0.2970 ms
+Elevator_Test walk 1: median 0.0042 mean 0.0051 p99 0.0184 worst 0.0955 ms
+Elevator_Test walk 4: median 0.0042 mean 0.0050 p99 0.0184 worst 0.0624 ms
+Elevator_Test walk 8: median 0.0042 mean 0.0050 p99 0.0181 worst 0.0622 ms
+Elevator_Test rove 1: median 0.0062 mean 0.0081 p99 0.0437 worst 0.4227 ms
+Elevator_Test rove 4: median 0.0063 mean 0.0083 p99 0.0430 worst 0.4489 ms
+Elevator_Test rove 8: median 0.0056 mean 0.0074 p99 0.0354 worst 0.3647 ms
+Elevator_Test pair 1: median 0.0108 mean 0.0197 p99 0.1319 worst 0.4188 ms
+Elevator_Test pair 4: median 0.0109 mean 0.0186 p99 0.0841 worst 0.4466 ms
+Elevator_Test pair 8: median 0.0108 mean 0.0184 p99 0.0812 worst 0.5650 ms
+Email_Terminals_Test walk 1: median 0.0182 mean 0.0317 p99 0.1447 worst 15.8760 ms
+Email_Terminals_Test walk 4: median 0.0180 mean 0.0284 p99 0.1501 worst 0.5373 ms
+Email_Terminals_Test walk 8: median 0.0188 mean 0.0309 p99 0.1513 worst 0.5373 ms
+Email_Terminals_Test rove 1: median 0.0597 mean 0.1156 p99 0.3162 worst 0.7945 ms
+Email_Terminals_Test rove 4: median 0.0478 mean 0.1021 p99 0.2667 worst 0.6004 ms
+Email_Terminals_Test rove 8: median 0.0439 mean 0.0982 p99 0.2947 worst 0.6033 ms
+Email_Terminals_Test pair 1: median 0.0808 mean 0.2626 p99 0.8961 worst 1.7620 ms
+Email_Terminals_Test pair 4: median 0.1230 mean 0.2904 p99 1.1093 worst 1.6100 ms
+Email_Terminals_Test pair 8: median 0.1087 mean 0.2980 p99 1.1823 worst 1.6934 ms
+Fog_Test walk 1: median 0.0011 mean 0.0013 p99 0.0023 worst 0.0427 ms
+Fog_Test walk 4: median 0.0011 mean 0.0012 p99 0.0019 worst 0.0340 ms
+Fog_Test walk 8: median 0.0017 mean 0.0018 p99 0.0028 worst 0.1213 ms
+Fog_Test rove 1: median 0.0026 mean 0.0037 p99 0.0183 worst 0.3049 ms
+Fog_Test rove 4: median 0.0027 mean 0.0037 p99 0.0134 worst 0.4483 ms
+Fog_Test rove 8: median 0.0023 mean 0.0027 p99 0.0095 worst 0.4484 ms
+Fog_Test pair 1: median 0.0047 mean 0.0058 p99 0.0301 worst 0.5020 ms
+Fog_Test pair 4: median 0.0030 mean 0.0038 p99 0.0154 worst 0.4091 ms
+Fog_Test pair 8: median 0.0029 mean 0.0035 p99 0.0105 worst 0.3949 ms
+Glass_Test walk 1: no Player Start
+
+Glass_Test walk 4: no Player Start
+
+Glass_Test walk 8: no Player Start
+
+Glass_Test rove 1: no Player Start
+
+Glass_Test rove 4: no Player Start
+
+Glass_Test rove 8: no Player Start
+
+Glass_Test pair 1: no Player Start
+
+Glass_Test pair 4: no Player Start
+
+Glass_Test pair 8: no Player Start
+
+Key_Test walk 1: median 0.0016 mean 0.0018 p99 0.0034 worst 0.0546 ms
+Key_Test walk 4: median 0.0012 mean 0.0013 p99 0.0028 worst 0.0786 ms
+Key_Test walk 8: median 0.0020 mean 0.0021 p99 0.0035 worst 0.0995 ms
+Key_Test rove 1: median 0.0019 mean 0.0028 p99 0.0130 worst 0.3068 ms
+Key_Test rove 4: median 0.0025 mean 0.0036 p99 0.0190 worst 0.4186 ms
+Key_Test rove 8: median 0.0017 mean 0.0023 p99 0.0096 worst 0.3095 ms
+Key_Test pair 1: median 0.0026 mean 0.0032 p99 0.0111 worst 0.2825 ms
+Key_Test pair 4: median 0.0025 mean 0.0030 p99 0.0100 worst 0.2984 ms
+Key_Test pair 8: median 0.0024 mean 0.0029 p99 0.0094 worst 0.2793 ms
+Lift_1970s_Test walk 1: median 0.1258 mean 0.1982 p99 0.8533 worst 5.3148 ms
+Lift_1970s_Test walk 4: median 0.1319 mean 0.1972 p99 0.9633 worst 4.5946 ms
+Lift_1970s_Test walk 8: median 0.1463 mean 0.2256 p99 0.9474 worst 4.9470 ms
+Lift_1970s_Test rove 1: median 0.0111 mean 0.0464 p99 0.8009 worst 2.2524 ms
+Lift_1970s_Test rove 4: median 0.0114 mean 0.0469 p99 0.7818 worst 2.2199 ms
+Lift_1970s_Test rove 8: median 0.0086 mean 0.0368 p99 0.6329 worst 1.8224 ms
+Lift_1970s_Test pair 1: median 0.0180 mean 0.0558 p99 0.8292 worst 2.2492 ms
+Lift_1970s_Test pair 4: median 0.0180 mean 0.0570 p99 0.8324 worst 2.3442 ms
+Lift_1970s_Test pair 8: median 0.0178 mean 0.0564 p99 0.8192 worst 2.2967 ms
+Light_Test walk 1: no Player Start
+
+Light_Test walk 4: no Player Start
+
+Light_Test walk 8: no Player Start
+
+Light_Test rove 1: no Player Start
+
+Light_Test rove 4: no Player Start
+
+Light_Test rove 8: no Player Start
+
+Light_Test pair 1: no Player Start
+
+Light_Test pair 4: no Player Start
+
+Light_Test pair 8: no Player Start
+
+MonsterTest walk 1: median 0.0012 mean 0.0020 p99 0.0069 worst 0.1324 ms
+MonsterTest walk 4: median 0.0013 mean 0.0021 p99 0.0074 worst 0.0987 ms
+MonsterTest walk 8: median 0.0010 mean 0.0024 p99 0.0103 worst 0.1723 ms
+MonsterTest rove 1: median 0.0038 mean 0.0051 p99 0.0333 worst 0.3567 ms
+MonsterTest rove 4: median 0.0035 mean 0.0048 p99 0.0294 worst 0.3425 ms
+MonsterTest rove 8: median 0.0039 mean 0.0056 p99 0.0339 worst 0.4709 ms
+MonsterTest pair 1: median 0.0044 mean 0.0057 p99 0.0333 worst 0.4227 ms
+MonsterTest pair 4: median 0.0054 mean 0.0070 p99 0.0357 worst 0.3827 ms
+MonsterTest pair 8: median 0.0053 mean 0.0067 p99 0.0342 worst 0.3926 ms
+Office_1970s walk 1: median 0.0764 mean 0.1235 p99 0.5844 worst 8.0199 ms
+Office_1970s walk 4: median 0.0711 mean 0.1151 p99 0.5637 worst 8.2902 ms
+Office_1970s walk 8: median 0.0580 mean 0.0966 p99 0.4746 worst 7.4319 ms
+Office_1970s rove 1: median 0.1949 mean 0.8099 p99 17.7646 worst 50.4323 ms
+Office_1970s rove 4: median 0.1984 mean 0.8335 p99 17.0725 worst 50.1552 ms
+Office_1970s rove 8: median 0.2144 mean 0.8647 p99 18.3347 worst 50.3471 ms
+Office_1970s pair 1: median 0.7418 mean 1.6713 p99 14.4047 worst 27.8303 ms
+Office_1970s pair 4: median 0.5926 mean 1.4675 p99 12.1024 worst 24.2996 ms
+Office_1970s pair 8: median 0.5930 mean 1.5035 p99 12.5066 worst 23.8766 ms
+Office_Floor walk 1: median 0.0044 mean 0.0044 p99 0.0094 worst 0.1059 ms
+Office_Floor walk 4: median 0.0041 mean 0.0040 p99 0.0083 worst 0.1575 ms
+Office_Floor walk 8: median 0.0053 mean 0.0052 p99 0.0126 worst 0.0771 ms
+Office_Floor rove 1: median 0.0075 mean 0.0144 p99 0.1866 worst 0.5555 ms
+Office_Floor rove 4: median 0.0062 mean 0.0119 p99 0.1556 worst 0.4556 ms
+Office_Floor rove 8: median 0.0063 mean 0.0125 p99 0.1723 worst 0.4984 ms
+Office_Floor pair 1: median 0.0115 mean 0.0181 p99 0.1828 worst 0.5589 ms
+Office_Floor pair 4: median 0.0115 mean 0.0185 p99 0.1855 worst 0.5875 ms
+Office_Floor pair 8: median 0.0117 mean 0.0184 p99 0.1839 worst 0.6241 ms
+Portal_Test walk 1: median 0.0015 mean 0.0019 p99 0.0051 worst 0.2594 ms
+Portal_Test walk 4: median 0.0023 mean 0.0027 p99 0.0072 worst 0.1468 ms
+Portal_Test walk 8: median 0.0016 mean 0.0022 p99 0.0068 worst 0.1928 ms
+Portal_Test rove 1: median 0.0030 mean 0.0038 p99 0.0166 worst 0.3532 ms
+Portal_Test rove 4: median 0.0030 mean 0.0038 p99 0.0178 worst 0.3168 ms
+Portal_Test rove 8: median 0.0030 mean 0.0037 p99 0.0142 worst 0.3501 ms
+Portal_Test pair 1: median 0.0035 mean 0.0043 p99 0.0158 worst 0.3436 ms
+Portal_Test pair 4: median 0.0039 mean 0.0048 p99 0.0165 worst 0.3406 ms
+Portal_Test pair 8: median 0.0066 mean 0.0086 p99 0.0587 worst 0.6919 ms
+Projector_Test walk 1: median 0.0057 mean 0.0059 p99 0.0110 worst 0.0786 ms
+Projector_Test walk 4: median 0.0063 mean 0.0067 p99 0.0157 worst 0.0650 ms
+Projector_Test walk 8: median 0.0062 mean 0.0065 p99 0.0150 worst 0.0656 ms
+Projector_Test rove 1: median 0.0058 mean 0.0090 p99 0.0776 worst 0.4961 ms
+Projector_Test rove 4: median 0.0051 mean 0.0079 p99 0.0684 worst 0.4213 ms
+Projector_Test rove 8: median 0.0066 mean 0.0103 p99 0.0905 worst 0.5073 ms
+Projector_Test pair 1: median 0.0118 mean 0.0158 p99 0.0972 worst 0.5308 ms
+Projector_Test pair 4: median 0.0092 mean 0.0124 p99 0.0755 worst 0.5533 ms
+Projector_Test pair 8: median 0.0091 mean 0.0122 p99 0.0735 worst 0.4367 ms
+Reel_To_Reel_Test walk 1: median 0.0014 mean 0.0017 p99 0.0099 worst 0.0405 ms
+Reel_To_Reel_Test walk 4: median 0.0015 mean 0.0018 p99 0.0106 worst 0.0334 ms
+Reel_To_Reel_Test walk 8: median 0.0014 mean 0.0017 p99 0.0104 worst 0.0387 ms
+Reel_To_Reel_Test rove 1: median 0.0016 mean 0.0023 p99 0.0118 worst 0.2582 ms
+Reel_To_Reel_Test rove 4: median 0.0016 mean 0.0022 p99 0.0100 worst 0.2953 ms
+Reel_To_Reel_Test rove 8: median 0.0015 mean 0.0019 p99 0.0079 worst 0.2450 ms
+Reel_To_Reel_Test pair 1: median 0.0024 mean 0.0030 p99 0.0125 worst 0.2468 ms
+Reel_To_Reel_Test pair 4: median 0.0027 mean 0.0033 p99 0.0123 worst 0.2863 ms
+Reel_To_Reel_Test pair 8: median 0.0022 mean 0.0026 p99 0.0090 worst 0.2626 ms
+Simple_Map_Test walk 1: median 0.0009 mean 0.0010 p99 0.0021 worst 0.0377 ms
+Simple_Map_Test walk 4: median 0.0009 mean 0.0010 p99 0.0020 worst 0.0230 ms
+Simple_Map_Test walk 8: median 0.0016 mean 0.0017 p99 0.0030 worst 0.0470 ms
+Simple_Map_Test rove 1: median 0.0016 mean 0.0021 p99 0.0072 worst 0.3278 ms
+Simple_Map_Test rove 4: median 0.0014 mean 0.0020 p99 0.0081 worst 0.2448 ms
+Simple_Map_Test rove 8: median 0.0018 mean 0.0024 p99 0.0095 worst 0.3177 ms
+Simple_Map_Test pair 1: median 0.0022 mean 0.0028 p99 0.0102 worst 0.2846 ms
+Simple_Map_Test pair 4: median 0.0030 mean 0.0038 p99 0.0161 worst 0.3379 ms
+Simple_Map_Test pair 8: median 0.0022 mean 0.0028 p99 0.0096 worst 0.3385 ms
+Simple_Map_Test_Extended walk 1: median 0.0016 mean 0.0030 p99 0.0260 worst 0.0564 ms
+Simple_Map_Test_Extended walk 4: median 0.0015 mean 0.0028 p99 0.0240 worst 0.0602 ms
+Simple_Map_Test_Extended walk 8: median 0.0017 mean 0.0035 p99 0.0298 worst 0.1362 ms
+Simple_Map_Test_Extended rove 1: median 0.0049 mean 0.0070 p99 0.0385 worst 0.4395 ms
+Simple_Map_Test_Extended rove 4: median 0.0049 mean 0.0070 p99 0.0362 worst 0.4057 ms
+Simple_Map_Test_Extended rove 8: median 0.0052 mean 0.0084 p99 0.0535 worst 1.0158 ms
+Simple_Map_Test_Extended pair 1: median 0.0072 mean 0.0094 p99 0.0442 worst 0.3865 ms
+Simple_Map_Test_Extended pair 4: median 0.0068 mean 0.0091 p99 0.0418 worst 0.4180 ms
+Simple_Map_Test_Extended pair 8: median 0.0070 mean 0.0091 p99 0.0388 worst 0.3806 ms
+Spawner_Test walk 1: median 0.0014 mean 0.0014 p99 0.0029 worst 0.0273 ms
+Spawner_Test walk 4: median 0.0011 mean 0.0013 p99 0.0030 worst 0.1198 ms
+Spawner_Test walk 8: median 0.0011 mean 0.0012 p99 0.0025 worst 0.0384 ms
+Spawner_Test rove 1: median 0.0027 mean 0.0036 p99 0.0185 worst 0.2539 ms
+Spawner_Test rove 4: median 0.0027 mean 0.0036 p99 0.0175 worst 0.2097 ms
+Spawner_Test rove 8: median 0.0035 mean 0.0048 p99 0.0246 worst 0.3255 ms
+Spawner_Test pair 1: median 0.0049 mean 0.0059 p99 0.0251 worst 0.4086 ms
+Spawner_Test pair 4: median 0.0036 mean 0.0044 p99 0.0215 worst 0.2782 ms
+Spawner_Test pair 8: median 0.0031 mean 0.0041 p99 0.0193 worst 0.2153 ms
+Speaker_Test walk 1: median 0.0009 mean 0.0009 p99 0.0013 worst 0.0211 ms
+Speaker_Test walk 4: median 0.0011 mean 0.0012 p99 0.0020 worst 0.0243 ms
+Speaker_Test walk 8: median 0.0009 mean 0.0011 p99 0.0019 worst 0.0276 ms
+Speaker_Test rove 1: median 0.0012 mean 0.0018 p99 0.0067 worst 0.2389 ms
+Speaker_Test rove 4: median 0.0012 mean 0.0018 p99 0.0072 worst 0.2535 ms
+Speaker_Test rove 8: median 0.0012 mean 0.0017 p99 0.0059 worst 0.2280 ms
+Speaker_Test pair 1: median 0.0017 mean 0.0022 p99 0.0066 worst 0.2309 ms
+Speaker_Test pair 4: median 0.0017 mean 0.0022 p99 0.0058 worst 0.2334 ms
+Speaker_Test pair 8: median 0.0017 mean 0.0022 p99 0.0064 worst 0.2313 ms
+Terrain_Stacked_Test walk 1: median 0.0008 mean 0.0014 p99 0.0013 worst 1.9950 ms
+Terrain_Stacked_Test walk 4: median 0.0011 mean 0.0018 p99 0.0031 worst 1.1766 ms
+Terrain_Stacked_Test walk 8: median 0.0008 mean 0.0011 p99 0.0016 worst 0.9947 ms
+Terrain_Stacked_Test rove 1: median 0.0027 mean 0.0044 p99 0.0186 worst 2.5244 ms
+Terrain_Stacked_Test rove 4: median 0.0027 mean 0.0042 p99 0.0181 worst 1.0953 ms
+Terrain_Stacked_Test rove 8: median 0.0026 mean 0.0039 p99 0.0180 worst 0.9143 ms
+Terrain_Stacked_Test pair 1: median 0.0031 mean 0.0050 p99 0.0206 worst 2.3175 ms
+Terrain_Stacked_Test pair 4: median 0.0032 mean 0.0048 p99 0.0210 worst 1.0177 ms
+Terrain_Stacked_Test pair 8: median 0.0031 mean 0.0043 p99 0.0192 worst 0.8524 ms
+Terrain_Test_medium walk 1: median 0.0018 mean 0.0022 p99 0.0031 worst 0.8197 ms
+Terrain_Test_medium walk 4: median 0.0009 mean 0.0010 p99 0.0016 worst 0.2758 ms
+Terrain_Test_medium walk 8: median 0.0009 mean 0.0009 p99 0.0012 worst 0.2464 ms
+Terrain_Test_medium rove 1: median 0.0019 mean 0.0028 p99 0.0077 worst 0.6797 ms
+Terrain_Test_medium rove 4: median 0.0011 mean 0.0018 p99 0.0056 worst 0.2809 ms
+Terrain_Test_medium rove 8: median 0.0011 mean 0.0018 p99 0.0050 worst 0.3314 ms
+Terrain_Test_medium pair 1: median 0.0017 mean 0.0025 p99 0.0067 worst 0.5503 ms
+Terrain_Test_medium pair 4: median 0.0016 mean 0.0024 p99 0.0057 worst 0.3151 ms
+Terrain_Test_medium pair 8: median 0.0017 mean 0.0024 p99 0.0051 worst 0.3289 ms
+Terrain_Test_medium2 walk 1: median 0.0016 mean 0.0031 p99 0.0088 worst 0.9019 ms
+Terrain_Test_medium2 walk 4: median 0.0010 mean 0.0013 p99 0.0022 worst 0.5342 ms
+Terrain_Test_medium2 walk 8: median 0.0011 mean 0.0015 p99 0.0064 worst 0.3577 ms
+Terrain_Test_medium2 rove 1: median 0.0017 mean 0.0028 p99 0.0104 worst 0.8202 ms
+Terrain_Test_medium2 rove 4: median 0.0017 mean 0.0021 p99 0.0060 worst 0.4240 ms
+Terrain_Test_medium2 rove 8: median 0.0011 mean 0.0018 p99 0.0043 worst 0.3790 ms
+Terrain_Test_medium2 pair 1: median 0.0016 mean 0.0024 p99 0.0058 worst 0.5190 ms
+Terrain_Test_medium2 pair 4: median 0.0016 mean 0.0022 p99 0.0051 worst 0.2497 ms
+Terrain_Test_medium2 pair 8: median 0.0016 mean 0.0022 p99 0.0060 worst 0.2710 ms
+Terrain_Test_small walk 1: median 0.0008 mean 0.0011 p99 0.0015 worst 0.5371 ms
+Terrain_Test_small walk 4: median 0.0009 mean 0.0011 p99 0.0018 worst 0.4611 ms
+Terrain_Test_small walk 8: median 0.0008 mean 0.0010 p99 0.0016 worst 0.3381 ms
+Terrain_Test_small rove 1: median 0.0011 mean 0.0020 p99 0.0074 worst 0.7583 ms
+Terrain_Test_small rove 4: median 0.0011 mean 0.0017 p99 0.0070 worst 0.3088 ms
+Terrain_Test_small rove 8: median 0.0011 mean 0.0017 p99 0.0076 worst 0.2977 ms
+Terrain_Test_small pair 1: median 0.0018 mean 0.0025 p99 0.0102 worst 0.4875 ms
+Terrain_Test_small pair 4: median 0.0016 mean 0.0023 p99 0.0091 worst 0.2565 ms
+Terrain_Test_small pair 8: median 0.0023 mean 0.0031 p99 0.0121 worst 0.3890 ms
+Terrain_Test_small2 walk 1: median 0.0013 mean 0.0015 p99 0.0023 worst 0.9326 ms
+Terrain_Test_small2 walk 4: median 0.0009 mean 0.0010 p99 0.0018 worst 0.3691 ms
+Terrain_Test_small2 walk 8: median 0.0011 mean 0.0014 p99 0.0025 worst 0.4791 ms
+Terrain_Test_small2 rove 1: median 0.0018 mean 0.0026 p99 0.0073 worst 1.2341 ms
+Terrain_Test_small2 rove 4: median 0.0012 mean 0.0017 p99 0.0048 worst 0.4313 ms
+Terrain_Test_small2 rove 8: median 0.0011 mean 0.0015 p99 0.0036 worst 0.3784 ms
+Terrain_Test_small2 pair 1: median 0.0018 mean 0.0025 p99 0.0064 worst 1.0502 ms
+Terrain_Test_small2 pair 4: median 0.0015 mean 0.0020 p99 0.0058 worst 0.4935 ms
+Terrain_Test_small2 pair 8: median 0.0014 mean 0.0019 p99 0.0046 worst 0.4494 ms
+Topdown_example walk 1: median 0.0021 mean 0.0044 p99 0.0189 worst 2.2490 ms
+Topdown_example walk 4: median 0.0016 mean 0.0031 p99 0.0149 worst 0.5065 ms
+Topdown_example walk 8: median 0.0022 mean 0.0037 p99 0.0193 worst 0.4275 ms
+Topdown_example rove 1: median 0.0023 mean 0.0034 p99 0.0115 worst 0.8385 ms
+Topdown_example rove 4: median 0.0022 mean 0.0033 p99 0.0107 worst 0.4427 ms
+Topdown_example rove 8: median 0.0022 mean 0.0033 p99 0.0121 worst 0.4646 ms
+Topdown_example pair 1: median 0.0029 mean 0.0041 p99 0.0153 worst 0.8546 ms
+Topdown_example pair 4: median 0.0038 mean 0.0051 p99 0.0199 worst 0.7626 ms
+Topdown_example pair 8: median 0.0030 mean 0.0043 p99 0.0152 worst 0.6083 ms
+Wet_Decal_Test walk 1: median 0.0013 mean 0.0013 p99 0.0023 worst 0.0360 ms
+Wet_Decal_Test walk 4: median 0.0010 mean 0.0010 p99 0.0017 worst 0.0228 ms
+Wet_Decal_Test walk 8: median 0.0010 mean 0.0010 p99 0.0015 worst 0.1079 ms
+Wet_Decal_Test rove 1: median 0.0009 mean 0.0013 p99 0.0049 worst 0.2514 ms
+Wet_Decal_Test rove 4: median 0.0010 mean 0.0013 p99 0.0045 worst 0.2309 ms
+Wet_Decal_Test rove 8: median 0.0009 mean 0.0013 p99 0.0047 worst 0.2601 ms
+Wet_Decal_Test pair 1: median 0.0013 mean 0.0022 p99 0.0097 worst 0.4708 ms
+Wet_Decal_Test pair 4: median 0.0014 mean 0.0019 p99 0.0072 worst 0.2858 ms
+Wet_Decal_Test pair 8: median 0.0016 mean 0.0021 p99 0.0081 worst 0.3260 ms
+_SHOWCASE walk 1: median 0.0025 mean 0.0028 p99 0.0082 worst 0.1268 ms
+_SHOWCASE walk 4: median 0.0032 mean 0.0035 p99 0.0103 worst 0.0516 ms
+_SHOWCASE walk 8: median 0.0032 mean 0.0036 p99 0.0109 worst 0.0888 ms
+_SHOWCASE rove 1: median 0.0052 mean 0.0335 p99 0.2971 worst 0.9485 ms
+_SHOWCASE rove 4: median 0.0052 mean 0.0326 p99 0.2801 worst 0.7217 ms
+_SHOWCASE rove 8: median 0.0052 mean 0.0325 p99 0.2871 worst 0.7101 ms
+_SHOWCASE pair 1: median 0.0097 mean 0.0580 p99 0.3174 worst 0.8850 ms
+_SHOWCASE pair 4: median 0.0093 mean 0.0551 p99 0.2957 worst 0.7822 ms
+_SHOWCASE pair 8: median 0.0083 mean 0.0492 p99 0.2774 worst 0.7246 ms
+button_test walk 1: median 0.0019 mean 0.0021 p99 0.0044 worst 0.0471 ms
+button_test walk 4: median 0.0014 mean 0.0016 p99 0.0035 worst 0.0511 ms
+button_test walk 8: median 0.0016 mean 0.0017 p99 0.0030 worst 0.2108 ms
+button_test rove 1: median 0.0018 mean 0.0030 p99 0.0231 worst 0.2771 ms
+button_test rove 4: median 0.0018 mean 0.0031 p99 0.0218 worst 0.3113 ms
+button_test rove 8: median 0.0024 mean 0.0053 p99 0.0640 worst 0.7424 ms
+button_test pair 1: median 0.0044 mean 0.0069 p99 0.0582 worst 0.4890 ms
+button_test pair 4: median 0.0031 mean 0.0047 p99 0.0281 worst 0.3281 ms
+button_test pair 8: median 0.0033 mean 0.0053 p99 0.0376 worst 0.3876 ms
+conference_room walk 1: median 0.0090 mean 0.0129 p99 0.0457 worst 0.4144 ms
+conference_room walk 4: median 0.0090 mean 0.0130 p99 0.0451 worst 0.1708 ms
+conference_room walk 8: median 0.0086 mean 0.0123 p99 0.0390 worst 0.0737 ms
+conference_room rove 1: median 0.0066 mean 0.0152 p99 0.1134 worst 0.4168 ms
+conference_room rove 4: median 0.0065 mean 0.0150 p99 0.1107 worst 0.4224 ms
+conference_room rove 8: median 0.0069 mean 0.0156 p99 0.1110 worst 0.4190 ms
+conference_room pair 1: median 0.0120 mean 0.0212 p99 0.1253 worst 0.6815 ms
+conference_room pair 4: median 0.0111 mean 0.0197 p99 0.1263 worst 0.4005 ms
+conference_room pair 8: median 0.0120 mean 0.0210 p99 0.1265 worst 0.5727 ms
+dLight2_Test walk 1: median 0.0010 mean 0.0011 p99 0.0018 worst 0.0349 ms
+dLight2_Test walk 4: median 0.0010 mean 0.0011 p99 0.0018 worst 0.0265 ms
+dLight2_Test walk 8: median 0.0012 mean 0.0014 p99 0.0029 worst 0.0391 ms
+dLight2_Test rove 1: median 0.0031 mean 0.0045 p99 0.0207 worst 0.4256 ms
+dLight2_Test rove 4: median 0.0017 mean 0.0029 p99 0.0129 worst 0.2956 ms
+dLight2_Test rove 8: median 0.0016 mean 0.0025 p99 0.0117 worst 0.2594 ms
+dLight2_Test pair 1: median 0.0034 mean 0.0048 p99 0.0222 worst 0.3864 ms
+dLight2_Test pair 4: median 0.0025 mean 0.0038 p99 0.0150 worst 0.9953 ms
+dLight2_Test pair 8: median 0.0028 mean 0.0038 p99 0.0178 worst 0.3007 ms
+dLight_Test walk 1: median 0.0015 mean 0.0015 p99 0.0029 worst 0.0299 ms
+dLight_Test walk 4: median 0.0015 mean 0.0016 p99 0.0028 worst 0.0283 ms
+dLight_Test walk 8: median 0.0015 mean 0.0016 p99 0.0033 worst 0.0708 ms
+dLight_Test rove 1: median 0.0015 mean 0.0021 p99 0.0076 worst 0.3260 ms
+dLight_Test rove 4: median 0.0015 mean 0.0022 p99 0.0081 worst 0.2624 ms
+dLight_Test rove 8: median 0.0016 mean 0.0022 p99 0.0081 worst 0.3153 ms
+dLight_Test pair 1: median 0.0023 mean 0.0029 p99 0.0099 worst 0.2709 ms
+dLight_Test pair 4: median 0.0027 mean 0.0034 p99 0.0115 worst 0.3236 ms
+dLight_Test pair 8: median 0.0023 mean 0.0029 p99 0.0099 worst 0.2721 ms
+gravity_test walk 1: median 0.0057 mean 0.0117 p99 0.0722 worst 0.3451 ms
+gravity_test walk 4: median 0.0046 mean 0.0091 p99 0.0572 worst 0.1065 ms
+gravity_test walk 8: median 0.0045 mean 0.0090 p99 0.0556 worst 0.0944 ms
+gravity_test rove 1: median 0.0225 mean 0.0281 p99 0.1098 worst 0.4405 ms
+gravity_test rove 4: median 0.0219 mean 0.0239 p99 0.0846 worst 0.3811 ms
+gravity_test rove 8: median 0.0216 mean 0.0238 p99 0.0803 worst 0.4292 ms
+gravity_test pair 1: median 0.0186 mean 0.0250 p99 0.0924 worst 0.5410 ms
+gravity_test pair 4: median 0.0178 mean 0.0237 p99 0.0810 worst 0.4600 ms
+gravity_test pair 8: median 0.0183 mean 0.0245 p99 0.0909 worst 0.5530 ms
+gui_control_test walk 1: median 0.0020 mean 0.0022 p99 0.0035 worst 0.3060 ms
+gui_control_test walk 4: median 0.0012 mean 0.0013 p99 0.0023 worst 0.0651 ms
+gui_control_test walk 8: median 0.0012 mean 0.0013 p99 0.0017 worst 0.0526 ms
+gui_control_test rove 1: median 0.0032 mean 0.0037 p99 0.0162 worst 0.4253 ms
+gui_control_test rove 4: median 0.0015 mean 0.0020 p99 0.0089 worst 0.2516 ms
+gui_control_test rove 8: median 0.0024 mean 0.0030 p99 0.0139 worst 0.3980 ms
+gui_control_test pair 1: median 0.0028 mean 0.0033 p99 0.0138 worst 0.3303 ms
+gui_control_test pair 4: median 0.0024 mean 0.0028 p99 0.0104 worst 0.2734 ms
+gui_control_test pair 8: median 0.0048 mean 0.0056 p99 0.0286 worst 0.4543 ms
+gui_screens_test walk 1: median 0.0026 mean 0.0033 p99 0.0095 worst 1.1055 ms
+gui_screens_test walk 4: median 0.0026 mean 0.0031 p99 0.0107 worst 0.2143 ms
+gui_screens_test walk 8: median 0.0021 mean 0.0025 p99 0.0074 worst 0.1458 ms
+gui_screens_test rove 1: median 0.0018 mean 0.0027 p99 0.0124 worst 0.6477 ms
+gui_screens_test rove 4: median 0.0058 mean 0.0071 p99 0.0485 worst 0.6649 ms
+gui_screens_test rove 8: median 0.0021 mean 0.0030 p99 0.0137 worst 0.3679 ms
+gui_screens_test pair 1: median 0.0032 mean 0.0045 p99 0.0227 worst 0.3931 ms
+gui_screens_test pair 4: median 0.0033 mean 0.0042 p99 0.0172 worst 0.3249 ms
+gui_screens_test pair 8: median 0.0040 mean 0.0049 p99 0.0200 worst 0.3427 ms
+physics_test walk 1: median 0.0025 mean 0.0025 p99 0.0054 worst 0.1052 ms
+physics_test walk 4: median 0.0027 mean 0.0029 p99 0.0059 worst 0.0695 ms
+physics_test walk 8: median 0.0021 mean 0.0023 p99 0.0038 worst 0.0477 ms
+physics_test rove 1: median 0.0050 mean 0.0171 p99 0.0558 worst 0.3604 ms
+physics_test rove 4: median 0.0048 mean 0.0168 p99 0.0534 worst 0.3400 ms
+physics_test rove 8: median 0.0055 mean 0.0163 p99 0.0638 worst 0.4806 ms
+physics_test pair 1: median 0.0044 mean 0.0138 p99 0.0426 worst 0.2712 ms
+physics_test pair 4: median 0.0048 mean 0.0140 p99 0.0424 worst 0.3561 ms
+physics_test pair 8: median 0.0045 mean 0.0138 p99 0.0425 worst 0.2595 ms
+portal_test_moving walk 1: median 0.0037 mean 0.0040 p99 0.0098 worst 0.0716 ms
+portal_test_moving walk 4: median 0.0038 mean 0.0044 p99 0.0106 worst 0.0505 ms
+portal_test_moving walk 8: median 0.0038 mean 0.0042 p99 0.0111 worst 0.0634 ms
+portal_test_moving rove 1: median 0.0037 mean 0.0045 p99 0.0171 worst 0.2707 ms
+portal_test_moving rove 4: median 0.0052 mean 0.0063 p99 0.0295 worst 0.5017 ms
+portal_test_moving rove 8: median 0.0034 mean 0.0038 p99 0.0158 worst 0.2579 ms
+portal_test_moving pair 1: median 0.0050 mean 0.0060 p99 0.0251 worst 0.4407 ms
+portal_test_moving pair 4: median 0.0052 mean 0.0058 p99 0.0218 worst 0.5796 ms
+portal_test_moving pair 8: median 0.0040 mean 0.0043 p99 0.0143 worst 0.2819 ms
+splitflap_test walk 1: median 0.0032 mean 0.0033 p99 0.0076 worst 0.1651 ms
+splitflap_test walk 4: median 0.0032 mean 0.0033 p99 0.0076 worst 0.1588 ms
+splitflap_test walk 8: median 0.0040 mean 0.0043 p99 0.0105 worst 0.2581 ms
+splitflap_test rove 1: median 0.0029 mean 0.0039 p99 0.0166 worst 0.2569 ms
+splitflap_test rove 4: median 0.0039 mean 0.0052 p99 0.0224 worst 0.5439 ms
+splitflap_test rove 8: median 0.0058 mean 0.0077 p99 0.0325 worst 0.4666 ms
+splitflap_test pair 1: median 0.0043 mean 0.0056 p99 0.0217 worst 0.4954 ms
+splitflap_test pair 4: median 0.0044 mean 0.0055 p99 0.0220 worst 0.3244 ms
+splitflap_test pair 8: median 0.0044 mean 0.0057 p99 0.0218 worst 0.3413 ms
+.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 52.12s
+

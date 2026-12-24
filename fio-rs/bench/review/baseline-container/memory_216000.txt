@@ -1,0 +1,11 @@
+
+running 2 tests
+test every_map_saved_again ... ok
+test every_map_is_played_alike has been running for over 60 seconds
+Office_1970s rove 4: median 0.3132 mean 1.2768 p99 21.1988 worst 102.1507 ms
+test every_map_is_played_alike ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 277.00s
+
+
+wall 277.0 s, peak resident 185.0 MB

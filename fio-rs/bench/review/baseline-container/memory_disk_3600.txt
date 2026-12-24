@@ -1,0 +1,10 @@
+
+running 1 test
+the far cells are on the disk: true
+Office_1970s rove 4: median 0.2563 mean 1.0803 p99 20.0677 worst 64.5999 ms
+test every_map_is_played_alike ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.78s
+
+
+wall 4.8 s, peak resident 205.2 MB

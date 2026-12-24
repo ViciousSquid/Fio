@@ -1,0 +1,83 @@
+{
+  "engine": "rust",
+  "map": "BigWorld_streaming_test.json",
+  "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan)",
+  "renderer": "Classic",
+  "brushes": 3604,
+  "things": 44,
+  "load_ms": {
+    "median": 188.8,
+    "p95": 216.318,
+    "p99": 216.318,
+    "max": 216.318,
+    "mean": 193.71,
+    "min": 176.011,
+    "n": 3
+  },
+  "load_with_textures_ms": {
+    "median": 188.801,
+    "p95": 216.319,
+    "p99": 216.319,
+    "max": 216.319,
+    "mean": 193.71,
+    "min": 176.012,
+    "n": 3
+  },
+  "save_ms": {
+    "median": 24.113,
+    "p95": 28.124,
+    "p99": 28.124,
+    "max": 28.124,
+    "mean": 22.999,
+    "min": 16.759,
+    "n": 3
+  },
+  "editor_frame_ms": {
+    "median": 15.176,
+    "p95": 18.755,
+    "p99": 20.191,
+    "max": 21.204,
+    "mean": 15.43,
+    "min": 11.635,
+    "n": 120
+  },
+  "editor_frame_cpu_ms": {
+    "median": 1.278,
+    "p95": 1.61,
+    "p99": 2.18,
+    "max": 2.289,
+    "mean": 1.302,
+    "min": 0.899,
+    "n": 120
+  },
+  "draw_2d_ms": {
+    "median": 26.353,
+    "p95": 29.527,
+    "p99": 34.232,
+    "max": 36.398,
+    "mean": 26.289,
+    "min": 22.141,
+    "n": 80
+  },
+  "played": true,
+  "play_tick_ms": {
+    "median": 0.166,
+    "p95": 0.302,
+    "p99": 0.571,
+    "max": 0.638,
+    "mean": 0.189,
+    "min": 0.086,
+    "n": 60
+  },
+  "render_frame_ms": {
+    "median": 57.26,
+    "p95": 72.919,
+    "p99": 76.999,
+    "max": 99.548,
+    "mean": 58.979,
+    "min": 46.35,
+    "n": 60
+  },
+  "rss_end_mb": 1212.406,
+  "rss_peak_mb": 1212.406
+}

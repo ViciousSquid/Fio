@@ -1,0 +1,12 @@
+
+running 1 test
+     n     1 thread          all  speedup  (AI ms per AI tick; 4 threads)
+    16        0.016        0.012    1.25x
+    64        0.041        0.055    0.75x
+   256        0.143        0.166    0.86x
+   512        0.460        0.664    0.69x
+  1024        1.417        1.189    1.19x
+  2048        3.227        2.416    1.34x
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 3.29s
+

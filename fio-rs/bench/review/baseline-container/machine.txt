@@ -1,0 +1,10 @@
+commit 2db7d6ca (the frozen build) + 0018c9f (p99 and worst printed) + play_digest reading pack maps (11a6ce3)
+system Linux 6.18.44-fc-v5705 x86_64, cloud container, nothing else running
+model name	: Intel(R) Xeon(R) Processor @ 2.10GHz
+cores 4 (one thread each)
+MemTotal:       16473148 kB
+graphics: none. Vulkan through llvmpipe (LLVM 20.1.2, 256 bits), drawing on the CPU, under Xvfb 1280x800
+sound device: none
+rustc 1.97.0 (2d8144b78 2026-07-07)
+fio-app bytes 291006320 (release profile as the workspace sets it, with line tables)
+fio-app bytes stripped 41634368

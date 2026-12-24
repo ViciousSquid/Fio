@@ -1,0 +1,17 @@
+
+running 1 test
+the far cells are on the disk: true
+BigWorld_streaming_test walk 1: median 0.0043 mean 0.0125 p99 0.1650 worst 3.3922 ms
+the far cells are on the disk: true
+BigWorld_streaming_test rove 1: median 0.0155 mean 0.0648 p99 2.0270 worst 4.9887 ms
+the far cells are on the disk: true
+BigWorld_streaming_test pair 1: median 0.0209 mean 0.0729 p99 1.9883 worst 4.0413 ms
+the far cells are on the disk: true
+Office_1970s walk 1: median 0.0599 mean 0.1263 p99 0.6940 worst 10.3972 ms
+the far cells are on the disk: true
+Office_1970s rove 1: median 0.2722 mean 1.1235 p99 20.6154 worst 62.9729 ms
+the far cells are on the disk: true
+Office_1970s pair 1: median 0.7677 mean 1.9421 p99 15.8192 worst 42.8519 ms
+.
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 15.57s
+

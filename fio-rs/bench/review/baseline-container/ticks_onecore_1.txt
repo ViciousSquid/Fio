@@ -1,0 +1,17 @@
+
+running 2 tests
+BigWorld_streaming_test walk 1: median 0.0086 mean 0.0105 p99 0.1488 worst 1.2838 ms
+BigWorld_streaming_test rove 1: median 0.0162 mean 0.0407 p99 0.4491 worst 5.9059 ms
+BigWorld_streaming_test pair 1: median 0.0209 mean 0.0457 p99 0.4795 worst 5.6083 ms
+MonsterTest walk 1: median 0.0011 mean 0.0021 p99 0.0064 worst 0.1654 ms
+MonsterTest rove 1: median 0.0039 mean 0.0052 p99 0.0321 worst 0.4132 ms
+MonsterTest pair 1: median 0.0054 mean 0.0068 p99 0.0342 worst 0.3538 ms
+Office_1970s walk 1: median 0.0611 mean 0.0995 p99 0.4849 worst 6.6077 ms
+Office_1970s rove 1: median 0.2062 mean 0.8337 p99 17.6474 worst 56.3135 ms
+Office_1970s pair 1: median 0.6928 mean 1.6056 p99 14.6147 worst 25.5350 ms
+Terrain_Test_medium walk 1: median 0.0010 mean 0.0014 p99 0.0022 worst 0.7263 ms
+Terrain_Test_medium rove 1: median 0.0015 mean 0.0024 p99 0.0069 worst 0.7779 ms
+Terrain_Test_medium pair 1: median 0.0027 mean 0.0034 p99 0.0099 worst 0.6959 ms
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.82s
+

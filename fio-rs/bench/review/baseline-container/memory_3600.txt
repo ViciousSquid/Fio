@@ -1,0 +1,10 @@
+
+running 2 tests
+test every_map_saved_again ... ok
+Office_1970s rove 4: median 0.2152 mean 0.8555 p99 16.5960 worst 75.7585 ms
+test every_map_is_played_alike ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.97s
+
+
+wall 4.0 s, peak resident 176.2 MB

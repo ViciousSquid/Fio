@@ -1,0 +1,43 @@
+
+running 2 tests
+map                                       things   mean ms  worst ms     at   >1 ms ai ms/tick
+Angled_Brush_Test                              4    0.0043     0.439      1       0     0.0001
+BigWorld_streaming_test                       44    0.0124     1.170      0       1     0.0068
+Blood_Decal_Demo                               3    0.0015     0.037      0       0     0.0004
+DevTest                                        6    0.0048     0.064     53       0     0.0001
+Elevator_Test                                 53    0.0066     0.107      0       0     0.0001
+Email_Terminals_Test                         228    0.0721    20.036      0       1     0.0001
+Fog_Test                                       3    0.0012     0.025    326       0     0.0001
+Key_Test                                       7    0.0013     0.021    533       0     0.0001
+Lift_1970s_Test                               38    0.2600     0.759    358       0     0.0002
+MonsterTest                                   19    0.0040     0.285    196       0     0.0015
+.Office_1970s                               10165    0.1328     5.348      0       7     0.0001
+Office_Floor                                 197    0.0046     0.113      0       0     0.0001
+Portal_Test                                    9    0.0023     0.441     93       0     0.0001
+Projector_Test                                72    0.0071     0.091      0       0     0.0001
+Reel_To_Reel_Test                              9    0.0032     0.063      0       0     0.0001
+Simple_Map_Test                                3    0.0012     0.036    330       0     0.0001
+Simple_Map_Test_Extended                      14    0.0032     0.039      0       0     0.0009
+Spawner_Test                                   5    0.0013     0.023    269       0     0.0001
+Speaker_Test                                   3    0.0010     0.022     81       0     0.0000
+Terrain_Stacked_Test                           7    0.0032     1.255      0       1     0.0000
+Terrain_Test_medium                            3    0.0014     0.281      0       0     0.0000
+Terrain_Test_medium2                           3    0.0025     0.622      0       0     0.0001
+Terrain_Test_small                             6    0.0018     0.391      0       0     0.0001
+Terrain_Test_small2                            1    0.0026     0.429      0       0     0.0001
+Topdown_example                               10    0.0042     0.570      0       0     0.0018
+Wet_Decal_Test                                 9    0.0014     0.090    325       0     0.0001
+_SHOWCASE                                     59    0.0013     0.032      0       0     0.0007
+button_test                                    2    0.0019     0.040    564       0     0.0001
+conference_room                               40    0.0131     0.115      6       0     0.0001
+dLight2_Test                                   2    0.0015     0.035     16       0     0.0001
+dLight_Test                                    3    0.0016     0.024    319       0     0.0001
+gravity_test                                  13    0.0224     0.737     73       0     0.0018
+gui_control_test                               5    0.0021     0.065     49       0     0.0001
+gui_screens_test                               7    0.0061     1.271      0       1     0.0001
+physics_test                                   4    0.0018     0.054     44       0     0.0001
+portal_test_moving                             8    0.0038     0.084    584       0     0.0001
+splitflap_test                                 4    0.0047     0.210     90       0     0.0001
+.
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+

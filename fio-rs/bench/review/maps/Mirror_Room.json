@@ -1,0 +1,346 @@
+{
+ "version": 3,
+ "brushes": [
+  {
+   "pos": [
+    0.0,
+    -32.0,
+    0.0
+   ],
+   "size": [
+    1152.0,
+    64.0,
+    1152.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "d249bc7d-3c90-59a2-ada5-b21ce19a521c",
+   "name": "floor"
+  },
+  {
+   "pos": [
+    0.0,
+    352.0,
+    0.0
+   ],
+   "size": [
+    1152.0,
+    64.0,
+    1152.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "a6adb278-28cf-5b00-82a5-dd0166783348",
+   "name": "ceiling"
+  },
+  {
+   "pos": [
+    0.0,
+    160.0,
+    544.0
+   ],
+   "size": [
+    1152.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "tools/mirror.jpg",
+    "south": "tools/mirror.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "f6b0d000-f326-50c4-8f67-1507d919ffda",
+   "name": "mirror wall a"
+  },
+  {
+   "pos": [
+    0.0,
+    160.0,
+    -544.0
+   ],
+   "size": [
+    1152.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "tools/mirror.jpg",
+    "south": "tools/mirror.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "eb5498e1-84cd-5596-893d-41b35ac00a20",
+   "name": "mirror wall b"
+  },
+  {
+   "pos": [
+    544.0,
+    160.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    1024.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "7d093f11-08dc-5711-8dd6-384ed921eefd",
+   "name": "wall east"
+  },
+  {
+   "pos": [
+    -544.0,
+    160.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    1024.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "2ec04a0c-8782-5b8a-a9d7-9eb3bf363080",
+   "name": "wall west"
+  },
+  {
+   "pos": [
+    256.0,
+    160.0,
+    256.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "fbb328f3-a1e1-5b28-a576-3425ee44e1cb",
+   "name": "pillar 1"
+  },
+  {
+   "pos": [
+    -256.0,
+    160.0,
+    256.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "bb1a4a30-b64f-5175-9bfd-72f02ed69cff",
+   "name": "pillar 2"
+  },
+  {
+   "pos": [
+    256.0,
+    160.0,
+    -256.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "6b1d9ca5-893a-5ef9-afab-cdfedddfafd0",
+   "name": "pillar 3"
+  },
+  {
+   "pos": [
+    -256.0,
+    160.0,
+    -256.0
+   ],
+   "size": [
+    64.0,
+    320.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg",
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg"
+   },
+   "is_trigger": false,
+   "id": "f6a8b362-902e-5ebc-a849-15052fe09062",
+   "name": "pillar 4"
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40,
+    -128.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start",
+    "id": "c236adf1-df55-5470-ad6c-6fe7f3acfee9",
+    "primary": true,
+    "angle": 90.0
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    300.0,
+    280.0,
+    300.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light_1",
+    "color": [
+     255,
+     255,
+     220
+    ],
+    "intensity": 1.0,
+    "radius": 640.0,
+    "state": "on",
+    "casts_shadows": true,
+    "id": "981cff36-d7bc-577c-b606-adb4cd56b2b2"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -300.0,
+    280.0,
+    300.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light_2",
+    "color": [
+     255,
+     255,
+     220
+    ],
+    "intensity": 1.0,
+    "radius": 640.0,
+    "state": "on",
+    "casts_shadows": false,
+    "id": "fee6505b-a760-5f32-8d19-4fb8a9e0e70a"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    300.0,
+    280.0,
+    -300.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light_3",
+    "color": [
+     255,
+     255,
+     220
+    ],
+    "intensity": 1.0,
+    "radius": 640.0,
+    "state": "on",
+    "casts_shadows": false,
+    "id": "deeea872-379e-5b5f-bff6-32cab5b6ecce"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -300.0,
+    280.0,
+    -300.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light_4",
+    "color": [
+     255,
+     255,
+     220
+    ],
+    "intensity": 1.0,
+    "radius": 640.0,
+    "state": "on",
+    "casts_shadows": false,
+    "id": "5d6c8d21-f2ce-5d06-a397-fd409f87679b"
+   },
+   "io_connections": []
+  }
+ ],
+ "created": "2026-12-23T00:00:00"
+}
