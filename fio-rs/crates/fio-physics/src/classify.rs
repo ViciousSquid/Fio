@@ -67,7 +67,10 @@ pub fn blocks_player(rec: &Map, passes: u32) -> bool {
 /// The pass mask a record carries without a grid having marked it
 /// (`brush.get('_passes', 0)`).
 pub fn record_passes(rec: &Map) -> u32 {
-    rec.get("_passes").and_then(Value::as_i64).map(|v| v as u32).unwrap_or(0)
+    rec.get("_passes")
+        .and_then(Value::as_i64)
+        .map(|v| v as u32)
+        .unwrap_or(0)
 }
 
 /// How `SpatialGrid.populate` files a brush.
@@ -97,7 +100,11 @@ pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
         return Filing::Skip;
     }
     if t(rec, "is_gravity_volume") {
-        return if kinds::playable(rec) { Filing::Gravity } else { Filing::Skip };
+        return if kinds::playable(rec) {
+            Filing::Gravity
+        } else {
+            Filing::Skip
+        };
     }
     if kinds::is_water_brush(rec) {
         return Filing::Water;
@@ -118,7 +125,11 @@ pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
 
 /// `add_static` refuses these kinds (only `populate` files them).
 pub fn add_static_refuses(rec: &Map) -> bool {
-    t(rec, "is_gravity_volume") || kinds::is_water_brush(rec) || is_mover_or_door(rec) || t(rec, "is_trigger") || is_curve(rec)
+    t(rec, "is_gravity_volume")
+        || kinds::is_water_brush(rec)
+        || is_mover_or_door(rec)
+        || t(rec, "is_trigger")
+        || is_curve(rec)
 }
 
 #[cfg(test)]
@@ -154,7 +165,9 @@ mod tests {
     // test_a_water_textured_brush_is_not_solid
     #[test]
     fn water_texture_is_not_solid() {
-        let r = rec(r#"{"pos": [0,0,0], "size": [64,64,64], "textures": {"top": "assets/textures/Water_Blue.png"}}"#);
+        let r = rec(
+            r#"{"pos": [0,0,0], "size": [64,64,64], "textures": {"top": "assets/textures/Water_Blue.png"}}"#,
+        );
         assert!(!blocks_player(&r, 0));
     }
 
@@ -165,11 +178,20 @@ mod tests {
         assert_eq!(filing(&rec(r#"{"hidden": true}"#), false), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_fog": true}"#), false), Filing::Skip);
         assert_eq!(filing(&rec(r#"{"is_trigger": true}"#), false), Filing::Skip);
-        assert_eq!(filing(&rec(r#"{"is_trigger": true, "is_mover": true}"#), false), Filing::Moving);
-        assert_eq!(filing(&rec(r#"{"is_trigger": true, "is_door": true}"#), false), Filing::Moving);
+        assert_eq!(
+            filing(&rec(r#"{"is_trigger": true, "is_mover": true}"#), false),
+            Filing::Moving
+        );
+        assert_eq!(
+            filing(&rec(r#"{"is_trigger": true, "is_door": true}"#), false),
+            Filing::Moving
+        );
         assert_eq!(filing(&rec(r#"{"is_water": true}"#), false), Filing::Water);
         assert_eq!(filing(&rec(r#"{"is_physics": true}"#), true), Filing::Skip);
-        assert_eq!(filing(&rec(r#"{"is_physics": true}"#), false), Filing::Static);
+        assert_eq!(
+            filing(&rec(r#"{"is_physics": true}"#), false),
+            Filing::Static
+        );
         assert_eq!(filing(&rec(r#"{"patch": {}}"#), false), Filing::Skip);
     }
 }

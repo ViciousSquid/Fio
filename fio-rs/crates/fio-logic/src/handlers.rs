@@ -13,19 +13,29 @@
 
 use fio_json::{Map, Value};
 
-use crate::manager::{authored_flag, set_authored_flag, EntityRef, Handler, HostEvent, IoHost, IoManager, NativeHandler};
-use crate::pystr::{float_to_pyint, py_float_parse, py_int_parse, py_isspace, py_str, py_strip, PyInt};
+use crate::manager::{
+    authored_flag, set_authored_flag, EntityRef, Handler, HostEvent, IoHost, IoManager,
+    NativeHandler,
+};
+use crate::pystr::{
+    float_to_pyint, py_float_parse, py_int_parse, py_isspace, py_str, py_strip, PyInt,
+};
 use crate::store::{object_key, WriteResult};
 use crate::timing::FadeDuration;
-use crate::values::{self, format_value, out_of_range, split_comparison, split_typed_key, Num, StateValue};
+use crate::values::{
+    self, format_value, out_of_range, split_comparison, split_typed_key, Num, StateValue,
+};
 
 type R = Result<(), String>;
 
 fn props(host: &dyn IoHost, e: EntityRef) -> Result<&Map, String> {
-    host.props(e).ok_or_else(|| "entity has no properties".to_string())
+    host.props(e)
+        .ok_or_else(|| "entity has no properties".to_string())
 }
 fn set(host: &mut dyn IoHost, e: EntityRef, key: &str, v: Value) -> R {
-    host.props_mut(e).ok_or_else(|| "entity has no properties".to_string())?.insert(key, v);
+    host.props_mut(e)
+        .ok_or_else(|| "entity has no properties".to_string())?
+        .insert(key, v);
     Ok(())
 }
 fn pop(host: &mut dyn IoHost, e: EntityRef, key: &str) {
@@ -34,7 +44,10 @@ fn pop(host: &mut dyn IoHost, e: EntityRef, key: &str) {
     }
 }
 fn get_truthy(host: &dyn IoHost, e: EntityRef, key: &str) -> bool {
-    host.props(e).and_then(|p| p.get(key)).map(Value::truthy).unwrap_or(false)
+    host.props(e)
+        .and_then(|p| p.get(key))
+        .map(Value::truthy)
+        .unwrap_or(false)
 }
 fn name_of(host: &dyn IoHost, e: EntityRef) -> String {
     match host.props(e).and_then(|p| p.get("name")) {
@@ -51,7 +64,9 @@ pub fn finite(param: &str) -> Option<f64> {
 /// An integer as a JSON value (a Python int may exceed 64 bits).
 fn int_value_from_float(f: f64) -> Value {
     match float_to_pyint(f) {
-        Ok(PyInt::Small(i)) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Value::Int(i as i64),
+        Ok(PyInt::Small(i)) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => {
+            Value::Int(i as i64)
+        }
         _ => Value::BigInt(format!("{:.0}", f.trunc()).into()),
     }
 }
@@ -59,10 +74,15 @@ fn int_value_from_float(f: f64) -> Value {
 /// `int(text)` as a JSON value, keeping a huge integer's digits.
 pub fn int_value_from_text(text: &str) -> Option<Value> {
     match py_int_parse(text)? {
-        PyInt::Small(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => Some(Value::Int(i as i64)),
+        PyInt::Small(i) if i >= i64::MIN as i128 && i <= i64::MAX as i128 => {
+            Some(Value::Int(i as i64))
+        }
         _ => {
             // Normalise the digits the way str(int(text)) would.
-            let t: String = text.chars().filter(|c| !py_isspace(*c) && *c != '_').collect();
+            let t: String = text
+                .chars()
+                .filter(|c| !py_isspace(*c) && *c != '_')
+                .collect();
             let neg = t.starts_with('-');
             let digits: String = t
                 .trim_start_matches(['+', '-'])
@@ -70,7 +90,9 @@ pub fn int_value_from_text(text: &str) -> Option<Value> {
                 .map(|c| char::from(b'0' + crate::pystr::decimal_value(c).unwrap_or(0) as u8))
                 .collect();
             let digits = digits.trim_start_matches('0');
-            Some(Value::BigInt(format!("{}{}", if neg { "-" } else { "" }, digits).into()))
+            Some(Value::BigInt(
+                format!("{}{}", if neg { "-" } else { "" }, digits).into(),
+            ))
         }
     }
 }
@@ -86,24 +108,88 @@ fn split_ws(s: &str) -> Vec<&str> {
 /// Inputs implemented by the host, by type.
 const HOST_INPUTS: &[(&str, &[&str])] = &[
     ("light", &["startpath", "stoppath", "togglepath"]),
-    ("effect", &["settype", "setfiretexture", "setorbtexture", "setcustomgif", "setloop", "setemitter", "explode"]),
+    (
+        "effect",
+        &[
+            "settype",
+            "setfiretexture",
+            "setorbtexture",
+            "setcustomgif",
+            "setloop",
+            "setemitter",
+            "explode",
+        ],
+    ),
     ("door", &["open", "close", "toggle", "stop", "reverse"]),
-    ("mover", &["open", "close", "setposition", "reverse", "followpath", "movetopathnode", "stoppath"]),
+    (
+        "mover",
+        &[
+            "open",
+            "close",
+            "setposition",
+            "reverse",
+            "followpath",
+            "movetopathnode",
+            "stoppath",
+        ],
+    ),
     ("trigger", &["teleport"]),
-    ("gravity", &["enable", "disable", "toggle", "setgravity", "flipgravity", "setstrength", "setblendtime"]),
-    ("speaker", &["playsound", "stopsound", "toggle", "setvolume"]),
+    (
+        "gravity",
+        &[
+            "enable",
+            "disable",
+            "toggle",
+            "setgravity",
+            "flipgravity",
+            "setstrength",
+            "setblendtime",
+        ],
+    ),
+    (
+        "speaker",
+        &["playsound", "stopsound", "toggle", "setvolume"],
+    ),
     (
         "prop",
         &[
-            "explode", "damage", "enable", "disable", "collect", "respawn", "setvalue", "wake", "drop", "startrotate",
-            "stoprotate", "togglerotate", "reverserotate", "setrotatespeed",
+            "explode",
+            "damage",
+            "enable",
+            "disable",
+            "collect",
+            "respawn",
+            "setvalue",
+            "wake",
+            "drop",
+            "startrotate",
+            "stoprotate",
+            "togglerotate",
+            "reverserotate",
+            "setrotatespeed",
         ],
     ),
     ("levelchanger", &["changelevel", "trigger"]),
-    ("logic_camera", &["start", "stop", "pause", "resume", "setspeed", "lookat"]),
+    (
+        "logic_camera",
+        &["start", "stop", "pause", "resume", "setspeed", "lookat"],
+    ),
     ("logic_spawner", &["spawn", "setspawntype"]),
     ("shake", &["shake", "stop"]),
-    ("portal", &["enable", "disable", "toggle", "setcolor", "settarget", "showrim", "hiderim", "setwidth", "setheight"]),
+    (
+        "portal",
+        &[
+            "enable",
+            "disable",
+            "toggle",
+            "setcolor",
+            "settarget",
+            "showrim",
+            "hiderim",
+            "setwidth",
+            "setheight",
+        ],
+    ),
     ("decal", &["settint", "setfont", "settextcolor"]),
 ];
 
@@ -295,9 +381,11 @@ fn light_set_brightness(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef
 fn light_set_color(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     let parts = split_ws(p);
     if parts.len() >= 3 {
-        let (Some(r), Some(g), Some(b)) =
-            (int_value_from_text(parts[0]), int_value_from_text(parts[1]), int_value_from_text(parts[2]))
-        else {
+        let (Some(r), Some(g), Some(b)) = (
+            int_value_from_text(parts[0]),
+            int_value_from_text(parts[1]),
+            int_value_from_text(parts[2]),
+        ) else {
             return Ok(());
         };
         set(host, e, "colour", Value::Array(vec![r, g, b]))?;
@@ -307,7 +395,10 @@ fn light_set_color(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: 
 fn light_shadows_on(host: &dyn IoHost, e: EntityRef) -> bool {
     match host.props(e).and_then(|p| p.get("casts_shadows")) {
         None => false,
-        Some(Value::Str(s)) => matches!(py_strip(s).to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            py_strip(s).to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     }
 }
@@ -416,7 +507,9 @@ fn mover_set_path_target(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
 // ===========================================================================
 
 fn trigger_touch_test(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
-    let Some(inside) = host.player_inside_trigger(e) else { return Ok(()) };
+    let Some(inside) = host.player_inside_trigger(e) else {
+        return Ok(());
+    };
     if inside {
         let pr = props(host, e)?.clone();
         if !io.triggers.claim_once(e, &pr) {
@@ -454,7 +547,13 @@ fn relay_trigger(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &st
         }
         set(host, e, "_relay_fired", Value::Bool(true))?;
     }
-    io.fire_output(host, e, "OnTrigger", if p.is_empty() { None } else { Some(p) }, None);
+    io.fire_output(
+        host,
+        e,
+        "OnTrigger",
+        if p.is_empty() { None } else { Some(p) },
+        None,
+    );
     Ok(())
 }
 fn relay_reset(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
@@ -475,18 +574,41 @@ fn relay_toggle(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &s
     Ok(())
 }
 fn relay_cancel_pending(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
-    let relay_name = host.props(e).and_then(|p| p.get("name")).map(py_str).unwrap_or_default();
+    let relay_name = host
+        .props(e)
+        .and_then(|p| p.get("name"))
+        .map(py_str)
+        .unwrap_or_default();
     // Its own events, by its UUID: another relay of the same name keeps its.
-    let id = host.props(e).and_then(|p| p.get("id")).map(py_str).unwrap_or_default();
+    let id = host
+        .props(e)
+        .and_then(|p| p.get("id"))
+        .map(py_str)
+        .unwrap_or_default();
     let own = |ev: &crate::PendingEvent| {
-        if id.is_empty() || ev.source_id.is_empty() { ev.source_name == relay_name } else { ev.source_id == id }
+        if id.is_empty() || ev.source_id.is_empty() {
+            ev.source_name == relay_name
+        } else {
+            ev.source_id == id
+        }
     };
     let before = io.pending_events().len();
-    let kept: Vec<_> = io.pending_events().iter().filter(|ev| !own(ev)).cloned().collect();
+    let kept: Vec<_> = io
+        .pending_events()
+        .iter()
+        .filter(|ev| !own(ev))
+        .cloned()
+        .collect();
     let cancelled = before - kept.len();
     io.set_pending_events(kept);
     if cancelled > 0 {
-        host.log("IO", &format!("LogicRelay '{}': cancelled {} pending event(s)", relay_name, cancelled));
+        host.log(
+            "IO",
+            &format!(
+                "LogicRelay '{}': cancelled {} pending event(s)",
+                relay_name, cancelled
+            ),
+        );
     }
     Ok(())
 }
@@ -506,14 +628,24 @@ fn id_or_name(p: &Map) -> String {
 }
 
 /// `_gate_evaluate(entity, logic)`: test and fire OnTrigger / OnFalse.
-pub fn gate_evaluate(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef) -> Result<bool, String> {
+pub fn gate_evaluate(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+) -> Result<bool, String> {
     let pr = props(host, e)?;
     let key = id_or_name(pr);
     let name = pr.get("name").map(py_str).unwrap_or_default();
     let id = pr.get("id").map(py_str).unwrap_or_default();
-    let logic_type = pr.get("logic_type").map(py_str).unwrap_or_else(|| "AND".into()).to_uppercase();
+    let logic_type = pr
+        .get("logic_type")
+        .map(py_str)
+        .unwrap_or_else(|| "AND".into())
+        .to_uppercase();
     let active = io.gate_inputs.get(&key).map(|s| s.len()).unwrap_or(0);
-    let expected = host.count_incoming_connections(&name, &id, "Trigger").max(1);
+    let expected = host
+        .count_incoming_connections(&name, &id, "Trigger")
+        .max(1);
     let result = match logic_type.as_str() {
         "AND" => active >= expected,
         "OR" => active > 0,
@@ -521,11 +653,23 @@ pub fn gate_evaluate(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef) ->
         "NAND" => active < expected,
         "NOR" => active == 0,
         _ => {
-            host.log("Error", &format!("LogicGate '{}': unknown type '{}' — treating as OR", name, logic_type));
+            host.log(
+                "Error",
+                &format!(
+                    "LogicGate '{}': unknown type '{}' — treating as OR",
+                    name, logic_type
+                ),
+            );
             active > 0
         }
     };
-    io.fire_output(host, e, if result { "OnTrigger" } else { "OnFalse" }, None, None);
+    io.fire_output(
+        host,
+        e,
+        if result { "OnTrigger" } else { "OnFalse" },
+        None,
+        None,
+    );
     Ok(result)
 }
 
@@ -536,7 +680,13 @@ enum GateMode {
     Flip,
 }
 
-fn gate_signal(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str, mode: GateMode) -> R {
+fn gate_signal(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    p: &str,
+    mode: GateMode,
+) -> R {
     if authored_flag(host.props(e), "disabled", false) {
         return Ok(());
     }
@@ -613,7 +763,12 @@ fn timer_fire(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str)
 }
 fn timer_set_time(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     if let Some(v) = finite(p) {
-        set(host, e, "interval", Value::Float(if v > 0.01 { v } else { 0.01 }))?;
+        set(
+            host,
+            e,
+            "interval",
+            Value::Float(if v > 0.01 { v } else { 0.01 }),
+        )?;
     }
     Ok(())
 }
@@ -657,7 +812,10 @@ fn monster_set_health(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, 
     match finite(p) {
         Some(v) => set(host, e, "health", int_value_from_float(v)),
         None => {
-            host.log("Error", &format!("Monster.SetHealth: bad parameter '{}'", p));
+            host.log(
+                "Error",
+                &format!("Monster.SetHealth: bad parameter '{}'", p),
+            );
             Ok(())
         }
     }
@@ -665,15 +823,31 @@ fn monster_set_health(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, 
 /// `GiveHealth` / `GiveAmmo`: up to what it began with, as a pickup would.
 fn monster_give(host: &mut dyn IoHost, e: EntityRef, p: &str, health: bool) -> R {
     let Some(v) = finite(p) else {
-        host.log("Error", &format!("Monster.Give{}: bad parameter '{p}'", if health { "Health" } else { "Ammo" }));
+        host.log(
+            "Error",
+            &format!(
+                "Monster.Give{}: bad parameter '{p}'",
+                if health { "Health" } else { "Ammo" }
+            ),
+        );
         return Ok(());
     };
-    let (key, default) = if health { ("health", 100) } else { ("ammo", 20) };
+    let (key, default) = if health {
+        ("health", 100)
+    } else {
+        ("ammo", 20)
+    };
     if get_truthy(host, e, "dead") || (!health && !get_truthy(host, e, "limited_ammo")) {
         return Ok(());
     }
-    let full = host.monster_began_with(e).map_or(i64::MAX, |(h, a)| if health { h } else { a });
-    let has = host.props(e).and_then(|p| p.get(key)).and_then(|v| finite(&py_str(v))).map_or(default, |v| v as i64);
+    let full = host
+        .monster_began_with(e)
+        .map_or(i64::MAX, |(h, a)| if health { h } else { a });
+    let has = host
+        .props(e)
+        .and_then(|p| p.get(key))
+        .and_then(|v| finite(&py_str(v)))
+        .map_or(default, |v| v as i64);
     // One over what it began with (SetHealth) loses nothing by it.
     let now = has.saturating_add((v as i64).max(0)).min(full.max(has));
     set(host, e, key, Value::Int(now))
@@ -700,9 +874,18 @@ enum ItemWork {
     Check,
 }
 /// `GiveItem`, `TakeItem` (all it is asked for or nothing), `CheckItem`.
-fn monster_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str, work: ItemWork) -> R {
+fn monster_item(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    p: &str,
+    work: ItemWork,
+) -> R {
     let Some((name, n)) = item_and_count(p) else {
-        host.log("Error", &format!("Monster item: '{p}' is not a name, or a name and a count"));
+        host.log(
+            "Error",
+            &format!("Monster item: '{p}' is not a name, or a name and a count"),
+        );
         return Ok(());
     };
     let Some(has) = host.monster_item(e, name, 0) else {
@@ -735,9 +918,17 @@ fn monster_check_item(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p
     monster_item(io, host, e, p, ItemWork::Check)
 }
 fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
-    let mut health: Option<Value> = if p.is_empty() { None } else { finite(p).map(int_value_from_float) };
+    let mut health: Option<Value> = if p.is_empty() {
+        None
+    } else {
+        finite(p).map(int_value_from_float)
+    };
     if health.is_none() {
-        let id = host.props(e).and_then(|p| p.get("id")).map(py_str).unwrap_or_default();
+        let id = host
+            .props(e)
+            .and_then(|p| p.get("id"))
+            .map(py_str)
+            .unwrap_or_default();
         health = host.monster_spawn_health(&id).map(Value::Int);
     }
     if let Some(h) = health {
@@ -758,7 +949,11 @@ fn monster_respawn(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
         pop(host, e, k);
     }
     let triggered = get_truthy(host, e, "triggered");
-    let wake_on_sight = host.props(e).and_then(|p| p.get("wake_on_sight")).map(Value::truthy).unwrap_or(true);
+    let wake_on_sight = host
+        .props(e)
+        .and_then(|p| p.get("wake_on_sight"))
+        .map(Value::truthy)
+        .unwrap_or(true);
     set(host, e, "awake", Value::Bool(!(triggered || wake_on_sight)))?;
     io.fire_output(host, e, "OnRespawn", None, None);
     Ok(())
@@ -790,7 +985,11 @@ fn brush_toggle_vis(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
     set_authored_flag(host, e, "hidden", !h);
     host.mark_collision_dirty();
     let n = name_of(host, e);
-    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 { "hidden" } else { "visible" };
+    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 {
+        "hidden"
+    } else {
+        "visible"
+    };
     host.log("IO", &format!("Brush '{}' toggled → {}", n, state));
     Ok(())
 }
@@ -801,7 +1000,10 @@ fn brush_set_tint(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
             Some(t) => {
                 set(host, e, "tint", t)?;
             }
-            None => host.log("Error", &format!("SetTint: bad parameter '{}' — expected 'R G B'", p)),
+            None => host.log(
+                "Error",
+                &format!("SetTint: bad parameter '{}' — expected 'R G B'", p),
+            ),
         }
     }
     Ok(())
@@ -817,11 +1019,21 @@ fn set_glow(host: &mut dyn IoHost, e: EntityRef, glowing: bool) -> R {
         set(host, e, "glow_off", Value::Bool(true))?;
     }
     let n = name_of(host, e);
-    let has_glow = matches!(host.props(e).and_then(|p| p.get("shader")), Some(Value::Str(s)) if s == "Glow");
+    let has_glow =
+        matches!(host.props(e).and_then(|p| p.get("shader")), Some(Value::Str(s)) if s == "Glow");
     if !has_glow {
-        host.log("IO", &format!("Brush '{}' has no Glow shader: the glow input shows nothing", n));
+        host.log(
+            "IO",
+            &format!(
+                "Brush '{}' has no Glow shader: the glow input shows nothing",
+                n
+            ),
+        );
     } else {
-        host.log("IO", &format!("Brush '{}' glow {}", n, if glowing { "on" } else { "off" }));
+        host.log(
+            "IO",
+            &format!("Brush '{}' glow {}", n, if glowing { "on" } else { "off" }),
+        );
     }
     Ok(())
 }
@@ -839,7 +1051,11 @@ fn brush_toggle_solid(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, 
     let d = authored_flag(host.props(e), "disabled", false);
     set_authored_flag(host, e, "disabled", !d);
     let n = name_of(host, e);
-    let state = if authored_flag(host.props(e), "disabled", false) { "non-solid" } else { "solid" };
+    let state = if authored_flag(host.props(e), "disabled", false) {
+        "non-solid"
+    } else {
+        "solid"
+    };
     host.log("IO", &format!("Brush '{}' toggled → {}", n, state));
     Ok(())
 }
@@ -866,7 +1082,11 @@ fn thing_toggle_vis(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
         host.wake_physics_body(e);
     }
     let n = name_of(host, e);
-    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 { "hidden" } else { "visible" };
+    let state = if get_truthy(host, e, "hidden") || host.parked(e).0 {
+        "hidden"
+    } else {
+        "visible"
+    };
     host.log("IO", &format!("Entity '{}' toggled → {}", n, state));
     Ok(())
 }
@@ -888,7 +1108,11 @@ fn command_run(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str)
         }
     };
     let cmd = py_strip(&raw).to_string();
-    let n = host.props(e).and_then(|p| p.get("name")).map(py_str).unwrap_or_default();
+    let n = host
+        .props(e)
+        .and_then(|p| p.get("name"))
+        .map(py_str)
+        .unwrap_or_default();
     if cmd.is_empty() {
         host.log("IO", &format!("LogicCommand '{}': no command to run.", n));
         return Ok(());
@@ -896,7 +1120,16 @@ fn command_run(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str)
     let cmd = match cmd.contains(crate::ACTIVATOR_TOKEN) {
         true => {
             let who = io.activator_word(host);
-            cmd.split(' ').map(|w| if w == crate::ACTIVATOR_TOKEN && !who.is_empty() { &who } else { w }).collect::<Vec<_>>().join(" ")
+            cmd.split(' ')
+                .map(|w| {
+                    if w == crate::ACTIVATOR_TOKEN && !who.is_empty() {
+                        &who
+                    } else {
+                        w
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         }
         false => cmd,
     };
@@ -915,15 +1148,25 @@ fn spawner_set_target(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, 
     Ok(())
 }
 fn spawner_int(host: &mut dyn IoHost, e: EntityRef, p: &str, key: &str, low: i64) -> R {
-    let n = host.props(e).and_then(|p| p.get("name")).map(py_str).unwrap_or_default();
+    let n = host
+        .props(e)
+        .and_then(|p| p.get("name"))
+        .map(py_str)
+        .unwrap_or_default();
     let Some(f) = py_float_parse(py_strip(p)) else {
-        host.log("IO", &format!("LogicSpawner '{}': {} needs a number, not '{}'", n, key, p));
+        host.log(
+            "IO",
+            &format!("LogicSpawner '{}': {} needs a number, not '{}'", n, key, p),
+        );
         return Ok(());
     };
     let value = match float_to_pyint(f) {
         Ok(v) => v,
         Err(false) => {
-            host.log("IO", &format!("LogicSpawner '{}': {} needs a number, not '{}'", n, key, p));
+            host.log(
+                "IO",
+                &format!("LogicSpawner '{}': {} needs a number, not '{}'", n, key, p),
+            );
             return Ok(());
         }
         // int(inf) is an OverflowError, which the Python does not catch.
@@ -963,7 +1206,13 @@ fn decal_clear_text(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p
 
 /// `report_state_write(entity, logic, key, ok, changed, stored)`: the
 /// outputs one write implies.
-pub fn report_state_write(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, key: &str, w: &WriteResult) {
+pub fn report_state_write(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    key: &str,
+    w: &WriteResult,
+) {
     if !w.ok {
         io.fire_output(host, e, "OnStoreFull", Some(key), None);
         return;
@@ -973,8 +1222,16 @@ pub fn report_state_write(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
     io.fire_output(host, e, "OnValueSet", Some(&payload), None);
     if w.changed {
         io.fire_output(host, e, "OnValueChanged", Some(&payload), None);
-        let store = host.logic_state(e).map(|s| s.store_name()).unwrap_or_default();
-        host.emit(HostEvent::StateChanged { store, key: key.to_string(), value: stored, entity: Some(e) });
+        let store = host
+            .logic_state(e)
+            .map(|s| s.store_name())
+            .unwrap_or_default();
+        host.emit(HostEvent::StateChanged {
+            store,
+            key: key.to_string(),
+            value: stored,
+            entity: Some(e),
+        });
     }
 }
 
@@ -1006,7 +1263,13 @@ fn state_unstorable(value: &str, value_type: Option<&str>) -> bool {
     out_of_range(&StateValue::Str(value.into()))
 }
 
-fn state_branch(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, result: bool, payload: &str) {
+fn state_branch(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    result: bool,
+    payload: &str,
+) {
     if result {
         io.fire_output(host, e, "OnTrue", Some(payload), None);
         io.fire_output(host, e, "OnCompareTrue", Some(payload), None);
@@ -1026,7 +1289,11 @@ fn state_setvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &s
         report_state_write(io, host, e, &key, &WriteResult::refused());
         return Ok(());
     }
-    let w = host.logic_state(e).ok_or_else(no_store)?.apply_value(&key, &StateValue::Str(value), vt).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .apply_value(&key, &StateValue::Str(value), vt)
+        .checked()?;
     report_state_write(io, host, e, &key, &w);
     Ok(())
 }
@@ -1036,7 +1303,11 @@ fn state_getvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &s
         return Ok(());
     }
     let key = py_strip(p).to_string();
-    let v = host.logic_state(e).ok_or_else(no_store)?.get_value(&key).cloned();
+    let v = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .get_value(&key)
+        .cloned();
     match v.or_else(|| host.live_value(&io.activator_word(host), &key)) {
         None => io.fire_output(host, e, "OnKeyNotFound", Some(&key), None),
         Some(v) => io.fire_output(host, e, "OnValueRead", Some(&format_value(&v)), None),
@@ -1048,7 +1319,10 @@ fn state_compare(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &st
         return Ok(());
     }
     let Some((key, op, expected)) = split_comparison(p) else {
-        host.log("Error", &format!("LogicState.Compare: no operator in '{}'", p));
+        host.log(
+            "Error",
+            &format!("LogicState.Compare: no operator in '{}'", p),
+        );
         return Ok(());
     };
     let (found, result, value) = {
@@ -1056,9 +1330,17 @@ fn state_compare(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &st
         let expected = StateValue::Str(expected);
         let (found, result) = s.compare(&key, op, &expected);
         let value = s.get_value(&key).cloned();
-        let live = if found { None } else { host.live_value(&io.activator_word(host), &key) };
+        let live = if found {
+            None
+        } else {
+            host.live_value(&io.activator_word(host), &key)
+        };
         match live {
-            Some(live) => (true, crate::values::compare(&live, &crate::values::parse(&expected), op), Some(live)),
+            Some(live) => (
+                true,
+                crate::values::compare(&live, &crate::values::parse(&expected), op),
+                Some(live),
+            ),
             None => (found, result, value),
         }
     };
@@ -1107,20 +1389,30 @@ fn state_copyfrom(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &s
     if p.is_empty() {
         return Ok(());
     }
-    if host.logic_state(e).ok_or_else(no_store)?.copy_from(py_strip(p))? {
+    if host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .copy_from(py_strip(p))?
+    {
         io.fire_output(host, e, "OnValueSet", None, None);
     }
     Ok(())
 }
 fn state_copyvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
-    let Some((source, dest)) = p.split_once(',') else { return Ok(()) };
+    let Some((source, dest)) = p.split_once(',') else {
+        return Ok(());
+    };
     let (mut source, dest) = (py_strip(source).to_string(), py_strip(dest).to_string());
     let mut store: Option<String> = None;
     if let Some((s, k)) = source.clone().split_once('.') {
         store = Some(py_strip(s).to_string());
         source = py_strip(k).to_string();
     }
-    let w = host.logic_state(e).ok_or_else(no_store)?.copy_value(&source, &dest, store.as_deref()).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .copy_value(&source, &dest, store.as_deref())
+        .checked()?;
     if !w.ok {
         io.fire_output(host, e, "OnKeyNotFound", Some(&source), None);
         return Ok(());
@@ -1128,7 +1420,14 @@ fn state_copyvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
     report_state_write(io, host, e, &dest, &w);
     Ok(())
 }
-fn state_arith(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str, op: &str, default: i64) -> R {
+fn state_arith(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    p: &str,
+    op: &str,
+    default: i64,
+) -> R {
     if p.is_empty() {
         return Ok(());
     }
@@ -1137,7 +1436,11 @@ fn state_arith(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str,
         Some(t) => values::to_number(&StateValue::Str(t), Num::Int(0)),
         None => Num::Int(default),
     };
-    let w = host.logic_state(e).ok_or_else(no_store)?.arithmetic(&key, op, n).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .arithmetic(&key, op, n)
+        .checked()?;
     report_state_write(io, host, e, &key, &w);
     Ok(())
 }
@@ -1169,21 +1472,32 @@ fn state_decrement(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
         Some(t) => values::to_number(&StateValue::Str(t), Num::Int(1)),
         None => Num::Int(1),
     };
-    let w = host.logic_state(e).ok_or_else(no_store)?.arithmetic(&key, "subtract", n).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .arithmetic(&key, "subtract", n)
+        .checked()?;
     report_state_write(io, host, e, &key, &w);
     Ok(())
 }
 fn state_clamp(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
-    let parts: Vec<String> = if p.is_empty() { Vec::new() } else { p.split(',').map(|s| py_strip(s).to_string()).collect() };
+    let parts: Vec<String> = if p.is_empty() {
+        Vec::new()
+    } else {
+        p.split(',').map(|s| py_strip(s).to_string()).collect()
+    };
     if parts.len() < 3 {
         return Ok(());
     }
-    let w = host.logic_state(e).ok_or_else(no_store)?.clamp(
-        &parts[0],
-        &StateValue::Str(parts[1].clone()),
-        &StateValue::Str(parts[2].clone()),
-    )
-    .checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .clamp(
+            &parts[0],
+            &StateValue::Str(parts[1].clone()),
+            &StateValue::Str(parts[2].clone()),
+        )
+        .checked()?;
     report_state_write(io, host, e, &parts[0], &w);
     Ok(())
 }
@@ -1192,7 +1506,11 @@ fn state_toggle(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str
         return Ok(());
     }
     let key = py_strip(p).to_string();
-    let w = host.logic_state(e).ok_or_else(no_store)?.toggle(&key).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .toggle(&key)
+        .checked()?;
     report_state_write(io, host, e, &key, &w);
     Ok(())
 }
@@ -1210,7 +1528,10 @@ fn state_set_object_value(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
     }
     let sid = state_source_id(io);
     if sid.is_empty() {
-        host.log("Error", "LogicState.SetObjectValue: no firing entity to key on");
+        host.log(
+            "Error",
+            "LogicState.SetObjectValue: no firing entity to key on",
+        );
         return Ok(());
     }
     let (key, value) = state_pair(p);
@@ -1220,7 +1541,11 @@ fn state_set_object_value(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
         report_state_write(io, host, e, &full_key, &WriteResult::refused());
         return Ok(());
     }
-    let w = host.logic_state(e).ok_or_else(no_store)?.set_object_value(&sid, &key, &StateValue::Str(value), vt).checked()?;
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .set_object_value(&sid, &key, &StateValue::Str(value), vt)
+        .checked()?;
     report_state_write(io, host, e, &full_key, &w);
     Ok(())
 }
@@ -1231,19 +1556,33 @@ fn state_get_object_value(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
         return Ok(());
     }
     let key = object_key(&sid, py_strip(p));
-    let v = host.logic_state(e).ok_or_else(no_store)?.get_value(&key).cloned();
+    let v = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .get_value(&key)
+        .cloned();
     match v {
         None => io.fire_output(host, e, "OnKeyNotFound", Some(&key), None),
         Some(v) => io.fire_output(host, e, "OnValueRead", Some(&format_value(&v)), None),
     }
     Ok(())
 }
-fn state_clear_object_state(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
+fn state_clear_object_state(
+    io: &mut IoManager,
+    host: &mut dyn IoHost,
+    e: EntityRef,
+    _p: &str,
+) -> R {
     let sid = state_source_id(io);
     if sid.is_empty() {
         return Ok(());
     }
-    if host.logic_state(e).ok_or_else(no_store)?.clear_object_state(&sid) > 0 {
+    if host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .clear_object_state(&sid)
+        > 0
+    {
         io.fire_output(host, e, "OnValueCleared", Some(&sid), None);
         io.fire_output(host, e, "OnKeyCleared", Some(&sid), None);
     }

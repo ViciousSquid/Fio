@@ -86,8 +86,16 @@ fn told(said: &Said) -> Vec<String> {
 fn tell(host: &mut dyn Host, said: &Said, e: &Event) {
     let at = (host.time() / TICK_DT).round();
     match e {
-        Event::Output { source, output, value, activator } => {
-            say(said, format!("{at} {source}.{output}({value}) by {activator}"));
+        Event::Output {
+            source,
+            output,
+            value,
+            activator,
+        } => {
+            say(
+                said,
+                format!("{at} {source}.{output}({value}) by {activator}"),
+            );
         }
         Event::Key { player, key, down } => say(said, format!("{at} {player} {key} {down}")),
     }
@@ -162,12 +170,23 @@ fn stores_kept_from_another_session_are_there_from_the_start() {
     kept.registry.set("game_notes", notes.clone());
     kept.registry.set("elsewhere", notes);
     let start = |w: &mut World, kept: &crate::index::KeptStores| {
-        PlaySession::start_with_stores(w, &crate::assets::default_project_root(), &mut Default::default(), None, kept).unwrap()
+        PlaySession::start_with_stores(
+            w,
+            &crate::assets::default_project_root(),
+            &mut Default::default(),
+            None,
+            kept,
+        )
+        .unwrap()
     };
     let mut s = start(&mut w, &kept);
     let game = Script {
         start: |h, said| {
-            for (who, key) in [("s-notes", "kills"), ("s-notes", "spawned"), ("s-twin", "kills")] {
+            for (who, key) in [
+                ("s-notes", "kills"),
+                ("s-notes", "spawned"),
+                ("s-twin", "kills"),
+            ] {
                 say(said, format!("{:?}", h.property(who, key)));
             }
         },
@@ -176,9 +195,15 @@ fn stores_kept_from_another_session_are_there_from_the_start() {
     let said = game.said.clone();
     s.game = Some(Box::new(game));
     run(&mut s, &mut w, 1);
-    assert_eq!(told(&said), [r#"Some("3")"#, r#"Some("here")"#, r#"Some("3")"#]);
+    assert_eq!(
+        told(&said),
+        [r#"Some("3")"#, r#"Some("here")"#, r#"Some("3")"#]
+    );
     let left = s.kept_stores(&w);
-    assert!(left.registry.contains("elsewhere"), "one no LogicState of this world shows");
+    assert!(
+        left.registry.contains("elsewhere"),
+        "one no LogicState of this world shows"
+    );
     assert_eq!(left.own["s-notes"].len(), 2);
     // (It took the store as Play began, before the start's output.)
     assert_eq!(left.own["s-twin"].len(), 1);
@@ -199,7 +224,10 @@ fn events_come_in_order_and_what_its_own_calls_raise_a_tick_later() {
         Script {
             start: |h, said| {
                 // The map's start outputs have been.
-                say(said, format!("start {:?} {}", h.property("s-notes", "spawned"), h.time()));
+                say(
+                    said,
+                    format!("start {:?} {}", h.property("s-notes", "spawned"), h.time()),
+                );
                 h.listen("r-relay", "ontrigger");
                 h.listen("r-again", "");
             },
@@ -215,18 +243,43 @@ fn events_come_in_order_and_what_its_own_calls_raise_a_tick_later() {
         },
     );
     run(&mut s, &mut w, 1);
-    assert_eq!(told(&said), ["start Some(\"here\") 0", "tick 1"], "once, before the first tick");
-    let key = |down| Event::Key { player: "!player".into(), key: "jump".into(), down };
+    assert_eq!(
+        told(&said),
+        ["start Some(\"here\") 0", "tick 1"],
+        "once, before the first tick"
+    );
+    let key = |down| Event::Key {
+        player: "!player".into(),
+        key: "jump".into(),
+        down,
+    };
     s.game_events.extend([key(true), key(false)]);
     run(&mut s, &mut w, 1);
-    assert_eq!(told(&said), ["2 !player jump true", "asked", "2 !player jump false", "asked", "tick 2"]);
+    assert_eq!(
+        told(&said),
+        [
+            "2 !player jump true",
+            "asked",
+            "2 !player jump false",
+            "asked",
+            "tick 2"
+        ]
+    );
     s.game_events.push(key(true));
     run(&mut s, &mut w, 1);
     let heard = "3 r-relay.OnTrigger() by r-relay";
     let again = "3 r-again.OnTrigger() by r-relay";
     assert_eq!(
         told(&said),
-        [heard, again, heard, again, "3 !player jump true", "asked", "tick 3"],
+        [
+            heard,
+            again,
+            heard,
+            again,
+            "3 !player jump true",
+            "asked",
+            "tick 3"
+        ],
         "in the order they were asked for, before what came later"
     );
     // An output nobody listens to is not kept.
@@ -285,7 +338,11 @@ fn what_it_writes_lands_in_order_and_stop_takes_it_back() {
         ]
     );
     let r = w.things.ids.iter().position(|i| &**i == "m-near").unwrap();
-    assert_eq!(w.things.props[r].get("health"), Some(&Value::Float(41.5)), "a number stays one");
+    assert_eq!(
+        w.things.props[r].get("health"),
+        Some(&Value::Float(41.5)),
+        "a number stays one"
+    );
     s.stop(&mut w);
     assert_eq!(w.to_level(), before);
 }
@@ -301,14 +358,32 @@ fn it_sees_what_is_there() {
                 say(said, h.find("logic_state").join(" "));
                 say(said, h.find("player").join(" "));
                 say(said, h.find("").len().to_string());
-                say(said, format!("{:?} {:?}", h.position("m-far"), h.position("b-wall")));
-                say(said, format!("{:?} {:?}", h.position("!player9"), h.position("gone")));
+                say(
+                    said,
+                    format!("{:?} {:?}", h.position("m-far"), h.position("b-wall")),
+                );
+                say(
+                    said,
+                    format!("{:?} {:?}", h.position("!player9"), h.position("gone")),
+                );
                 say(said, format!("{:?}", h.value("m-near", "distance:m-far")));
                 say(said, format!("{:?}", h.value("m-near", "sees:m-far")));
-                say(said, format!("{:?} {:?}", h.value("gone", "ground"), h.value("m-near", "nearest:logic_relay")));
+                say(
+                    said,
+                    format!(
+                        "{:?} {:?}",
+                        h.value("gone", "ground"),
+                        h.value("m-near", "nearest:logic_relay")
+                    ),
+                );
                 let mut ray = |from, to, ignore: &str| {
                     let hit = h.ray(from, to, ignore);
-                    say(said, hit.map_or("clear".into(), |r| format!("{} {:.2} {:.1?}", r.what, r.distance, r.at)));
+                    say(
+                        said,
+                        hit.map_or("clear".into(), |r| {
+                            format!("{} {:.2} {:.1?}", r.what, r.distance, r.at)
+                        }),
+                    );
                 };
                 let eye = [100.0, 96.0, 0.0];
                 ray(eye, [1000.0, 96.0, 0.0], "");
@@ -342,8 +417,14 @@ fn it_sees_what_is_there() {
             "None Some(\"r-relay\")",
         ]
     );
-    let what: Vec<&str> = told[9..].iter().map(|l| l.split(' ').next().unwrap()).collect();
-    assert_eq!(what, ["m-near", "b-wall", "m-near", "m-far", "!player", "clear", "b-floor", "clear", "clear"]);
+    let what: Vec<&str> = told[9..]
+        .iter()
+        .map(|l| l.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        what,
+        ["m-near", "b-wall", "m-near", "m-far", "!player", "clear", "b-floor", "clear", "clear"]
+    );
     assert_eq!(told[10], "b-wall 392.00 [492.0, 96.0, 0.0]");
     assert_eq!(told[15], "b-floor 300.00 [0.0, 0.0, 900.0]");
 }
@@ -353,12 +434,23 @@ fn a_ray_meets_slopes_and_terrain_where_they_are() {
     use fio_game::Host as _;
     let mut w = world("");
     let mut s = PlaySession::start(&mut w).unwrap();
-    let ground = fio_physics::inputs::FlatTerrain { height: 37.0, solid: true };
+    let ground = fio_physics::inputs::FlatTerrain {
+        height: 37.0,
+        solid: true,
+    };
     s.grid.set_terrain(Some(Arc::new(ground)));
-    let mut h = super::Host { s: &mut s, world: &mut w };
-    let hit = h.ray([0.0, 337.0, 900.0], [400.0, -63.0, 900.0], "").unwrap();
+    let mut h = super::Host {
+        s: &mut s,
+        world: &mut w,
+    };
+    let hit = h
+        .ray([0.0, 337.0, 900.0], [400.0, -63.0, 900.0], "")
+        .unwrap();
     assert_eq!(hit.what, "");
-    assert!((hit.at[0] - 300.0).abs() < 1e-3 && (hit.at[1] - 37.0).abs() < 1e-3, "{hit:?}");
+    assert!(
+        (hit.at[0] - 300.0).abs() < 1e-3 && (hit.at[1] - 37.0).abs() < 1e-3,
+        "{hit:?}"
+    );
     // Under it, going up: the ground has one side.
     assert!(h.ray([0.0, 10.0, 900.0], [0.0, 90.0, 900.0], "").is_none());
     s.stop(&mut w);
@@ -370,7 +462,10 @@ fn a_ray_meets_slopes_and_terrain_where_they_are() {
         plane([0, -1, 0], 64.0),
         plane([0, 0, 1], 64.0),
         plane([0, 0, -1], 64.0),
-        format!(r#"{{"n":[{r},{r},0],"d":0.0}}"#, r = std::f64::consts::FRAC_1_SQRT_2),
+        format!(
+            r#"{{"n":[{r},{r},0],"d":0.0}}"#,
+            r = std::f64::consts::FRAC_1_SQRT_2
+        ),
     ];
     let text = format!(
         r#"{{"version":5,"brushes":[{{"id":"wedge","pos":[0,64,0],"size":[128,128,128],"geometry":{{"planes":[{}]}}}}],
@@ -379,10 +474,16 @@ fn a_ray_meets_slopes_and_terrain_where_they_are() {
     );
     let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
     let mut s = PlaySession::start(&mut w).unwrap();
-    let mut h = super::Host { s: &mut s, world: &mut w };
+    let mut h = super::Host {
+        s: &mut s,
+        world: &mut w,
+    };
     let hit = h.ray([32.0, 300.0, 0.0], [32.0, -10.0, 0.0], "").unwrap();
     assert_eq!(hit.what, "wedge");
-    assert!((hit.at[1] - 32.0).abs() < 0.01, "on the slope, not on its box: {hit:?}");
+    assert!(
+        (hit.at[1] - 32.0).abs() < 0.01,
+        "on the slope, not on its box: {hit:?}"
+    );
 }
 
 #[test]
@@ -393,7 +494,9 @@ fn it_walks_a_monster_by_its_own_body() {
         Script {
             tick: |h, said, n| {
                 assert!(h.walk("m-near", 1.0, 0.0, 120.0));
-                assert!(!h.walk("m-near", f64::NAN, 0.0, 120.0) && !h.walk("m-near", 1.0, 0.0, -1.0));
+                assert!(
+                    !h.walk("m-near", f64::NAN, 0.0, 120.0) && !h.walk("m-near", 1.0, 0.0, -1.0)
+                );
                 if n == 1 || n == 60 {
                     say(said, format!("{:.0}", h.position("m-near").unwrap()[0]));
                 }
@@ -404,7 +507,10 @@ fn it_walks_a_monster_by_its_own_body() {
     run(&mut s, &mut w, 60);
     let at: Vec<f64> = told(&said).iter().map(|l| l.parse().unwrap()).collect();
     // The wall's near side is at 492, and it goes no further than its body.
-    assert!(at[0] > 300.0 && at[0] < 310.0 && at[1] > 380.0 && at[1] < 492.0, "{at:?}");
+    assert!(
+        at[0] > 300.0 && at[0] < 310.0 && at[1] > 380.0 && at[1] < 492.0,
+        "{at:?}"
+    );
 }
 
 #[test]
@@ -415,7 +521,13 @@ fn a_command_goes_by_the_maps_gate() {
         Script {
             tick: |h, said, n| {
                 if n == 1 {
-                    for line in ["give !player ammo 5", " QUIT now", "bind x quit", "", "message hello"] {
+                    for line in [
+                        "give !player ammo 5",
+                        " QUIT now",
+                        "bind x quit",
+                        "",
+                        "message hello",
+                    ] {
                         say(said, h.command(line).to_string());
                     }
                 }
@@ -425,7 +537,11 @@ fn a_command_goes_by_the_maps_gate() {
     );
     run(&mut s, &mut w, 2);
     assert_eq!(told(&said), ["true", "false", "false", "false", "true"]);
-    assert_eq!(s.gameplay.state.console_commands, ["give !player ammo 5", "message hello"], "a LogicCommand's queue");
+    assert_eq!(
+        s.gameplay.state.console_commands,
+        ["give !player ammo 5", "message hello"],
+        "a LogicCommand's queue"
+    );
 }
 
 #[test]
@@ -447,12 +563,18 @@ fn a_fault_is_told_once_and_the_world_goes_on() {
     let log = s.take_game_log();
     assert_eq!(log[0], ("Game", "hello".to_string()));
     assert_eq!(log[1].0, "Error");
-    assert!(log[1].1.contains("game/game.wasm") && log[1].1.contains("unreachable"), "{log:?}");
+    assert!(
+        log[1].1.contains("game/game.wasm") && log[1].1.contains("unreachable"),
+        "{log:?}"
+    );
     assert_eq!((log.len(), s.ticks), (2, 5));
     s.fire_input(&mut w, "relay", "Trigger", "");
     run(&mut s, &mut w, 1);
     assert!(told(&said).is_empty() && s.gameplay.state.heard.is_none() && s.game_events.is_empty());
-    assert!(game_part(&save(&mut s, &w)).is_none(), "one that has stopped saves nothing");
+    assert!(
+        game_part(&save(&mut s, &w)).is_none(),
+        "one that has stopped saves nothing"
+    );
 }
 
 #[test]
@@ -495,7 +617,13 @@ fn there_is_a_most_that_can_be_listened_to() {
 #[test]
 fn it_is_called_while_the_level_is_over_too() {
     let mut w = world("");
-    let (mut s, said) = play(&mut w, Script { tick: |_, said, n| say(said, n.to_string()), ..script() });
+    let (mut s, said) = play(
+        &mut w,
+        Script {
+            tick: |_, said, n| say(said, n.to_string()),
+            ..script()
+        },
+    );
     run(&mut s, &mut w, 1);
     let change = crate::io_host::LevelChange {
         target_map: None,
@@ -503,7 +631,11 @@ fn it_is_called_while_the_level_is_over_too() {
         generate: false,
         generator_params: None,
     };
-    let over = crate::interact::LevelCompleteUi { change, title: "", button_text: "" };
+    let over = crate::interact::LevelCompleteUi {
+        change,
+        title: "",
+        button_text: "",
+    };
     s.gameplay.state.level_complete_ui = Some(over);
     run(&mut s, &mut w, 2);
     assert_eq!(told(&said), ["1", "2", "3"]);
@@ -523,7 +655,14 @@ fn busy() -> Script {
             }
             let from = h.position(who).unwrap();
             let hit = h.ray(from, [-300.0, 20.0 + n as f64, 40.0], who);
-            say(said, format!("{n} {who} {hit:?} {:?} {}", h.value(who, "sees:player"), h.time()));
+            say(
+                said,
+                format!(
+                    "{n} {who} {hit:?} {:?} {}",
+                    h.value(who, "sees:player"),
+                    h.time()
+                ),
+            );
         },
         ..script()
     }
@@ -532,7 +671,9 @@ fn busy() -> Script {
 fn crowd() -> String {
     let one = |i: usize| {
         let (x, z) = (200 + 60 * (i % 20), 100 * (i / 20) as i64 - 900);
-        format!(r#",{{"type":"monster","pos":[{x},96,{z}],"properties":{{"name":"c{i}","id":"c{i}","health":70}}}}"#)
+        format!(
+            r#",{{"type":"monster","pos":[{x},96,{z}],"properties":{{"name":"c{i}","id":"c{i}","health":70}}}}"#
+        )
     };
     (0..200).map(one).collect()
 }
@@ -548,7 +689,10 @@ fn a_save_gives_it_back_where_it_was() {
     told(&said);
     run(&mut s, &mut w, 6);
     let on = told(&said);
-    assert!(on.iter().any(|l| l.starts_with("7 r-again.OnTrigger")), "{on:?}");
+    assert!(
+        on.iter().any(|l| l.starts_with("7 r-again.OnTrigger")),
+        "{on:?}"
+    );
 
     // Into the same session, and into another.
     load(&mut s, &mut w, &kept);
@@ -591,7 +735,13 @@ fn saves_load_with_and_without_a_game() {
     run(&mut s, &mut w, 1);
     assert!(told(&said).last().unwrap().starts_with("6 "));
     s.stop(&mut w);
-    let (mut s, said) = play(&mut w, Script { start: |_, said| say(said, "start"), ..script() });
+    let (mut s, said) = play(
+        &mut w,
+        Script {
+            start: |_, said| say(said, "start"),
+            ..script()
+        },
+    );
     load(&mut s, &mut w, &without);
     run(&mut s, &mut w, 1);
     assert_eq!(told(&said), ["start"]);
@@ -603,7 +753,10 @@ fn the_same_whatever_the_core_count() {
         let mut w = world(&crowd());
         let (mut s, said) = play(&mut w, busy());
         run(&mut s, &mut w, 60);
-        (told(&said), fio_json::dumps_compact(&Value::Object(save(&mut s, &w))))
+        (
+            told(&said),
+            fio_json::dumps_compact(&Value::Object(save(&mut s, &w))),
+        )
     };
     let one = fio_par::with_threads(1, play_it);
     let many = fio_par::with_threads(4, play_it);
@@ -627,7 +780,9 @@ fn a_game_that_asks_for_nothing_changes_nothing() {
         }
         run(&mut s, &mut w, 60);
         let mut save = save(&mut s, &w);
-        let rust = save.get_mut("runtime").and_then(|r| r.as_object_mut()?.get_mut("rust")?.as_object_mut());
+        let rust = save
+            .get_mut("runtime")
+            .and_then(|r| r.as_object_mut()?.get_mut("rust")?.as_object_mut());
         assert_eq!(rust.unwrap().remove("game").is_some(), game);
         let sounds = format!("{:?} {:?}", s.take_sounds(), s.monsters.combat);
         (fio_json::dumps_compact(&Value::Object(save)), sounds)
@@ -638,8 +793,14 @@ fn a_game_that_asks_for_nothing_changes_nothing() {
 #[test]
 fn what_streaming_has_put_away_answers_as_if_it_were_here() {
     let far = |i: i64| {
-        let props = format!(r#"{{"type":"monster","name":"f{i}","id":"f{i}","health":{}}}"#, 50 + i);
-        format!(r#",{{"type":"monster","pos":[{},96,0],"properties":{props}}}"#, 6000 + 512 * i)
+        let props = format!(
+            r#"{{"type":"monster","name":"f{i}","id":"f{i}","health":{}}}"#,
+            50 + i
+        );
+        format!(
+            r#",{{"type":"monster","pos":[{},96,0],"properties":{props}}}"#,
+            6000 + 512 * i
+        )
     };
     let more = format!(
         r#",{{"type":"BigWorld","pos":[0,0,0],"properties":{{"type":"BigWorld","name":"big","id":"big","activation_radius":1024.0,"deactivation_radius":1280.0}}}}{}"#,
@@ -656,10 +817,31 @@ fn what_streaming_has_put_away_answers_as_if_it_were_here() {
                     }
                     say(said, h.find("monster").join(" "));
                     say(said, format!("{:?}", h.position("f3")));
-                    say(said, format!("{:?} {:?}", h.property("f3", "health"), h.property("f3", "hidden")));
+                    say(
+                        said,
+                        format!(
+                            "{:?} {:?}",
+                            h.property("f3", "health"),
+                            h.property("f3", "hidden")
+                        ),
+                    );
                     say(said, format!("{:?}", h.value("f4", "distance:f5")));
-                    say(said, format!("{} {:?}", h.set_property("f6", "health", "7"), h.property("f6", "health")));
-                    say(said, format!("{} {:?}", h.set_property("f6", "hidden", "true"), h.property("f6", "hidden")));
+                    say(
+                        said,
+                        format!(
+                            "{} {:?}",
+                            h.set_property("f6", "health", "7"),
+                            h.property("f6", "health")
+                        ),
+                    );
+                    say(
+                        said,
+                        format!(
+                            "{} {:?}",
+                            h.set_property("f6", "hidden", "true"),
+                            h.property("f6", "hidden")
+                        ),
+                    );
                     say(said, h.input("f7", "Kill", "").to_string());
                 },
                 ..script()
@@ -681,7 +863,10 @@ fn what_streaming_has_put_away_answers_as_if_it_were_here() {
         (told(&said), saved)
     };
     let (here, away) = (play_it(false), play_it(true));
-    assert_eq!(here.0[2], r#"Some("53") None"#, "as the map has it, not as parked");
+    assert_eq!(
+        here.0[2], r#"Some("53") None"#,
+        "as the map has it, not as parked"
+    );
     assert_eq!(here.0, away.0);
     assert!(here.1 == away.1);
 }
@@ -720,7 +905,9 @@ fn kept_whole(bytes: usize) {
     let mut seed = 5u64;
     let state: Vec<u8> = (0..bytes)
         .map(|_| {
-            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             (seed >> 56) as u8
         })
         .collect();
@@ -732,14 +919,20 @@ fn kept_whole(bytes: usize) {
     s.game = Some(Box::new(Keeper(state, said.clone())));
     run(&mut s, &mut w, 2);
     let dir = std::env::temp_dir().join(format!("fio-game-saves-{bytes}-{}", std::process::id()));
-    for mode in [doc::SAVE_MODE_FULL, doc::SAVE_MODE_DELTA, doc::SAVE_MODE_BOTH, doc::WORLD_MODE_BIGWORLD] {
+    for mode in [
+        doc::SAVE_MODE_FULL,
+        doc::SAVE_MODE_DELTA,
+        doc::SAVE_MODE_BOTH,
+        doc::WORLD_MODE_BIGWORLD,
+    ] {
         let ms = |t: std::time::Instant| format!("{:.1} ms", t.elapsed().as_secs_f64() * 1e3);
         let path = dir.join(format!("{mode}.fiosave"));
         let big = mode == doc::WORLD_MODE_BIGWORLD;
         let t = std::time::Instant::now();
         let mut identity = None;
         let (full, changed) = if big {
-            let ((full, base, id), kept) = s.capture_apart(|s| s.capture_cells(&w, "m.json", "2026-12-23T10:00:00"));
+            let ((full, base, id), kept) =
+                s.capture_apart(|s| s.capture_cells(&w, "m.json", "2026-12-23T10:00:00"));
             identity = Some(id);
             ((full, kept), base)
         } else {
@@ -750,7 +943,10 @@ fn kept_whole(bytes: usize) {
         let (mut full, kept) = full;
         kept.put_in(&mut full);
         let encoded = ms(t);
-        assert!(game_part(&full) == game_part(&save(&mut s, &w)), "as when it is not kept apart");
+        assert!(
+            game_part(&full) == game_part(&save(&mut s, &w)),
+            "as when it is not kept apart"
+        );
         let t = std::time::Instant::now();
         let made = match &identity {
             Some(id) => doc::bigworld_save(full, &changed, id.clone()),
@@ -759,7 +955,11 @@ fn kept_whole(bytes: usize) {
         doc::write(&path, &made).unwrap();
         let written = ms(t);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches(r#""state": ""#).count(), 1, "{mode}: written once");
+        assert_eq!(
+            text.matches(r#""state": ""#).count(),
+            1,
+            "{mode}: written once"
+        );
         assert!(text.len() > bytes / 3 * 4 && text.len() < bytes / 3 * 4 + 200_000);
         let t = std::time::Instant::now();
         let read = doc::read(&path).unwrap();
@@ -798,8 +998,16 @@ fn a_damaged_part_of_a_save_is_said_and_the_world_goes_on() {
     let (mut s, said) = play(&mut w, busy());
     run(&mut s, &mut w, 3);
     let mut kept = save(&mut s, &w);
-    let game = kept.get_mut("runtime").and_then(|r| r.as_object_mut()?.get_mut("rust")?.as_object_mut()?.get_mut("game"));
-    game.unwrap().as_object_mut().unwrap().insert("state", Value::Str("%%%%".into()));
+    let game = kept.get_mut("runtime").and_then(|r| {
+        r.as_object_mut()?
+            .get_mut("rust")?
+            .as_object_mut()?
+            .get_mut("game")
+    });
+    game.unwrap()
+        .as_object_mut()
+        .unwrap()
+        .insert("state", Value::Str("%%%%".into()));
     told(&said);
     load(&mut s, &mut w, &kept);
     run(&mut s, &mut w, 1);
@@ -823,8 +1031,14 @@ impl Game for Judge {
     }
     fn tick(&mut self, h: &mut dyn Host, _: f64) {
         if (h.time() / TICK_DT).round() == 3.0 {
-            say(&self.said, format!("own {}", h.input("p-own", "Explode", "")));
-            say(&self.said, format!("left {:?}", h.property("m-awake", "health")));
+            say(
+                &self.said,
+                format!("own {}", h.input("p-own", "Explode", "")),
+            );
+            say(
+                &self.said,
+                format!("left {:?}", h.property("m-awake", "health")),
+            );
         }
     }
     fn event(&mut self, _: &mut dyn Host, e: &Event) {
@@ -862,34 +1076,65 @@ fn it_is_asked_about_hits_but_not_about_those_of_its_own_calls() {
             r#",{{"type":"prop_physics","pos":[{x},40,60],"properties":{{"type":"prop_physics","name":"{id}","id":"{id}","explosive":true,"explosion_damage":30,"explosion_radius":200.0,"explosion_force":0.0,"burn_time":0.0,"debris":0,"scorch":false}}}}"#
         )
     };
-    let more = barrel("p-own", 300) 
+    let more = barrel("p-own", 300)
         + r#",{"type":"monster","pos":[300,96,0],"properties":{"name":"awake","id":"m-awake","health":70,"wake_on_sight":false,"triggered":true}}"#;
     for fault_at in [0, 1] {
         let mut w = world(&more);
         let mut s = PlaySession::start(&mut w).unwrap();
         let said = Said::default();
-        s.game = Some(Box::new(Judge { said: said.clone(), fault_at, asked: 0, fault: None }));
+        s.game = Some(Box::new(Judge {
+            said: said.clone(),
+            fault_at,
+            asked: 0,
+            fault: None,
+        }));
         run(&mut s, &mut w, 2);
         told(&said);
         run(&mut s, &mut w, 2);
         let now = told(&said);
         assert_eq!(now[0], "own true");
-        assert!(now[1].starts_with("left Some(") && now[1] != r#"left Some("70")"#, "it was hurt, {now:?}");
-        assert!(!now.iter().any(|l| l.starts_with("asked")), "in the middle of its own call: {now:?}");
+        assert!(
+            now[1].starts_with("left Some(") && now[1] != r#"left Some("70")"#,
+            "it was hurt, {now:?}"
+        );
+        assert!(
+            !now.iter().any(|l| l.starts_with("asked")),
+            "in the middle of its own call: {now:?}"
+        );
         assert!(s.game.is_some());
         // Another's blow, between ticks, by the same way.
-        let near = w.things.handle(w.things.ids.iter().position(|i| &**i == "m-awake").unwrap());
-        s.hurt_monster(&mut w, near, 5, fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody));
+        let near = w
+            .things
+            .handle(w.things.ids.iter().position(|i| &**i == "m-awake").unwrap());
+        s.hurt_monster(
+            &mut w,
+            near,
+            5,
+            fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody),
+        );
         run(&mut s, &mut w, 2);
         let now = told(&said);
-        assert_eq!(now.iter().filter(|l| *l == "asked m-awake command").count(), 1, "{now:?}");
+        assert_eq!(
+            now.iter().filter(|l| *l == "asked m-awake command").count(),
+            1,
+            "{now:?}"
+        );
         let game = s.game.as_ref().expect("given back");
         assert_eq!(game.running(), fault_at == 0);
         let log = s.take_game_log();
         assert_eq!(log.len(), fault_at, "told once: {log:?}");
-        s.hurt_monster(&mut w, near, 5, fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody));
+        s.hurt_monster(
+            &mut w,
+            near,
+            5,
+            fio_ai::blow::Blow::new("command", fio_ai::blow::By::Nobody),
+        );
         run(&mut s, &mut w, 2);
-        assert_eq!(told(&said).is_empty(), fault_at == 1, "one that stopped is not asked");
+        assert_eq!(
+            told(&said).is_empty(),
+            fault_at == 1,
+            "one that stopped is not asked"
+        );
         assert!(s.take_game_log().is_empty());
     }
 }
@@ -926,12 +1171,21 @@ fn events_with_long_values_are_bounded_too() {
     let one = format!(r#"["notes","onlong","{long}",""]"#);
     assert!(save.contains(&one));
     save = save.replacen(&one, &vec![one.as_str(); 200].join(","), 1);
-    load(&mut s, &mut w, fio_json::parse(&save).unwrap().as_object().unwrap());
+    load(
+        &mut s,
+        &mut w,
+        fio_json::parse(&save).unwrap().as_object().unwrap(),
+    );
     assert!(size(&s) > 1_000_000 && size(&s) <= 4 << 20, "{}", size(&s));
     // And they are told of again once those have been.
     run(&mut s, &mut w, 1);
     run(&mut s, &mut w, 1);
-    s.gameplay.state.heard.as_mut().unwrap().push("notes", "onlong", Some("short"), String::new());
+    s.gameplay
+        .state
+        .heard
+        .as_mut()
+        .unwrap()
+        .push("notes", "onlong", Some("short"), String::new());
     s.hear_outputs();
     assert_eq!(s.game_events.len(), 1);
 }
@@ -947,9 +1201,19 @@ fn a_clock_from_a_spoilt_save_goes_on() {
     let save = fio_json::dumps_compact(&Value::Object(save(&mut s, &w)));
     let clock = r#""game":{"ticks":1,"#;
     assert!(save.contains(clock));
-    for ticks in ["-1", "-9223372036854775808", "9223372036854775807", "1e300", "\"x\""] {
+    for ticks in [
+        "-1",
+        "-9223372036854775808",
+        "9223372036854775807",
+        "1e300",
+        "\"x\"",
+    ] {
         let spoilt = save.replacen(clock, &format!(r#""game":{{"ticks":{ticks},"#), 1);
-        load(&mut s, &mut w, fio_json::parse(&spoilt).unwrap().as_object().unwrap());
+        load(
+            &mut s,
+            &mut w,
+            fio_json::parse(&spoilt).unwrap().as_object().unwrap(),
+        );
         told(&said);
         run(&mut s, &mut w, 1);
         run(&mut s, &mut w, 1);
@@ -967,7 +1231,10 @@ fn a_list_of_everything_is_no_longer_than_it_may_be() {
     w.things.ids.extend((0..extra).map(|_| one.clone()));
     w.things.kind.extend((0..extra).map(|_| kind.clone()));
     let (mut s, _) = play(&mut w, script());
-    let mut host = crate::game_host::Host { s: &mut s, world: &mut w };
+    let mut host = crate::game_host::Host {
+        s: &mut s,
+        world: &mut w,
+    };
     assert_eq!(host.find("").len(), fio_game::limits::FOUND);
     assert_eq!(host.find("monster").len(), fio_game::limits::FOUND);
 }
@@ -977,8 +1244,21 @@ fn a_list_of_everything_is_no_longer_than_it_may_be() {
 fn a_count_is_what_a_find_would_find() {
     let mut w = world("");
     let (mut s, _) = play(&mut w, script());
-    let mut host = crate::game_host::Host { s: &mut s, world: &mut w };
-    for kind in ["", "_", "brush", "BRUSH", "monster", "Logic_State", "logicstate", "player", "nothing"] {
+    let mut host = crate::game_host::Host {
+        s: &mut s,
+        world: &mut w,
+    };
+    for kind in [
+        "",
+        "_",
+        "brush",
+        "BRUSH",
+        "monster",
+        "Logic_State",
+        "logicstate",
+        "player",
+        "nothing",
+    ] {
         assert_eq!(host.count(kind), host.find(kind).len(), "{kind}");
     }
     assert!(host.count("") > 3);
@@ -1000,7 +1280,10 @@ fn a_game_reads_neither_the_engines_own_keys_nor_the_projects_path() {
         host.listen("notes", "OnTold");
         for key in ["_kept", "icon", "words", "many", "plain"] {
             say(said, format!("{key}: {:?}", host.property("l-lamp", key)));
-            say(said, format!("{key}: {:?}", host.value("l-lamp", &format!("prop:{key}"))));
+            say(
+                said,
+                format!("{key}: {:?}", host.value("l-lamp", &format!("prop:{key}"))),
+            );
         }
     };
     game.event = tell;
@@ -1008,12 +1291,25 @@ fn a_game_reads_neither_the_engines_own_keys_nor_the_projects_path() {
     s.root = root.clone();
     run(&mut s, &mut w, 1);
     let expected = [
-        "_kept: None", "_kept: None", "icon: Some(\"assets/a.png\")", "icon: Some(\"assets/a.png\")", "words: Some(\"see b\")",
-        "words: Some(\"see b\")", "many: Some(\"[\\\"c\\\"]\")", "many: None", "plain: Some(\"assets/d.png\")", "plain: Some(\"assets/d.png\")",
+        "_kept: None",
+        "_kept: None",
+        "icon: Some(\"assets/a.png\")",
+        "icon: Some(\"assets/a.png\")",
+        "words: Some(\"see b\")",
+        "words: Some(\"see b\")",
+        "many: Some(\"[\\\"c\\\"]\")",
+        "many: None",
+        "plain: Some(\"assets/d.png\")",
+        "plain: Some(\"assets/d.png\")",
     ];
     assert_eq!(told(&said), expected);
     // Nor with what a wire brings.
-    s.gameplay.state.heard.as_mut().unwrap().push("notes", "ontold", Some(&format!("{at}/e.png")), String::new());
+    s.gameplay.state.heard.as_mut().unwrap().push(
+        "notes",
+        "ontold",
+        Some(&format!("{at}/e.png")),
+        String::new(),
+    );
     run(&mut s, &mut w, 1);
     assert_eq!(told(&said), ["2 notes.ontold(e.png) by "]);
     std::fs::remove_dir_all(&root).unwrap();

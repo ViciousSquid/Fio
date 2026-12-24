@@ -57,7 +57,9 @@ const CENTRE_KEY: &str = "_centre";
 
 /// The middle of the brush in `row`, whose record is away.
 pub(crate) fn centre_away(world: &World, row: usize) -> [f64; 3] {
-    let kept = world.brushes.records[row].get(CENTRE_KEY).and_then(Value::as_vec3);
+    let kept = world.brushes.records[row]
+        .get(CENTRE_KEY)
+        .and_then(Value::as_vec3);
     kept.unwrap_or(world.brushes.pos[row].to_array())
 }
 
@@ -332,7 +334,11 @@ fn add_cutscenes(names: &mut Names, root: &Path) {
     let files: Vec<Box<str>> = names
         .words
         .iter()
-        .filter(|w| w.len() > 5 && w.get(w.len() - 5..).is_some_and(|e| e.eq_ignore_ascii_case(".json")))
+        .filter(|w| {
+            w.len() > 5
+                && w.get(w.len() - 5..)
+                    .is_some_and(|e| e.eq_ignore_ascii_case(".json"))
+        })
         .cloned()
         .collect();
     for f in files {
@@ -555,7 +561,9 @@ impl Paging {
         for (i, (to, p)) in ahead.iter_mut().zip(players).enumerate() {
             let (px, pz) = (p[0], p[2]);
             *to = [px, pz, px, pz];
-            let Some([x, z]) = self.last.get(i) else { continue };
+            let Some([x, z]) = self.last.get(i) else {
+                continue;
+            };
             let (vx, vz) = (
                 (px - x) / crate::session::TICK_DT,
                 (pz - z) / crate::session::TICK_DT,
@@ -767,7 +775,8 @@ impl Paging {
                     let b = fio_geometry::placement::authored_box(rec, solver);
                     let centre = [b[0], b[1], b[2]];
                     if world.brushes.pos[r].to_array() != centre {
-                        stand_in.insert(CENTRE_KEY, Value::Array(centre.map(Value::Float).to_vec()));
+                        stand_in
+                            .insert(CENTRE_KEY, Value::Array(centre.map(Value::Float).to_vec()));
                     }
                     world.page_out_brush(h, stand_in).map(|rec| (rec, None))
                 }
@@ -916,8 +925,16 @@ impl Paging {
             v.get("id")?.as_str().map(String::from)
         };
         // (The map's ids were put right as it opened; the file's may not be.)
-        let has = |d: &Value| d.get(key).and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| id_of(v).as_deref() == Some(&*id)));
-        if let Some(level) = doc.as_mut().filter(|d| !has(d)).and_then(Value::as_object_mut) {
+        let has = |d: &Value| {
+            d.get(key)
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|v| id_of(v).as_deref() == Some(&*id)))
+        };
+        if let Some(level) = doc
+            .as_mut()
+            .filter(|d| !has(d))
+            .and_then(Value::as_object_mut)
+        {
             fio_world::ids::mend(level);
         }
         let saved = doc

@@ -61,7 +61,10 @@ impl Gameplay {
         // The log lines cost a format per output: only for who reads them.
         io.debug_enabled = world.log_io;
         io.explain = world.log_io;
-        let mut state = GameState { log: world.log_io.then(Vec::new), ..GameState::default() };
+        let mut state = GameState {
+            log: world.log_io.then(Vec::new),
+            ..GameState::default()
+        };
         state.monster_spawn_health = monster_spawn_health(world);
         state.movers.init(world, solver);
         state.brush_cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
@@ -447,10 +450,7 @@ mod tests {
         let mut s = PlaySession::start(&mut w).unwrap();
         step(&mut s, &mut w, true);
         assert_eq!(s.players.hud.hud_message, "Need");
-        assert_eq!(
-            s.players.hud.hud_key_name.as_deref(),
-            Some("red")
-        );
+        assert_eq!(s.players.hud.hud_key_name.as_deref(), Some("red"));
         assert_eq!(s.gameplay.state.movers.doors[0].code, CLOSED);
         s.players.keys.insert("red".into());
         step(&mut s, &mut w, true);
@@ -527,12 +527,7 @@ mod tests {
         }
         assert!(shown);
         step(&mut s, &mut w, true);
-        let ui = s
-            .gameplay
-            .state
-            .level_complete_ui
-            .clone()
-            .unwrap();
+        let ui = s.gameplay.state.level_complete_ui.clone().unwrap();
         assert_eq!(ui.change.target_map.as_deref(), Some("maps/NextMap.json"));
         assert_eq!(ui.change.destination_spawn, "");
         // The screen freezes the player.
@@ -587,7 +582,10 @@ mod tests {
         s.fire_input(&mut w, "leaf", "Close", "");
         for _ in 0..180 {
             step(&mut s, &mut w, false);
-            assert!((s.players.body.pos.x + 64.0).abs() < 0.5 && (s.players.body.pos.z - 208.0).abs() < 0.5);
+            assert!(
+                (s.players.body.pos.x + 64.0).abs() < 0.5
+                    && (s.players.body.pos.z - 208.0).abs() < 0.5
+            );
         }
         assert_eq!(code(&s), OPEN);
         // Out of the doorway, it closes.

@@ -586,7 +586,8 @@ impl GuiRuntime {
         for (carrier, face, u, v, (file, volume)) in bursts {
             use crate::sounds::{Play, SoundRequest};
             // (On the screen, it is heard as the player's own.)
-            let flat = Self::layout(cx.world, carrier, &face).is_some_and(crate::gui_on_screen::is_on_screen);
+            let flat = Self::layout(cx.world, carrier, &face)
+                .is_some_and(crate::gui_on_screen::is_on_screen);
             let frame = if flat {
                 None
             } else {
@@ -603,8 +604,15 @@ impl GuiRuntime {
 
     /// The motion of the split-flap board that is element `index` of
     /// `carrier`'s `face` (`None` before its first tick).
-    pub fn board(&self, carrier: ObjectRef, face: &str, index: usize) -> Option<&splitflap::BoardMotion> {
-        self.boards.get(&(carrier, face.to_string(), index)).map(|b| &b.motion)
+    pub fn board(
+        &self,
+        carrier: ObjectRef,
+        face: &str,
+        index: usize,
+    ) -> Option<&splitflap::BoardMotion> {
+        self.boards
+            .get(&(carrier, face.to_string(), index))
+            .map(|b| &b.motion)
     }
 
     /// `brushes()`: the world's GUI carriers, found again when the world's
@@ -625,7 +633,8 @@ impl GuiRuntime {
                     self.carriers.push(ObjectRef::Thing(world.things.handle(r)));
                 }
             }
-            self.on_screen.follow(world, &self.carriers, self.carriers_key);
+            self.on_screen
+                .follow(world, &self.carriers, self.carriers_key);
         }
         &self.carriers
     }
@@ -884,7 +893,11 @@ impl GuiRuntime {
     /// `_beep_on_new_button(previous, current)`: a gentle beep as the
     /// cursor comes onto a usable button -- one it was not on the tick
     /// before (a greyed-out button stays silent; a list row never beeps).
-    pub(crate) fn beep_on_new_button(cx: &mut Cx<'_>, previous: Option<&Focus>, current: Option<&Focus>) {
+    pub(crate) fn beep_on_new_button(
+        cx: &mut Cx<'_>,
+        previous: Option<&Focus>,
+        current: Option<&Focus>,
+    ) {
         let Some(cur) = current else { return };
         let Some(hit) = cur.hit else { return };
         if hit.1 >= 0 {
@@ -948,8 +961,7 @@ impl GuiRuntime {
             let layout = Self::layout(cx.world, f.carrier, &f.face).cloned();
             match layout {
                 Some(l) if gui::key_needed(&l).is_some() && gui::full_image(&l).is_none() => {
-                    let has = gui::key_needed(&l)
-                        .is_some_and(|k| cx.players.keys.contains(&k));
+                    let has = gui::key_needed(&l).is_some_and(|k| cx.players.keys.contains(&k));
                     cx.players.gui.prompt = has.then_some(UNLOCK_PROMPT);
                     aimed_lock = Some((f, has));
                 }
@@ -1175,7 +1187,6 @@ impl GuiRuntime {
         }
         true
     }
-
 }
 
 /// `eye` moved toward `pose` by `s` (0..1), the turn the short way round.
@@ -1711,7 +1722,9 @@ mod play_tests {
                 .unwrap();
             let h = w.brushes.handle(r);
             let layout = |w: &World| {
-                gui::layout_for(w.brushes.record(h).unwrap(), "north").unwrap().clone()
+                gui::layout_for(w.brushes.record(h).unwrap(), "north")
+                    .unwrap()
+                    .clone()
             };
             let mut locked = layout(&w);
             locked.insert(gui::NEEDS_KEY, Value::Bool(true));
@@ -1992,7 +2005,10 @@ mod play_tests {
         step(&mut s, &mut w, shoot.clone());
         assert_eq!(door(&s, &w, "Door_A"), OPENING, "the press is the screen's");
         assert!(s.gui_focus().unwrap().pressed);
-        assert_eq!(s.players.arms.shots, 0, "no shot while a screen takes the click");
+        assert_eq!(
+            s.players.arms.shots, 0,
+            "no shot while a screen takes the click"
+        );
         s.players.body.angle += 1.5;
         for _ in 0..40 {
             step(&mut s, &mut w, TickInput::default());
@@ -2055,7 +2071,12 @@ mod play_tests {
         assert_eq!(door(&s, &w, "Door_A"), CLOSED);
         s.fire_input(&mut w, "Control_Panel", "GuiOn", "");
         // An image over the whole screen: nothing under it to press.
-        s.fire_input(&mut w, "Control_Panel", "ShowGuiImage", "effects/fire01.gif");
+        s.fire_input(
+            &mut w,
+            "Control_Panel",
+            "ShowGuiImage",
+            "effects/fire01.gif",
+        );
         step(&mut s, &mut w, TickInput::default());
         step(&mut s, &mut w, use_key());
         assert_eq!(s.players.gui.focus.as_ref().map(|f| f.hit), Some(None));
@@ -2084,11 +2105,14 @@ mod play_tests {
     fn a_zoom_screen_asks_to_be_used_then_holds_the_player_until_tab() {
         let mut w = world(true);
         let mut s = PlaySession::start(&mut w).unwrap();
-        s.set_gui_view(0, ViewShape {
-            aspect: 16.0 / 9.0,
-            fov_y: std::f64::consts::FRAC_PI_2,
-            height_px: 720.0,
-        });
+        s.set_gui_view(
+            0,
+            ViewShape {
+                aspect: 16.0 / 9.0,
+                fov_y: std::f64::consts::FRAC_PI_2,
+                height_px: 720.0,
+            },
+        );
         step(&mut s, &mut w, TickInput::default());
         aim_at(&mut s, DOOR_BUTTON);
         step(&mut s, &mut w, TickInput::default());

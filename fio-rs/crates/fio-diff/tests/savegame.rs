@@ -804,8 +804,12 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     let mut a = Play::start("BigWorld_streaming_test");
     a.play(1, 60);
     let parked = |w: &World| {
-        (0..w.things.len()).filter(|&r| w.things.is_parked(r)).count()
-            + (0..w.brushes.len()).filter(|&r| w.brushes.is_parked(r)).count()
+        (0..w.things.len())
+            .filter(|&r| w.things.is_parked(r))
+            .count()
+            + (0..w.brushes.len())
+                .filter(|&r| w.brushes.is_parked(r))
+                .count()
     };
     assert!(parked(&a.world) > 100, "{}", parked(&a.world));
     let save = through_text(&a.full());
@@ -876,8 +880,13 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     b.load(save);
     // (Parked, hidden by its own record.)
     let of = |w: &World| {
-        let r = (0..w.things.len()).find(|&r| *w.things.ids[r] == *far).expect("there");
-        (w.things.is_parked(r), w.things.props[r].get("hidden").cloned())
+        let r = (0..w.things.len())
+            .find(|&r| *w.things.ids[r] == *far)
+            .expect("there");
+        (
+            w.things.is_parked(r),
+            w.things.props[r].get("hidden").cloned(),
+        )
     };
     assert_eq!(of(&b.world), (true, Some(Value::Bool(true))));
     let r = b
@@ -889,7 +898,11 @@ fn a_streamed_map_saves_what_is_parked_as_it_was() {
     let at = b.world.things.pos[r.expect("there")];
     b.session.players.body.pos = fio_math::Vec3::new(at.x as f32, at.y as f32 + 200.0, at.z as f32);
     b.play(61, 90);
-    assert_eq!(of(&b.world), (false, Some(Value::Bool(true))), "its cell is in");
+    assert_eq!(
+        of(&b.world),
+        (false, Some(Value::Bool(true))),
+        "its cell is in"
+    );
 }
 
 const WORLD: &str = "BigWorld_streaming_test";

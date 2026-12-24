@@ -40,8 +40,14 @@ fn thing(kind: &str, name: &str, id: &str, conns: Vec<Value>) -> Value {
     // A thing record carries its outputs beside `properties`.
     obj(&[
         ("type", s(kind)),
-        ("pos", Value::Array(vec![Value::Int(300), Value::Int(160), Value::Int(-400)])),
-        ("properties", obj(&[("type", s(kind)), ("name", s(name)), ("id", s(id))])),
+        (
+            "pos",
+            Value::Array(vec![Value::Int(300), Value::Int(160), Value::Int(-400)]),
+        ),
+        (
+            "properties",
+            obj(&[("type", s(kind)), ("name", s(name)), ("id", s(id))]),
+        ),
         ("io_connections", Value::Array(conns)),
     ])
 }
@@ -88,30 +94,56 @@ fn a_renamed_target_still_receives_its_connection() {
     // The connection was authored when the target was called "door_relay";
     // it has since been renamed. A decoy now carries the old name.
     let doc = with_things(vec![
-        thing("logic_relay", "button", "11111111-0000-4000-8000-000000000001", vec![conn(
-            "OnTrigger",
-            "door_relay",
+        thing(
+            "logic_relay",
+            "button",
+            "11111111-0000-4000-8000-000000000001",
+            vec![conn(
+                "OnTrigger",
+                "door_relay",
+                "11111111-0000-4000-8000-000000000002",
+                "Disable",
+            )],
+        ),
+        thing(
+            "logic_relay",
+            "vault_relay",
             "11111111-0000-4000-8000-000000000002",
-            "Disable",
-        )]),
-        thing("logic_relay", "vault_relay", "11111111-0000-4000-8000-000000000002", vec![]),
-        thing("logic_relay", "door_relay", "11111111-0000-4000-8000-000000000003", vec![]),
+            vec![],
+        ),
+        thing(
+            "logic_relay",
+            "door_relay",
+            "11111111-0000-4000-8000-000000000003",
+            vec![],
+        ),
     ]);
     let w = fire(&doc, "button");
-    assert!(disabled(&w, "11111111-0000-4000-8000-000000000002"), "the renamed target, found by its UUID");
-    assert!(!disabled(&w, "11111111-0000-4000-8000-000000000003"), "the decoy holding the old name is left alone");
+    assert!(
+        disabled(&w, "11111111-0000-4000-8000-000000000002"),
+        "the renamed target, found by its UUID"
+    );
+    assert!(
+        !disabled(&w, "11111111-0000-4000-8000-000000000003"),
+        "the decoy holding the old name is left alone"
+    );
 }
 
 #[test]
 fn a_connection_without_an_id_falls_back_to_the_name() {
     let doc = with_things(vec![
-        thing("logic_relay", "button", "22222222-0000-4000-8000-000000000001", vec![conn(
-            "OnTrigger",
+        thing(
+            "logic_relay",
+            "button",
+            "22222222-0000-4000-8000-000000000001",
+            vec![conn("OnTrigger", "door_relay", "", "Disable")],
+        ),
+        thing(
+            "logic_relay",
             "door_relay",
-            "",
-            "Disable",
-        )]),
-        thing("logic_relay", "door_relay", "22222222-0000-4000-8000-000000000002", vec![]),
+            "22222222-0000-4000-8000-000000000002",
+            vec![],
+        ),
     ]);
     let w = fire(&doc, "button");
     assert!(disabled(&w, "22222222-0000-4000-8000-000000000002"));
@@ -122,13 +154,23 @@ fn a_dangling_id_falls_back_to_the_name() {
     // The target's id no longer exists (e.g. the object was deleted and
     // re-made); Python then resolves by name.
     let doc = with_things(vec![
-        thing("logic_relay", "button", "33333333-0000-4000-8000-000000000001", vec![conn(
-            "OnTrigger",
+        thing(
+            "logic_relay",
+            "button",
+            "33333333-0000-4000-8000-000000000001",
+            vec![conn(
+                "OnTrigger",
+                "door_relay",
+                "33333333-0000-4000-8000-00000000dead",
+                "Disable",
+            )],
+        ),
+        thing(
+            "logic_relay",
             "door_relay",
-            "33333333-0000-4000-8000-00000000dead",
-            "Disable",
-        )]),
-        thing("logic_relay", "door_relay", "33333333-0000-4000-8000-000000000002", vec![]),
+            "33333333-0000-4000-8000-000000000002",
+            vec![],
+        ),
     ]);
     let w = fire(&doc, "button");
     assert!(disabled(&w, "33333333-0000-4000-8000-000000000002"));
@@ -141,21 +183,35 @@ fn connections_into_a_legacy_model_are_re_aimed_by_its_id_at_load() {
     // connection's name is stale.
     let model = "44444444-0000-4000-8000-000000000002";
     let mut doc = with_things(vec![
-        thing("logic_relay", "button", "44444444-0000-4000-8000-000000000001", vec![
-            conn("OnTrigger", "old_name", model, "Enable"),
-            conn("OnTrigger", "old_name", "", "Disable"),
-        ]),
+        thing(
+            "logic_relay",
+            "button",
+            "44444444-0000-4000-8000-000000000001",
+            vec![
+                conn("OnTrigger", "old_name", model, "Enable"),
+                conn("OnTrigger", "old_name", "", "Disable"),
+            ],
+        ),
         obj(&[
             ("type", s("model")),
-            ("pos", Value::Array(vec![Value::Int(0), Value::Int(0), Value::Int(0)])),
-            ("properties", obj(&[("name", s("statue")), ("id", s(model))])),
+            (
+                "pos",
+                Value::Array(vec![Value::Int(0), Value::Int(0), Value::Int(0)]),
+            ),
+            (
+                "properties",
+                obj(&[("name", s("statue")), ("id", s(model))]),
+            ),
         ]),
     ]);
     // A brush's outputs are re-aimed too.
     if let Value::Object(m) = &mut doc {
         if let Some(Value::Array(brushes)) = m.get_mut("brushes") {
             if let Value::Object(b) = &mut brushes[0] {
-                b.insert("io_connections", Value::Array(vec![conn("OnPressed", "statue", model, "disable")]));
+                b.insert(
+                    "io_connections",
+                    Value::Array(vec![conn("OnPressed", "statue", model, "disable")]),
+                );
             }
         }
     }
@@ -166,12 +222,21 @@ fn connections_into_a_legacy_model_are_re_aimed_by_its_id_at_load() {
         .iter()
         .find(|t| t.get("properties").and_then(|p| p.get("name")) == Some(&s("button")))
         .unwrap();
-    let conns = button.get("io_connections").and_then(Value::as_array).unwrap();
-    let inputs: Vec<_> = conns.iter().map(|c| c.get("input").cloned().unwrap()).collect();
+    let conns = button
+        .get("io_connections")
+        .and_then(Value::as_array)
+        .unwrap();
+    let inputs: Vec<_> = conns
+        .iter()
+        .map(|c| c.get("input").cloned().unwrap())
+        .collect();
     // By id: re-aimed. By the stale name "old_name": no model has it, so kept.
     assert_eq!(inputs, vec![s("Show"), s("Disable")]);
     let brush = &level.get("brushes").and_then(Value::as_array).unwrap()[0];
-    let bc = brush.get("io_connections").and_then(Value::as_array).unwrap();
+    let bc = brush
+        .get("io_connections")
+        .and_then(Value::as_array)
+        .unwrap();
     assert_eq!(bc[0].get("input"), Some(&s("Hide")));
 }
 
@@ -196,7 +261,9 @@ fn respawn_without_a_parameter_restores_the_health_recorded_by_uuid() {
     let mut w = load_world_doc(&doc).unwrap();
     let mut play = PlaySession::start(&mut w).unwrap();
     let health = |w: &World| {
-        let r = (0..w.things.len()).find(|&r| &*w.things.kind[r] == "monster").unwrap();
+        let r = (0..w.things.len())
+            .find(|&r| &*w.things.kind[r] == "monster")
+            .unwrap();
         w.things.props[r].get("health").cloned()
     };
     play.fire_input(&mut w, &name, "SetHealth", "5");
@@ -213,7 +280,10 @@ fn ent_fire_reaches_only_the_object_whose_uuid_it_carries() {
     let light = |id: &str| {
         obj(&[
             ("type", s("light")),
-            ("pos", Value::Array(vec![Value::Int(0), Value::Int(64), Value::Int(0)])),
+            (
+                "pos",
+                Value::Array(vec![Value::Int(0), Value::Int(64), Value::Int(0)]),
+            ),
             ("properties", obj(&[("name", s("twin")), ("id", s(id))])),
         ])
     };
@@ -221,7 +291,9 @@ fn ent_fire_reaches_only_the_object_whose_uuid_it_carries() {
     let mut w = load_world_doc(&doc).unwrap();
     let mut play = PlaySession::start(&mut w).unwrap();
     let hidden = |w: &World, id: &str| {
-        let r = (0..w.things.len()).find(|&r| &*w.things.ids[r] == id).unwrap();
+        let r = (0..w.things.len())
+            .find(|&r| &*w.things.ids[r] == id)
+            .unwrap();
         w.things.hidden(r)
     };
     play.fire_input_to(&mut w, "twin", "bbbb-2", "Hide", "");

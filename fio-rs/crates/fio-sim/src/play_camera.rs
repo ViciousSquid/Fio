@@ -161,7 +161,13 @@ fn far_from(eye: &Eye) -> Eye {
 }
 
 /// The marine `player` is, standing where `eye` looks from.
-fn marine_of(player: &fio_physics::Player, eye: &Eye, camera: &Eye, firing: bool, dead: bool) -> Option<Body> {
+fn marine_of(
+    player: &fio_physics::Player,
+    eye: &Eye,
+    camera: &Eye,
+    firing: bool,
+    dead: bool,
+) -> Option<Body> {
     let near = norm(add(camera.pos, scale(eye.pos, -1.0)));
     if near <= HIDE_NEAR {
         return None;
@@ -288,7 +294,9 @@ impl PlaySession {
     /// player is live (`_set_camera_ceiling`).
     pub fn overhead_height(&self) -> f64 {
         let ceiling = self.streaming.as_ref().map(|s| s.config.activation_radius);
-        ceiling.filter(|c| *c > 0.0).map_or(OVERHEAD_HEIGHT, |c| c.min(OVERHEAD_HEIGHT))
+        ceiling
+            .filter(|c| *c > 0.0)
+            .map_or(OVERHEAD_HEIGHT, |c| c.min(OVERHEAD_HEIGHT))
     }
 
     /// Big World is told what ground the players seen from overhead see
@@ -300,8 +308,9 @@ impl PlaySession {
         let height = self.overhead_height();
         let mut seen = [None; crate::players::MAX_PLAYERS];
         for (seen, p) in seen.iter_mut().zip(self.players.iter()) {
-            *seen = (p.camera.mode == CameraMode::Overhead)
-                .then(|| Footprint::below(height, p.gui.view.aspect, crate::dolly_zoom::PLAYER_FOV));
+            *seen = (p.camera.mode == CameraMode::Overhead).then(|| {
+                Footprint::below(height, p.gui.view.aspect, crate::dolly_zoom::PLAYER_FOV)
+            });
         }
         let n = self.players.len();
         if let Some(s) = self.streaming.as_mut() {
@@ -371,7 +380,9 @@ impl PlaySession {
         let shot = self.cutscene.state.as_ref().and_then(|s| s.eye(part));
         let plain = Placed {
             eye: shot.unwrap_or(eye),
-            body: shot.filter(|_| self.cutscene.shows_players(world)).and_then(|from| self.marine(p, &eye, &from)),
+            body: shot
+                .filter(|_| self.cutscene.shows_players(world))
+                .and_then(|from| self.marine(p, &eye, &from)),
             aim: None,
         };
         let placed = if self.cutscene.active()
@@ -407,14 +418,24 @@ impl PlaySession {
         c.placed = Some(placed);
         let me = &mut self.players[place];
         me.camera = c;
-        if let (Some(p), true) = (&mut me.camera.placed, me.gui.holds_player() && shot.is_none()) {
+        if let (Some(p), true) = (
+            &mut me.camera.placed,
+            me.gui.holds_player() && shot.is_none(),
+        ) {
             // A zoomed screen fills the view: nobody stands in front of it.
             (p.body, p.aim) = (None, None);
         }
     }
 
     /// The camera of `mode` for a player looking from `eye`.
-    fn seen_from(&self, p: &PlayerSlot, c: &mut PlayCamera, mode: CameraMode, eye: &Eye, dt: f64) -> Eye {
+    fn seen_from(
+        &self,
+        p: &PlayerSlot,
+        c: &mut PlayCamera,
+        mode: CameraMode,
+        eye: &Eye,
+        dt: f64,
+    ) -> Eye {
         match mode {
             CameraMode::FirstPerson => *eye,
             CameraMode::Overhead => {
@@ -512,7 +533,10 @@ impl PlaySession {
             size: [GROUND_SPRITE; 2],
             up: [0.0, 1.0, 0.0],
             alpha: 1.0,
-            pose: Pose::Ground { frame, held: InHand::of(p.arms.active) },
+            pose: Pose::Ground {
+                frame,
+                held: InHand::of(p.arms.active),
+            },
         }
     }
 

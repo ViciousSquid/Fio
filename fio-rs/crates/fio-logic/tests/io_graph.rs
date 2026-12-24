@@ -12,7 +12,8 @@ use fio_logic::groups::{visgroups_from_json, GroupScene, Visgroup};
 use fio_logic::index::*;
 use fio_logic::registry::IoDef;
 use fio_logic::{
-    entity_type_for_io, register_all_input_handlers, EntityKind, EntityRef, IoHost, IoManager, IoRegistry, GENERIC_INPUTS,
+    entity_type_for_io, register_all_input_handlers, EntityKind, EntityRef, IoHost, IoManager,
+    IoRegistry, GENERIC_INPUTS,
 };
 
 fn t() -> Value {
@@ -30,7 +31,12 @@ fn connections_are_stored_in_order_and_removed_by_equality() {
     for o in ["A", "B", "C"] {
         add_connection(&mut list, conn("door", o, "Open"));
     }
-    assert_eq!(list.iter().map(|c| c.output_name.as_str()).collect::<Vec<_>>(), ["A", "B", "C"]);
+    assert_eq!(
+        list.iter()
+            .map(|c| c.output_name.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B", "C"]
+    );
     // test_removing_a_connection_leaves_the_others / ..._that_is_not_there_is_harmless
     // The revision is process-global and other tests bump it concurrently,
     // so a single equality check races. A correct no-op leaves it alone, so
@@ -38,7 +44,10 @@ fn connections_are_stored_in_order_and_removed_by_equality() {
     // that bumps on a no-op fails every attempt.
     let quiet = (0..1000).any(|_| {
         let before = io_revision();
-        assert!(!remove_connection(&mut list, &conn("door", "Stranger", "Open")));
+        assert!(!remove_connection(
+            &mut list,
+            &conn("door", "Stranger", "Open")
+        ));
         io_revision() == before
     });
     assert!(quiet, "a no-op removal moved the revision");
@@ -60,14 +69,46 @@ fn entity_types_for_io() {
     let p = |pairs: &[(&str, Value)]| obj(pairs);
     let b = Some(EntityKind::Brush);
     assert_eq!(entity_type_for_io(b, Some(&p(&[])), None), "brush");
-    assert_eq!(entity_type_for_io(b, Some(&p(&[("is_trigger", t())])), None), "trigger");
-    assert_eq!(entity_type_for_io(b, Some(&p(&[("is_door", t())])), None), "door");
-    assert_eq!(entity_type_for_io(b, Some(&p(&[("is_mover", t())])), None), "mover");
-    assert_eq!(entity_type_for_io(b, Some(&p(&[("is_water", t())])), None), "brush");
-    assert_eq!(fio_logic::manager_entity_type(b, Some(&p(&[("is_water", t())])), None), "water");
-    assert_eq!(entity_type_for_io(b, Some(&p(&[("is_door", t())])), Some("clip")), "clip");
-    assert_eq!(entity_type_for_io(Some(EntityKind::Thing), Some(&p(&[("type", s("logic_relay"))])), None), "logic_relay");
-    assert_eq!(entity_type_for_io(Some(EntityKind::Thing), Some(&p(&[("type", s("prop_physics"))])), None), "prop");
+    assert_eq!(
+        entity_type_for_io(b, Some(&p(&[("is_trigger", t())])), None),
+        "trigger"
+    );
+    assert_eq!(
+        entity_type_for_io(b, Some(&p(&[("is_door", t())])), None),
+        "door"
+    );
+    assert_eq!(
+        entity_type_for_io(b, Some(&p(&[("is_mover", t())])), None),
+        "mover"
+    );
+    assert_eq!(
+        entity_type_for_io(b, Some(&p(&[("is_water", t())])), None),
+        "brush"
+    );
+    assert_eq!(
+        fio_logic::manager_entity_type(b, Some(&p(&[("is_water", t())])), None),
+        "water"
+    );
+    assert_eq!(
+        entity_type_for_io(b, Some(&p(&[("is_door", t())])), Some("clip")),
+        "clip"
+    );
+    assert_eq!(
+        entity_type_for_io(
+            Some(EntityKind::Thing),
+            Some(&p(&[("type", s("logic_relay"))])),
+            None
+        ),
+        "logic_relay"
+    );
+    assert_eq!(
+        entity_type_for_io(
+            Some(EntityKind::Thing),
+            Some(&p(&[("type", s("prop_physics"))])),
+            None
+        ),
+        "prop"
+    );
     assert_eq!(entity_type_for_io(None, None, None), "unknown");
 }
 
@@ -79,17 +120,26 @@ fn connection_serialisation() {
         .with_delay(1.5)
         .with_fire_once(true)
         .with_target_id("uuid-9");
-    assert_eq!(OutputConnection::from_dict(&original.to_dict()).unwrap(), original);
+    assert_eq!(
+        OutputConnection::from_dict(&original.to_dict()).unwrap(),
+        original
+    );
     assert_eq!(
         fio_json::dumps_compact(&Value::Object(original.to_dict())),
         r#"{"output":"OnStartTouch","target":"lift","input":"Open","parameter":"fast","delay":1.5,"fire_once":true,"target_id":"uuid-9"}"#
     );
     // test_an_empty_target_id_is_omitted_from_the_serialised_form
-    assert!(!conn("door", "OnTrigger", "Open").to_dict().contains_key("target_id"));
+    assert!(!conn("door", "OnTrigger", "Open")
+        .to_dict()
+        .contains_key("target_id"));
     // test_a_legacy_connection_without_an_id_still_deserialises
-    let legacy = fio_json::parse(r#"{"output": "OnTrigger", "target": "door", "input": "Open"}"#).unwrap();
+    let legacy =
+        fio_json::parse(r#"{"output": "OnTrigger", "target": "door", "input": "Open"}"#).unwrap();
     let r = OutputConnection::from_dict(legacy.as_object().unwrap()).unwrap();
-    assert_eq!((r.target_id.as_str(), r.delay, r.fire_once), ("", 0.0, false));
+    assert_eq!(
+        (r.target_id.as_str(), r.delay, r.fire_once),
+        ("", 0.0, false)
+    );
     // delay as text is float()ed; nonsense raises
     let text = fio_json::parse(r#"{"output": "A", "delay": "2.5", "fire_once": 1}"#).unwrap();
     let r = OutputConnection::from_dict(text.as_object().unwrap()).unwrap();
@@ -121,7 +171,14 @@ fn connection_fields_round_trip_losslessly() {
     )
     .unwrap();
     let c = OutputConnection::from_dict(rec.as_object().unwrap()).unwrap();
-    assert_eq!((c.target_name.as_str(), c.input_name.as_str(), c.parameter.as_str()), ("", "7", "[1, 'a']"));
+    assert_eq!(
+        (
+            c.target_name.as_str(),
+            c.input_name.as_str(),
+            c.parameter.as_str()
+        ),
+        ("", "7", "[1, 'a']")
+    );
     assert_eq!(c.target_id, "12");
     assert_eq!(
         fio_json::dumps_compact(&Value::Object(c.to_dict())),
@@ -132,16 +189,34 @@ fn connection_fields_round_trip_losslessly() {
     let c = OutputConnection::from_dict(rec.as_object().unwrap()).unwrap();
     assert!(!c.to_dict().contains_key("target_id"));
     // A null target differs from an empty one (dataclass equality).
-    let a = OutputConnection::from_dict(fio_json::parse(r#"{"target": null}"#).unwrap().as_object().unwrap()).unwrap();
-    let b = OutputConnection::from_dict(fio_json::parse(r#"{"target": ""}"#).unwrap().as_object().unwrap()).unwrap();
+    let a = OutputConnection::from_dict(
+        fio_json::parse(r#"{"target": null}"#)
+            .unwrap()
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
+    let b = OutputConnection::from_dict(
+        fio_json::parse(r#"{"target": ""}"#)
+            .unwrap()
+            .as_object()
+            .unwrap(),
+    )
+    .unwrap();
     assert_ne!(a, b);
     // Assigning a field supersedes the authored value.
     let mut c = a.clone();
     c.target_name = "door".into();
     assert_eq!(c.to_dict().get("target"), Some(&Value::Str("door".into())));
     // A non-object record raises.
-    assert!(matches!(OutputConnection::from_value(&Value::Int(1)), Err(ConnectionError::NotAnObject(_))));
-    assert!(matches!(deserialize_connections(&[Value::Null]), Err(ConnectionError::NotAnObject(_))));
+    assert!(matches!(
+        OutputConnection::from_value(&Value::Int(1)),
+        Err(ConnectionError::NotAnObject(_))
+    ));
+    assert!(matches!(
+        deserialize_connections(&[Value::Null]),
+        Err(ConnectionError::NotAnObject(_))
+    ));
 }
 
 // float(delay) is CPython's: Unicode digits are read, the ASCII information
@@ -162,9 +237,16 @@ fn connection_delay_is_python_float() {
 // truthy *as held*: an id of 0 falls back to the name.
 #[test]
 fn legacy_model_retarget_uses_held_values() {
-    let rec = fio_json::parse(r#"{"output": "A", "target": "statue", "input": "enable", "target_id": 0}"#).unwrap();
+    let rec = fio_json::parse(
+        r#"{"output": "A", "target": "statue", "input": "enable", "target_id": 0}"#,
+    )
+    .unwrap();
     let mut list = vec![OutputConnection::from_dict(rec.as_object().unwrap()).unwrap()];
-    let n = connection::retarget_legacy_model_inputs_with(&mut list, |_| false, |v| v == &Value::Str("statue".into()));
+    let n = connection::retarget_legacy_model_inputs_with(
+        &mut list,
+        |_| false,
+        |v| v == &Value::Str("statue".into()),
+    );
     assert_eq!(n, 1);
     assert_eq!(list[0].input_value(), Value::Str("Show".into()));
 }
@@ -179,14 +261,23 @@ fn legacy_model_inputs_are_retargeted() {
     ];
     let n = connection::retarget_legacy_model_inputs(&mut list, &["m1".into()], &["statue".into()]);
     assert_eq!(n, 2);
-    assert_eq!(list.iter().map(|c| c.input_name.as_str()).collect::<Vec<_>>(), ["Show", "Hide", "SetSkin", "Enable"]);
+    assert_eq!(
+        list.iter()
+            .map(|c| c.input_name.as_str())
+            .collect::<Vec<_>>(),
+        ["Show", "Hide", "SetSkin", "Enable"]
+    );
 }
 
 #[test]
 fn io_definitions() {
     let mut r = IoRegistry::with_defaults();
     // test_registering_io_defs_makes_them_queryable
-    r.register_io("test_widget", vec![IoDef::new("Poke", "poke it", "")], vec![IoDef::new("OnPoked", "it was poked", "")]);
+    r.register_io(
+        "test_widget",
+        vec![IoDef::new("Poke", "poke it", "")],
+        vec![IoDef::new("OnPoked", "it was poked", "")],
+    );
     assert_eq!(r.get_input_names("test_widget"), ["Poke"]);
     assert_eq!(r.get_output_names("test_widget"), ["OnPoked"]);
     // test_io_defs_for_an_unknown_type_are_empty_not_an_error
@@ -203,9 +294,31 @@ fn io_definitions() {
     assert_eq!(
         order,
         [
-            "trigger", "gravity", "door", "mover", "light", "speaker", "prop", "logic_relay", "logic_timer", "playerstart",
-            "monster", "decal", "clip", "nodraw", "brush", "logic_gate", "levelchanger", "path_node", "logic_camera",
-            "logic_command", "effect", "portal", "logic_spawner", "shake", "logic_state"
+            "trigger",
+            "gravity",
+            "door",
+            "mover",
+            "light",
+            "speaker",
+            "prop",
+            "logic_relay",
+            "logic_timer",
+            "playerstart",
+            "monster",
+            "decal",
+            "clip",
+            "nodraw",
+            "brush",
+            "logic_gate",
+            "levelchanger",
+            "path_node",
+            "logic_camera",
+            "logic_command",
+            "effect",
+            "portal",
+            "logic_spawner",
+            "shake",
+            "logic_state"
         ]
     );
     // prop_physics shares prop's I/O
@@ -214,10 +327,15 @@ fn io_definitions() {
     assert_eq!(d.get_outputs("logic_state").len(), 11);
     // test_the_io_lists_reset_for_triggers; test_path_node_declares_camera_arrival_output
     assert!(d.get_input_names("trigger").contains(&"Reset".to_string()));
-    assert!(d.get_output_names("path_node").contains(&"OnCameraArrived".to_string()));
+    assert!(d
+        .get_output_names("path_node")
+        .contains(&"OnCameraArrived".to_string()));
     // test_clip_nodraw_io: Hide and Show only
     assert_eq!(d.get_input_names("clip"), ["Hide", "Show"]);
-    assert_eq!(d.get_inputs("nodraw")[0].description, "Hide this nodraw brush: it stops being solid");
+    assert_eq!(
+        d.get_inputs("nodraw")[0].description,
+        "Hide this nodraw brush: it stops being solid"
+    );
     // test_is_registered_type_separates_the_two_cases
     assert!(d.is_registered_type("playerstart"));
     assert!(d.get_input_names("playerstart").is_empty());
@@ -265,7 +383,8 @@ fn every_declared_input_is_demonstrable() {
             "brush" => host.brush("probe", &[]),
             "clip" | "nodraw" => {
                 let e = host.brush("probe", &[]);
-                host.ents[e.0 as usize].solid_tool = Some(if ty == "clip" { "clip" } else { "nodraw" });
+                host.ents[e.0 as usize].solid_tool =
+                    Some(if ty == "clip" { "clip" } else { "nodraw" });
                 e
             }
             "logic_state" => host.logic_state("probe", &[]),
@@ -298,7 +417,11 @@ fn every_declared_input_is_demonstrable() {
             );
             host.log.clear();
             send(&mut io, &mut host, e, &def.name, param);
-            let failed: Vec<String> = host.errors().into_iter().filter(|m| m.contains("handler failed")).collect();
+            let failed: Vec<String> = host
+                .errors()
+                .into_iter()
+                .filter(|m| m.contains("handler failed"))
+                .collect();
             assert!(failed.is_empty(), "{}.{}: {:?}", ty, def.name, failed);
         }
     }
@@ -312,22 +435,32 @@ fn reverse_scene() -> MockHost {
     h.set_prop(button, "id", s("B1"));
     let door = h.brush("door", &[]);
     h.set_prop(door, "id", s("D1"));
-    h.add_conn(button, OutputConnection::new("OnPressed", "door", "Open").with_target_id("D1"));
+    h.add_conn(
+        button,
+        OutputConnection::new("OnPressed", "door", "Open").with_target_id("D1"),
+    );
     h
 }
 
 fn sources(h: &MockHost, name: &str, id: &str) -> Vec<(String, String)> {
-    h.target_index().find_targeting_sources(name, id, |e| h.name(e))
+    h.target_index()
+        .find_targeting_sources(name, id, |e| h.name(e))
 }
 
 #[test]
 fn reverse_index_reads_names_live() {
     let mut h = reverse_scene();
-    assert_eq!(sources(&h, "door", "D1"), vec![("button".into(), "I/O: OnPressed".into())]);
+    assert_eq!(
+        sources(&h, "door", "D1"),
+        vec![("button".into(), "I/O: OnPressed".into())]
+    );
     // test_a_source_rename_shows_up_immediately (names are read live)
     let idx = h.target_index();
     h.set_prop(EntityRef(0), "name", s("big_red_button"));
-    assert_eq!(idx.find_targeting_sources("door", "D1", |e| h.name(e)), vec![("big_red_button".into(), "I/O: OnPressed".into())]);
+    assert_eq!(
+        idx.find_targeting_sources("door", "D1", |e| h.name(e)),
+        vec![("big_red_button".into(), "I/O: OnPressed".into())]
+    );
     // test_a_target_rename_keeps_an_identity_addressed_connection
     assert_eq!(sources(&h, "vault_door", "D1").len(), 1);
     // test_a_connection_addressed_by_both_id_and_name_is_reported_once
@@ -342,21 +475,39 @@ fn reverse_index_duplicates_legacy_and_things() {
     let mut h = reverse_scene();
     let copy = h.brush("button_copy", &[]);
     h.set_prop(copy, "id", s("B2"));
-    h.add_conn(copy, OutputConnection::new("OnPressed", "door", "Open").with_target_id("D1"));
+    h.add_conn(
+        copy,
+        OutputConnection::new("OnPressed", "door", "Open").with_target_id("D1"),
+    );
     let mut found = sources(&h, "door", "D1");
     found.sort();
-    assert_eq!(found, vec![("button".into(), "I/O: OnPressed".into()), ("button_copy".into(), "I/O: OnPressed".into())]);
+    assert_eq!(
+        found,
+        vec![
+            ("button".into(), "I/O: OnPressed".into()),
+            ("button_copy".into(), "I/O: OnPressed".into())
+        ]
+    );
     // test_a_thing_source_is_reported_by_its_live_name
     let trig = h.thing("trigger", "trigger", &[]);
-    h.add_conn(trig, OutputConnection::new("OnTrigger", "door", "Open").with_target_id("D1"));
+    h.add_conn(
+        trig,
+        OutputConnection::new("OnTrigger", "door", "Open").with_target_id("D1"),
+    );
     assert!(sources(&h, "door", "D1").contains(&("trigger".into(), "I/O: OnTrigger".into())));
     // test_the_legacy_target_property_is_still_indexed
     let mut h = MockHost::new();
     let old = h.brush("old_trigger", &[("is_trigger", t()), ("target", s("door"))]);
     h.brush("door", &[]);
-    assert_eq!(sources(&h, "door", ""), vec![("old_trigger".into(), "trigger".into())]);
+    assert_eq!(
+        sources(&h, "door", ""),
+        vec![("old_trigger".into(), "trigger".into())]
+    );
     h.set_prop(old, "name", s("renamed_trigger"));
-    assert_eq!(sources(&h, "door", ""), vec![("renamed_trigger".into(), "trigger".into())]);
+    assert_eq!(
+        sources(&h, "door", ""),
+        vec![("renamed_trigger".into(), "trigger".into())]
+    );
 }
 
 #[test]
@@ -370,7 +521,10 @@ fn the_index_cache_follows_the_revision() {
     assert_eq!(cache.get(&b, &t_, 0).get("D1").len(), 1);
     // counts of incoming connections by input
     let mut h = reverse_scene();
-    h.add_conn(EntityRef(0), OutputConnection::new("OnReleased", "door", "Close").with_target_id("D1"));
+    h.add_conn(
+        EntityRef(0),
+        OutputConnection::new("OnReleased", "door", "Close").with_target_id("D1"),
+    );
     let idx = h.target_index();
     assert_eq!(idx.count_incoming_connections("door", "D1", ""), 2);
     assert_eq!(idx.count_incoming_connections("door", "D1", "open"), 1);
@@ -383,7 +537,10 @@ fn the_index_cache_follows_the_revision() {
 fn entity_links_resolve_both_ways() {
     let mut h = reverse_scene();
     let lamp = h.thing("light", "lamp", &[]);
-    h.add_conn(EntityRef(1), OutputConnection::new("OnOpen", "lamp", "TurnOn"));
+    h.add_conn(
+        EntityRef(1),
+        OutputConnection::new("OnOpen", "lamp", "TurnOn"),
+    );
     let idx = h.target_index();
     let (b, _) = h.scene_lists();
     let door = b[1];
@@ -393,11 +550,21 @@ fn entity_links_resolve_both_ways() {
         |id| h.find_by_id(id),
         |n| h.find_by_name(n),
         |n, g| h.find_group(n, g),
-        |src, i| h.connections(src).get(i).map(|c| (c.output_name.clone(), c.input_name.clone())),
+        |src, i| {
+            h.connections(src)
+                .get(i)
+                .map(|c| (c.output_name.clone(), c.input_name.clone()))
+        },
     );
     assert_eq!(links.len(), 2);
-    assert_eq!((links[0].target, links[0].input_name.as_str()), (lamp, "TurnOn"));
-    assert_eq!((links[1].source, links[1].output_name.as_str()), (EntityRef(0), "OnPressed"));
+    assert_eq!(
+        (links[0].target, links[0].input_name.as_str()),
+        (lamp, "TurnOn")
+    );
+    assert_eq!(
+        (links[1].source, links[1].output_name.as_str()),
+        (EntityRef(0), "OnPressed")
+    );
 }
 
 // --- test_io_validation_and_dormancy.py: validation ------------------------------------------------
@@ -405,7 +572,10 @@ fn entity_links_resolve_both_ways() {
 fn codes(h: &MockHost) -> Vec<&'static str> {
     let reg = IoRegistry::with_defaults();
     let (b, t_) = h.scene_lists();
-    let mut c: Vec<&'static str> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io).into_iter().map(|p| p.code).collect();
+    let mut c: Vec<&'static str> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io)
+        .into_iter()
+        .map(|p| p.code)
+        .collect();
     c.sort();
     c
 }
@@ -430,7 +600,10 @@ fn validation() {
     }
     assert!(codes(&h).is_empty());
     // test_a_connection_to_a_missing_entity_is_reported
-    h.add_conn(button, OutputConnection::new("OnTrigger", "ghost", "Open").with_target_id("id-ghost"));
+    h.add_conn(
+        button,
+        OutputConnection::new("OnTrigger", "ghost", "Open").with_target_id("id-ghost"),
+    );
     assert_eq!(codes(&h), [PROBLEM_MISSING_TARGET]);
     // test_an_input_the_target_does_not_accept_is_reported
     let mut h = MockHost::new();
@@ -441,7 +614,10 @@ fn validation() {
     let reg = IoRegistry::with_defaults();
     let (b, t_) = h.scene_lists();
     let report = validate_scene_connections(&reg, &b, &t_, None, &no_own_io);
-    assert_eq!(report[0].message, "calls 'Opne', which door entities do not accept");
+    assert_eq!(
+        report[0].message,
+        "calls 'Opne', which door entities do not accept"
+    );
     // test_an_output_the_source_does_not_have_is_reported
     let mut h = MockHost::new();
     let button = h.brush("button", &[("is_trigger", t())]);
@@ -472,13 +648,20 @@ fn validation_registered_versus_unknown_types() {
     assert!(codes(&h).is_empty());
     // test_a_plugin_type_that_did_register_its_io_is_judged
     let mut reg = IoRegistry::with_defaults();
-    reg.register_io("vendor_gizmo", vec![IoDef::new("Spin", "Spin it", "")], vec![IoDef::new("OnSpun", "Spun", "")]);
+    reg.register_io(
+        "vendor_gizmo",
+        vec![IoDef::new("Spin", "Spin it", "")],
+        vec![IoDef::new("OnSpun", "Spun", "")],
+    );
     let mut h = MockHost::new();
     let g = h.thing("vendor_gizmo", "gizmo", &[]);
     let button = h.brush("button", &[("is_trigger", t())]);
     h.connect(button, "OnTrigger", g, "Wobble", true);
     let (b, t_) = h.scene_lists();
-    let c: Vec<_> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io).into_iter().map(|p| p.code).collect();
+    let c: Vec<_> = validate_scene_connections(&reg, &b, &t_, None, &no_own_io)
+        .into_iter()
+        .map(|p| p.code)
+        .collect();
     assert_eq!(c, [PROBLEM_UNKNOWN_INPUT]);
     // a clip brush accepts Hide and Show only, not the generic inputs
     let mut h = MockHost::new();
@@ -503,8 +686,14 @@ fn pathnode_graph_validation() {
     let r = validate_all_scene_connections(&reg, &b, &t_, None, &no_own_io);
     assert_eq!(r.pathnode_count, 3);
     let codes: Vec<&str> = r.pathnode_problems.iter().map(|p| p.code).collect();
-    assert_eq!(codes, ["missing_pathnode_target", "invalid_pathnode_target"]);
-    assert_eq!(r.pathnode_problems[0].message, "PathNode 'b' points to missing PathNode 'ghost'.");
+    assert_eq!(
+        codes,
+        ["missing_pathnode_target", "invalid_pathnode_target"]
+    );
+    assert_eq!(
+        r.pathnode_problems[0].message,
+        "PathNode 'b' points to missing PathNode 'ghost'."
+    );
 }
 
 // --- test_io_validation_and_dormancy.py: dormancy -------------------------------------------------
@@ -525,7 +714,11 @@ fn dormant_entities_keep_their_changes() {
     io.update(&mut h, 3.0);
     assert!(!fio_logic::authored_flag(h.props(light), "disabled", false));
     // hide / show / toggle on a parked entity
-    for (input, start_hidden, expect) in [("Hide", false, true), ("Show", true, false), ("ToggleVisibility", true, false)] {
+    for (input, start_hidden, expect) in [
+        ("Hide", false, true),
+        ("Show", true, false),
+        ("ToggleVisibility", true, false),
+    ] {
         let mut io = IoManager::new();
         let mut h = MockHost::new();
         let button = h.brush("button", &[("is_trigger", t())]);
@@ -569,7 +762,10 @@ fn the_activator_is_carried_through_a_chain() {
     let seen: std::sync::Arc<std::sync::Mutex<(String, String)>> = Default::default();
     let s2 = seen.clone();
     io.register_custom("brush", "record", move |io, _h, _e, _p| {
-        *s2.lock().unwrap() = (io.current_source_id().to_string(), io.current_activator_id().to_string());
+        *s2.lock().unwrap() = (
+            io.current_source_id().to_string(),
+            io.current_activator_id().to_string(),
+        );
         Ok(())
     });
     io.register_custom("brush", "pass", |io, h, e, _p| {
@@ -638,13 +834,26 @@ fn group_scene() -> Scene {
     register_all_input_handlers(&mut io);
     let mut h = MockHost::new();
     let button = h.brush("button", &[("is_trigger", t())]);
-    let lamps: Vec<EntityRef> = (0..3).map(|i| h.thing("light", &format!("lamp{i}"), &[("state", s("on"))])).collect();
+    let lamps: Vec<EntityRef> = (0..3)
+        .map(|i| h.thing("light", &format!("lamp{i}"), &[("state", s("on"))]))
+        .collect();
     let speaker = h.thing("speaker", "radio", &[]);
     let outside = h.thing("light", "porch", &[("state", s("on"))]);
     let mut ids: Vec<String> = lamps.iter().map(|l| h.id(*l)).collect();
     ids.push(h.id(speaker));
-    h.visgroups.push(Visgroup { id: "hall-uuid".into(), name: "hall lights".into(), ids });
-    Scene { io, h, button, lamps, speaker, outside }
+    h.visgroups.push(Visgroup {
+        id: "hall-uuid".into(),
+        name: "hall lights".into(),
+        ids,
+    });
+    Scene {
+        io,
+        h,
+        button,
+        lamps,
+        speaker,
+        outside,
+    }
 }
 
 impl Scene {
@@ -653,10 +862,19 @@ impl Scene {
         self.h.add_conn(self.button, c);
     }
     fn fire(&mut self) {
-        self.io.fire_output(&mut self.h, self.button, "OnTrigger", None, None);
+        self.io
+            .fire_output(&mut self.h, self.button, "OnTrigger", None, None);
     }
     fn states(&self, es: &[EntityRef]) -> Vec<String> {
-        es.iter().map(|e| self.h.get(*e, "state").and_then(Value::as_str).unwrap_or("").to_string()).collect()
+        es.iter()
+            .map(|e| {
+                self.h
+                    .get(*e, "state")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect()
     }
 }
 
@@ -671,7 +889,11 @@ fn groups_receive_their_inputs() {
     // test_the_uuid_tells_apart_two_groups_with_one_name
     let mut sc = group_scene();
     let porch_id = sc.h.id(sc.outside);
-    sc.h.visgroups.push(Visgroup { id: "other-uuid".into(), name: "hall lights".into(), ids: vec![porch_id.clone()] });
+    sc.h.visgroups.push(Visgroup {
+        id: "other-uuid".into(),
+        name: "hall lights".into(),
+        ids: vec![porch_id.clone()],
+    });
     sc.wire("hall lights", "TurnOff", "other-uuid");
     sc.fire();
     assert_eq!(sc.states(&[sc.outside]), ["off"]);
@@ -721,7 +943,10 @@ fn toggle_generic_delayed_and_per_member_outputs() {
     recording_handler(&mut sc.io, &calls, "light", "setbrightness");
     for &l in &sc.lamps.clone() {
         let n = sc.h.name(l);
-        sc.h.add_conn(l, OutputConnection::new("OnTurnedOff", "counter", "SetBrightness").with_parameter(&n));
+        sc.h.add_conn(
+            l,
+            OutputConnection::new("OnTurnedOff", "counter", "SetBrightness").with_parameter(&n),
+        );
     }
     sc.wire("hall lights", "TurnOff", "");
     sc.fire();
@@ -735,14 +960,22 @@ fn names_are_never_shadowed_and_brush_groups_work() {
     // test_an_entity_name_is_never_shadowed_by_a_group
     let mut sc = group_scene();
     let ids: Vec<String> = sc.lamps.iter().map(|l| sc.h.id(*l)).collect();
-    sc.h.visgroups.push(Visgroup { id: "porch-group".into(), name: "porch".into(), ids });
+    sc.h.visgroups.push(Visgroup {
+        id: "porch-group".into(),
+        name: "porch".into(),
+        ids,
+    });
     sc.wire("porch", "TurnOff", "");
     sc.fire();
     assert_eq!(sc.states(&[sc.outside]), ["off"]);
     assert_eq!(sc.states(&sc.lamps), ["on", "on", "on"]);
     // test_a_brush_group_is_a_target_too
     let mut sc = group_scene();
-    let walls: Vec<EntityRef> = (0..2).map(|i| sc.h.brush(&format!("wall{i}"), &[("brush_group", s("walls"))])).collect();
+    let walls: Vec<EntityRef> = (0..2)
+        .map(|i| {
+            sc.h.brush(&format!("wall{i}"), &[("brush_group", s("walls"))])
+        })
+        .collect();
     sc.wire("walls", "Hide", "");
     sc.fire();
     assert!(walls.iter().all(|w| sc.h.get(*w, "hidden") == Some(&t())));
@@ -757,9 +990,17 @@ fn names_are_never_shadowed_and_brush_groups_work() {
 fn group_membership_and_validation() {
     let sc = group_scene();
     let brushes: Vec<(EntityRef, &Map)> = vec![(sc.button, sc.h.props_of(sc.button))];
-    let things: Vec<(EntityRef, &Map)> =
-        sc.lamps.iter().chain([sc.speaker, sc.outside].iter()).map(|e| (*e, sc.h.props_of(*e))).collect();
-    let gs = GroupScene { visgroups: &sc.h.visgroups, brushes: &brushes, things: &things };
+    let things: Vec<(EntityRef, &Map)> = sc
+        .lamps
+        .iter()
+        .chain([sc.speaker, sc.outside].iter())
+        .map(|e| (*e, sc.h.props_of(*e)))
+        .collect();
+    let gs = GroupScene {
+        visgroups: &sc.h.visgroups,
+        brushes: &brushes,
+        things: &things,
+    };
     // test_members_come_in_scene_order_and_names_are_listed
     let mut expected = sc.lamps.clone();
     expected.push(sc.speaker);
@@ -767,23 +1008,47 @@ fn group_membership_and_validation() {
     assert_eq!(gs.members_by_name("nothing"), None);
     assert!(gs.group_names().contains(&"hall lights".to_string()));
     assert_eq!(gs.members_by_id("hall-uuid"), Some(expected));
-    assert!(gs.groups().contains(&("hall-uuid".to_string(), "hall lights".to_string())));
+    assert!(gs
+        .groups()
+        .contains(&("hall-uuid".to_string(), "hall lights".to_string())));
     assert_eq!(gs.group_id_of("hall lights"), "hall-uuid");
     assert_eq!(gs.group_name_of("hall-uuid"), "hall lights");
     // test_the_saved_visgroups_are_groups_in_the_standalone_player
-    let v = visgroups_from_json(&fio_json::parse(r#"[{"id": "bank-uuid", "name": "bank", "visible": true, "ids": ["id-lamp0"]}]"#).unwrap());
-    let gs2 = GroupScene { visgroups: &v, brushes: &brushes, things: &things };
+    let v = visgroups_from_json(
+        &fio_json::parse(
+            r#"[{"id": "bank-uuid", "name": "bank", "visible": true, "ids": ["id-lamp0"]}]"#,
+        )
+        .unwrap(),
+    );
+    let gs2 = GroupScene {
+        visgroups: &v,
+        brushes: &brushes,
+        things: &things,
+    };
     assert_eq!(gs2.members_by_name("bank"), Some(vec![sc.lamps[0]]));
     assert_eq!(gs2.members_by_id("bank-uuid"), Some(vec![sc.lamps[0]]));
     // test_validation_accepts_a_group_and_judges_its_inputs
     let reg = IoRegistry::with_defaults();
-    let member_types = vec!["light".to_string(), "light".into(), "light".into(), "speaker".into()];
-    assert!(reg.group_input_names(member_types.iter().map(String::as_str)).contains(&"TurnOff".to_string()));
-    let group = ResolvedTarget::Group { name: "hall lights".into(), member_types };
+    let member_types = vec![
+        "light".to_string(),
+        "light".into(),
+        "light".into(),
+        "speaker".into(),
+    ];
+    assert!(reg
+        .group_input_names(member_types.iter().map(String::as_str))
+        .contains(&"TurnOff".to_string()));
+    let group = ResolvedTarget::Group {
+        name: "hall lights".into(),
+        member_types,
+    };
     let ok = OutputConnection::new("OnTrigger", "hall lights", "TurnOff");
     assert!(validate_connection(&reg, &ok, Some("trigger"), &[], &group).is_empty());
     let bad = OutputConnection::new("OnTrigger", "hall lights", "Explode");
-    let codes: Vec<_> = validate_connection(&reg, &bad, Some("trigger"), &[], &group).into_iter().map(|p| p.0).collect();
+    let codes: Vec<_> = validate_connection(&reg, &bad, Some("trigger"), &[], &group)
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
     assert_eq!(codes, [PROBLEM_UNKNOWN_INPUT]);
     // test_scene_validation_resolves_group_targets
     let mut sc = group_scene();
@@ -793,7 +1058,11 @@ fn group_membership_and_validation() {
     let (b, t_) = sc.h.scene_lists();
     let brushes: Vec<(EntityRef, &Map)> = b.iter().map(|s| (s.entity, s.props)).collect();
     let things: Vec<(EntityRef, &Map)> = t_.iter().map(|s| (s.entity, s.props)).collect();
-    let gs = GroupScene { visgroups: &sc.h.visgroups, brushes: &brushes, things: &things };
+    let gs = GroupScene {
+        visgroups: &sc.h.visgroups,
+        brushes: &brushes,
+        things: &things,
+    };
     let report = validate_scene_connections(&reg, &b, &t_, Some(&gs), &no_own_io);
     let missing: Vec<String> = report
         .iter()

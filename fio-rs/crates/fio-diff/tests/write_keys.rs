@@ -48,7 +48,11 @@ fn general(w: &mut World, log: &mut WriteLog, o: ObjectRef, f: fn(&mut fio_json:
 
 #[test]
 fn keyed_writes_record_and_restore_as_whole_record_writes() {
-    for (map, edit) in [("MonsterTest", false), ("MonsterTest", true), ("conference_room", false)] {
+    for (map, edit) in [
+        ("MonsterTest", false),
+        ("MonsterTest", true),
+        ("conference_room", false),
+    ] {
         let path = workspace_root().join(format!("../maps/{map}.json"));
         let authored = load_world(&path).unwrap().to_level();
         let (mut a, mut b) = (load_world(&path).unwrap(), load_world(&path).unwrap());
@@ -68,13 +72,21 @@ fn keyed_writes_record_and_restore_as_whole_record_writes() {
         la.write_keys(&mut a, all[0], &KEYS, false, |_| {});
         general(&mut b, &mut lb, all[0], |_| {});
         assert_eq!(a.to_level(), b.to_level(), "{map}: during Play");
-        assert_eq!(a.drain_brushes(ca), b.drain_brushes(cb), "{map}: the journal");
+        assert_eq!(
+            a.drain_brushes(ca),
+            b.drain_brushes(cb),
+            "{map}: the journal"
+        );
         // An editor change during Play survives Stop on both paths.
-        let ObjectRef::Brush(edited) = all[1] else { panic!("brushes come first") };
+        let ObjectRef::Brush(edited) = all[1] else {
+            panic!("brushes come first")
+        };
         if edit {
             for w in [&mut a, &mut b] {
                 let h = edited;
-                w.brush_record_mut(h).unwrap().insert("hidden", Value::Bool(false));
+                w.brush_record_mut(h)
+                    .unwrap()
+                    .insert("hidden", Value::Bool(false));
                 w.commit_brush(h, fio_world::journal::VISIBILITY);
             }
         }
@@ -85,7 +97,10 @@ fn keyed_writes_record_and_restore_as_whole_record_writes() {
         if edit {
             assert_ne!(sa, authored, "{map}: the edit made during Play is kept");
             let r = a.brushes.row(edited).unwrap();
-            assert_eq!(a.brushes.records[r].get("hidden"), Some(&Value::Bool(false)));
+            assert_eq!(
+                a.brushes.records[r].get("hidden"),
+                Some(&Value::Bool(false))
+            );
         } else {
             assert_eq!(sa, authored, "{map}: Stop gives the authored map back");
         }

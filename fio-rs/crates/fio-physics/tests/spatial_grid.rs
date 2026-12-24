@@ -106,12 +106,7 @@ fn water_is_kept_apart() {
 // test_a_brush_the_mapper_hid_stays_out_even_while_parked
 #[test]
 fn parked_brushes_follow_their_authored_flag() {
-    let mut w = world_of(vec![box_brush(
-        "parked",
-        [0.0; 3],
-        [64.0; 3],
-        &[],
-    )]);
+    let mut w = world_of(vec![box_brush("parked", [0.0; 3], [64.0; 3], &[])]);
     w.park_brushes([0], true);
     let g = grid_of(&mut w);
     let row = g.row_of(handle(&w, "parked")).unwrap();

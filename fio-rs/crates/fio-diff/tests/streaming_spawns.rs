@@ -15,7 +15,10 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
     let path = workspace_root().join("diff/fixtures/streaming/spawned.json");
     let doc = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
     let list = |v: &Value, k: &str| -> Vec<Value> {
-        v.get(k).and_then(Value::as_array).map(|l| l.to_vec()).unwrap_or_default()
+        v.get(k)
+            .and_then(Value::as_array)
+            .map(|l| l.to_vec())
+            .unwrap_or_default()
     };
     let mut world = World::from_level(&doc).unwrap();
     let mut log = WriteLog::default();
@@ -27,7 +30,12 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
     for (n, step) in steps.iter().enumerate() {
         log.flush(&mut world);
         if n > 0 {
-            for (id, to) in step.get("move").and_then(Value::as_object).into_iter().flat_map(Map::iter) {
+            for (id, to) in step
+                .get("move")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(Map::iter)
+            {
                 let to = to.as_array().unwrap();
                 let h = world.things.handle(row(&world, id).unwrap());
                 let mut put = world.things.pos[0];
@@ -35,7 +43,9 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
                 world.set_thing_pos(h, put);
             }
             for id in list(step, "remove") {
-                let h = world.things.handle(row(&world, id.as_str().unwrap()).unwrap());
+                let h = world
+                    .things
+                    .handle(row(&world, id.as_str().unwrap()).unwrap());
                 world.remove_thing(h);
             }
             for rec in list(step, "add") {
@@ -54,20 +64,28 @@ fn things_that_come_and_go_are_filed_as_python_files_them() {
         for (id, keys) in want.iter() {
             let (t, r) = (&world.things, row(&world, id).unwrap());
             let on = |key: &str| keys.get(key).is_some_and(Value::truthy);
-            assert_eq!((t.hidden(r), t.disabled(r)), (on("hidden"), on("disabled")), "step {n}: {id}");
+            assert_eq!(
+                (t.hidden(r), t.disabled(r)),
+                (on("hidden"), on("disabled")),
+                "step {n}: {id}"
+            );
             assert_eq!(!t.is_parked(r), on("bw_active"), "step {n}: {id}");
             let tier = (t.tier[r] != NO_TIER).then(|| Value::Int(t.tier[r].into()));
             assert_eq!(tier.as_ref(), keys.get("_sim_tier"), "step {n}: {id}");
             // What Python keeps for when it is brought back is its record.
-            for (key, kept) in [("hidden", "_bw_parked_hidden"), ("disabled", "_bw_parked_disabled")] {
+            for (key, kept) in [
+                ("hidden", "_bw_parked_hidden"),
+                ("disabled", "_bw_parked_disabled"),
+            ] {
                 if let Some(was) = keys.get(kept) {
                     let own = t.props[r].get(key).is_some_and(Value::truthy);
                     assert_eq!(own, was.truthy(), "step {n}: {id} {key}");
                 }
             }
         }
-        let hidden: Vec<Value> =
-            (0..world.brushes.len()).map(|r| Value::Bool(world.brushes.hidden(r))).collect();
+        let hidden: Vec<Value> = (0..world.brushes.len())
+            .map(|r| Value::Bool(world.brushes.hidden(r)))
+            .collect();
         assert_eq!(hidden, list(step, "brushes"), "step {n}");
     }
 }

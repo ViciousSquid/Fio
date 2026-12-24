@@ -105,8 +105,20 @@ fn players_come_and_go_and_keep_their_ids() {
 fn each_walks_and_turns_by_their_own_input() {
     let (mut w, mut s) = play(3, &[], &[]);
     let angle = s.players[0].body.angle;
-    s.set_input(1, PlayerInput { move_z: 1.0, ..Default::default() });
-    s.set_input(2, PlayerInput { turn: (1.0, 0.0), ..does(&[Action::Crouch]) });
+    s.set_input(
+        1,
+        PlayerInput {
+            move_z: 1.0,
+            ..Default::default()
+        },
+    );
+    s.set_input(
+        2,
+        PlayerInput {
+            turn: (1.0, 0.0),
+            ..does(&[Action::Crouch])
+        },
+    );
     s.players[0].input.look(10.0, 0.0);
     run(&mut s, &mut w, 60);
     let p = |i: usize| &s.players[i].body;
@@ -187,7 +199,10 @@ fn an_output_carries_which_player() {
     put(&mut s, 1, 0.0, -500.0);
     run(&mut s, &mut w, 40);
     assert_eq!(s.players[1].body.pos.x, -2000.0);
-    assert_eq!((s.players[0].body.pos.x, s.players[2].body.pos.x), (0.0, 64.0));
+    assert_eq!(
+        (s.players[0].body.pos.x, s.players[2].body.pos.x),
+        (0.0, 64.0)
+    );
 }
 
 /// Each in a trigger is hurt by it, and what it does is done to who set it
@@ -199,14 +214,25 @@ fn a_trigger_acts_on_who_is_in_it() {
             r#"{{"name":"{name}","id":"{name}","pos":[{x},64,-300],"size":[100,128,100],"is_trigger":true,"trigger_type":"Multiple",{rest}}}"#
         )
     };
-    let hurt = brush("H", 0, r#""trigger_action":"hurt","hurt_amount":10,"trigger_poll_interval":0.25"#);
-    let teleport = brush("P", 300, r#""trigger_action":"teleport","target_node":"N1","trigger_poll_interval":0.25"#);
+    let hurt = brush(
+        "H",
+        0,
+        r#""trigger_action":"hurt","hurt_amount":10,"trigger_poll_interval":0.25"#,
+    );
+    let teleport = brush(
+        "P",
+        300,
+        r#""trigger_action":"teleport","target_node":"N1","trigger_poll_interval":0.25"#,
+    );
     let (mut w, mut s) = play(3, &[&hurt, &teleport], &[]);
     put(&mut s, 1, 0.0, -300.0);
     put(&mut s, 2, 300.0, -300.0);
     run(&mut s, &mut w, 20);
     let first = health(&s);
-    assert!(first[1] < 100.0 && first[0] == 100.0 && first[2] == 100.0, "{first:?}");
+    assert!(
+        first[1] < 100.0 && first[0] == 100.0 && first[2] == 100.0,
+        "{first:?}"
+    );
     assert_eq!(s.players[2].body.pos.x, -2000.0);
     assert_eq!(s.players[0].body.pos.x, 0.0);
     // A second one in it is on their own time.
@@ -219,15 +245,29 @@ fn a_trigger_acts_on_who_is_in_it() {
 /// A pickup is whoever's touched it; two at once, the first in the list's.
 #[test]
 fn a_pickup_goes_to_who_touches_it() {
-    let red = pickup("K", 300, -300, r#""collect_type":"key","collect_key_name":"red_key""#);
-    let gun = pickup("G", -300, -300, r#""collect_type":"item","collect_item":"gun2""#);
+    let red = pickup(
+        "K",
+        300,
+        -300,
+        r#""collect_type":"key","collect_key_name":"red_key""#,
+    );
+    let gun = pickup(
+        "G",
+        -300,
+        -300,
+        r#""collect_type":"item","collect_item":"gun2""#,
+    );
     let ammo = pickup("A", 0, -600, r#""collect_type":"ammo","collect_value":7"#);
     let (mut w, mut s) = play(3, &[], &[&red, &gun, &ammo]);
     let ammo = s.players[0].arms.ammo;
     put(&mut s, 1, 300.0, -300.0);
     put(&mut s, 2, -300.0, -300.0);
     run(&mut s, &mut w, 1);
-    let keys: Vec<bool> = s.players.iter().map(|p| p.keys.contains("red_key")).collect();
+    let keys: Vec<bool> = s
+        .players
+        .iter()
+        .map(|p| p.keys.contains("red_key"))
+        .collect();
     assert_eq!(keys, [false, true, false]);
     let guns: Vec<bool> = s.players.iter().map(|p| p.arms.weapons[1]).collect();
     assert_eq!(guns, [false, false, true]);
@@ -269,7 +309,8 @@ fn each_works_screens_by_their_own_aim_and_key() {
             "gui_faces":{{"north":{{"size":[512,384],"enabled":true,"zoom":{zoom},"needs_key":true,"key_name":"red_key",
             "elements":[{{"type":"button","name":"Go","rect":[0,0,512,384],"text":"GO","enabled":true}}]}}}}}}"#
         );
-        let gate = r#"{"name":"gate","id":"gate","pos":[2000,88,0],"size":[256,176,8],"is_door":true}"#;
+        let gate =
+            r#"{"name":"gate","id":"gate","pos":[2000,88,0],"size":[256,176,8],"is_door":true}"#;
         let (mut w, mut s) = play(3, &[&panel, gate], &[]);
         // The third looks away.
         s.players[2].body.angle = 0.0;
@@ -294,7 +335,13 @@ fn each_works_screens_by_their_own_aim_and_key() {
         // Zoomed, they stand still; the others do not.
         let from = [0, 1, 2].map(|i| s.players[i].body.pos);
         for i in 0..3 {
-            s.set_input(i, PlayerInput { move_x: 1.0, ..Default::default() });
+            s.set_input(
+                i,
+                PlayerInput {
+                    move_x: 1.0,
+                    ..Default::default()
+                },
+            );
         }
         run(&mut s, &mut w, 20);
         let moved = [0, 1, 2].map(|i| s.players[i].body.pos != from[i]);
@@ -305,7 +352,8 @@ fn each_works_screens_by_their_own_aim_and_key() {
 /// Own weapons, own ammunition, own shots; a dead one's trigger is dead.
 #[test]
 fn each_fires_their_own_weapon() {
-    let m = monster(32, -400, r#","triggered":true"#).replace("true,\"triggered\"", "false,\"triggered\"");
+    let m = monster(32, -400, r#","triggered":true"#)
+        .replace("true,\"triggered\"", "false,\"triggered\"");
     let (mut w, mut s) = play(3, &[], &[&m]);
     for p in s.players.iter_mut() {
         p.arms.ammo = 20;
@@ -328,7 +376,13 @@ fn each_fires_their_own_weapon() {
     s.players[1].vitals.health = 0.0;
     run(&mut s, &mut w, 2);
     s.players[1].input.press(Action::Fire);
-    s.set_input(1, PlayerInput { move_z: 1.0, ..Default::default() });
+    s.set_input(
+        1,
+        PlayerInput {
+            move_z: 1.0,
+            ..Default::default()
+        },
+    );
     let z = s.players[1].body.pos.z;
     run(&mut s, &mut w, 60);
     assert_eq!((s.players[1].arms.shots, s.players[1].body.pos.z), (1, z));
@@ -408,10 +462,21 @@ fn each_carries_their_own() {
     run(&mut s, &mut w, 2);
     let held = |s: &PlaySession| [0, 1].map(|i| s.players[i].hands.held_thing());
     assert_eq!(held(&s), [Some(at(&w, "A")), Some(at(&w, "B"))]);
-    s.set_input(1, PlayerInput { move_z: 1.0, ..Default::default() });
+    s.set_input(
+        1,
+        PlayerInput {
+            move_z: 1.0,
+            ..Default::default()
+        },
+    );
     run(&mut s, &mut w, 60);
     let z = |w: &World, name: &str| w.things.pos[w.things.row(at(w, name)).unwrap()].to_array()[2];
-    assert!(z(&w, "B") < -160.0 && z(&w, "A") > -100.0, "{} {}", z(&w, "A"), z(&w, "B"));
+    assert!(
+        z(&w, "B") < -160.0 && z(&w, "A") > -100.0,
+        "{} {}",
+        z(&w, "A"),
+        z(&w, "B")
+    );
     // What one holds the other cannot take.
     put(&mut s, 1, 0.0, 0.0);
     s.players[1].input.press(Action::Use);
@@ -440,10 +505,23 @@ fn a_lift_carries_all_who_stand_on_it() {
 fn each_goes_through_portals_alone() {
     let (a, b) = (portal("In", 0, "Out", 0), portal("Out", -900, "In", 0));
     let (mut w, mut s) = play(3, &[], &[&a, &b]);
-    s.set_input(1, PlayerInput { move_z: 1.0, ..Default::default() });
+    s.set_input(
+        1,
+        PlayerInput {
+            move_z: 1.0,
+            ..Default::default()
+        },
+    );
     run(&mut s, &mut w, 90);
-    assert!(s.players[1].body.pos.x < -600.0, "{:?}", s.players[1].body.pos);
-    assert_eq!((s.players[0].body.pos.x, s.players[2].body.pos.x), (0.0, 64.0));
+    assert!(
+        s.players[1].body.pos.x < -600.0,
+        "{:?}",
+        s.players[1].body.pos
+    );
+    assert_eq!(
+        (s.players[0].body.pos.x, s.players[2].body.pos.x),
+        (0.0, 64.0)
+    );
 }
 
 #[test]
@@ -475,7 +553,11 @@ fn who_stands_on_a_ceiling_aims_and_uses_as_they_see() {
     let face = |s: &mut PlaySession, at: [f64; 3]| {
         let b = &mut s.players[1].body;
         let eye = aim(b).0;
-        let to = [at[0] - eye.x as f64, at[1] - eye.y as f64, at[2] - eye.z as f64];
+        let to = [
+            at[0] - eye.x as f64,
+            at[1] - eye.y as f64,
+            at[2] - eye.z as f64,
+        ];
         let long = to.iter().map(|v| v * v).sum::<f64>().sqrt();
         let to = to.map(|v| v / long);
         let (angle, pitch) = angles_of(to, b.gravity_frame.as_ref()).unwrap();
@@ -508,7 +590,10 @@ fn who_stands_on_a_ceiling_aims_and_uses_as_they_see() {
     s.players[1].body.pitch = 0.0;
     let b = &s.players[1].body;
     let (flat, a) = (flat_forward(b), b.angle);
-    assert!(flat[0] * a.sin() + flat[2] * a.cos() < 0.5, "the frame matters here");
+    assert!(
+        flat[0] * a.sin() + flat[2] * a.cos() < 0.5,
+        "the frame matters here"
+    );
     run(&mut s, &mut w, 1);
     assert_eq!(s.players[1].hud.hud_message, "[E] Press");
     s.set_input(1, does(&[Action::Use]));
@@ -531,7 +616,8 @@ fn a_distant_monster_does_not_notice_a_death() {
             r#"{{"type":"BigWorld","pos":[0,0,0],"properties":{{"type":"BigWorld","name":"big","id":"big","activation_radius":{activation:.1},"deactivation_radius":4096.0}}}}"#
         );
         let victim = monster(0, -400, r#","wake_on_sight":false,"triggered":true"#);
-        let witness = monster(200, -1200, r#","can_hear":false,"speed":0"#).replace(r#""M""#, r#""W""#);
+        let witness =
+            monster(200, -1200, r#","can_hear":false,"speed":0"#).replace(r#""M""#, r#""W""#);
         let (mut w, mut s) = play(1, &[], &[&big, &victim, &witness]);
         s.players[0].vitals.notarget = true;
         // Brought in as the player goes by, and kept as they leave it.
@@ -546,7 +632,9 @@ fn a_distant_monster_does_not_notice_a_death() {
         let mut noticed = false;
         for _ in 0..30 {
             run(&mut s, &mut w, 1);
-            noticed |= w.things.props[r].get("alert_icon").is_some_and(Value::truthy);
+            noticed |= w.things.props[r]
+                .get("alert_icon")
+                .is_some_and(Value::truthy);
         }
         assert!(prop(&w, "M", "health") <= 0.0);
         let p = &w.things.props[r];
@@ -570,7 +658,12 @@ fn a_death_is_one_players_own() {
 
 #[test]
 fn a_save_keeps_every_player() {
-    let red = pickup("K", 300, -300, r#""collect_type":"key","collect_key_name":"red_key""#);
+    let red = pickup(
+        "K",
+        300,
+        -300,
+        r#""collect_type":"key","collect_key_name":"red_key""#,
+    );
     let (mut w, mut s) = play(3, &[], &[&red]);
     put(&mut s, 2, 300.0, -300.0);
     s.players[1].arms.weapons[2] = true;
@@ -600,12 +693,22 @@ fn a_save_keeps_every_player() {
     assert!(s.players.all_dead());
     load(&mut s, &mut w, &saved);
     assert_eq!(s.players.iter().map(|p| p.id).collect::<Vec<_>>(), ids);
-    assert_eq!(s.players.iter().map(|p| p.body.pos).collect::<Vec<_>>(), where_);
+    assert_eq!(
+        s.players.iter().map(|p| p.body.pos).collect::<Vec<_>>(),
+        where_
+    );
     assert_eq!(health(&s), [100.0, 40.0, 100.0]);
     assert!(s.players.iter().all(|p| !p.vitals.dead));
     let two = &s.players[1];
-    assert_eq!((two.arms.ammo, two.arms.weapons[2], two.vitals.armor), (33, true, 12.0));
-    let keys: Vec<bool> = s.players.iter().map(|p| p.keys.contains("red_key")).collect();
+    assert_eq!(
+        (two.arms.ammo, two.arms.weapons[2], two.vitals.armor),
+        (33, true, 12.0)
+    );
+    let keys: Vec<bool> = s
+        .players
+        .iter()
+        .map(|p| p.keys.contains("red_key"))
+        .collect();
     assert_eq!(keys, [false, false, true]);
     run(&mut s, &mut w, 5);
 
@@ -635,11 +738,7 @@ fn the_world_is_there_round_every_player() {
     let (near, far, nowhere) = (box_at(0), box_at(20000), box_at(-20000));
     let (mut w, mut s) = play(2, &[&near, &far, &nowhere], &[switch]);
     assert!(s.streaming.is_some());
-    let there = |w: &World| {
-        [1, 2, 3].map(|r| {
-            !w.brushes.hidden(r)
-        })
-    };
+    let there = |w: &World| [1, 2, 3].map(|r| !w.brushes.hidden(r));
     run(&mut s, &mut w, 2);
     assert_eq!(there(&w), [true, false, false]);
     put(&mut s, 1, 20000.0, 0.0);
@@ -659,7 +758,11 @@ fn the_core_count_changes_nothing() {
     let crowd: Vec<String> = (0..60)
         .map(|i| {
             let (x, z) = ((i % 10) * 200 - 900, -(i / 10) * 200 - 600);
-            let kind = if i % 3 == 0 { r#","monster_type":"flying""# } else { "" };
+            let kind = if i % 3 == 0 {
+                r#","monster_type":"flying""#
+            } else {
+                ""
+            };
             monster(x, z, kind).replace(r#""M""#, &format!(r#""M{i}""#))
         })
         .collect();
@@ -671,7 +774,14 @@ fn the_core_count_changes_nothing() {
                 let place = i % 3;
                 s.players[place].input.look(7.0, 0.0);
                 s.click_of(place);
-                s.set_input(place, PlayerInput { move_x: 1.0, move_z: 0.5, ..Default::default() });
+                s.set_input(
+                    place,
+                    PlayerInput {
+                        move_x: 1.0,
+                        move_z: 0.5,
+                        ..Default::default()
+                    },
+                );
                 s.tick_on(&mut w);
             }
             let players: Vec<_> = s
@@ -681,7 +791,10 @@ fn the_core_count_changes_nothing() {
                 .collect();
             let rows = 0..w.things.len();
             let things: Vec<_> = rows.map(|r| w.things.pos[r].to_array()).collect();
-            format!("{players:?} {things:?} {:?}", s.monsters.combat.projectiles.pos)
+            format!(
+                "{players:?} {things:?} {:?}",
+                s.monsters.combat.projectiles.pos
+            )
         })
     };
     let one = trace(1);
@@ -693,7 +806,10 @@ fn the_core_count_changes_nothing() {
 #[test]
 fn the_traces_input_is_the_first_players() {
     let (mut w, mut s) = play(2, &[], &[]);
-    let shoot = TickInput { shoot: true, ..Default::default() };
+    let shoot = TickInput {
+        shoot: true,
+        ..Default::default()
+    };
     s.step(&mut w, &shoot);
     assert_eq!((s.players[0].arms.shots, s.players[1].arms.shots), (1, 0));
 }

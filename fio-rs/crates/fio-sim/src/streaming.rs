@@ -1241,11 +1241,7 @@ impl Streaming {
     /// when the map has no switch entity or it is not `enabled`. Indexes
     /// the world, parks everything, then switches on the cells round the
     /// player. The one pass over the whole world.
-    pub fn start(
-        world: &mut World,
-        solver: &dyn Solver,
-        players: Players,
-    ) -> Option<Streaming> {
+    pub fn start(world: &mut World, solver: &dyn Solver, players: Players) -> Option<Streaming> {
         let config = Config::of(world)?;
         if !config.enabled || world.streaming_off {
             return None;
@@ -1860,8 +1856,7 @@ mod tests {
     fn a_thing_that_walks_out_of_the_live_region_is_parked_on_the_next_crossing() {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
-        let mut s =
-            Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
+        let mut s = Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let m1 = (0..w.things.len())
             .find(|&r| &*w.things.names[r] == "m1")
             .unwrap();
@@ -1884,8 +1879,7 @@ mod tests {
     fn bodies_that_crossed_a_cell_are_refiled_without_a_player_crossing() {
         let mut w = world("bigworld");
         let mut log = WriteLog::default();
-        let mut s =
-            Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
+        let mut s = Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).unwrap();
         let row = |w: &World, n: &str| {
             (0..w.things.len())
                 .find(|&r| &*w.things.names[r] == n)
@@ -2066,7 +2060,12 @@ mod tests {
         /// `BigWorldSession.start()`: everything parked, the globals pinned.
         fn new(w: &World, cells: &Cells) -> Python {
             let mut p = Python {
-                brushes: w.brushes.records.iter().map(|b| (false, b.clone())).collect(),
+                brushes: w
+                    .brushes
+                    .records
+                    .iter()
+                    .map(|b| (false, b.clone()))
+                    .collect(),
                 things: w.things.props.iter().map(|p| (false, p.clone())).collect(),
             };
             p.brushes.iter_mut().for_each(|(_, b)| park_brush(b));
@@ -2088,7 +2087,11 @@ mod tests {
             for (r, (was, b)) in self.brushes.iter_mut().enumerate() {
                 let now = s.cells.is_brush_active(w.brushes.handle(r).slot);
                 if std::mem::replace(was, now) != now {
-                    if now { unpark_brush(b) } else { park_brush(b) }
+                    if now {
+                        unpark_brush(b)
+                    } else {
+                        park_brush(b)
+                    }
                 }
             }
             for (r, (was, t)) in self.things.iter_mut().enumerate() {
@@ -2102,7 +2105,11 @@ mod tests {
                     Filing::Light => {}
                     _ => {
                         if turned {
-                            if now { unpark_thing(t) } else { park_thing(t) }
+                            if now {
+                                unpark_thing(t)
+                            } else {
+                                park_thing(t)
+                            }
                         }
                         let cell = s.cells.thing_cell[slot as usize];
                         if let Some(tier) = s.tiers.cell_tier(cell).filter(|_| now) {
@@ -2125,10 +2132,18 @@ mod tests {
                 let tier = t.get(SIM_TIER_KEY).and_then(Value::as_i64);
                 assert_eq!(
                     (w.things.hidden(r), w.things.disabled(r), w.things.tier[r]),
-                    (on(t, "hidden"), on(t, "disabled"), tier.map_or(NO_TIER, |t| t as u8)),
+                    (
+                        on(t, "hidden"),
+                        on(t, "disabled"),
+                        tier.map_or(NO_TIER, |t| t as u8)
+                    ),
                     "{what}: thing {r}"
                 );
-                assert_eq!(w.things.is_parked(r), !on(t, "bw_active"), "{what}: thing {r}");
+                assert_eq!(
+                    w.things.is_parked(r),
+                    !on(t, "bw_active"),
+                    "{what}: thing {r}"
+                );
                 for key in ["hidden", "disabled"] {
                     let live = w.things.live_value(r, key).is_some_and(Value::truthy);
                     assert_eq!(live, on(t, key), "{what}: thing {r} {key}");
@@ -2216,7 +2231,10 @@ mod tests {
             }
             assert!(log.is_empty(), "{name}");
             w.unpark_all();
-            assert!((&w.brushes.flags, &w.things.flags) == (&before.0, &before.1), "{name}");
+            assert!(
+                (&w.brushes.flags, &w.things.flags) == (&before.0, &before.1),
+                "{name}"
+            );
             assert!((&w.brushes.revision, &w.things.revision) == (&written.0, &written.1));
         }
     }

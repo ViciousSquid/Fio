@@ -137,7 +137,10 @@ impl BrushPrep {
         let solver = &self.solver;
         let made = fio_par::map(&missing, PREP_PARALLEL_MIN, |&r| {
             let h = store.handle(r);
-            (h.slot, prepare(h, &store.records[r], store.revision[r], solver))
+            (
+                h.slot,
+                prepare(h, &store.records[r], store.revision[r], solver),
+            )
         });
         self.made += made.len() as u64;
         self.rows.extend(made);
@@ -150,7 +153,8 @@ impl BrushPrep {
     pub(crate) fn settle(&mut self, h: Handle, rec: &Map, revision: u32) {
         let made = |p: &Prepared| (p.gen, p.revision) == (h.gen, revision);
         if !self.rows.get(&h.slot).is_some_and(made) {
-            self.rows.insert(h.slot, prepare(h, rec, revision, &self.solver));
+            self.rows
+                .insert(h.slot, prepare(h, rec, revision, &self.solver));
         }
     }
 
@@ -252,7 +256,11 @@ mod tests {
                 let (rec, revision) = (&w.brushes.records[r], w.brushes.revision[r]);
                 prep.settle(h, rec, revision);
                 let fresh = prepare(h, rec, revision, &GeoCache::default());
-                assert_eq!(format!("{:?}", prep.get(h).unwrap()), format!("{fresh:?}"), "{edit:?}");
+                assert_eq!(
+                    format!("{:?}", prep.get(h).unwrap()),
+                    format!("{fresh:?}"),
+                    "{edit:?}"
+                );
             }
             if edit.is_none() {
                 prep.refresh(&mut w);

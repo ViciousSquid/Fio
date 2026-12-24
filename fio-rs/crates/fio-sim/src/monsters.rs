@@ -246,9 +246,9 @@ impl MonsterHost for Host<'_> {
     fn mover(&self, world: &World, brush: Handle) -> Option<fio_ai::host::MoverView> {
         let view = self.gameplay.state.movers.mover_view(brush)?;
         let b = &world.brushes;
-        let off = b.row(brush).is_none_or(|r| {
-            b.hidden(r) || b.records[r].get("disabled").is_some_and(Value::truthy)
-        });
+        let off = b
+            .row(brush)
+            .is_none_or(|r| b.hidden(r) || b.records[r].get("disabled").is_some_and(Value::truthy));
         Some(fio_ai::host::MoverView {
             running: view.running && !off,
             ..view

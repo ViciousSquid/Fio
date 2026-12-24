@@ -383,9 +383,7 @@ impl MonsterTable {
 
     fn live_of(world: &World, h: Handle) -> bool {
         match world.things.row(h) {
-            Some(r) => {
-                !(world.things.hidden(r) || truthy(&world.things.props[r], "dead"))
-            }
+            Some(r) => !(world.things.hidden(r) || truthy(&world.things.props[r], "dead")),
             None => false,
         }
     }

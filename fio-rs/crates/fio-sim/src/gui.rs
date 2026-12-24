@@ -21,7 +21,9 @@ use fio_geometry::placement::{self, CentreHalf, Runtime};
 use fio_geometry::py::py_str;
 use fio_geometry::Solver;
 use fio_json::{Map, Value};
-use fio_logic::values::{compare, format_value, load_json_value, parse_str, split_comparison, to_number, Num};
+use fio_logic::values::{
+    compare, format_value, load_json_value, parse_str, split_comparison, to_number, Num,
+};
 use fio_logic::StateValue;
 
 /// `GUI_TEXTURE` (`tool_textures.GUI`).
@@ -36,8 +38,14 @@ pub const NEEDS_KEY: &str = "needs_key";
 pub const KEY_NAME: &str = "key_name";
 /// What a face that needs a key fires.
 pub const LOCK_OUTPUTS: [(&str, &str); 2] = [
-    ("OnUnlocked", "Fired when the player opens the lock screen with its key"),
-    ("OnLockedUse", "Fired when the player uses the lock screen without its key"),
+    (
+        "OnUnlocked",
+        "Fired when the player opens the lock screen with its key",
+    ),
+    (
+        "OnLockedUse",
+        "Fired when the player uses the lock screen without its key",
+    ),
 ];
 /// `DEFAULT_CANVAS`.
 pub const DEFAULT_CANVAS: i64 = 512;
@@ -46,7 +54,13 @@ pub const MAX_BAKE_SIDE: f64 = 2048.0;
 /// `USE_REACH`: how far from the eye a GUI can be used.
 pub const USE_REACH: f64 = 128.0;
 /// `CUT_CORNERS`.
-pub const CUT_CORNERS: [&str; 5] = ["none", "top_left", "top_right", "bottom_left", "bottom_right"];
+pub const CUT_CORNERS: [&str; 5] = [
+    "none",
+    "top_left",
+    "top_right",
+    "bottom_left",
+    "bottom_right",
+];
 /// `CUT_CORNER_FRACTION`.
 pub const CUT_CORNER_FRACTION: f64 = 0.28;
 /// `KEYPAD_MAX_LENGTH`, `CODE_*`.
@@ -224,7 +238,11 @@ pub fn layout_for<'a>(record: &'a Map, key: &str) -> Option<&'a Map> {
 
 /// `layout_for`, mutable.
 pub fn layout_for_mut<'a>(record: &'a mut Map, key: &str) -> Option<&'a mut Map> {
-    record.get_mut(LAYOUTS_KEY)?.as_object_mut()?.get_mut(key)?.as_object_mut()
+    record
+        .get_mut(LAYOUTS_KEY)?
+        .as_object_mut()?
+        .get_mut(key)?
+        .as_object_mut()
 }
 
 /// `gui_faces(brush)`: the keys of the faces of a brush that show a GUI
@@ -253,7 +271,11 @@ pub fn zoom_of(layout: &Map) -> bool {
 pub fn key_needed(layout: &Map) -> Option<String> {
     flag(layout, NEEDS_KEY, false).then(|| {
         let name = py_str_or_empty(layout.get(KEY_NAME));
-        if name.is_empty() { fio_entities::prop::DEFAULT_KEY_NAME.to_string() } else { name }
+        if name.is_empty() {
+            fio_entities::prop::DEFAULT_KEY_NAME.to_string()
+        } else {
+            name
+        }
     })
 }
 
@@ -264,11 +286,15 @@ pub fn lock_screen(layout: &Map, key_name: &str) -> Map {
     let (w, h) = (w as f64, h as f64);
     let side = (h * 0.5).min(w * 0.27);
     let (x, y) = ((w - side * 2.8) / 2.0, (h - side) / 2.0);
-    let rect = |x: f64, y: f64, w: f64, h: f64| Value::Array([x, y, w, h].map(Value::Float).to_vec());
+    let rect =
+        |x: f64, y: f64, w: f64, h: f64| Value::Array([x, y, w, h].map(Value::Float).to_vec());
     let mut key = Map::new();
     key.insert("type", Value::Str("image".into()));
     key.insert("rect", rect(x, y, side, side));
-    key.insert("image", Value::Str(fio_entities::prop::key_sprite_path(key_name).into()));
+    key.insert(
+        "image",
+        Value::Str(fio_entities::prop::key_sprite_path(key_name).into()),
+    );
     key.insert(OWN_COLOURS, Value::Bool(true));
     let mut text = Map::new();
     text.insert("type", Value::Str("text".into()));
@@ -278,7 +304,10 @@ pub fn lock_screen(layout: &Map, key_name: &str) -> Map {
     text.insert("align", Value::Str("left".into()));
     let mut out = layout.clone();
     for (k, v) in [
-        ("elements", Value::Array(vec![Value::Object(key), Value::Object(text)])),
+        (
+            "elements",
+            Value::Array(vec![Value::Object(key), Value::Object(text)]),
+        ),
         ("pages", Value::Array(Vec::new())),
         ("page", Value::Str("".into())),
         ("background", Value::Str("".into())),
@@ -297,7 +326,10 @@ pub const FULL_IMAGE_SERIAL: &str = "full_image_serial";
 
 /// The image over the whole of `layout`, if one is shown.
 pub fn full_image(layout: &Map) -> Option<&str> {
-    layout.get(FULL_IMAGE).and_then(Value::as_str).filter(|n| !n.is_empty())
+    layout
+        .get(FULL_IMAGE)
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty())
 }
 
 /// What `layout` shows while `image` fills it: the image from edge to edge,
@@ -324,7 +356,10 @@ pub const OWN_COLOURS: &str = "own_colours";
 
 /// `elements(layout)`.
 pub fn elements(layout: &Map) -> &[Value] {
-    layout.get("elements").and_then(Value::as_array).map_or(&[], Vec::as_slice)
+    layout
+        .get("elements")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// The elements, mutable (`None` for a broken layout).
@@ -420,7 +455,11 @@ pub fn current_page(layout: &Map) -> String {
         return String::new();
     }
     let wanted = text_of(layout.get("page")).to_lowercase();
-    pages.iter().find(|p| p.to_lowercase() == wanted).unwrap_or(&pages[0]).clone()
+    pages
+        .iter()
+        .find(|p| p.to_lowercase() == wanted)
+        .unwrap_or(&pages[0])
+        .clone()
 }
 
 /// `set_page(layout, page)`: whether the shown page changed.
@@ -428,7 +467,9 @@ pub fn set_page(layout: &mut Map, page: &str) -> bool {
     let wanted = page.trim().to_lowercase();
     for name in pages_of(layout) {
         if name.to_lowercase() == wanted {
-            if current_page(layout) == name && layout.get("page").and_then(Value::as_str) == Some(&name) {
+            if current_page(layout) == name
+                && layout.get("page").and_then(Value::as_str) == Some(&name)
+            {
                 return false;
             }
             layout.insert("page", Value::Str(name));
@@ -442,7 +483,10 @@ pub fn set_page(layout: &mut Map, page: &str) -> bool {
 fn split_row(item: &str) -> (String, Option<String>) {
     match item.find("=>") {
         None => (item.to_string(), None),
-        Some(i) => (item[..i].trim_end().to_string(), Some(item[i + 2..].trim_start().to_string())),
+        Some(i) => (
+            item[..i].trim_end().to_string(),
+            Some(item[i + 2..].trim_start().to_string()),
+        ),
     }
 }
 
@@ -453,12 +497,18 @@ pub fn row_text(item: &str) -> String {
 
 /// `row_page(item)`.
 pub fn row_page(item: &str) -> String {
-    split_row(item).1.map(|p| p.trim().to_string()).unwrap_or_default()
+    split_row(item)
+        .1
+        .map(|p| p.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// An element's `items`, as text.
 pub fn items_of(element: &Map) -> Vec<String> {
-    element.get("items").and_then(Value::as_array).map_or_else(Vec::new, |v| v.iter().map(py_str).collect())
+    element
+        .get("items")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |v| v.iter().map(py_str).collect())
 }
 
 /// `style_of(layout)`.
@@ -478,14 +528,24 @@ pub fn is_terminal(layout: &Map) -> bool {
 
 /// `terminal_size(layout)`.
 pub fn terminal_size(layout: &Map) -> f64 {
-    let columns = number(layout.get("columns"), DEFAULT_COLUMNS, Some(8.0), Some(200.0));
+    let columns = number(
+        layout.get("columns"),
+        DEFAULT_COLUMNS,
+        Some(8.0),
+        Some(200.0),
+    );
     canvas_size(layout).0 as f64 / columns / TERMINAL_ADVANCE
 }
 
 /// `text_size(layout, element)`.
 pub fn text_size(layout: &Map, element: &Map) -> f64 {
     if is_terminal(layout) {
-        return terminal_size(layout) * if flag(element, "large", false) { 2.0 } else { 1.0 };
+        return terminal_size(layout)
+            * if flag(element, "large", false) {
+                2.0
+            } else {
+                1.0
+            };
     }
     number(element.get("size"), 24.0, Some(4.0), Some(512.0))
 }
@@ -501,7 +561,11 @@ pub fn list_row_height(element: &Map, layout: Option<&Map>) -> f64 {
 /// `_list_top(element, layout)`.
 pub fn list_top(element: &Map, layout: Option<&Map>) -> f64 {
     if layout.is_some_and(is_terminal) {
-        return if flag(element, "frame", false) { 4.0 } else { 0.0 };
+        return if flag(element, "frame", false) {
+            4.0
+        } else {
+            0.0
+        };
     }
     3.0
 }
@@ -538,7 +602,9 @@ pub const GUI_STORE: &str = "gui";
 impl Lookup for LayoutLookup<'_> {
     fn get(&self, store: &str, key: &str) -> Option<StateValue> {
         if store == PARAM_STORE {
-            return params_of(self.layout).and_then(|p| p.get(key)).map(load_json_value);
+            return params_of(self.layout)
+                .and_then(|p| p.get(key))
+                .map(load_json_value);
         }
         if store == GUI_STORE {
             return (key == "page").then(|| StateValue::Str(current_page(self.layout)));
@@ -567,7 +633,8 @@ pub fn binding_spans(text: &str) -> Vec<(usize, usize, String, String)> {
         // whitespace, then a dot.
         let mut j = i + 1;
         let start = j;
-        while j < b.len() && !matches!(b[j], b'{' | b'}' | b'.') && !(b[j] as char).is_whitespace() {
+        while j < b.len() && !matches!(b[j], b'{' | b'}' | b'.') && !(b[j] as char).is_whitespace()
+        {
             j += 1;
         }
         if j == start || j >= b.len() || b[j] != b'.' {
@@ -594,7 +661,10 @@ pub fn binding_spans(text: &str) -> Vec<(usize, usize, String, String)> {
 
 /// `bindings(text)`.
 pub fn bindings(text: &str) -> Vec<(String, String)> {
-    binding_spans(text).into_iter().map(|(_, _, s, k)| (s, k)).collect()
+    binding_spans(text)
+        .into_iter()
+        .map(|(_, _, s, k)| (s, k))
+        .collect()
 }
 
 /// `format_text(text, lookup)`: each `{store.key}` replaced by its value
@@ -621,7 +691,9 @@ pub fn format_text(text: &str, lookup: Option<&dyn Lookup>) -> String {
 }
 
 /// `_condition_parts(expression)`: `(negate, store, key, operator, value)`.
-pub fn condition_parts(expression: &str) -> Option<(bool, String, String, Option<&'static str>, String)> {
+pub fn condition_parts(
+    expression: &str,
+) -> Option<(bool, String, String, Option<&'static str>, String)> {
     let mut e = expression.trim();
     let negate = e.starts_with('!');
     if negate {
@@ -632,7 +704,13 @@ pub fn condition_parts(expression: &str) -> Option<(bool, String, String, Option
         None => (e.to_string(), None, String::new()),
     };
     let dot = left.find('.')?;
-    Some((negate, left[..dot].trim().to_string(), left[dot + 1..].trim().to_string(), op, right))
+    Some((
+        negate,
+        left[..dot].trim().to_string(),
+        left[dot + 1..].trim().to_string(),
+        op,
+        right,
+    ))
 }
 
 /// `condition_holds(expression, lookup)`.
@@ -640,16 +718,19 @@ pub fn condition_holds(expression: &str, lookup: Option<&dyn Lookup>) -> bool {
     if expression.trim().is_empty() {
         return true;
     }
-    let (Some((negate, store, key, op, expected)), Some(lookup)) = (condition_parts(expression), lookup) else {
+    let (Some((negate, store, key, op, expected)), Some(lookup)) =
+        (condition_parts(expression), lookup)
+    else {
         return false;
     };
     let result = match lookup.get(&store, &key) {
         None => false,
         Some(value) => match op {
             None => match &value {
-                StateValue::Str(s) => {
-                    !matches!(s.trim().to_lowercase().as_str(), "" | "0" | "false" | "no" | "off" | "null")
-                }
+                StateValue::Str(s) => !matches!(
+                    s.trim().to_lowercase().as_str(),
+                    "" | "0" | "false" | "no" | "off" | "null"
+                ),
                 StateValue::Bool(b) => *b,
                 v => match to_number(v, Num::Int(0)) {
                     Num::Int(i) => i != 0,
@@ -700,7 +781,9 @@ pub const INTERACTIVE_TYPES: [&str; 3] = ["button", "list", "flapboard"];
 /// `is_interactive(layout)`: whether it can change while shown.
 pub fn is_interactive(layout: &Map) -> bool {
     layout.get("pages").is_some_and(Value::truthy)
-        || elements(layout).iter().any(|e| INTERACTIVE_TYPES.contains(&kind_of(el(e))))
+        || elements(layout)
+            .iter()
+            .any(|e| INTERACTIVE_TYPES.contains(&kind_of(el(e))))
         || !layout_bindings(layout).is_empty()
 }
 
@@ -736,7 +819,10 @@ pub fn element_enabled(element: &Map, lookup: Option<&dyn Lookup>) -> bool {
 
 /// `_io_word(name)`.
 fn io_word(name: &str) -> String {
-    let word: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let word: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
     let mut chars = word.chars();
     match chars.next() {
         Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
@@ -782,11 +868,17 @@ pub fn row_outputs(element: &Map) -> Vec<(usize, String, String)> {
     let mut seen = vec![base.to_lowercase()];
     for (row, item) in items_of(element).iter().enumerate() {
         let text = row_text(item);
-        let word: String = text.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let word: String = text
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
         let mut name = String::new();
         if !word.is_empty() {
             let mut cs = word.chars();
-            let first: String = cs.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+            let first: String = cs
+                .next()
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default();
             name = format!("{stem}{first}{}", cs.as_str());
         }
         if word.is_empty() || seen.contains(&name.to_lowercase()) {
@@ -800,7 +892,11 @@ pub fn row_outputs(element: &Map) -> Vec<(usize, String, String)> {
 
 /// `row_output(element, row)`.
 pub fn row_output(element: &Map, row: usize) -> String {
-    row_outputs(element).into_iter().find(|(r, _, _)| *r == row).map(|(_, n, _)| n).unwrap_or_default()
+    row_outputs(element)
+        .into_iter()
+        .find(|(r, _, _)| *r == row)
+        .map(|(_, n, _)| n)
+        .unwrap_or_default()
 }
 
 /// `element_output(element)`.
@@ -819,7 +915,10 @@ pub fn outputs_of(faces: &[&Map]) -> Vec<String> {
     if faces.is_empty() {
         return Vec::new();
     }
-    let mut out: Vec<String> = GUI_COMMON_OUTPUTS.iter().map(|(n, _)| n.to_string()).collect();
+    let mut out: Vec<String> = GUI_COMMON_OUTPUTS
+        .iter()
+        .map(|(n, _)| n.to_string())
+        .collect();
     let mut seen: Vec<String> = out.iter().map(|n| n.to_lowercase()).collect();
     for layout in faces {
         for e in elements(layout) {
@@ -837,7 +936,9 @@ pub fn outputs_of(faces: &[&Map]) -> Vec<String> {
                 }
             }
         }
-        let enter = elements(layout).iter().any(|e| py_str_or_empty(el(e).get("action")).to_lowercase() == "enter");
+        let enter = elements(layout)
+            .iter()
+            .any(|e| py_str_or_empty(el(e).get("action")).to_lowercase() == "enter");
         if enter && !seen.contains(&CODE_CORRECT_OUTPUT.to_lowercase()) {
             seen.push(CODE_CORRECT_OUTPUT.to_lowercase());
             seen.push(CODE_WRONG_OUTPUT.to_lowercase());
@@ -845,7 +946,10 @@ pub fn outputs_of(faces: &[&Map]) -> Vec<String> {
             out.push(CODE_WRONG_OUTPUT.into());
         }
         let flat = crate::gui_on_screen::is_on_screen(layout);
-        let own = [(flat, crate::gui_on_screen::OUTPUTS), (!flat && key_needed(layout).is_some(), LOCK_OUTPUTS)];
+        let own = [
+            (flat, crate::gui_on_screen::OUTPUTS),
+            (!flat && key_needed(layout).is_some(), LOCK_OUTPUTS),
+        ];
         for (_, outputs) in own.into_iter().filter(|o| o.0) {
             for (name, _) in outputs {
                 if !seen.contains(&name.to_lowercase()) {
@@ -868,7 +972,11 @@ pub fn cut_corner_size(element: &Map) -> (usize, f64) {
         return (0, 0.0);
     }
     let corner = text_of(element.get("cut_corner")).to_lowercase();
-    let corner = if corner.is_empty() { "none".to_string() } else { corner };
+    let corner = if corner.is_empty() {
+        "none".to_string()
+    } else {
+        corner
+    };
     match CUT_CORNERS.iter().position(|c| *c == corner) {
         Some(code) if code > 0 => {
             let (_, _, w, h) = element_rect(element);
@@ -885,8 +993,16 @@ fn in_cut_corner(element: &Map, x: f64, y: f64) -> bool {
         return false;
     }
     let (ex, ey, ew, eh) = element_rect(element);
-    let across = if code == 1 || code == 3 { x - ex } else { ex + ew - x };
-    let down = if code == 1 || code == 2 { y - ey } else { ey + eh - y };
+    let across = if code == 1 || code == 3 {
+        x - ex
+    } else {
+        ex + ew - x
+    };
+    let down = if code == 1 || code == 2 {
+        y - ey
+    } else {
+        ey + eh - y
+    };
     across + down < size
 }
 
@@ -899,7 +1015,10 @@ pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<H
     if !flag(layout, "enabled", true) {
         return None;
     }
-    let lk = LayoutLookup { layout, inner: lookup };
+    let lk = LayoutLookup {
+        layout,
+        inner: lookup,
+    };
     let (w, h) = canvas_size(layout);
     let (x, y) = (u * w as f64, v * h as f64);
     let items = elements(layout);
@@ -917,9 +1036,14 @@ pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<H
             continue;
         }
         if kind == "list" {
-            let row = ((y - ey - list_top(e, Some(layout))) / list_row_height(e, Some(layout))).floor() as i64;
+            let row = ((y - ey - list_top(e, Some(layout))) / list_row_height(e, Some(layout)))
+                .floor() as i64;
             let count = items_of(e).len() as i64;
-            return Some(if 0 <= row && row < count { (index, row) } else { (index, -1) });
+            return Some(if 0 <= row && row < count {
+                (index, row)
+            } else {
+                (index, -1)
+            });
         }
         return Some((index, -1));
     }
@@ -928,10 +1052,17 @@ pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<H
 
 /// `highlight_rect(layout, hit, lookup)`: the canvas rectangle the hover
 /// lights, or `None` (nothing, or a greyed-out element).
-pub fn highlight_rect(layout: &Map, hit: Option<Hit>, lookup: &dyn Lookup) -> Option<(f64, f64, f64, f64)> {
+pub fn highlight_rect(
+    layout: &Map,
+    hit: Option<Hit>,
+    lookup: &dyn Lookup,
+) -> Option<(f64, f64, f64, f64)> {
     let (index, row) = hit?;
     let e = el(elements(layout).get(index)?);
-    let lk = LayoutLookup { layout, inner: lookup };
+    let lk = LayoutLookup {
+        layout,
+        inner: lookup,
+    };
     if !element_enabled(e, Some(&lk)) {
         return None;
     }
@@ -941,7 +1072,12 @@ pub fn highlight_rect(layout: &Map, hit: Option<Hit>, lookup: &dyn Lookup) -> Op
             return None;
         }
         let rh = list_row_height(e, Some(layout));
-        return Some((x + 2.0, y + list_top(e, Some(layout)) + row as f64 * rh, (w - 4.0).max(0.0), rh));
+        return Some((
+            x + 2.0,
+            y + list_top(e, Some(layout)) + row as f64 * rh,
+            (w - 4.0).max(0.0),
+            rh,
+        ));
     }
     Some((x, y, w, h))
 }
@@ -951,13 +1087,20 @@ pub fn highlight_rect(layout: &Map, hit: Option<Hit>, lookup: &dyn Lookup) -> Op
 // ---------------------------------------------------------------------------
 
 fn truthy_text(v: Option<&Value>) -> bool {
-    matches!(text_of(v).trim().to_lowercase().as_str(), "1" | "yes" | "true" | "on")
+    matches!(
+        text_of(v).trim().to_lowercase().as_str(),
+        "1" | "yes" | "true" | "on"
+    )
 }
 
 /// `_keypad_set(layout, typed, message)`.
 fn keypad_set(layout: &mut Map, typed: &str, message: &str) {
     let mut held = params_of(layout).cloned().unwrap_or_default();
-    let entry = if truthy_text(held.get("mask")) { "*".repeat(typed.chars().count()) } else { typed.to_string() };
+    let entry = if truthy_text(held.get("mask")) {
+        "*".repeat(typed.chars().count())
+    } else {
+        typed.to_string()
+    };
     held.insert("typed", Value::Str(typed.to_string()));
     held.insert("entry", Value::Str(entry));
     held.insert("message", Value::Str(message.to_string()));
@@ -976,7 +1119,11 @@ fn keypad_press(layout: &mut Map, element: &Map) -> Fired {
     let code = text_of(held.get("code"));
     match action.as_str() {
         "type" => {
-            let limit = if code.is_empty() { KEYPAD_MAX_LENGTH } else { code.chars().count() };
+            let limit = if code.is_empty() {
+                KEYPAD_MAX_LENGTH
+            } else {
+                code.chars().count()
+            };
             if typed.chars().count() < limit {
                 typed.push_str(&text_of(element.get("value")));
             }
@@ -989,14 +1136,31 @@ fn keypad_press(layout: &mut Map, element: &Map) -> Fired {
         }
         _ => {
             let correct = !code.is_empty() && typed == code;
-            let said = text_of(held.get(if correct { "correct_message" } else { "wrong_message" }));
+            let said = text_of(held.get(if correct {
+                "correct_message"
+            } else {
+                "wrong_message"
+            }));
             let message = if said.is_empty() {
-                (if correct { CODE_CORRECT_MESSAGE } else { CODE_WRONG_MESSAGE }).to_string()
+                (if correct {
+                    CODE_CORRECT_MESSAGE
+                } else {
+                    CODE_WRONG_MESSAGE
+                })
+                .to_string()
             } else {
                 said
             };
             keypad_set(layout, "", &message);
-            vec![((if correct { CODE_CORRECT_OUTPUT } else { CODE_WRONG_OUTPUT }).to_string(), Some(typed))]
+            vec![(
+                (if correct {
+                    CODE_CORRECT_OUTPUT
+                } else {
+                    CODE_WRONG_OUTPUT
+                })
+                .to_string(),
+                Some(typed),
+            )]
         }
     }
 }
@@ -1005,11 +1169,18 @@ fn keypad_press(layout: &mut Map, element: &Map) -> Fired {
 /// `row` of a list). Returns `(output, value)` to fire on the carrier
 /// (nothing for a greyed-out element).
 pub fn press_element(layout: &mut Map, index: usize, row: i64, lookup: &dyn Lookup) -> Fired {
-    let Some(element) = elements(layout).get(index).and_then(Value::as_object).cloned() else {
+    let Some(element) = elements(layout)
+        .get(index)
+        .and_then(Value::as_object)
+        .cloned()
+    else {
         return Vec::new();
     };
     {
-        let lk = LayoutLookup { layout, inner: lookup };
+        let lk = LayoutLookup {
+            layout,
+            inner: lookup,
+        };
         if !element_enabled(&element, Some(&lk)) {
             return Vec::new();
         }
@@ -1037,12 +1208,16 @@ pub fn press_element(layout: &mut Map, index: usize, row: i64, lookup: &dyn Look
                 Some(_) => false,
             };
             if !same {
-                if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(index)) {
+                if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(index))
+                {
                     e.insert("selected", Value::Int(row));
                 }
             }
             let text = row_text(&values[r]);
-            fired.push((list_output(&text_of(element.get("name"))), Some(text.clone())));
+            fired.push((
+                list_output(&text_of(element.get("name"))),
+                Some(text.clone()),
+            ));
             if flag(&element, "row_outputs", false) {
                 fired.push((row_output(&element, r), Some(text)));
             }
@@ -1080,14 +1255,19 @@ pub fn list_row(element: &Map, row: &str) -> i64 {
         }
         None => {
             let wanted = text.to_lowercase();
-            items.iter().position(|i| i.to_lowercase() == wanted).map_or(-1, |i| i as i64)
+            items
+                .iter()
+                .position(|i| i.to_lowercase() == wanted)
+                .map_or(-1, |i| i as i64)
         }
     }
 }
 
 /// Whether `input_lower` is one of [`GUI_INPUTS`].
 pub fn is_gui_input(input_lower: &str) -> bool {
-    GUI_INPUTS.iter().any(|(n, _, _)| n.to_lowercase() == input_lower)
+    GUI_INPUTS
+        .iter()
+        .any(|(n, _, _)| n.to_lowercase() == input_lower)
 }
 
 /// `apply_input(brush, input_name, param)` on one layout: whether anything
@@ -1122,9 +1302,16 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
             changed = true;
         }
         "showguiimage" | "hideguiimage" => {
-            let image = if input_lower == "showguiimage" { param.trim() } else { "" };
+            let image = if input_lower == "showguiimage" {
+                param.trim()
+            } else {
+                ""
+            };
             if !image.is_empty() {
-                let shown = layout.get(FULL_IMAGE_SERIAL).and_then(Value::as_i64).unwrap_or(0);
+                let shown = layout
+                    .get(FULL_IMAGE_SERIAL)
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 layout.insert(FULL_IMAGE, Value::Str(image.into()));
                 layout.insert(FULL_IMAGE_SERIAL, Value::Int(shown.wrapping_add(1)));
                 changed = true;
@@ -1143,7 +1330,11 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
         }
         "showelement" | "hideelement" | "enableelement" | "disableelement" => {
             if let Some(i) = find_element(layout, param) {
-                let field = if matches!(input_lower, "showelement" | "hideelement") { "visible" } else { "enabled" };
+                let field = if matches!(input_lower, "showelement" | "hideelement") {
+                    "visible"
+                } else {
+                    "enabled"
+                };
                 let on = matches!(input_lower, "showelement" | "enableelement");
                 if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(i)) {
                     e.insert(field, Value::Bool(on));
@@ -1195,8 +1386,13 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
                                 .collect(),
                         };
                         let n = rows.len() as i64;
-                        e.insert("items", Value::Array(rows.into_iter().map(Value::Str).collect()));
-                        let selected = e.get("selected").map_or(-1, |v| float_of(v).map_or(-1, |f| f as i64));
+                        e.insert(
+                            "items",
+                            Value::Array(rows.into_iter().map(Value::Str).collect()),
+                        );
+                        let selected = e
+                            .get("selected")
+                            .map_or(-1, |v| float_of(v).map_or(-1, |f| f as i64));
                         if !(-1 <= selected && selected < n) {
                             e.insert("selected", Value::Int(-1));
                         }
@@ -1222,7 +1418,11 @@ pub fn press_named(layout: &mut Map, param: &str, lookup: &dyn Lookup) -> Fired 
         return Vec::new();
     };
     let e = el(&elements(layout)[index]);
-    let chosen = if kind_of(e) == "list" { list_row(e, &row) } else { -1 };
+    let chosen = if kind_of(e) == "list" {
+        list_row(e, &row)
+    } else {
+        -1
+    };
     press_element(layout, index, chosen, lookup)
 }
 
@@ -1245,7 +1445,11 @@ fn mul(a: V3, s: f64) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn norm(a: V3) -> f64 {
     dot(a, a).sqrt()
@@ -1330,12 +1534,60 @@ pub fn inside_polygon(uv: &[[f64; 2]], u: f64, v: f64) -> bool {
 /// outward normal.
 fn box_face(key: &str) -> Option<([[f64; 3]; 4], V3)> {
     Some(match key {
-        "north" => ([[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]], [0.0, 0.0, 1.0]),
-        "south" => ([[1.0, -1.0, -1.0], [-1.0, -1.0, -1.0], [-1.0, 1.0, -1.0], [1.0, 1.0, -1.0]], [0.0, 0.0, -1.0]),
-        "east" => ([[1.0, -1.0, 1.0], [1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [1.0, 1.0, 1.0]], [1.0, 0.0, 0.0]),
-        "west" => ([[-1.0, -1.0, -1.0], [-1.0, -1.0, 1.0], [-1.0, 1.0, 1.0], [-1.0, 1.0, -1.0]], [-1.0, 0.0, 0.0]),
-        "top" => ([[-1.0, 1.0, 1.0], [1.0, 1.0, 1.0], [1.0, 1.0, -1.0], [-1.0, 1.0, -1.0]], [0.0, 1.0, 0.0]),
-        "down" => ([[-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]], [0.0, -1.0, 0.0]),
+        "north" => (
+            [
+                [-1.0, -1.0, 1.0],
+                [1.0, -1.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [-1.0, 1.0, 1.0],
+            ],
+            [0.0, 0.0, 1.0],
+        ),
+        "south" => (
+            [
+                [1.0, -1.0, -1.0],
+                [-1.0, -1.0, -1.0],
+                [-1.0, 1.0, -1.0],
+                [1.0, 1.0, -1.0],
+            ],
+            [0.0, 0.0, -1.0],
+        ),
+        "east" => (
+            [
+                [1.0, -1.0, 1.0],
+                [1.0, -1.0, -1.0],
+                [1.0, 1.0, -1.0],
+                [1.0, 1.0, 1.0],
+            ],
+            [1.0, 0.0, 0.0],
+        ),
+        "west" => (
+            [
+                [-1.0, -1.0, -1.0],
+                [-1.0, -1.0, 1.0],
+                [-1.0, 1.0, 1.0],
+                [-1.0, 1.0, -1.0],
+            ],
+            [-1.0, 0.0, 0.0],
+        ),
+        "top" => (
+            [
+                [-1.0, 1.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [1.0, 1.0, -1.0],
+                [-1.0, 1.0, -1.0],
+            ],
+            [0.0, 1.0, 0.0],
+        ),
+        "down" => (
+            [
+                [-1.0, -1.0, -1.0],
+                [1.0, -1.0, -1.0],
+                [1.0, -1.0, 1.0],
+                [-1.0, -1.0, 1.0],
+            ],
+            [0.0, -1.0, 0.0],
+        ),
         _ => return None,
     })
 }
@@ -1352,7 +1604,11 @@ fn authored_face(brush: &Map, key: &str, solver: &dyn Solver) -> Option<(Vec<V3>
         if face.indices.len() < 3 {
             return None;
         }
-        let corners = face.indices.iter().map(|&i| convex.mesh.verts[i as usize].to_array()).collect();
+        let corners = face
+            .indices
+            .iter()
+            .map(|&i| convex.mesh.verts[i as usize].to_array())
+            .collect();
         (corners, face.normal.to_array())
     } else {
         let (signs, normal) = box_face(key)?;
@@ -1409,11 +1665,17 @@ pub fn brush_face_frame(
         up = r;
     }
     let placed: CentreHalf = placement::placed_box(brush, solver, runtime);
-    let rotation = placement::runtime_spin(runtime).and_then(|(axis, angle)| placement::rotation_matrix(axis, angle));
+    let rotation = placement::runtime_spin(runtime)
+        .and_then(|(axis, angle)| placement::rotation_matrix(axis, angle));
     let centre_now = [placed[0], placed[1], placed[2]];
     let polygon: Vec<V3> = corners
         .iter()
-        .map(|c| add(turn3(sub(*c, authored_centre), rotation.as_ref()), centre_now))
+        .map(|c| {
+            add(
+                turn3(sub(*c, authored_centre), rotation.as_ref()),
+                centre_now,
+            )
+        })
         .collect();
     let normal = turn3(normal, rotation.as_ref());
     let right = turn3(right, rotation.as_ref());
@@ -1430,13 +1692,20 @@ fn frame_from_polygon(polygon: Vec<V3>, normal: V3, right: V3, up: V3) -> FaceFr
         middle = add(middle, *p);
     }
     middle = mul(middle, 1.0 / k);
-    let across: Vec<f64> = polygon.iter().map(|p| dot(sub(*p, middle), right)).collect();
+    let across: Vec<f64> = polygon
+        .iter()
+        .map(|p| dot(sub(*p, middle), right))
+        .collect();
     let rise: Vec<f64> = polygon.iter().map(|p| dot(sub(*p, middle), up)).collect();
     let left = across.iter().copied().fold(f64::INFINITY, f64::min);
     let top = rise.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let width = (across.iter().copied().fold(f64::NEG_INFINITY, f64::max) - left).max(1e-6);
     let height = (top - rise.iter().copied().fold(f64::INFINITY, f64::min)).max(1e-6);
-    let uv = across.iter().zip(&rise).map(|(a, r)| [(a - left) / width, (top - r) / height]).collect();
+    let uv = across
+        .iter()
+        .zip(&rise)
+        .map(|(a, r)| [(a - left) / width, (top - r) / height])
+        .collect();
     let origin = add(add(middle, mul(right, left)), mul(up, top));
     FaceFrame {
         polygon,
@@ -1451,9 +1720,25 @@ fn frame_from_polygon(polygon: Vec<V3>, normal: V3, right: V3, up: V3) -> FaceFr
 }
 
 /// A frame from a model screen (`gui_models._face_frame`'s result).
-pub fn frame_from_parts(polygon: Vec<V3>, uv: Vec<[f64; 2]>, origin: V3, right: V3, down: V3, normal: V3) -> FaceFrame {
+pub fn frame_from_parts(
+    polygon: Vec<V3>,
+    uv: Vec<[f64; 2]>,
+    origin: V3,
+    right: V3,
+    down: V3,
+    normal: V3,
+) -> FaceFrame {
     let (width, height) = (norm(right), norm(down));
-    FaceFrame { polygon, uv, origin, right, down, normal, width, height }
+    FaceFrame {
+        polygon,
+        uv,
+        origin,
+        right,
+        down,
+        normal,
+        width,
+        height,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1484,7 +1769,9 @@ pub fn bar_level(value: &str, full: &str) -> u16 {
     let number = |t: &str| t.trim().parse::<f64>().ok().filter(|n| n.is_finite());
     let full = number(full).filter(|n| *n > 0.0).unwrap_or(100.0);
     match number(value).filter(|n| *n > 0.0) {
-        Some(n) => ((n / full).min(1.0) * f64::from(BAR_STEPS)).round().max(1.0) as u16,
+        Some(n) => ((n / full).min(1.0) * f64::from(BAR_STEPS))
+            .round()
+            .max(1.0) as u16,
         None => 0,
     }
 }
@@ -1493,7 +1780,10 @@ pub fn bar_level(value: &str, full: &str) -> u16 {
 /// `element_shown`, `element_enabled`, `format_text`). The renderer bakes
 /// from the layout and this; equal views bake equal pictures.
 pub fn resolve(layout: &Map, lookup: &dyn Lookup) -> Vec<ElementView> {
-    let lk = LayoutLookup { layout, inner: lookup };
+    let lk = LayoutLookup {
+        layout,
+        inner: lookup,
+    };
     elements(layout)
         .iter()
         .map(|e| {
@@ -1501,12 +1791,27 @@ pub fn resolve(layout: &Map, lookup: &dyn Lookup) -> Vec<ElementView> {
             let shown = element_shown(e, Some(&lk));
             let enabled = shown && element_enabled(e, Some(&lk));
             let text = format_text(&py_str_or_empty(e.get("text")), Some(&lk));
-            let items = items_of(e).iter().map(|i| format_text(&row_text(i), Some(&lk))).collect();
+            let items = items_of(e)
+                .iter()
+                .map(|i| format_text(&row_text(i), Some(&lk)))
+                .collect();
             if kind_of(e) == BAR {
                 let full = format_text(&py_str_or_empty(e.get("full")), Some(&lk));
-                return ElementView { shown, enabled, text: String::new(), items, level: bar_level(&text, &full) };
+                return ElementView {
+                    shown,
+                    enabled,
+                    text: String::new(),
+                    items,
+                    level: bar_level(&text, &full),
+                };
             }
-            ElementView { shown, enabled, text, items, level: 0 }
+            ElementView {
+                shown,
+                enabled,
+                text,
+                items,
+                level: 0,
+            }
         })
         .collect()
 }
@@ -1560,7 +1865,11 @@ fn round2(x: f64) -> StateValue {
 
 /// `entity_type(entity)` for a brush record.
 pub fn brush_entity_type(rec: &Map) -> String {
-    for (f, kind) in [("is_door", "door"), ("is_mover", "mover"), ("is_trigger", "trigger")] {
+    for (f, kind) in [
+        ("is_door", "door"),
+        ("is_mover", "mover"),
+        ("is_trigger", "trigger"),
+    ] {
         if flag(rec, f, false) {
             return kind.into();
         }
@@ -1589,7 +1898,8 @@ pub fn entity_value(
     let typed = match (kind, obj) {
         ("portal", ObjectRef::Thing(h)) => match lowered.as_str() {
             "active" | "open" | "enabled" => Some(StateValue::Bool(
-                live.portal_active(h).unwrap_or_else(|| crate::portals::is_active(props)),
+                live.portal_active(h)
+                    .unwrap_or_else(|| crate::portals::is_active(props)),
             )),
             "target" => Some(StateValue::Str(text_of(props.get("portal_target")))),
             _ => None,
@@ -1605,7 +1915,9 @@ pub fn entity_value(
             match lowered.as_str() {
                 "spawned" | "count" => Some(spawned),
                 "max" => Some(most),
-                "remaining" => (f(&most) > 0.0).then(|| gb_number(Some(&Value::Float((f(&most) - f(&spawned)).max(0.0))), 0.0)),
+                "remaining" => (f(&most) > 0.0).then(|| {
+                    gb_number(Some(&Value::Float((f(&most) - f(&spawned)).max(0.0))), 0.0)
+                }),
                 "full" => Some(StateValue::Bool(f(&most) > 0.0 && f(&spawned) >= f(&most))),
                 "spawn_type" => Some(StateValue::Str(text_of(props.get("spawn_type")))),
                 _ => None,
@@ -1638,8 +1950,13 @@ pub fn entity_value(
         ("monster", _) => match lowered.as_str() {
             "health" => Some(gb_number(props.get("health"), 0.0)),
             "dead" | "alive" => {
-                let dead = flag(props, "dead", false) || props.get("health").and_then(float_of).unwrap_or(1.0) <= 0.0;
-                Some(StateValue::Bool(if lowered == "dead" { dead } else { !dead }))
+                let dead = flag(props, "dead", false)
+                    || props.get("health").and_then(float_of).unwrap_or(1.0) <= 0.0;
+                Some(StateValue::Bool(if lowered == "dead" {
+                    dead
+                } else {
+                    !dead
+                }))
             }
             _ => None,
         },
@@ -1656,7 +1973,10 @@ pub fn entity_value(
                 let held: Vec<&Map> = held.values().filter_map(Value::as_object).collect();
                 if !held.is_empty() {
                     return Some(if lowered == "gui_on" {
-                        StateValue::Bool(held.iter().any(|l| !matches!(l.get("enabled"), Some(Value::Bool(false)))))
+                        StateValue::Bool(
+                            held.iter()
+                                .any(|l| !matches!(l.get("enabled"), Some(Value::Bool(false)))),
+                        )
                     } else {
                         StateValue::Str(current_page(held[0]))
                     });
@@ -1710,7 +2030,10 @@ impl WorldLookup<'_> {
             if name != store {
                 continue;
             }
-            let data = p.get("initial_data").map(fio_logic::values::load_store).unwrap_or_default();
+            let data = p
+                .get("initial_data")
+                .map(fio_logic::values::load_store)
+                .unwrap_or_default();
             return Some(data.get(key).cloned());
         }
         None
@@ -1765,7 +2088,15 @@ impl Lookup for WorldLookup<'_> {
                 let rec = &w.brushes.records[r];
                 let b = placement::authored_box(rec, self.solver);
                 let switched = (w.brushes.hidden(r), flag(rec, "disabled", false));
-                entity_value(obj, rec, switched, &brush_entity_type(rec), Some([b[0], b[1], b[2]]), key, self.live)
+                entity_value(
+                    obj,
+                    rec,
+                    switched,
+                    &brush_entity_type(rec),
+                    Some([b[0], b[1], b[2]]),
+                    key,
+                    self.live,
+                )
             }
             ObjectRef::Thing(h) => {
                 let r = w.things.row(h)?;
@@ -1775,7 +2106,15 @@ impl Lookup for WorldLookup<'_> {
                     _ => w.things.kind[r].to_lowercase(),
                 };
                 let switched = (w.things.hidden(r), w.things.disabled(r));
-                entity_value(obj, props, switched, &kind, Some(w.things.pos[r].to_array()), key, self.live)
+                entity_value(
+                    obj,
+                    props,
+                    switched,
+                    &kind,
+                    Some(w.things.pos[r].to_array()),
+                    key,
+                    self.live,
+                )
             }
         }
     }
@@ -1794,7 +2133,10 @@ mod tests {
     struct Fixed(Vec<(&'static str, &'static str, StateValue)>);
     impl Lookup for Fixed {
         fn get(&self, s: &str, k: &str) -> Option<StateValue> {
-            self.0.iter().find(|(a, b, _)| *a == s && *b == k).map(|(_, _, v)| v.clone())
+            self.0
+                .iter()
+                .find(|(a, b, _)| *a == s && *b == k)
+                .map(|(_, _, v)| v.clone())
         }
     }
 
@@ -1827,7 +2169,9 @@ mod tests {
         // 'items':['Lobby','Floor 2','Lobby','*']}) ==
         // [(0,'OnFloorsLobby','Lobby'), (1,'OnFloorsFloor2','Floor 2'),
         //  (2,'OnFloorsRow3','Lobby'), (3,'OnFloorsRow4','*')]
-        let e = obj(r#"{"type":"list","name":"Floors","row_outputs":true,"items":["Lobby","Floor 2","Lobby","*"]}"#);
+        let e = obj(
+            r#"{"type":"list","name":"Floors","row_outputs":true,"items":["Lobby","Floor 2","Lobby","*"]}"#,
+        );
         let got = row_outputs(&e);
         assert_eq!(
             got,
@@ -1849,7 +2193,10 @@ mod tests {
         ]);
         // format_text('FLOOR {lift.floor} {nope.x}\\nok', lookup) ==
         // 'FLOOR 2 \nok'
-        assert_eq!(format_text("FLOOR {lift.floor} {nope.x}\\nok", Some(&lk)), "FLOOR 2 \nok");
+        assert_eq!(
+            format_text("FLOOR {lift.floor} {nope.x}\\nok", Some(&lk)),
+            "FLOOR 2 \nok"
+        );
         assert_eq!(format_text("{a b.c} {.x}", Some(&lk)), "{a b.c} {.x}");
         assert!(condition_holds("", None));
         assert!(condition_holds("!lift.busy", Some(&lk)));
@@ -1874,7 +2221,10 @@ mod tests {
     fn element_at_finds_the_topmost_and_skips_a_cut_corner() {
         let l = keypad();
         // element_at(layout, (24+50)/384, (210+40)/512) == (1, -1)
-        assert_eq!(element_at(&l, 74.0 / 384.0, 250.0 / 512.0, &NoLookup), Some((1, -1)));
+        assert_eq!(
+            element_at(&l, 74.0 / 384.0, 250.0 / 512.0, &NoLookup),
+            Some((1, -1))
+        );
         // Inside Key4's cut corner (top left, 0.28 * 86 = 24.08 px): none.
         assert_eq!(element_at(&l, 26.0 / 384.0, 212.0 / 512.0, &NoLookup), None);
         // The list is first in hit order only where nothing later covers:
@@ -1883,7 +2233,10 @@ mod tests {
         assert_eq!(element_at(&l, 50.0 / 384.0, v, &NoLookup), Some((4, 1)));
         let mut off = l.clone();
         off.insert("enabled", Value::Bool(false));
-        assert_eq!(element_at(&off, 74.0 / 384.0, 250.0 / 512.0, &NoLookup), None);
+        assert_eq!(
+            element_at(&off, 74.0 / 384.0, 250.0 / 512.0, &NoLookup),
+            None
+        );
     }
 
     #[test]
@@ -1894,8 +2247,17 @@ mod tests {
         // and params message 'ACCESS GRANTED', typed ''.
         let mut l = keypad();
         let f = press_element(&mut l, 1, -1, &NoLookup);
-        assert_eq!(f, vec![("OnKey4".to_string(), None), ("OnGuiPress".to_string(), Some("Key4".to_string()))]);
-        assert_eq!(params_of(&l).unwrap().get("entry"), Some(&Value::Str("4".into())));
+        assert_eq!(
+            f,
+            vec![
+                ("OnKey4".to_string(), None),
+                ("OnGuiPress".to_string(), Some("Key4".to_string()))
+            ]
+        );
+        assert_eq!(
+            params_of(&l).unwrap().get("entry"),
+            Some(&Value::Str("4".into()))
+        );
         press_element(&mut l, 2, -1, &NoLookup);
         let f = press_element(&mut l, 3, -1, &NoLookup);
         assert_eq!(
@@ -1916,7 +2278,10 @@ mod tests {
     #[test]
     fn a_list_row_selects_fires_its_text_and_goes_to_its_page() {
         let mut l = keypad();
-        l.insert("pages", Value::Array(vec![Value::Str("One".into()), Value::Str("Two".into())]));
+        l.insert(
+            "pages",
+            Value::Array(vec![Value::Str("One".into()), Value::Str("Two".into())]),
+        );
         // press_element(layout, 4, 1) == [('OnFloorsSelect', 'B'),
         // ('OnFloorsB', 'B'), ('OnGuiPress', 'Floors'), ('OnGuiPage', 'Two')]
         let f = press_element(&mut l, 4, 1, &NoLookup);
@@ -1945,7 +2310,10 @@ mod tests {
         assert!(press_element(&mut l, 1, -1, &lk).is_empty());
         // Still under the cursor (element_at answers a disabled button), but
         // no highlight.
-        assert_eq!(element_at(&l, 74.0 / 384.0, 250.0 / 512.0, &lk), Some((1, -1)));
+        assert_eq!(
+            element_at(&l, 74.0 / 384.0, 250.0 / 512.0, &lk),
+            Some((1, -1))
+        );
         assert_eq!(highlight_rect(&l, Some((1, -1)), &lk), None);
     }
 
@@ -1953,9 +2321,15 @@ mod tests {
     fn inputs_write_the_layout() {
         let mut l = keypad();
         assert!(apply_input(&mut l, "setguitext", "Entry,HELLO"));
-        assert_eq!(el(&elements(&l)[0]).get("text"), Some(&Value::Str("HELLO".into())));
+        assert_eq!(
+            el(&elements(&l)[0]).get("text"),
+            Some(&Value::Str("HELLO".into()))
+        );
         assert!(apply_input(&mut l, "hideelement", "key4"));
-        assert_eq!(el(&elements(&l)[1]).get("visible"), Some(&Value::Bool(false)));
+        assert_eq!(
+            el(&elements(&l)[1]).get("visible"),
+            Some(&Value::Bool(false))
+        );
         assert!(apply_input(&mut l, "setlistitems", "Floors, x | y |  "));
         assert_eq!(items_of(el(&elements(&l)[4])), vec!["x", "y"]);
         assert!(apply_input(&mut l, "selectlistitem", "Floors,y"));
@@ -1963,7 +2337,10 @@ mod tests {
         assert!(!apply_input(&mut l, "guion", ""));
         assert!(apply_input(&mut l, "guioff", ""));
         assert!(apply_input(&mut l, "setguiparam", " title = Lobby "));
-        assert_eq!(params_of(&l).unwrap().get("title"), Some(&Value::Str("Lobby".into())));
+        assert_eq!(
+            params_of(&l).unwrap().get("title"),
+            Some(&Value::Str("Lobby".into()))
+        );
         let f = press_named(&mut l, "Floors,x", &NoLookup);
         assert_eq!(f[0], ("OnFloorsSelect".to_string(), Some("x".to_string())));
     }
@@ -1983,13 +2360,24 @@ mod tests {
         assert_eq!(f.down, [0.0, -120.0, 0.0]);
         assert_eq!(f.normal, [0.0, 0.0, 1.0]);
         assert_eq!(f.uv, vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        let (t, u, v) = f.ray_uv([0.0, 60.0, 200.0], [0.0, 0.0, -1.0], Some(USE_REACH)).unwrap();
+        let (t, u, v) = f
+            .ray_uv([0.0, 60.0, 200.0], [0.0, 0.0, -1.0], Some(USE_REACH))
+            .unwrap();
         assert_eq!((t, u), (53.0, 0.5));
         assert!((v - 1.0 / 3.0).abs() < 1e-15);
-        assert_eq!(f.ray_uv([30.0, 60.0, 200.0], [0.0, 0.0, -1.0], Some(USE_REACH)).unwrap().1, 0.6875);
+        assert_eq!(
+            f.ray_uv([30.0, 60.0, 200.0], [0.0, 0.0, -1.0], Some(USE_REACH))
+                .unwrap()
+                .1,
+            0.6875
+        );
         // From behind, or beyond the reach: nothing.
-        assert!(f.ray_uv([0.0, 60.0, 100.0], [0.0, 0.0, 1.0], Some(USE_REACH)).is_none());
-        assert!(f.ray_uv([0.0, 60.0, 400.0], [0.0, 0.0, -1.0], Some(USE_REACH)).is_none());
+        assert!(f
+            .ray_uv([0.0, 60.0, 100.0], [0.0, 0.0, 1.0], Some(USE_REACH))
+            .is_none());
+        assert!(f
+            .ray_uv([0.0, 60.0, 400.0], [0.0, 0.0, -1.0], Some(USE_REACH))
+            .is_none());
         // Rotated a quarter turn (Python: origin [80, 100, 147], right
         // [0, -120, 0], down [-160, 0, 0]).
         let l = obj(r#"{"rotation":90}"#);

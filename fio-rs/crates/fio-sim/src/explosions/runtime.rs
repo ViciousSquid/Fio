@@ -352,11 +352,12 @@ impl Explosions {
                     self.effects.set_type(cx.parts.world, h, &kind, rng);
                 }
             }
-            Asked::Shake(intensity, duration) => {
-                self.shake.start(intensity, duration, cx.now)
-            }
+            Asked::Shake(intensity, duration) => self.shake.start(intensity, duration, cx.now),
             Asked::StopShake => self.shake.stop(),
-            Asked::CollectProp(h) | Asked::RespawnProp(h) | Asked::TidyReset(h) | Asked::TidyEmpty(h) => {
+            Asked::CollectProp(h)
+            | Asked::RespawnProp(h)
+            | Asked::TidyReset(h)
+            | Asked::TidyEmpty(h) => {
                 let mut pcx = crate::pickups::Cx {
                     parts: cx.parts.reborrow(),
                     gameplay: &mut *cx.gameplay,
@@ -658,8 +659,15 @@ impl Explosions {
     /// or whoever's threw it, or its own.
     fn origin(&self, h: Handle, blame: Option<Blame>) -> Origin {
         let thrower = || self.thrown.iter().find(|t| t.0 == h).map(|t| t.1);
-        let by = blame.map(By::from).or_else(thrower).unwrap_or_else(|| h.into());
-        Origin { blame, by, weapon: "" }
+        let by = blame
+            .map(By::from)
+            .or_else(thrower)
+            .unwrap_or_else(|| h.into());
+        Origin {
+            blame,
+            by,
+            weapon: "",
+        }
     }
 
     fn take_blame(&mut self, h: Handle) -> Option<Blame> {
@@ -755,11 +763,11 @@ impl Explosions {
         source: Option<Blame>,
         ask: impl FnOnce(f64) -> Option<f64>,
     ) -> f64 {
-        let props = props_of(world, h).filter(|_| !self.is_exploded(h) && thing_is_explosive(world, h));
+        let props =
+            props_of(world, h).filter(|_| !self.is_exploded(h) && thing_is_explosive(world, h));
         let lit = self.burning_index(h).is_some();
-        let open = props.filter(|p| {
-            !self.pending.iter().any(|e| e.1 == h) && (!lit || fuse_of(p) == "damage")
-        });
+        let open = props
+            .filter(|p| !self.pending.iter().any(|e| e.1 == h) && (!lit || fuse_of(p) == "damage"));
         let told = open.and_then(|p| ask((number(p, "explosive_health") - self.taken(h)).max(0.0)));
         match told {
             Some(told) if told <= 0.0 => {
@@ -831,11 +839,16 @@ impl Explosions {
         knock: Knock,
         now: f64,
     ) {
-        let Knock { thing: h, speed, player } = knock;
+        let Knock {
+            thing: h,
+            speed,
+            player,
+        } = knock;
         if speed <= IMPACT_MIN_SPEED || self.is_exploded(h) {
             return;
         }
-        let mut share = ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
+        let mut share =
+            ((speed - IMPACT_MIN_SPEED) / (IMPACT_FULL_SPEED - IMPACT_MIN_SPEED)).min(1.0);
         self.landing.retain(|l| now - l.1 < LANDING);
         match self.landing.iter_mut().find(|l| l.0 == h) {
             Some(l) if share <= l.2 => return,
@@ -1496,12 +1509,7 @@ impl Explosions {
     /// explosion and sound, shake, the noise monsters hear, `OnExplode`
     /// (and `OnChanged` if it became an EXPLOSION for good), and its blast.
     /// Returns the type it will go back to.
-    pub fn explode_effect(
-        &mut self,
-        cx: &mut Cx<'_>,
-        effect: Handle,
-        source: Origin,
-    ) -> String {
+    pub fn explode_effect(&mut self, cx: &mut Cx<'_>, effect: Handle, source: Origin) -> String {
         let now = cx.now;
         let Some(props) = props_of(cx.parts.world, effect).cloned() else {
             return "EXPLOSION".into();
@@ -2054,7 +2062,9 @@ fn hurt_monster(
     if !ai.apply_monster_damage(ax, m, damage, attacker, None, blow) {
         return;
     }
-    if matches!(source, Some(Blame::Player(_))) && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
+    if matches!(source, Some(Blame::Player(_)))
+        && !props_of(ax.world, m).is_some_and(|p| truthy(p, "dead"))
+    {
         ax.world.remove_thing_property(m, "_aggro_target");
         ax.world.set_thing_property(m, "awake", Value::Bool(true));
     }

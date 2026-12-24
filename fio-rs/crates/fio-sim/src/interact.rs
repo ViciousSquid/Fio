@@ -95,7 +95,6 @@ impl Interaction {
         self.hints_before = self.hints_now;
         self.hints_now = 0;
     }
-
 }
 
 impl LevelChangers {
@@ -224,10 +223,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
                     it.hud_key_name = key.map(str::to_string);
                 }
             } else {
-                cx.host
-                    .players
-                    .hud
-                    .hint(Hint::Door, "[RMB] Open", None);
+                cx.host.players.hud.hint(Hint::Door, "[RMB] Open", None);
                 if use_key_pressed {
                     movers::trigger_door_open(cx, brush, None);
                     door_consumed_use = true;
@@ -241,10 +237,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
     }
     if cx.host.state.changers.lc_centres.len() != cx.host.index.levelchangers.len() {
         let (world, index) = (&*cx.host.world, &*cx.host.index);
-        cx.host
-            .state
-            .changers
-            .refresh_levelchangers(world, index);
+        cx.host.state.changers.refresh_levelchangers(world, index);
     }
     let angle = cx.host.players.body.angle;
     let Some(row) = cx
@@ -256,10 +249,7 @@ pub fn handle(cx: &mut Cx<'_, '_>, use_key_pressed: bool) {
         return;
     };
     let thing = cx.host.state.changers.lc_things[row];
-    cx.host
-        .players
-        .hud
-        .set_message("[RMB] Complete World");
+    cx.host.players.hud.set_message("[RMB] Complete World");
     if use_key_pressed {
         let change = match cx.host.world.things.row(thing) {
             Some(r) => {

@@ -211,7 +211,10 @@ fn capture_arms(arms: &crate::combat::Arms, out: &mut Map) {
         .map(|i| crate::items::ITEM_IDS[i].to_string())
         .collect();
     weapons.sort();
-    out.insert("weapons", Value::Array(weapons.into_iter().map(Value::Str).collect()));
+    out.insert(
+        "weapons",
+        Value::Array(weapons.into_iter().map(Value::Str).collect()),
+    );
     out.insert("player_ammo", Value::Int(arms.ammo.max(0)));
 }
 
@@ -227,7 +230,12 @@ fn capture_hints(it: &crate::interact::Interaction, out: &mut Map) {
 }
 
 fn restore_hints(it: &mut crate::interact::Interaction, data: &Map) {
-    let bits = |i: usize| list(data, "hints").get(i).and_then(Value::as_i64).unwrap_or(0) as u8;
+    let bits = |i: usize| {
+        list(data, "hints")
+            .get(i)
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as u8
+    };
     (it.hints_done, it.hints_before, it.hints_now) = (bits(0), bits(1), bits(2));
 }
 
@@ -285,7 +293,8 @@ fn text_set(data: &Map, key: &str) -> std::collections::BTreeSet<String> {
 fn apply_player(p: &mut fio_physics::Player, data: &Map) {
     // A place or a speed no game has comes from a damaged file (Rust only):
     // it is left as it is, where walking the cells between would never end.
-    let within = |key: &str, most: f64| point(data, key).filter(|v| v.iter().all(|c| c.abs() <= most));
+    let within =
+        |key: &str, most: f64| point(data, key).filter(|v| v.iter().all(|c| c.abs() <= most));
     if let Some(at) = within("pos", WORLD_COORDINATE_LIMIT) {
         p.pos = DVec3::from_array(at).as_vec3();
     }
@@ -294,7 +303,8 @@ fn apply_player(p: &mut fio_physics::Player, data: &Map) {
     }
     p.angle = number(data, "angle").unwrap_or(p.angle);
     p.pitch = number(data, "pitch").unwrap_or(p.pitch);
-    p.speed_scale = number(data, "speed_scale").map_or(1.0, |v| v.clamp(0.0, fio_ai::props::MOST_SPEED));
+    p.speed_scale =
+        number(data, "speed_scale").map_or(1.0, |v| v.clamp(0.0, fio_ai::props::MOST_SPEED));
     // The saved position is the centre of whichever hull was in use; a
     // saved standing eye height becomes the one ducking scales from.
     let ducked = truthy(data, "ducked");
@@ -415,7 +425,9 @@ impl PlaySession {
         // What play took out of the map is still the map's.
         let brushes = world.brushes.ids.iter().map(|i| &**i);
         let brushes = brushes.chain(self.map_edits.removed_ids(true)).collect();
-        let things = things.map(|(_, i)| &**i).chain(self.map_edits.removed_ids(false));
+        let things = things
+            .map(|(_, i)| &**i)
+            .chain(self.map_edits.removed_ids(false));
         doc::identity_of_ids(things.collect(), brushes, map)
     }
 
@@ -500,7 +512,10 @@ impl PlaySession {
         out.insert("map", Value::Str(map.into()));
         out.insert("level", level);
         out.insert("player", capture_player(&self.players.body));
-        let two = self.players.get(1).map_or(Value::Null, |p| capture_player(&p.body));
+        let two = self
+            .players
+            .get(1)
+            .map_or(Value::Null, |p| capture_player(&p.body));
         out.insert("player2", two);
         if self.players.len() > 1 {
             // (Python keeps no more of the second than its body and health.)
@@ -697,7 +712,12 @@ impl PlaySession {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
         if self.players.iter().any(|p| !p.keys_down.is_empty()) {
-            let down = |p: &PlayerSlot| p.keys_down.iter().map(|k| Value::Str(k.to_string())).collect();
+            let down = |p: &PlayerSlot| {
+                p.keys_down
+                    .iter()
+                    .map(|k| Value::Str(k.to_string()))
+                    .collect()
+            };
             let all = self.players.iter().map(|p| Value::Array(down(p))).collect();
             out.insert("game_keys_down", Value::Array(all));
         }
@@ -967,8 +987,13 @@ impl PlaySession {
         let rust = object(runtime, RUST_KEY).unwrap_or(&none);
         let saved_clock = number(rust, "clock");
         let now = self.clock;
-        let ids = saved.iter().map(|p| p.as_object().and_then(|p| number(p, "id")));
-        self.players.take_ids(&ids.map(|id| id.map_or(0, |id| id as u32)).collect::<Vec<_>>());
+        let ids = saved
+            .iter()
+            .map(|p| p.as_object().and_then(|p| number(p, "id")));
+        self.players.take_ids(
+            &ids.map(|id| id.map_or(0, |id| id as u32))
+                .collect::<Vec<_>>(),
+        );
         for (place, data) in saved.iter().enumerate() {
             let (Some(p), Some(data)) = (self.players.get_mut(place), data.as_object()) else {
                 continue;
@@ -980,7 +1005,9 @@ impl PlaySession {
                 p.waterwalk_timer = 0.0;
             }
             restore_vitals(&mut p.vitals, data);
-            let last_shot = number(data, "last_shot").zip(saved_clock).map(|(t, was)| now - (was - t));
+            let last_shot = number(data, "last_shot")
+                .zip(saved_clock)
+                .map(|(t, was)| now - (was - t));
             p.arms.restore(data, last_shot);
             p.keys = text_set(data, "collected_keys");
             if let Some(text) = data.get("current_hud_message").and_then(Value::as_str) {
@@ -989,7 +1016,9 @@ impl PlaySession {
             restore_hints(&mut p.hud, data);
         }
         for (place, data) in saved.iter().enumerate().take(self.players.len()) {
-            let name = data.as_object().and_then(|d| d.get("camera_mode")?.as_str());
+            let name = data
+                .as_object()
+                .and_then(|d| d.get("camera_mode")?.as_str());
             if let Some(name) = name {
                 let mode = crate::play_camera::CameraMode::parse(name).unwrap_or_default();
                 self.change_camera_of(place, mode, 0.0);
@@ -1161,12 +1190,16 @@ impl PlaySession {
         // Nobody holds the game's keys now: the next tick says they are up.
         for (p, down) in self.players.iter_mut().zip(list(rust, "game_keys_down")) {
             let down = down.as_array().map_or(&[][..], Vec::as_slice);
-            for key in down.iter().filter_map(|k| crate::game_keys::named(k.as_str()?)) {
+            for key in down
+                .iter()
+                .filter_map(|k| crate::game_keys::named(k.as_str()?))
+            {
                 p.keys_down.push(key);
                 p.input.game_key(key, false);
             }
         }
-        self.world_speed = number(rust, "world_speed").map_or(1.0, |v| v.clamp(SLOWEST_WORLD, fio_ai::props::MOST_SPEED));
+        self.world_speed = number(rust, "world_speed")
+            .map_or(1.0, |v| v.clamp(SLOWEST_WORLD, fio_ai::props::MOST_SPEED));
         if let Some(saved) = object(runtime, "light_paths") {
             self.gameplay.state.light_paths.restore(world, saved);
         }

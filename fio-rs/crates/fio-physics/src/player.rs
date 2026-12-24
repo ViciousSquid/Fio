@@ -641,7 +641,8 @@ impl Player {
         let mut model_ids: Vec<u32> = Vec::new();
         let mut colliders: Vec<Collider> = match scene.grid {
             Some(grid) => {
-                let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT) * self.speed_scale.max(1.0);
+                let max_wish_speed = py_max(PM_MAXSPEED, self.speed.abs() * WATER_SWIM_SPEED_MULT)
+                    * self.speed_scale.max(1.0);
                 let horizontal_accel = py_max(PM_ACCELERATE, PM_AIRACCELERATE) * max_wish_speed;
                 let pad_x =
                     rd(self.velocity.x).abs() * delta + horizontal_accel * delta * delta + 32.0;
@@ -976,7 +977,11 @@ impl Player {
 
         if let Some(t) = terrain.filter(|t| t.is_solid()) {
             if t.has_sides() {
-                let (x, z, foot) = (rd(self.pos.x), rd(self.pos.z), rd(self.pos.y) - self.height / 2.0);
+                let (x, z, foot) = (
+                    rd(self.pos.x),
+                    rd(self.pos.z),
+                    rd(self.pos.y) - self.height / 2.0,
+                );
                 let radius = py_max(rd(self.half.x), rd(self.half.z));
                 if let Some(p) = t.side_at(x, foot, z, radius, self.height) {
                     self.pos.x = st(x + p.way[0] * p.depth);

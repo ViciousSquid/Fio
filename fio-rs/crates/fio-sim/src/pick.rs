@@ -25,7 +25,13 @@ use crate::writes::WriteLog;
 /// along `direction` meets before `limit` (the nearest wall, actor, door
 /// or mover; infinite: none), or `None`. A hidden or disabled one is not
 /// picked.
-pub fn physics_body_at(props: &mut PropPhysics, world: &World, origin: [f64; 3], direction: [f64; 3], limit: f64) -> Option<Handle> {
+pub fn physics_body_at(
+    props: &mut PropPhysics,
+    world: &World,
+    origin: [f64; 3],
+    direction: [f64; 3],
+    limit: f64,
+) -> Option<Handle> {
     let reach = if limit < f64::INFINITY { limit } else { 1e6 };
     let (row, distance) = props.soma.raycast(origin, direction, reach)?;
     let h = *props.things.get(row)?;
@@ -92,9 +98,17 @@ fn entry(row: &Row, o: [f64; 3], d: [f64; 3]) -> f64 {
 /// meets first, before every wall, and how far it is; or none, and the
 /// nearest wall's distance. A brush made prop_physics only hides (Python
 /// picks it and calls it a mover, which takes none of a mover's words).
-pub fn target_at(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime, o: [f64; 3], d: [f64; 3]) -> (Option<ObjectRef>, f64) {
+pub fn target_at(
+    world: &World,
+    solver: &dyn Solver,
+    runtime: &dyn MoverRuntime,
+    o: [f64; 3],
+    d: [f64; 3],
+) -> (Option<ObjectRef>, f64) {
     let brushes = &world.brushes;
-    let placed: Vec<_> = (0..brushes.len()).map(|r| runtime.runtime(brushes.handle(r))).collect();
+    let placed: Vec<_> = (0..brushes.len())
+        .map(|r| runtime.runtime(brushes.handle(r)))
+        .collect();
     // Per brush: where the ray meets it if it hides, and if it is one.
     let met = fio_par::map_range(brushes.len(), 512, |r| {
         let rec = &brushes.records[r];
@@ -104,8 +118,15 @@ pub fn target_at(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime,
             return (f64::INFINITY, f64::INFINITY);
         }
         let row = resolve_row(rec, solver, placed[r].as_ref());
-        let t = if brushes.hidden(r) { f64::INFINITY } else { entry(&row, o, d) };
-        (if hides { t } else { f64::INFINITY }, if moves { t } else { f64::INFINITY })
+        let t = if brushes.hidden(r) {
+            f64::INFINITY
+        } else {
+            entry(&row, o, d)
+        };
+        (
+            if hides { t } else { f64::INFINITY },
+            if moves { t } else { f64::INFINITY },
+        )
     });
     let wall = met.iter().fold(f64::INFINITY, |a, m| a.min(m.0));
     let mut best: Option<(ObjectRef, f64)> = None;
@@ -133,7 +154,11 @@ pub fn target_at(world: &World, solver: &dyn Solver, runtime: &dyn MoverRuntime,
             continue;
         }
         // The eye inside: the far crossing is the one in front of it.
-        let t = if -b - disc.sqrt() > 0.0 { -b - disc.sqrt() } else { disc.sqrt() - b };
+        let t = if -b - disc.sqrt() > 0.0 {
+            -b - disc.sqrt()
+        } else {
+            disc.sqrt() - b
+        };
         if t > 0.0 && t < wall && actor.is_none_or(|a| t < a.1) {
             actor = Some((ObjectRef::Thing(things.handle(r)), t));
         }
@@ -168,7 +193,8 @@ impl crate::session::PlaySession {
                     return Some(crate::streaming::paging::centre_away(world, row));
                 }
                 let rec = &world.brushes.records[row];
-                let b = resolve_row(rec, &self.solver, self.brush_runtime().runtime(h).as_ref()).bounds;
+                let b =
+                    resolve_row(rec, &self.solver, self.brush_runtime().runtime(h).as_ref()).bounds;
                 Some([b[0], b[1], b[2]])
             }
         }
@@ -185,7 +211,14 @@ impl Frozen {
     /// `freeze(prop)`: hold its body where it is until Play stops (or
     /// [`unfreeze`](Frozen::unfreeze)); a held one is let go of first.
     /// `false` when it has no body.
-    pub fn freeze(&mut self, props: &mut PropPhysics, held: &mut Option<Handle>, world: &mut World, log: &mut WriteLog, h: Handle) -> bool {
+    pub fn freeze(
+        &mut self,
+        props: &mut PropPhysics,
+        held: &mut Option<Handle>,
+        world: &mut World,
+        log: &mut WriteLog,
+        h: Handle,
+    ) -> bool {
         if props.row_of(h).is_none() {
             return false;
         }
@@ -201,7 +234,13 @@ impl Frozen {
 
     /// `unfreeze(prop)`: a frozen Prop let go: it falls and can be carried
     /// again. `false` when it was not frozen.
-    pub fn unfreeze(&mut self, props: &mut PropPhysics, world: &mut World, log: &mut WriteLog, h: Handle) -> bool {
+    pub fn unfreeze(
+        &mut self,
+        props: &mut PropPhysics,
+        world: &mut World,
+        log: &mut WriteLog,
+        h: Handle,
+    ) -> bool {
         let Some(k) = self.things.iter().position(|t| *t == h) else {
             return false;
         };
@@ -248,9 +287,21 @@ mod tests {
         let actor = Some(ObjectRef::Thing(w.things.handle(0)));
         assert_eq!(at([0.0; 3], [1.0, 0.0, 0.0]), (actor, 96.0));
         assert_eq!(at([0.0, 30.0, 0.0], [1.0, 0.0, 0.0]), (door, 192.0));
-        assert_eq!(at([0.0; 3], [0.0, 0.0, 1.0]), (None, 192.0), "behind the wall");
-        assert_eq!(at([0.0; 3], [0.0, 1.0, 0.0]), (None, f64::INFINITY), "hidden");
-        assert_eq!(at([200.0, 0.0, 0.0], [1.0, 0.0, 0.0]).0, None, "from inside the door");
+        assert_eq!(
+            at([0.0; 3], [0.0, 0.0, 1.0]),
+            (None, 192.0),
+            "behind the wall"
+        );
+        assert_eq!(
+            at([0.0; 3], [0.0, 1.0, 0.0]),
+            (None, f64::INFINITY),
+            "hidden"
+        );
+        assert_eq!(
+            at([200.0, 0.0, 0.0], [1.0, 0.0, 0.0]).0,
+            None,
+            "from inside the door"
+        );
     }
 
     fn started(world: &mut World) -> (PropPhysics, WriteLog, SpatialGrid) {
@@ -258,7 +309,13 @@ mod tests {
         grid.populate(world, &Still, &GeoCache::new());
         let mut log = WriteLog::default();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let p = PropPhysics::start(world, &grid, &mut log, &mut Assets::new(&root), &GeoCache::new());
+        let p = PropPhysics::start(
+            world,
+            &grid,
+            &mut log,
+            &mut Assets::new(&root),
+            &GeoCache::new(),
+        );
         (p, log, grid)
     }
 
@@ -269,10 +326,42 @@ mod tests {
         let mut w = world();
         let (mut p, _, _) = started(&mut w);
         let first = w.things.handle(0);
-        assert_eq!(physics_body_at(&mut p, &w, [-100.0, 8.0, 0.0], [1.0, 0.0, 0.0], f64::INFINITY), Some(first));
-        assert_eq!(physics_body_at(&mut p, &w, [-100.0, 8.0, 0.0], [1.0, 0.0, 0.0], 50.0), None, "a wall before it");
-        assert_eq!(physics_body_at(&mut p, &w, [100.0, 100.0, 0.0], [0.0, -1.0, 0.0], f64::INFINITY), None, "hidden");
-        assert_eq!(physics_body_at(&mut p, &w, [-100.0, 8.0, 0.0], [-1.0, 0.0, 0.0], f64::INFINITY), None);
+        assert_eq!(
+            physics_body_at(
+                &mut p,
+                &w,
+                [-100.0, 8.0, 0.0],
+                [1.0, 0.0, 0.0],
+                f64::INFINITY
+            ),
+            Some(first)
+        );
+        assert_eq!(
+            physics_body_at(&mut p, &w, [-100.0, 8.0, 0.0], [1.0, 0.0, 0.0], 50.0),
+            None,
+            "a wall before it"
+        );
+        assert_eq!(
+            physics_body_at(
+                &mut p,
+                &w,
+                [100.0, 100.0, 0.0],
+                [0.0, -1.0, 0.0],
+                f64::INFINITY
+            ),
+            None,
+            "hidden"
+        );
+        assert_eq!(
+            physics_body_at(
+                &mut p,
+                &w,
+                [-100.0, 8.0, 0.0],
+                [-1.0, 0.0, 0.0],
+                f64::INFINITY
+            ),
+            None
+        );
     }
 
     /// `freeze` makes the body kinematic (and lets go of it if held);
@@ -291,6 +380,9 @@ mod tests {
         assert!(frozen.unfreeze(&mut p, &mut w, &mut log, h));
         assert!(!p.soma.kinematic[0]);
         let scenery = Handle { slot: 99, gen: 0 };
-        assert!(!frozen.freeze(&mut p, &mut held, &mut w, &mut log, scenery), "no body");
+        assert!(
+            !frozen.freeze(&mut p, &mut held, &mut w, &mut log, scenery),
+            "no body"
+        );
     }
 }

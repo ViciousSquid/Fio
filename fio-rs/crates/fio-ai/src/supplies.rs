@@ -49,7 +49,10 @@ pub fn limited(p: &Map) -> bool {
 
 /// The shots it has (or began with, by an authored record).
 pub fn ammo(p: &Map) -> i64 {
-    p.get("ammo").map_or(Some(DEFAULT_AMMO), py_int).unwrap_or(DEFAULT_AMMO).max(0)
+    p.get("ammo")
+        .map_or(Some(DEFAULT_AMMO), py_int)
+        .unwrap_or(DEFAULT_AMMO)
+        .max(0)
 }
 
 /// `Ammo` of a monster that does not say.
@@ -96,7 +99,9 @@ pub fn needs(p: &Map, full: (i64, i64)) -> Want<'_> {
 
 /// Up, dressed and about: able to take anything.
 pub fn about(world: &World, monster: Handle) -> bool {
-    let Some(r) = world.things.row(monster) else { return false };
+    let Some(r) = world.things.row(monster) else {
+        return false;
+    };
     let t = &world.things;
     !(t.hidden(r) || t.disabled(r)) && truthy(&t.props[r], "awake") && !truthy(&t.props[r], "dead")
 }
@@ -120,7 +125,13 @@ impl MonsterAi {
     }
 
     /// Its tick when it is off to fetch something it needs: true if it is.
-    pub(crate) fn errand(&mut self, cx: &mut Cx, monster: Handle, flying: bool, delta: f64) -> bool {
+    pub(crate) fn errand(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        flying: bool,
+        delta: f64,
+    ) -> bool {
         let p = props(cx.world, monster);
         if !truthy(p, "seeks_pickups") {
             return false;
@@ -129,7 +140,11 @@ impl MonsterAi {
         // (Keys it only takes in passing, and weapons if it has none.)
         let unarmed = inventory::armed(p) && cx.host.weapon_shot(cx.world, monster, 0.0).is_none();
         let needed = needs(p, full);
-        let needed = Want { keys: None, weapons: needed.weapons.filter(|_| unarmed), ..needed };
+        let needed = Want {
+            keys: None,
+            weapons: needed.weapons.filter(|_| unarmed),
+            ..needed
+        };
         let st = self.states.get_mut(&monster).expect("state");
         if !needed.any() {
             st.errand = None;
@@ -154,13 +169,31 @@ impl MonsterAi {
                 st.errand_wait = LOOK_SECONDS;
                 let shunned = st.errand_shunned.take();
                 let grid = cx.grid;
-                let clear = |at: [f64; 3]| grid.has_line_of_sight(here, v3(at[0], at[1] + 8.0, at[2]), true);
-                let Some(pickup) = cx.host.find_supply(cx.world, here.to_array(), MONSTER_SIGHT_RANGE, want, shunned, &clear)
-                else {
+                let clear = |at: [f64; 3]| {
+                    grid.has_line_of_sight(here, v3(at[0], at[1] + 8.0, at[2]), true)
+                };
+                let Some(pickup) = cx.host.find_supply(
+                    cx.world,
+                    here.to_array(),
+                    MONSTER_SIGHT_RANGE,
+                    want,
+                    shunned,
+                    &clear,
+                ) else {
                     return false;
                 };
-                self.note(|| format!("{} goes for {}", name_of(cx.world, monster), name_of(cx.world, pickup)));
-                Errand { pickup, best: f64::INFINITY, stuck: 0.0 }
+                self.note(|| {
+                    format!(
+                        "{} goes for {}",
+                        name_of(cx.world, monster),
+                        name_of(cx.world, pickup)
+                    )
+                });
+                Errand {
+                    pickup,
+                    best: f64::INFINITY,
+                    stuck: 0.0,
+                }
             }
         };
         // Taken by somebody else, carried off or no use any more.
@@ -173,7 +206,11 @@ impl MonsterAi {
         set_render_flag(cx.world, monster, "is_shooting", Value::Bool(false));
         let moved = self.walk(cx, monster, target, here, flying, delta);
         let now = pos32(cx.world, monster);
-        let left = if flying { target - now } else { self.ground_vec(target, now) };
+        let left = if flying {
+            target - now
+        } else {
+            self.ground_vec(target, now)
+        };
         let far = (gdot(left, left) as f64).sqrt();
         if far < errand.best - INVESTIGATE_PROGRESS {
             errand.best = far;
@@ -199,7 +236,14 @@ impl MonsterAi {
     }
 
     /// A walker with nothing to shoot gives ground, still facing its enemy.
-    pub(crate) fn back_off(&mut self, cx: &mut Cx, monster: Handle, here: Vec3, enemy: Vec3, delta: f64) {
+    pub(crate) fn back_off(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        here: Vec3,
+        enemy: Vec3,
+        delta: f64,
+    ) {
         self.chase_stuck_pop(monster);
         let away = self.ground_vec(here, enemy);
         let far = (gdot(away, away) as f64).sqrt();

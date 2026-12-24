@@ -244,7 +244,9 @@ impl PlacedDecals {
                     h,
                     match world.things.hidden(r) {
                         true => None,
-                        false => self.entry([p.x, p.y, p.z], &world.things.props[r], picked, textures),
+                        false => {
+                            self.entry([p.x, p.y, p.z], &world.things.props[r], picked, textures)
+                        }
                     },
                 )
             });
@@ -816,7 +818,10 @@ mod tests {
             let font = FontArc::try_from_vec(bytes).unwrap();
             let props = map(&format!("{{\"text\": \"EXIT\\\\n12\", \"font\": \"{name}\", \"width\": 256, \"height\": 128, \"text_colour\": \"white\"}}"));
             let w = words_of(&props).unwrap();
-            assert_eq!((w.font.as_str(), w.white, w.aspect), (name.to_lowercase().as_str(), true, 200));
+            assert_eq!(
+                (w.font.as_str(), w.white, w.aspect),
+                (name.to_lowercase().as_str(), true, 200)
+            );
             let side = 128u32;
             let mut px = vec![0u8; (side * side * 4) as usize];
             draw_words(&mut px, side, &w, &font);

@@ -61,7 +61,10 @@ pub struct Tidy {
 
 /// `str(props.get(key, default)).strip().lower()`.
 fn word(p: &Map, key: &str, default: &str) -> String {
-    p.get(key).map_or_else(|| default.to_string(), py_str).trim().to_lowercase()
+    p.get(key)
+        .map_or_else(|| default.to_string(), py_str)
+        .trim()
+        .to_lowercase()
 }
 
 fn any(word: &str) -> bool {
@@ -94,8 +97,14 @@ fn whole(p: &Map, key: &str, default: i64) -> i64 {
 
 /// `[float(v[0]), float(v[1]), float(v[2])]`, or `default`.
 fn three(p: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
-    let Some(Value::Array(a)) = p.get(key) else { return default };
-    match (a.first().and_then(py_float), a.get(1).and_then(py_float), a.get(2).map_or(Some(0.0), py_float)) {
+    let Some(Value::Array(a)) = p.get(key) else {
+        return default;
+    };
+    match (
+        a.first().and_then(py_float),
+        a.get(1).and_then(py_float),
+        a.get(2).map_or(Some(0.0), py_float),
+    ) {
         (Some(x), Some(y), Some(z)) => [x, y, z],
         _ => default,
     }
@@ -108,15 +117,23 @@ pub fn slot_at(p: &Map, at: DVec3, index: usize) -> DVec3 {
     let off = three(p, "slot_offset", [0.0; 3]);
     let (col, row) = ((index % cols) as f64, (index / cols) as f64);
     let across = (col - (cols as f64 - 1.0) / 2.0) * step[0];
-    DVec3::new(at.x + off[0] + across, at.y + off[1] + row * step[1], at.z + off[2] + row * step[2])
+    DVec3::new(
+        at.x + off[0] + across,
+        at.y + off[1] + row * step[1],
+        at.z + off[2] + row * step[2],
+    )
 }
 
 /// `TidyGoal.target_count(total)`.
 fn target_count(p: &Map, total: i64) -> i64 {
     let target = match p.get("target") {
         None => return total,
-        Some(Value::Str(s)) if matches!(s.trim().to_lowercase().as_str(), "all" | "" | "*") => return total,
-        Some(Value::Str(s)) => py_float_parse(s).filter(|v| v.is_finite()).map(|v| v as i64),
+        Some(Value::Str(s)) if matches!(s.trim().to_lowercase().as_str(), "all" | "" | "*") => {
+            return total
+        }
+        Some(Value::Str(s)) => py_float_parse(s)
+            .filter(|v| v.is_finite())
+            .map(|v| v as i64),
         Some(v) => py_int(v),
     };
     match target {
@@ -136,14 +153,21 @@ impl Tidy {
         let wanted = word(p, "category", "any");
         let mine = |o: &&Tidied| any(&wanted) || o.category == wanted;
         let total = self.objects.iter().filter(mine).count() as i64;
-        let done = self.objects.iter().filter(mine).filter(|o| o.inside.is_some()).count() as i64;
+        let done = self
+            .objects
+            .iter()
+            .filter(mine)
+            .filter(|o| o.inside.is_some())
+            .count() as i64;
         (done, target_count(p, total))
     }
 
     /// `hud_line()`.
     fn line(&self, w: &World) -> Option<String> {
         for g in &self.goals {
-            let Some(r) = w.things.row(g.thing) else { continue };
+            let Some(r) = w.things.row(g.thing) else {
+                continue;
+            };
             let p = &w.things.props[r];
             if on(p, "show_hud", true) && !w.things.disabled(r) {
                 let (done, need) = self.progress(p);
@@ -161,10 +185,15 @@ impl Tidy {
     fn in_view(&self, w: &World, category: &str, eye: [f64; 3], ahead: [f64; 3]) -> Option<usize> {
         let mut best: Option<(usize, f64)> = None;
         for (i, r) in self.receptacles.iter().enumerate() {
-            let Some(row) = w.things.row(r.thing) else { continue };
+            let Some(row) = w.things.row(r.thing) else {
+                continue;
+            };
             let p = &w.things.props[row];
             let takes = word(p, "accepts", "any");
-            if w.things.disabled(row) || !(any(&takes) || takes == category) || r.fill.len() as i64 >= whole(p, "capacity", 24) {
+            if w.things.disabled(row)
+                || !(any(&takes) || takes == category)
+                || r.fill.len() as i64 >= whole(p, "capacity", 24)
+            {
                 continue;
             }
             let to = w.things.pos[row] - DVec3::from_array(eye);
@@ -184,18 +213,36 @@ impl Tidy {
     /// had put away still is.
     pub fn start(&mut self, w: &World) {
         let homes: Vec<(Handle, DVec3)> = self.objects.iter().map(|o| (o.prop, o.home)).collect();
-        *self = Tidy { running: true, ..Default::default() };
+        *self = Tidy {
+            running: true,
+            ..Default::default()
+        };
         let t = &w.things;
         for r in 0..t.len() {
             let h = t.handle(r);
             match type_token(&t.kind[r]).as_str() {
-                "tidyreceptacle" => self.receptacles.push(Receptacle { thing: h, fill: Vec::new(), said_full: false }),
-                "tidygoal" => self.goals.push(Goal { thing: h, done: false }),
+                "tidyreceptacle" => self.receptacles.push(Receptacle {
+                    thing: h,
+                    fill: Vec::new(),
+                    said_full: false,
+                }),
+                "tidygoal" => self.goals.push(Goal {
+                    thing: h,
+                    done: false,
+                }),
                 "prop" | "propphysics" => {
                     let category = category(&t.props[r]);
                     if !category.is_empty() {
-                        let home = homes.iter().find(|(o, _)| *o == h).map_or(t.pos[r], |o| o.1);
-                        self.objects.push(Tidied { prop: h, category, home, inside: None });
+                        let home = homes
+                            .iter()
+                            .find(|(o, _)| *o == h)
+                            .map_or(t.pos[r], |o| o.1);
+                        self.objects.push(Tidied {
+                            prop: h,
+                            category,
+                            home,
+                            inside: None,
+                        });
                     }
                 }
                 _ => {}
@@ -212,7 +259,9 @@ impl Tidy {
                 let row = t.row(rec.thing)?;
                 let p = &t.props[row];
                 let slots = whole(p, "capacity", 24).clamp(0, self.objects.len() as i64) as usize;
-                (0..slots).find(|&s| (slot_at(p, t.pos[row], s) - t.pos[r]).length() < 0.01).map(|s| (i, s, o))
+                (0..slots)
+                    .find(|&s| (slot_at(p, t.pos[row], s) - t.pos[r]).length() < 0.01)
+                    .map(|s| (i, s, o))
             });
             found.extend(slot);
         }
@@ -223,7 +272,9 @@ impl Tidy {
         }
         for i in 0..self.receptacles.len() {
             let rec = &self.receptacles[i];
-            let full = t.row(rec.thing).is_some_and(|r| rec.fill.len() as i64 >= whole(&t.props[r], "capacity", 24));
+            let full = t
+                .row(rec.thing)
+                .is_some_and(|r| rec.fill.len() as i64 >= whole(&t.props[r], "capacity", 24));
             self.receptacles[i].said_full = full && !rec.fill.is_empty();
         }
         for i in 0..self.goals.len() {
@@ -258,18 +309,44 @@ impl Pickups {
 
     /// `consume_drop(prop)`: whether the Prop about to be dropped went into
     /// a receptacle instead.
-    pub(crate) fn stow(&mut self, cx: &mut Cx<'_>, h: Handle, eye: [f64; 3], ahead: [f64; 3]) -> bool {
-        let Some(o) = self.tidy.objects.iter().position(|o| o.prop == h && o.inside.is_none()) else { return false };
-        let Some(i) = self.tidy.in_view(cx.parts.world, &self.tidy.objects[o].category, eye, ahead) else { return false };
-        let (receptacle, index) = (self.tidy.receptacles[i].thing, self.tidy.receptacles[i].fill.len());
+    pub(crate) fn stow(
+        &mut self,
+        cx: &mut Cx<'_>,
+        h: Handle,
+        eye: [f64; 3],
+        ahead: [f64; 3],
+    ) -> bool {
+        let Some(o) = self
+            .tidy
+            .objects
+            .iter()
+            .position(|o| o.prop == h && o.inside.is_none())
+        else {
+            return false;
+        };
+        let Some(i) = self
+            .tidy
+            .in_view(cx.parts.world, &self.tidy.objects[o].category, eye, ahead)
+        else {
+            return false;
+        };
+        let (receptacle, index) = (
+            self.tidy.receptacles[i].thing,
+            self.tidy.receptacles[i].fill.len(),
+        );
         self.free_hands(cx, h);
         let w = &*cx.parts.world;
         let row = w.things.row(receptacle).expect("in view");
         let slot = slot_at(&w.things.props[row], w.things.pos[row], index);
         let capacity = whole(&w.things.props[row], "capacity", 24);
-        cx.parts.writes.set_thing_pos(cx.parts.world, h, slot, false);
+        cx.parts
+            .writes
+            .set_thing_pos(cx.parts.world, h, slot, false);
         self.file_moved(h, slot);
-        let before = cx.props(h).and_then(|p| p.get("carry_enabled")).is_some_and(Value::truthy);
+        let before = cx
+            .props(h)
+            .and_then(|p| p.get("carry_enabled"))
+            .is_some_and(Value::truthy);
         cx.set(h, CARRIED_BEFORE, Value::Bool(before));
         cx.set(h, "carry_enabled", Value::Bool(false));
         cx.physics.sync_entity_position(cx.parts.world, h, false);
@@ -279,7 +356,9 @@ impl Pickups {
         self.tidy.receptacles[i].fill.push(h);
         cx.fire(h, "OnTidied");
         cx.fire_value(receptacle, "OnObjectPlaced", &(index + 1).to_string());
-        if index as i64 + 1 >= capacity && !std::mem::replace(&mut self.tidy.receptacles[i].said_full, true) {
+        if index as i64 + 1 >= capacity
+            && !std::mem::replace(&mut self.tidy.receptacles[i].said_full, true)
+        {
             cx.fire(receptacle, "OnFull");
         }
         self.check_goals(cx);
@@ -290,7 +369,9 @@ impl Pickups {
     fn check_goals(&mut self, cx: &mut Cx<'_>) {
         for i in 0..self.tidy.goals.len() {
             let Goal { thing, done } = self.tidy.goals[i];
-            let Some(p) = cx.props(thing).filter(|_| !done && !cx.is_disabled(thing)) else { continue };
+            let Some(p) = cx.props(thing).filter(|_| !done && !cx.is_disabled(thing)) else {
+                continue;
+            };
             let (count, need) = self.tidy.progress(p);
             cx.fire_value(thing, "OnProgress", &format!("{count}/{need}"));
             if need > 0 && count >= need {
@@ -303,7 +384,9 @@ impl Pickups {
     /// The Prop's `Reset` (`reset_object`): back where it was as Play
     /// started, out of its receptacle.
     pub(crate) fn tidy_reset(&mut self, cx: &mut Cx<'_>, h: Handle) {
-        let Some(o) = self.tidy.objects.iter().position(|o| o.prop == h) else { return };
+        let Some(o) = self.tidy.objects.iter().position(|o| o.prop == h) else {
+            return;
+        };
         // Whoever holds it lets go.
         let acting = cx.parts.players.acting_id();
         let holds = |p: &crate::players::PlayerSlot| p.hands.held == Some(ObjectRef::Thing(h));
@@ -319,7 +402,9 @@ impl Pickups {
         }
         Self::carried_again(cx.parts.world, cx.parts.writes, h);
         let home = self.tidy.objects[o].home;
-        cx.parts.writes.set_thing_pos(cx.parts.world, h, home, false);
+        cx.parts
+            .writes
+            .set_thing_pos(cx.parts.world, h, home, false);
         self.file_moved(h, home);
         cx.physics.sync_entity_position(cx.parts.world, h, false);
         Self::set_kinematic(cx, h, false);
@@ -331,7 +416,14 @@ impl Pickups {
 
     /// The receptacle's `Reset` (`reset_receptacle`).
     pub(crate) fn tidy_empty(&mut self, cx: &mut Cx<'_>, receptacle: Handle) {
-        let Some(i) = self.tidy.receptacles.iter().position(|r| r.thing == receptacle) else { return };
+        let Some(i) = self
+            .tidy
+            .receptacles
+            .iter()
+            .position(|r| r.thing == receptacle)
+        else {
+            return;
+        };
         for h in self.tidy.receptacles[i].fill.clone() {
             self.tidy_reset(cx, h);
         }
@@ -342,15 +434,26 @@ impl Pickups {
     /// The tick (`TidySession.tick`), after the triggers: what `player`'s
     /// prompt line is to say, if anything of Tidy's; `claimed`: something else is
     /// on it, which only putting away takes the place of.
-    pub fn tidy_line(&self, world: &World, player: &crate::players::PlayerSlot, claimed: bool) -> Option<String> {
+    pub fn tidy_line(
+        &self,
+        world: &World,
+        player: &crate::players::PlayerSlot,
+        claimed: bool,
+    ) -> Option<String> {
         if !self.tidy.running {
             return None;
         }
-        if let Some(o) = player.hands.held_thing().and_then(|h| self.tidy.objects.iter().find(|o| o.prop == h)) {
+        if let Some(o) = player
+            .hands
+            .held_thing()
+            .and_then(|h| self.tidy.objects.iter().find(|o| o.prop == h))
+        {
             let (eye, ahead) = crate::pickups::view_of(&player.body);
             if let Some(i) = self.tidy.in_view(world, &o.category, eye, ahead) {
                 let row = world.things.row(self.tidy.receptacles[i].thing)?;
-                let name = world.things.props[row].get("name").map_or_else(|| "shelf".to_string(), py_str);
+                let name = world.things.props[row]
+                    .get("name")
+                    .map_or_else(|| "shelf".to_string(), py_str);
                 return Some(format!("[RMB] Put away ({name})"));
             }
         }

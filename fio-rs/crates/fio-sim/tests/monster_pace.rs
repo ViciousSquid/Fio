@@ -64,9 +64,7 @@ fn walk(streams: bool) -> Vec<(f64, usize, i64)> {
             last[i] = now;
         }
     }
-    let tier = |h| {
-        i64::from(w.things.tier_of(w.things.row(h).unwrap()))
-    };
+    let tier = |h| i64::from(w.things.tier_of(w.things.row(h).unwrap()));
     (0..4)
         .map(|i| (last[i] - from[i], steps[i], tier(of[i])))
         .collect()

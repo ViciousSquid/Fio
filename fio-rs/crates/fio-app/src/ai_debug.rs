@@ -122,7 +122,11 @@ fn text(p: &Map, key: &str, default: &str) -> String {
 
 /// `_decision(props, state)`: what the monster is doing, in words
 /// (`hidden`, `disabled`: whether it is, by its record or parked).
-pub fn decision(p: &Map, (hidden, disabled): (bool, bool), st: Option<&MonsterState>) -> &'static str {
+pub fn decision(
+    p: &Map,
+    (hidden, disabled): (bool, bool),
+    st: Option<&MonsterState>,
+) -> &'static str {
     let on = |k| truthy(p, k);
     if on("dead") {
         return "Dead";
@@ -198,7 +202,12 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
     } else {
         "Not running"
     };
-    let named = |h: Handle| world.things.row(h).map(|r| text(&world.things.props[r], "name", "?"));
+    let named = |h: Handle| {
+        world
+            .things
+            .row(h)
+            .map(|r| text(&world.things.props[r], "name", "?"))
+    };
     let foe = p
         .get("_aggro_target")
         .and_then(py_int)
@@ -212,7 +221,9 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             return Some(to.to_string()); // sent there by `SetTarget`
         }
         let enemy = || ai.and_then(|a| a.enemy_of(world, thing)).and_then(named);
-        foe.clone().or_else(enemy).or_else(|| hunts_player(p).then(|| "Player".into()))
+        foe.clone()
+            .or_else(enemy)
+            .or_else(|| hunts_player(p).then(|| "Player".into()))
     };
     let target = or_none(match truthy(p, "non_hostile") {
         true => None,
@@ -226,14 +237,21 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
     });
     let inv = st.and_then(|s| s.investigation.as_ref());
     let left = inv.map(|i| {
-        let extra = if i.kind.about_body() { BODY_CAP_EXTRA_SECONDS } else { 0.0 };
+        let extra = if i.kind.about_body() {
+            BODY_CAP_EXTRA_SECONDS
+        } else {
+            0.0
+        };
         (INVESTIGATE_MAX_SECONDS + extra - i.elapsed).max(0.0)
     });
     let chain = st.map_or(&[][..], |s| &s.patrol_chain);
     let at = st.and_then(|s| usize::try_from(s.patrol_chain_idx).ok());
     let at = at.filter(|&i| i < chain.len());
     let node = at.map(|i| chain[i].clone());
-    let node = node.or_else(|| st.map(|s| s.patrol_walking_to.clone()).filter(|n| !n.is_empty()));
+    let node = node.or_else(|| {
+        st.map(|s| s.patrol_walking_to.clone())
+            .filter(|n| !n.is_empty())
+    });
     let node = or_none(node.or_else(|| p.get("patrol_target").map(py_str)));
     let one = |v: Option<f64>| v.map_or_else(|| NONE.into(), |v| format!("{v:.1}"));
     let eye = format!("{:.1}", pos[1] + monster_eye_rise(p));
@@ -287,7 +305,9 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
     let bot = match doing {
         "Hidden" if !truthy(p, "awake") => "Asleep",
         "Chasing" => "Enemy in sight range",
-        d if inv.is_some() && !matches!(d, "Dead" | "Disabled" | "Asleep" | "Attacking" | "Hidden") => {
+        d if inv.is_some()
+            && !matches!(d, "Dead" | "Disabled" | "Asleep" | "Attacking" | "Hidden") =>
+        {
             "Investigating sound"
         }
         d => d,
@@ -324,13 +344,32 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
             ("Attack timer (s)", shot),
             // What Bot Debug leaves to Monster Debug: here, in one place.
             ("Team", or_none(Some(text(p, "team", "")))),
-            ("Attacks the player", yes(hunts_player(p) && !truthy(p, "non_hostile"))),
-            ("Ammo", if fio_ai::supplies::limited(p) { fio_ai::supplies::ammo(p).to_string() } else { "unlimited".into() }),
+            (
+                "Attacks the player",
+                yes(hunts_player(p) && !truthy(p, "non_hostile")),
+            ),
+            (
+                "Ammo",
+                if fio_ai::supplies::limited(p) {
+                    fio_ai::supplies::ammo(p).to_string()
+                } else {
+                    "unlimited".into()
+                },
+            ),
             ("Carries", carried(p)),
-            ("Wakes on seeing an enemy", yes(truthy_or(p, "wake_on_sight", true))),
+            (
+                "Wakes on seeing an enemy",
+                yes(truthy_or(p, "wake_on_sight", true)),
+            ),
             ("Sight range", format!("{MONSTER_SIGHT_RANGE:.0}")),
-            ("Hearing range", format!("{:.0}", num("sight", MONSTER_SIGHT_RANGE))),
-            ("Body height", format!("{:.1}", pos[1] + monster_body_rise(p))),
+            (
+                "Hearing range",
+                format!("{:.0}", num("sight", MONSTER_SIGHT_RANGE)),
+            ),
+            (
+                "Body height",
+                format!("{:.1}", pos[1] + monster_body_rise(p)),
+            ),
         ]);
     } else {
         details.extend([
@@ -385,9 +424,15 @@ impl Sample {
         }
         let state = if self.paused { "Paused" } else { "Live" };
         let doing = tally(self.rows.iter().map(|r| r.decision.as_str()));
-        let doing: Vec<_> = doing.iter().map(|(d, n)| format!("{n} {}", d.to_lowercase())).collect();
+        let doing: Vec<_> = doing
+            .iter()
+            .map(|(d, n)| format!("{n} {}", d.to_lowercase()))
+            .collect();
         let doing = doing.join(", ");
-        format!("{state} · {n} · {doing} · {} in flight", count(self.projectiles, "projectile"))
+        format!(
+            "{state} · {n} · {doing} · {} in flight",
+            count(self.projectiles, "projectile")
+        )
     }
 
     /// Bot Debug's.
@@ -399,7 +444,11 @@ impl Sample {
         };
         let modes = tally(self.rows.iter().map(|r| r.bot_decision.as_str()));
         let modes: Vec<_> = modes.iter().map(|(m, n)| format!("{n} {m}")).collect();
-        format!("{state} · {} · {}", count(self.rows.len(), "bot"), modes.join(", "))
+        format!(
+            "{state} · {} · {}",
+            count(self.rows.len(), "bot"),
+            modes.join(", ")
+        )
     }
 }
 
@@ -411,7 +460,8 @@ pub struct History {
 
 impl History {
     pub fn note(&mut self, sample: &Sample, seconds: f64) {
-        self.bots.retain(|b| sample.rows.iter().any(|r| r.thing == b.0));
+        self.bots
+            .retain(|b| sample.rows.iter().any(|r| r.thing == b.0));
         for r in &sample.rows {
             let bot = match self.bots.iter().position(|b| b.0 == r.thing) {
                 Some(i) => &mut self.bots[i],
@@ -423,7 +473,9 @@ impl History {
             if bot.1 != r.event {
                 bot.1.clone_from(&r.event);
                 let [mode, target, goal] = &r.event;
-                bot.2.push(format!("{seconds:6.1}s  {mode} · target: {target} · goal: {goal}"));
+                bot.2.push(format!(
+                    "{seconds:6.1}s  {mode} · target: {target} · goal: {goal}"
+                ));
                 let extra = bot.2.len().saturating_sub(40);
                 bot.2.drain(..extra);
             }
@@ -451,15 +503,35 @@ fn carried(p: &fio_json::Map) -> String {
     if !fio_ai::inventory::on(p) {
         return "no inventory".into();
     }
-    let name = |id: &str| crate::forms::CARRIED.iter().find(|k| k.0 == id).map_or(id.to_string(), |k| k.1.to_string());
+    let name = |id: &str| {
+        crate::forms::CARRIED
+            .iter()
+            .find(|k| k.0 == id)
+            .map_or(id.to_string(), |k| k.1.to_string())
+    };
     let in_hand = p.get("weapon_in_hand").and_then(fio_json::Value::as_str);
     let one = |(id, n): (String, i64)| {
-        let count = if n > 1 { format!(" x{n}") } else { String::new() };
-        let held = if in_hand == Some(id.as_str()) { " (in hand)" } else { "" };
+        let count = if n > 1 {
+            format!(" x{n}")
+        } else {
+            String::new()
+        };
+        let held = if in_hand == Some(id.as_str()) {
+            " (in hand)"
+        } else {
+            ""
+        };
         format!("{}{count}{held}", name(&id))
     };
-    let all: Vec<String> = fio_ai::inventory::contents(p).into_iter().map(one).collect();
-    if all.is_empty() { "nothing".into() } else { all.join(", ") }
+    let all: Vec<String> = fio_ai::inventory::contents(p)
+        .into_iter()
+        .map(one)
+        .collect();
+    if all.is_empty() {
+        "nothing".into()
+    } else {
+        all.join(", ")
+    }
 }
 
 #[cfg(test)]
@@ -471,7 +543,10 @@ mod tests {
     fn decisions_read_as_python_words_them() {
         let p = |s: &str| fio_json::parse(s).unwrap().as_object().unwrap().clone();
         let mut st = MonsterState::new();
-        assert_eq!(decision(&p(r#"{"dead":true,"awake":true}"#), (false, false), None), "Dead");
+        assert_eq!(
+            decision(&p(r#"{"dead":true,"awake":true}"#), (false, false), None),
+            "Dead"
+        );
         assert_eq!(decision(&p("{}"), (false, false), Some(&st)), "Asleep");
         let awake = p(r#"{"awake":true,"patrol":true}"#);
         assert_eq!(decision(&awake, (false, false), Some(&st)), "Patrolling");
@@ -479,7 +554,10 @@ mod tests {
         assert_eq!(decision(&awake, (false, false), Some(&st)), "Found a body");
         assert_eq!(icon(&awake, false, Some(&st)), "yellow ! (body alert)");
         st.investigation = Some(Investigation::bare(Kind::Lost, Phase::Look, false));
-        assert_eq!(decision(&awake, (false, false), Some(&st)), "Looking around for player");
+        assert_eq!(
+            decision(&awake, (false, false), Some(&st)),
+            "Looking around for player"
+        );
         assert_eq!(icon(&awake, false, Some(&st)), "red ? (lost look)");
         st.in_sight = true;
         assert_eq!(decision(&awake, (false, false), Some(&st)), "Chasing");
@@ -517,7 +595,10 @@ mod tests {
             let seen = seen.expect("watched");
             assert_eq!(seen.lines.len(), 1);
             assert_eq!(seen.lines[0].sight, sight);
-            assert!(seen.log.iter().any(|l| l == "Mo spotted the player" || l.contains("engaging")));
+            assert!(seen
+                .log
+                .iter()
+                .any(|l| l == "Mo spotted the player" || l.contains("engaging")));
             assert_eq!(run(wall, false).1, row);
         }
     }
@@ -527,7 +608,9 @@ mod tests {
     #[test]
     fn the_target_is_whom_it_is_after() {
         let mo = |name: &str, x: i32, more: &str| {
-            format!(r#"{{"type":"monster","pos":[{x},96,0],"properties":{{"id":"{name}","name":"{name}","health":900,"wake_on_sight":false,"sprite_width":128,"sprite_height":192{more}}}}}"#)
+            format!(
+                r#"{{"type":"monster","pos":[{x},96,0],"properties":{{"id":"{name}","name":"{name}","health":900,"wake_on_sight":false,"sprite_width":128,"sprite_height":192{more}}}}}"#
+            )
         };
         let things = [
             mo("Ally", 200, r#","team":"player""#),
@@ -543,7 +626,11 @@ mod tests {
         for _ in 0..10 {
             s.tick(&mut world, Default::default());
         }
-        let shown: Vec<_> = sample(&world, Some(&s), false).rows.into_iter().map(|r| (r.name, r.event[1].clone())).collect();
+        let shown: Vec<_> = sample(&world, Some(&s), false)
+            .rows
+            .into_iter()
+            .map(|r| (r.name, r.event[1].clone()))
+            .collect();
         let want = [("Ally", "Foe"), ("Foe", "Player"), ("Npc", NONE)];
         assert_eq!(shown, want.map(|(n, t)| (n.to_string(), t.to_string())));
     }
@@ -555,7 +642,10 @@ mod tests {
         );
         let world = World::from_level(&doc.unwrap()).unwrap();
         let s = sample(&world, None, false);
-        assert_eq!(s.monster_status(), "Editor · 1 monster — start Play to see the AI live");
+        assert_eq!(
+            s.monster_status(),
+            "Editor · 1 monster — start Play to see the AI live"
+        );
         let mut h = History::default();
         h.note(&s, 1.0);
         h.note(&s, 2.0);

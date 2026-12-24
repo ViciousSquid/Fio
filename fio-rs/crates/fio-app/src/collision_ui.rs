@@ -64,7 +64,9 @@ fn text(p: &Map, key: &str, default: &str) -> String {
 impl App {
     pub(crate) fn models(&mut self) -> &mut ModelCollision {
         let root = &self.root;
-        self.collision.models.get_or_insert_with(|| ModelCollision::new(root))
+        self.collision
+            .models
+            .get_or_insert_with(|| ModelCollision::new(root))
     }
 
     /// `_refresh_collision_status` for the page's Prop `thing`, `p` its
@@ -75,7 +77,11 @@ impl App {
         let key = RowsKey {
             revision: self.ed.revision,
             thing,
-            model: if model { text(p, "model_path", "") } else { String::new() },
+            model: if model {
+                text(p, "model_path", "")
+            } else {
+                String::new()
+            },
             shape: text(p, "collision_shape", "mesh"),
             show: self.ui.settings.show_model_collision,
             files: self.collision.files,
@@ -85,8 +91,16 @@ impl App {
                 return rows.clone();
             }
         }
-        let editing = if model { self.ed.collision_pieces(thing).len() } else { 0 };
-        let (source, pieces) = if model { self.models().status(&key.model) } else { Default::default() };
+        let editing = if model {
+            self.ed.collision_pieces(thing).len()
+        } else {
+            0
+        };
+        let (source, pieces) = if model {
+            self.models().status(&key.model)
+        } else {
+            Default::default()
+        };
         let rows = Rows::of(key.show, model, &key.shape, editing, source, pieces);
         self.collision.rows = Some((key, rows.clone()));
         rows
@@ -94,9 +108,13 @@ impl App {
 
     /// What a Collision row asked for, on the page's Prop `thing`.
     pub(crate) fn collision_action(&mut self, thing: Handle, action: Action) {
-        let Some(r) = self.ed.world.things.row(thing) else { return };
+        let Some(r) = self.ed.world.things.row(thing) else {
+            return;
+        };
         let model_path = text(&self.ed.world.things.props[r], "model_path", "");
-        let has_model = self.ed.world.things.props[r].get("model_path").is_some_and(Value::truthy);
+        let has_model = self.ed.world.things.props[r]
+            .get("model_path")
+            .is_some_and(Value::truthy);
         match action {
             // `_set_show_model_collision`: saved, the views redrawn.
             Action::Show(on) => {
@@ -119,7 +137,12 @@ impl App {
             Action::Save => {
                 let resolved = self.models().resolved_model_path(&model_path);
                 let (rel, model_name) = collision_edit::collision_file_of(&resolved);
-                self.edit(Command::CollisionSave { thing, root: self.root.clone(), rel, model_name });
+                self.edit(Command::CollisionSave {
+                    thing,
+                    root: self.root.clone(),
+                    rel,
+                    model_name,
+                });
             }
             Action::Discard => self.edit(Command::CollisionDiscard { thing }),
         }
@@ -163,7 +186,15 @@ impl App {
         use std::hash::{Hash, Hasher};
         let w = &self.ed.world;
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (show, mode, playing, self.ed.revision, self.collision.files, &self.ed.selection).hash(&mut h);
+        (
+            show,
+            mode,
+            playing,
+            self.ed.revision,
+            self.collision.files,
+            &self.ed.selection,
+        )
+            .hash(&mut h);
         if mode != VisMode::Off {
             // The console's overlay follows every Prop, Play's moving ones too.
             for r in 0..w.things.len() {
@@ -185,7 +216,12 @@ impl App {
         if !matches!(&self.collision.edited, Some((r, _)) if *r == revision) {
             self.collision.edited = Some((revision, collision_edit::edited_props(&self.ed.world)));
         }
-        let edited = self.collision.edited.as_ref().map(|(_, e)| e.clone()).unwrap_or_default();
+        let edited = self
+            .collision
+            .edited
+            .as_ref()
+            .map(|(_, e)| e.clone())
+            .unwrap_or_default();
         let selected: Vec<usize> = if show {
             self.ed
                 .selection
@@ -199,14 +235,26 @@ impl App {
             Vec::new()
         };
         let root = self.root.clone();
-        let models = self.collision.models.get_or_insert_with(|| ModelCollision::new(&root));
+        let models = self
+            .collision
+            .models
+            .get_or_insert_with(|| ModelCollision::new(&root));
         let w = &self.ed.world;
         let item = |r: usize| {
             let p = w.things.pos[r];
             let hd = w.things.handle(r);
             let key = (u64::from(hd.slot) << 32) | u64::from(hd.gen);
-            let stamp = (u64::from(w.things.revision[r]) << 1) ^ p.x.to_bits() ^ p.y.to_bits().rotate_left(21) ^ p.z.to_bits().rotate_left(42);
-            (key, stamp, &*w.things.kind[r], [p.x, p.y, p.z], &w.things.props[r])
+            let stamp = (u64::from(w.things.revision[r]) << 1)
+                ^ p.x.to_bits()
+                ^ p.y.to_bits().rotate_left(21)
+                ^ p.z.to_bits().rotate_left(42);
+            (
+                key,
+                stamp,
+                &*w.things.kind[r],
+                [p.x, p.y, p.z],
+                &w.things.props[r],
+            )
         };
         let show_wire = models.wire(selected.iter().map(|&r| item(r)), &edited, VisMode::All);
         let vis_wire = if mode != VisMode::Off {
@@ -225,7 +273,10 @@ impl App {
     /// `cmd_show_collision(args)`.
     pub(crate) fn cmd_show_collision(&mut self, args: &str) {
         let Some(mode) = self.collision.vis.after(args) else {
-            self.log("Error", "Usage: showcollision [on|off|mesh|aabb|all|toggle]");
+            self.log(
+                "Error",
+                "Usage: showcollision [on|off|mesh|aabb|all|toggle]",
+            );
             return;
         };
         self.collision.vis = mode;
@@ -238,7 +289,12 @@ impl App {
 
 /// `View2D.draw_model_collision`: the selected models' collision lines,
 /// flattened onto a 2D view in their colours, one pixel wide.
-pub(crate) fn draw_2d(painter: &egui::Painter, wire: &Wire, kind: ViewKind, to_screen: impl Fn([f64; 2]) -> [f64; 2]) {
+pub(crate) fn draw_2d(
+    painter: &egui::Painter,
+    wire: &Wire,
+    kind: ViewKind,
+    to_screen: impl Fn([f64; 2]) -> [f64; 2],
+) {
     if wire.is_empty() {
         return;
     }
@@ -246,8 +302,18 @@ pub(crate) fn draw_2d(painter: &egui::Painter, wire: &Wire, kind: ViewKind, to_s
     for (p, q, c) in wire.segments() {
         let s = to_screen([p[a] as f64, p[b] as f64]);
         let t = to_screen([q[a] as f64, q[b] as f64]);
-        let colour = Color32::from_rgb((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
-        painter.line_segment([pos2(s[0] as f32, s[1] as f32), pos2(t[0] as f32, t[1] as f32)], Stroke::new(1.0, colour));
+        let colour = Color32::from_rgb(
+            (c[0] * 255.0).round() as u8,
+            (c[1] * 255.0).round() as u8,
+            (c[2] * 255.0).round() as u8,
+        );
+        painter.line_segment(
+            [
+                pos2(s[0] as f32, s[1] as f32),
+                pos2(t[0] as f32, t[1] as f32),
+            ],
+            Stroke::new(1.0, colour),
+        );
     }
 }
 
@@ -305,7 +371,11 @@ impl App {
             if kind == Some("clip") {
                 ui.horizontal(|ui| {
                     ui.label("Blocks:");
-                    let on = fio_app::forms::actors(b, fio_geometry::kinds::CLIP_FILTERS_KEY, &fio_app::forms::ACTORS);
+                    let on = fio_app::forms::actors(
+                        b,
+                        fio_geometry::kinds::CLIP_FILTERS_KEY,
+                        &fio_app::forms::ACTORS,
+                    );
                     for (i, actor) in fio_app::forms::ACTORS.iter().enumerate() {
                         let ticked = on.contains(actor);
                         if crate::props_ui::check(ui, fio_app::forms::ACTOR_LABELS[i], ticked, true)
@@ -376,15 +446,32 @@ fn curve_wires(w: &fio_world::World, kept: &mut CurveWires, wire: &mut Wire) {
     for (r, rec) in w.brushes.records.iter().enumerate() {
         let is = |k: &str| rec.get(k).is_some_and(fio_json::Value::truthy);
         let cut = rec.get("operation").and_then(fio_json::Value::as_str) == Some("subtract");
-        if !patch::is_curve(rec) || !patch::collides(rec) || w.brushes.hidden(r) || is("authored_hidden") || cut {
+        if !patch::is_curve(rec)
+            || !patch::collides(rec)
+            || w.brushes.hidden(r)
+            || is("authored_hidden")
+            || cut
+        {
             continue;
         }
         let (h, revision) = (w.brushes.handle(r), w.brushes.revision[r]);
-        let lines = kept.remove(&h).filter(|(v, _)| *v == revision).map(|(_, l)| l).unwrap_or_else(|| {
-            let tris: Vec<[[f32; 3]; 3]> =
-                patch::collision_triangles(rec).iter().map(|(t, _)| t.map(|p| p.to_array().map(|v| v as f32))).collect();
-            fio_app::collision::record_lines(&Record::Mesh { corners: tris, simple: false }, |_| Vec::new())
-        });
+        let lines = kept
+            .remove(&h)
+            .filter(|(v, _)| *v == revision)
+            .map(|(_, l)| l)
+            .unwrap_or_else(|| {
+                let tris: Vec<[[f32; 3]; 3]> = patch::collision_triangles(rec)
+                    .iter()
+                    .map(|(t, _)| t.map(|p| p.to_array().map(|v| v as f32)))
+                    .collect();
+                fio_app::collision::record_lines(
+                    &Record::Mesh {
+                        corners: tris,
+                        simple: false,
+                    },
+                    |_| Vec::new(),
+                )
+            });
         if let Some(l) = &lines {
             wire.push(l);
         }

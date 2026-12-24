@@ -565,7 +565,9 @@ impl Arms {
     /// the slots; with none in hand, the first or the last.
     pub fn step_slot(&mut self, by: i32) {
         let n = ITEM_IDS.len() as i32;
-        let from = self.active.map_or(if by > 0 { -1 } else { n }, |a| a as i32);
+        let from = self
+            .active
+            .map_or(if by > 0 { -1 } else { n }, |a| a as i32);
         let next = (1..=n).map(|k| (from + by * k).rem_euclid(n) as usize);
         if let Some(slot) = next.into_iter().find(|&s| self.weapons[s]) {
             if self.active != Some(slot) {
@@ -682,7 +684,6 @@ impl Arms {
                 && self.ammo >= w.ammo_per_shot
         })
     }
-
 }
 
 /// Where the unit ray from `o` along `d` first enters the box `lo..hi`
@@ -916,7 +917,9 @@ impl Gunfire {
         };
         let hitscan = weapon.mode == Mode::Hitscan;
         let kind = if hitscan { "bullet" } else { "melee" };
-        let blow = Blow::new(kind, By::Player(shooter)).with(id).from(player_at);
+        let blow = Blow::new(kind, By::Player(shooter))
+            .with(id)
+            .from(player_at);
         let gore = self.gore_level;
         let now = cx.now;
         let mut any_miss = false;
@@ -962,7 +965,8 @@ impl Gunfire {
                     if let Some((target, hit_row)) = target {
                         // Each pellet is a blow of its own: the game's code
                         // is asked about each.
-                        let Some(damage) = fio_ai::blow::lands(ax, target, weapon.damage, &blow) else {
+                        let Some(damage) = fio_ai::blow::lands(ax, target, weapon.damage, &blow)
+                        else {
                             continue;
                         };
                         if gore != 0 {
@@ -986,7 +990,8 @@ impl Gunfire {
                         ax.world
                             .set_thing_property(target, "health", Value::Int(new_health));
                         ax.host.queue_sound(crate::sounds::HIT_SOUND, 1.0, target);
-                        ax.host.fire_output_by(ax.world, target, "OnDamaged", blow.by);
+                        ax.host
+                            .fire_output_by(ax.world, target, "OnDamaged", blow.by);
                         if new_health > 0 {
                             // Shot from out of its sight: it goes to look.
                             ai.hurt(ax, target, Some(player_at));
@@ -1010,9 +1015,10 @@ impl Gunfire {
                         let damage = weapon.damage as f64;
                         let blame = Some(Blame::Player(shooter));
                         let (world, host) = (&*ax.world, &mut *ax.host);
-                        let damage = barrels_hit.hit_prop(world, barrel, damage, 0.0, now, blame, |left| {
-                            host.before_hit(world, barrel, Some(left), damage, &blow)
-                        });
+                        let damage =
+                            barrels_hit.hit_prop(world, barrel, damage, 0.0, now, blame, |left| {
+                                host.before_hit(world, barrel, Some(left), damage, &blow)
+                            });
                         if barrels_hit.physics_enabled {
                             jolt(ax.world, physics, barrel, d, damage);
                         }
@@ -1222,7 +1228,9 @@ impl Gunfire {
             }
             let friendly = self.friendly_fire;
             let weapon = cx.monsters.combat.projectiles.weapon[i];
-            let blow = Blow::new("projectile", shooter_of(owner_id)).with(weapon).from(at);
+            let blow = Blow::new("projectile", shooter_of(owner_id))
+                .with(weapon)
+                .from(at);
             let struck = targets.iter().find(|(p, id)| {
                 let d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]];
                 d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < player_radius_sq
@@ -1322,7 +1330,8 @@ impl Gunfire {
                     let [damage, radius, force] = armed.blast.map(|v| v as f64);
                     let store = &cx.monsters.combat.projectiles;
                     let (owner, weapon) = (store.owner_id[i], store.weapon[i]);
-                    self.queued.push((centre, damage, radius, force, owner, weapon));
+                    self.queued
+                        .push((centre, damage, radius, force, owner, weapon));
                 }
             }
             while kept.last() == Some(&None) {
@@ -2684,7 +2693,10 @@ mod tests {
         assert_eq!(s.players.arms.ammo, 9);
         let store = &s.monsters.combat.projectiles;
         assert_eq!(store.len(), 1);
-        assert_eq!(store.owner_id[0], fio_ai::projectile::PLAYER_PROJECTILE_OWNER);
+        assert_eq!(
+            store.owner_id[0],
+            fio_ai::projectile::PLAYER_PROJECTILE_OWNER
+        );
         assert_eq!(store.vel[0][2], -950.0);
         // Launched and stepped once in the same tick.
         assert_eq!(

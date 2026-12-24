@@ -39,7 +39,13 @@ fn play(radius: Option<f64>) -> (World, PlaySession) {
 }
 
 fn screen(s: &mut PlaySession, place: usize, aspect: f64) {
-    s.set_gui_view(place, ViewShape { aspect, ..Default::default() });
+    s.set_gui_view(
+        place,
+        ViewShape {
+            aspect,
+            ..Default::default()
+        },
+    );
 }
 
 /// What is asked of the player at `place`: activation, deactivation, limit.
@@ -52,12 +58,17 @@ fn radii(s: &PlaySession, place: usize) -> [f64; 3] {
 /// The tier of the speaker in this cell; `None` when it is parked.
 fn tier(w: &World, x: i32, z: i32) -> Option<i64> {
     let name = format!("{x},{z}");
-    let r = (0..w.things.len()).find(|&r| *w.things.names[r] == *name).unwrap();
+    let r = (0..w.things.len())
+        .find(|&r| *w.things.names[r] == *name)
+        .unwrap();
     (!w.things.hidden(r)).then(|| i64::from(w.things.tier[r]))
 }
 
 fn tiers(w: &World) -> Vec<Option<i64>> {
-    (-10..10).flat_map(|x| (-10..10).map(move |z| (x, z))).map(|(x, z)| tier(w, x, z)).collect()
+    (-10..10)
+        .flat_map(|x| (-10..10).map(move |z| (x, z)))
+        .map(|(x, z)| tier(w, x, z))
+        .collect()
 }
 
 const OWN: [f64; 3] = [2048.0, 2304.0, 2048.0];
@@ -78,13 +89,19 @@ fn the_world_is_fitted_to_an_overhead_screen_and_back() {
     assert_eq!(radii(&s, 0), [1408.0, 1664.0, 2112.0]);
     // Cells 0..=2 are within 1408 at once; the deactivation radius (1664)
     // keeps cell 3, live before.
-    assert_eq!([0, 1, 2, 3, 4].map(|x| tier(&w, x, 0)), [Some(0), Some(0), Some(0), Some(1), None]);
+    assert_eq!(
+        [0, 1, 2, 3, 4].map(|x| tier(&w, x, 0)),
+        [Some(0), Some(0), Some(0), Some(1), None]
+    );
 
     // Wide: near is the screen's box, the rest that is live is active.
     screen(&mut s, 0, 16.0 / 9.0);
     s.tick_on(&mut w);
     assert_eq!(radii(&s, 0), [1920.0, 2176.0, 2496.0]);
-    assert_eq!(s.streaming.as_ref().unwrap().tiers.bands(0).near_rect, Some([1664.0, 1024.0]));
+    assert_eq!(
+        s.streaming.as_ref().unwrap().tiers.bands(0).near_rect,
+        Some([1664.0, 1024.0])
+    );
     assert_eq!((tier(&w, 3, 0), tier(&w, 0, 3)), (Some(0), Some(1)));
 
     // Never more than the map's own; the camera sees to its edge.
@@ -142,11 +159,17 @@ fn each_player_has_a_screen_of_their_own() {
     for _ in 0..3 {
         s.tick_on(&mut w);
     }
-    assert_eq!((radii(&s, 0), radii(&s, 1)), (OWN, [1344.0, 1600.0, 2048.0]));
+    assert_eq!(
+        (radii(&s, 0), radii(&s, 1)),
+        (OWN, [1344.0, 1600.0, 2048.0])
+    );
     // Round the first all is as it was; round the second, their box.
     let now = tiers(&w);
     assert_eq!(now[..100], wide[..100]);
-    assert_eq!((tier(&w, 5, 0), tier(&w, 7, 0), tier(&w, 5, 4)), (Some(0), Some(1), None));
+    assert_eq!(
+        (tier(&w, 5, 0), tier(&w, 7, 0), tier(&w, 5, 4)),
+        (Some(0), Some(1), None)
+    );
     // They leave, and what they saw with them.
     assert!(s.remove_player(&mut w, 1));
     s.tick_on(&mut w);

@@ -96,7 +96,11 @@ impl SpawnFactory {
             }
         }
         // What the editor calls a LevelChanger; it was once saved as one.
-        let wanted = if wanted == "worldchanger" { "levelchanger" } else { &wanted };
+        let wanted = if wanted == "worldchanger" {
+            "levelchanger"
+        } else {
+            &wanted
+        };
         types.iter().find(|t| t.to_lowercase() == wanted).cloned()
     }
 }
@@ -662,7 +666,14 @@ impl Host<'_> {
         }
         for k in 0..per_spawn {
             if !self.state.room_for_another() {
-                IoHost::log(self, "Error", &format!("LogicSpawner '{name}': nothing spawned: {}", crate::io_host::NO_ROOM));
+                IoHost::log(
+                    self,
+                    "Error",
+                    &format!(
+                        "LogicSpawner '{name}': nothing spawned: {}",
+                        crate::io_host::NO_ROOM
+                    ),
+                );
                 return;
             }
             let built = {
@@ -708,7 +719,11 @@ impl Host<'_> {
             self.edit_object(ObjectRef::Thing(h), |p| {
                 p.insert("_spawn_count", Value::Int(spawn_count));
             });
-            let id = self.world.things.row(added).map(|r| self.world.things.ids[r].to_string());
+            let id = self
+                .world
+                .things
+                .row(added)
+                .map(|r| self.world.things.ids[r].to_string());
             io.fire_output(self, target, "OnSpawn", id.as_deref(), None);
             let line = format!(
                 "LogicSpawner '{name}' spawned '{spawn_type}' at [{}, {}, {}]",
@@ -988,23 +1003,50 @@ mod tests {
             s.gameplay.state.log = Some(Vec::new());
             s.fire_input(&mut w, to, input, parameter);
             let log = s.gameplay.state.log.take().unwrap();
-            log.last().map_or_else(String::new, |(c, m)| format!("{c}: {m}"))
+            log.last()
+                .map_or_else(String::new, |(c, m)| format!("{c}: {m}"))
         };
         for (to, input, parameter, line) in [
-            ("lift", "MoveToPathNode", "nowhere", "IO: Mover 'lift': no PathNode 'nowhere'"),
-            ("lost", "Start", "", "IO: LogicCamera 'lost': path_target 'gone' not found — aborting start."),
-            ("film", "Start", "", "Cutscene: FAILED: 'cutscenes/no such.json' not found or outside cutscenes/"),
-            ("cam", "LookAt", "gate", "IO: LogicCamera 'cam': LookAt ignored because the camera is not active."),
+            (
+                "lift",
+                "MoveToPathNode",
+                "nowhere",
+                "IO: Mover 'lift': no PathNode 'nowhere'",
+            ),
+            (
+                "lost",
+                "Start",
+                "",
+                "IO: LogicCamera 'lost': path_target 'gone' not found — aborting start.",
+            ),
+            (
+                "film",
+                "Start",
+                "",
+                "Cutscene: FAILED: 'cutscenes/no such.json' not found or outside cutscenes/",
+            ),
+            (
+                "cam",
+                "LookAt",
+                "gate",
+                "IO: LogicCamera 'cam': LookAt ignored because the camera is not active.",
+            ),
         ] {
             assert_eq!(says(to, input, parameter), line);
         }
         says("cam", "Start", "");
         for (parameter, line) in [
             (" ", "LookAt requires a target name or UUID."),
-            ("nobody", "LookAt target 'nobody' not found or has no position."),
+            (
+                "nobody",
+                "LookAt target 'nobody' not found or has no position.",
+            ),
             ("gate", "focusing on 'gate' for 2.5s"),
         ] {
-            assert_eq!(says("cam", "LookAt", parameter), format!("IO: LogicCamera 'cam': {line}"));
+            assert_eq!(
+                says("cam", "LookAt", parameter),
+                format!("IO: LogicCamera 'cam': {line}")
+            );
         }
     }
 
@@ -1022,7 +1064,9 @@ mod tests {
         eprintln!("SPAWNED {:?}", t.elapsed());
         assert_eq!(w.things.len(), before + crate::io_host::MOST_MADE);
         assert!(s.gameplay.state.log.as_ref().unwrap().len() <= 10_001);
-        let e = s.spawn_thing(&mut w, "Light", [0.0; 3], Default::default()).unwrap_err();
+        let e = s
+            .spawn_thing(&mut w, "Light", [0.0; 3], Default::default())
+            .unwrap_err();
         assert_eq!(e, crate::io_host::NO_ROOM);
         let t = std::time::Instant::now();
         step(&mut s, &mut w);

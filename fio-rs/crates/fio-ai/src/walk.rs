@@ -33,7 +33,15 @@ impl MonsterAi {
     /// or no speed it stands, and falls if it is in the air. False, and
     /// nothing done, for anything but a living monster that is in the world
     /// (and for a way that is no number).
-    pub fn walk_by(&mut self, cx: &mut Cx, monster: Handle, x: f64, z: f64, speed: f64, delta: f64) -> bool {
+    pub fn walk_by(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        x: f64,
+        z: f64,
+        speed: f64,
+        delta: f64,
+    ) -> bool {
         if !Self::may_walk(cx.world, monster) {
             return false;
         }
@@ -65,14 +73,23 @@ impl MonsterAi {
             for _ in 0..steps {
                 let Some(way) = way else { break };
                 let here = pos32(cx.world, monster);
-                let Some(moved) = self.try_step(cx, monster, here, way * (far / steps as f64) as f32) else { break };
+                let Some(moved) =
+                    self.try_step(cx, monster, here, way * (far / steps as f64) as f32)
+                else {
+                    break;
+                };
                 let moved = self.landed(cx, monster, flying, here, moved);
                 set_pos_v(cx.world, monster, moved);
             }
             self.gravity.current = None;
         }
         // The table the AI and the bodies read.
-        if let Some(&row) = self.table.row_of.get(&monster).filter(|&&r| r < self.table.count) {
+        if let Some(&row) = self
+            .table
+            .row_of
+            .get(&monster)
+            .filter(|&&r| r < self.table.count)
+        {
             self.table.pos[row] = pos64(cx.world, monster);
         }
         true

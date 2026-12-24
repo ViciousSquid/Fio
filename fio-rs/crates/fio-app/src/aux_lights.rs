@@ -61,7 +61,10 @@ fn number(v: Option<&Value>, default: f64) -> f64 {
 fn truthy(v: Option<&Value>, default: bool) -> bool {
     match v {
         None | Some(Value::Null) => default,
-        Some(Value::Str(s)) => matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"),
+        Some(Value::Str(s)) => matches!(
+            s.trim().to_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
         Some(v) => v.truthy(),
     }
 }
@@ -198,7 +201,11 @@ impl Screen {
             width: f.width,
             height: f.height,
             intensity,
-            radius: if radius > 0.0 { radius } else { auto_radius(area) },
+            radius: if radius > 0.0 {
+                radius
+            } else {
+                auto_radius(area)
+            },
             shows,
         })
     }
@@ -223,7 +230,10 @@ impl Screen {
             for b in [-BOX_BELOW * r, BOX_ABOVE * r] {
                 for c in [BOX_NEAR, r] {
                     for k in 0..3 {
-                        let v = self.centre[k] + self.right[k] * a + self.up[k] * b + self.normal[k] * c;
+                        let v = self.centre[k]
+                            + self.right[k] * a
+                            + self.up[k] * b
+                            + self.normal[k] * c;
                         lo[k] = lo[k].min(v);
                         hi[k] = hi[k].max(v);
                     }
@@ -259,7 +269,11 @@ pub fn group(screens: &[Screen]) -> Vec<Vec<usize>> {
             let c = screens[i].centre;
             [fio_geometry::py::py_round(c[1], 1), c[0], c[2]]
         };
-        members.sort_by(|a, b| place(*a).partial_cmp(&place(*b)).unwrap_or(std::cmp::Ordering::Equal));
+        members.sort_by(|a, b| {
+            place(*a)
+                .partial_cmp(&place(*b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         struct Open {
             lo: V3,
             hi: V3,
@@ -270,20 +284,31 @@ pub fn group(screens: &[Screen]) -> Vec<Vec<usize>> {
         let mut open: Vec<Open> = Vec::new();
         for i in members {
             let p = screens[i].centre;
-            let (span, rise) = (BATCH_SPAN * screens[i].radius, BATCH_RISE * screens[i].radius);
+            let (span, rise) = (
+                BATCH_SPAN * screens[i].radius,
+                BATCH_RISE * screens[i].radius,
+            );
             let fits = open.iter_mut().find_map(|g| {
                 let lo: V3 = std::array::from_fn(|k| g.lo[k].min(p[k]));
                 let hi: V3 = std::array::from_fn(|k| g.hi[k].max(p[k]));
                 let limit = span.min(g.span);
-                (hi[0] - lo[0] <= limit && hi[2] - lo[2] <= limit && hi[1] - lo[1] <= rise.min(g.rise))
-                    .then_some((g, lo, hi))
+                (hi[0] - lo[0] <= limit
+                    && hi[2] - lo[2] <= limit
+                    && hi[1] - lo[1] <= rise.min(g.rise))
+                .then_some((g, lo, hi))
             });
             match fits {
                 Some((g, lo, hi)) => {
                     (g.lo, g.hi) = (lo, hi);
                     g.members.push(i);
                 }
-                None => open.push(Open { lo: p, hi: p, span, rise, members: vec![i] }),
+                None => open.push(Open {
+                    lo: p,
+                    hi: p,
+                    span,
+                    rise,
+                    members: vec![i],
+                }),
             }
         }
         out.extend(open.into_iter().map(|g| g.members));
@@ -317,20 +342,43 @@ pub fn shape(screens: &[Screen], members: &[usize], clock: f64) -> (LightRow, f3
     }
     let centre: V3 = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
     let half: V3 = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.0);
-    let far: f64 = (0..3).map(|k| (half[k] + (source[k] - centre[k]).abs()).powi(2)).sum();
+    let far: f64 = (0..3)
+        .map(|k| (half[k] + (source[k] - centre[k]).abs()).powi(2))
+        .sum();
     let size = of().map(|s| s.width.min(s.height)).sum::<f64>() / members.len() as f64 / 2.0;
-    let (s, c, m, h) = (source.map(|v| v as f32), light_colour(colour).map(|v| v as f32), centre.map(|v| v as f32), half.map(|v| v as f32));
+    let (s, c, m, h) = (
+        source.map(|v| v as f32),
+        light_colour(colour).map(|v| v as f32),
+        centre.map(|v| v as f32),
+        half.map(|v| v as f32),
+    );
     let row = [
-        s[0], s[1], s[2], (BASE_INTENSITY * total / area) as f32,
-        c[0], c[1], c[2], (far.sqrt() + 1.0) as f32,
-        m[0], m[1], m[2], 0.0,
-        h[0], h[1], h[2], FALLOFF_ROUND,
+        s[0],
+        s[1],
+        s[2],
+        (BASE_INTENSITY * total / area) as f32,
+        c[0],
+        c[1],
+        c[2],
+        (far.sqrt() + 1.0) as f32,
+        m[0],
+        m[1],
+        m[2],
+        0.0,
+        h[0],
+        h[1],
+        h[2],
+        FALLOFF_ROUND,
     ];
     (row, size as f32)
 }
 
 /// The light of a brush that is not hidden: its row and its source's size.
-fn brush_light(rec: &Map, solver: &GeoCache, runtime: Option<&placement::Runtime>) -> Option<(LightRow, f32)> {
+fn brush_light(
+    rec: &Map,
+    solver: &GeoCache,
+    runtime: Option<&placement::Runtime>,
+) -> Option<(LightRow, f32)> {
     if !rec.get("emissive").is_some_and(Value::truthy) {
         return None;
     }
@@ -339,18 +387,28 @@ fn brush_light(rec: &Map, solver: &GeoCache, runtime: Option<&placement::Runtime
         None => Some(default),
         Some(v) => Some(number(Some(v), f64::NAN)).filter(|v| *v > 0.0),
     };
-    let (intensity, radius) = (amount("emissive_intensity", 1.0)?, amount("emissive_radius", 256.0)?);
+    let (intensity, radius) = (
+        amount("emissive_intensity", 1.0)?,
+        amount("emissive_radius", 256.0)?,
+    );
     let b = placement::world_box(rec, solver, runtime);
     let (tint, default) = if water {
         (rec.get("water_tint"), [0.0, 0.4, 0.6])
     } else {
-        (rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")), [1.0; 3])
+        (
+            rec.get("tint").filter(|v| v.truthy()).or(rec.get("colour")),
+            [1.0; 3],
+        )
     };
     // `normalize_color`: a component over 1 is of 255.
     let colour = match tint.and_then(Value::as_array) {
         Some(a) if a.len() >= 3 => std::array::from_fn(|k| {
             let c = number(Some(&a[k]), 0.0);
-            if c > 1.0 { c / 255.0 } else { c }
+            if c > 1.0 {
+                c / 255.0
+            } else {
+                c
+            }
         }),
         Some(_) | None => default,
     };
@@ -371,7 +429,11 @@ fn face_region(m: &faces::Material) -> Option<Region> {
     let along = |s: f64, t: f64| {
         let s = s.abs();
         let a = t - t.floor();
-        if s >= 1.0 || a + s > 1.0 + 1e-6 { (0.0, 1.0) } else { (a, a + s) }
+        if s >= 1.0 || a + s > 1.0 + 1e-6 {
+            (0.0, 1.0)
+        } else {
+            (a, a + s)
+        }
     };
     let ((u0, u1), (v0, v1)) = (along(su, m.uv_shift.0), along(sv, m.uv_shift.1));
     Some([u0, v0, u1, v1])
@@ -397,7 +459,9 @@ struct FilmFace {
 
 /// `_without_words(layout)`: how a GUI looks, not what it says.
 fn without_words(v: &Value) -> Value {
-    const WORDS: [&str; 7] = ["text", "items", "params", "name", "selected", "typed", "message"];
+    const WORDS: [&str; 7] = [
+        "text", "items", "params", "name", "selected", "typed", "message",
+    ];
     match v {
         Value::Object(m) => {
             let mut out = Map::new();
@@ -441,10 +505,15 @@ fn measure(baker: &mut Baker, assets: &mut fio_sim::assets::Assets, job: Job) ->
     match job {
         Job::Gui(key, layout, views) => {
             let p = baker.bake_within(&layout, &views, MEASURE_SIDE);
-            Found::Gui(key, texture_light::mean_colour(&p.px, (p.w, p.h), None).map(f64::from))
+            Found::Gui(
+                key,
+                texture_light::mean_colour(&p.px, (p.w, p.h), None).map(f64::from),
+            )
         }
         Job::Film(name, region) => {
-            let found = texture_light::measure(assets, &[(name.clone(), region)]).pop().flatten();
+            let found = texture_light::measure(assets, &[(name.clone(), region)])
+                .pop()
+                .flatten();
             Found::Film(film_key(&name, region), found)
         }
     }
@@ -516,7 +585,11 @@ impl AuxLights {
     }
 
     /// Take the changes of the brushes. Returns whether a film face changed.
-    fn follow(&mut self, world: &mut World, runtime: Option<&dyn fio_physics::MoverRuntime>) -> bool {
+    fn follow(
+        &mut self,
+        world: &mut World,
+        runtime: Option<&dyn fio_physics::MoverRuntime>,
+    ) -> bool {
         let slots: Option<Vec<u32>> = match self.cursor {
             None => {
                 self.cursor = Some(world.subscribe_brushes(ALL));
@@ -533,7 +606,9 @@ impl AuxLights {
             None => {
                 self.glows.clear();
                 self.films.clear();
-                (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot).collect()
+                (0..world.brushes.len())
+                    .map(|r| world.brushes.handle(r).slot)
+                    .collect()
             }
         };
         if moved != self.moved {
@@ -547,9 +622,13 @@ impl AuxLights {
             let had = self.films.remove(&slot).is_some();
             self.glows.remove(&slot);
             changed |= had;
-            let Some(row) = world.brushes.slot_row(slot) else { continue };
+            let Some(row) = world.brushes.slot_row(slot) else {
+                continue;
+            };
             let h = world.brushes.handle(row);
-            let Some(rec) = world.brushes.record(h) else { continue };
+            let Some(rec) = world.brushes.record(h) else {
+                continue;
+            };
             if world.brushes.hidden(row) || !rec.get("emissive").is_some_and(Value::truthy) {
                 continue;
             }
@@ -563,13 +642,21 @@ impl AuxLights {
             let mut out = Vec::new();
             for key in faces::face_keys(rec) {
                 let m = faces::face_material(rec, &key);
-                if !m.texture.to_lowercase().ends_with(".gif") || fio_sim::gui::layout_for(rec, &key).is_some() {
+                if !m.texture.to_lowercase().ends_with(".gif")
+                    || fio_sim::gui::layout_for(rec, &key).is_some()
+                {
                     continue;
                 }
-                let frame = fio_sim::gui::brush_face_frame(rec, &key, None, &self.solver, now.as_ref());
+                let frame =
+                    fio_sim::gui::brush_face_frame(rec, &key, None, &self.solver, now.as_ref());
                 if let Some(frame) = frame {
                     let region = face_region(&m);
-                    out.push(FilmFace { frame, settings: screen_settings(rec), name: m.texture, region });
+                    out.push(FilmFace {
+                        frame,
+                        settings: screen_settings(rec),
+                        name: m.texture,
+                        region,
+                    });
                 }
             }
             if !out.is_empty() {
@@ -593,16 +680,19 @@ impl AuxLights {
             let (tx, jobs) = mpsc::channel::<Job>();
             let (done, rx) = mpsc::channel();
             let root = self.root.clone();
-            let spawned = std::thread::Builder::new().name("fio-screen-light".into()).spawn(move || {
-                fio_par::background(|| {
-                    let (mut baker, mut assets) = (Baker::new(&root), fio_sim::assets::Assets::new(&root));
-                    for job in jobs {
-                        if done.send(measure(&mut baker, &mut assets, job)).is_err() {
-                            break;
+            let spawned = std::thread::Builder::new()
+                .name("fio-screen-light".into())
+                .spawn(move || {
+                    fio_par::background(|| {
+                        let (mut baker, mut assets) =
+                            (Baker::new(&root), fio_sim::assets::Assets::new(&root));
+                        for job in jobs {
+                            if done.send(measure(&mut baker, &mut assets, job)).is_err() {
+                                break;
+                            }
                         }
-                    }
-                })
-            });
+                    })
+                });
             if let Err(e) = spawned {
                 eprintln!("[Screen light] {e}");
                 return;
@@ -663,17 +753,28 @@ impl AuxLights {
             }
             let held = std::mem::take(&mut self.looks);
             for (i, e) in emitters.iter().enumerate() {
-                let same = held.get(i).filter(|h| Arc::ptr_eq(&h.0, &e.layout) && Arc::ptr_eq(&h.1, &e.views));
+                let same = held
+                    .get(i)
+                    .filter(|h| Arc::ptr_eq(&h.0, &e.layout) && Arc::ptr_eq(&h.1, &e.views));
                 let key = same.map_or_else(|| look_key(&e.layout, &e.views), |h| h.2);
-                let last = held.get(i).filter(|_| held.len() == emitters.len()).and_then(|h| h.3);
-                self.looks.push((e.layout.clone(), e.views.clone(), key, last));
+                let last = held
+                    .get(i)
+                    .filter(|_| held.len() == emitters.len())
+                    .and_then(|h| h.3);
+                self.looks
+                    .push((e.layout.clone(), e.views.clone(), key, last));
                 if !self.colours.contains_key(&key) && self.asked.insert(key) {
                     self.ask(Job::Gui(key, e.layout.clone(), e.views.clone()));
                 }
             }
         }
         if again {
-            let wants: Vec<_> = self.films.values().flatten().map(|f| (f.name.clone(), f.region)).collect();
+            let wants: Vec<_> = self
+                .films
+                .values()
+                .flatten()
+                .map(|f| (f.name.clone(), f.region))
+                .collect();
             for (name, region) in wants {
                 if self.films_asked.insert(film_key(&name, region)) {
                     self.ask(Job::Film(name, region));
@@ -687,7 +788,10 @@ impl AuxLights {
                 .zip(&self.looks)
                 .filter_map(|(e, l)| Screen::new(&e.frame, e.settings, Shows::Still(l.3?)));
             let films = self.films.values().flatten().filter_map(|f| {
-                let colours = self.film_colours.get(&film_key(&f.name, f.region))?.clone()?;
+                let colours = self
+                    .film_colours
+                    .get(&film_key(&f.name, f.region))?
+                    .clone()?;
                 Screen::new(&f.frame, f.settings, Shows::Film(f.name.clone(), colours))
             });
             self.screens = films.chain(guis).collect();
@@ -702,7 +806,10 @@ impl AuxLights {
         let brushes = self.glows.len();
         if brushes == self.brushes
             && lights.len() == self.rows.len()
-            && lights.iter().zip(self.rows.iter().zip(&self.sizes)).all(|(a, (r, s))| a.0 == *r && a.1 == *s)
+            && lights
+                .iter()
+                .zip(self.rows.iter().zip(&self.sizes))
+                .all(|(a, (r, s))| a.0 == *r && a.1 == *s)
         {
             return;
         }

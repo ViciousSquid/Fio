@@ -58,7 +58,12 @@ pub struct HostInput<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostEvent {
     /// `state_changed(store, key, value, entity)`.
-    StateChanged { store: String, key: String, value: StateValue, entity: Option<EntityRef> },
+    StateChanged {
+        store: String,
+        key: String,
+        value: StateValue,
+        entity: Option<EntityRef>,
+    },
 }
 
 /// What the logic code needs from the world it runs in.
@@ -131,7 +136,14 @@ pub trait IoHost {
         false
     }
     /// It fired, set off by `activator` (as [`IoManager::activator_word`]).
-    fn heard(&mut self, _source_id: &str, _output_name: &str, _value: Option<&str>, _activator: String) {}
+    fn heard(
+        &mut self,
+        _source_id: &str,
+        _output_name: &str,
+        _value: Option<&str>,
+        _activator: String,
+    ) {
+    }
     /// `engine.change_journal.touch(entity)`.
     fn touch(&mut self, _e: EntityRef) {}
     /// `engine.brush_placement.settle(brush)` before an input on a brush.
@@ -153,7 +165,12 @@ pub trait IoHost {
     fn queue_console_command(&mut self, _command: &str) {}
     /// How many connections call `input_name` on the entity named /
     /// identified so (the reverse index; see [`crate::index`]).
-    fn count_incoming_connections(&self, _target_name: &str, _target_id: &str, _input_name: &str) -> usize {
+    fn count_incoming_connections(
+        &self,
+        _target_name: &str,
+        _target_id: &str,
+        _input_name: &str,
+    ) -> usize {
         0
     }
     /// Whether the player is inside this trigger's derived bounds
@@ -204,11 +221,20 @@ pub trait IoHost {
     /// Run an input registered as [`Handler::Host`]. An `Err` is logged as a
     /// failed handler (the Python's caught exception).
     fn handle_input(&mut self, _io: &mut IoManager, call: &HostInput<'_>) -> Result<(), String> {
-        Err(format!("no host implementation for {}.{}", call.entity_type, call.input))
+        Err(format!(
+            "no host implementation for {}.{}",
+            call.entity_type, call.input
+        ))
     }
     /// `ENTITY_INPUT_HANDLERS`: an input the entity has of its own, tried
     /// before the generic inputs. `Ok(true)` when it was one.
-    fn entity_input(&mut self, _io: &mut IoManager, _e: EntityRef, _input_lower: &str, _parameter: &str) -> Result<bool, String> {
+    fn entity_input(
+        &mut self,
+        _io: &mut IoManager,
+        _e: EntityRef,
+        _input_lower: &str,
+        _parameter: &str,
+    ) -> Result<bool, String> {
         Ok(false)
     }
 }
@@ -216,8 +242,9 @@ pub trait IoHost {
 /// A native handler: `handler(entity, parameter, logic)`.
 pub type NativeHandler = fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String>;
 /// A handler supplied at run time (plugins, tests).
-pub type CustomHandler =
-    Arc<dyn Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + Send + Sync>;
+pub type CustomHandler = Arc<
+    dyn Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + Send + Sync,
+>;
 
 /// What a `(type, input)` pair runs.
 #[derive(Clone)]
@@ -284,7 +311,12 @@ pub struct Deferred {
 #[derive(Clone, Debug)]
 enum Work {
     /// A `fire_output` call not begun.
-    Output { source: EntityRef, output: String, value: Option<String>, activator: Option<EntityRef> },
+    Output {
+        source: EntityRef,
+        output: String,
+        value: Option<String>,
+        activator: Option<EntityRef>,
+    },
     /// The connections of a `fire_output` from its `i`th on.
     Connections(Firing),
     /// An `_execute_input` call.
@@ -342,7 +374,10 @@ pub const MAX_VALUE: usize = 64 * 1024;
 /// `text` with at most `most` bytes kept, cut between two characters.
 fn cut(text: &mut String, most: usize) {
     if text.len() > most {
-        let at = (0..=most).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
+        let at = (0..=most)
+            .rev()
+            .find(|&i| text.is_char_boundary(i))
+            .unwrap_or(0);
         text.truncate(at);
     }
 }
@@ -354,12 +389,16 @@ const TOLD_IF_ASKED: [&str; 4] = ["onspawn", "ondeath", "ondamaged", "onplayerde
 /// `engine.spatial.authored_flag(obj, flag)`: what the record says, parked or
 /// not ([`IoHost::parked`] is no part of a record).
 pub fn authored_flag(props: Option<&Map>, flag: &str, default: bool) -> bool {
-    props.and_then(|p| p.get(flag)).map_or(default, Value::truthy)
+    props
+        .and_then(|p| p.get(flag))
+        .map_or(default, Value::truthy)
 }
 
 /// `engine.spatial.set_authored_flag(obj, flag, value)` (and its `touch`).
 pub fn set_authored_flag(host: &mut dyn IoHost, e: EntityRef, flag: &str, value: bool) -> bool {
-    let Some(props) = host.props_mut(e) else { return false };
+    let Some(props) = host.props_mut(e) else {
+        return false;
+    };
     props.insert(flag, Value::Bool(value));
     host.touch(e);
     true
@@ -381,7 +420,11 @@ fn text_of(v: Option<&Value>) -> String {
 }
 
 /// `IOManager._get_entity_type(entity)`.
-pub fn manager_entity_type(kind: Option<EntityKind>, props: Option<&Map>, solid_tool: Option<&str>) -> String {
+pub fn manager_entity_type(
+    kind: Option<EntityKind>,
+    props: Option<&Map>,
+    solid_tool: Option<&str>,
+) -> String {
     match (kind, props) {
         (Some(EntityKind::Brush), Some(p)) => {
             if let Some(k) = solid_tool {
@@ -405,16 +448,22 @@ pub fn manager_entity_type(kind: Option<EntityKind>, props: Option<&Map>, solid_
             }
             .to_string()
         }
-        (Some(EntityKind::Thing), Some(p)) => {
-            io_type(&p.get("type").map(py_str).unwrap_or_else(|| "thing".to_string()))
-        }
+        (Some(EntityKind::Thing), Some(p)) => io_type(
+            &p.get("type")
+                .map(py_str)
+                .unwrap_or_else(|| "thing".to_string()),
+        ),
         _ => "unknown".to_string(),
     }
 }
 
 /// `get_entity_type_for_io(entity)` (the module function the editor and
 /// validation use: like the manager's, without `water`/`fog`).
-pub fn entity_type_for_io(kind: Option<EntityKind>, props: Option<&Map>, solid_tool: Option<&str>) -> String {
+pub fn entity_type_for_io(
+    kind: Option<EntityKind>,
+    props: Option<&Map>,
+    solid_tool: Option<&str>,
+) -> String {
     match (kind, props) {
         (Some(EntityKind::Brush), Some(p)) => {
             if let Some(k) = solid_tool {
@@ -435,7 +484,10 @@ pub fn entity_type_for_io(kind: Option<EntityKind>, props: Option<&Map>, solid_t
             .to_string()
         }
         (Some(EntityKind::Thing), Some(p)) => {
-            let etype = p.get("type").map(py_str).unwrap_or_else(|| "thing".to_string());
+            let etype = p
+                .get("type")
+                .map(py_str)
+                .unwrap_or_else(|| "thing".to_string());
             if etype == "portal" {
                 return "portal".into();
             }
@@ -575,7 +627,11 @@ impl IoManager {
 
     fn word_of(&self, host: &dyn IoHost, entity: Option<EntityRef>, id: &str) -> String {
         let of_the_player = entity.is_some_and(|e| {
-            let is = |k: &str| host.props(e).and_then(|p| p.get(k)).is_some_and(Value::truthy);
+            let is = |k: &str| {
+                host.props(e)
+                    .and_then(|p| p.get(k))
+                    .is_some_and(Value::truthy)
+            };
             match host.kind(e) {
                 Some(EntityKind::Brush) => is("is_trigger"),
                 _ => Self::entity_type(host, e) == "playerstart",
@@ -630,7 +686,10 @@ impl IoManager {
         let before = ChainContext {
             source_entity: std::mem::replace(&mut self.source_entity, context.source_entity),
             source_id: std::mem::replace(&mut self.source_id, context.source_id),
-            activator_entity: std::mem::replace(&mut self.activator_entity, context.activator_entity),
+            activator_entity: std::mem::replace(
+                &mut self.activator_entity,
+                context.activator_entity,
+            ),
             activator_id: std::mem::replace(&mut self.activator_id, context.activator_id),
             depth: std::mem::replace(&mut self.chain_depth, context.depth),
             trail: std::mem::replace(&mut self.chain_trail, context.trail),
@@ -665,9 +724,12 @@ impl IoManager {
         // Back at the top: whatever loop was stopped has unwound.
         self.end_chain();
         match rest.work {
-            Work::Output { source, output, value, activator } => {
-                self.fire_output(host, source, &output, value.as_deref(), activator)
-            }
+            Work::Output {
+                source,
+                output,
+                value,
+                activator,
+            } => self.fire_output(host, source, &output, value.as_deref(), activator),
             Work::Connections(firing) => self.fire_connections(host, firing),
             Work::Input {
                 target_name,
@@ -689,17 +751,24 @@ impl IoManager {
                 &source_id,
                 &activator_id,
             ),
-            Work::Deliver { target, target_name, input, parameter, source_entity, source_id, activator_id } => self
-                .deliver_input(
-                    host,
-                    target,
-                    &target_name,
-                    &input,
-                    &parameter,
-                    source_entity,
-                    &source_id,
-                    &activator_id,
-                ),
+            Work::Deliver {
+                target,
+                target_name,
+                input,
+                parameter,
+                source_entity,
+                source_id,
+                activator_id,
+            } => self.deliver_input(
+                host,
+                target,
+                &target_name,
+                &input,
+                &parameter,
+                source_entity,
+                &source_id,
+                &activator_id,
+            ),
         }
         self.swap_context(before);
         host.act_as_player(acting);
@@ -713,19 +782,31 @@ impl IoManager {
     // -- handlers --------------------------------------------------------------
 
     /// `register_input_handler(entity_type, input_name, handler)`.
-    pub fn register_input_handler(&mut self, entity_type: &str, input_name: &str, handler: Handler) {
-        let key = (io_type(entity_type).to_lowercase(), input_name.to_lowercase());
+    pub fn register_input_handler(
+        &mut self,
+        entity_type: &str,
+        input_name: &str,
+        handler: Handler,
+    ) {
+        let key = (
+            io_type(entity_type).to_lowercase(),
+            input_name.to_lowercase(),
+        );
         self.handlers.insert(key, handler);
     }
     /// Register a closure handler.
     pub fn register_custom<F>(&mut self, entity_type: &str, input_name: &str, f: F)
     where
-        F: Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String> + Send + Sync + 'static,
+        F: Fn(&mut IoManager, &mut dyn IoHost, EntityRef, &str) -> Result<(), String>
+            + Send
+            + Sync
+            + 'static,
     {
         self.register_input_handler(entity_type, input_name, Handler::Custom(Arc::new(f)));
     }
     pub fn handler(&self, entity_type: &str, input_name: &str) -> Option<&Handler> {
-        self.handlers.get(&(entity_type.to_lowercase(), input_name.to_lowercase()))
+        self.handlers
+            .get(&(entity_type.to_lowercase(), input_name.to_lowercase()))
     }
     /// Every registered `(type, input)` key (lowercased).
     pub fn handler_keys(&self) -> impl Iterator<Item = (&str, &str)> {
@@ -766,7 +847,13 @@ impl IoManager {
     }
 
     /// [`IoManager::explain`]'s words after a wire's: ` = value`, ` by who`.
-    fn explained(&self, host: &dyn IoHost, value: &str, source_id: &str, activator_id: &str) -> String {
+    fn explained(
+        &self,
+        host: &dyn IoHost,
+        value: &str,
+        source_id: &str,
+        activator_id: &str,
+    ) -> String {
         if !self.explain {
             return String::new();
         }
@@ -776,7 +863,11 @@ impl IoManager {
             s.push_str(value);
         }
         if !activator_id.is_empty() && activator_id != source_id {
-            if let Some(name) = host.find_by_id(activator_id).map(|e| Self::entity_name(host, e)).filter(|n| !n.is_empty()) {
+            if let Some(name) = host
+                .find_by_id(activator_id)
+                .map(|e| Self::entity_name(host, e))
+                .filter(|n| !n.is_empty())
+            {
                 s.push_str(" by ");
                 s.push_str(&name);
             }
@@ -808,7 +899,10 @@ impl IoManager {
         let start = self.chain_trail.len().saturating_sub(16);
         let mut seen: Vec<String> = Vec::new();
         let last = format!("{}.{}", target_name, input_name);
-        for hop in self.chain_trail[start..].iter().chain(std::iter::once(&last)) {
+        for hop in self.chain_trail[start..]
+            .iter()
+            .chain(std::iter::once(&last))
+        {
             if !seen.contains(hop) {
                 seen.push(hop.clone());
             }
@@ -825,7 +919,10 @@ impl IoManager {
 
     fn over_limit(&mut self, host: &mut dyn IoHost, what: &str) {
         if !std::mem::replace(&mut self.told_of_limit, true) {
-            host.log("Error", &format!("I/O: {what}: is there a loop, or a chain that branches at every step?"));
+            host.log(
+                "Error",
+                &format!("I/O: {what}: is there a loop, or a chain that branches at every step?"),
+            );
         }
     }
 
@@ -858,13 +955,18 @@ impl IoManager {
         if !io_enabled(host.props(source)) {
             if self.explain {
                 let name = Self::entity_name(host, source);
-                self.io_log(host, &format!("{name}.{output_name}: nothing sent, its I/O is switched off"));
+                self.io_log(
+                    host,
+                    &format!("{name}.{output_name}: nothing sent, its I/O is switched off"),
+                );
             }
             return;
         }
         let source_name = Self::entity_name(host, source);
         let source_id = Self::entity_id(host, source);
-        let explicit_activator_id = activator.map(|a| Self::entity_id(host, a)).unwrap_or_default();
+        let explicit_activator_id = activator
+            .map(|a| Self::entity_id(host, a))
+            .unwrap_or_default();
         let activator_id = if !explicit_activator_id.is_empty() {
             explicit_activator_id
         } else if !self.activator_id.is_empty() {
@@ -886,8 +988,14 @@ impl IoManager {
         if self.debug_enabled {
             let source_type = Self::entity_type(host, source);
             if self.registry.is_registered_type(&source_type)
-                && !self.registry.declared_outputs(&source_type).contains(&lower)
-                && !host.entity_extra_outputs(source).iter().any(|o| o.to_lowercase() == lower)
+                && !self
+                    .registry
+                    .declared_outputs(&source_type)
+                    .contains(&lower)
+                && !host
+                    .entity_extra_outputs(source)
+                    .iter()
+                    .any(|o| o.to_lowercase() == lower)
             {
                 host.log(
                     "Error",
@@ -920,7 +1028,17 @@ impl IoManager {
     /// The loop of `fire_output` over the source's connections, from
     /// `firing.i` on.
     fn fire_connections(&mut self, host: &mut dyn IoHost, firing: Firing) {
-        let Firing { source, output, lower, value, source_name, source_id, activator_id, mut i, mut matching } = firing;
+        let Firing {
+            source,
+            output,
+            lower,
+            value,
+            source_name,
+            source_id,
+            activator_id,
+            mut i,
+            mut matching,
+        } = firing;
         let (output_name, value) = (output.as_str(), value.as_deref());
         // By index against the live list, as Python's list iterator does.
         while let Some(conn) = host.connections(source).get(i).cloned() {
@@ -949,7 +1067,10 @@ impl IoManager {
             if conn.fire_once && conn.fired {
                 self.io_log(
                     host,
-                    &format!("{}.{} -> {}.{} SKIPPED (fire_once)", source_name, output_name, conn.target_name, conn.input_name),
+                    &format!(
+                        "{}.{} -> {}.{} SKIPPED (fire_once)",
+                        source_name, output_name, conn.target_name, conn.input_name
+                    ),
                 );
                 continue;
             }
@@ -968,7 +1089,10 @@ impl IoManager {
             } else if effective.contains(VALUE_TOKEN) {
                 // (Room is made for the value a bounded number of times.)
                 let v = value.unwrap_or("");
-                let times = MAX_VALUE.checked_div(v.len()).unwrap_or(usize::MAX).saturating_add(1);
+                let times = MAX_VALUE
+                    .checked_div(v.len())
+                    .unwrap_or(usize::MAX)
+                    .saturating_add(1);
                 effective = effective.replacen(VALUE_TOKEN, v, times);
             }
             if effective.len() > MAX_VALUE {
@@ -985,12 +1109,7 @@ impl IoManager {
                 host,
                 &format!(
                     "{}.{} -> {}.{}{}{}",
-                    source_name,
-                    output_name,
-                    conn.target_name,
-                    conn.input_name,
-                    delay_str,
-                    more
+                    source_name, output_name, conn.target_name, conn.input_name, delay_str, more
                 ),
             );
             // A delay the clock cannot tell from none is none: due at once, a
@@ -998,7 +1117,13 @@ impl IoManager {
             // zero delay it meets the loop guard (Rust only).
             let fire_time = self.current_time + conn.delay;
             if fire_time > self.current_time && self.pending.len() >= MAX_PENDING {
-                self.over_limit(host, &format!("{MAX_PENDING} delayed inputs are waiting already; {} was not sent {}", conn.target_name, conn.input_name));
+                self.over_limit(
+                    host,
+                    &format!(
+                        "{MAX_PENDING} delayed inputs are waiting already; {} was not sent {}",
+                        conn.target_name, conn.input_name
+                    ),
+                );
             } else if fire_time > self.current_time {
                 self.pending.push(PendingEvent {
                     fire_time,
@@ -1026,7 +1151,10 @@ impl IoManager {
             }
         }
         if matching == 0 {
-            self.io_log(host, &format!("{}.{} (no connections)", source_name, output_name));
+            self.io_log(
+                host,
+                &format!("{}.{} (no connections)", source_name, output_name),
+            );
         }
     }
 
@@ -1036,7 +1164,13 @@ impl IoManager {
         self.deliveries = 0;
         self.told_of_limit = false;
         while let Some(f) = self.foreign_outputs.pop_front() {
-            self.fire_output(host, f.source, &f.output_name, f.value.as_deref(), f.activator);
+            self.fire_output(
+                host,
+                f.source,
+                &f.output_name,
+                f.value.as_deref(),
+                f.activator,
+            );
         }
         self.current_time += delta;
 
@@ -1060,15 +1194,17 @@ impl IoManager {
             };
             i += 1;
             if self.current_time >= event.fire_time {
-                let more = self.explained(host, &event.parameter, &event.source_id, &event.activator_id);
+                let more = self.explained(
+                    host,
+                    &event.parameter,
+                    &event.source_id,
+                    &event.activator_id,
+                );
                 self.io_log(
                     host,
                     &format!(
                         "[Delayed] {}.{} (from {}){}",
-                        event.target_name,
-                        event.input_name,
-                        event.source_name,
-                        more
+                        event.target_name, event.input_name, event.source_name, more
                     ),
                 );
                 host.act_as_player(event.player);
@@ -1133,7 +1269,15 @@ impl IoManager {
         }
         if target.is_none() && !target_id.is_empty() {
             if let Some(members) = host.find_group("", target_id) {
-                self.deliver_to_group(host, &members, input_name, parameter, source_entity, source_id, activator_id);
+                self.deliver_to_group(
+                    host,
+                    &members,
+                    input_name,
+                    parameter,
+                    source_entity,
+                    source_id,
+                    activator_id,
+                );
                 return;
             }
         }
@@ -1142,7 +1286,15 @@ impl IoManager {
         }
         if target.is_none() && !target_name.is_empty() {
             if let Some(members) = host.find_group(target_name, "") {
-                self.deliver_to_group(host, &members, input_name, parameter, source_entity, source_id, activator_id);
+                self.deliver_to_group(
+                    host,
+                    &members,
+                    input_name,
+                    parameter,
+                    source_entity,
+                    source_id,
+                    activator_id,
+                );
                 return;
             }
         }
@@ -1150,10 +1302,25 @@ impl IoManager {
             if host.other_input(target_name, target_id, input_name) {
                 return;
             }
-            host.log("Error", &format!("I/O: Target '{}' (id={}) not found!", target_name, target_id));
+            host.log(
+                "Error",
+                &format!(
+                    "I/O: Target '{}' (id={}) not found!",
+                    target_name, target_id
+                ),
+            );
             return;
         };
-        self.deliver_input(host, target, target_name, input_name, parameter, source_entity, source_id, activator_id);
+        self.deliver_input(
+            host,
+            target,
+            target_name,
+            input_name,
+            parameter,
+            source_entity,
+            source_id,
+            activator_id,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1168,7 +1335,16 @@ impl IoManager {
         activator_id: &str,
     ) {
         for &m in members {
-            self.deliver_input(host, m, "", input_name, parameter, source_entity, source_id, activator_id);
+            self.deliver_input(
+                host,
+                m,
+                "",
+                input_name,
+                parameter,
+                source_entity,
+                source_id,
+                activator_id,
+            );
         }
     }
 
@@ -1201,7 +1377,10 @@ impl IoManager {
         if !io_enabled(host.props(target)) {
             if self.explain {
                 let name = Self::entity_name(host, target);
-                self.io_log(host, &format!("{name}.{input_name}: ignored, its I/O is switched off"));
+                self.io_log(
+                    host,
+                    &format!("{name}.{input_name}: ignored, its I/O is switched off"),
+                );
             }
             return;
         }
@@ -1211,8 +1390,11 @@ impl IoManager {
             }
             self.chain_aborted = false;
         }
-        let shown_name =
-            if target_name.is_empty() { Self::entity_name(host, target) } else { target_name.to_string() };
+        let shown_name = if target_name.is_empty() {
+            Self::entity_name(host, target)
+        } else {
+            target_name.to_string()
+        };
         if self.chain_depth >= MAX_CHAIN_DEPTH {
             self.abort_chain(host, &shown_name, input_name);
             return;
@@ -1226,11 +1408,22 @@ impl IoManager {
         self.deliveries += 1;
         let entity_type = Self::entity_type(host, target);
         let input_lower = input_name.to_lowercase();
-        if SOLID_TOOL_TYPES.contains(&entity_type.as_str()) && !SOLID_TOOL_INPUTS.contains(&input_lower.as_str()) {
-            host.log("IO", &format!("A {} brush accepts only Hide and Show, not {}: ignored", entity_type, input_name));
+        if SOLID_TOOL_TYPES.contains(&entity_type.as_str())
+            && !SOLID_TOOL_INPUTS.contains(&input_lower.as_str())
+        {
+            host.log(
+                "IO",
+                &format!(
+                    "A {} brush accepts only Hide and Show, not {}: ignored",
+                    entity_type, input_name
+                ),
+            );
             return;
         }
-        let handler = self.handlers.get(&(entity_type.to_lowercase(), input_lower.clone())).cloned();
+        let handler = self
+            .handlers
+            .get(&(entity_type.to_lowercase(), input_lower.clone()))
+            .cloned();
 
         let source_entity = match source_entity {
             None if !source_id.is_empty() => host.find_by_id(source_id),
@@ -1246,9 +1439,15 @@ impl IoManager {
         self.source_id = if !source_id.is_empty() {
             source_id.to_string()
         } else {
-            source_entity.map(|s| Self::entity_id(host, s)).unwrap_or_default()
+            source_entity
+                .map(|s| Self::entity_id(host, s))
+                .unwrap_or_default()
         };
-        self.activator_id = if !activator_id.is_empty() { activator_id.to_string() } else { self.source_id.clone() };
+        self.activator_id = if !activator_id.is_empty() {
+            activator_id.to_string()
+        } else {
+            self.source_id.clone()
+        };
         self.activator_entity = source_entity;
         if !self.activator_id.is_empty() && self.activator_id != self.source_id {
             self.activator_entity = host.find_by_id(&self.activator_id);
@@ -1263,7 +1462,8 @@ impl IoManager {
             host.settle_parked(target);
         }
         self.chain_depth += 1;
-        self.chain_trail.push(format!("{}.{}", shown_name, input_name));
+        self.chain_trail
+            .push(format!("{}.{}", shown_name, input_name));
 
         match handler {
             Some(h) => {
@@ -1271,17 +1471,28 @@ impl IoManager {
                     Handler::Native(f) => f(self, host, target, parameter),
                     Handler::Custom(f) => f(self, host, target, parameter),
                     Handler::Host => {
-                        let call = HostInput { target, entity_type: &entity_type, input: &input_lower, parameter };
+                        let call = HostInput {
+                            target,
+                            entity_type: &entity_type,
+                            input: &input_lower,
+                            parameter,
+                        };
                         host.handle_input(self, &call)
                     }
                 };
                 if let Err(e) = result {
-                    host.log("Error", &format!("{}.{} handler failed: {}", entity_type, input_name, e));
+                    host.log(
+                        "Error",
+                        &format!("{}.{} handler failed: {}", entity_type, input_name, e),
+                    );
                 }
             }
             // A group's members ignore what they do not know: not told.
             None => {
-                if !self.try_generic_input(host, target, input_name, parameter) && self.explain && !target_name.is_empty() {
+                if !self.try_generic_input(host, target, input_name, parameter)
+                    && self.explain
+                    && !target_name.is_empty()
+                {
                     self.io_log(host, &format!("{shown_name}.{input_name}: nothing done, a {entity_type} has no such input"));
                 }
             }
@@ -1306,7 +1517,13 @@ impl IoManager {
 
     /// `_try_generic_input(entity, input_name, parameter)`.
     /// `false`: no entity has an input of this name.
-    pub fn try_generic_input(&mut self, host: &mut dyn IoHost, e: EntityRef, input_name: &str, parameter: &str) -> bool {
+    pub fn try_generic_input(
+        &mut self,
+        host: &mut dyn IoHost,
+        e: EntityRef,
+        input_name: &str,
+        parameter: &str,
+    ) -> bool {
         let lower = input_name.to_lowercase();
         match host.entity_input(self, e, &lower, parameter) {
             Ok(true) => return true,
@@ -1364,17 +1581,30 @@ impl IoManager {
     /// `query_keyvalue(store_name, key)`: the entity's value when a store
     /// entity of that name is in the scene, else the registry's; `None`
     /// where the Python returns its default.
-    pub fn query_keyvalue(&self, host: &mut dyn IoHost, store_name: &str, key: &str) -> Option<StateValue> {
+    pub fn query_keyvalue(
+        &self,
+        host: &mut dyn IoHost,
+        store_name: &str,
+        key: &str,
+    ) -> Option<StateValue> {
         if let Some(e) = host.find_by_name(store_name) {
             if let Some(s) = host.logic_state(e) {
                 return s.get_value(key).cloned();
             }
         }
-        host.store_registry().and_then(|r| r.get(store_name)).and_then(|d| d.get(key).cloned())
+        host.store_registry()
+            .and_then(|r| r.get(store_name))
+            .and_then(|d| d.get(key).cloned())
     }
 
     /// `set_keyvalue(store_name, key, value)`.
-    pub fn set_keyvalue(&self, host: &mut dyn IoHost, store_name: &str, key: &str, value: &StateValue) -> bool {
+    pub fn set_keyvalue(
+        &self,
+        host: &mut dyn IoHost,
+        store_name: &str,
+        key: &str,
+        value: &StateValue,
+    ) -> bool {
         if let Some(e) = host.find_by_name(store_name) {
             if let Some(mut s) = host.logic_state(e) {
                 return s.apply_value(key, value, None).ok;
@@ -1400,12 +1630,19 @@ fn clamp_channel(part: &str) -> Option<i64> {
 
 /// `IOManager._apply_tint`: `'R G B'` (0-255, clamped) as a tint list.
 pub fn parse_tint(parameter: &str) -> Option<Value> {
-    let parts: Vec<&str> = parameter.split(crate::pystr::py_isspace).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = parameter
+        .split(crate::pystr::py_isspace)
+        .filter(|s| !s.is_empty())
+        .collect();
     if parts.len() < 3 {
         return None;
     }
     let r = clamp_channel(parts[0])?;
     let g = clamp_channel(parts[1])?;
     let b = clamp_channel(parts[2])?;
-    Some(Value::Array(vec![Value::Int(r), Value::Int(g), Value::Int(b)]))
+    Some(Value::Array(vec![
+        Value::Int(r),
+        Value::Int(g),
+        Value::Int(b),
+    ]))
 }

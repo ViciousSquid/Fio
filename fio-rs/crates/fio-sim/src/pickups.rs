@@ -910,7 +910,11 @@ impl Pickups {
         let mut done = false;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if cx.is_disabled(h) || !collectable(p) || !for_players(p) || activation_by_use(p, &cx.parts.players.arms) {
+            if cx.is_disabled(h)
+                || !collectable(p)
+                || !for_players(p)
+                || activation_by_use(p, &cx.parts.players.arms)
+            {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {
@@ -935,7 +939,11 @@ impl Pickups {
         let mut best: Option<(Handle, f64)> = None;
         for &h in &found {
             let Some(p) = cx.props(h) else { continue };
-            if cx.is_disabled(h) || !collectable(p) || !for_players(p) || !activation_by_use(p, &cx.parts.players.arms) {
+            if cx.is_disabled(h)
+                || !collectable(p)
+                || !for_players(p)
+                || !activation_by_use(p, &cx.parts.players.arms)
+            {
                 continue;
             }
             if in_hands(cx.parts.players, ObjectRef::Thing(h)) {

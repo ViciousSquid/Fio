@@ -120,7 +120,10 @@ pub(crate) fn hidden(world: &World, h: Handle) -> bool {
 
 /// Whether it is switched off, likewise.
 pub(crate) fn disabled(world: &World, h: Handle) -> bool {
-    world.things.row(h).is_some_and(|r| world.things.disabled(r))
+    world
+        .things
+        .row(h)
+        .is_some_and(|r| world.things.disabled(r))
 }
 
 /// `thing.properties` (an empty bag for a monster that is gone).
@@ -2466,9 +2469,7 @@ impl MonsterAi {
                     teams.len() - 1
                 }) as i32
             });
-            asked
-                .said
-                .push((truthy(p, "dead"), hidden, code));
+            asked.said.push((truthy(p, "dead"), hidden, code));
         }
         self.asked = Some(asked);
     }

@@ -34,21 +34,29 @@ struct Body {
 }
 
 pub(crate) fn kind_word(kind: &str) -> String {
-    kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect()
+    kind.chars()
+        .filter(|c| *c != '_')
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// How far an object's eyes are above its middle.
 pub(crate) fn eyes_of(world: &World, o: ObjectRef) -> f64 {
     let ObjectRef::Thing(h) = o else { return 0.0 };
     match world.things.row(h) {
-        Some(row) if &*world.things.kind[row] == "monster" => monster_eye_rise(&world.things.props[row]),
+        Some(row) if &*world.things.kind[row] == "monster" => {
+            monster_eye_rise(&world.things.props[row])
+        }
         _ => 0.0,
     }
 }
 
 /// Whether [`kind_word`] of `kind` is `word`.
 pub(crate) fn is_kind(kind: &str, word: &str) -> bool {
-    kind.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).eq(word.chars())
+    kind.chars()
+        .filter(|c| *c != '_')
+        .flat_map(char::to_lowercase)
+        .eq(word.chars())
 }
 
 fn gone(world: &World, r: usize) -> bool {
@@ -74,13 +82,24 @@ impl Host<'_> {
         if let Some(id) = player_word(word) {
             let b = &self.players.named(id)?.body;
             let at = DVec3::new(b.pos.x as f64, b.pos.y as f64, b.pos.z as f64);
-            return Some(Body { at, eyes: b.view_height(), half_height: b.height as f64 / 2.0 });
+            return Some(Body {
+                at,
+                eyes: b.view_height(),
+                half_height: b.height as f64 / 2.0,
+            });
         }
-        let e = self.index.find_by_name(word).or_else(|| self.index.find_by_id(self.world, word))?;
+        let e = self
+            .index
+            .find_by_name(word)
+            .or_else(|| self.index.find_by_id(self.world, word))?;
         match self.index.object(e)? {
             ObjectRef::Brush(_) => {
                 let at = fio_logic::triggers::TriggerHost::use_centre(self, e);
-                Some(Body { at: DVec3::from_array(at), eyes: 0.0, half_height: 0.0 })
+                Some(Body {
+                    at: DVec3::from_array(at),
+                    eyes: 0.0,
+                    half_height: 0.0,
+                })
             }
             ObjectRef::Thing(h) => {
                 let row = self.world.things.row(h)?;
@@ -88,7 +107,11 @@ impl Host<'_> {
                     "monster" => monster_sprite_height(&self.world.things.props[row]) / 2.0,
                     _ => 0.0,
                 };
-                Some(Body { at: self.world.things.pos[row], eyes: eyes_of(self.world, ObjectRef::Thing(h)), half_height })
+                Some(Body {
+                    at: self.world.things.pos[row],
+                    eyes: eyes_of(self.world, ObjectRef::Thing(h)),
+                    half_height,
+                })
             }
         }
     }
@@ -100,20 +123,35 @@ impl Host<'_> {
         match what {
             "distance" => Some(StateValue::Float((other()?.at - me(self)?.at).length())),
             "sees" => {
-                let eye = |b: Body| Vec3::new(b.at.x as f32, (b.at.y + b.eyes) as f32, b.at.z as f32);
-                Some(StateValue::Bool(self.grid.has_line_of_sight(eye(me(self)?), eye(other()?), true)))
+                let eye =
+                    |b: Body| Vec3::new(b.at.x as f32, (b.at.y + b.eyes) as f32, b.at.z as f32);
+                Some(StateValue::Bool(self.grid.has_line_of_sight(
+                    eye(me(self)?),
+                    eye(other()?),
+                    true,
+                )))
             }
             "ground" if of.is_empty() => {
                 let Body { at, .. } = me(self)?;
                 let solid = self.grid.raycast_down(at.x, at.z, at.y, 0);
-                let terrain = self.grid.terrain().and_then(|t| t.height_at(at.x, at.z)).filter(|h| *h <= at.y);
-                solid.into_iter().chain(terrain).reduce(f64::max).map(StateValue::Float)
+                let terrain = self
+                    .grid
+                    .terrain()
+                    .and_then(|t| t.height_at(at.x, at.z))
+                    .filter(|h| *h <= at.y);
+                solid
+                    .into_iter()
+                    .chain(terrain)
+                    .reduce(f64::max)
+                    .map(StateValue::Float)
             }
             "fits" => {
                 // Its middle put there, as `setpos` would.
                 let at = other()?.at;
                 let feet = at.y - me(self)?.half_height + 1.0;
-                let wall = self.grid.overlaps_wall(at.x, feet, at.z, MONSTER_WALL_MARGIN, PASS_MONSTERS);
+                let wall =
+                    self.grid
+                        .overlaps_wall(at.x, feet, at.z, MONSTER_WALL_MARGIN, PASS_MONSTERS);
                 Some(StateValue::Bool(!wall))
             }
             "nearest" if !of.is_empty() => {
@@ -124,7 +162,11 @@ impl Host<'_> {
                     let far = (t.pos[r] - at).length_squared();
                     // (The place first: few are nearer than all before.)
                     let nearer = near.is_none_or(|(least, _)| far.total_cmp(&least).is_lt());
-                    if nearer && is_kind(&t.kind[r], &kind) && *t.ids[r] != *who && !gone(self.world, r) {
+                    if nearer
+                        && is_kind(&t.kind[r], &kind)
+                        && *t.ids[r] != *who
+                        && !gone(self.world, r)
+                    {
                         near = Some((far, r));
                     }
                 }
@@ -162,7 +204,9 @@ mod tests {
     /// to the LogicState `ask`, whose answers go to `yes`, `no` and `said`.
     fn world(more: &str) -> World {
         let io = |o: &str, t: &str, i: &str, p: &str| {
-            format!(r#"{{"output":"{o}","target":"{t}","input":"{i}","parameter":"{p}","delay":0.0,"fire_once":false}}"#)
+            format!(
+                r#"{{"output":"{o}","target":"{t}","input":"{i}","parameter":"{p}","delay":0.0,"fire_once":false}}"#
+            )
         };
         let answers = [
             io("OnTrue", "notes", "SetValue", "last=pass"),
@@ -197,19 +241,34 @@ mod tests {
     fn asked_over(height: Option<f64>, who: &str, input: &str, question: &str) -> String {
         let mut w = world("");
         let mut s = PlaySession::start(&mut w).unwrap();
-        let hill = height.map(|height| std::sync::Arc::new(fio_physics::FlatTerrain { height, solid: true }) as _);
+        let hill = height.map(|height| {
+            std::sync::Arc::new(fio_physics::FlatTerrain {
+                height,
+                solid: true,
+            }) as _
+        });
         s.grid.set_terrain(hill);
         s.step(&mut w, &TickInput::default());
-        let of = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).map(|r| w.things.handle(r)).unwrap();
+        let of = |w: &World, n: &str| {
+            (0..w.things.len())
+                .find(|&r| &*w.things.names[r] == n)
+                .map(|r| w.things.handle(r))
+                .unwrap()
+        };
         let from = of(&w, who);
         let c = fio_json::parse(&format!(
             r#"[{{"output":"OnHurt","target":"ask","input":"{input}","parameter":"{question}","delay":0.0,"fire_once":false}}]"#
         ));
-        let Value::Array(c) = c.unwrap() else { panic!() };
+        let Value::Array(c) = c.unwrap() else {
+            panic!()
+        };
         s.rewire(&mut w, fio_world::ObjectRef::Thing(from), c);
         s.fire_thing_output(&mut w, from, "OnHurt");
         let e = s.index.find_by_name("notes").unwrap();
-        let v = s.index.logic_data(e).and_then(|d| d.get("last").map(fio_logic::values::format_value));
+        let v = s
+            .index
+            .logic_data(e)
+            .and_then(|d| d.get("last").map(fio_logic::values::format_value));
         s.stop(&mut w);
         v.unwrap_or_default()
     }
@@ -219,7 +278,11 @@ mod tests {
         let compare = |who: &str, q: &str| asked(who, "Compare", q);
         let read = |who: &str, q: &str| asked(who, "GetValue", q);
         assert_eq!(compare("near", "sees:player == true"), "pass");
-        assert_eq!(compare("far", "sees:player == true"), "fail", "a wall between");
+        assert_eq!(
+            compare("far", "sees:player == true"),
+            "fail",
+            "a wall between"
+        );
         assert_eq!(compare("near", "sees:far == true"), "fail");
         assert_eq!(compare("near", "distance:player < 310"), "pass");
         assert_eq!(compare("near", "distance:m-far == 500"), "pass", "by UUID");
@@ -227,7 +290,11 @@ mod tests {
         assert_eq!(compare("near", "fits:open == true"), "pass");
         assert_eq!(compare("near", "fits:in_wall == true"), "fail");
         assert_eq!(read("near", "nearest:monster"), "m-far", "never itself");
-        assert_eq!(read("start", "nearest:monster"), "m-near", "the player asks");
+        assert_eq!(
+            read("start", "nearest:monster"),
+            "m-near",
+            "the player asks"
+        );
         assert_eq!(read("near", "prop:health"), "70");
         assert_eq!(read("start", "prop:health"), "100.0");
         // No such thing, no such key: as for any key that is not there.
@@ -256,10 +323,19 @@ mod tests {
         let before = w.to_level();
         let mut s = PlaySession::start(&mut w).unwrap();
         s.step(&mut w, &TickInput::default());
-        let of = |w: &World, n: &str| (0..w.things.len()).find(|&r| &*w.things.names[r] == n).map(|r| w.things.handle(r)).unwrap();
+        let of = |w: &World, n: &str| {
+            (0..w.things.len())
+                .find(|&r| &*w.things.names[r] == n)
+                .map(|r| w.things.handle(r))
+                .unwrap()
+        };
         let far = of(&w, "far");
-        let c = fio_json::parse(r#"[{"output":"OnDeath","target":"drop","input":"Spawn","parameter":"","delay":0.0,"fire_once":false}]"#);
-        let Value::Array(c) = c.unwrap() else { panic!() };
+        let c = fio_json::parse(
+            r#"[{"output":"OnDeath","target":"drop","input":"Spawn","parameter":"","delay":0.0,"fire_once":false}]"#,
+        );
+        let Value::Array(c) = c.unwrap() else {
+            panic!()
+        };
         s.rewire(&mut w, fio_world::ObjectRef::Thing(far), c);
         let made = |w: &World| {
             let r = w.things.len() - 1;
@@ -269,11 +345,23 @@ mod tests {
         let (at, id) = made(&w);
         assert_eq!((at[0], at[2]), (800.0, 0.0), "where it died");
         let e = s.index.find_by_name("notes").unwrap();
-        let last = s.index.logic_data(e).and_then(|d| d.get("last").map(fio_logic::values::format_value));
+        let last = s
+            .index
+            .logic_data(e)
+            .and_then(|d| d.get("last").map(fio_logic::values::format_value));
         assert_eq!(last.as_deref(), Some(&*id));
         // A blank wire still runs the command's own line.
-        assert_eq!(s.gameplay.state.console_commands, ["fps".to_string(), format!("setprop {id} team 2")]);
-        for (target, x) in [("m-near", 300.0), ("wall", 500.0), ("open", 0.0), ("!player", 0.0), ("nowhere", -100.0)] {
+        assert_eq!(
+            s.gameplay.state.console_commands,
+            ["fps".to_string(), format!("setprop {id} team 2")]
+        );
+        for (target, x) in [
+            ("m-near", 300.0),
+            ("wall", 500.0),
+            ("open", 0.0),
+            ("!player", 0.0),
+            ("nowhere", -100.0),
+        ] {
             s.fire_input(&mut w, "drop", "SetTargetNode", target);
             s.fire_input(&mut w, "drop", "Spawn", "");
             assert_eq!(made(&w).0[0], x, "{target}");

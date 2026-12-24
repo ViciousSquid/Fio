@@ -205,9 +205,7 @@ mod tests {
 
     fn world(tiers: &[Option<u8>]) -> (World, Vec<Handle>) {
         let thing = |i| {
-            format!(
-                r#"{{"type": "monster", "pos": [{i}, 0, 0], "properties": {{"id": "m{i}"}}}}"#
-            )
+            format!(r#"{{"type": "monster", "pos": [{i}, 0, 0], "properties": {{"id": "m{i}"}}}}"#)
         };
         let things: Vec<String> = (0..tiers.len()).map(thing).collect();
         let level = format!(r#"{{"brushes": [], "things": [{}]}}"#, things.join(","));

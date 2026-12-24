@@ -600,23 +600,45 @@ impl<'a> IoHost for Host<'a> {
         }
     }
     fn hears(&self, source_id: &str, output: &str) -> bool {
-        self.state.heard.as_ref().is_some_and(|h| h.wants(source_id, output))
+        self.state
+            .heard
+            .as_ref()
+            .is_some_and(|h| h.wants(source_id, output))
     }
-    fn heard(&mut self, source_id: &str, output_name: &str, value: Option<&str>, activator: String) {
+    fn heard(
+        &mut self,
+        source_id: &str,
+        output_name: &str,
+        value: Option<&str>,
+        activator: String,
+    ) {
         if let Some(h) = self.state.heard.as_mut() {
             h.push(source_id, output_name, value, activator);
         }
     }
     fn log(&mut self, category: &str, message: &str) {
         if let Some(log) = self.state.log.as_mut().filter(|l| l.len() < MOST_LOG_LINES) {
-            log.push((category.to_string(), message.chars().take(MOST_LOG_CHARS).collect()));
+            log.push((
+                category.to_string(),
+                message.chars().take(MOST_LOG_CHARS).collect(),
+            ));
             if log.len() == MOST_LOG_LINES {
-                log.push(("Warning".into(), "the map's logic says more than can be shown".into()));
+                log.push((
+                    "Warning".into(),
+                    "the map's logic says more than can be shown".into(),
+                ));
             }
         }
     }
     fn other_input(&mut self, name: &str, id: &str, input: &str) -> bool {
-        let Some(known) = self.state.nav.as_mut().and_then(|n| n.input(name, id, input)) else { return false };
+        let Some(known) = self
+            .state
+            .nav
+            .as_mut()
+            .and_then(|n| n.input(name, id, input))
+        else {
+            return false;
+        };
         if !known {
             self.log("Error", &format!("I/O: a navigation node or link has Enable, Disable and Toggle, not {input}: ignored"));
         }
@@ -652,7 +674,9 @@ impl<'a> IoHost for Host<'a> {
         Some(now)
     }
     fn monster_began_carrying(&self, e: EntityRef) -> Option<Value> {
-        self.writes.authored_value(self.world, self.index.object(e)?, "inventory").cloned()
+        self.writes
+            .authored_value(self.world, self.index.object(e)?, "inventory")
+            .cloned()
     }
     fn monster_began_with(&self, e: EntityRef) -> Option<(i64, i64)> {
         match self.index.object(e)? {
@@ -1130,7 +1154,11 @@ impl<'a> Host<'a> {
                         .brush_rec(h)
                         .and_then(|r| r.get("name"))
                         .map_or_else(String::new, py_str);
-                    IoHost::log(self, "IO", &format!("Mover '{name}': no PathNode '{target}'"));
+                    IoHost::log(
+                        self,
+                        "IO",
+                        &format!("Mover '{name}': no PathNode '{target}'"),
+                    );
                     return;
                 }
                 self.set_brush(h, "start_on", Value::Bool(true));
@@ -1361,7 +1389,9 @@ impl<'a> TriggerHost for Host<'a> {
         }
     }
     fn apply_player_damage(&mut self, damage: i64) {
-        self.players.pending_damage.push((damage, Blow::new("trigger", By::Nobody)));
+        self.players
+            .pending_damage
+            .push((damage, Blow::new("trigger", By::Nobody)));
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {
