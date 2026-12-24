@@ -669,8 +669,10 @@ impl Models {
                         if (class, recipe) != was {
                             // The editor's own are found by the eye too, and
                             // a new recipe has no materials yet.
-                            let ready = |r: i32| matches!(self.recipe_draw.get(r as usize), Some(Some(_)));
-                            if was.0 == EDITOR || class == EDITOR || class != NONE && !ready(recipe) {
+                            let ready =
+                                |r: i32| matches!(self.recipe_draw.get(r as usize), Some(Some(_)));
+                            if was.0 == EDITOR || class == EDITOR || class != NONE && !ready(recipe)
+                            {
                                 full = true;
                                 break;
                             }
@@ -745,19 +747,32 @@ impl Models {
     #[cfg(debug_assertions)]
     fn check(&self, table: &EntityTable, play: bool, picked_slot: Option<u32>) {
         let mut want: Vec<(u8, i32, u32)> = (0..table.count())
-            .map(|row| (self.classify(table, row, play), table.model_recipe_id(row), row as u32))
+            .map(|row| {
+                (
+                    self.classify(table, row, play),
+                    table.model_recipe_id(row),
+                    row as u32,
+                )
+            })
             .filter(|k| k.0 < EDITOR || k.0 == FADING)
             .filter(|k| matches!(self.recipe_draw.get(k.1 as usize), Some(Some(_))))
             .collect();
         want.sort_unstable();
         let runs = self.runs.iter().filter(|r| r.class != EDITOR);
         let have: Vec<_> = runs
-            .flat_map(|r| r.instances.clone().map(|i| (r.class, r.recipe, self.rows[i as usize])))
+            .flat_map(|r| {
+                r.instances
+                    .clone()
+                    .map(|i| (r.class, r.recipe, self.rows[i as usize]))
+            })
             .collect();
         assert_eq!(have, want, "the models' runs");
         for &(_, recipe, row) in &want {
             let at = self.row_instance[row as usize] as usize;
-            let mat = self.recipe_draw[recipe as usize].as_ref().expect("drawn").mat;
+            let mat = self.recipe_draw[recipe as usize]
+                .as_ref()
+                .expect("drawn")
+                .mat;
             let fresh = instance(table, row as usize, mat, picked_slot == Some(row));
             assert_eq!(self.instances[at], fresh, "row {row}'s instance");
         }
@@ -775,9 +790,7 @@ impl Models {
         picked_slot: Option<u32>,
     ) {
         let key = |r: &Run| (r.class, r.recipe);
-        let found = self
-            .runs
-            .binary_search_by(|r| key(r).cmp(&(class, recipe)));
+        let found = self.runs.binary_search_by(|r| key(r).cmp(&(class, recipe)));
         let (old, room) = found.map_or((0..0, 0), |i| {
             (self.runs[i].instances.clone(), self.runs[i].room)
         });
