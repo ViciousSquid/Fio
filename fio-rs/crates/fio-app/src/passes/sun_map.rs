@@ -27,7 +27,7 @@ pub struct SunWant {
 
 pub struct SunMap {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     pub want: Option<SunWant>,
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
@@ -78,7 +78,7 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
 }
 
 impl SunMap {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> SunMap {
+    pub fn new(device: &wgpu::Device, queue: &crate::uploads::Queue) -> SunMap {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun depth"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),

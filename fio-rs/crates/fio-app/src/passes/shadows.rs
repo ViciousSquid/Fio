@@ -31,7 +31,7 @@ const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16;
 
 pub struct Shadows {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     /// `[Renderer] shadows_enabled` and `shadow_map_size`.
     enabled: bool,
     default_size: u32,
@@ -154,7 +154,7 @@ fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsag
 }
 
 impl Shadows {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Shadows {
+    pub fn new(device: &wgpu::Device, queue: &crate::uploads::Queue) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("depth_cube"),
             source: wgpu::ShaderSource::Wgsl(DEPTH_SHADER.into()),
@@ -349,15 +349,7 @@ impl Shadows {
                 }
                 data.len()
             }
-            Some(ranges) => {
-                let mut n = 0;
-                for r in ranges {
-                    let b = &data[r.start * 12..r.end * 12];
-                    self.queue.write_buffer(&self.pool_buf, (r.start * 12) as u64, b);
-                    n += b.len();
-                }
-                n
-            }
+            Some(ranges) => crate::uploads::write_ranges(&self.queue, &self.pool_buf, &self.pool.data, &ranges),
         }
     }
 }
@@ -563,16 +555,16 @@ impl ScenePass for Shadows {
             self.queue.write_buffer(&self.args_buf, 0, bytemuck::cast_slice(&args));
         }
         for job in &jobs {
+            // Its six faces in one write (the light's alone: the same for a
+            // face not drawn now).
             let far = job.light.far();
-            for face in 0..6 {
-                if !job.faces[face] {
-                    continue;
-                }
-                let mut u = sm::face_view_proj(job.light.pos, far, face).to_vec();
-                u.extend([job.light.pos[0], job.light.pos[1], job.light.pos[2], far]);
-                let at = FACE_STRIDE * (job.slot * 6 + face) as u64;
-                self.queue.write_buffer(&self.face_buf, at, bytemuck::cast_slice(&u));
+            let mut rows = vec![0.0f32; (FACE_STRIDE as usize / 4) * 6];
+            for (face, row) in rows.chunks_exact_mut(FACE_STRIDE as usize / 4).enumerate() {
+                row[..16].copy_from_slice(&sm::face_view_proj(job.light.pos, far, face));
+                row[16..20].copy_from_slice(&[job.light.pos[0], job.light.pos[1], job.light.pos[2], far]);
             }
+            let at = FACE_STRIDE * (job.slot * 6) as u64;
+            self.queue.write_buffer(&self.face_buf, at, bytemuck::cast_slice(&rows));
         }
         for job in &jobs {
             for face in 0..6 {

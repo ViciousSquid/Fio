@@ -259,7 +259,7 @@ impl Plan {
 #[allow(dead_code)] // `queue`: for passes that upload at start (models, sky images).
 pub struct Build<'a> {
     pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
+    pub queue: &'a crate::uploads::Queue,
     /// The 3D view's bind group layouts: 0 the view's uniform (`U`), 1 the
     /// brush texture array (`texel`), 2 the lights and their grid.
     pub groups: [&'a wgpu::BindGroupLayout; 3],
@@ -312,7 +312,7 @@ impl Build<'_> {
 /// What a pass takes its data from each frame.
 pub struct Sync<'a> {
     pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
+    pub queue: &'a crate::uploads::Queue,
     pub scene: &'a mut Scene,
     /// Advanced's material maps.
     pub materials: &'a crate::hd_material_gpu::HdMaterials,
@@ -350,7 +350,7 @@ pub struct View<'a> {
     /// For a pass's own per-view targets and uniforms (made and written
     /// in `prepare`).
     pub device: &'a wgpu::Device,
-    pub queue: &'a wgpu::Queue,
+    pub queue: &'a crate::uploads::Queue,
 }
 
 /// One feature of the 3D view.

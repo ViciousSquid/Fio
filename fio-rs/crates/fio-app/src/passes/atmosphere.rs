@@ -358,7 +358,7 @@ impl EnvPipes {
     }
 
     /// The sky `a` at `time`, seen from `eye`, into `map` and its levels.
-    pub fn draw(&self, d: &wgpu::Device, q: &wgpu::Queue, map: &wgpu::Texture, noise: &wgpu::TextureView, a: &Atmosphere, time: f64, eye: [f64; 3]) {
+    pub fn draw(&self, d: &wgpu::Device, q: &crate::uploads::Queue, map: &wgpu::Texture, noise: &wgpu::TextureView, a: &Atmosphere, time: f64, eye: [f64; 3]) {
         q.write_buffer(&self.params, 0, bytemuck::cast_slice(&rows(a, time, eye)));
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("environment map"),
@@ -377,7 +377,7 @@ impl EnvPipes {
 
     /// The display picture `from` as linear light into `map` and its levels
     /// (`SKY_FRAG`'s mode 2).
-    pub fn draw_picture(&self, d: &wgpu::Device, q: &wgpu::Queue, map: &wgpu::Texture, from: &wgpu::TextureView) {
+    pub fn draw_picture(&self, d: &wgpu::Device, q: &crate::uploads::Queue, map: &wgpu::Texture, from: &wgpu::TextureView) {
         let bind = self.one(d, from);
         let mut enc = d.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("reflection map") });
         full(&mut enc, &level(map, 0), &self.picture, &bind);

@@ -321,7 +321,7 @@ impl HdMaterials {
     /// Resolve the textures named since the last frame, upload the maps
     /// that have arrived (a few a frame) and write what changed. Returns
     /// the bytes uploaded. Called only while Advanced draws.
-    pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, t: &fio_app::textures::Textures) -> usize {
+    pub fn sync(&mut self, device: &wgpu::Device, queue: &crate::uploads::Queue, t: &fio_app::textures::Textures) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));
         cpu.sync(&t.named, &t.pictures);
         if self.wait {
@@ -422,7 +422,7 @@ impl HdMaterials {
 
     /// Room for `slots` in class `b` (doubling, old layers copied on the
     /// GPU). Returns whether the array was replaced.
-    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, b: usize, slots: u32) -> bool {
+    fn grow(&mut self, device: &wgpu::Device, queue: &crate::uploads::Queue, b: usize, slots: u32) -> bool {
         let have = self.arrays[b].as_ref().map_or(0, |a| a.capacity);
         if slots <= have {
             return false;

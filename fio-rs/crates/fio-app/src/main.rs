@@ -160,6 +160,7 @@ mod terrain_edit_ui;
 mod terrain_parts;
 mod tool_icons;
 mod ui;
+mod uploads;
 #[cfg(test)]
 mod untrusted_tests;
 mod view2d_tools;
@@ -309,6 +310,8 @@ pub(crate) struct App {
     pub(crate) fly_speed: f32,
     opts: Opts,
     frames: u32,
+    /// What a scripted run's frames wrote to the GPU's buffers.
+    uploads: Vec<uploads::Counts>,
     keys: HashSet<KeyCode>,
     grabbed: bool,
     pub(crate) want_grab: bool,
@@ -1425,6 +1428,9 @@ impl App {
             }
         }
         self.frames += 1;
+        if let (Some(g), Some(_)) = (&self.gfx, self.opts.max_frames) {
+            self.uploads.push(g.queue.take_counts());
+        }
         let last = self.opts.max_frames.is_some_and(|n| self.frames >= n);
         let mut views = std::mem::take(&mut self.ui.jobs);
         if self.ui.scene_visible {
@@ -1535,6 +1541,10 @@ impl App {
                     "fio-app: last 3D view: {} render passes, {} colour copies, {} depth copies, {} hooks",
                     w.passes, w.colour_copies, w.depth_copies, w.hooks
                 );
+                // (The first frames fill the tables.)
+                if let Some(c) = self.uploads.get(5..).filter(|c| !c.is_empty()) {
+                    println!("fio-app: {}", crate::uploads::told(c));
+                }
             }
             println!("fio-app: rendered {} frames, exiting", self.frames);
             el.exit();
@@ -2224,6 +2234,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             debug_tables: None,
         },
         frames: 0,
+        uploads: Vec::new(),
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
@@ -2766,6 +2777,7 @@ fn main() {
             debug_tables: dt_export,
         },
         frames: 0,
+        uploads: Vec::new(),
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,

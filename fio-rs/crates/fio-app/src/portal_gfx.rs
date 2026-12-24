@@ -360,7 +360,7 @@ impl PortalPass {
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         rows: &[PortalRow],
         views: &[View],
         pictures: &[&wgpu::TextureView],

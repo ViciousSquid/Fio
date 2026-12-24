@@ -16,7 +16,7 @@ const PANEL: &str = r#"{"brushes": [
 
 struct Setup {
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     ubuf: wgpu::Buffer,
     ubind: wgpu::BindGroup,
     textures: TexArray,
@@ -29,6 +29,7 @@ fn setup() -> Option<Setup> {
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     let desc = wgpu::DeviceDescriptor { required_limits: crate::hd_env::limits(&adapter), ..Default::default() };
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).ok()?;
+    let queue = crate::uploads::Queue::new(&device, queue);
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &[wgpu::BindGroupLayoutEntry {

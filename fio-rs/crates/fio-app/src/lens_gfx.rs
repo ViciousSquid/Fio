@@ -160,7 +160,7 @@ impl Lens {
     }
 
     /// Draw `rows` over the finished `view`.
-    pub fn draw(&mut self, d: &wgpu::Device, q: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, rows: &[[f32; 8]]) {
+    pub fn draw(&mut self, d: &wgpu::Device, q: &crate::uploads::Queue, enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, rows: &[[f32; 8]]) {
         let target = view.texture();
         let size = target.size();
         if self.copy.as_ref().is_none_or(|(t, _)| t.size() != size) {

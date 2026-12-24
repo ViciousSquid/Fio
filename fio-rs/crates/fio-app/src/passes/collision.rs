@@ -21,7 +21,7 @@ pub struct Collision {
     /// is drawn.
     ubuf: wgpu::Buffer,
     bind: wgpu::BindGroup,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     /// `scene.collision.version` uploaded.
     seen: Option<u64>,
 }

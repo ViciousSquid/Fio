@@ -1291,7 +1291,7 @@ impl GpuPool {
     pub(crate) fn sync<T: bytemuck::Pod>(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         pool: &mut Pool<T>,
     ) -> usize {
         let elem = std::mem::size_of::<T>();
@@ -1316,17 +1316,9 @@ impl GpuPool {
             self.changed.push(0..pool.data.len());
             return all.len();
         }
-        let mut n = 0;
-        if let Uploads::Ranges(rs) = ups {
-            for r in rs {
-                let (a, b) = (r.start * elem, r.end * elem);
-                // write_buffer wants 4-byte multiples: every element is.
-                queue.write_buffer(&self.buf, a as u64, &all[a..b]);
-                self.changed.push(r);
-                n += b - a;
-            }
-        }
-        n
+        let Uploads::Ranges(ranges) = ups else { return 0 };
+        self.changed = ranges;
+        crate::uploads::write_ranges(queue, &self.buf, &pool.data, &self.changed)
     }
 }
 
@@ -1356,7 +1348,7 @@ pub struct Gfx {
     /// The start's grey ([`Gfx::frame`]).
     grey: Option<fio_app::grey_start::GreyPass>,
     pub device: wgpu::Device,
-    pub queue: wgpu::Queue,
+    pub queue: crate::uploads::Queue,
     config: wgpu::SurfaceConfiguration,
     pub egui: egui_wgpu::Renderer,
     pipeline: wgpu::RenderPipeline,
@@ -1610,7 +1602,7 @@ impl Cull {
     /// Re-derive the boxes of the chunks of the corners in `changed`: those
     /// written, and those drawn elsewhere or not at all now. Upload them.
     /// Returns the bytes written.
-    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tables: fio_app::mesh_table::Tables<'_>, changed: &[std::ops::Range<usize>]) -> usize {
+    fn sync(&mut self, device: &wgpu::Device, queue: &crate::uploads::Queue, tables: fio_app::mesh_table::Tables<'_>, changed: &[std::ops::Range<usize>]) -> usize {
         if changed.is_empty() && tables.corners.len().div_ceil(fio_app::cull::CHUNK_VERTS) == self.cpu.rows.len() {
             return 0;
         }
@@ -1619,14 +1611,9 @@ impl Cull {
         if n > self.capacity {
             self.capacity = n.next_power_of_two();
             (self.bounds, self.args, self.bind) = Self::buffers(device, &self.layout, &self.planes, self.capacity);
-            dirty = 0..n;
+            dirty = std::iter::once(0..n).collect();
         }
-        if dirty.is_empty() {
-            return 0;
-        }
-        let bytes: &[u8] = bytemuck::cast_slice(&self.cpu.rows[dirty.clone()]);
-        queue.write_buffer(&self.bounds, (dirty.start * 32) as u64, bytes);
-        bytes.len()
+        crate::uploads::write_ranges(queue, &self.bounds, &self.cpu.rows, &dirty)
     }
 
     fn chunks(&self) -> u32 {
@@ -1635,7 +1622,7 @@ impl Cull {
 
     /// Record the culling pass for view-projection `vp`, `eye` its camera
     /// and the view distance.
-    fn record(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, vp: &[f32; 16], eye: [f32; 4]) {
+    fn record(&self, queue: &crate::uploads::Queue, enc: &mut wgpu::CommandEncoder, vp: &[f32; 16], eye: [f32; 4]) {
         let n = self.chunks();
         let mut u: Vec<f32> = fio_app::cull::planes_of(vp).iter().flatten().copied().collect();
         u.extend([f32::from_bits(n), 0.0, 0.0, 0.0]);
@@ -1790,7 +1777,7 @@ impl TexArray {
     /// the layers whose pixels have arrived (then map their texture ids to
     /// them), and copy the id -> layer table when it changed. Returns the
     /// bytes uploaded; nothing to do is a few compares.
-    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
+    fn sync(&mut self, device: &wgpu::Device, queue: &crate::uploads::Queue, layout: &wgpu::BindGroupLayout, t: &mut fio_app::textures::Textures) -> usize {
         use fio_app::textures::{mips_of, BUCKETS, MAX_LAYERS};
         let limit = device.limits().max_texture_array_layers.min(MAX_LAYERS);
         let mut rebound = false;
@@ -2055,6 +2042,7 @@ impl Gfx {
             ..Default::default()
         }))
         .expect("device");
+        let queue = crate::uploads::Queue::new(&device, queue);
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface config");

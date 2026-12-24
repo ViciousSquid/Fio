@@ -223,7 +223,7 @@ impl Sky {
 
     /// Upload panorama `p` and draw its cube map (`_load_background_image`
     /// / `_sky_upload`, `_build_sky_cube`).
-    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, p: &fio_app::sky::Panorama, size: u32) -> Held {
+    fn upload(&self, device: &wgpu::Device, queue: &crate::uploads::Queue, p: &fio_app::sky::Panorama, size: u32) -> Held {
         let pano = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
             size: wgpu::Extent3d { width: p.width, height: p.height, depth_or_array_layers: 1 },

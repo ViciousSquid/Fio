@@ -122,7 +122,7 @@ impl Marks2D {
     }
 
     /// Upload what changed; the bytes written.
-    pub fn sync(&mut self, d: &wgpu::Device, q: &wgpu::Queue, m: &mut ViewMarks) -> usize {
+    pub fn sync(&mut self, d: &wgpu::Device, q: &crate::uploads::Queue, m: &mut ViewMarks) -> usize {
         if self.version == m.version && self.placed_seen.is_some() {
             return 0;
         }
@@ -193,7 +193,7 @@ impl Marks2D {
     }
 
     /// Draw them into a 2D view of `size` pixels (group 0 is bound).
-    pub fn draw(&mut self, d: &wgpu::Device, q: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup, view: usize, u: &View2DUniform, size: [u32; 2]) {
+    pub fn draw(&mut self, d: &wgpu::Device, q: &crate::uploads::Queue, pass: &mut wgpu::RenderPass<'_>, textures: &wgpu::BindGroup, view: usize, u: &View2DUniform, size: [u32; 2]) {
         pass.set_bind_group(1, textures, &[]);
         self.pool(pass, &self.layers[UNDER]);
         // The wireframes in view, each with the edges big enough to see.

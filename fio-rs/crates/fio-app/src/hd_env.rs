@@ -163,7 +163,7 @@ fn texture3d(device: &wgpu::Device, size: [u32; 3]) -> wgpu::Texture {
 
 /// Python's noise texture, byte for byte (`_env_noise`): the film grain's,
 /// the occlusion's and the clouds'.
-pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+pub fn noise_texture(device: &wgpu::Device, queue: &crate::uploads::Queue) -> wgpu::TextureView {
     let size = wgpu::Extent3d {
         width: 256,
         height: 256,
@@ -193,7 +193,7 @@ pub fn noise_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
 }
 
 impl HdEnv {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> HdEnv {
+    pub fn new(device: &wgpu::Device, queue: &crate::uploads::Queue) -> HdEnv {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hd environment map"),
             size: wgpu::Extent3d {
@@ -256,7 +256,7 @@ impl HdEnv {
         env
     }
 
-    fn write_env_constant(&self, queue: &wgpu::Queue, c: [f64; 3]) {
+    fn write_env_constant(&self, queue: &crate::uploads::Queue, c: [f64; 3]) {
         let texel = [c[0], c[1], c[2], 1.0].map(|v| f16_bits(v as f32));
         for level in 0..ENV_LEVELS {
             let (w, h) = ((ENV_SIZE[0] >> level).max(1), (ENV_SIZE[1] >> level).max(1));
@@ -284,7 +284,7 @@ impl HdEnv {
     pub fn set_probe(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         probe: Option<(&wgpu::TextureView, [f64; 3])>,
         version: u64,
     ) -> bool {
@@ -347,7 +347,7 @@ impl HdEnv {
     pub fn sync_map(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         time: f64,
         eye: [f64; 3],
         look: &Look,
@@ -451,7 +451,7 @@ impl HdEnv {
     /// `SKY_FRAG` mode 2 into every texel of level 0, then the levels.
     fn write_env_panorama(
         &self,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         a: &fio_app::sky::Panorama,
         b: Option<&fio_app::sky::Panorama>,
         t: f32,
@@ -511,7 +511,7 @@ impl HdEnv {
     pub fn sync_volume<'a>(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         sky: Sky,
         casters: impl Iterator<Item = &'a Arc<Caster>>,
         camera: [f64; 3],
@@ -784,7 +784,7 @@ fn bilinear(p: &fio_app::sky::Panorama, u: f32, v: f32) -> [f32; 3] {
     })
 }
 
-fn write_level(queue: &wgpu::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: u32, data: &[u16]) {
+fn write_level(queue: &crate::uploads::Queue, tex: &wgpu::Texture, level: u32, w: u32, h: u32, data: &[u16]) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: tex,
@@ -815,7 +815,7 @@ fn inside(g: &Grid, p: [f64; 3]) -> bool {
     })
 }
 
-fn write_volume(queue: &wgpu::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {
+fn write_volume(queue: &crate::uploads::Queue, tex: &wgpu::Texture, size: [u32; 3], texels: &[[f32; 2]]) {
     let data: Vec<u16> = texels
         .iter()
         .flat_map(|t| [f16_bits(t[0]), f16_bits(t[1])])

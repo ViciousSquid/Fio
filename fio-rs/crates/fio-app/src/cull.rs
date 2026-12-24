@@ -29,14 +29,13 @@ pub struct ChunkBounds {
 }
 
 impl ChunkBounds {
-    /// Re-derive the chunks `changed` (vertex ranges) touch, for `tables`;
-    /// returns the chunk range to upload (empty when none).
-    pub fn update(&mut self, tables: Tables<'_>, changed: &[Range<usize>]) -> Range<usize> {
+    /// Re-derive the chunks `changed` (vertex ranges) touch, for `tables`,
+    /// each once; returns the chunks to upload, in order.
+    pub fn update(&mut self, tables: Tables<'_>, changed: &[Range<usize>]) -> Vec<Range<usize>> {
         let len = tables.corners.len();
         let n = len.div_ceil(CHUNK_VERTS);
         let old = self.rows.len();
         self.rows.resize(n, [0.0; 8]);
-        let (mut lo, mut hi) = (usize::MAX, 0usize);
         // A pool that grew or shrank: the chunks past the old end, and the
         // old last chunk (it may have filled up), are new.
         let mut spans: Vec<Range<usize>> = changed
@@ -47,17 +46,21 @@ impl ChunkBounds {
         if n != old {
             spans.push(old.saturating_sub(1).min(n)..n);
         }
+        spans.sort_unstable_by_key(|s| s.start);
+        let mut out: Vec<Range<usize>> = Vec::new();
         for s in spans {
-            let s = s.start.min(n)..s.end.min(n);
+            let done = out.last().map_or(0, |l| l.end);
+            let s = s.start.max(done).min(n)..s.end.min(n);
             for c in s.clone() {
                 self.rows[c] = Self::derive(tables, c * CHUNK_VERTS..((c + 1) * CHUNK_VERTS).min(len));
             }
-            if !s.is_empty() {
-                lo = lo.min(s.start);
-                hi = hi.max(s.end);
+            match out.last_mut() {
+                _ if s.is_empty() => {}
+                Some(l) if l.end == s.start => l.end = s.end,
+                _ => out.push(s),
             }
         }
-        if lo < hi { lo..hi } else { 0..0 }
+        out
     }
 
     fn derive(tables: Tables<'_>, chunk: Range<usize>) -> [f32; 8] {
@@ -153,33 +156,33 @@ mod tests {
             Tables { corners, faces, objects }
         }
         let mut b = ChunkBounds::default();
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..data.len()]), 0..3);
+        assert_eq!(b.update(of(&data, &faces, &shown), &[0..data.len()]), [0..3]);
         assert_eq!(b.rows[1][0], CHUNK_VERTS as f32);
         assert_eq!(b.rows[2][3], (CHUNK_VERTS - 9) as f32);
         // An edit inside chunk 1 re-derives chunk 1 only.
         data[CHUNK_VERTS + 5] = vert([-50.0, 0.0, 0.0]);
-        assert_eq!(b.update(of(&data, &faces, &shown), &[CHUNK_VERTS + 5..CHUNK_VERTS + 6]), 1..2);
+        assert_eq!(b.update(of(&data, &faces, &shown), &[CHUNK_VERTS + 5..CHUNK_VERTS + 6]), [1..2]);
         assert_eq!(b.rows[1][0], -50.0);
         // Retired vertices at a chunk's ends are not drawn with it; a chunk
         // of nothing but is empty.
         data[..7].fill(Corner::default());
         data[CHUNK_VERTS - 4..CHUNK_VERTS].fill(Corner::default());
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), 0..1);
+        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), [0..1]);
         assert_eq!((b.rows[0][7], b.rows[0][3]), (6.0, (CHUNK_VERTS - 9) as f32));
         data[..CHUNK_VERTS].fill(Corner::default());
-        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), 0..1);
+        assert_eq!(b.update(of(&data, &faces, &shown), &[0..CHUNK_VERTS]), [0..1]);
         assert_eq!(b.rows[0], [0.0; 8]);
         // Growth adds the new chunks and the old last one.
         data.extend((0..21).map(|_| vert([1.0, 2.0, 3.0])));
-        assert_eq!(b.update(of(&data, &faces, &shown), &[]), 2..4);
+        assert_eq!(b.update(of(&data, &faces, &shown), &[]), [2..4]);
         assert_eq!(b.rows.len(), 4);
-        assert_eq!(b.update(of(&data, &faces, &shown), &[]), 0..0);
+        assert!(b.update(of(&data, &faces, &shown), &[]).is_empty());
         // An object moved takes its chunks' boxes along; one hidden is out
         // of them.
         let mut moved = shown.to_vec();
         moved.extend(pose_rows([0.0; 3], [0.0, 64.0, 0.0], None));
         moved[1] = object_row([1.0; 3], true, false, 2);
-        assert_eq!(b.update(of(&data, &faces, &moved), &[0..data.len()]), 0..4);
+        assert_eq!(b.update(of(&data, &faces, &moved), &[0..data.len()]), [0..4]);
         assert_eq!((b.rows[3][1], b.rows[3][5]), (66.0, 66.0));
         moved[1] = object_row([1.0; 3], false, false, 2);
         b.update(of(&data, &faces, &moved), &[0..data.len()]);

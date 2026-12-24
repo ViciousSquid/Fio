@@ -412,7 +412,7 @@ impl Water {
 }
 
 /// A 1x1 texture of `rgba`.
-fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
+fn solid(d: &wgpu::Device, q: &crate::uploads::Queue, rgba: [u8; 4]) -> wgpu::TextureView {
     let t = d.create_texture(&wgpu::TextureDescriptor {
         label: Some("water stand-in"),
         size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
@@ -431,7 +431,7 @@ fn solid(d: &wgpu::Device, q: &wgpu::Queue, rgba: [u8; 4]) -> wgpu::TextureView 
 /// over (bottom row first), with its mipmaps (each level the mean of the
 /// four texels above it, as `glGenerateMipmap`'s box filter). Missing:
 /// flat (`default.png`'s white, as Python falls back to).
-fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_normal_map(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let root = fio_sim::assets::default_project_root();
     let img = ["assets/textures/water_normal.png"]
         .iter()
@@ -478,7 +478,7 @@ fn load_normal_map(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
 
 /// Write `bytes` to the buffer kept in `held`, made (larger) when it does
 /// not fit. Returns the bytes written.
-fn keep(d: &wgpu::Device, q: &wgpu::Queue, held: &mut Option<wgpu::Buffer>, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]) -> usize {
+fn keep(d: &wgpu::Device, q: &crate::uploads::Queue, held: &mut Option<wgpu::Buffer>, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]) -> usize {
     if held.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
         *held = None;
     }

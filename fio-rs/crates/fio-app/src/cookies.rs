@@ -101,7 +101,7 @@ impl Cookies {
     /// Load the images of `paths` (the scene's cookies, in id order) not
     /// loaded yet, reading each with `read`. Whether the array was made
     /// again (the light group must be).
-    pub fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paths: &[String], mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> bool {
+    pub fn sync(&mut self, device: &wgpu::Device, queue: &crate::uploads::Queue, paths: &[String], mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> bool {
         let want = paths.len().min(MAX_LAYERS);
         if want <= self.layers.len() {
             return false;

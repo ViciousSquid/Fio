@@ -112,7 +112,7 @@ fn texture_3d(d: &wgpu::Device, label: &str, [w, h, z]: [u32; 3], format: wgpu::
 
 /// `_load_3d_texture('assets/noise_3d.bin')`; missing or the wrong size: an
 /// even half, so a volume still fogs.
-fn load_noise(d: &wgpu::Device, q: &wgpu::Queue) -> wgpu::TextureView {
+fn load_noise(d: &wgpu::Device, q: &crate::uploads::Queue) -> wgpu::TextureView {
     let n = NOISE_SIDE;
     let want = (n * n * n) as usize;
     let data = std::fs::read(fio_sim::assets::default_project_root().join(NOISE))
