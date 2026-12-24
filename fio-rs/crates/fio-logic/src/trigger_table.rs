@@ -9,10 +9,13 @@
 
 use std::collections::HashMap;
 
+use fio_json::{Map, Value};
+
 use crate::manager::EntityRef;
+use crate::pystr::py_str;
 use crate::triggers::{
-    parse_actor_filters, trigger_activation, trigger_is_once, trigger_poll_interval, truthy,
-    use_radius, TriggerHost, TriggerKey,
+    parse_actor_filters, trigger_activation, trigger_damage, trigger_is_once,
+    trigger_poll_interval, truthy, use_radius, TriggerHost, TriggerKey, DEFAULT_USE_LABEL,
 };
 
 /// What a trigger's record says, and where it is.
@@ -27,6 +30,9 @@ pub(crate) struct Rule {
     pub moves: bool,
     /// Who sets it off ([`parse_actor_filters`]).
     pub mask: u8,
+    /// It hurts who stays in it, by [`Rule::damage`].
+    pub hurts: bool,
+    pub damage: i64,
     /// Seconds from one poll to the next.
     pub interval: f64,
     pub radius: f64,
@@ -42,6 +48,8 @@ impl Rule {
         once: true,
         moves: false,
         mask: 0,
+        hurts: false,
+        damage: 0,
         interval: 1.0,
         radius: 0.0,
         centre: [0.0; 3],
@@ -58,6 +66,9 @@ impl Rule {
         rule.moves = host.trigger_moves(brush);
         rule.mask = parse_actor_filters(props.get("trigger_filters"));
         rule.on = !truthy(props, "disabled") && rule.mask != 0;
+        let action = props.get("trigger_action");
+        rule.hurts = !rule.uses && matches!(action, Some(Value::Str(s)) if s == "hurt");
+        rule.damage = trigger_damage(props);
         rule.interval = trigger_poll_interval(props);
         rule.radius = use_radius(props);
         rule.find(host, brush);
@@ -86,11 +97,11 @@ impl Rule {
 
     /// To the last bit, a place that is no number included.
     #[cfg(debug_assertions)]
-    fn bits(&self) -> ([bool; 4], u8, [u64; 5], [u32; 6]) {
+    fn bits(&self) -> ([bool; 5], (u8, i64), [u64; 5], [u32; 6]) {
         let [x, y, z] = self.centre;
         (
-            [self.on, self.uses, self.once, self.moves],
-            self.mask,
+            [self.on, self.uses, self.once, self.moves, self.hurts],
+            (self.mask, self.damage),
             [self.interval, self.radius, x, y, z].map(f64::to_bits),
             self.bounds.map(f32::to_bits),
         )
@@ -103,6 +114,25 @@ pub(crate) struct Row {
     pub slot: u32,
     pub brush: EntityRef,
     pub rule: Rule,
+    /// The "[E] ..." line of one that waits for the use key.
+    pub prompt: String,
+}
+
+impl Row {
+    fn read<H: TriggerHost>(&mut self, host: &H) {
+        self.rule = Rule::read(host, self.brush);
+        self.prompt.clear();
+        if self.rule.uses {
+            self.prompt = use_prompt(host.props(self.brush));
+        }
+    }
+}
+
+fn use_prompt(props: Option<&Map>) -> String {
+    match props.and_then(|p| p.get("use_label")) {
+        Some(v) if v.truthy() => format!("[E] {}", py_str(v)),
+        _ => format!("[E] {DEFAULT_USE_LABEL}"),
+    }
 }
 
 /// What is remembered of a key.
@@ -171,8 +201,12 @@ impl Table {
             let slot = self.slot(&key);
             self.slots[slot as usize].brush.get_or_insert(brush);
             self.by_brush.entry(brush).or_insert(self.rows.len() as u32);
-            let rule = Rule::NONE;
-            self.rows.push(Row { slot, brush, rule });
+            self.rows.push(Row {
+                slot,
+                brush,
+                rule: Rule::NONE,
+                prompt: String::new(),
+            });
         }
         self.all_unread = true;
     }
@@ -214,6 +248,12 @@ impl Table {
         self.slots[self.slot_of(key)? as usize].brush
     }
 
+    /// What the row of a brush says, as it was last read.
+    pub fn rule_of(&self, brush: EntityRef) -> Option<&Rule> {
+        let row = self.by_brush.get(&brush)?;
+        Some(&self.rows[*row as usize].rule)
+    }
+
     pub fn key_of(&self, brush: EntityRef) -> Option<&TriggerKey> {
         let row = &self.rows[*self.by_brush.get(&brush)? as usize];
         Some(&self.slots[row.slot as usize].key)
@@ -249,12 +289,11 @@ impl Table {
         self.note(host);
         if self.all_unread {
             for row in &mut self.rows {
-                row.rule = Rule::read(host, row.brush);
+                row.read(host);
             }
         }
         for &r in &self.unread {
-            let row = &mut self.rows[r as usize];
-            row.rule = Rule::read(host, row.brush);
+            self.rows[r as usize].read(host);
         }
         if self.all_unread || !self.unread.is_empty() {
             self.uses.clear();
@@ -270,6 +309,9 @@ impl Table {
             let now = Rule::read(host, row.brush);
             let kept = row.rule.placed(host, row.brush);
             debug_assert_eq!(kept.bits(), now.bits(), "{:?} changed untold", row.brush);
+            if now.uses {
+                debug_assert_eq!(row.prompt, use_prompt(host.props(row.brush)));
+            }
         }
     }
 

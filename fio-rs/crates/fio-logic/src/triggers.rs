@@ -709,7 +709,7 @@ impl IoManager {
 
     /// `_sample_use_prompt()`: the "[E] ..." line for the use trigger the
     /// player is facing now ("" for none).
-    fn sample_use_prompt<H: TriggerHost>(&self, host: &H, player: &PlayerView) -> String {
+    fn sample_use_prompt<H: TriggerHost>(&self, host: &H, player: &PlayerView) -> &str {
         let t = &self.triggers;
         for &r in &t.table.uses {
             let row = &t.table.rows[r as usize];
@@ -736,14 +736,10 @@ impl IoManager {
             let facing =
                 (off[0] * forward[0] + off[1] * forward[1] + off[2] * forward[2]) / dsq.sqrt();
             if coincident || facing > 0.5 {
-                let label = match host.props(row.brush).and_then(|p| p.get("use_label")) {
-                    Some(v) if v.truthy() => py_str(v),
-                    _ => DEFAULT_USE_LABEL.to_string(),
-                };
-                return format!("[E] {}", label);
+                return &row.prompt;
             }
         }
-        String::new()
+        ""
     }
 
     /// `_handle_triggers(use_key_pressed, delta)`: the per-tick entry point.
@@ -764,12 +760,12 @@ impl IoManager {
             if (use_key_pressed && place == 0) || player.as_ref().is_some_and(|p| p.used) {
                 self.triggers.pressed_use(id);
             }
-            let prompt = player.map_or(String::new(), |p| self.sample_use_prompt(host, &p));
+            let prompt = player.map_or("", |p| self.sample_use_prompt(host, &p));
             if !prompt.is_empty() {
-                host.show_use_prompt(&prompt, prompt == DEFAULT_USE_PROMPT);
+                host.show_use_prompt(prompt, prompt == DEFAULT_USE_PROMPT);
             }
-            if place == 0 {
-                self.triggers.use_prompt = prompt;
+            if place == 0 && !prompt.is_empty() {
+                self.triggers.use_prompt = prompt.to_string();
             }
         }
         host.act_as_player(0);
@@ -935,13 +931,13 @@ impl IoManager {
             let Some(brush) = self.triggers.table.slots[slot as usize].brush else {
                 continue;
             };
-            let Some(props) = host.props(brush) else {
-                continue;
-            };
-            let is_hurt = matches!(props.get("trigger_action"), Some(Value::Str(s)) if s == "hurt");
-            if is_hurt && trigger_activation(props) != "use" {
-                let interval = trigger_poll_interval(props);
-                let damage = trigger_damage(props);
+            // (Who came in, or was hurt, may have set something off.)
+            self.triggers.table.refresh(host);
+            let rule = self.triggers.table.rule_of(brush);
+            if let Some(&Rule {
+                interval, damage, ..
+            }) = rule.filter(|rule| rule.hurts)
+            {
                 let key = &self.triggers.table.slots[slot as usize].key;
                 for ((_, id), left) in self
                     .triggers
