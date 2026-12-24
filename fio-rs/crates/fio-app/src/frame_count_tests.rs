@@ -319,6 +319,15 @@ fn near(a: &App, wanted: impl Fn(&fio_world::store::ThingStore, usize) -> bool) 
     t.handle(row)
 }
 
+/// Whether anything is still being read. The pictures are not waited for with
+/// no renderer: it is what takes them up.
+fn coming(a: &App) -> bool {
+    if a.gfx.is_some() {
+        return a.scene.arriving();
+    }
+    a.scene.models.as_ref().is_some_and(|m| m.cache.loading()) || a.scene.terrain.loading()
+}
+
 /// Everything loaded, and frames until nothing is left to do.
 fn settle(a: &mut App) {
     // (A second of Play, so that what its start left to do is done.)
@@ -333,12 +342,12 @@ fn settle(a: &mut App) {
     while quiet < 8 {
         // (Drawn once all has come: a picture is there when it is uploaded.)
         frame(a, quiet > 0);
-        if !a.scene.arriving() {
+        if !coming(a) {
             quiet += 1;
             continue;
         }
         quiet = 0;
-        assert!(since.elapsed().as_secs() < 1800, "{:?}", a.scene.waiting());
+        assert!(since.elapsed().as_secs() < 600, "{:?}", a.scene.waiting());
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     for _ in 0..4 {
@@ -478,6 +487,9 @@ fn no_stage_looks_at_more_on_a_larger_map() {
     if !drawn {
         println!("no display: the renderer's stages are not looked at");
     }
+    // (With no renderer no picture comes, and the 16 sprites near the eye that
+    // wait for theirs are placed in every frame, on either map.)
+    let waiting = if drawn { 0 } else { 16 };
     // (Each thread counts for itself.)
     let (one, two) = std::thread::scope(|s| {
         let two = s.spawn(|| of_map("two", &two, other));
@@ -502,7 +514,7 @@ fn no_stage_looks_at_more_on_a_larger_map() {
                 Some(k) => {
                     found[k] = true;
                     let Stays { most, why, .. } = UNMENDED[k];
-                    if l2.total() > most {
+                    if l2.total() > most + waiting {
                         faults.push(format!("{what}: {stage}: {l2:?}, at most {most}: {why}"));
                     }
                 }
