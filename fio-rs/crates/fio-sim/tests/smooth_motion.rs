@@ -303,6 +303,18 @@ fn what_moves_is_drawn_by_the_frames_time() {
 }
 
 /// The Rotate animation: how far the drawn matrix has turned.
+/// The streaming of a Big World map takes in who moved too: neither has the
+/// list to itself.
+#[test]
+fn a_lift_in_a_big_world_is_drawn_by_the_frames_time() {
+    let big = r#"{"type":"bigworldsettings","pos":[0,32,0],"properties":{"id":"bw","name":"bw","enabled":true,"disk_streaming":false,"activation_radius":2048.0,"deactivation_radius":3072.0,"sim_near_radius":1024.0}}"#;
+    let mut g = Game::up(world(&[LIFT], &[big]), 30);
+    assert!(g.s.streaming.is_some());
+    let up = [0.0, 120.0, 0.0];
+    let (most, _) = off(&mut g, 144.0, up, 120.0, &|g| g.brush(1).centre);
+    assert!(most < BOUND, "{most} ticks off");
+}
+
 #[test]
 fn a_turning_model_is_drawn_by_the_frames_time() {
     let fan = r#"{"type":"prop","pos":[0,100,-200],"properties":{"id":"f","name":"f","model_path":"assets/models/none.obj","rotate_enabled":true,"rotate_autostart":true,"rotate_speed":60,"rotate_axis":"y","rotate_mode":"continuous"}}"#;
@@ -668,6 +680,14 @@ fn nothing_jumps_when_what_it_goes_with_changes() {
 #[test]
 #[ignore]
 fn many_at_once() {
+    // The lifts by themselves, and with the monsters going among them.
+    for z in [-3000, 1000] {
+        println!("lifts at z {z}");
+        many(z);
+    }
+}
+
+fn many(z: i32) {
     let mut things = Vec::new();
     for i in 0..500 {
         let at = format!("[{},{},{}]", i % 25 * 60, 300 + i / 25 * 60, -900);
@@ -682,7 +702,7 @@ fn many_at_once() {
     }
     let lifts: Vec<String> = (0..50)
         .map(|i| {
-            LIFT.replace("600,40,0", &format!("{},40,-3000", i * 200))
+            LIFT.replace("600,40,0", &format!("{},340,{z}", i * 40))
                 .replace(r#""lift""#, &format!(r#""lift{i}""#))
         })
         .collect();

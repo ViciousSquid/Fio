@@ -226,6 +226,10 @@ struct Moving {
     brush: Handle,
     from: Runtime,
     to: Runtime,
+    /// Its half extents unturned, and how far from its centre a thing that
+    /// stands on it may be.
+    half: V3,
+    reach: f64,
 }
 
 /// How many of [`Motion::generation`]'s lowest bits say how far the
@@ -517,15 +521,20 @@ impl Motion {
                 from
             };
             self.mover_rows.insert(brush, self.movers.len() as u32);
-            self.movers.push(Moving { brush, from, to });
-            if let Some(half) = table.half_of(brush) {
-                let r = half.iter().map(|h| h * h).sum::<f64>().sqrt() + 2.0 * ON_IT;
-                let (lo, hi) = self.around.unwrap_or(([f64::MAX; 3], [f64::MIN; 3]));
-                self.around = Some((
-                    std::array::from_fn(|k| lo[k].min(to.centre[k] - r)),
-                    std::array::from_fn(|k| hi[k].max(to.centre[k] + r)),
-                ));
-            }
+            let half = table.half_of(brush).unwrap_or_default();
+            let reach = half.iter().map(|h| h * h).sum::<f64>().sqrt() + 2.0 * ON_IT;
+            self.movers.push(Moving {
+                brush,
+                from,
+                to,
+                half,
+                reach,
+            });
+            let (lo, hi) = self.around.unwrap_or(([f64::MAX; 3], [f64::MIN; 3]));
+            self.around = Some((
+                std::array::from_fn(|k| lo[k].min(to.centre[k] - reach)),
+                std::array::from_fn(|k| hi[k].max(to.centre[k] + reach)),
+            ));
         }
     }
 
@@ -780,11 +789,12 @@ impl Motion {
             }
             (None, None) => return By::World,
         };
-        let table = &s.gameplay.state.movers;
+        tally::rows(self.movers.len());
         let on = self.movers.iter().find(|m| {
-            let Some(half) = table.half_of(m.brush) else {
+            let (half, c) = (m.half, m.to.centre);
+            if (foot[0] - c[0]).abs() > m.reach || (foot[2] - c[2]).abs() > m.reach {
                 return false;
-            };
+            }
             let now = Pose::of(&m.to);
             let p = turned(back(now.q), sub(foot, now.at));
             let slack = ON_IT + 2.0 * (m.to.centre[1] - m.from.centre[1]).abs();
