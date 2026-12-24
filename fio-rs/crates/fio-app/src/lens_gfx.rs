@@ -167,7 +167,7 @@ impl Lens {
     pub fn draw(
         &mut self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         enc: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         rows: &[[f32; 8]],

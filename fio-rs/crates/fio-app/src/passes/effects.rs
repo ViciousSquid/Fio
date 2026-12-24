@@ -107,7 +107,7 @@ struct Drawn {
 pub struct Effects {
     drawn: Drawn,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    queue: crate::uploads::Queue,
     classic: Pipes,
     hd: Pipes,
     fx_layout: wgpu::BindGroupLayout,
@@ -220,7 +220,7 @@ fn one_pixel_array(b: &Build<'_>, label: &str) -> wgpu::TextureView {
 /// its mip chain made on the CPU (box filter), as GL's glGenerateMipmap.
 pub(super) fn upload(
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    queue: &crate::uploads::Queue,
     size: (u32, u32),
     layers: &[&[u8]],
     _srgb: bool,

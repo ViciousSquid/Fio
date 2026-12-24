@@ -93,7 +93,7 @@ fn every_pass_draws_a_moving_thing_at_the_frames_moment() {
         scene.sync_effects(&w, Some(&s), [0.0; 3]);
 
         let slot = w.brushes.handle(1).slot;
-        let tris: &[Vertex] = &scene.pools.tris.data;
+        let tris: Vec<Vertex> = scene.triangles().into_iter().flatten().collect();
         let near = |v: &&Vertex| v[1] > 30.0 && (v[0] - 600.0).abs() < 65.0;
         let shadow = scene.shadow_casters().find(|c| c.0 == slot).unwrap().1;
         let pane = scene.see_through.glass.values().next().unwrap();

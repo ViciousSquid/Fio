@@ -293,7 +293,7 @@ impl Sky {
     fn upload(
         &self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         p: &fio_app::sky::Panorama,
         size: u32,
     ) -> Held {

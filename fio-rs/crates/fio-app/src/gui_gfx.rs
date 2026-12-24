@@ -352,7 +352,13 @@ impl GuiPass {
         })
     }
 
-    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: PictureKey, p: &Picture) {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::uploads::Queue,
+        key: PictureKey,
+        p: &Picture,
+    ) {
         let levels = mip_chain(p);
         let size = wgpu::Extent3d {
             width: p.w,
@@ -385,7 +391,11 @@ impl GuiPass {
         self.pictures.insert(key, Held { bind, view });
     }
 
-    fn write(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[(u32, u32, Vec<u8>)]) {
+    fn write(
+        queue: &crate::uploads::Queue,
+        texture: &wgpu::Texture,
+        levels: &[(u32, u32, Vec<u8>)],
+    ) {
         for (level, (w, h, px)) in levels.iter().enumerate() {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -411,7 +421,12 @@ impl GuiPass {
 
     /// Take what `screens` changed: pictures, triangles, this frame's
     /// screens and their uniforms.
-    pub fn apply(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, screens: &mut GuiScreens) {
+    pub fn apply(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &crate::uploads::Queue,
+        screens: &mut GuiScreens,
+    ) {
         for key in screens.forget.drain(..) {
             self.pictures.remove(&key);
         }

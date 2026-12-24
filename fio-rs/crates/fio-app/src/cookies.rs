@@ -124,7 +124,7 @@ impl Cookies {
     pub fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         paths: &[String],
         mut read: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {

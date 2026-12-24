@@ -429,7 +429,7 @@ impl Multi {
     }
 
     /// The exposure Advanced's frame will be shown with.
-    pub fn begin(&self, queue: &wgpu::Queue, exposure: f64) {
+    pub fn begin(&self, queue: &crate::uploads::Queue, exposure: f64) {
         if let Some(b) = &self.exposure {
             queue.write_buffer(b, 0, bytemuck::bytes_of(&[exposure as f32, 0.0, 0.0, 0.0]));
         }

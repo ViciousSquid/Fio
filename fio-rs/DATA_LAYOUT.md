@@ -356,8 +356,9 @@ them.
 | Data | Is | Made from | Current by |
 |---|---|---|---|
 | `World` records and columns | authoritative | the map, edits, Play | |
-| `Item` (triangles, fills, segments, caster, bounds, label) | derived, kept | one record: windings solved, faces triangulated, textures looked up | the journal, `BrushStore::content`, seams |
-| `Pool::data` | a mirror of the GPU's buffer | the item, coloured for the selection, placed by its runtime transform, or nulled by a filter | rewritten with the item |
+| `Item` (fills, segments, caster, bounds, label) | derived, kept | one record: windings solved, faces triangulated, textures looked up | the journal, `BrushStore::content`, seams |
+| The 3D tables (`Pools::tris`, `faces`, `objects`) | derived, kept: a mirror of the GPU's buffers, and the only copy of the triangles | the same solve, once; the object's row from its colour, selection, filter, and runtime transform | corners and faces when the brush is derived; its row when it changes |
+| `Pool::data` of the 2D views | a mirror of the GPU's buffer | the item, coloured for the selection, or nulled by a filter | rewritten with the item |
 | `Span`, dirty ranges, retired spans | bookkeeping of the mirror | | |
 | `GpuPool` | the buffer drawn | `Pool::data` | dirty ranges |
 | `CasterPool` (CPU and GPU) | positions alone, for shadow maps | `Item::caster` | the caster's `Arc` |
@@ -367,14 +368,29 @@ them.
 ### Where data is copied or transformed
 
 ```
-World record ──derive──▶ Item.tris ──colour, place, filter──▶ Pool.data ──dirty ranges──▶ GPU buffer
-                │             └─ positions ─▶ Item.caster ──place──▶ CasterPool.data ───▶ GPU buffer
+World record ──derive──▶ corners, faces ──place──▶ 3D tables ──dirty ranges──▶ GPU buffers
+                │   selection, filter, transform ──▶ a row of 3D objects ───▶ GPU buffer
+                ├──▶ Item.caster ──place──▶ CasterPool.data ───▶ GPU buffer
                 ├──▶ Item.fill  ×3 views ──colour──▶ Pool ───▶ GPU buffer
                 └──▶ Item.segs  ×3 views ──colour──▶ Pool ───▶ GPU buffer
 ```
 
-The first arrow is the dear one (solving a brush). The second is a copy with
-arithmetic. The rest are plain copies.
+The first arrow is the dear one (solving a brush). The rest are copies.
+
+The 3D tables (`mesh_table.rs`) are read one through the other by the vertex
+shader:
+
+| Table | A row | Bytes |
+|---|---|---|
+| `tris` | a corner: its place as authored, its UV, its face | 24 |
+| `faces` | a face: its normal, texture and axes, its object | 32 |
+| `objects` | an object: its colour (tinted while selected), whether it is shown, where its transform is | 16 |
+| `objects` | a runtime transform, for a brush Play has moved | 4 × 16 |
+
+So selecting, filtering, hiding, showing and moving an object write its rows
+and no corners. An object that is not shown keeps its corners, and the culling
+chunks leave them out: a chunk draws from its first shown corner to its last,
+and one with none is not drawn.
 
 ### What it weighs
 
@@ -382,33 +398,27 @@ arithmetic. The rest are plain copies.
 
 | Held on the CPU | Elements | MB |
 |---|---|---|
-| 3D pool (triangle corners, 64 bytes) | 326,880 | 19.95 |
+| 3D tables: triangle corners | 326,880 | 7.48 |
+| 3D tables: faces | 54,481 | 1.66 |
+| 3D tables: objects | 9,081 | 0.14 |
 | 2D pools, three views: fills | 169,308 | 3.88 |
 | 2D pools, three views: segments | 112,872 | 3.87 |
-| Brush items themselves | 9,406 | 4.66 |
-| Brush items: triangles | 326,232 | 19.91 |
+| Brush items themselves | 9,406 | 5.45 |
 | Brush items: fills, segments | 338,616 | 9.05 |
 | Brush items: casters | 577,664 | 7.30 |
-| Thing items, with their triangles | 10,165 | 5.08 |
+| Thing items themselves | 10,165 | 5.89 |
 
-About 74 MB in all; the pools' 28 MB are on the graphics card as well.
+About 45 MB in all; the tables' and pools' 17 MB are on the graphics card as
+well. (With a 64-byte corner that held everything, and the items' own copy of
+the triangles, it was 74 MB and 28 MB.)
 
 ### Is anything redundant?
 
-* **`Item.tris` and `Pool::data` hold the same triangles twice** on the CPU
-  (about 20 MB each on this map). They are not the same data: the pool's are
-  coloured, placed and filtered, and the item's are what they are made from
-  when a selection, a filter or a mover changes. *They could be one* if the
-  colour, the filter bit and the transform went to the shader as a row per
-  object. Then only the record of an object would be uploaded when it moved,
-  and the item's copy could go. That is worth doing, but it changes every 3D
-  pass and must be judged on a real graphics card, so it is **recommended, not
-  done** (see "Left", 1).
 * **Two sets of boxes and planes**, the Scene's and the collision grid's.
   Leave them: they differ (textures and seams against clip brushes and travel
   boxes), they are on different threads, and sharing would tie a frame to a
   tick.
-* **The caster's positions** repeat the triangles' at 12 bytes instead of 64.
+* **The caster's positions** repeat the triangles' at 12 bytes instead of 24.
   Shadow maps read nothing else and the sky light reads them too. Leave them.
 * **The colours of a brush's sides** (`Item::skin`, `radiosity.rs`) are there only while the
   console's `radiosity` is on: worked out from its triangles when the brush is, or for every brush
@@ -432,20 +442,29 @@ changed uploads nothing. Two faults were found around them, and one gap:
   must be derived is derived on every core once there are 64 of them.
 * **Retired spans were never used again** (fixed). A brush hidden and shown
   got a new span at the end, so the pools grew until more than half was
-  retired, and then all ten pools were laid out and uploaded again. Most brushes
-  are boxes and their spans are all of one length, so a retired span is now
-  given to the next object of just its length.
+  retired, and then all ten pools were laid out and uploaded again. What is
+  free in a pool is now joined where it touches and filled in a row
+  (`holes.rs`), and a cell's brushes are put in together, so they lie side by
+  side and are one range when they go.
+* **A brush that went to the disk had its corners blanked** (fixed). Its row
+  says that it is not shown, which is enough: its corners stay, free to be
+  written over, and its faces and its row are given to nobody until the last
+  of them is. One that comes back to find them as they were is shown by its
+  row alone.
 * **A brush standing where it stood was placed again** whenever anything else
   in the scene changed, its caster made anew and its shadows redrawn (fixed:
   `Item::posed_at`). The shadow maps told casters apart by *address*, so a new
   caster made where an old one had been could have passed for it (fixed: they
   hold the `Arc`).
-* **Ranges that nearly touch are written one by one.** Each is a
-  `write_buffer` call. Whether merging across small gaps pays depends on the
-  driver, so it needs a graphics card to answer (see "Left", 2).
+* **Ranges that nearly touch were written one by one** (fixed). Ranges less
+  than 1 KB apart are one write, and a frame's small writes go through one
+  mapped chunk and one encoder (`uploads.rs`), not a staging buffer each.
+* **Whoever followed the Scene looked at every item to see what had changed**
+  (fixed). The brushes that moved, the casters that changed and the records
+  that went to the disk are lists (`fio_world::change_log`), read from where the
+  reader left off.
 
-Compaction is one decision for all ten pools. That was wasteful when it was
-frequent. With spans used again it is rare, so it is left as it is.
+The 3D tables are compacted apart from the 2D views' pools.
 
 ### Measured
 
@@ -466,14 +485,31 @@ the disk" is how the app plays a Big World map:
 | Writes a frame, mean | 2.6 | 5.5 | 5.5 |
 | The frame after Stop | 117 ms | 42 ms | 46 ms |
 
+(Those are of the work on streaming, before the 3D tables. What the tables
+changed is below.)
+
 So as the app plays, most of the gain is the deriving on every core, and less
 of it the keeping: what goes to the disk loses its item (see "Left", 7).
 
-There are more writes than before, and they are smaller: a span used again
-lies where it lay, and not at the end beside the others (see "Left", 2).
-
 A filter put on and off ten times held 6,699,660 elements in the pools
 before, and 609,060, which is what it began with, after.
+
+The 3D tables, against the build before them: the same 1,200 frames in the
+container. The counts are exact, and a write is one range of one pool. (Times
+there are too rough to give: the cores were shared.)
+
+| | In memory, before | After | On the disk, before | After |
+|---|---|---|---|---|
+| Writes a frame, mean | 5.5 | 2.6 | 5.5 | 2.3 |
+| Writes in one frame, most | 1,265 | 464 | 1,265 | 388 |
+| The same with near ranges joined, as they are written: mean / most | | 0.5 / 99 | | 0.8 / 141 |
+| Written a frame, mean | 61 KB | 17 KB | 61 KB | 37 KB |
+| Written in one frame, most | 13.4 MB | 3.2 MB | 13.4 MB | 6.5 MB |
+| Corners in the player's view, mean | 34,882 | 28,424 | 34,882 | 27,564 |
+
+The frames that write the most are those where the pools are laid out again.
+All brushes filtered out and in again wrote 28.4 MB, and write 8.1 MB, nearly
+all of it the 2D views'.
 
 ## The renderer's rows
 
@@ -1340,12 +1376,12 @@ The loops that stay. The first two: `cargo test --release -p fio-sim --lib --
 
 ## Left, in the order they look worth doing
 
-1. **Colour, filter and transform out of the 3D vertices** and into a row per
-   object. Saves the second CPU copy of the triangles (about 20 MB on the
-   office map) and most uploads for movers and selection. Touches every 3D
-   pass; needs a real graphics card.
-2. **Fewer, larger uploads.** Merge ranges across small gaps; split a pool's
-   compaction from the others'. Measure on a real card first.
+1. **The entity table by a list of changes.** `EntityTable`, and the model
+   casters of the shadow maps after it, go over every thing when any has
+   changed (about 0.1 ms a frame on the office map).
+2. **Movers' shadow casters by their transform.** A door that moves still has
+   its caster's positions (12 bytes a corner) written again; the shadow pass
+   could read the 3D tables' transform.
 3. **Streaming's flags as columns.** Done (number 6 above).
 4. **The AI's shadow copies.** Done (number 9 above).
 5. **One parse of a model for drawing, bounds and collision.** Done

@@ -356,7 +356,7 @@ impl HdMaterials {
     pub fn sync(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        queue: &crate::uploads::Queue,
         t: &mut fio_app::textures::Textures,
     ) -> usize {
         let cpu = self.cpu.get_or_insert_with(|| Materials::new(t.root()));

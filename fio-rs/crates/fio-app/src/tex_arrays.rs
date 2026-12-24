@@ -282,13 +282,16 @@ mod tests {
     use fio_app::texture_budget::{layer_bytes, Budget};
     use fio_app::textures::Textures;
 
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-        pollster::block_on(adapter.request_device(&Default::default())).ok()
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+        let queue = crate::uploads::Queue::new(&device, queue);
+        Some((device, queue))
     }
 
     /// The first level of what is in place `at`.

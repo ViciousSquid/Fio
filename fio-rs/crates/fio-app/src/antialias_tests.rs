@@ -66,14 +66,16 @@ const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SIZE: [u32; 2] = [64, 64];
 
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+fn device() -> Option<(wgpu::Device, crate::uploads::Queue)> {
     // (The native backends: a depth texture is read with textureLoad.)
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::PRIMARY,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    pollster::block_on(adapter.request_device(&Default::default())).ok()
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+    let queue = crate::uploads::Queue::new(&device, queue);
+    Some((device, queue))
 }
 
 fn picture(d: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::TextureView {
@@ -99,7 +101,7 @@ fn picture(d: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::TextureView {
 /// The picture's bytes, a row of `texel` bytes a pixel after another.
 fn read(
     d: &wgpu::Device,
-    q: &wgpu::Queue,
+    q: &crate::uploads::Queue,
     mut enc: wgpu::CommandEncoder,
     v: &wgpu::TextureView,
     texel: u32,

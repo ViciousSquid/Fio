@@ -164,7 +164,12 @@ impl Marks2D {
     }
 
     /// Upload what changed; the bytes written.
-    pub fn sync(&mut self, d: &wgpu::Device, q: &wgpu::Queue, m: &mut ViewMarks) -> usize {
+    pub fn sync(
+        &mut self,
+        d: &wgpu::Device,
+        q: &crate::uploads::Queue,
+        m: &mut ViewMarks,
+    ) -> usize {
         if self.version == m.version && self.placed_seen.is_some() {
             return 0;
         }
@@ -254,7 +259,7 @@ impl Marks2D {
     pub fn draw(
         &mut self,
         d: &wgpu::Device,
-        q: &wgpu::Queue,
+        q: &crate::uploads::Queue,
         pass: &mut wgpu::RenderPass<'_>,
         textures: &wgpu::BindGroup,
         view: usize,
