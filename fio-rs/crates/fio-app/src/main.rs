@@ -64,6 +64,8 @@ mod cutscene_wizard_ui;
 mod debug_tables_ui;
 mod edit_tools;
 #[cfg(test)]
+mod editor_cost_tests;
+#[cfg(test)]
 mod example_game_tests;
 mod file_dialog;
 #[cfg(test)]
@@ -2703,7 +2705,7 @@ fn main() {
         "fio-app: map {}: {} brushes ({} drawn), {} things, {} triangles",
         if empty { "(none)" } else { &map },
         ed.world.brushes.len(),
-        scene.brushes_drawn,
+        scene.brushes_drawn(),
         ed.world.things.len(),
         scene.triangle_count()
     );

@@ -3458,7 +3458,7 @@ mod tests {
             let mut s = PlaySession::start(&mut w).unwrap();
             s.step(&mut w, &TickInput::default());
             assert_eq!(s.unmade().1, 5000);
-            let mut middle = |s: &mut PlaySession, w: &mut World| {
+            let middle = |s: &mut PlaySession, w: &mut World| {
                 let one = |_| {
                     let t = std::time::Instant::now();
                     s.make_aboard(w);

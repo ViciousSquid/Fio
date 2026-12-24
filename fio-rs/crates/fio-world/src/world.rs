@@ -1,7 +1,7 @@
 //! The `World`: one live world shared by editor, simulation and renderer.
 
 use crate::journal::{Cursor, Drained, Journal};
-use crate::slots::Handle;
+use crate::slots::{Handle, Turns};
 use crate::store::{BrushStore, Parked, ThingStore};
 use fio_format::ids::{is_official, official};
 use fio_json::{Map, Value};
@@ -89,6 +89,59 @@ fn split_thing_record(mut rec: Map) -> (String, DVec3, Map, Vec<Value>, Map) {
         _ => Vec::new(),
     };
     (kind, pos, props, io, rec)
+}
+
+/// Objects about to be removed together.
+struct Going {
+    /// In the order they were named, each once.
+    hs: Vec<Handle>,
+    /// Their rows, ascending.
+    rows: Vec<usize>,
+    /// For each of `hs`: which of `rows` is its, and the row it has when its
+    /// turn comes.
+    turns: Vec<(usize, usize)>,
+}
+
+impl Going {
+    /// Those of `hs` that `row` finds among `len`.
+    fn of(hs: &[Handle], len: usize, row: impl Fn(Handle) -> Option<usize>) -> Going {
+        let named = hs.iter().filter_map(|&h| Some((h, row(h)?)));
+        if let [_] = hs {
+            let (hs, rows): (Vec<_>, Vec<_>) = named.unzip();
+            let turns = rows.iter().map(|&r| (0, r)).collect();
+            return Going { hs, rows, turns };
+        }
+        let mut seen = std::collections::HashSet::new();
+        let (hs, at): (Vec<_>, Vec<_>) = named.filter(|n| seen.insert(n.1)).unzip();
+        let mut rows = at.clone();
+        rows.sort_unstable();
+        let mut left = Turns::new(len);
+        let turns = at
+            .into_iter()
+            .map(|r| (rows.partition_point(|&x| x < r), left.take_row(r)))
+            .collect();
+        Going { hs, rows, turns }
+    }
+
+    /// `recs`, in the order of `rows`, in the order of `hs`: each with the
+    /// row it had when its turn came.
+    fn in_turn(&self, recs: Vec<Map>) -> Vec<(usize, Map)> {
+        let mut recs: Vec<Option<Map>> = recs.into_iter().map(Some).collect();
+        (self.turns.iter())
+            .map(|&(i, row)| (row, recs[i].take().expect("each once")))
+            .collect()
+    }
+}
+
+/// Where rows inserted at `rows` one after another into `len` end up.
+fn settled(len: usize, rows: impl ExactSizeIterator<Item = usize>) -> Vec<usize> {
+    let mut to: Vec<usize> = rows.enumerate().map(|(i, r)| r.min(len + i)).collect();
+    // Nothing moves the last one again; the one before it only the last ...
+    let mut left = Turns::new(len + to.len());
+    for r in to.iter_mut().rev() {
+        *r = left.take_nth(*r);
+    }
+    to
 }
 
 const BRUSHES: &str = "brushes";
@@ -250,6 +303,7 @@ impl World {
         self.brushes.away[r] = false;
         self.away -= 1;
         self.brushes.records[r] = rec;
+        self.brushes.file(r);
         true
     }
 
@@ -276,6 +330,7 @@ impl World {
         self.away -= 1;
         self.things.props[r] = props;
         self.things.shape[r] = shape;
+        self.things.file(r);
         true
     }
 
@@ -436,14 +491,29 @@ impl World {
     }
 
     pub fn remove_brush(&mut self, h: Handle) -> Option<Map> {
-        let r = self.brushes.row(h)?;
-        assert!(!self.brushes.away[r], "the brush's record is away");
-        let rec = self.brushes.remove_ordered(h, &mut self.brush_journal)?;
-        if let Some(id) = rec.get("id").and_then(Value::as_str) {
-            self.unfile_id(id, ObjectRef::Brush(h));
+        self.remove_brushes(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// Remove brushes, the others' order kept: the same as one after another,
+    /// in one pass over the store. Each with the row it had when its turn
+    /// came (what an undo step keeps); one already gone is passed over.
+    pub fn remove_brushes(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.brushes.len(), |h| self.brushes.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.brushes.away[r]),
+            "the brush's record is away"
+        );
+        let recs = self
+            .brushes
+            .remove_rows(&going.hs, &going.rows, &mut self.brush_journal);
+        let recs = going.in_turn(recs);
+        for (&h, (_, rec)) in going.hs.iter().zip(&recs) {
+            if let Some(id) = rec.get("id").and_then(Value::as_str) {
+                self.unfile_id(id, ObjectRef::Brush(h));
+            }
         }
-        self.epoch += 1;
-        Some(rec)
+        self.epoch += recs.len() as u64;
+        recs
     }
 
     /// Insert a brush at `row` (clamped to the end), keeping the order of
@@ -451,8 +521,17 @@ impl World {
     pub fn insert_brush_at(&mut self, row: usize, record: Map) -> Handle {
         let h = self.add_brush(record);
         let row = row.min(self.brushes.len() - 1);
-        self.brushes.move_last_to(row);
+        self.brushes.place_last(&[row]);
         h
+    }
+
+    /// [`World::insert_brush_at`] one after another, in one pass over the
+    /// store: the inverse of [`World::remove_brushes`], last removed first.
+    pub fn insert_brushes_at(&mut self, records: Vec<(usize, Map)>) -> Vec<Handle> {
+        let rows = settled(self.brushes.len(), records.iter().map(|r| r.0));
+        let hs = records.into_iter().map(|r| self.add_brush(r.1)).collect();
+        self.brushes.place_last(&rows);
+        hs
     }
 
     /// Insert an entity record at `row` (clamped), keeping the order of every
@@ -460,25 +539,71 @@ impl World {
     pub fn insert_thing_record_at(&mut self, row: usize, rec: &Map) -> Handle {
         let h = self.add_thing_record(rec);
         let row = row.min(self.things.len() - 1);
-        if row + 1 < self.things.len() {
-            self.things.move_last_to(row);
+        self.put_in(&[row]);
+        h
+    }
+
+    /// [`World::insert_brushes_at`] for entities.
+    pub fn insert_thing_records_at(&mut self, records: &[(usize, &Map)]) -> Vec<Handle> {
+        let rows = settled(self.things.len(), records.iter().map(|r| r.0));
+        let hs = records.iter().map(|r| self.add_thing_record(r.1)).collect();
+        self.put_in(&rows);
+        hs
+    }
+
+    /// The last things there are, to `rows`. If that puts one before another
+    /// that was there, [`World::things_since`] cannot tell it.
+    fn put_in(&mut self, rows: &[usize]) {
+        self.things.place_last(rows);
+        let first = self.things.len() - rows.len();
+        if rows.iter().enumerate().any(|(i, &r)| r != first + i) {
             self.untold = self.thing_epoch;
         }
-        h
     }
 
     /// Remove an entity preserving authored order; returns its map record.
     pub fn remove_thing(&mut self, h: Handle) -> Option<Map> {
-        let row = self.things.row(h)?;
-        assert!(!self.things.away[row], "the thing's record is away");
-        let rec = self.thing_record(row);
-        let id = self.things.ids[row].clone();
-        if !self.things.remove_ordered(h, &mut self.thing_journal) {
-            return None;
+        self.remove_things(&[h]).pop().map(|(_, rec)| rec)
+    }
+
+    /// [`World::remove_brushes`] for entities.
+    pub fn remove_things(&mut self, hs: &[Handle]) -> Vec<(usize, Map)> {
+        let going = Going::of(hs, self.things.len(), |h| self.things.row(h));
+        assert!(
+            !going.rows.iter().any(|&r| self.things.away[r]),
+            "the thing's record is away"
+        );
+        let recs = going.rows.iter().map(|&r| self.thing_record(r)).collect();
+        let recs = going.in_turn(recs);
+        let ids: Vec<Box<str>> = (going.hs.iter())
+            .map(|&h| {
+                self.things
+                    .row(h)
+                    .map_or("".into(), |r| self.things.ids[r].clone())
+            })
+            .collect();
+        self.things
+            .remove_rows(&going.hs, &going.rows, &mut self.thing_journal);
+        for (&h, id) in going.hs.iter().zip(&ids) {
+            self.unfile_id(id, ObjectRef::Thing(h));
+            self.passed(h, false);
         }
-        self.unfile_id(&id, ObjectRef::Thing(h));
-        self.passed(h, false);
-        Some(rec)
+        recs
+    }
+
+    /// The brushes at `rows`, each as the rows stand once those before it
+    /// are gone (an undo step's removals, done again).
+    pub fn brushes_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.brushes.len());
+        rows.map(|r| self.brushes.handle(turns.take_nth(r)))
+            .collect()
+    }
+
+    /// [`World::brushes_in_turn`] for entities.
+    pub fn things_in_turn(&self, rows: impl Iterator<Item = usize>) -> Vec<Handle> {
+        let mut turns = Turns::new(self.things.len());
+        rows.map(|r| self.things.handle(turns.take_nth(r)))
+            .collect()
     }
 
     /// Replace an entity's whole record in place (type, pos, properties,
@@ -665,6 +790,15 @@ impl World {
         ok
     }
 
+    /// [`World::commit_brush`] where only `keys` were written in place.
+    pub fn commit_brush_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_brush(h, flags);
+        }
+        self.brushes
+            .commit_keys(h, keys, flags, &mut self.brush_journal)
+    }
+
     /// Bumped when a brush comes, goes or is put in another place: `epoch`
     /// without the things'.
     pub fn brush_epoch(&self) -> u64 {
@@ -738,6 +872,15 @@ impl World {
             self.file_thing(h);
         }
         ok
+    }
+
+    /// [`World::commit_thing`] where only `keys` were written in place.
+    pub fn commit_thing_keys(&mut self, h: Handle, keys: &[&str], flags: u8) -> bool {
+        if keys.contains(&"id") {
+            return self.commit_thing(h, flags);
+        }
+        self.things
+            .commit_keys(h, keys, flags, &mut self.thing_journal)
     }
 
     /// A top-level map key other than `brushes`/`things` (`visgroups`,
@@ -865,10 +1008,23 @@ mod tests {
         let before = w.thing_epoch;
         w.insert_thing_record_at(0, &lamp());
         assert_eq!(w.things_since(before), None);
+        // Many at once: told if they are the last, in their order.
+        let lamp = lamp();
+        let (before, end) = (w.thing_epoch, w.things.len());
+        let hs = w.insert_thing_records_at(&[(end, &lamp), (end + 1, &lamp)]);
+        w.remove_things(&[hs[1], hs[0]]);
+        let told = [(hs[0], true), (hs[1], true), (hs[1], false), (hs[0], false)];
+        assert_eq!(w.things_since(before).unwrap(), told);
+        for rows in [[end, end], [0, 1]] {
+            let before = w.thing_epoch;
+            w.insert_thing_records_at(&[(rows[0], &lamp), (rows[1], &lamp)]);
+            assert_eq!(w.things_since(before), None);
+            assert_eq!(w.things_since(w.thing_epoch).unwrap(), []);
+        }
         // More than are kept.
         let before = w.thing_epoch;
         for _ in 0..=PASSED_KEPT {
-            w.add_thing_record(&lamp());
+            w.add_thing_record(&lamp);
         }
         assert_eq!(w.things_since(before), None);
         assert_eq!(w.things_since(before + 1).unwrap().len(), PASSED_KEPT);
@@ -892,6 +1048,108 @@ mod tests {
             n += 1;
         }
         assert_eq!(w.id_index.len(), n);
+    }
+
+    #[test]
+    fn a_write_of_one_key_keeps_every_column_in_step() {
+        let src = r#"{"brushes": [{"pos": [0, 0, 0], "size": [8, 8, 8], "id": "a"}], "things": [{"type": "light", "pos": [1, 2, 3], "properties": {"id": "t"}, "io_connections": []}]}"#;
+        let mut w = World::from_level(&parse(src).unwrap()).unwrap();
+        let (b, t) = (w.brushes.handle(0), w.things.handle(0));
+        let some = |key: &str| match key {
+            "geometry" => parse("{}").unwrap(),
+            "pos" | "size" => Value::vec3([16.0, 24.0, 32.0]),
+            "name" | "brush_group" => Value::Str("hall".into()),
+            _ => Value::Bool(true),
+        };
+        let columns = |w: &World| {
+            let (b, t) = (&w.brushes, &w.things);
+            let brush = (b.flags[0], b.pos[0], b.size[0], b.ids[0].clone());
+            let brush = (brush, b.named("hall"), b.grouped("hall"));
+            let thing = (t.flags[0], t.names[0].clone(), t.ids[0].clone());
+            (brush, (thing, t.named("hall"), t.grouped("hall")))
+        };
+        columns(&w);
+        let keys = [
+            "hidden",
+            "lock",
+            "collision_of",
+            "disabled",
+            "is_trigger",
+            "is_water",
+            "geometry",
+            "is_mover",
+            "is_door",
+            "patch",
+            "pos",
+            "size",
+            "name",
+            "brush_group",
+            "io_enabled",
+            "id",
+            "speed",
+        ];
+        for round in 0..3 {
+            for key in keys {
+                match round {
+                    0 | 2 => {
+                        w.set_brush_field(b, key, some(key));
+                        w.set_thing_property(t, key, some(key));
+                    }
+                    _ => {
+                        w.remove_brush_field(b, key);
+                        w.remove_thing_property(t, key);
+                    }
+                }
+                if round == 2 {
+                    // Written in place.
+                    w.brush_record_mut(b).unwrap().remove(key);
+                    w.commit_brush_keys(b, &[key], crate::journal::ALL);
+                    w.thing_props_mut(t).unwrap().remove(key);
+                    w.commit_thing_keys(t, &[key], crate::journal::ALL);
+                }
+                let now = columns(&w);
+                assert_eq!(
+                    w.brushes.flags[0],
+                    crate::store::brush_flags_of(&w.brushes.records[0])
+                );
+                // Everything read again.
+                w.commit_brush(b, crate::journal::ALL);
+                w.commit_thing(t, crate::journal::ALL);
+                assert_eq!(now, columns(&w), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_kind_few_things_are_of_is_found_by_its_list() {
+        let rec = |kind: &str| {
+            let rec = format!(r#"{{"type": "{kind}", "pos": [0, 0, 0], "properties": {{}}}}"#);
+            parse(&rec).unwrap().as_object().unwrap().clone()
+        };
+        let mut w = World::new();
+        for i in 0..200 {
+            w.add_thing_record(&rec(if i % 70 == 5 { "path_node" } else { "light" }));
+        }
+        let check = |w: &World| {
+            for kind in [
+                crate::Kind::PathNode,
+                crate::Kind::Light,
+                crate::Kind::Other,
+            ] {
+                let t = &w.things;
+                let rows: Vec<usize> = (0..t.len()).filter(|&r| t.kinds[r] == kind).collect();
+                assert_eq!(t.of_kind(kind).collect::<Vec<_>>(), rows, "{kind:?}");
+            }
+        };
+        check(&w);
+        assert_eq!(w.things.of_kind(crate::Kind::PathNode).count(), 3);
+        w.insert_thing_record_at(20, &rec("path_node"));
+        check(&w);
+        w.replace_thing_record(w.things.handle(20), &rec("somebodys_own"));
+        w.replace_thing_record(w.things.handle(90), &rec("path_node"));
+        check(&w);
+        w.remove_things(&[w.things.handle(5), w.things.handle(3), w.things.handle(90)]);
+        check(&w);
     }
 
     #[test]

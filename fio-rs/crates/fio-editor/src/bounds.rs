@@ -13,8 +13,10 @@
 //! functions, which the tests compare against.
 
 use crate::grid::ViewKind;
+use crate::marks::Shapes;
 use crate::pick::brush_bounds;
-use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
+use fio_math::DVec3;
+use fio_world::journal::{Cursor, Drained, ALL, STATE, VISIBILITY};
 use fio_world::{Handle, World};
 use std::collections::HashMap;
 
@@ -41,9 +43,15 @@ pub struct BoundsIndex {
     entries: Vec<Option<Entry>>,
     grids: [HashMap<CellKey, Vec<u32>>; 3],
     big: [Vec<u32>; 3],
+    /// The Top view's occupied cells lie within these (they may be fewer).
+    span: Option<(i64, i64, i64, i64)>,
     /// Dedupe stamps per slot for queries.
     stamp: Vec<u32>,
     stamp_now: u32,
+    /// By slot, how far from its place in the 2D views an entity can be hit
+    /// for its shape ([`crate::marks::reach`]); its icon's pixels come to that.
+    reach: Vec<f64>,
+    things: Option<(Cursor, (u64, usize))>,
     /// Slots recomputed by the last refresh (and in total).
     pub refreshed_last: usize,
     pub refreshed_total: usize,
@@ -97,6 +105,43 @@ impl BoundsIndex {
         self.refreshed_total += self.refreshed_last;
     }
 
+    /// Bring what the entities reach up to date with `world` and the models
+    /// decoded.
+    pub fn refresh_things(&mut self, world: &mut World, shapes: &Shapes) {
+        let known = self.things.filter(|&(c, _)| world.owns_thing_cursor(c));
+        let cursor = known.map_or_else(|| world.subscribe_things(STATE), |k| k.0);
+        let drained = world.drain_things(cursor);
+        // (A model put in by hand counts too.)
+        let decoded = (shapes.version, shapes.models.len());
+        self.things = Some((cursor, decoded));
+        let t = &world.things;
+        let mut read = |slot: u32, r: usize| {
+            let s = slot as usize;
+            if self.reach.len() <= s {
+                self.reach.resize(s + 1, f64::INFINITY);
+            }
+            self.reach[s] = crate::marks::reach(&t.kind[r], &t.props[r], shapes);
+        };
+        match drained {
+            Drained::Rows(rows) if known.is_some_and(|k| k.1 == decoded) => {
+                for (slot, _) in rows {
+                    if let Some(r) = t.slot_row(slot) {
+                        read(slot, r);
+                    }
+                }
+            }
+            _ => (0..t.len()).for_each(|r| read(t.handle(r).slot, r)),
+        }
+    }
+
+    /// Whether a click at `d` from the place of the entity in `slot` may be
+    /// on it, `px` being a pixel in world units.
+    pub(crate) fn may_hit(&self, slot: u32, d: [f64; 2], px: f64) -> bool {
+        let reach = self.reach.get(slot as usize).copied();
+        let far = reach.unwrap_or(f64::INFINITY) * (1.0 + 1e-9) + crate::marks::REACH_PX * px;
+        d[0].abs() <= far && d[1].abs() <= far
+    }
+
     fn rebuild(&mut self, world: &World) {
         for i in 0..self.entries.len() {
             self.unfile(i as u32);
@@ -108,6 +153,7 @@ impl BoundsIndex {
         for b in &mut self.big {
             b.clear();
         }
+        self.span = None;
         for row in 0..world.brushes.len() {
             self.update_slot(world, world.brushes.handle(row).slot);
         }
@@ -166,6 +212,10 @@ impl BoundsIndex {
                     }
                 }
                 cells[p] = Some(r);
+                if view == ViewKind::Top {
+                    let s = self.span.unwrap_or(r);
+                    self.span = Some((s.0.min(r.0), s.1.min(r.1), s.2.max(r.2), s.3.max(r.3)));
+                }
             }
         }
         let i = slot as usize;
@@ -194,15 +244,7 @@ impl BoundsIndex {
     pub fn query(&mut self, view: ViewKind, a: [f64; 2], b: [f64; 2], out: &mut Vec<u32>) {
         out.clear();
         let p = plane(view);
-        self.stamp_now = self.stamp_now.wrapping_add(1);
-        if self.stamp_now == 0 {
-            self.stamp.iter_mut().for_each(|s| *s = 0);
-            self.stamp_now = 1;
-        }
-        if self.stamp.len() < self.entries.len() {
-            self.stamp.resize(self.entries.len(), 0);
-        }
-        let now = self.stamp_now;
+        let now = self.next_stamp();
         let take = |slot: u32, stamp: &mut Vec<u32>, out: &mut Vec<u32>| {
             let s = &mut stamp[slot as usize];
             if *s != now {
@@ -240,6 +282,95 @@ impl BoundsIndex {
                 }
             }
         }
+    }
+
+    /// The brushes a world ray may meet, each once, with their bounds: the
+    /// far-reaching ones, then those of the Top view's cells in the order the
+    /// ray comes to them. `visit` says how far the ray has met something (in
+    /// lengths of `d`): no cell beyond that is looked in.
+    pub fn along(
+        &mut self,
+        o: DVec3,
+        d: DVec3,
+        mut visit: impl FnMut(u32, ([f64; 3], [f64; 3])) -> Option<f64>,
+    ) {
+        /// How far beside the ray a cell is still looked in, for rounding.
+        const PAD: f64 = 1.0;
+        let now = self.next_stamp();
+        let (stamp, entries) = (&mut self.stamp, &self.entries);
+        let mut met = None;
+        let mut look = |slots: &[u32]| {
+            for &slot in slots {
+                if std::mem::replace(&mut stamp[slot as usize], now) == now {
+                    continue;
+                }
+                if let Some(e) = &entries[slot as usize] {
+                    met = visit(slot, (e.lo, e.hi));
+                }
+            }
+            met
+        };
+        let p = plane(ViewKind::Top);
+        let mut met = look(&self.big[p]);
+        let Some(span) = self.span else { return };
+        // Column by column of the axis it goes along the more.
+        let (i, j) = ViewKind::Top.axes();
+        let turned = d[i].abs() < d[j].abs();
+        let (u, v) = if turned { (j, i) } else { (i, j) };
+        let (first, last, low, high) = if turned {
+            (span.1, span.3, span.0, span.2)
+        } else {
+            (span.0, span.2, span.1, span.3)
+        };
+        let cell = |x: f64| (x / CELL).floor() as i64;
+        let steep = d[u].abs() <= 1e-9 * d.length();
+        // From where it starts, or comes into the columns there are.
+        let (mut column, end, step) = if steep {
+            (cell(o[u] - PAD).max(first), cell(o[u] + PAD).min(last), 1)
+        } else if d[u] < 0.0 {
+            (cell(o[u] + PAD).min(last), first, -1)
+        } else {
+            (cell(o[u] - PAD).max(first), last, 1)
+        };
+        while (end - column) * step >= 0 {
+            // The ray's stay in the column.
+            let (from, to) = if steep {
+                (0.0, f64::INFINITY)
+            } else {
+                let (a, b) = (column as f64 * CELL - PAD, (column + 1) as f64 * CELL + PAD);
+                let (a, b) = ((a - o[u]) / d[u], (b - o[u]) / d[u]);
+                (a.min(b).max(0.0), a.max(b))
+            };
+            if met.is_some_and(|t| t < from) {
+                return;
+            }
+            let (a, b) = if steep {
+                (o[v], o[v])
+            } else {
+                (o[v] + d[v] * from, o[v] + d[v] * to)
+            };
+            let rows = cell(a.min(b) - PAD).max(low)..=cell(a.max(b) + PAD).min(high);
+            for row in rows {
+                let key = if turned { (row, column) } else { (column, row) };
+                if let Some(slots) = self.grids[p].get(&key) {
+                    met = look(slots);
+                }
+            }
+            column += step;
+        }
+    }
+
+    /// A stamp no slot carries.
+    fn next_stamp(&mut self) -> u32 {
+        self.stamp_now = self.stamp_now.wrapping_add(1);
+        if self.stamp_now == 0 {
+            self.stamp.iter_mut().for_each(|s| *s = 0);
+            self.stamp_now = 1;
+        }
+        if self.stamp.len() < self.entries.len() {
+            self.stamp.resize(self.entries.len(), 0);
+        }
+        self.stamp_now
     }
 
     /// Rows (current World rows) of the candidates `query` returns,

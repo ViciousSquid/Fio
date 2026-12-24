@@ -99,7 +99,7 @@ pub(crate) struct UiState {
     pub last_status: String,
     /// The console's end when it was last told.
     console_mark: u64,
-    filter: String,
+    pub filter: String,
     pub(crate) dialog: Dialog,
     pub(crate) export: crate::packages_ui::ExportUi,
     pub quit: bool,
@@ -183,6 +183,8 @@ pub(crate) struct UiState {
     pub csg: crate::csg_ui::Csg,
     pub previews: crate::preview_ui::Previews,
     pub outline: Outline,
+    /// Each 2D view's type labels as laid out last.
+    pub(crate) type_labels: [Option<(TypeLabelsKey, Vec<egui::Shape>)>; 3],
     /// The objects the Scene Hierarchy's right-click menu is open on.
     pub hierarchy_targets: Vec<ObjectRef>,
     /// Bytes uploaded and views rendered by the previous frame.
@@ -325,6 +327,7 @@ impl UiState {
             world_size: 2048,
             hd_preview: true,
             outline: Outline::default(),
+            type_labels: Default::default(),
             hierarchy_targets: Vec::new(),
             uploaded: 0,
             views_drawn: 0,
@@ -1460,15 +1463,28 @@ impl App {
             over.link_words(&self.scene.marks);
         }
         over.camera(&self.play_cam.filter(|_| self.playing()).unwrap_or(self.cam));
-        type_labels_2d(
-            &painter,
-            self.scene.labels_2d().0,
-            idx,
-            &v,
-            c,
+        // Laid out again when a brush, the view or the letters' picture is
+        // another.
+        let key = TypeLabelsKey {
+            labels: {
+                self.scene.labels_2d();
+                self.scene.labels_version
+            },
+            view: v,
+            centre: c,
             rect,
-            font.clone(),
-        );
+            ppp: ui.ctx().pixels_per_point(),
+            letters: self.console_log.names_rev,
+            family: font.clone(),
+        };
+        if self.ui.type_labels[idx].as_ref().is_none_or(|k| k.0 != key) {
+            let labels = self.scene.labels_2d().0;
+            let shapes = type_labels_2d(&painter, labels, idx, &v, c, rect, font.clone());
+            self.ui.type_labels[idx] = Some((key, shapes));
+        }
+        if let Some((_, shapes)) = &self.ui.type_labels[idx] {
+            painter.extend(shapes.iter().cloned());
+        }
         if let Some(b) = self.ui.view_filters.cordon_box() {
             over.cordon(b);
         }
@@ -2202,6 +2218,19 @@ fn tags_2d(
     }
 }
 
+/// What a 2D view's type labels were laid out for.
+#[derive(PartialEq)]
+pub(crate) struct TypeLabelsKey {
+    labels: u64,
+    view: View2D,
+    centre: [f64; 2],
+    rect: Rect,
+    ppp: f32,
+    /// Moves when the letters' picture is drawn anew.
+    letters: u64,
+    family: egui::FontFamily,
+}
+
 /// The brushes' type labels in one 2D view (`View2D._draw_brush_type_label`):
 /// each centred in its brush, turned along the long side and kept upright,
 /// shrunk from 10 to 6 points to fit inside it (left off when it cannot),
@@ -2216,7 +2245,8 @@ fn type_labels_2d(
     c: [f64; 2],
     rect: Rect,
     family: egui::FontFamily,
-) {
+) -> Vec<egui::Shape> {
+    let mut out: Vec<egui::Shape> = Vec::new();
     use fio_app::type_labels::{fit_label, MOTION_ARROW};
     let text_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 180);
     let arrow_colour = Color32::from_rgba_unmultiplied(255, 255, 255, 200);
@@ -2262,7 +2292,8 @@ fn type_labels_2d(
         let half = vec2(w / 2.0, h / 2.0);
         let corner = pos2(tc[0] as f32, tc[1] as f32)
             - vec2(half.x * cs - half.y * sn, half.x * sn + half.y * cs);
-        painter.add(egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a));
+        let words = egui::epaint::TextShape::new(corner, galley, text_colour).with_angle(a);
+        out.push(words.into());
         if let (true, Some(deg)) = (fit.arrow, motion) {
             let ac = fit.arrow_centre();
             let o = pos2(ac[0] as f32, ac[1] as f32);
@@ -2270,11 +2301,11 @@ fn type_labels_2d(
             let turn =
                 |x: f32, y: f32| o + vec2(x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
             let s = MOTION_ARROW as f32;
-            painter.line_segment(
+            out.push(egui::Shape::line_segment(
                 [turn(-s / 2.0, 0.0), turn(s / 2.0 - 2.0, 0.0)],
                 Stroke::new(1.5, arrow_colour),
-            );
-            painter.add(egui::Shape::convex_polygon(
+            ));
+            out.push(egui::Shape::convex_polygon(
                 vec![
                     turn(s / 2.0, 0.0),
                     turn(s / 2.0 - 4.0, -3.0),
@@ -2285,6 +2316,7 @@ fn type_labels_2d(
             ));
         }
     }
+    out
 }
 
 /// `ViewHud._fill_underwater_rect`: a vertical gradient in the water's

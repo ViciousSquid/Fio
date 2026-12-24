@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use fio_json::{Map, Value};
 use fio_world::{ObjectRef, World};
 
-use crate::hierarchy::{self, Sort};
+use crate::hierarchy::{Is, Objects, Sort};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -39,6 +39,8 @@ pub struct Node {
     pub held: u32,
     /// One past its last descendant.
     pub end: u32,
+    /// The row it is under; a section's is its own.
+    pub up: u32,
 }
 
 impl Node {
@@ -75,7 +77,8 @@ fn type_name(raw: &str) -> String {
     };
     let word = |w: &str| {
         let mut c = w.chars();
-        c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+        c.next()
+            .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
     };
     raw.split('_').map(word).collect::<Vec<_>>().join(" ")
 }
@@ -103,83 +106,112 @@ struct Folder {
     rows: Vec<(ObjectRef, String, [f32; 3])>,
 }
 
+/// Which of [`BRUSH_KINDS`] a brush is.
+pub(crate) fn folder_of(rec: &Map) -> Option<usize> {
+    BRUSH_KINDS.iter().position(|(flag, ..)| match *flag {
+        "is_clip" => fio_geometry::faces::solid_tool_kind(rec) == Some("clip"),
+        flag => on(rec, flag),
+    })
+}
+
 /// The whole tree in the order drawn, every row after its parent. `found`:
-/// only these objects (a search).
-pub fn build(w: &World, sort: Sort, terrains: &[String], found: Option<&HashSet<ObjectRef>>) -> Vec<Node> {
-    let rows = hierarchy::build(w, sort);
+/// only these objects (a search). `all` is what is read of `w`'s objects.
+pub fn build(
+    all: &Objects,
+    w: &World,
+    sort: Sort,
+    terrains: &[String],
+    found: Option<&HashSet<ObjectRef>>,
+) -> Vec<Node> {
+    let rows = all.rows(w, sort);
     let shown = |o: &ObjectRef| found.is_none_or(|f| f.contains(o));
     let mut groups: Vec<Folder> = Vec::new();
-    let mut group_at: HashMap<String, usize> = HashMap::new();
-    // The row goes to its group if it has one; else it is handed back.
-    let mut grouped = |o: ObjectRef, label: &str, colour: [f32; 3], group: Option<[u8; 3]>| -> bool {
-        let Some(c) = group else { return false };
-        let name = crate::brush_groups::group_of(w, o);
-        let at = *group_at.entry(name.clone()).or_insert_with(|| {
-            groups.push(Folder {
-                item: Item::Group(c),
-                key: format!("group/{name}"),
-                label: name,
-                colour: c.map(|v| f32::from(v) / 255.0),
-                rows: Vec::new(),
-            });
-            groups.len() - 1
-        });
-        groups[at].rows.push((o, label.to_string(), colour));
-        true
-    };
-
+    let mut group_at: HashMap<&str, usize> = HashMap::new();
     // Things, by type.
     let mut types: Vec<Folder> = Vec::new();
     let mut type_at: HashMap<&str, usize> = HashMap::new();
-    for row in rows.things.iter().filter(|r| shown(&r.object)) {
-        let ObjectRef::Thing(h) = row.object else { continue };
-        let Some(r) = w.things.row(h) else { continue };
-        let colour = crate::scene::thing_colour(&w.things.kind[r]);
-        if grouped(row.object, &row.label, colour, row.group) {
-            continue;
-        }
-        let raw = w.things.shape[r].get("type").and_then(Value::as_str).unwrap_or(&w.things.kind[r]);
-        let at = *type_at.entry(raw).or_insert_with(|| {
-            let name = type_name(raw);
-            types.push(Folder { item: Item::Kind, key: format!("type/{raw}"), label: name, colour, rows: Vec::new() });
-            types.len() - 1
-        });
-        types[at].rows.push((row.object, row.label.clone(), colour));
-    }
-    types.sort_by(|a, b| a.label.cmp(&b.label));
-
     // Brushes, by what they do; the plain ones after.
     let mut kinds: Vec<Folder> = BRUSH_KINDS
         .iter()
-        .map(|(flag, name, c)| Folder { item: Item::Kind, key: format!("brush/{flag}"), label: name.to_string(), colour: *c, rows: Vec::new() })
+        .map(|(flag, name, c)| Folder {
+            item: Item::Kind,
+            key: format!("brush/{flag}"),
+            label: name.to_string(),
+            colour: *c,
+            rows: Vec::new(),
+        })
         .collect();
     let mut plain = Vec::new();
     let mut curves = Vec::new();
-    for (row, curve) in rows.brushes.iter().map(|r| (r, false)).chain(rows.curves.iter().map(|r| (r, true))) {
-        let ObjectRef::Brush(h) = row.object else { continue };
-        let Some(r) = w.brushes.row(h).filter(|_| shown(&row.object)) else { continue };
-        let rec = &w.brushes.records[r];
-        let kind = BRUSH_KINDS.iter().position(|(flag, ..)| match *flag {
-            "is_clip" => fio_geometry::faces::solid_tool_kind(rec) == Some("clip"),
-            flag => on(rec, flag),
-        });
-        let colour = kind.map_or(if curve { CURVE } else { BRUSH }, |k| BRUSH_KINDS[k].2);
-        if grouped(row.object, &row.label, colour, row.group) {
+    for row in rows
+        .things
+        .into_iter()
+        .chain(rows.brushes)
+        .chain(rows.curves)
+        .filter(|r| shown(&r.object))
+    {
+        let Some(e) = all.get(row.object) else {
+            continue;
+        };
+        let colour = match &e.is {
+            Is::Thing { kind, .. } => crate::scene::thing_colour(kind),
+            Is::Brush {
+                folder: Some(k), ..
+            } => BRUSH_KINDS[*k].2,
+            Is::Brush { curve, .. } => [BRUSH, CURVE][usize::from(*curve)],
+        };
+        let entry = (row.object, row.label, colour);
+        // To its group if it has one.
+        if let Some(c) = row.group {
+            let at = *group_at.entry(&e.group).or_insert_with(|| {
+                groups.push(Folder {
+                    item: Item::Group(c),
+                    key: format!("group/{}", e.group),
+                    label: e.group.to_string(),
+                    colour: c.map(|v| f32::from(v) / 255.0),
+                    rows: Vec::new(),
+                });
+                groups.len() - 1
+            });
+            groups[at].rows.push(entry);
             continue;
         }
-        let entry = (row.object, row.label.clone(), colour);
-        match kind {
-            _ if curve => curves.push(entry),
-            Some(k) => kinds[k].rows.push(entry),
-            None => plain.push(entry),
+        match &e.is {
+            Is::Thing { raw, .. } => {
+                let at = *type_at.entry(raw).or_insert_with(|| {
+                    types.push(Folder {
+                        item: Item::Kind,
+                        key: format!("type/{raw}"),
+                        label: type_name(raw),
+                        colour,
+                        rows: Vec::new(),
+                    });
+                    types.len() - 1
+                });
+                types[at].rows.push(entry);
+            }
+            Is::Brush { curve: true, .. } => curves.push(entry),
+            Is::Brush {
+                folder: Some(k), ..
+            } => kinds[*k].rows.push(entry),
+            Is::Brush { .. } => plain.push(entry),
         }
     }
+    types.sort_by(|a, b| a.label.cmp(&b.label));
 
     let mut out = Vec::new();
     if !terrains.is_empty() && found.is_none() {
-        let at = open(&mut out, Item::Section, "Terrain", "section/terrain", TERRAIN, 0);
+        let at = open(
+            &mut out,
+            Item::Section,
+            "Terrain",
+            "section/terrain",
+            TERRAIN,
+            0,
+            None,
+        );
         for (i, name) in terrains.iter().enumerate() {
-            leaf(&mut out, Item::Terrain(i), name.clone(), TERRAIN, 1);
+            leaf(&mut out, Item::Terrain(i), name.clone(), TERRAIN, at);
         }
         close(&mut out, at, terrains.len());
     }
@@ -190,14 +222,42 @@ pub fn build(w: &World, sort: Sort, terrains: &[String], found: Option<&HashSet<
     out
 }
 
-fn open(out: &mut Vec<Node>, item: Item, label: &str, key: &str, colour: [f32; 3], depth: u8) -> usize {
-    out.push(Node { item, label: label.to_string(), key: key.to_string(), colour, depth, held: 0, end: 0 });
+fn open(
+    out: &mut Vec<Node>,
+    item: Item,
+    label: &str,
+    key: &str,
+    colour: [f32; 3],
+    depth: u8,
+    up: Option<usize>,
+) -> usize {
+    let up = up.unwrap_or(out.len()) as u32;
+    out.push(Node {
+        item,
+        label: label.to_string(),
+        key: key.to_string(),
+        colour,
+        depth,
+        held: 0,
+        end: 0,
+        up,
+    });
     out.len() - 1
 }
 
-fn leaf(out: &mut Vec<Node>, item: Item, label: String, colour: [f32; 3], depth: u8) {
+fn leaf(out: &mut Vec<Node>, item: Item, label: String, colour: [f32; 3], up: usize) {
+    let depth = out[up].depth + 1;
     let end = out.len() as u32 + 1;
-    out.push(Node { item, label, key: String::new(), colour, depth, held: 1, end });
+    out.push(Node {
+        item,
+        label,
+        key: String::new(),
+        colour,
+        depth,
+        held: 1,
+        end,
+        up: up as u32,
+    });
 }
 
 fn close(out: &mut [Node], at: usize, held: usize) {
@@ -206,25 +266,44 @@ fn close(out: &mut [Node], at: usize, held: usize) {
 }
 
 /// A section: its folders of two and more, then what stands alone.
-fn section(out: &mut Vec<Node>, title: &str, folders: Vec<Folder>, loose: Vec<(ObjectRef, String, [f32; 3])>) {
+fn section(
+    out: &mut Vec<Node>,
+    title: &str,
+    folders: Vec<Folder>,
+    loose: Vec<(ObjectRef, String, [f32; 3])>,
+) {
     let held = folders.iter().map(|f| f.rows.len()).sum::<usize>() + loose.len();
     if held == 0 {
         return;
     }
-    let at = open(out, Item::Section, title, &format!("section/{title}"), BRUSH, 0);
-    let (many, single): (Vec<Folder>, Vec<Folder>) =
-        folders.into_iter().filter(|f| !f.rows.is_empty()).partition(|f| f.rows.len() > 1 || matches!(f.item, Item::Group(_)));
+    let at = open(
+        out,
+        Item::Section,
+        title,
+        &format!("section/{title}"),
+        BRUSH,
+        0,
+        None,
+    );
+    let (many, single): (Vec<Folder>, Vec<Folder>) = folders
+        .into_iter()
+        .filter(|f| !f.rows.is_empty())
+        .partition(|f| f.rows.len() > 1 || matches!(f.item, Item::Group(_)));
     for f in many {
-        let label = if f.item == Item::Kind && title == "Things" { plural(&f.label) } else { f.label };
-        let folder = open(out, f.item, &label, &f.key, f.colour, 1);
+        let label = if f.item == Item::Kind && title == "Things" {
+            plural(&f.label)
+        } else {
+            f.label
+        };
+        let folder = open(out, f.item, &label, &f.key, f.colour, 1, Some(at));
         let held = f.rows.len();
         for (o, label, colour) in f.rows {
-            leaf(out, Item::Object(o), label, colour, 2);
+            leaf(out, Item::Object(o), label, colour, folder);
         }
         close(out, folder, held);
     }
     for (o, label, colour) in single.into_iter().flat_map(|f| f.rows).chain(loose) {
-        leaf(out, Item::Object(o), label, colour, 1);
+        leaf(out, Item::Object(o), label, colour, at);
     }
     close(out, at, held);
 }
@@ -249,7 +328,9 @@ impl Open {
     /// Open every row above row `at`.
     pub fn reveal(&mut self, nodes: &[Node], at: usize) -> bool {
         let mut moved = false;
-        for n in nodes[..at].iter().filter(|n| n.opens() && n.end as usize > at) {
+        let mut n = &nodes[at];
+        while n.depth > 0 {
+            n = &nodes[n.up as usize];
             if !self.is_open(n) {
                 self.toggle(n);
                 moved = true;
@@ -266,7 +347,11 @@ pub fn visible(nodes: &[Node], open: &Open, all: bool) -> Vec<u32> {
     while i < nodes.len() {
         out.push(i as u32);
         let n = &nodes[i];
-        i = if n.opens() && !all && !open.is_open(n) { n.end as usize } else { i + 1 };
+        i = if n.opens() && !all && !open.is_open(n) {
+            n.end as usize
+        } else {
+            i + 1
+        };
     }
     out
 }
@@ -298,19 +383,50 @@ mod tests {
         visible(nodes, open, all)
             .iter()
             .map(|&i| &nodes[i as usize])
-            .map(|n| format!("{}{}{}", "  ".repeat(n.depth.into()), n.label, if n.opens() { format!(" {}", n.held) } else { String::new() }))
+            .map(|n| {
+                format!(
+                    "{}{}{}",
+                    "  ".repeat(n.depth.into()),
+                    n.label,
+                    if n.opens() {
+                        format!(" {}", n.held)
+                    } else {
+                        String::new()
+                    }
+                )
+            })
             .collect()
     }
 
     #[test]
     fn objects_stand_under_their_group_or_kind() {
         let w = world();
-        let nodes = build(&w, Sort::Default, &["Hills".into()], None);
+        let nodes = build(
+            &Objects::read(&w),
+            &w,
+            Sort::Default,
+            &["Hills".into()],
+            None,
+        );
         let mut open = Open::default();
         let shut = drawn(&nodes, &open, false);
         assert_eq!(
-            shut.iter().map(String::as_str).filter(|l| !l.trim_start().starts_with("PlayerStart")).collect::<Vec<_>>(),
-            ["Terrain 1", "  Hills", "Things 3", "  Lights 2", "Groups 2", "  Table 2", "Brushes 4", "  Triggers 2", "  Brush 5", "  Brush 1"]
+            shut.iter()
+                .map(String::as_str)
+                .filter(|l| !l.trim_start().starts_with("PlayerStart"))
+                .collect::<Vec<_>>(),
+            [
+                "Terrain 1",
+                "  Hills",
+                "Things 3",
+                "  Lights 2",
+                "Groups 2",
+                "  Table 2",
+                "Brushes 4",
+                "  Triggers 2",
+                "  Brush 5",
+                "  Brush 1"
+            ]
         );
         // A closed folder opens to show what is chosen in it.
         let exit = nodes.iter().position(|n| n.label == "Exit").unwrap();
@@ -321,8 +437,19 @@ mod tests {
     #[test]
     fn a_search_shows_what_it_found_and_where() {
         let w = world();
-        let found: HashSet<ObjectRef> = hierarchy::find(&w, "exit", false).into_iter().collect();
-        let nodes = build(&w, Sort::Default, &["Hills".into()], Some(&found));
-        assert_eq!(drawn(&nodes, &Open::default(), true), ["Brushes 1", "  Exit"]);
+        let found: HashSet<ObjectRef> = crate::hierarchy::find(&w, "exit", false)
+            .into_iter()
+            .collect();
+        let nodes = build(
+            &Objects::read(&w),
+            &w,
+            Sort::Default,
+            &["Hills".into()],
+            Some(&found),
+        );
+        assert_eq!(
+            drawn(&nodes, &Open::default(), true),
+            ["Brushes 1", "  Exit"]
+        );
     }
 }
