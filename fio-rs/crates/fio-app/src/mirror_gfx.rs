@@ -41,7 +41,7 @@ struct Drawn {
 pub struct MirrorPass {
     layout: wgpu::BindGroupLayout,
     /// Classic, Advanced.
-    pipe: [wgpu::RenderPipeline; 2],
+    pipe: [crate::later::RenderPipeline; 2],
     vbuf: wgpu::Buffer,
     /// Each node's vertices in `vbuf`.
     ranges: Vec<std::ops::Range<u32>>,
@@ -61,8 +61,8 @@ impl MirrorPass {
     /// `module` is the 3D prelude with [`MIRROR_WGSL`]; `groups` the 3D
     /// view's groups 0..2; `clamp` whether the device draws depth-clamped.
     pub fn new(
-        device: &wgpu::Device,
-        module: &wgpu::ShaderModule,
+        device: &crate::later::Device,
+        module: &crate::later::ShaderModule,
         groups: [&wgpu::BindGroupLayout; 3],
         formats: [wgpu::TextureFormat; 2],
         depth_format: wgpu::TextureFormat,
@@ -99,10 +99,10 @@ impl MirrorPass {
             operation: wgpu::BlendOperation::Add,
         };
         let pipe = formats.map(|format| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("mirror"),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module,
                     entry_point: Some("mirror_vs"),
                     compilation_options: Default::default(),
@@ -112,7 +112,7 @@ impl MirrorPass {
                         attributes: &wgpu::vertex_attr_array![0 => Float32x4],
                     })],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module,
                     entry_point: Some("mirror_fs"),
                     compilation_options: Default::default(),

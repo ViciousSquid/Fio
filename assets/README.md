@@ -36,6 +36,13 @@ discovers the property and includes the referenced image, so the panorama
 travels with the map rather than relying on an editor preference or an
 absolute path on the authoring machine.
 
+The PlayerStart's **Clouds** section draws a layer of clouds over the picture,
+drifting with the wind while the map plays. They take their colour from the
+picture's own sky (so a dusk or a night panorama tints them) and stay behind
+its buildings: Fio looks for the sky from straight up, down to the first sharp
+edge. A picture works best with a clear, sharp skyline; one without any ground
+is taken as sky all over.
+
 ## Your own packs
 
 Any other `.fiopak` you put in `assets/` is a **user pack**: a ZIP of your

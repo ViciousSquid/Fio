@@ -129,7 +129,7 @@ impl PlaySession {
     /// Where the world is live round: each player, and the camera of the
     /// cutscene that plays. (Python has the players alone: a camera far from
     /// them films an empty place.)
-    fn streamed_places(&self) -> ([[f64; 3]; MOST_PLACES], usize) {
+    pub(crate) fn streamed_places(&self) -> ([[f64; 3]; MOST_PLACES], usize) {
         let (at, mut n) = self.players.positions();
         let mut places = [[0.0; 3]; MOST_PLACES];
         places[..n].copy_from_slice(&at[..n]);
@@ -161,6 +161,10 @@ impl PlaySession {
         };
         let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
         self.streamed(world, switched);
+        if !switched {
+            // A few of what lies ahead.
+            self.come_near(world, false);
+        }
     }
 
     /// Before anything of the tick meets the world: what has moved is filed
@@ -238,15 +242,19 @@ impl PlaySession {
         streaming.refile_moved(world, &self.solver, log, moved, at);
         streaming.refile_residents(world, log, at);
         streaming.tick(world, log, at);
-        log.flush(world);
+        self.come_near(world, true);
+        self.write_log.flush(world);
         self.streamed(world, false);
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
     }
 
-    /// What was switched reaches the AI and the grid.
+    /// What was switched on is made, where nothing has come near it before
+    /// ([`crate::approach`]), and what was switched reaches the AI and the
+    /// grid.
     fn streamed(&mut self, world: &mut World, switched: bool) {
         if switched {
+            self.come_near(world, true);
             self.grid
                 .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
         }

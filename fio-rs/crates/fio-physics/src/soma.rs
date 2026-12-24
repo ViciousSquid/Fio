@@ -255,6 +255,9 @@ pub struct Soma {
     moved_all: bool,
     /// `_stowed`: parked bodies' rows, out of the arrays (`_stow`).
     stash: Option<Box<Soma>>,
+    /// Parked bodies the caller has yet to make (a Big World's far ones):
+    /// they keep the world from being an empty one, whose clock stands.
+    pub unmade: usize,
     /// The last repack (removal or park): old row -> new row, or -1.
     row_map: Vec<i64>,
     // Scratch (reused; no per-call allocation once grown).

@@ -890,7 +890,9 @@ impl Sprites {
             }
         }
         if !named.is_empty() {
-            textures.preload_paths(named.iter().map(String::as_str));
+            // (Nobody walks while a map opens.)
+            let now = !textures.shown_first;
+            textures.preload_paths_some_now(named.iter().map(String::as_str), |_| now);
         }
         let walks = &mut self.walk_by_recipe;
         self.walks_waiting.retain(|&recipe| {
@@ -1381,7 +1383,8 @@ impl Sprites {
                 paths.extend(body_images(look, pose));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        let now = !t.shown_first;
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
         let text =
             |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
         let words = [
@@ -1432,7 +1435,7 @@ impl Sprites {
                 paths.extend(found.into_iter().chain(walk.into_iter().flatten()));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
     }
 
     /// The image each recipe not resolved yet tries first: decoded together
@@ -1445,6 +1448,25 @@ impl Sprites {
             .unwrap_or(&[])
             .iter()
             .filter_map(|recipe| first_image(recipe))
+            .collect()
+    }
+
+    /// Of [`Self::pending_images`], those a map shows as it opens: every
+    /// thing's own (the 2D views have the hidden and the parked ones too),
+    /// and a monster's from all sides if the 3D view shows it.
+    pub fn shown_images(table: &EntityTable) -> std::collections::HashSet<String> {
+        let mut seen = vec![false; table.sprite_recipes().len()];
+        for row in table.visible_slots() {
+            let views = table.sprite_directions(row).filter(|_| !table.hidden(row));
+            for id in views.into_iter().flatten().chain([table.sprite_key(row)]) {
+                if let Some(s) = seen.get_mut(id as usize) {
+                    *s = true;
+                }
+            }
+        }
+        let shown = table.sprite_recipes().iter().zip(seen).filter(|(_, s)| *s);
+        shown
+            .filter_map(|(recipe, _)| first_image(recipe))
             .collect()
     }
 

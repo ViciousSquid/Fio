@@ -252,6 +252,7 @@ impl SpatialGrid {
         }
         all(&mut self.los_static_rows);
         all(&mut self.off_range);
+        self.scenery_from = to(self.scenery_from);
         self.mover_of_row.clear();
         for (i, m) in self.movers.iter_mut().enumerate() {
             m.row = to(m.row);

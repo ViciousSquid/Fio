@@ -39,10 +39,10 @@ use fio_world::change_log::ChangeLog;
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
     /// opaque one writes the surfaces' data as well.
-    pipes: [[wgpu::RenderPipeline; 2]; 2],
+    pipes: [[crate::later::RenderPipeline; 2]; 2],
     /// The Wireframe display's, Classic's and Advanced's, made when first
     /// drawn.
-    wire: [OnceLock<wgpu::RenderPipeline>; 2],
+    wire: [OnceLock<crate::later::RenderPipeline>; 2],
     maker: Maker,
     mat_layout: wgpu::BindGroupLayout,
     mat_buf: wgpu::Buffer,
@@ -139,7 +139,7 @@ fn bind(
 
 /// What the pipelines are made from.
 struct Maker {
-    module: wgpu::ShaderModule,
+    module: crate::later::ShaderModule,
     layout: wgpu::PipelineLayout,
     /// Classic's target's, Advanced's.
     formats: [wgpu::TextureFormat; 2],
@@ -151,22 +151,22 @@ impl Maker {
     /// `lines`: the triangles as lines, where the adapter has them.
     fn pipe(
         &self,
-        device: &wgpu::Device,
+        device: &crate::later::Device,
         entry: &str,
         hd: bool,
         blended: bool,
         surface: bool,
         lines: bool,
-    ) -> wgpu::RenderPipeline {
+    ) -> crate::later::RenderPipeline {
         let format = self.formats[usize::from(hd)];
         let lines = lines
             && device
                 .features()
                 .contains(wgpu::Features::POLYGON_MODE_LINE);
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("models"),
             layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &self.module,
                 entry_point: Some("model_vs"),
                 compilation_options: Default::default(),
@@ -183,7 +183,7 @@ impl Maker {
                     }),
                 ],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &self.module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
@@ -332,8 +332,14 @@ impl Models {
                 "model_wire_fs"
             };
             self.wire[usize::from(view.hd)].get_or_init(|| {
-                self.maker
-                    .pipe(view.device, entry, view.hd, false, false, true)
+                self.maker.pipe(
+                    &crate::later::Device::new(view.device),
+                    entry,
+                    view.hd,
+                    false,
+                    false,
+                    true,
+                )
             })
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
