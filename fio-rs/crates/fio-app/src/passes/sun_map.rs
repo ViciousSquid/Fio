@@ -6,13 +6,14 @@
 //! The casters are the shadow pass's pool (shadows.rs): brushes are drawn
 //! with the faces toward the sun culled (closed solids: a lit face cannot
 //! shadow itself), polygon offset (1, 1); the models pass's meshes
-//! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4). Python keeps the standing casters in a map of their own
-//! and draws the movers over a copy; here the one map is drawn again when
-//! any caster, the sun or the frame changes, which is the same depth.
-//! Idle frames draw nothing.
+//! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4).
+//! Python keeps the standing casters in a map of their own and draws the
+//! movers over a copy; here the one map is drawn again when a caster in it,
+//! the sun or the frame changes, which is the same depth. Idle frames draw
+//! nothing.
 
 use fio_app::hd::SunFrame;
-use fio_app::shadow_maps::CasterPool;
+use fio_app::shadow_maps::{CasterPool, Moved};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -40,8 +41,11 @@ pub struct SunMap {
     /// The standing casters' box (whole units), with the scene it is of.
     pub frame_box: Option<([f64; 3], [f64; 3])>,
     pub frame: Option<SunFrame>,
-    /// What the map holds: the pool's version and the frame drawn with.
-    drawn: Option<(u64, [u32; 16], u32, u64)>,
+    /// The frame and size the map was drawn with, and the pool's version it
+    /// has followed.
+    drawn: Option<(([u32; 16], u32), u64)>,
+    /// The same of the models' (`ScenePass::sun_casters_key`).
+    pub models_seen: Option<u64>,
     /// Bumped when the texture is made again (the light group follows).
     pub bind_version: u64,
     /// Bumped when what the map holds changes (the view key).
@@ -75,6 +79,17 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
+}
+
+/// Whether a box about `centre` may show in the map drawn with `frame`: it
+/// lies over the frame's square, seen from the sun.
+pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
+    (0..2).all(|r| {
+        let at: f32 = (0..3).map(|c| frame[c * 4 + r] * centre[c]).sum::<f32>() + frame[12 + r];
+        let far: f32 = (0..3).map(|c| (frame[c * 4 + r] * half[c]).abs()).sum();
+        // (A little over, for the rounding; what is no number may.)
+        !(at.abs() - far > 1.001)
+    })
 }
 
 impl SunMap {
@@ -188,6 +203,7 @@ impl SunMap {
             frame_box: None,
             frame: None,
             drawn: None,
+            models_seen: None,
             bind_version: 0,
             version: 0,
         }
@@ -206,10 +222,10 @@ impl SunMap {
         }
     }
 
-    /// Draw the map's brushes when the casters, the sun or its frame
-    /// changed (`models`: the models pass's key). Whether it was drawn
-    /// again: the models' meshes then go over it (`draw_sun_casters`).
-    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer, models: u64) -> bool {
+    /// Draw the map's brushes when a caster it holds, the sun or its frame
+    /// changed (`models`: whether a model did). Whether it was drawn again:
+    /// the models' meshes then go over it (`draw_sun_casters`).
+    pub fn prepare(&mut self, enc: &mut wgpu::CommandEncoder, pool: &CasterPool, pool_buf: &wgpu::Buffer, models: bool) -> bool {
         let (Some(want), Some(frame)) = (self.want, self.frame) else {
             self.drawn = None;
             return false;
@@ -220,16 +236,22 @@ impl SunMap {
             self.bind_version += 1;
             self.drawn = None;
         }
-        let key = (pool.version, frame.matrix.map(f32::to_bits), want.size, models);
-        if self.drawn == Some(key) {
-            return false;
+        let key = (frame.matrix.map(f32::to_bits), want.size);
+        let version = pool.changes.version();
+        if let Some((_, seen)) = self.drawn.as_mut().filter(|d| d.0 == key && !models) {
+            let holds = |m: &Moved| {
+                let centre = std::array::from_fn(|i| (m.lo[i] + m.hi[i]) * 0.5);
+                let half = std::array::from_fn(|i| (m.hi[i] - m.lo[i]) * 0.5);
+                reaches(&frame.matrix, centre, half)
+            };
+            if pool.changes.since(*seen).is_some_and(|moved| !moved.iter().any(holds)) {
+                *seen = version;
+                return false;
+            }
         }
-        self.drawn = Some(key);
+        self.drawn = Some((key, version));
         self.version += 1;
         self.queue.write_buffer(&self.ubuf, 0, bytemuck::cast_slice(&frame.matrix));
-        // A model's entry in the pool is its marker box (the lamps' maps);
-        // the sun takes its mesh instead.
-        let brushes: Vec<_> = pool.entries.iter().filter(|(_, e)| !e.model).map(|(k, _)| *k).collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun shadow"),
             color_attachments: &[],
@@ -240,15 +262,14 @@ impl SunMap {
             }),
             ..Default::default()
         });
-        if pool.data.is_empty() || brushes.is_empty() {
+        if pool.data.is_empty() {
             return true;
         }
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, pool_buf.slice(..));
         pass.set_pipeline(&self.brush_pipe);
-        for r in pool.runs(&brushes) {
-            pass.draw(r, 0..1);
-        }
+        // (Every caster; the spans none has are triangles of no size.)
+        pass.draw(0..pool.data.len() as u32, 0..1);
         true
     }
 

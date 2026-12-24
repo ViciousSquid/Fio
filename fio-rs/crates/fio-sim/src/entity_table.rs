@@ -1060,7 +1060,9 @@ impl EntityTable {
         match session.map(|s| s.gameplay.state.rotations.items()) {
             Some(items) if !items.is_empty() => {
                 for item in items {
-                    if let Some(row) = things.row(item.handle) {
+                    // (One that is hidden is turned when it shows.)
+                    let row = things.row(item.handle);
+                    if let Some(row) = row.filter(|&row| !self.hidden[row]) {
                         self.turn_row(world, row, item.turn());
                     }
                     self.turned.push(item.handle);

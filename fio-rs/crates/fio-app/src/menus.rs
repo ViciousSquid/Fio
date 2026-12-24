@@ -1602,13 +1602,7 @@ mod tests {
             (far(&a), a.ui.view_distance.limit()),
             (vec![true; 3], Some(1024.0))
         );
-        assert_eq!(
-            (
-                a.scene.triangle_count(),
-                a.scene.lights.iter().flatten().count()
-            ),
-            (0, 0)
-        );
+        assert_eq!((a.scene.triangle_count(), a.scene.lights.len()), (0, 0));
         let whole = a.scene.view_2d(0);
         assert!(!whole.0.is_empty(), "the 2D views show it all");
         // The camera brings it in.
@@ -1617,7 +1611,7 @@ mod tests {
         let shown = a.scene.triangle_count();
         assert_eq!(far(&a), [false; 3]);
         assert!(shown > 0 && a.scene.view_2d(0) == whole);
-        assert_eq!(a.scene.lights.iter().flatten().count(), 3);
+        assert_eq!(a.scene.lights.len(), 3);
         // Off: all of it, from anywhere.
         a.cam.pos = [90_000.0, 100.0, 0.0];
         a.run(A::EditorStreaming(false));

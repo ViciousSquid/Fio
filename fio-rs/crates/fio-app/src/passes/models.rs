@@ -7,9 +7,10 @@
 //! The data is `fio_app::models` (made only when the entity table or a
 //! model changed). Here, each frame: a model loaded since is uploaded once
 //! (its own vertex buffer; the CPU copy is dropped), the materials when
-//! they grew, and the instances -- all of them when the runs were re-made,
+//! they grew, and the instances -- all of them when all were planned again,
 //! else only those rewritten (coalesced ranges). An idle frame uploads
-//! nothing.
+//! nothing. Which instances are within the view distance is found once a
+//! view ([`Near`]), and again only when its eye or an instance moved.
 //!
 //! Classic shades as `lit.frag` / `textured.frag` (the instanced
 //! variants): `(0.1 + ambient) * base` plus the lamps and light volumes as
@@ -28,10 +29,12 @@
 //! are (alpha = its reflectance); their clear groups stay at `Opaque`.
 
 use super::{Build, ScenePass, Stage, Sync, View};
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use fio_app::brush_shapes::Display;
-use fio_app::models::{GpuMaterial, ModelInstance, Run, EDITOR, FADING};
+use fio_app::models::{GpuMaterial, Kind, ModelInstance, Run, EDITOR, FADING};
+use fio_world::change_log::ChangeLog;
 
 pub struct Models {
     /// [classic, hd] x [opaque (depth writes), blended (none)]; Advanced's
@@ -49,19 +52,47 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
-    /// Each mesh's sphere ([`ball_of`]) and each instance's matrix: what is
-    /// within the view distance ([`near_runs`]).
+    /// Each mesh's sphere ([`ball_of`]) and each instance's, in the world:
+    /// what is within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
-    places: Vec<[[f32; 4]; 4]>,
-    /// `Models::monsters`.
-    monsters: Vec<bool>,
+    places: Vec<[f32; 4]>,
+    near: Near,
+    /// Instances moved, for the sun's map: where they were and are, each
+    /// with a version ([`ScenePass::sun_casters_moved`]).
+    sun: ChangeLog<[u32; 4]>,
+    /// `Models::kinds`.
+    kinds: Vec<Kind>,
     /// The runs as last taken (a copy: the pass draws from it).
     runs: Vec<Run>,
     seen_plan: Option<u64>,
+    seen_runs: u64,
     seen_materials: Option<u64>,
     /// Bumped by every upload; the redraw key.
     key: u64,
 }
+
+/// What the last views drawn have within their view distance.
+#[derive(Default)]
+struct Near {
+    views: Vec<NearView>,
+}
+
+/// One view's: of the runs in turn, the ranges of instances to draw.
+struct NearView {
+    /// The eye and view distance, whether monsters are left out (a probe's),
+    /// and the instances' version.
+    of: ([u32; 4], bool, u64),
+    /// Each run's ranges, in `ranges`.
+    runs: Vec<Range<usize>>,
+    ranges: Vec<Range<u32>>,
+}
+
+/// Instances changed this near each other are written in one go, with those
+/// between: a write is dearer than the bytes it carries.
+const NEXT_TO: u32 = 16;
+
+/// As many views as a frame draws, or thereabouts.
+const NEAR_VIEWS: usize = 8;
 
 const INSTANCE_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
@@ -210,11 +241,31 @@ impl Models {
             meshes: Vec::new(),
             balls: Vec::new(),
             places: Vec::new(),
-            monsters: Vec::new(),
+            near: Near::default(),
+            sun: ChangeLog::default(),
+            kinds: Vec::new(),
             runs: Vec::new(),
             seen_plan: None,
+            seen_runs: 0,
             seen_materials: None,
             key: 0,
+        }
+    }
+
+    fn near_key(&self, view: &View<'_>) -> ([u32; 4], bool, u64) {
+        let [x, y, z] = view.cam.pos;
+        ([x, y, z, view.far].map(f32::to_bits), view.probe, self.key)
+    }
+
+    /// Take instance `i` as `models` has it: its sphere, and where it was and
+    /// is for the sun's map.
+    fn place(&mut self, i: usize, models: &fio_app::models::Models) {
+        self.kinds[i] = models.kinds[i];
+        let ball = self.balls.get(self.kinds[i].model as usize).copied().unwrap_or_default();
+        let now = placed(&models.instances[i].model, ball);
+        let was = std::mem::replace(&mut self.places[i], now);
+        for sphere in [was, now] {
+            self.sun.note(sphere.map(f32::to_bits));
         }
     }
 
@@ -222,8 +273,8 @@ impl Models {
     /// groups (`opaque`), its clear ones (`clear`), or both.
     fn draw_runs(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>, fading: bool, opaque: bool, clear: bool) {
         let pipes = &self.pipes[usize::from(view.hd)];
-        let [x, y, z] = view.cam.pos;
-        let eye = [x, y, z, view.far];
+        let of = self.near_key(view);
+        let Some(near) = self.near.views.iter().find(|n| n.of == of) else { return };
         let mut bound: Option<usize> = None;
         // Wireframe: one pipeline for every group, writing depth.
         let wire = (view.display == Display::Wireframe).then(|| {
@@ -232,15 +283,12 @@ impl Models {
         });
         pass.set_bind_group(3, &self.mat_bind, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
-        for run in self.runs.iter().filter(|r| (r.class == FADING) == fading && !(view.probe && r.class == EDITOR)) {
+        for (run, ranges) in self.runs.iter().zip(&near.runs) {
+            if (run.class == FADING) != fading || ranges.is_empty() {
+                continue;
+            }
             let Some(Some(buf)) = self.meshes.get(run.model as usize) else { continue };
             pass.set_vertex_buffer(0, buf.slice(..));
-            // The instances within the view distance, in runs.
-            let mut near = near_runs(&self.places, self.balls[run.model as usize], run.instances.clone(), eye);
-            if view.probe {
-                let still = |i: &u32| !self.monsters.get(*i as usize).is_some_and(|m| *m);
-                near = near.into_iter().flatten().filter(still).map(|i| i..i + 1).collect();
-            }
             // Opaque groups, then the clear ones blended over them (a
             // fading row: everything blended).
             for (range, blended, wanted) in [(&run.opaque, fading, opaque), (&run.clear, true, clear)] {
@@ -252,7 +300,7 @@ impl Models {
                     pass.set_pipeline(wire.unwrap_or(&pipes[p]));
                     bound = Some(p);
                 }
-                for n in &near {
+                for n in &near.ranges[ranges.clone()] {
                     pass.draw(range.clone(), n.clone());
                 }
             }
@@ -274,26 +322,30 @@ fn ball_of(v: &[fio_app::model_obj::ModelVertex]) -> [f32; 4] {
     [c[0], c[1], c[2], r2.sqrt()]
 }
 
-/// The parts of `instances` whose model (`ball`, placed by its matrix) has
-/// anything within the view distance `eye[3]` of the camera.
-fn near_runs(places: &[[[f32; 4]; 4]], ball: [f32; 4], instances: std::ops::Range<u32>, eye: [f32; 4]) -> Vec<std::ops::Range<u32>> {
-    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+/// A model's sphere `ball` where the matrix `m` places it.
+fn placed(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
+    let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
+    // The most the matrix can stretch it (its columns' lengths, summed
+    // in squares: never less than the true stretch).
+    let grow = (0..3).map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>()).sum::<f32>().sqrt();
+    [at(0), at(1), at(2), ball[3] * grow]
+}
+
+/// The parts of `instances` whose sphere (`places`) has anything within the
+/// view distance `eye[3]` of the camera, less those `leave` names, onto `out`.
+fn near_runs(places: &[[f32; 4]], instances: Range<u32>, eye: [f32; 4], leave: impl Fn(u32) -> bool, out: &mut Vec<Range<u32>>) {
+    let first = out.len();
     for i in instances {
-        let m = &places[i as usize];
-        let at = |k: usize| m[0][k] * ball[0] + m[1][k] * ball[1] + m[2][k] * ball[2] + m[3][k];
-        // The most the matrix can stretch it (its columns' lengths, summed
-        // in squares: never less than the true stretch).
-        let grow = (0..3).map(|c| (0..3).map(|k| m[c][k] * m[c][k]).sum::<f32>()).sum::<f32>().sqrt();
-        let d = (0..3).map(|k| (at(k) - eye[k]).powi(2)).sum::<f32>().sqrt();
-        if d - ball[3] * grow > eye[3] {
+        let b = &places[i as usize];
+        let d = (0..3).map(|k| (b[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
+        if d - b[3] > eye[3] || leave(i) {
             continue;
         }
-        match out.last_mut() {
+        match out[first..].last_mut() {
             Some(r) if r.end == i => r.end = i + 1,
             _ => out.push(i..i + 1),
         }
     }
-    out
 }
 
 impl ScenePass for Models {
@@ -303,8 +355,13 @@ impl ScenePass for Models {
 
     fn sync(&mut self, s: &mut Sync<'_>) {
         let Some(models) = s.scene.models.as_mut() else { return };
-        // Models loaded since: uploaded once each.
-        for run in &models.runs {
+        // Models loaded since: uploaded once each. (Runs come with them.)
+        let runs = if self.seen_plan == Some(models.plan_version) && self.seen_runs == models.runs_version {
+            &[][..]
+        } else {
+            &models.runs[..]
+        };
+        for run in runs {
             let id = run.model as usize;
             if self.meshes.len() <= id {
                 self.meshes.resize_with(id + 1, || None);
@@ -353,9 +410,15 @@ impl ScenePass for Models {
             // The runs were re-made: every instance.
             self.seen_plan = Some(models.plan_version);
             self.runs.clone_from(&models.runs);
-            self.monsters.clone_from(&models.monsters);
+            self.seen_runs = models.runs_version;
+            self.kinds.clear();
+            self.kinds.resize(models.instances.len(), Kind::default());
             self.places.clear();
-            self.places.extend(models.instances.iter().map(|i| i.model));
+            self.places.resize(models.instances.len(), [0.0; 4]);
+            for i in 0..models.instances.len() {
+                self.place(i, models);
+            }
+            self.sun.all();
             let data: &[u8] = bytemuck::cast_slice(&models.instances);
             if data.len() as u64 > self.inst_buf.size() {
                 self.inst_buf = instances(s.device, (data.len() as u64).next_power_of_two());
@@ -366,30 +429,70 @@ impl ScenePass for Models {
             }
             models.dirty.clear();
             self.key += 1;
-        } else if !models.dirty.is_empty() {
+        } else if self.seen_runs != models.runs_version || !models.dirty.is_empty() {
+            if self.seen_runs != models.runs_version {
+                self.seen_runs = models.runs_version;
+                self.runs.clone_from(&models.runs);
+                self.kinds.resize(models.instances.len(), Kind::default());
+                self.places.resize(models.instances.len(), [0.0; 4]);
+                // (What left a run casts no more, and is in no list.)
+                self.sun.all();
+            }
+            let need = (models.instances.len() * size) as u64;
+            if need > self.inst_buf.size() {
+                self.inst_buf = instances(s.device, need.next_power_of_two());
+                models.dirty.clear();
+                models.dirty.extend(0..models.instances.len() as u32);
+            }
             // Only the instances rewritten, in coalesced ranges.
             let mut dirty = std::mem::take(&mut models.dirty);
             dirty.sort_unstable();
             dirty.dedup();
+            for &k in &dirty {
+                self.place(k as usize, models);
+            }
             let mut i = 0;
             while i < dirty.len() {
                 let mut j = i + 1;
-                while j < dirty.len() && dirty[j] == dirty[j - 1] + 1 {
+                while j < dirty.len() && dirty[j] - dirty[j - 1] <= NEXT_TO {
                     j += 1;
                 }
                 let (a, b) = (dirty[i] as usize, dirty[j - 1] as usize + 1);
                 let data: &[u8] = bytemuck::cast_slice(&models.instances[a..b]);
                 s.queue.write_buffer(&self.inst_buf, (a * size) as u64, data);
-                for k in a..b {
-                    self.places[k] = models.instances[k].model;
-                }
                 s.uploaded += data.len();
                 i = j;
             }
             dirty.clear();
             models.dirty = dirty;
+            self.sun.trim(0);
             self.key += 1;
         }
+    }
+
+    /// What of each run is within the view distance, once for the stages the
+    /// view is drawn in; kept while the eye and every instance stand.
+    fn prepare(&mut self, _enc: &mut wgpu::CommandEncoder, view: &View<'_>) {
+        let of = self.near_key(view);
+        let views = &mut self.near.views;
+        views.retain(|n| n.of.2 == of.2);
+        if views.iter().any(|n| n.of == of) {
+            return;
+        }
+        if views.len() == NEAR_VIEWS {
+            views.remove(0);
+        }
+        let [x, y, z] = view.cam.pos;
+        let mut near = NearView { of, runs: Vec::with_capacity(self.runs.len()), ranges: Vec::new() };
+        for run in &self.runs {
+            let first = near.ranges.len();
+            if !(view.probe && run.class == EDITOR) {
+                let leave = |i: u32| view.probe && self.kinds[i as usize].monster;
+                near_runs(&self.places, run.instances.clone(), [x, y, z, view.far], leave, &mut near.ranges);
+            }
+            near.runs.push(first..near.ranges.len());
+        }
+        views.push(near);
     }
 
     fn key(&self) -> u64 {
@@ -408,7 +511,16 @@ impl ScenePass for Models {
     }
 
     fn sun_casters_key(&self) -> u64 {
-        self.key
+        self.sun.version()
+    }
+
+    fn sun_casters_moved(&self, since: u64, frame: &[f32; 16]) -> bool {
+        self.sun.since(since).is_none_or(|spheres| {
+            spheres.iter().any(|s| {
+                let [x, y, z, r] = s.map(f32::from_bits);
+                super::sun_map::reaches(frame, [x, y, z], [r; 3])
+            })
+        })
     }
 
     fn stages(&self) -> &'static [Stage] {
@@ -717,11 +829,18 @@ mod tests {
         // Scaled by two, along x: the ball (radius 5, centred 10 along) is
         // 20 along from its origin and 10 across at least.
         let at = |x: f32| [[2.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [x, 0.0, 0.0, 1.0]];
-        let places: Vec<_> = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(at).to_vec();
         let ball = [10.0, 0.0, 0.0, 5.0];
+        let places = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(|x| placed(&at(x), ball));
         let eye = [0.0, 0.0, 0.0, 1000.0];
-        assert_eq!(near_runs(&places, ball, 0..6, eye), [0..4, 5..6]);
-        assert_eq!(near_runs(&places, ball, 4..5, eye), []);
-        assert_eq!(near_runs(&places, ball, 4..5, [1100.0, 0.0, 0.0, 1000.0]), [4..5]);
+        let near = |instances, eye, leave: &dyn Fn(u32) -> bool| {
+            let mut out = Vec::new();
+            near_runs(&places, instances, eye, leave, &mut out);
+            out
+        };
+        let none = |_| false;
+        assert_eq!(near(0..6, eye, &none), [0..4, 5..6]);
+        assert_eq!(near(4..5, eye, &none), []);
+        assert_eq!(near(4..5, [1100.0, 0.0, 0.0, 1000.0], &none), [4..5]);
+        assert_eq!(near(0..6, eye, &|i| i == 1), [0..1, 2..4, 5..6]);
     }
 }

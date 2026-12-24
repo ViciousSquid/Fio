@@ -451,6 +451,12 @@ pub trait ScenePass: Send {
         0
     }
 
+    /// Whether any of it that moved since the key was `since` shows in the
+    /// sun's map drawn with the matrix `frame`.
+    fn sun_casters_moved(&self, _since: u64, _frame: &[f32; 16]) -> bool {
+        false
+    }
+
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).
     /// Asked once a drawn view, before `prepare`; nothing, the default.
