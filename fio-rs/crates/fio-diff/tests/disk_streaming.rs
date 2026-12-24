@@ -693,6 +693,146 @@ fn a_walk_and_a_jump_are_the_same_from_the_disk() {
     assert!(c.waits > 0, "a jump has to wait: {c:?}");
 }
 
+/// Five clearings nine thousand units apart, each with a hundred plain
+/// brushes and lights. The player starts in the first, whose trigger leads to
+/// the second; the second's portal leads to the third.
+fn far_places() -> Value {
+    let (mut brushes, mut things) = (Vec::new(), Vec::new());
+    for k in 0..5 {
+        let x = k as f64 * 9000.0;
+        brushes.push(format!(
+            r#"{{"id":"floor-{k}","pos":[{x:?},-8.0,0.0],"size":[1024.0,16.0,1024.0]}}"#
+        ));
+        for i in 0..100 {
+            let (dx, dz) = (
+                (i % 10) as f64 * 50.0 - 225.0,
+                (i / 10) as f64 * 50.0 - 225.0,
+            );
+            brushes.push(format!(
+                r#"{{"id":"b-{k}-{i}","pos":[{:?},300.0,{dz:?}],"size":[16.0,16.0,16.0]}}"#,
+                x + dx
+            ));
+            things.push(format!(
+                r#"{{"type":"light","pos":[{:?},200.0,{dz:?}],"properties":{{"type":"light","id":"l-{k}-{i}","name":"L{k}_{i}","radius":64}}}}"#,
+                x + dx
+            ));
+        }
+    }
+    brushes.push(
+        r#"{"id":"gate","pos":[300.0,64.0,0.0],"size":[100.0,128.0,100.0],"name":"Gate","is_trigger":true,"trigger_type":"Multiple","trigger_action":"teleport","target_node":"There","trigger_poll_interval":0.25}"#
+            .into(),
+    );
+    things.push(r#"{"type":"playerstart","pos":[0.0,40.0,0.0],"properties":{"type":"playerstart","name":"Start","id":"start","primary":true}}"#.into());
+    things.push(r#"{"type":"pathnode","pos":[9000.0,40.0,0.0],"properties":{"type":"pathnode","name":"There","id":"there"}}"#.into());
+    things.push(r#"{"type":"BigWorld","pos":[0.0,0.0,0.0],"properties":{"type":"BigWorld","name":"BW","id":"bw"}}"#.into());
+    for (name, x, to) in [("P1", 9300.0, "P2"), ("P2", 18000.0, "P1")] {
+        things.push(format!(
+            r#"{{"type":"portal","pos":[{x:?},128.0,400.0],"properties":{{"type":"portal","name":"{name}","id":"{name}","portal_target":"{to}","width":100,"height":200,"active":true}}}}"#
+        ));
+    }
+    parse(&format!(
+        r#"{{"version":5,"mass_unit":"kg","brushes":[{}],"things":[{}]}}"#,
+        brushes.join(","),
+        things.join(",")
+    ))
+}
+
+/// Where a player may be put at any time is read before they are: a respawn,
+/// a teleport trigger and a portal wait for no disk, however slow. A jump
+/// nobody could tell of does, and all of it is the same as from memory.
+#[test]
+fn the_places_a_player_may_be_put_are_read_ahead() {
+    let doc = far_places();
+    let slow = options(|o| o.store.read_delay = Duration::from_millis(40));
+    let mut b = Play::on_disk(&doc, &slow);
+    let mut a = Play::new(&doc);
+    let to = |put: [f32; 3]| Step {
+        put: Some(put),
+        ..Default::default()
+    };
+    let rest = |a: &mut Play, b: &mut Play, at: &str| {
+        for t in 0..400 {
+            a.step(&Step::default());
+            b.step(&Step::default());
+            same(&format!("{at}, then {t}"), a, b);
+            std::thread::sleep(Duration::from_millis(1));
+            if t > 20 && b.session.paging_settled() {
+                return;
+            }
+        }
+        panic!("{at}: never settled");
+    };
+    let put = |a: &mut Play, b: &mut Play, at: &str, step: &Step, waits: bool| {
+        let (was, x) = (b.counts(), a.session.players.body.pos.x);
+        // (A trigger looks who is in it a few times a second.)
+        for _ in 0..30 {
+            a.step(step);
+            b.step(step);
+            if (a.session.players.body.pos.x - x).abs() > 4000.0 {
+                break;
+            }
+        }
+        let here = a.session.players.body.pos.x;
+        assert!((here - x).abs() > 4000.0, "{at}: from {x} to {here}");
+        same(at, a, b);
+        assert_eq!(
+            b.counts().waits > was.waits,
+            waits,
+            "{at}: {:?}",
+            b.counts()
+        );
+        rest(a, b, at);
+    };
+    let at_first = |a: &mut Play, b: &mut Play| {
+        for _ in 0..60 {
+            a.step(&Step::default());
+            b.step(&Step::default());
+        }
+        assert!(b.counts().away > 500, "{:?}", b.counts());
+    };
+    at_first(&mut a, &mut b);
+    // Into the trigger: it leads to the second clearing.
+    put(&mut a, &mut b, "a trigger", &to([300.0, 40.0, 0.0]), false);
+    // Where the portal beside it leads.
+    put(
+        &mut a,
+        &mut b,
+        "a portal",
+        &to([18000.0, 40.0, 350.0]),
+        false,
+    );
+    put(&mut a, &mut b, "anywhere", &to([36000.0, 40.0, 0.0]), true);
+    // Dead, and then alive again where the player began.
+    for p in [&mut a, &mut b] {
+        p.session.players[0].vitals.dead = true;
+    }
+    rest(&mut a, &mut b, "dead");
+    for p in [&mut a, &mut b] {
+        assert!(p.session.respawn_player(&p.world, 0, None));
+    }
+    let was = b.counts().waits;
+    a.step(&Step::default());
+    b.step(&Step::default());
+    same("a respawn", &mut a, &mut b);
+    assert_eq!(b.counts().waits, was, "a respawn: {:?}", b.counts());
+    assert!(a.session.players.body.pos.x.abs() < 100.0);
+    // Over the edge of the last clearing, and down to where a fall ends.
+    put(&mut a, &mut b, "off", &to([36000.0, 40.0, 700.0]), true);
+    let was = b.counts().waits;
+    for t in 0.. {
+        assert!(t < 600, "it fell for good");
+        a.step(&Step::default());
+        b.step(&Step::default());
+        same(&format!("falling {t}"), &mut a, &mut b);
+        std::thread::sleep(Duration::from_millis(3));
+        if a.session.players.body.pos.x < 100.0 {
+            break;
+        }
+    }
+    assert_eq!(b.counts().waits, was, "a fall: {:?}", b.counts());
+    same_whole("the end", &mut a, &mut b);
+}
+
 #[test]
 fn neither_cores_nor_a_slow_disk_show() {
     let doc = hard_map();
@@ -795,9 +935,8 @@ fn damaged_in_play(tag: &str, open: impl Fn(&mut Value)) {
                 .unwrap_or(a)
                 .get("id")
                 .and_then(Value::as_str);
-            // What has no id cannot be found in the file, and one of two
-            // with the same id may get the other's record.
-            if !matches!(id, None | Some("same" | "far-12")) {
+            // What has no id cannot be found in the file.
+            if id.is_some() {
                 assert_eq!(a, b);
             }
         }

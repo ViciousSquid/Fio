@@ -59,9 +59,9 @@ struct Volume {
 
 pub struct FogVolumes {
     /// `[classic, hd]`, as every pair here.
-    standard: [wgpu::RenderPipeline; 2],
-    volumetric: [wgpu::RenderPipeline; 2],
-    bake: wgpu::RenderPipeline,
+    standard: [crate::later::RenderPipeline; 2],
+    volumetric: [crate::later::RenderPipeline; 2],
+    bake: crate::later::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     bake_layout: wgpu::BindGroupLayout,
     bake_bind: Option<wgpu::BindGroup>,
@@ -218,10 +218,10 @@ impl FogVolumes {
         over.depth_compare = Some(wgpu::CompareFunction::Always);
         let pipe = |fs: &str, format: wgpu::TextureFormat| {
             b.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                     label: Some("fog volume"),
                     layout: Some(&pl),
-                    vertex: wgpu::VertexState {
+                    vertex: crate::later::VertexState {
                         module: &module,
                         entry_point: Some("fog_vs"),
                         compilation_options: Default::default(),
@@ -231,7 +231,7 @@ impl FogVolumes {
                             attributes: &wgpu::vertex_attr_array![0 => Float32x3],
                         })],
                     },
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: Some(crate::later::FragmentState {
                         module: &module,
                         entry_point: Some(fs),
                         compilation_options: Default::default(),
@@ -255,16 +255,16 @@ impl FogVolumes {
         let bake_pl = b.layout("fog bake", &[&bake_layout]);
         let bake = b
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("fog bake"),
                 layout: Some(&bake_pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &bake_module,
                     entry_point: Some("fog_bake_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &bake_module,
                     entry_point: Some("fog_bake_fs"),
                     compilation_options: Default::default(),

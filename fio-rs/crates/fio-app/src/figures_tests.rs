@@ -34,7 +34,7 @@ impl Stage {
         let dir = std::env::temp_dir().join(format!("fio-figures-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("maps")).unwrap();
-        let Some(mut gfx) = Gfx::on(wgpu::Instance::default(), None, (320, 200).into()) else {
+        let Some(mut gfx) = Gfx::windowless(320, 200) else {
             eprintln!("no wgpu adapter here: the figures are not measured");
             return None;
         };

@@ -13,6 +13,7 @@
 
 pub mod change_log;
 pub mod fasthash;
+mod filed;
 pub mod ids;
 pub mod journal;
 pub mod kind;

@@ -23,7 +23,7 @@ use fio_world::journal;
 /// `brush_groups.GROUP_KEY`.
 pub(crate) const GROUP_KEY: &str = "brush_group";
 use fio_world::{Handle, ObjectRef, World};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use std::path::{Path, PathBuf};
 
@@ -260,6 +260,7 @@ impl Editor {
     /// Bring the bounds index up to date (call once per frame in an app).
     pub fn refresh_bounds(&mut self) {
         self.bounds.refresh(&mut self.world);
+        self.bounds.refresh_things(&mut self.world, &self.shapes);
     }
 
     /// Bring the collision grid's per-brush data up to date: the brushes
@@ -905,34 +906,85 @@ impl Editor {
     }
 
     pub(crate) fn remove_obj(&mut self, o: ObjectRef) -> bool {
-        match o {
-            ObjectRef::Brush(h) => {
-                let Some(row) = self.world.brushes.row(h) else {
-                    return false;
-                };
-                self.in_step();
-                let rec = self.world.remove_brush(h).unwrap();
-                self.log(Change::Remove {
-                    kind: Kind::Brush,
-                    row,
-                    rec,
-                });
-            }
-            ObjectRef::Thing(h) => {
-                let Some(row) = self.world.things.row(h) else {
-                    return false;
-                };
-                self.in_step();
-                let rec = self.world.remove_thing(h).unwrap();
-                self.log(Change::Remove {
-                    kind: Kind::Thing,
-                    row,
-                    rec,
-                });
+        self.remove_objs(&[o]) == 1
+    }
+
+    /// Remove `objs` one after another (what the step says), those of one
+    /// kind that follow each other in one pass over the store. How many
+    /// there were.
+    pub(crate) fn remove_objs(&mut self, objs: &[ObjectRef]) -> usize {
+        self.in_step();
+        let mut n = 0;
+        for run in objs
+            .chunk_by(|a, b| matches!(a, ObjectRef::Brush(_)) == matches!(b, ObjectRef::Brush(_)))
+        {
+            let hs: Vec<Handle> = run
+                .iter()
+                .map(|o| match *o {
+                    ObjectRef::Brush(h) | ObjectRef::Thing(h) => h,
+                })
+                .collect();
+            let (kind, gone) = match run[0] {
+                ObjectRef::Brush(_) => (Kind::Brush, self.world.remove_brushes(&hs)),
+                ObjectRef::Thing(_) => (Kind::Thing, self.world.remove_things(&hs)),
+            };
+            n += gone.len();
+            for (row, rec) in gone {
+                self.log(Change::Remove { kind, row, rec });
             }
         }
-        self.selection.retain(|s| *s != o);
-        true
+        if n > 0 && !self.selection.is_empty() {
+            let gone: HashSet<&ObjectRef> = objs.iter().collect();
+            self.selection.retain(|o| !gone.contains(o));
+        }
+        n
+    }
+
+    /// `changes` in the order given. Objects of one kind that come, or go,
+    /// one after another do so in one pass over the store.
+    fn apply_changes(&mut self, changes: &[&Change], forward: bool) {
+        // Whether it comes, of which kind, and where.
+        let moves = |c: &Change| match c {
+            Change::Insert { kind, row, .. } => Some((forward, *kind, *row)),
+            Change::Remove { kind, row, .. } => Some((!forward, *kind, *row)),
+            _ => None,
+        };
+        let sort = |c: &Change| moves(c).map(|(comes, kind, _)| (comes, kind));
+        for run in changes.chunk_by(|a, b| sort(a).is_some() && sort(a) == sort(b)) {
+            let Some((comes, kind)) = sort(run[0]).filter(|_| run.len() > 1) else {
+                run.iter().for_each(|c| self.apply_change(c, forward));
+                continue;
+            };
+            if comes {
+                let recs = run.iter().filter_map(|c| match c {
+                    Change::Insert { row, rec, .. } | Change::Remove { row, rec, .. } => {
+                        Some((*row, rec))
+                    }
+                    _ => None,
+                });
+                match kind {
+                    Kind::Brush => {
+                        let recs = recs.map(|(row, rec)| (row, rec.clone())).collect();
+                        self.world.insert_brushes_at(recs);
+                    }
+                    Kind::Thing => {
+                        self.world
+                            .insert_thing_records_at(&recs.collect::<Vec<_>>());
+                    }
+                }
+            } else {
+                let rows = run.iter().filter_map(|c| moves(c)).map(|m| m.2);
+                match kind {
+                    Kind::Brush => {
+                        self.world.remove_brushes(&self.world.brushes_in_turn(rows));
+                    }
+                    Kind::Thing => {
+                        self.world.remove_things(&self.world.things_in_turn(rows));
+                    }
+                }
+            }
+            self.revision += run.len() as u64;
+        }
     }
 
     fn apply_change(&mut self, c: &Change, forward: bool) {
@@ -1004,9 +1056,7 @@ impl Editor {
         };
         // The redo entry is the scene as it is now, selection included.
         step.sel_after = self.selection_entries_raw();
-        for c in step.changes.iter().rev() {
-            self.apply_change(c, false);
-        }
+        self.apply_changes(&step.changes.iter().rev().collect::<Vec<_>>(), false);
         self.selection.clear();
         self.restore_selection(&step.sel_before);
         self.history.redo.push(step);
@@ -1020,9 +1070,7 @@ impl Editor {
         let Some(step) = self.history.redo.pop() else {
             return false;
         };
-        for c in step.changes.iter() {
-            self.apply_change(c, true);
-        }
+        self.apply_changes(&step.changes.iter().collect::<Vec<_>>(), true);
         self.restore_selection(&step.sel_after);
         self.history.undo.push_back(step);
         self.prune_components();
@@ -1063,12 +1111,10 @@ impl Editor {
 
     /// `set_selected_objects` (takes no undo step).
     pub fn set_selection(&mut self, objs: impl IntoIterator<Item = ObjectRef>) {
+        let mut seen = HashSet::new();
         self.selection.clear();
-        for o in objs {
-            if !self.selection.contains(&o) {
-                self.selection.push(o);
-            }
-        }
+        self.selection
+            .extend(objs.into_iter().filter(|o| seen.insert(*o)));
         self.prune_selection();
     }
 
@@ -1121,7 +1167,7 @@ impl Editor {
         self.selection_entries_raw()
     }
 
-    /// `_restore_selection`: by id (the first object holding it), else by row.
+    /// `_restore_selection`: by id, else by row.
     pub fn restore_selection(&mut self, entries: &[SelEntry]) {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
@@ -1129,22 +1175,10 @@ impl Editor {
             let by_id = if e.id.is_empty() {
                 None
             } else {
-                match e.kind {
-                    Kind::Brush => self
-                        .world
-                        .brushes
-                        .ids
-                        .iter()
-                        .position(|x| **x == *e.id)
-                        .map(|r| ObjectRef::Brush(self.world.brushes.handle(r))),
-                    Kind::Thing => self
-                        .world
-                        .things
-                        .ids
-                        .iter()
-                        .position(|x| **x == *e.id)
-                        .map(|r| ObjectRef::Thing(self.world.things.handle(r))),
-                }
+                self.world.lookup_id(&e.id).filter(|o| match o {
+                    ObjectRef::Brush(_) => e.kind == Kind::Brush,
+                    ObjectRef::Thing(_) => e.kind == Kind::Thing,
+                })
             };
             let found = by_id.or_else(|| match e.kind {
                 Kind::Brush => (e.row < self.world.brushes.len())
@@ -1184,19 +1218,10 @@ impl Editor {
     }
 
     pub fn is_locked(&self, o: ObjectRef) -> bool {
+        let (b, t) = (&self.world.brushes, &self.world.things);
         match o {
-            ObjectRef::Brush(h) => self
-                .world
-                .brushes
-                .record(h)
-                .and_then(|r| r.get("lock"))
-                .is_some_and(Value::truthy),
-            ObjectRef::Thing(h) => self
-                .world
-                .things
-                .row(h)
-                .and_then(|r| self.world.things.props[r].get("lock"))
-                .is_some_and(Value::truthy),
+            ObjectRef::Brush(h) => b.row(h).is_some_and(|r| b.locked(r)),
+            ObjectRef::Thing(h) => t.row(h).is_some_and(|r| t.locked(r)),
         }
     }
 
@@ -1355,9 +1380,14 @@ impl Editor {
         }
         let mut seen: HashSet<ObjectRef> = out.iter().copied().collect();
         let w = &self.world;
-        let every = (0..w.brushes.len())
+        let rows = |of: &dyn Fn(&str) -> Vec<usize>| -> BTreeSet<usize> {
+            names.iter().flat_map(|n| of(n)).collect()
+        };
+        let brushes = rows(&|n| w.brushes.grouped(n)).into_iter();
+        let things = rows(&|n| w.things.grouped(n)).into_iter();
+        let every = brushes
             .map(|r| ObjectRef::Brush(w.brushes.handle(r)))
-            .chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r))));
+            .chain(things.map(|r| ObjectRef::Thing(w.things.handle(r))));
         for o in every {
             if !seen.contains(&o) && names.contains(&self.group_of(o)) {
                 seen.insert(o);
@@ -1529,12 +1559,7 @@ impl Editor {
         let primary_start = self.primary_start().map(ObjectRef::Thing);
         let sky = self.sky_image_path();
         let primary_deleted = primary_start.is_some_and(|p| self.selection.contains(&p));
-        let mut n = 0;
-        for o in self.selection.clone() {
-            if self.remove_obj(o) {
-                n += 1;
-            }
-        }
+        let n = self.remove_objs(&self.selection.clone());
         if primary_deleted {
             self.settle_player_starts();
             self.canonicalize_sky(Some(sky));
@@ -1602,16 +1627,20 @@ impl Editor {
         brushes.len() + things.len()
     }
 
-    /// `MainWindow._copy_name(base, taken)`.
-    pub fn copy_name(base: &str, taken: &mut HashSet<String>) -> String {
+    /// `MainWindow._copy_name(base, taken)`: taken is every name of the map.
+    pub fn copy_name(&self, base: &str) -> String {
         let mut name = format!("{base} (copy)");
         let mut counter = 2;
-        while taken.contains(&name) {
+        while self.name_taken(&name) {
             name = format!("{base} (copy {counter})");
             counter += 1;
         }
-        taken.insert(name.clone());
         name
+    }
+
+    /// Whether a brush or an entity has this name.
+    pub fn name_taken(&self, name: &str) -> bool {
+        !self.world.brushes.named(name).is_empty() || !self.world.things.named(name).is_empty()
     }
 
     /// Whether a copy of an entity of type `ty` is to be left out: the map
@@ -1649,7 +1678,6 @@ impl Editor {
             delta[a] = self.grid.value();
             delta[b] = self.grid.value();
         }
-        let mut taken = self.all_names();
         let mut clones = Vec::new();
         for src in sources {
             let new_obj = match src {
@@ -1658,7 +1686,7 @@ impl Editor {
                     rec.insert("id", Value::Str(self.new_id()));
                     if let Some(Value::Str(n)) = rec.get("name").cloned() {
                         if !n.is_empty() {
-                            rec.insert("name", Value::Str(Self::copy_name(&n, &mut taken)));
+                            rec.insert("name", Value::Str(self.copy_name(&n)));
                         }
                     }
                     let row = self.world.brushes.len();
@@ -1672,10 +1700,10 @@ impl Editor {
                     else {
                         continue;
                     };
-                    let dup = thing.duplicate(taken.iter(), &mut *self.cx.ids);
-                    if let Some(Value::Str(n)) = dup.properties.get("name") {
-                        taken.insert(n.clone());
-                    }
+                    let w = &self.world;
+                    let taken =
+                        |n: &str| !w.brushes.named(n).is_empty() || !w.things.named(n).is_empty();
+                    let dup = thing.duplicate_named(taken, &mut *self.cx.ids);
                     let Value::Object(m) = dup.to_dict() else {
                         continue;
                     };
@@ -1764,7 +1792,6 @@ impl Editor {
         self.begin("Paste");
         let g = self.grid.value();
         let delta = [g.clone(), Value::Float(0.0), g];
-        let mut taken = self.all_names();
         let mut out = Vec::new();
         for c in sources {
             match c {
@@ -1776,7 +1803,7 @@ impl Editor {
                         None => "Brush".into(),
                     };
                     if !base.is_empty() {
-                        rec.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                        rec.insert("name", Value::Str(self.copy_name(&base)));
                     }
                     if fio_geometry::brush::brush_has_geometry(&rec) {
                         let d =
@@ -1802,7 +1829,7 @@ impl Editor {
                             Some(other) => fio_entities::pyval::py_str(other),
                             None => "Entity".into(),
                         };
-                        p.insert("name", Value::Str(Self::copy_name(&base, &mut taken)));
+                        p.insert("name", Value::Str(self.copy_name(&base)));
                         p.remove("_io_connections");
                         p.remove("io_connections");
                     }
@@ -1841,6 +1868,15 @@ impl Editor {
         }
     }
 
+    /// Whether an object is in the group `name`.
+    fn group_taken(&self, name: &str) -> bool {
+        let w = &self.world;
+        let brush = |r| self.group_of(ObjectRef::Brush(w.brushes.handle(r))) == name;
+        let thing = |r| self.group_of(ObjectRef::Thing(w.things.handle(r))) == name;
+        w.brushes.grouped(name).into_iter().any(brush)
+            || w.things.grouped(name).into_iter().any(thing)
+    }
+
     /// `brush_groups.regroup_copies(copies, scene)`: fresh copies (a clone,
     /// a paste) leave their originals' groups, or they would be attached to
     /// the originals (moved with them, carried by their mover in Play).
@@ -1862,25 +1898,15 @@ impl Editor {
         if by_group.is_empty() {
             return;
         }
-        let scene = (0..self.world.brushes.len())
-            .map(|r| ObjectRef::Brush(self.world.brushes.handle(r)))
-            .chain(
-                (0..self.world.things.len()).map(|r| ObjectRef::Thing(self.world.things.handle(r))),
-            );
-        let mut taken: HashSet<String> = scene
-            .map(|o| self.group_of(o))
-            .filter(|n| !n.is_empty())
-            .collect();
         for (name, copied) in by_group {
             let new = if copied.len() < 2 {
                 String::new()
             } else {
                 let (mut new, mut number) = (format!("{name} (copy)"), 2);
-                while taken.contains(&new) {
+                while self.group_taken(&new) {
                     new = format!("{name} (copy {number})");
                     number += 1;
                 }
-                taken.insert(new.clone());
                 new
             };
             for o in copied {
@@ -2088,12 +2114,7 @@ impl Editor {
         let primary_start = self.primary_start().map(ObjectRef::Thing);
         let sky = self.sky_image_path();
         let primary_deleted = primary_start.is_some_and(|p| objects.contains(&p));
-        let mut n = 0;
-        for &o in objects {
-            if self.remove_obj(o) {
-                n += 1;
-            }
-        }
+        let n = self.remove_objs(objects);
         if primary_deleted && n > 0 {
             self.settle_player_starts();
             self.canonicalize_sky(Some(sky));
@@ -2270,8 +2291,8 @@ impl Editor {
 
     /// Rows of the PlayerStarts, in list order (`state.player_starts()`).
     fn start_rows(&self) -> Vec<usize> {
-        (0..self.world.things.len())
-            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
+        (self.world.things)
+            .of_kind(fio_world::Kind::PlayerStart)
             .collect()
     }
 
@@ -2561,9 +2582,7 @@ impl Editor {
     /// `settle_player_starts()` inside the open operation: unique
     /// `creation_index`, exactly one `primary` (`engine/player_starts.py::settle`).
     fn settle_player_starts(&mut self) {
-        let rows: Vec<usize> = (0..self.world.things.len())
-            .filter(|&r| &*self.world.things.kind[r] == "playerstart")
-            .collect();
+        let rows = self.start_rows();
         if rows.is_empty() {
             return;
         }
@@ -2683,7 +2702,7 @@ fn set_property(rec: &mut Map, key: &str, v: Value) {
 
 /// `engine.hd_graphics.KEYS`: the HD sky and look a map keeps on its
 /// primary PlayerStart.
-pub const HD_KEYS: [&str; 27] = [
+pub const HD_KEYS: [&str; 28] = [
     "hd_sky",
     "hd_sun",
     "hd_sun_azimuth",
@@ -2695,6 +2714,7 @@ pub const HD_KEYS: [&str; 27] = [
     "hd_rayleigh",
     "hd_mie",
     "hd_mie_g",
+    "hd_clouds",
     "hd_cloud_cover",
     "hd_cloud_softness",
     "hd_wind_x",

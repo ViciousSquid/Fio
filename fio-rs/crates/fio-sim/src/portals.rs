@@ -527,6 +527,17 @@ struct AutoOpen {
     distance: f64,
 }
 
+/// What [`Portals::rebuild_links`] made the links from.
+#[derive(Debug, Default)]
+struct Linked {
+    /// `ThingStore::renamed` then.
+    renamed: u64,
+    /// The names portals lead to, and the last thing that had each.
+    targets: Vec<(Box<str>, Option<Handle>)>,
+    /// The portals, and their records' revisions.
+    portals: Vec<(Handle, u32)>,
+}
+
 /// `LogicPortals`.
 #[derive(Debug, Default)]
 pub struct Portals {
@@ -534,6 +545,8 @@ pub struct Portals {
     epoch: Option<u64>,
     /// `World::thing_epoch` then.
     thing_epoch: u64,
+    /// What the links were made from, to tell whether they still hold.
+    linked: Linked,
     /// The holes handed to this tick's physics (reused buffer).
     holes: Vec<PortalHole>,
     planes: Vec<(P3, P3)>,
@@ -613,8 +626,72 @@ impl Portals {
             .map(Into::into);
     }
 
+    /// Whether nothing that came, went or was written to since the links were
+    /// made is a portal, has the name one leads to, or had it.
+    fn links_hold(&self, world: &World) -> bool {
+        let t = &world.things;
+        let l = &self.linked;
+        let Some(passed) = self
+            .epoch
+            .and_then(|_| world.things_since(self.thing_epoch))
+        else {
+            return false;
+        };
+        let answers = |h: Handle| l.targets.iter().any(|a| a.1 == Some(h));
+        let names = |r: usize| l.targets.iter().any(|a| *a.0 == *t.names[r]);
+        l.renamed == t.renamed
+            && l.portals.len() == self.rows.len()
+            && passed.iter().all(|&(h, came)| match t.row(h) {
+                Some(r) if came => !is_portal(world, r) && !names(r),
+                _ => !answers(h) && l.portals.iter().all(|p| p.0 != h),
+            })
+            && l.portals
+                .iter()
+                .all(|&(h, revision)| t.row(h).is_some_and(|r| t.revision[r] == revision))
+    }
+
+    /// Things came or went and the links are the same ones: only the places
+    /// are read again, and what was seen of the bodies about is forgotten.
+    fn keep_links(&mut self, world: &World) {
+        for pr in &mut self.rows {
+            pr.frame = None;
+            let row = world.things.row(pr.handle).expect("a portal that stays");
+            Self::read_row(world, row, pr);
+        }
+        self.thing_epoch = world.thing_epoch;
+        self.epoch = Some(world.epoch);
+        self.body_sides.clear();
+        self.body_step = None;
+        self.sight_signature = None;
+    }
+
     /// `rebuild_links()`: resolve `portal_target` names to partner rows.
     pub fn rebuild_links(&mut self, world: &World) {
+        if self.links_hold(world) {
+            self.keep_links(world);
+            #[cfg(debug_assertions)]
+            fio_prof::tally::aside(|| self.check_links(world));
+            return;
+        }
+        self.link_all(world);
+    }
+
+    /// The kept links are the ones made anew.
+    #[cfg(debug_assertions)]
+    fn check_links(&self, world: &World) {
+        let mut fresh = Portals::default();
+        fresh.link_all(world);
+        let links = |p: &Portals| -> Vec<_> {
+            let rows = p.rows.iter();
+            rows.map(|r| (r.handle, r.row, r.revision, r.target))
+                .collect()
+        };
+        assert_eq!(links(self), links(&fresh), "links kept that had changed");
+        let groups = |p: &Portals| format!("{:?}", p.auto_open);
+        assert_eq!(groups(self), groups(&fresh));
+    }
+
+    fn link_all(&mut self, world: &World) {
         let t = &world.things;
         // With no portal among those there were, only one that came can be.
         let passed = self
@@ -681,6 +758,12 @@ impl Portals {
                 .and_then(|to| thing_rows.iter().position(|&r| r == to))
                 .map(|p| p as u32);
         }
+        let answer = |(name, r): (&&str, &Option<usize>)| ((*name).into(), r.map(|r| t.handle(r)));
+        self.linked = Linked {
+            renamed: t.renamed,
+            targets: named.iter().map(answer).collect(),
+            portals: self.rows.iter().map(|r| (r.handle, r.revision)).collect(),
+        };
         // A carried portal whose thing has gone is carried no longer.
         let rows = &self.rows;
         self.carried
@@ -777,6 +860,11 @@ impl Portals {
     }
 
     /// Whether a portal is parented to a mover.
+    /// The mover a portal is carried by.
+    pub(crate) fn mover_of(&self, h: Handle) -> Option<Handle> {
+        Some(self.carried.iter().find(|c| c.portal == h)?.mover)
+    }
+
     pub fn any_carried(&self) -> bool {
         !self.carried.is_empty()
     }
@@ -961,6 +1049,12 @@ impl Portals {
     pub fn open_pairs(&self) -> impl Iterator<Item = (&PortalRow, &PortalRow)> + '_ {
         (0..self.rows.len())
             .filter_map(|i| self.pair_open(i).map(|t| (&self.rows[i], &self.rows[t])))
+    }
+
+    /// Where each linked portal stands and where it leads, open or not.
+    pub(crate) fn ways(&self) -> impl Iterator<Item = (P3, P3)> + '_ {
+        let to = |r: &PortalRow| r.target.map(|t| self.rows[t as usize].pos);
+        self.rows.iter().filter_map(move |r| Some((r.pos, to(r)?)))
     }
 
     /// `update(delta)`'s sight table: the open pairs as monsters see, shoot
@@ -1875,6 +1969,51 @@ mod tests {
             p.insert("active", Value::Str(text.into()));
             assert_eq!(is_active(&p), want, "{text}");
         }
+    }
+
+    /// What comes and goes leaves the links alone, unless it is a portal or
+    /// has the name one leads to; so does a name given to another.
+    #[test]
+    fn links_are_sought_again_when_a_name_may_be_anothers() {
+        let mut w = world_of(&[
+            portal("A", "B", [0.0; 3], 0.0, &[]),
+            portal("B", "A", [500.0, 0.0, 0.0], 0.0, &[]),
+        ]);
+        let mut p = Portals::default();
+        let mut linked = |w: &World| {
+            p.refresh(w);
+            let mut fresh = Portals::default();
+            fresh.refresh(w);
+            let of = |p: &Portals| -> Vec<_> {
+                let rows = p.rows.iter();
+                rows.map(|r| (r.row, r.handle, r.target)).collect()
+            };
+            assert_eq!(of(&p), of(&fresh));
+            p.rows.iter().map(|r| r.target).collect::<Vec<_>>()
+        };
+        let lamp = |w: &mut World, name: &str| {
+            let text =
+                format!(r#"{{"type":"light","pos":[0,0,0],"properties":{{"name":"{name}"}}}}"#);
+            w.add_thing_record(fio_json::parse(&text).unwrap().as_object().unwrap())
+        };
+        let both = [Some(1), Some(0)];
+        assert_eq!(linked(&w), both);
+        let passing = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), both);
+        // The last thing of a name answers for it.
+        let other = lamp(&mut w, "B");
+        assert_eq!(linked(&w), [None, Some(0)]);
+        w.remove_thing(other);
+        assert_eq!(linked(&w), both);
+        w.set_thing_property(passing, "name", Value::Str("A".into()));
+        let third = lamp(&mut w, "Lamp");
+        assert_eq!(linked(&w), [Some(1), None]);
+        // A portal goes, and what lay after it moves up.
+        w.remove_thing(passing);
+        w.remove_thing(w.things.handle(0));
+        assert_eq!(linked(&w), [None]);
+        w.remove_thing(third);
+        assert_eq!(linked(&w), [None]);
     }
 
     #[test]

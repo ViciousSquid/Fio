@@ -282,7 +282,7 @@ pub fn load_obj_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
     if d.vertices.is_empty() {
         return None;
     }
-    let tris = d.triangles();
+    let tris = model_obj::triangles(&d);
     let mut src = index;
     let mut materials_mtl: Vec<(String, model_obj::MtlMaterial)> = Vec::new();
     if let Some(lib) = &d.mtllib {
@@ -425,7 +425,10 @@ pub fn load_glb_mesh(index: &AssetIndex, rel: &str) -> Option<ThumbMesh> {
                     TextureRef::Uri(uri) if uri.starts_with("data:") => {
                         model_glb::data_uri_bytes(uri)?
                     }
-                    TextureRef::Uri(uri) => index.bytes(&model_glb::companion(rel, &fio_format::gltf::percent_decode(uri))?)?,
+                    TextureRef::Uri(uri) => index.bytes(&model_glb::companion(
+                        rel,
+                        &fio_format::gltf::percent_decode(uri),
+                    )?)?,
                 };
                 texture_array(&bytes)
             });
@@ -749,7 +752,11 @@ pub fn wireframe(index: &AssetIndex, rel: &str, edge: u32) -> Option<Picture> {
     if vertices.is_empty() {
         return None;
     }
-    if crate::model_obj::detect_up_axis(&vertices, up_tag) == 'z' {
+    let mut span = fio_physics::obj::NOTHING;
+    for v in &vertices {
+        fio_physics::obj::widen(&mut span, v);
+    }
+    if fio_physics::obj::is_z_up(&span, up_tag) {
         for v in &mut vertices {
             *v = [v[0], v[2], -v[1]];
         }

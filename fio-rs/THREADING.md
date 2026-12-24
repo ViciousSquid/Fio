@@ -18,6 +18,9 @@ Fio, so they are left out (see "Not measured").
   commands and the Play tick, `fio_sim::runner`), the renderer
   (`fio-app/src/render_thread.rs`), audio output, and two `fio_par` pools: the
   work pool (all cores) and the background pool (`fio-bg`, cores - 1).
+* At start, beside all of that: `fio-gfx-start` opens the graphics card and
+  makes what is drawn with, and `fio-pipes-N` make render pipelines (see
+  "Done: the renderer made while the map is read", at the end).
 * In Play on a Big World map, `fio-paging` (`fio-sim::streaming::page_store`):
   writes parked objects' records to its file and reads them back, decoding on
   the background pool. The tick only sends and receives; what it needs and
@@ -28,6 +31,8 @@ Fio, so they are left out (see "Not measured").
   monster AI (nearest enemy) above a row threshold, ground-ray and
   wall-overlap batches, asset browser thumbnails, sky and fog fields, HD
   material maps and the brushes the scene derives again, from 64 of them.
+* A map being opened has what it shows first on the background pool, and the
+  rest once it is on the screen: see "Start-up", at the end.
 * Kept on one thread on purpose: the Play tick. On every shipped map it is
   microseconds, less than handing work to another thread costs.
 
@@ -91,7 +96,10 @@ median tick; the per-monster movement pass is serial.
 
 **Odd one:** Topdown_example (6 brushes, 10 things) spends 190-290 ms in
 `Scene::sync_entities`, on the UI thread. Its custom monster sprites are
-small (256 px), so decoding is not it. Not yet explained.
+small (256 px), so decoding is not it. *2026-12-24:* pictures put together from
+two files (humans) are no longer made twice over, and scaling is quicker: 303 ->
+226 ms. The rest is still not explained. An ordinary start no longer waits for
+the views nobody sees yet ("Start-up", at the end).
 
 ## Findings, by what a player or mapper feels
 
@@ -264,9 +272,69 @@ at a time), the entity index (8%) and waking floating bodies (5%). None of
 it reads a file. (A warm F5 measured slower on 4 work-pool threads than on
 1 here; looked into below: it was noise.)
 
-Not done: the drawing side (`fio-app/src/models.rs`) reads and parses the
-same model files again for the GPU. (Every `Assets` indexed the `.fiopak`
-archives again, 1-3 ms each: done since, see "Files" below.)
+Not done then: the drawing side (`fio-app/src/models.rs`) read and parsed the
+same model files again for the GPU (done since, see "One parse of a model"
+below), and every `Assets` indexed the `.fiopak` archives again, 1-3 ms each
+(done since, see "Files" below).
+
+## Done: one parse of a model (2026-12-24)
+
+The model cache kept what collision makes of a model, but made it from up to
+two readings of the file (one looked through for its bounds, one parsed for
+its triangles), and the renderer's loader read and parsed it once more. On
+Office_1970s, 236 model files: 202 opened and parsed twice, 33 three times.
+
+Now `fio_sim::model_file` opens and parses a file once. The renderer, bounds
+and collision hold the same parsed model (an `Arc`, never written after), and
+each makes of it, on the workers as before, what it keeps. OBJs have one
+parser for all three (`fio_physics::obj`), glTFs had one (`fio_format::gltf`).
+
+- **As a person opens a map** the models drawn come first and collision is read
+  ahead once they are all there. So the open map says beforehand what it
+  collides with (`model_cache::want`), and the renderer's loader, while it
+  holds a parsed model, makes that too (`model_cache::note`: the bounds, and
+  the triangles where they are wanted). The read-ahead then opens only what is
+  not drawn, and simplifies.
+- **As a script opens one** the two run at once. A file one has finished with
+  is kept while the other is still to come to it: until the read-ahead holds
+  all its files, and until the renderer has every model it asked for
+  (`expect`, `all_taken`, `drawing_settled`; no timer). Nothing is kept where
+  there is no read-ahead.
+- **Bounds.** Of a file parsed whole they come with the parsing: the OBJ
+  parser notes the span bounds would find, or that it cannot tell (words
+  parted by unusual spaces, `1_0`), and then the text is looked through as
+  before. A file wanted for its bounds alone, that no one has open, is still
+  only looked through: a full parse would cost more.
+- **GUI screens** on models (`gui_models`) are looked for in the file's text by
+  a reader of their own, as before: one more opening, not counted below.
+- **glTF with its buffers in files beside it.** Collision reads these as
+  empty, the renderer reads them, so such a model is still parsed twice. No
+  shipped model is one.
+- **A difference.** Digits grouped by `_` in an OBJ (`1_0`) are now read by
+  the renderer as Python and collision read them; it had taken them for no
+  number.
+
+Tests: `fio_sim::model_file` (bounds bit for bit for thousands of damaged
+files, sharing, keeping and dropping), `fio-app/tests/models_once.rs` (a map
+opened and played: each file parsed once, none held after). By hand, against
+the build before: the 339 shipped models and 3,000 damaged ones give the same
+bits for bounds, triangles, simplified collision (the damaged ones) and drawn
+vertices, whoever reads first.
+
+Measured, release, a 4-core cloud container (noisy), nothing drawn, medians of
+7, against the build with the start-up's changes (`models_once`'s ignored test,
+Office_1970s, everything loaded at once):
+
+| | before | after |
+|---|---|---|
+| model files opened and parsed | 504 | 236 |
+| models ready to draw | 1,018 ms | 1,005 ms |
+| collision read ahead too, and the first F5 done | 1,468 ms | 1,154 ms |
+| processor time, all of it | 4.1 s | 2.9 s |
+| memory at the peak, over the map's own (medians of 5) | +138 MB | +124 MB |
+
+The models are drawn no sooner to speak of: what is saved is the second and
+third reading, which come after.
 
 ## Done: placed meshes kept between Play sessions (2026-12-21)
 
@@ -460,3 +528,120 @@ separation, rest and working out the shapes' points.
 As it is now (one helper from 500 bodies, same benchmark on a busier
 machine, mean / worst): 500 props 1.6 / 7.8 ms, on one core; 1,000 props
 5.6 / 13.5 ms with the helper, 6.5 / 16.7 without.
+
+## Start-up, and opening a map (2026-12-24)
+
+The rule: **what the map shows as it opens is loaded first and waited for; the
+rest is loaded once it is on the screen.** In order, on the main thread:
+
+1. The map is read, and the camera put where it will look from.
+2. A Big World map is streamed round that camera (`EditorStream::frame`)
+   *before* there is a scene of it, not after.
+3. `Scene::ask`: every texture the brushes name gets its id and size (their UVs
+   need no more), the entities are read, and the pictures and models of what is
+   shown start loading on the background pool. The GUI screens of the models
+   shown are read there too (`loading::warm_screens`).
+4. `Scene::sync` builds the scene while they load. A parked brush is made
+   *flat*: its outlines for the 2D views, its label and its share of
+   `Scene::bounds`, but no triangles and no shadow caster. Those are made when
+   it is switched on, on every core from 64 brushes. (One with a tool's texture
+   or a curve is made whole.)
+5. `Scene::wait_for_loads` sleeps on a channel (`Textures::wake`,
+   `ModelCache::wake`) that every picture and model that has come is told on. A
+   model asks for its own pictures the moment it is there.
+6. The window opens and is given the renderer, made meanwhile (below). After
+   its first picture `App::load_rest` lets go what waited: the models first,
+   for they have pictures of their own to ask for, then the pictures, with what
+   Play wants at any moment (`Sprites::precache`: the players, every pose of
+   the monsters); and it looks for missing files.
+7. While a frame is drawn the main thread has nothing to do but wait for the
+   renderer (`App::render_home`). As long as models are coming it takes them up
+   there (`Scene::take_models`) and has their pictures loaded. Left to the next
+   frame, each model's pictures were a whole frame later: over a second with
+   the software renderer on the office map.
+8. When the last of it has come (`App::rest_has_come`), the other models'
+   screens and collision are read ahead (`App::warm_rest`). They share the
+   background pool, so they are not begun before: nobody sees them.
+
+What counts as shown: all that is not parked or hidden; and the icon of every
+thing, for the 2D views have them all. So nothing near the camera appears late.
+Two things do, for a second or so, on a Big World map: in the 2D views the
+wireframes of models far away (a small box until then), and what is beyond
+the streaming's radius if someone flies there at once. View > Camera > Editor >
+Streaming at "Off" brings all of it, as ever.
+
+* **Play** needs the rest: pressed before it has come, it waits behind the
+  "Loading" panel and no tick runs (`App::rest_for_play`). The collision is
+  read ahead from then on; what is not read by the time it is needed is read as
+  Play starts, as before.
+* **Kiosk mode at start** (and `--play`) has everything loaded behind the
+  splash. **A game package** at start opens an empty Fio first and then the
+  package's map, whose rest is waited for behind the panel, for it is played.
+* **Nothing may wait on the background pool** (`fio_par::background`): it has
+  one thread less than there are cores. What measured the colours that screens
+  throw (`aux_lights`) waited there for its next job and so held a thread for
+  good, on two cores the only one; and since a thread that waits for the rest
+  of its batch takes up other work meanwhile, a batch of models could end up
+  under it and never be done. Work that comes one by one now goes to the pool
+  one by one.
+* **`[Editor] preload_assets` off:** the same order, and nothing is waited for.
+* **Scripts and tests** (`--frames`, `--bench`, no window) have everything at
+  once, in the order they always had, and wait for all of it.
+* **Which pictures are kept small.** Ids and layers are given when a picture is
+  *asked for*, not when it is decoded, so waiting changes neither. Only the
+  order of asking is another: the players and the monsters' poses now come
+  after the things' icons and the near models' pictures. It matters only past
+  the budget for textures (`DATA_LAYOUT.md`, "The textures' memory") or 2,048 of
+  one size; what is near is then the sharper.
+* **A model** goes from its file to its mesh on one core, and is sent as soon as
+  it is done. It went with its whole batch through four stages, each as slow as
+  its slowest.
+* **A human's picture** (`monster_looks`) is put together once, as it is
+  decoded. Its size is read from the two files' headers.
+* **Scaling** (`resample.rs`) is the image crate's own sum, byte for byte, taken
+  row by row.
+* **The splash** keeps its picture as the window shows it and draws a running
+  count at most 15 times a second. Its bar never goes back.
+
+`FIO_LOAD_TIMES=1` prints each stage, and how long after the first picture the
+rest had come. Figures: PERFORMANCE.md, "Start-up". Tests:
+`fio-app/tests/shown_first.rs` (every shipped map with every other brush parked:
+the same bounds and 2D views, and the same triangles once they are switched on;
+what is loaded before what; the same ids as when all is asked for at once; a
+model that comes between two frames), `fio-app/src/start_up_tests.rs` (Play
+pressed at once with `preload_assets` on and off, streaming switched off at
+once), `aux_lights` (no thread of the pool is kept), `resample`, `splash`.
+
+## Done: the renderer made while the map is read (2026-12-24)
+
+The renderer used to be made on the main thread, whole, after the map, its
+pictures and its models, though it needs none of them.
+
+* `fio-gfx-start` (`fio-app/src/gfx_start.rs`) starts before the map is read:
+  instance, adapter, device, then `Gfx::make`: every layout, buffer and pass.
+  It waits only for the window's surface, which the main thread makes (macOS
+  wants window and surface there) and sends it; the thread hands the `Gfx`
+  back and ends. The adapter is asked for without a surface. wgpu takes the
+  first in its order that can draw to the surface, so if the first of all
+  can, it is the same one; if it cannot, or the thread failed, the main
+  thread makes the renderer as before (`Gfx::new`).
+* Pipelines are made late (`later.rs`). A pass describes them as it would to
+  wgpu and holds a `later::RenderPipeline`: a `OnceLock` and the description,
+  made by whoever needs it first. Two who need one at the same time: one
+  makes it, the other waits. What a pipeline is does not depend on who made
+  it, so neither does the picture.
+* `fio-pipes-N` make them ahead of use, in three calls: while the map is read,
+  what nearly every first picture draws with; once the window is there, the
+  rest of the renderer in use (the ground's only if the map has any); after
+  the first picture, on one thread more, everything else, so that Play and
+  the other renderer find theirs made. Half the cores, four at most, for the
+  first two. They end before the program does (`later::Device::stop`).
+* A script's run (`--frames`, `--bench`, `--bench-suite`, `--play-audit`)
+  makes them all before its first frame and stops at one that fails, as
+  before; the measuring ones do not start the thread, whose work would be in
+  the map's figures.
+
+Tests: `later.rs` (made once by eight threads at a time; one that fails; one
+wgpu refuses, on a thread and where it is drawn with) and `gfx_start.rs`
+(every pipeline Fio has is made; the lists of names match the shaders).
+Figures: PERFORMANCE.md, "The renderer at start".

@@ -494,6 +494,11 @@ pub struct GuiRuntime {
     carriers_at: Option<(u64, u64)>,
     /// Moves when they are others.
     carriers_stamp: u64,
+    /// Where each stands, in their order, as of that stamp.
+    stands: Vec<Stand>,
+    stands_stamp: u64,
+    /// Scratch: those a look may reach.
+    near: Vec<ObjectRef>,
     screens: ModelScreens,
     assets: crate::assets::Assets,
     /// `board_carriers()`, with the stamp of those they were found among.
@@ -506,12 +511,51 @@ pub struct GuiRuntime {
     pub on_screen: crate::gui_on_screen::OnScreen,
 }
 
+/// Where a GUI carrier stands, and how far from there its screens may be:
+/// what every look asks of every carrier, so that its record is opened only
+/// when it was written to.
+#[derive(Clone, Copy, Debug)]
+struct Stand {
+    /// Its store's revision of it when this was read.
+    revision: u32,
+    /// A brush's own middle; a Prop's is the World's column.
+    centre: V3,
+    slack: f64,
+    /// A brush something may move: its place is asked each time.
+    moves: bool,
+}
+
+impl Stand {
+    fn read(scene: &Scene<'_>, carrier: ObjectRef) -> Stand {
+        let mut stand = Stand {
+            revision: 0,
+            centre: [0.0; 3],
+            slack: THING_SCREEN_SLACK,
+            moves: false,
+        };
+        if let ObjectRef::Brush(h) = carrier {
+            if let Some(r) = scene.world.brushes.row(h) {
+                let rec = &scene.world.brushes.records[r];
+                let b = placement::authored_box(rec, scene.solver);
+                stand.revision = scene.world.brushes.revision[r];
+                stand.centre = [b[0], b[1], b[2]];
+                stand.slack = (b[3] * b[3] + b[4] * b[4] + b[5] * b[5]).sqrt();
+                stand.moves = placement::is_dynamic(rec);
+            }
+        }
+        stand
+    }
+}
+
 impl GuiRuntime {
     pub fn new(root: &Path) -> Self {
         GuiRuntime {
             carriers: Vec::new(),
             carriers_at: None,
             carriers_stamp: 0,
+            stands: Vec::new(),
+            stands_stamp: 0,
+            near: Vec::new(),
             screens: ModelScreens::default(),
             assets: crate::assets::Assets::new(root),
             board_carriers: Vec::new(),
@@ -738,7 +782,9 @@ impl GuiRuntime {
         }
     }
 
-    /// `_may_reach(carrier, origin, reach)`.
+    /// `_may_reach(carrier, origin, reach)`, from its record: what
+    /// [`Self::near`] is checked against.
+    #[cfg(debug_assertions)]
     fn may_reach(scene: &Scene<'_>, carrier: ObjectRef, origin: V3, reach: f64) -> bool {
         let world = scene.world;
         let (centre, slack) = match carrier {
@@ -771,14 +817,59 @@ impl GuiRuntime {
         dot(d, d) <= limit * limit
     }
 
+    /// The carriers [`Self::may_reach`] says may be reached, in their order:
+    /// a compare of kept rows, whatever their number. (To be given back.)
+    fn near(&mut self, scene: &Scene<'_>, origin: V3, reach: f64) -> Vec<ObjectRef> {
+        let world = scene.world;
+        self.carriers(world);
+        if self.stands_stamp != self.carriers_stamp {
+            self.stands_stamp = self.carriers_stamp;
+            self.stands.clear();
+            let read = |c: &ObjectRef| Stand::read(scene, *c);
+            self.stands.extend(self.carriers.iter().map(read));
+        }
+        let mut near = std::mem::take(&mut self.near);
+        near.clear();
+        fio_prof::tally::rows(self.carriers.len());
+        for (&carrier, stand) in self.carriers.iter().zip(&mut self.stands) {
+            let centre = match carrier {
+                ObjectRef::Thing(h) => match world.things.row(h) {
+                    Some(r) if !world.things.hidden(r) => world.things.pos[r].to_array(),
+                    _ => continue,
+                },
+                ObjectRef::Brush(h) => match world.brushes.row(h) {
+                    Some(r) if !world.brushes.hidden(r) => {
+                        if world.brushes.revision[r] != stand.revision {
+                            *stand = Stand::read(scene, carrier);
+                        }
+                        let placed = scene.runtime(h).filter(|_| stand.moves);
+                        placed.map_or(stand.centre, |p| p.centre)
+                    }
+                    _ => continue,
+                },
+            };
+            let d = sub(centre, origin);
+            let limit = reach + stand.slack;
+            if dot(d, d) <= limit * limit {
+                near.push(carrier);
+            }
+        }
+        #[cfg(debug_assertions)]
+        fio_prof::tally::aside(|| {
+            let may = |c: &&ObjectRef| Self::may_reach(scene, **c, origin, reach);
+            assert!(
+                self.carriers.iter().filter(may).eq(&near),
+                "a carrier moved untold"
+            );
+        });
+        near
+    }
+
     /// `_nearest(origin, direction, reach)`.
     pub fn nearest(&mut self, scene: &Scene<'_>, origin: V3, dir: V3, reach: f64) -> Option<Found> {
         let mut best: Option<Found> = None;
-        let carriers = self.carriers(scene.world).to_vec();
-        for carrier in carriers {
-            if !Self::may_reach(scene, carrier, origin, reach) {
-                continue;
-            }
+        let near = self.near(scene, origin, reach);
+        for &carrier in &near {
             for face in self.gui_faces(scene.world, carrier) {
                 let on = Self::record(scene.world, carrier)
                     .and_then(|r| gui::layout_for(r, &face))
@@ -803,6 +894,7 @@ impl GuiRuntime {
                 }
             }
         }
+        self.near = near;
         let best = best?;
         if blocked(scene, Some(best.carrier), origin, dir, best.t) {
             return None;
@@ -819,13 +911,8 @@ impl GuiRuntime {
         reach: f64,
         nearer_than: Option<f64>,
     ) -> Option<Found> {
-        let pairs: Vec<_> = scene
-            .portals
-            .open_pairs()
-            .map(|(a, b)| (a.clone(), b.clone()))
-            .collect();
         let mut best: Option<Found> = None;
-        for (portal, target) in pairs {
+        for (portal, target) in scene.portals.open_pairs() {
             let normal = portal.basis[2];
             let denom = dot(dir, normal);
             let ahead = dot(sub(origin, portal.pos), normal);

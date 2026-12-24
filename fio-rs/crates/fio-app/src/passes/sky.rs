@@ -13,25 +13,45 @@
 //! (`void_background_blend`), mixed over the clear colour by the fade's
 //! opacity (`sky_blend._sky_blend_on`). Advanced writes the display colour
 //! as the scene light the tone curve brings back (`hdr.classic_source`).
+//!
+//! A map with clouds (`fio_app::clouds`) has the same triangle drawn by
+//! `clouds_fs` instead: the panorama over the clear colour, or that alone
+//! where the map has none, and the clouds over it. The cube map's alpha is
+//! how much of the picture is sky: a skyline stands before them.
 
 use fio_app::drawn::{Begin as _, Draw as _};
 use std::collections::HashMap;
 
+use fio_app::brush_shapes::Display;
+
+use super::atmosphere::CLOUD_SKY_WGSL;
 use super::{Build, ScenePass, SkyShare, Stage, Sync, View};
 
 /// One panorama on the GPU.
 struct Held {
+    /// Its alpha says where it is sky.
+    measured: bool,
     /// The equirectangular picture (the water's reflection reads it).
     pano: wgpu::TextureView,
     cube: wgpu::TextureView,
 }
 
 pub struct Sky {
-    face_pipe: wgpu::RenderPipeline,
+    face_pipe: crate::later::RenderPipeline,
     face_layout: wgpu::BindGroupLayout,
     pano_samp: wgpu::Sampler,
-    classic: wgpu::RenderPipeline,
-    hd: wgpu::RenderPipeline,
+    classic: crate::later::RenderPipeline,
+    hd: crate::later::RenderPipeline,
+    /// The same with the cloud layer, Classic's and Advanced's: their group
+    /// has the clouds' noise too.
+    clouded: [crate::later::RenderPipeline; 2],
+    cloud_layout: wgpu::BindGroupLayout,
+    /// While there are clouds: what they are drawn with.
+    cloud_bind: Option<wgpu::BindGroup>,
+    /// The clouds' noise it was made with.
+    noise: Option<wgpu::TextureView>,
+    /// Stands in for the panorama of a map with clouds and none.
+    no_cube: Option<wgpu::TextureView>,
     own_layout: wgpu::BindGroupLayout,
     cube_samp: wgpu::Sampler,
     params: wgpu::Buffer,
@@ -42,8 +62,8 @@ pub struct Sky {
     /// The panorama `share` holds.
     shared: String,
     opacity: f32,
-    /// `(sky version, panoramas version)` taken.
-    seen: Option<(u64, u64, bool)>,
+    /// `(sky version, panoramas version, procedural, clouds)` taken.
+    seen: Option<(u64, u64, bool, Option<fio_app::clouds::Clouds>)>,
     /// Advanced draws a procedural sky instead (passes/atmosphere.rs).
     procedural: bool,
     /// Moves when what the pass draws changes.
@@ -79,20 +99,20 @@ impl Sky {
             label: Some("sky face"),
             source: wgpu::ShaderSource::Wgsl(FACE_SHADER.into()),
         });
-        let face_pipe = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let face_pipe = d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("sky face"),
             layout: Some(&d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("sky face"),
                 bind_group_layouts: &[Some(&face_layout)],
                 immediate_size: 0,
             })),
-            vertex: wgpu::VertexState {
+            vertex: crate::later::VertexState {
                 module: &face_module,
                 entry_point: Some("face_vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(crate::later::FragmentState {
                 module: &face_module,
                 entry_point: Some("face_fs"),
                 compilation_options: Default::default(),
@@ -136,31 +156,57 @@ impl Sky {
             },
             count: None,
         };
-        let own_layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sky"),
-            entries: &[
-                cube_entry(0),
-                cube_entry(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
+        let entries = [
+            cube_entry(0),
+            cube_entry(1),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-            ],
-        });
-        let module = b.module("sky", SHADER);
+                count: None,
+            },
+        ];
+        let group = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
+            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries,
+            })
+        };
+        let own_layout = group("sky", &entries[..4]);
+        let cloud_layout = group("clouds", &entries);
+        let module = b.module("sky", &format!("{CLOUD_SKY_WGSL}{SHADER}"));
         let layout = b.layout("sky", &[&own_layout]);
+        // Without the lights' group: Classic keeps to 16 textures a shader.
+        let over_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("clouds"),
+            bind_group_layouts: &[
+                Some(b.groups[0]),
+                Some(b.groups[1]),
+                None,
+                Some(&cloud_layout),
+            ],
+            immediate_size: 0,
+        });
         // Mixed over the clear colour by a constant (the fade's opacity);
         // at 1 that is the sky exactly.
         let mix = wgpu::BlendComponent {
@@ -168,23 +214,26 @@ impl Sky {
             dst_factor: wgpu::BlendFactor::OneMinusConstant,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = |entry: &str, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat| {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("sky"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                layout: Some(layout),
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("sky_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState { color: mix, alpha: mix }),
+                        blend: Some(wgpu::BlendState {
+                            color: mix,
+                            alpha: mix,
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -201,13 +250,21 @@ impl Sky {
             face_pipe,
             face_layout,
             pano_samp,
-            classic: pipe("sky_fs", b.scene_format),
-            hd: pipe("sky_fs_hd", b.hdr_format),
+            classic: pipe("sky_fs", &layout, b.scene_format),
+            hd: pipe("sky_fs_hd", &layout, b.hdr_format),
+            clouded: [
+                pipe("clouds_fs", &over_layout, b.scene_format),
+                pipe("clouds_fs_hd", &over_layout, b.hdr_format),
+            ],
+            cloud_layout,
+            cloud_bind: None,
+            noise: None,
+            no_cube: None,
             own_layout,
             cube_samp,
             params: d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky"),
-                size: 16,
+                size: 64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -224,10 +281,20 @@ impl Sky {
 
     /// Upload panorama `p` and draw its cube map (`_load_background_image`
     /// / `_sky_upload`, `_build_sky_cube`).
-    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, p: &fio_app::sky::Panorama, size: u32) -> Held {
+    fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        p: &fio_app::sky::Panorama,
+        size: u32,
+    ) -> Held {
         let pano = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
-            size: wgpu::Extent3d { width: p.width, height: p.height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: p.width,
+                height: p.height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -238,31 +305,33 @@ impl Sky {
         queue.write_texture(
             pano.as_image_copy(),
             &p.rgba,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.width * 4), rows_per_image: Some(p.height) },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(p.width * 4),
+                rows_per_image: Some(p.height),
+            },
             pano.size(),
         );
-        let cube = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("sky cube"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 6 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: CUBE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let cube = cube(device, size);
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sky face"),
             layout: &self.face_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&pano.create_view(&Default::default())),
+                    resource: wgpu::BindingResource::TextureView(
+                        &pano.create_view(&Default::default()),
+                    ),
                 },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.pano_samp) },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.pano_samp),
+                },
             ],
         });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sky cube") });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("sky cube"),
+        });
         for face in 0..6u32 {
             let view = cube.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2),
@@ -276,7 +345,10 @@ impl Sky {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 ..Default::default()
             });
@@ -285,15 +357,56 @@ impl Sky {
             pass.draw_list(0..3, face..face + 1);
         }
         queue.submit([enc.finish()]);
-        let cube = cube.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::Cube),
-            ..Default::default()
-        });
-        Held { pano: pano.create_view(&Default::default()), cube }
+        let cube = cube.create_view(&CUBE_VIEW);
+        Held {
+            measured: p.clouds.is_some(),
+            pano: pano.create_view(&Default::default()),
+            cube,
+        }
     }
 }
 
-/// The cube map's texels (`GL_RGBA8`).
+/// The light of a map without a picture: its share alone is used.
+const PLAIN: fio_app::clouds::Light = fio_app::clouds::Light {
+    lit: [0.0; 3],
+    dark: [0.0; 3],
+    sun: [0.0, 1.0, 0.0],
+    most: 1.0,
+};
+
+/// A cube map of `size` texels a face.
+fn cube(device: &wgpu::Device, size: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sky cube"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 6,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: CUBE_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    })
+}
+
+/// The whole of one.
+const CUBE_VIEW: wgpu::TextureViewDescriptor<'static> = wgpu::TextureViewDescriptor {
+    label: None,
+    format: None,
+    dimension: Some(wgpu::TextureViewDimension::Cube),
+    usage: None,
+    aspect: wgpu::TextureAspect::All,
+    base_mip_level: 0,
+    mip_level_count: None,
+    base_array_layer: 0,
+    array_layer_count: None,
+};
+
+/// The cube map's texels (`GL_RGBA8`; alpha: how much of it is sky, where
+/// clouds asked).
 const CUBE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl ScenePass for Sky {
@@ -305,11 +418,20 @@ impl ScenePass for Sky {
     /// nothing wants it), and this frame's base, fade and opacity.
     fn sync(&mut self, s: &mut Sync<'_>) {
         let sky = &s.scene.sky;
-        let key = (sky.version, sky.panoramas.version, s.scene.look.atmosphere.is_some());
-        if self.seen == Some(key) {
+        let look = &s.scene.look;
+        let clouds = look.clouds.filter(|c| c.set);
+        let key = (
+            sky.version,
+            sky.panoramas.version,
+            look.atmosphere.is_some(),
+            clouds,
+        );
+        let same = clouds.is_none() || self.noise.as_ref() == Some(s.clouds);
+        if same && self.seen == Some(key) {
             return;
         }
         self.seen = Some(key);
+        self.noise = clouds.map(|_| s.clouds.clone());
         self.procedural = key.2;
         self.version += 1;
         let frame = &sky.frame;
@@ -317,10 +439,16 @@ impl ScenePass for Sky {
         // The panoramas held: those the sky still has, plus any that came.
         self.held.retain(|p, _| sky.panoramas.get(p).is_some());
         for path in [&frame.base, &frame.next] {
-            if path.is_empty() || self.held.contains_key(path) {
+            if path.is_empty() {
                 continue;
             }
             if let Some(p) = sky.panoramas.get(path) {
+                match self.held.get(path) {
+                    Some(h) if h.measured || p.clouds.is_none() => continue,
+                    // Here again, with where it is sky: let go of the first.
+                    Some(_) if *path == self.shared => self.shared.clear(),
+                    _ => {}
+                }
                 let held = self.upload(s.device, s.queue, p, size);
                 s.uploaded += p.rgba.len();
                 self.held.insert(path.clone(), held);
@@ -328,35 +456,80 @@ impl ScenePass for Sky {
         }
         self.opacity = frame.opacity;
         self.bind = None;
+        self.cloud_bind = None;
         // The base panorama, whatever its fade: what the water reflects.
         let base_held = self.held.contains_key(&frame.base);
-        let shared = if base_held { frame.base.clone() } else { String::new() };
+        let shared = if base_held {
+            frame.base.clone()
+        } else {
+            String::new()
+        };
         if shared != self.shared {
             let mut share = self.share.lock().expect("sky share");
             share.pano = self.held.get(&shared).map(|h| h.pano.clone());
             share.version += 1;
             self.shared = shared;
         }
-        let Some(base) = self.held.get(&frame.base).filter(|_| frame.opacity > 0.0) else {
-            return;
-        };
+        let base = self.held.get(&frame.base).filter(|_| frame.opacity > 0.0);
         let next = self.held.get(&frame.next).filter(|_| frame.blend > 0.0);
         let blend = if next.is_some() { frame.blend } else { 0.0 };
-        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&[blend, 0.0, 0.0, 0.0]));
-        s.uploaded += 16;
-        self.bind = Some(s.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sky"),
-            layout: &self.own_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&base.cube) },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&next.unwrap_or(base).cube),
-                },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.cube_samp) },
-                wgpu::BindGroupEntry { binding: 3, resource: self.params.as_entire_binding() },
-            ],
-        }));
+        // The clouds wait for a picture's measure.
+        let measured = [base, next].iter().flatten().all(|h| h.measured);
+        let clouds = clouds.filter(|_| measured);
+        if base.is_none() && clouds.is_none() {
+            return;
+        }
+        let mut params = [0.0f32; 16];
+        params[0] = blend;
+        if let Some(c) = clouds {
+            let light = |h: Option<&Held>, path: &String| {
+                h.and_then(|_| sky.panoramas.get(path))
+                    .and_then(|p| p.clouds)
+            };
+            let mut l = light(base, &frame.base).unwrap_or(PLAIN);
+            if let Some(to) = light(next, &frame.next) {
+                l = l.mix(&to, f64::from(blend));
+            }
+            // (The clouds over a plain background take its colour, in the
+            // shader; the picture's light comes with its opacity.)
+            let from_picture = base.is_some() && !c.sun_set;
+            let sun = if from_picture { l.sun } else { c.sun };
+            params[1] = if base.is_some() { frame.opacity } else { 0.0 };
+            params[2] = l.most as f32;
+            for (k, row) in [sun, l.lit, l.dark].iter().enumerate() {
+                (0..3).for_each(|i| params[4 + k * 4 + i] = row[i] as f32);
+            }
+        }
+        s.queue
+            .write_buffer(&self.params, 0, bytemuck::cast_slice(&params));
+        s.uploaded += 64;
+        let bind = |label, layout, base: &wgpu::TextureView, noise: Option<&wgpu::TextureView>| {
+            let view = wgpu::BindingResource::TextureView;
+            let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+            let mut entries = vec![
+                entry(0, view(base)),
+                entry(1, view(next.map_or(base, |h| &h.cube))),
+                entry(2, wgpu::BindingResource::Sampler(&self.cube_samp)),
+                entry(3, self.params.as_entire_binding()),
+            ];
+            entries.extend(noise.map(|n| entry(4, view(n))));
+            s.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout,
+                entries: &entries,
+            })
+        };
+        let plain = base.map(|h| bind("sky", &self.own_layout, &h.cube, None));
+        let over = clouds.map(|_| {
+            let none = &mut self.no_cube;
+            let cube = base.map_or_else(
+                || &*none.get_or_insert_with(|| cube(s.device, 1).create_view(&CUBE_VIEW)),
+                |h| &h.cube,
+            );
+            bind("clouds", &self.cloud_layout, cube, Some(s.clouds))
+        });
+        self.bind = plain;
+        self.cloud_bind = over;
     }
 
     fn key(&self) -> u64 {
@@ -368,10 +541,27 @@ impl ScenePass for Sky {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let Some(bind) = self.bind.as_ref().filter(|_| !(view.hd && self.procedural)) else { return };
-        pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
-        let o = self.opacity as f64;
-        pass.set_blend_constant(wgpu::Color { r: o, g: o, b: o, a: o });
+        if view.hd && self.procedural {
+            return;
+        }
+        // (Wireframe's black has no clouds.)
+        let over = self.cloud_bind.as_ref();
+        let over = over.filter(|_| view.display != Display::Wireframe);
+        let (pipe, bind, opacity) = match (over, &self.bind) {
+            // It lays the picture over the clear colour itself.
+            (Some(bind), _) => (&self.clouded[usize::from(view.hd)], bind, 1.0),
+            (None, Some(bind)) if view.hd => (&self.hd, bind, self.opacity),
+            (None, Some(bind)) => (&self.classic, bind, self.opacity),
+            (None, None) => return,
+        };
+        pass.set_pipeline(pipe);
+        let o = f64::from(opacity);
+        pass.set_blend_constant(wgpu::Color {
+            r: o,
+            g: o,
+            b: o,
+            a: o,
+        });
         pass.set_bind_group(3, bind, &[]);
         pass.draw_list(0..3, 0..1);
     }
@@ -411,7 +601,7 @@ fn panorama_uv(dir: vec3<f32>) -> vec2<f32> {
         case 4u: { d = vec3<f32>(st.x, -st.y, 1.0); }
         default: { d = vec3<f32>(-st.x, -st.y, -1.0); }
     }
-    return vec4<f32>(textureSampleLevel(pano, pano_samp, panorama_uv(normalize(d)), 0.0).rgb, 1.0);
+    return textureSampleLevel(pano, pano_samp, panorama_uv(normalize(d)), 0.0);
 }
 "#;
 
@@ -422,8 +612,13 @@ const SHADER: &str = r#"
 @group(3) @binding(0) var sky_a: texture_cube<f32>;
 @group(3) @binding(1) var sky_b: texture_cube<f32>;
 @group(3) @binding(2) var sky_samp: sampler;
-// x: how far the next panorama has faded in.
-@group(3) @binding(3) var<uniform> sky_p: vec4<f32>;
+// how.x: how far the next panorama has faded in. For the clouds: how.y the
+// panorama's opacity, how.z how much they cover at most, toward the sun,
+// their light and their underside.
+struct SkyP { how: vec4<f32>, sun: vec4<f32>, lit: vec4<f32>, dark: vec4<f32> };
+@group(3) @binding(3) var<uniform> sky_p: SkyP;
+@group(3) @binding(4) var sky_clouds: texture_2d<f32>;
+fn sky_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(sky_clouds, samp, uv, lod); }
 struct SkyO { @builtin(position) pos: vec4<f32>, @location(0) dir: vec3<f32> };
 @vertex fn sky_vs(@builtin(vertex_index) vi: u32) -> SkyO {
     var p = vec2<f32>(-1.0, -1.0);
@@ -441,13 +636,43 @@ struct SkyO { @builtin(position) pos: vec4<f32>, @location(0) dir: vec3<f32> };
 fn sky_colour(d: vec3<f32>) -> vec3<f32> {
     let a = textureSample(sky_a, sky_samp, d).rgb;
     let b = textureSample(sky_b, sky_samp, d).rgb;
-    if (sky_p.x <= 0.0) { return a; }
-    return mix(a, b, clamp(sky_p.x, 0.0, 1.0));
+    if (sky_p.how.x <= 0.0) { return a; }
+    return mix(a, b, clamp(sky_p.how.x, 0.0, 1.0));
 }
 @fragment fn sky_fs(i: SkyO) -> @location(0) vec4<f32> {
     return vec4<f32>(sky_colour(i.dir), 1.0);
 }
 @fragment fn sky_fs_hd(i: SkyO) -> @location(0) vec4<f32> {
     return vec4<f32>(display_to_scene(sky_colour(i.dir)), 1.0);
+}
+// The sky with the cloud layer, as display colour: over the clear colour
+// the clouds take their light from it, over a panorama from the picture
+// (`fio_app::clouds::measure`), and stay behind its skyline.
+fn clouded_sky(dir: vec3<f32>) -> vec3<f32> {
+    let d = normalize(dir);
+    let pixel = length(dpdx(d));
+    var sky = u.fog_col.rgb;
+    let bright = dot(sky, vec3<f32>(0.2126, 0.7152, 0.0722));
+    var lit = mix(sky, vec3<f32>(1.0), mix(0.10, 0.90, smoothstep(0.0, 0.55, bright)));
+    var dark = 0.55 * sky + 0.30 * lit;
+    var most = 0.40 + 0.55 * smoothstep(0.0, 0.35, bright);
+    let there = sky_p.how.y;
+    if (there > 0.0) {
+        var p = textureSample(sky_a, sky_samp, dir);
+        if (sky_p.how.x > 0.0) { p = mix(p, textureSample(sky_b, sky_samp, dir), sky_p.how.x); }
+        sky = mix(sky, p.rgb, there);
+        lit = mix(lit, sky_p.lit.rgb, there);
+        dark = mix(dark, sky_p.dark.rgb, there);
+        most = mix(most, sky_p.how.z * p.a, there);
+    }
+    let c = CloudLayer(u.cloud, vec4<f32>(u.cloud_off.xyw, most),
+        vec4<f32>(sky_p.sun.xyz, 0.2), vec4<f32>(lit, 0.0), vec4<f32>(dark, 0.0));
+    return clouds_over(sky, d, u.cam.xyz, pixel, c).rgb;
+}
+@fragment fn clouds_fs(i: SkyO) -> @location(0) vec4<f32> {
+    return vec4<f32>(clouded_sky(i.dir), 1.0);
+}
+@fragment fn clouds_fs_hd(i: SkyO) -> @location(0) vec4<f32> {
+    return vec4<f32>(display_to_scene(clouded_sky(i.dir)), 1.0);
 }
 "#;

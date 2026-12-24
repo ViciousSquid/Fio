@@ -776,6 +776,9 @@ impl fio_game::Host for Host<'_> {
             .write_keys(self.world, o, &[key], false, |r| {
                 r.insert(key, v);
             });
+        if let ObjectRef::Thing(h) = o {
+            self.s.pickups.written(self.world, h);
+        }
         true
     }
 

@@ -8,10 +8,12 @@
 //! look at how long two lists are.
 
 use fio_geometry::{placement, Solver};
+use fio_json::Value;
 use fio_world::journal::{Drained, MOVED, SHAPE, WHILE_PARKED};
 use fio_world::spatial::cell_range;
 use fio_world::{Handle, ObjectRef, World};
 
+use super::paging::Way;
 use super::{Delta, Players, Refiled, Streaming};
 use crate::brush_bodies::BrushPoses;
 use crate::movers::MoverTable;
@@ -160,11 +162,45 @@ impl PlaySession {
             return;
         };
         let switched = streaming.tick(world, &mut self.write_log, &at[..n]);
+        if let Some(paging) = streaming.paging.as_mut() {
+            // Who is dead, or has fallen below all there is and is on the
+            // way to where a fall ends, starts again: soon, but not yet.
+            let (mut starts, mut n_starts) = ([[0.0; 3]; MAX_PLAYERS], 0);
+            let floor = self.kill_height + crate::session::KILL_MARGIN;
+            for p in self.players.iter() {
+                if p.vitals.dead || f64::from(p.body.pos.y) < floor {
+                    starts[n_starts] = p.start;
+                    n_starts += 1;
+                }
+            }
+            let portals = self.portals.ways();
+            let ways = portals.map(|(a, b)| ([a[0], a[2], a[0], a[2]], [b[0], b[2]]));
+            paging.know(&streaming.cells, &at[..n], &starts[..n_starts], ways);
+        }
         self.streamed(world, switched);
         if !switched {
             // A few of what lies ahead.
             self.come_near(world, false);
         }
+    }
+
+    /// The ground each teleport trigger covers, and where its node stands.
+    /// Read once, as disk streaming begins: a trigger or a node that is
+    /// changed later leads somewhere that is waited for.
+    pub(crate) fn teleport_ways(&self, world: &World) -> Vec<Way> {
+        let b = &world.brushes;
+        let way = |r: usize| {
+            let rec = &b.records[r];
+            let action = rec.get("trigger_action").and_then(Value::as_str);
+            action.filter(|a| *a == "teleport")?;
+            let node = rec.get("target_node").and_then(Value::as_str)?;
+            let node = world.things.row(self.index.find_path_node(world, node)?)?;
+            let (at, size, to) = (b.pos[r], b.size[r], world.things.pos[node]);
+            let (hx, hz) = (size.x.abs() * 0.5, size.z.abs() * 0.5);
+            let ground = [at.x - hx, at.z - hz, at.x + hx, at.z + hz];
+            Some((ground, [to.x, to.z]))
+        };
+        (0..b.len()).filter_map(way).collect()
     }
 
     /// Before anything of the tick meets the world: what has moved is filed

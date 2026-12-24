@@ -340,8 +340,7 @@ pub struct PlaySession {
     pub players: Players,
     pub grid: SpatialGrid,
     pub(crate) solver: GeoCache,
-    pub(crate) movers: Vec<Handle>,
-    pub(crate) doors: Vec<Handle>,
+    pub(crate) moving: fio_physics::Moving,
     pub start: Start,
     pub kill_height: f64,
     /// Session-local entity references, I/O connections and LogicState data.
@@ -416,6 +415,8 @@ pub struct PlaySession {
     /// What this session took out of the map or wired anew
     /// ([`crate::map_edits`]).
     pub(crate) map_edits: crate::map_edits::MapEdits,
+    /// Where what moves is drawn between ticks. Nothing else reads it.
+    pub motion: crate::motion::Motion,
     /// `LogicPortals`: holes, transit.
     pub portals: crate::portals::Portals,
     /// World streaming, when the map has a `BigWorld` entity.
@@ -628,14 +629,11 @@ impl PlaySession {
         grid.bake_angled(world, &solver);
         let store = &world.brushes;
         let flag = |r: usize, k: &str| store.records[r].get(k).is_some_and(Value::truthy);
-        let movers = (0..store.len())
-            .filter(|&r| flag(r, "is_mover"))
-            .map(|r| store.handle(r))
-            .collect();
-        let doors = (0..store.len())
-            .filter(|&r| flag(r, "is_door"))
-            .map(|r| store.handle(r))
-            .collect();
+        let all = |key: &str| -> Vec<Handle> {
+            let rows = (0..store.len()).filter(|&r| flag(r, key));
+            rows.map(|r| store.handle(r)).collect()
+        };
+        let moving = fio_physics::Moving::new(&all("is_mover"), &all("is_door"));
         let kill_height = kill_height(&grid, start.pos[1]);
         let mut player = spawn(&start);
         player.kill_height = kill_height;
@@ -651,11 +649,18 @@ impl PlaySession {
         gameplay.state.groups = groups;
         // `_init_parented_lights()`, `_init_parented_decals()`,
         // `light_path_runtime.start()`.
-        gameplay.state.parenting =
-            crate::parenting::Parenting::start(world, &gameplay.state.movers, &solver);
-        gameplay.state.light_paths = crate::light_paths::LightPaths::start(world, &index);
+        let state = &mut gameplay.state;
+        state.parenting =
+            crate::parenting::Parenting::start(world, &state.movers, &solver, &mut state.watch);
+        state.light_paths = crate::light_paths::LightPaths::start(world, &index);
+        for light in state.light_paths.lights() {
+            state.watch.add(crate::watch::TRAVELS, light);
+        }
         let mut assets = crate::assets::Assets::new(root).holding();
         gameplay.state.rotations = crate::model_rotate::Rotations::start(world, &mut assets);
+        for item in gameplay.state.rotations.items() {
+            gameplay.state.watch.add(crate::watch::TURNS, item.handle);
+        }
         // `logic_session`: after the movers, parented lights and light
         // paths, the sky cycle reads the lights' authored values and shows
         // its first moment (`sky_cycle_runtime.start()`).
@@ -678,8 +683,7 @@ impl PlaySession {
             players: Players::new(PlayerSlot::new(player, start.pos, arms)),
             grid,
             solver,
-            movers,
-            doors,
+            moving,
             start,
             kill_height,
             index,
@@ -717,6 +721,7 @@ impl PlaySession {
             models_off: None,
             approach: None,
             map_edits: Default::default(),
+            motion: Default::default(),
             portals: crate::portals::Portals::default(),
             streaming: None,
             disk_notice: None,
@@ -909,6 +914,7 @@ impl PlaySession {
             &s.grid,
             Some(&s.gameplay.state.gravity),
         );
+        s.props.movers_put(&s.grid, &s.gameplay.state.movers);
         world.mode = Mode::Play;
         Some(s)
     }
@@ -924,6 +930,7 @@ impl PlaySession {
         options: &crate::streaming::paging::PagingOptions,
     ) -> bool {
         let (at, n) = self.players.positions();
+        let teleports = self.teleport_ways(world);
         let Some(streaming) = self.streaming.as_mut().filter(|s| !s.config.keep_in_memory) else {
             return false;
         };
@@ -933,6 +940,7 @@ impl PlaySession {
             &self.root,
             options,
             &at[..n],
+            teleports,
         ) {
             Ok(paging) => {
                 streaming.paging = Some(paging);
@@ -1041,7 +1049,9 @@ impl PlaySession {
     /// are now. What was built at Play start is set aside and put back
     /// (Python builds it all again).
     pub fn toggle_model_collision(&mut self, world: &mut World) -> bool {
-        let carried = &mut self.gameplay.state.groups.models.items;
+        let models = &mut self.gameplay.state.groups.models;
+        models.all = true;
+        let carried = &mut models.items;
         let on = match self.models_off.take() {
             Some(off) => {
                 self.grid.swap_scenery(off.boxes);
@@ -1098,31 +1108,26 @@ impl PlaySession {
         };
         off.boxes.retain(|c| !proxies.contains(&c.handle));
         off.meshes.retain(|m| !proxies.contains(&m.source));
-        let mut models = crate::groups::CarriedModels {
-            items: std::mem::take(&mut off.carried),
-        };
+        let mut models = crate::groups::CarriedModels::default();
+        models.items = std::mem::take(&mut off.carried);
         models.forget(gone, &off.meshes, curves);
         off.carried = models.items;
     }
 
     /// `groups.follow_models()`: the carried or turning models' collision
     /// where they are drawn now (nothing without any).
-    pub(crate) fn follow_models(&mut self, world: &World) {
+    pub(crate) fn follow_models(&mut self, world: &mut World) {
         let state = &mut self.gameplay.state;
         if state.groups.models.items.is_empty() {
+            state.rotations.nobody_follows();
             return;
         }
-        let rotations = &state.rotations;
+        state.watch.sync(world);
         state.groups.models.follow(
             &mut state.movers,
             world,
-            |t| {
-                rotations
-                    .items()
-                    .iter()
-                    .find(|r| r.handle == t)
-                    .map(|r| (r.motion.angle, r.axis))
-            },
+            &mut state.watch,
+            &mut state.rotations,
             &mut self.meshes,
             &mut self.grid,
             &mut self.players,
@@ -1206,6 +1211,7 @@ impl PlaySession {
         // The session's own journal cursors go with it.
         self.grid.detach(world);
         self.props.detach(world);
+        self.motion.detach(world);
         if let Some(streaming) = self.streaming.as_mut() {
             streaming.detach(world);
         }
@@ -1382,6 +1388,7 @@ impl PlaySession {
             self.portals.rebuild_links(world);
         }
         let (at, n) = self.players.positions();
+        tally::rows(self.portals.rows.len());
         if !self.portals.begin_update(world, &at[..n], TICK_DT) {
             if !self.monsters.ai.portal_sight.is_empty() {
                 self.monsters.ai.portal_sight.rebuild([]);
@@ -1404,8 +1411,7 @@ impl PlaySession {
             let scene = Scene {
                 world,
                 grid: Some(&self.grid),
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 terrain: None,
                 solver: &self.solver,
@@ -1435,8 +1441,7 @@ impl PlaySession {
                 log: &mut self.write_log,
                 props: &mut self.props,
                 grid: &self.grid,
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 solver: &self.solver,
                 meshes: &self.meshes,
@@ -1455,6 +1460,7 @@ impl PlaySession {
 
     fn emit_body_transits(&mut self, transits: &[crate::portals::BodyTransit]) {
         for t in transits {
+            self.motion.cut(t.entity);
             self.plugin_events
                 .emit(crate::plugin_events::PluginEvent::PortalBodyTransit {
                     entity: t.entity,
@@ -1479,6 +1485,7 @@ impl PlaySession {
             match e {
                 E::Output { portal, output } => self.fire_thing_output(world, *portal, output),
                 E::Transit { from, to } => {
+                    self.motion.through[self.players.acting()] = true;
                     self.nav_transit(world, *from);
                     self.plugin_events.emit(P::PortalTransit {
                         portal_from: *from,
@@ -1590,8 +1597,7 @@ impl PlaySession {
                 log: &mut self.write_log,
                 props: &mut self.props,
                 grid: &self.grid,
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 solver: &self.solver,
                 meshes: &self.meshes,
@@ -1655,8 +1661,7 @@ impl PlaySession {
                     log: &mut self.write_log,
                     props: &mut self.props,
                     grid: &self.grid,
-                    movers: &self.movers,
-                    doors: &self.doors,
+                    moving: &self.moving,
                     runtime: &self.gameplay.state.movers,
                     solver: &self.solver,
                     meshes: &self.meshes,
@@ -1670,8 +1675,7 @@ impl PlaySession {
             let scene = Scene {
                 world,
                 grid: Some(&self.grid),
-                movers: &self.movers,
-                doors: &self.doors,
+                moving: &self.moving,
                 runtime: &self.gameplay.state.movers,
                 terrain: self.terrain.as_deref().map(|t| t as _),
                 solver: &self.solver,
@@ -1720,8 +1724,7 @@ impl PlaySession {
         let scene = Scene {
             world,
             grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
+            moving: &self.moving,
             runtime: &self.gameplay.state.movers,
             terrain: self.terrain.as_deref().map(|t| t as _),
             solver: &self.solver,
@@ -1786,6 +1789,9 @@ impl PlaySession {
         self.grid
             .sync(world, &self.gameplay.state.movers, &self.solver);
         tally::stage("streaming: paged out");
+        let mut motion = std::mem::take(&mut self.motion);
+        motion.after_tick(self, world);
+        self.motion = motion;
         // What the streaming has parked far away goes to the disk.
         let Some(streaming) = self.streaming.as_mut() else {
             return;
@@ -1814,6 +1820,7 @@ impl PlaySession {
     fn play_tick(&mut self, world: &mut World) {
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
+        self.motion.flew = false;
         tally::stage("explosions: finished");
         // `_tick`: explosions that have played go back to their type (a
         // FIRE burns again), before the play tick (`finish_explosions`).
@@ -1839,17 +1846,24 @@ impl PlaySession {
         self.gameplay.carried(parts!(self, world));
         self.follow_models(world);
         self.carry_portals(world);
+        self.make_aboard(world);
+        if self.props.movers_loaded {
+            let movers = &self.gameplay.state.movers;
+            self.props.movers_put(&self.grid, movers);
+        }
         {
             let state = &mut self.gameplay.state;
             let (log, solver) = (&mut self.write_log, &self.solver);
             state
                 .parenting
-                .update_decals(world, log, &state.movers, solver);
+                .update_decals(world, log, &state.movers, solver, &mut state.watch);
         }
         // A rider turns with what turned under them (owner, 2026-12-16).
-        for (spin, p) in spins.into_iter().zip(self.players.iter_mut()) {
+        for (i, (spin, p)) in spins.into_iter().zip(self.players.iter_mut()).enumerate() {
             let table = &self.gameplay.state.movers;
+            let before = p.body.angle;
             crate::ride_spin::carry(spin, table, world, &self.solver, &mut p.body);
+            self.motion.spun[i] = p.body.angle - before;
         }
         tally::stage("game keys");
         // The keys the map gives its game, in every tick: what they set off
@@ -1857,6 +1871,7 @@ impl PlaySession {
         self.tell_game_keys(world);
         tally::stage("io, gravity volumes, timers, fades");
         // The I/O system's delayed events, the logic timers, light fades.
+        tally::rows(self.gameplay.state.gravity.volumes.len());
         let free = self.gameplay.timers(parts!(self, world), &self.grid);
         self.run_requests(world, now);
         tally::stage("sky cycle");
@@ -1874,6 +1889,13 @@ impl PlaySession {
         tally::stage("cutscene");
         // The cinematic camera advances, and while it plays the tick's
         // input is consumed and nothing else runs.
+        if self.cutscene.active() {
+            let state = &mut self.gameplay.state;
+            state.watch.sync(world);
+            let known = !self.write_log.has_pending();
+            let version = state.watch.nodes.wrapping_add(self.index.epoch);
+            self.cutscene.nodes = known.then_some(version);
+        }
         {
             let mut cx = crate::cutscene::Cx {
                 world,
@@ -1907,6 +1929,16 @@ impl PlaySession {
             for p in self.players.iter_mut() {
                 p.input.consume_tick();
             }
+            // The movers have gone on all the same, with what is on them.
+            self.grid
+                .sync_in_tick(world, &self.gameplay.state.movers, &self.solver);
+            self.props.carry_alone(
+                world,
+                &mut self.write_log,
+                &self.grid,
+                &self.gameplay.state.movers,
+                Some(&self.gameplay.state.gravity),
+            );
             self.ticks += 1;
             self.clock += TICK_DT;
             self.explosions
@@ -1988,8 +2020,7 @@ impl PlaySession {
                 physics: &mut self.props,
                 portals: Some(crate::pickups::PortalReach {
                     portals: &mut self.portals,
-                    movers: &self.movers,
-                    doors: &self.doors,
+                    moving: &self.moving,
                     meshes: &self.meshes,
                 }),
             };
@@ -2029,14 +2060,20 @@ impl PlaySession {
         // Events are recorded only while a plugin is subscribed to one.
         let wanted = self.plugin_events.physics_wanted();
         self.props.soma.events_wanted = wanted;
+        let (before, n) = self.players.positions();
         self.props.step(
             world,
             &mut self.write_log,
             &self.grid,
+            &self.gameplay.state.movers,
             field,
             &mut self.players,
             TICK_DT,
         );
+        for (i, (p, was)) in self.players.iter().zip(&before[..n]).enumerate() {
+            let now = p.pos();
+            self.motion.shoved[i] = std::array::from_fn(|k| now[k] - was[k]);
+        }
         drop(_span);
         tally::stage("physics: after");
         // `ExplosionRuntime._impact`: a barrel knocked hard is hurt by it.
@@ -2125,6 +2162,7 @@ impl PlaySession {
         self.gameplay.triggers(parts!(self, world));
         // A thing a trigger teleported: its body takes where it is now.
         for h in self.gameplay.state.bodies_moved.drain(..) {
+            self.motion.placed(h);
             self.props.sync_entity_position(world, h, true);
         }
         drop(_span);
@@ -2178,6 +2216,7 @@ impl PlaySession {
             self.gunfire
                 .update_projectiles(&mut combat_cx!(self, world, now), TICK_DT)
         );
+        self.motion.flew = true;
         tally::stage("explosions");
         // Explosive Props that shots or blasts have finished off go up now
         // (`explosion_runtime.update()`).
@@ -2315,8 +2354,7 @@ impl PlaySession {
         let scene = Scene {
             world,
             grid: Some(&self.grid),
-            movers: &self.movers,
-            doors: &self.doors,
+            moving: &self.moving,
             runtime: &self.gameplay.state.movers,
             terrain: None,
             solver: &self.solver,
@@ -2555,7 +2593,8 @@ impl PlaySession {
                 .iter_mut()
                 .enumerate()
                 .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
-        let Some((_, p)) = slot else { return false };
+        let Some((place, p)) = slot else { return false };
+        self.motion.through[place] = true;
         let (pos, angle) = match at {
             Some((pos, start)) => {
                 let row = start
@@ -2810,6 +2849,7 @@ impl PlaySession {
         self.nav_after_monsters();
         self.keep_players_in_world();
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
+            self.motion.cut(ObjectRef::Thing(monster));
             self.plugin_events
                 .emit(crate::plugin_events::PluginEvent::PortalMonsterTransit {
                     monster,
@@ -2845,6 +2885,9 @@ impl PlaySession {
         );
         self.run_requests(world, now);
         self.hear_outputs();
+        let mut motion = std::mem::take(&mut self.motion);
+        motion.after_monsters(self, world);
+        self.motion = motion;
     }
 
     /// Project the world into `frame` as the logic thread does after its
@@ -3002,6 +3045,20 @@ impl PlaySession {
         h
     }
 
+    /// Take away things added for this session ([`PlaySession::clone_thing`]),
+    /// as a tick does with a blast's debris: they go from the World, the
+    /// index and the bodies, and whoever lists them hears of it in the next tick.
+    pub fn remove_session_things(&mut self, world: &mut World, gone: &[Handle]) {
+        let own = &mut self.gameplay.state.session_things;
+        let gone: Vec<Handle> = gone.iter().copied().filter(|h| own.contains(h)).collect();
+        own.retain(|h| !gone.contains(h));
+        for &h in &gone {
+            self.props.remove_thing(h);
+        }
+        self.index.remove_things(world, &self.write_log, &gone);
+        self.gameplay.state.things_touched = true;
+    }
+
     fn add_session_record(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
         self.write_log.flush(world);
         let h = world.add_thing_record(rec);
@@ -3135,6 +3192,12 @@ impl PlaySession {
         (self.accumulator / TICK_DT).clamp(0.0, 1.0)
     }
 
+    /// Whether this frame had more ticks due than it may run: the time left
+    /// over was dropped.
+    pub(crate) fn ran_out(&self) -> bool {
+        self.frame_ticks == MAX_TICKS_PER_FRAME
+    }
+
     /// The render clock (`time.perf_counter()` as the renderer reads it):
     /// the session clock and the unspent part of a tick, so an Effect
     /// animates smoothly between ticks.
@@ -3156,14 +3219,21 @@ impl PlaySession {
         let now = eye_of(&p.body);
         let t = self.tick_part();
         let mut pos = now.pos;
-        for (at, was) in pos.iter_mut().zip(p.prev_eye_pos) {
+        // (Between the drawn lift's two places, on a lift.)
+        let drawn = self.motion.eye_was(place);
+        let (was, owed, spun) = drawn.unwrap_or((p.prev_eye_pos, [0.0; 3], 0.0));
+        for (at, owed) in pos.iter_mut().zip(owed) {
+            *at -= owed;
+        }
+        for (at, was) in pos.iter_mut().zip(was) {
             // Not from one end of a portal, or of the map, to the other.
             if (*at - was).abs() < PUT_THERE {
                 *at = was + (*at - was) * t;
             }
         }
         let next = p.input.pending();
-        let (angle, pitch) = turned(now.angle, now.pitch, next.look, next.turn, self.accumulator);
+        let turn = now.angle - spun * (1.0 - t);
+        let (angle, pitch) = turned(turn, now.pitch, next.look, next.turn, self.accumulator);
         // In a gravity frame the look turns about the frame's up.
         let basis = now.basis.map(|_| {
             let (_, f, u) = gravity_frame::view_basis_looking(&p.body, angle, pitch);
@@ -3362,6 +3432,71 @@ pub fn kill_height(grid: &SpatialGrid, start_y: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What [`PlaySession::make_aboard`] costs in a Big World with 5,000
+    /// bodies not made yet, none of them over a mover: in a tick in which no
+    /// mover moves, in the one in which 1 or 100 leave their places, and in
+    /// a later one of their way. Middle of 201, in microseconds.
+    /// `cargo test --release -p fio-sim --lib make_aboard_timed -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn make_aboard_timed() {
+        for lifts in [1, 100] {
+            let mut b = vec![r#"{"pos":[0,-8,0],"size":[256,16,256]}"#.to_string()];
+            let mut t = vec![
+                r#"{"type":"playerstart","pos":[0,48,0],"properties":{"primary":true}}"#
+                    .to_string(),
+                r#"{"type":"bigworldsettings","pos":[0,0,0],"properties":{"enabled":true,"disk_streaming":false}}"#
+                    .to_string(),
+            ];
+            for i in 0..lifts {
+                b.push(format!(
+                    r#"{{"name":"lift{i}","pos":[{},0,20000],"size":[96,16,96],"is_mover":true,"speed":60,"distance":200,"direction":[0,1,0]}}"#,
+                    i * 512
+                ));
+            }
+            for i in 0..5000 {
+                t.push(format!(
+                    r#"{{"type":"prop_physics","pos":[{},8,{}],"properties":{{"model_path":"m.obj","mass":20,"physics_enabled":true,"no_collision":false,"collision_size":[16,16,16]}}}}"#,
+                    i % 100 * 512 + 256,
+                    20256 + i / 100 * 64
+                ));
+            }
+            let doc = format!(
+                r#"{{"version":5,"brushes":[{}],"things":[{}]}}"#,
+                b.join(","),
+                t.join(",")
+            );
+            let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+            let mut s = PlaySession::start(&mut w).unwrap();
+            s.step(&mut w, &TickInput::default());
+            assert_eq!(s.unmade().1, 5000);
+            let middle = |s: &mut PlaySession, w: &mut World| {
+                let one = |_| {
+                    let t = std::time::Instant::now();
+                    s.make_aboard(w);
+                    t.elapsed().as_secs_f64() * 1e6
+                };
+                let mut all: Vec<f64> = (0..201).map(one).collect();
+                all.sort_by(f64::total_cmp);
+                all[100]
+            };
+            let still = middle(&mut s, &mut w);
+            for i in 0..lifts {
+                s.fire_input(&mut w, &format!("lift{i}"), "Open", "");
+            }
+            s.gameplay.head(parts!(s, &mut w));
+            let leaves = middle(&mut s, &mut w);
+            assert_eq!(s.unmade().1, 5000, "none is over one");
+            for _ in 0..10 {
+                s.step(&mut w, &TickInput::default());
+            }
+            s.gameplay.head(parts!(s, &mut w));
+            let goes = middle(&mut s, &mut w);
+            println!("{lifts} movers: still {still:.2}, leaves {leaves:.2}, goes {goes:.2} us");
+        }
+    }
 
     #[test]
     fn game_angle_matches_python() {

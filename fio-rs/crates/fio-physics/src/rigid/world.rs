@@ -24,6 +24,7 @@
 //! `arctan2` ([`super::svml::atan2`]), not libm's: on an AVX-512 machine
 //! they differ in the last bit for a few percent of arguments.
 
+use super::carry::Motion;
 use super::{Mat3, BOX, CYLINDER};
 use crate::grid::{kind as row_kind, SpatialGrid};
 use fio_geometry::kinds::PASS_PROPS;
@@ -224,6 +225,11 @@ pub struct Query<'a> {
     /// Where each point's body's centre was at the start of the step (the
     /// side of a curve's surface it is on).
     pub centres_before: Option<&'a [[f64; 3]]>,
+    /// The movers that moved in the step, and per point how much of their
+    /// way was still ahead at the start of the substep: a point has come
+    /// into one from where it was *against the mover* (Rust only).
+    pub moved: &'a [Motion],
+    pub left: &'a [f64],
 }
 
 /// `world_contacts`' result and its scratch space.
@@ -239,6 +245,10 @@ pub struct WorldContacts {
     pub second: Vec<usize>,
     pub s_depth: Vec<f64>,
     pub s_normal: Vec<[f64; 3]>,
+    /// `(point, which of the query's moved)` of the points whose contact is
+    /// with one of those.
+    pub met: Vec<(u32, u32)>,
+    on_moved: Vec<(u32, u32, f64, [f64; 3])>,
     side_depth: Vec<f64>,
     side_normal: Vec<[f64; 3]>,
     lo: Vec<[f64; 3]>,
@@ -342,6 +352,8 @@ pub fn world_contacts_with(
             sides: query.sides,
             centres: query.centres.map(|c| &c[r.clone()]),
             centres_before: query.centres_before.map(|c| &c[r.clone()]),
+            moved: query.moved,
+            left: query.left.get(r.clone()).unwrap_or(&[]),
         };
         contacts_of(grid, &points[r.clone()], &before[r], query, part);
     });
@@ -350,6 +362,7 @@ pub fn world_contacts_with(
     out.second.clear();
     out.s_depth.clear();
     out.s_normal.clear();
+    out.met.clear();
     for (k, part) in out.parts.iter().enumerate() {
         let from = run(k).start;
         out.depth.extend_from_slice(&part.depth);
@@ -357,6 +370,8 @@ pub fn world_contacts_with(
         out.second.extend(part.second.iter().map(|q| from + q));
         out.s_depth.extend_from_slice(&part.s_depth);
         out.s_normal.extend_from_slice(&part.s_normal);
+        out.met
+            .extend(part.met.iter().map(|&(q, m)| (from as u32 + q, m)));
     }
 }
 
@@ -373,6 +388,8 @@ fn contacts_of(
         sides,
         centres,
         centres_before,
+        moved,
+        left,
     } = query;
     out.depth.clear();
     out.depth.resize(m, 0.0);
@@ -387,6 +404,8 @@ fn contacts_of(
     out.second.clear();
     out.s_depth.clear();
     out.s_normal.clear();
+    out.met.clear();
+    out.on_moved.clear();
     if m == 0 {
         return;
     }
@@ -493,7 +512,11 @@ fn contacts_of(
         let q = q as usize;
         let b = grid.row_bounds(r);
         let (l, h) = ([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
-        let (p, pb) = (points[q], before[q]);
+        let (p, mut pb) = (points[q], before[q]);
+        let mover = moved.iter().position(|m| m.row == r);
+        if let Some(m) = mover {
+            pb = moved[m].after_part(pb, left[q]);
+        }
         let [x, y, z] = p;
         let step = 2.0;
         let (low, top) = grid.column(r, x, z);
@@ -534,6 +557,12 @@ fn contacts_of(
         let back = [pb[0] - x, 0.0, pb[2] - z];
         let flat = norm_rows(back);
         let wall = flat.max(1e-9);
+        // Out of a wall that came to the point: as far as it is in, not as
+        // far as the wall came.
+        let flat = match mover {
+            Some(_) if !floor && !ceiling => flat * way_out(grid, r, p, back),
+            _ => flat,
+        };
         let (nrm, d) = if ceiling {
             (n_low, d_low)
         } else if floor {
@@ -546,6 +575,9 @@ fn contacts_of(
         };
         if floor || ceiling || flat > 1e-6 {
             out.batch.push((q, d, nrm));
+            if let Some(m) = mover {
+                out.on_moved.push((q as u32, m as u32, d, nrm));
+            }
         }
     }
     keep_deepest(
@@ -610,6 +642,30 @@ fn contacts_of(
     if sides {
         seconds(out);
     }
+    for k in 0..out.on_moved.len() {
+        let (q, m, d, n) = out.on_moved[k];
+        if out.depth[q as usize] == d && out.normal[q as usize] == n {
+            out.met.push((q, m));
+        }
+    }
+    // (Two movers with the same face: the first.)
+    out.met.sort_unstable();
+    out.met.dedup_by_key(|m| m.0);
+}
+
+/// The share of the way `back` (level) at which `p`, in row `r`, is out of
+/// it, near enough; all of it when that is not out.
+fn way_out(grid: &SpatialGrid, r: u32, p: [f64; 3], back: [f64; 3]) -> f64 {
+    let (mut inside, mut out) = (0.0, 1.0);
+    for _ in 0..8 {
+        let t = 0.5 * (inside + out);
+        if grid.solid_at(r, [p[0] + back[0] * t, p[1], p[2] + back[2] * t]) {
+            inside = t;
+        } else {
+            out = t;
+        }
+    }
+    out
 }
 
 /// `_seconds`: the side contacts of points whose deepest contact is a floor.

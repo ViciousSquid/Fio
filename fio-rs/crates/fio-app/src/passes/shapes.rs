@@ -28,18 +28,18 @@ const SELECTED: [f32; 3] = [1.0, 1.0, 0.0];
 
 fn pipeline(
     b: &Build<'_>,
-    module: &wgpu::ShaderModule,
+    module: &crate::later::ShaderModule,
     layout: &wgpu::PipelineLayout,
     [vs, fs]: [&str; 2],
     format: wgpu::TextureFormat,
     topology: wgpu::PrimitiveTopology,
     cull: Option<wgpu::Face>,
     opaque: bool,
-) -> wgpu::RenderPipeline {
-    b.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+) -> crate::later::RenderPipeline {
+    b.device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
         label: Some("shapes"),
         layout: Some(layout),
-        vertex: wgpu::VertexState {
+        vertex: crate::later::VertexState {
             module,
             entry_point: Some(vs),
             compilation_options: Default::default(),
@@ -49,7 +49,7 @@ fn pipeline(
                 attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2],
             })],
         },
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(crate::later::FragmentState {
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
@@ -117,10 +117,10 @@ type Seen = (u64, u64, u64);
 
 pub struct Tools {
     /// `[classic, hd]`.
-    volumes: [wgpu::RenderPipeline; 2],
-    lines: [wgpu::RenderPipeline; 2],
+    volumes: [crate::later::RenderPipeline; 2],
+    lines: [crate::later::RenderPipeline; 2],
     /// `[classic, hd]` x `[near faces, every face]`.
-    clip: [[wgpu::RenderPipeline; 2]; 2],
+    clip: [[crate::later::RenderPipeline; 2]; 2],
     faces: Verts,
     edges: Verts,
     clips: Verts,
@@ -289,7 +289,7 @@ impl ScenePass for Tools {
 
 pub struct Wire {
     /// `[classic, hd]` x `[by distance, white]`.
-    pipes: [[wgpu::RenderPipeline; 2]; 2],
+    pipes: [[crate::later::RenderPipeline; 2]; 2],
     /// Whether the renderer draws the triangles of the Overlay display
     /// itself (`Features::POLYGON_MODE_LINE`); else the edges stand in.
     lines: bool,

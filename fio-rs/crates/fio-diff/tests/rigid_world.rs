@@ -368,6 +368,7 @@ fn contacts(
             sides,
             centres: centres.as_deref(),
             centres_before: centres_before.as_deref(),
+            ..Query::default()
         },
         out,
     );
@@ -468,6 +469,7 @@ fn bodies(
             sides: true,
             centres: Some(&centres),
             centres_before: Some(&centres_b),
+            ..Query::default()
         },
         &mut s.contacts,
     );

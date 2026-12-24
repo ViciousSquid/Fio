@@ -55,7 +55,7 @@ const CUBE: [f32; 288] = [
 ];
 
 pub struct Water {
-    pipes: [wgpu::RenderPipeline; 2],
+    pipes: [crate::later::RenderPipeline; 2],
     /// The cube, then the surface grid.
     geometry: wgpu::Buffer,
     grid_index: wgpu::Buffer,
@@ -281,10 +281,10 @@ impl Water {
         let layout = b.layout("water", &[&own_layout]);
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2];
         let pipe = |entry: &str, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("water"),
                 layout: Some(&layout),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("water_vs"),
                     compilation_options: Default::default(),
@@ -294,7 +294,7 @@ impl Water {
                         attributes: &attrs,
                     })],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),

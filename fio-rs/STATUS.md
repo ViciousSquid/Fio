@@ -19,6 +19,20 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Moving things drawn smoothly (owner, 2026-12-24; Rust only):** "moving objects look wrong and weirdly juddery". Monsters
+went 30 times a second, loose bodies in 60ths, movers by the tick and held Props by the hands' tick, under a camera that
+glides. All of it is drawn at the camera's moment now (`fio_sim::motion`; PARITY.md, "Drawn between ticks"; DATA_LAYOUT.md for
+its cost). `fio-sim/tests/smooth_motion.rs` drives uneven frames at 60, 75, 120 and 144 Hz over each kind at a constant speed:
+a frame's step was off by up to 1.6 ticks of the thing's movement, and is by less than 0.02. `fio-app/tests/
+smooth_scene.rs` holds each pass to it. The passes that follow what changed look at what is drawn elsewhere than the frame before
+(`drawn_runtime().moved_since`) and at no other brush; `frame_rows.rs` counts it with things moving. Found on the way and **not** changed, being the simulation: a body that falls asleep on a
+rising mover is not woken by it, and the mover goes up through it; a body put somewhere (`setpos`) in a tick in which Soma
+steps it is put back.
+
+**One parse of a model (2026-12-24):** a model file is opened and parsed once for drawing, bounds and collision
+(`fio_sim::model_file`, `fio_physics::obj`), not two or three times. Office_1970s is open and playing sooner, for
+a third less processor time; every bound, triangle and drawn vertex is the same bits. THREADING.md has the numbers.
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,
@@ -376,8 +390,9 @@ generated for textures without any, models' and terrain's maps.
 * World streaming (`fio-sim/src/streaming.rs`), not ported: the overhead
   camera fit and visual-horizon widening (headless Python keeps the authored
   radii, which is what the traces exercise), deferred model collision, `sync_world`
-  for objects created during Play, the debug overlay, terrain chunk
-  streaming, and aliasing of duplicate ids. The streaming tick runs after
+  for objects created during Play, the debug overlay, and terrain chunk
+  streaming. (Python's aliasing of duplicate ids has nothing to do here: no
+  two objects share one.) The streaming tick runs after
   the portal update inside `PlaySession::step`; Python runs it between
   triggers and portals. No trace distinguishes the two yet.
 * Terrain (`fio-sim/src/terrain.rs` and `terrain/`) is what Python's
@@ -1033,12 +1048,14 @@ without embedding a developer machine's absolute checkout path.
   convex silhouettes (`ConvexGeometry::silhouette`), the yellow 2px highlighted
   pen, the grid colours above, no
   grid under 4px spacing, QPainter's aliased pixel convention and square caps.
-  The outliner's rows are rebuilt only on STATE journal entries (adds, removes,
-  renames) or a filter change.
+  What the outliner shows of an object is read again on its STATE journal
+  entries, and the tree is built again only when that is another (adds,
+  removes, kinds, groups) or a filter changed; a new name is written into it.
 * fio-editor indices: `BoundsIndex` (journal-driven per-brush bounds and
   per-plane 512-unit cell grids) serves click picking, the 2D candidate list and
   marquee (`pick::*_indexed`, equal to the brute force over random points, rects
-  and rays through edits: `tests/indexed.rs`); undo keeps field deltas
+  and rays through edits: `tests/indexed.rs`), and the surface a ray meets
+  (`decal_edit::brush_surface_indexed`); undo keeps field deltas
   (`delta::Patch`), verified by replay in both directions, not whole records.
 * Verified by eye (screenshots) on conference_room: both layouts, selection
   highlight in all views and 3D, inspector, outliner, Debug Tables (idle: 0
@@ -1460,7 +1477,7 @@ replaces the old raw key/value inspector in the dock's Properties tab.
   the one `primary` flag moves, the sky cycle moves when the new start has
   none, and the sky image and HD sky (`hd_graphics.KEYS`, recovered and
   canonicalised as `canonicalize_hd_sky_ownership`) go to it), Starting
-  Weapon, and on the primary only Sky image (None, Clouds, Space or a
+  Weapon, and on the primary only Sky image (None, Cloudy sky, Space or a
   custom panorama from `assets/backgrounds`, Clear for a custom one) and
   Sky cycle (its summary, Clear, and Edit... as a JSON dialog that will not
   store text with a problem).
@@ -3034,7 +3051,9 @@ mostly dead. Rows, handles and order never change, so `World` gained
 `page_out_*` / `page_in_*` and `is_away(row)`: a debug build stops at any write
 to, or whole-map read of, a record that is away. After a tick, up to 512
 parked objects go; reading is asked for 512 units ahead of the largest radius,
-and a second ahead along a fast player's way. `Paging::bring` waits if an
+and a second ahead along a fast player's way; the places a player may be put
+(a respawn, a portal's far side, a teleport trigger's node) are read ahead too
+(`Paging::know`). `Paging::bring` waits if an
 object is needed before it has come, so the disk's speed can cost time but
 never change a result. Code that reads records outside the tick calls
 `App::whole_world` (console commands, edits in Play, picking, the export) or
@@ -3380,3 +3399,17 @@ is shown. Tests: `figures_tests.rs` (scenes counted by hand, both renderers, no 
 Checked besides in Play (Xvfb, lavapipe): passes, draws and triangles against a Vulkan layer that counted the same frames at the driver,
 the triangles by its pipeline statistics: 255 measured frames on DevTest, Portal_Test and _SHOWCASE, all equal but for the passes of the first one or two of a run, in which wgpu
 clears new textures with passes of its own.
+**Things come and go (2026-12-24):** the entity table's rows keep their place. One that goes leaves a gap, one that comes takes a
+new row after the others, and the gaps are squeezed out when they are many (`DATA_LAYOUT.md`, "Rows that keep their place"). So a
+table's row is **not** a row of `world.things`: go from one to the other with `EntityTable::row`, `handle` and `rank`. Only a table
+read whole (`begin_frame`, as `PlaySession::publish` does for the debug tables and the oracle) has the World's rows.
+**A fault mended on the way:** when a thing went, every walking soldier after it in the map took over another's step (drawn only).
+
+## What rests on a mover goes with it (2026-12-24)
+
+A body asleep on a lift was not woken by it and the lift went up through it. `fio_physics::soma::aboard` now asks, before each step of the
+bodies, what the movers that moved have on them and against them, and nothing else; `rigid::carry` is their part of the step, `soma::cells`
+the grid of the bodies' boxes that finds them. `Soma::board` must be called before every `fixed_step` (`PropPhysics::board` does). What plays
+otherwise than in Python, and the two recordings in which bodies ride (`play_inputs`, `io_table`, listed there with where they have to be):
+`PARITY.md`, "What rests on a brush that moves goes with it". `Soma::went_with` names the bodies that went with a mover in the last step, for
+whoever draws them. Figures and the loops it brought: `DATA_LAYOUT.md`.

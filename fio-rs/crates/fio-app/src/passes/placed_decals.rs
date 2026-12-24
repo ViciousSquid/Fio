@@ -16,9 +16,9 @@ use fio_app::placed_decals::Row;
 use super::{Build, Read, Reads, ScenePass, Stage, Sync, View};
 
 struct Pipes {
-    stain: wgpu::RenderPipeline,
-    emissive: wgpu::RenderPipeline,
-    wet: wgpu::RenderPipeline,
+    stain: crate::later::RenderPipeline,
+    emissive: crate::later::RenderPipeline,
+    wet: crate::later::RenderPipeline,
 }
 
 pub struct PlacedDecals {
@@ -100,10 +100,10 @@ impl PlacedDecals {
             alpha: part(F::Zero, F::One),
         };
         let pipe = |fs: &str, blend: wgpu::BlendState, format: wgpu::TextureFormat| {
-            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            d.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("placed decals"),
                 layout: Some(&pl),
-                vertex: wgpu::VertexState {
+                vertex: crate::later::VertexState {
                     module: &module,
                     entry_point: Some("placed_vs"),
                     compilation_options: Default::default(),
@@ -113,7 +113,7 @@ impl PlacedDecals {
                         attributes: &ATTRS,
                     })],
                 },
-                fragment: Some(wgpu::FragmentState {
+                fragment: Some(crate::later::FragmentState {
                     module: &module,
                     entry_point: Some(fs),
                     compilation_options: Default::default(),

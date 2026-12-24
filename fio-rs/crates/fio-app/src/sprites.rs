@@ -410,6 +410,11 @@ impl List {
         }
     }
 
+    /// For a table of `count` rows.
+    fn make_room(&mut self, count: usize) {
+        self.at.resize(count.max(self.at.len()), f64::NAN);
+    }
+
     /// One row of the table.
     fn put_row(&mut self, row: u32, now: Option<(f64, SpriteInstance)>) -> bool {
         let was = Some(self.at[row as usize]).filter(|d| !d.is_nan());
@@ -676,6 +681,8 @@ pub struct Sprites {
     stepping: std::collections::BTreeSet<u32>,
     arrived: Vec<u32>,
     walkers_seen: Option<u64>,
+    /// The numbering of the table's rows all that is kept by row is in.
+    rows_version: u64,
     /// The walk pictures of each sprite recipe.
     walk_by_recipe: Vec<Walk>,
     /// The recipes whose walk pictures, and whose pictures from above, are
@@ -890,7 +897,9 @@ impl Sprites {
             }
         }
         if !named.is_empty() {
-            textures.preload_paths(named.iter().map(String::as_str));
+            // (Nobody walks while a map opens.)
+            let now = !textures.shown_first;
+            textures.preload_paths_some_now(named.iter().map(String::as_str), |_| now);
         }
         let walks = &mut self.walk_by_recipe;
         self.walks_waiting.retain(|&recipe| {
@@ -949,6 +958,7 @@ impl Sprites {
     /// `now`: Play's clock; `None` while editing.
     pub fn step_walkers(&mut self, table: &EntityTable, now: Option<f64>) {
         self.rows_read = 0;
+        self.renumber(table);
         let Some(now) = now else {
             if !self.gaits.is_empty() {
                 self.gaits.clear();
@@ -1001,6 +1011,34 @@ impl Sprites {
                 };
                 self.touched.push(row);
             }
+        }
+    }
+
+    /// The rows numbered anew: the soldiers' steps go with them.
+    fn renumber(&mut self, table: &EntityTable) {
+        let version = table.rows_version();
+        let was = std::mem::replace(&mut self.rows_version, version);
+        if was == version {
+            return;
+        }
+        // (Further behind than one, where they went is not known.)
+        let next = was + 1 == version;
+        let now = |row: u32| table.renumbered(row).filter(|_| next);
+        // (The players' are at the far end, above every row.)
+        self.gaits = std::mem::take(&mut self.gaits)
+            .into_iter()
+            .filter_map(|(row, gait)| match row >= FIRST_PLAYER {
+                true => Some((row, gait)),
+                false => Some((now(row)?, gait)),
+            })
+            .collect();
+        self.walking = std::mem::take(&mut self.walking)
+            .into_iter()
+            .filter_map(|(row, step)| Some((now(row)?, step)))
+            .collect();
+        self.stepping = self.stepping.iter().filter_map(|&row| now(row)).collect();
+        for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
+            *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
     }
 
@@ -1128,8 +1166,6 @@ impl Sprites {
         let mut touched = std::mem::take(&mut self.touched);
         touched.sort_unstable();
         touched.dedup();
-        // (A row no thing has any more: the lists are made again anyway.)
-        touched.retain(|&row| (row as usize) < table.count());
         let mut draw = |s: &mut Self, list: &mut List, eye, above, players: &[SpriteInstance]| {
             s.draw(
                 table,
@@ -1218,6 +1254,7 @@ impl Sprites {
         }
         let mut news = false;
         self.rows_read += touched.len();
+        list.make_room(table.count());
         for &row in touched {
             let now = match self.sprite_rows.binary_search(&row) {
                 Ok(_) => self.sprite_of(table, row, eye, above, frame, picked_slot, load),
@@ -1381,7 +1418,8 @@ impl Sprites {
                 paths.extend(body_images(look, pose));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        let now = !t.shown_first;
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
         let text =
             |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
         let words = [
@@ -1432,7 +1470,7 @@ impl Sprites {
                 paths.extend(found.into_iter().chain(walk.into_iter().flatten()));
             }
         }
-        t.preload_paths(paths.iter().map(String::as_str));
+        t.preload_paths_some_now(paths.iter().map(String::as_str), |_| now);
     }
 
     /// The image each recipe not resolved yet tries first: decoded together
@@ -1445,6 +1483,25 @@ impl Sprites {
             .unwrap_or(&[])
             .iter()
             .filter_map(|recipe| first_image(recipe))
+            .collect()
+    }
+
+    /// Of [`Self::pending_images`], those a map shows as it opens: every
+    /// thing's own (the 2D views have the hidden and the parked ones too),
+    /// and a monster's from all sides if the 3D view shows it.
+    pub fn shown_images(table: &EntityTable) -> std::collections::HashSet<String> {
+        let mut seen = vec![false; table.sprite_recipes().len()];
+        for row in table.visible_slots() {
+            let views = table.sprite_directions(row).filter(|_| !table.hidden(row));
+            for id in views.into_iter().flatten().chain([table.sprite_key(row)]) {
+                if let Some(s) = seen.get_mut(id as usize) {
+                    *s = true;
+                }
+            }
+        }
+        let shown = table.sprite_recipes().iter().zip(seen).filter(|(_, s)| *s);
+        shown
+            .filter_map(|(recipe, _)| first_image(recipe))
             .collect()
     }
 
@@ -1589,7 +1646,7 @@ impl Sprites {
                     if store.distance[i] >= ROCKET_HIDDEN_NEAR {
                         if let Some(t) = rocket_tex {
                             play.push(SpriteInstance::billboard(
-                                store.pos[i],
+                                s.drawn_shot(i),
                                 ROCKET_SPRITE_SIZE,
                                 t,
                             ));
@@ -1597,7 +1654,7 @@ impl Sprites {
                     }
                     if let Some((colour, intensity, radius)) = a.light {
                         let c = colour.map(|v| (v as f64 / 255.0).clamp(0.0, 1.0) as f32);
-                        let p = store.pos[i];
+                        let p = s.drawn_shot(i);
                         lights.push([
                             p[0],
                             p[1],
@@ -1631,7 +1688,7 @@ impl Sprites {
         if let Some(t) = default_tex {
             for &i in plain.iter().filter(|&&i| own(i).is_none()) {
                 play.push(SpriteInstance::billboard(
-                    store.pos[i],
+                    s.drawn_shot(i),
                     PROJECTILE_SPRITE_SIZE,
                     t,
                 ));
@@ -1665,7 +1722,7 @@ impl Sprites {
             };
             for i in rows {
                 play.push(SpriteInstance::billboard(
-                    store.pos[i],
+                    s.drawn_shot(i),
                     PROJECTILE_SPRITE_SIZE,
                     t,
                 ));
@@ -1680,7 +1737,7 @@ impl Sprites {
                 continue;
             };
             let tall = f64::from(table.sprite_size(row)[1]);
-            let at = alert_icon_pos(table.pos(row), tall, row, s.render_clock());
+            let at = alert_icon_pos(table.pos(row), tall, table.rank(row), s.render_clock());
             play.push(SpriteInstance::billboard(at, ALERT_ICON_SIZE, t));
         }
         if play != self.play || rockets != self.rockets {
@@ -1705,6 +1762,7 @@ impl Sprites {
     /// `classify_slots` over the rows that changed since the last call, or
     /// all of them, noting them in `touched`.
     fn split(&mut self, table: &EntityTable, play: bool) {
+        self.renumber(table);
         let version = table.version();
         let changes = match self.split_for {
             Some((seen, p)) if p == play => table.changes_since(seen),
@@ -1730,6 +1788,13 @@ impl Sprites {
         self.rows_read += rows.len();
         for &row in rows {
             let is = self.is_sprite(table, row, play);
+            if table.handle(row as usize).is_none() {
+                // Its thing has gone, and what was kept of it goes too.
+                self.gaits.remove(&row);
+                self.walking.remove(&row);
+                self.stepping.remove(&row);
+                self.pickup_light.remove(&row);
+            }
             match (self.sprite_rows.binary_search(&row), is) {
                 (Err(at), true) => {
                     self.sprite_rows.insert(at, row);
@@ -2088,6 +2153,73 @@ mod tests {
         let _ = play;
         t.begin_frame(&world, None);
         t
+    }
+
+    /// Soldiers walk on in their own steps while another goes: as its row is
+    /// left a gap, and when the rows are numbered anew.
+    #[test]
+    fn a_soldier_keeps_his_own_step_when_another_goes() {
+        let soldier = |i: usize| {
+            format!(
+                r#"{{"type":"monster","pos":[{},0,0],"properties":{{"name":"M{i}","id":"m{i}"}}}}"#,
+                i * 200
+            )
+        };
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{}]}}"#,
+            [0, 1, 2, 3].map(soldier).join(",")
+        );
+        let mut w = fio_world::World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let all = [0, 1, 2, 3].map(|row| w.things.handle(row));
+        let (mut t, mut s) = (EntityTable::default(), Sprites::default());
+        t.begin_frame(&w, None);
+        let mut now = 0.0;
+        // Each at a pace of his own; how far each of those there has come.
+        let mut frame = |w: &mut fio_world::World, t: &mut EntityTable, whole: bool| {
+            now += 1.0 / 60.0;
+            let mut slots = Vec::new();
+            for (i, &h) in all.iter().enumerate() {
+                slots.push(h.slot);
+                if let Some(row) = w.things.row(h) {
+                    let p = w.things.pos[row].to_array();
+                    let to = [p[0], p[1], p[2] + 1.0 + i as f64];
+                    w.set_thing_pos(h, fio_math::DVec3::from_array(to));
+                }
+            }
+            match whole {
+                true => t.begin_frame(w, None),
+                false => t.begin_frame_changes(w, None, &slots),
+            }
+            s.step_walkers(t, Some(now));
+            s.update(t, true, [0.0, 0.0, 900.0], |_| None);
+            let rows = all.map(|h| t.row(h).map(|row| row as u32));
+            let come = rows.map(|row| s.gaits.get(&row?).map(|gait| gait.walked));
+            let there = rows.iter().flatten().count();
+            if now > 0.05 {
+                assert_eq!((s.gaits.len(), s.stepping.len()), (there, there));
+            }
+            come
+        };
+        // (The first two frames say where they are.)
+        let mut last = [0; 3].map(|_| frame(&mut w, &mut t, false))[2];
+        let gone = [(all[0], false), (all[2], true)];
+        for step in 0..12 {
+            let mut whole = false;
+            if step % 6 == 3 {
+                let (h, anew) = gone[step / 6];
+                w.remove_thing(h);
+                whole = anew;
+            }
+            let come = frame(&mut w, &mut t, whole);
+            for i in 0..4 {
+                if let (Some(was), Some(is)) = (last[i], come[i]) {
+                    assert_eq!(is - was, 1.0 + i as f64, "soldier {i}, step {step}");
+                }
+            }
+            last = come;
+        }
+        assert_eq!(last.map(|l| l.is_some()), [false, true, false, true]);
+        assert_eq!((t.count(), t.len()), (2, 2), "numbered anew");
     }
 
     #[test]

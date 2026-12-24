@@ -47,6 +47,10 @@ pub struct Row {
     pub scale: [f32; 4],
 }
 
+/// So many that come, go or are painted another way are put in their places
+/// one by one; of more, every row is laid out again.
+const PATCH_MOST: usize = 16;
+
 /// How a decal is painted: into the surface's own light, over it in its own
 /// colours, or as a wet patch. In draw order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -109,11 +113,14 @@ pub struct PlacedDecals {
     drawn: HashMap<(Layer, u32), Pixels>,
     keys: Vec<Layer>,
 
-    /// The rows, by [`Paint`], in the map's order within each; where each
-    /// entity's is; and those written since the renderer took them.
+    /// The rows, by [`Paint`], in the map's order within each; whose each is
+    /// (its slot); and those written since the renderer took them.
     pub rows: Vec<Row>,
-    at: HashMap<u32, usize>,
+    order: Vec<u32>,
     changed: Option<std::ops::Range<usize>>,
+    /// The slots of those drawn elsewhere than they are
+    /// ([`PlacedDecals::place`]).
+    placed: BTreeSet<u32>,
     /// How many rows of each [`Paint`].
     pub counts: [u32; 3],
     pub version: u64,
@@ -234,6 +241,7 @@ impl PlacedDecals {
         } else {
             changes
         };
+        self.read_images(world, &touched, textures);
         // The selection's tint, where that changed.
         let selected = |o: ObjectRef| selection.contains(&o);
         if self.selection_seen != Some((version, play)) {
@@ -244,7 +252,8 @@ impl PlacedDecals {
                 _ => None,
             }));
         }
-        let mut moved = full;
+        // Those that are drawn no more, drawn now, or in another place.
+        let mut moved: Vec<u32> = Vec::new();
         for slot in touched {
             let row = world
                 .things
@@ -274,13 +283,15 @@ impl PlacedDecals {
                 true => self.picked.insert(slot),
                 false => self.picked.remove(&slot),
             };
-            moved |= !self.rewrite(slot, new.as_ref().and_then(|n| n.1.as_ref()));
+            if !self.rewrite(slot, new.as_ref().and_then(|n| n.1.as_ref())) {
+                moved.push(slot);
+            }
             match new {
                 Some(e) => self.entries.insert(slot, e),
                 None => self.entries.remove(&slot),
             };
         }
-        if moved {
+        if full || moved.len() > PATCH_MOST || !self.patch(world, &moved) {
             self.lay_out(world, textures);
         }
     }
@@ -289,7 +300,7 @@ impl PlacedDecals {
     /// same layer, painted the same way.
     fn rewrite(&mut self, slot: u32, now: Option<&Entry>) -> bool {
         let was = self.entries.get(&slot).and_then(|e| e.1.as_ref());
-        let (Some(was), Some(now), Some(&at)) = (was, now, self.at.get(&slot)) else {
+        let (Some(was), Some(now), Some(at)) = (was, now, self.place_of(slot)) else {
             return false;
         };
         if was.layer != now.layer || was.paint != now.paint {
@@ -299,12 +310,84 @@ impl PlacedDecals {
         let (layer, scale) = (row.params[0], row.scale);
         *row = now.row;
         (row.params[0], row.scale) = (layer, scale);
+        self.wrote(at);
+        true
+    }
+
+    fn wrote(&mut self, at: usize) {
         self.changed = Some(match self.changed.take() {
             Some(c) => c.start.min(at)..c.end.max(at + 1),
             None => at..at + 1,
         });
         self.version += 1;
+    }
+
+    fn place_of(&self, slot: u32) -> Option<usize> {
+        self.order.iter().position(|&s| s == slot)
+    }
+
+    /// Take the rows of `moved` out, and put those still drawn where they
+    /// belong among the others. False, and nothing is done: one shows what no
+    /// layer does yet.
+    fn patch(&mut self, world: &World, moved: &[u32]) -> bool {
+        let mut new = Vec::new();
+        for &slot in moved {
+            let Some(e) = self.entries.get(&slot).and_then(|e| e.1.as_ref()) else {
+                continue;
+            };
+            let Some(layer) = self.keys.iter().position(|k| *k == e.layer) else {
+                return false;
+            };
+            new.push((slot, e.paint, self.laid(e, layer)));
+        }
+        let mut from = usize::MAX;
+        for &slot in moved {
+            let Some(at) = self.place_of(slot) else {
+                continue;
+            };
+            self.rows.remove(at);
+            self.order.remove(at);
+            let mut end = 0;
+            let paint = self.counts.iter().position(|&n| {
+                end += n as usize;
+                at < end
+            });
+            self.counts[paint.expect("a row of some paint")] -= 1;
+            from = from.min(at);
+        }
+        for (slot, paint, row) in new {
+            let paint = paint as usize;
+            let before = |n: &[u32]| n.iter().sum::<u32>() as usize;
+            let (start, end) = (
+                before(&self.counts[..paint]),
+                before(&self.counts[..=paint]),
+            );
+            let place = |slot: u32| world.things.slot_row(slot);
+            let at = self.order[start..end].partition_point(|&s| place(s) < place(slot));
+            self.rows.insert(start + at, row);
+            self.order.insert(start + at, slot);
+            self.counts[paint] += 1;
+            from = from.min(start + at);
+        }
+        if from != usize::MAX {
+            // (What lay after it has moved.)
+            let from = self.changed.take().map_or(from, |c| c.start.min(from));
+            self.changed = Some(from.min(self.rows.len())..self.rows.len());
+            self.version += 1;
+        }
         true
+    }
+
+    /// The row of an entry whose picture is `layer` of the array.
+    fn laid(&self, e: &Entry, layer: usize) -> Row {
+        let mut row = e.row;
+        row.params[0] = layer as f32;
+        let s = self
+            .drawn
+            .get(&(e.layer.clone(), self.side))
+            .map_or([1.0; 2], |p| p.1);
+        row.scale = [s[0], s[1], 0.0, 0.0];
+        row
     }
 
     /// `DecalTable._row`: one decal that is not hidden, or `None` when it is
@@ -399,25 +482,57 @@ impl PlacedDecals {
         }
         let at: HashMap<&Layer, usize> =
             self.keys.iter().enumerate().map(|(i, k)| (k, i)).collect();
-        let side = self.side;
         let mut rows = Vec::with_capacity(entries.len());
         self.counts = [0; 3];
         for e in &entries {
-            let mut row = e.row;
-            row.params[0] = at.get(&e.layer).copied().unwrap_or(0) as f32;
-            let s = self
-                .drawn
-                .get(&(e.layer.clone(), side))
-                .map_or([1.0; 2], |p| p.1);
-            row.scale = [s[0], s[1], 0.0, 0.0];
-            rows.push(row);
+            rows.push(self.laid(e, at.get(&e.layer).copied().unwrap_or(0)));
             self.counts[e.paint as usize] += 1;
         }
-        self.at = order.iter().map(|o| o.2).zip(0..).collect();
+        self.order = order.iter().map(|o| o.2).collect();
         if rows != self.rows {
             self.changed = Some(0..rows.len());
             self.rows = rows;
             self.version += 1;
+        }
+    }
+
+    /// Draw the decals a mover carries where [`fio_sim::motion`] has them, and
+    /// those that have come as they are laid out. After
+    /// [`sync`](Self::sync).
+    pub fn place(&mut self, motion: Option<&fio_sim::motion::Motion>) {
+        let was = std::mem::take(&mut self.placed);
+        for (h, d) in motion.into_iter().flat_map(|m| m.things()) {
+            // (A decal, by the slot; nearly nothing that moves is one.)
+            if self.entries.get(&h.slot).is_some_and(|e| e.0 == h) {
+                self.put(h.slot, Some(d));
+                self.placed.insert(h.slot);
+            }
+        }
+        for slot in was {
+            if !self.placed.contains(&slot) {
+                self.put(slot, None);
+            }
+        }
+    }
+
+    /// Draw the decal of `slot` at `at`, or where it is.
+    fn put(&mut self, slot: u32, at: Option<&fio_sim::motion::Drawn>) {
+        let laid = self.entries.get(&slot).and_then(|e| e.1.as_ref());
+        let (Some(e), Some(i)) = (laid, self.place_of(slot)) else {
+            return;
+        };
+        let (mut model, mut inverse) = (e.row.model, e.row.inverse);
+        if let Some(d) = at {
+            model = fio_sim::entity_rows::turned_on(d.q, model);
+            for k in 0..3 {
+                model[12 + k] = d.at[k] as f32;
+            }
+            inverse = box_inverse(&model);
+        }
+        let row = &mut self.rows[i];
+        if row.model != model {
+            (row.model, row.inverse) = (model, inverse);
+            self.wrote(i);
         }
     }
 
@@ -440,6 +555,19 @@ impl PlacedDecals {
         let mut side = largest.next_power_of_two().min(MAX_SIDE);
         while side > MIN_SIDE && keys.len() as u64 * (side as u64 * side as u64) * 16 / 3 > BUDGET {
             side /= 2;
+        }
+        // The images' own layers first, on every core.
+        let new: Vec<(Layer, Arc<Image>)> = keys
+            .iter()
+            .filter(|k| !self.drawn.contains_key(&((*k).clone(), side)))
+            .filter_map(|k| match k {
+                Layer::Image(n) => Some((k.clone(), self.images.get(n)?.clone()?)),
+                Layer::Words(_) => None,
+            })
+            .collect();
+        let made = fio_par::map(&new, 2, |(_, i)| unstretched(i, side));
+        for ((k, _), px) in new.into_iter().zip(made) {
+            self.drawn.insert((k, side), px);
         }
         let mut drawn = HashMap::new();
         self.layers = keys
@@ -479,6 +607,36 @@ impl PlacedDecals {
         }
     }
 
+    /// Decode the images `slots`' decals name that are not known yet, on
+    /// every core (what [`Self::image`] would do one by one).
+    fn read_images(&mut self, world: &World, slots: &[u32], textures: &mut Textures) {
+        let t = &world.things;
+        let decals = slots
+            .iter()
+            .filter_map(|&s| t.slot_row(s))
+            .filter(|&r| &*t.kind[r] == fio_editor::decal_edit::KIND && !t.hidden(r));
+        let mut names: Vec<String> = Vec::new();
+        for r in decals {
+            let props = &t.props[r];
+            let name = words_of(props).map_or_else(|| image_name(props), |w| w.image);
+            let known = self.images.contains_key(&name) || names.contains(&name);
+            if !known && !name.is_empty() && name != ".." {
+                names.push(name);
+            }
+        }
+        if names.len() < 2 {
+            return;
+        }
+        let read: Vec<Option<Vec<u8>>> = names
+            .iter()
+            .map(|n| textures.asset_bytes(&format!("{FOLDER}/{n}")))
+            .collect();
+        let made = fio_par::map_owned(read, 2, |b| decode_image(&b?));
+        for (name, image) in names.into_iter().zip(made) {
+            self.keep(name, image);
+        }
+    }
+
     /// An image in `textures/decals`, decoded once. An empty name, or one
     /// that is not a plain file name, is none.
     fn image(&mut self, name: &str, textures: &mut Textures) -> Option<Arc<Image>> {
@@ -491,11 +649,15 @@ impl PlacedDecals {
         let found = textures
             .asset_bytes(&format!("{FOLDER}/{name}"))
             .and_then(|b| decode_image(&b));
+        self.keep(name.to_string(), found)
+    }
+
+    fn keep(&mut self, name: String, found: Option<Image>) -> Option<Arc<Image>> {
         let found = found.and_then(|i| {
             self.held.push(fio_sim::pictures::hold(i.rgba.len())?);
             Some(Arc::new(i))
         });
-        self.images.insert(name.to_string(), found.clone());
+        self.images.insert(name, found.clone());
         found
     }
 
@@ -591,9 +753,7 @@ fn resized(img: &Image, w: u32, h: u32) -> Vec<u8> {
         return img.rgba.clone();
     }
     match image::RgbaImage::from_raw(img.size.0, img.size.1, img.rgba.clone()) {
-        Some(i) => {
-            image::imageops::resize(&i, w, h, image::imageops::FilterType::Lanczos3).into_raw()
-        }
+        Some(i) => crate::resample::resize(&i, w, h, crate::resample::Kernel::Lanczos3).into_raw(),
         None => vec![0; (w * h * 4) as usize],
     }
 }
