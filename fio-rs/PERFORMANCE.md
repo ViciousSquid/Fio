@@ -1,0 +1,432 @@
+# Performance of Fio 4.0 (Rust)
+
+The state of this document: **the baseline is taken; nothing has been
+optimised yet.** Part 3 waits for the owner's go-ahead and for the graphics
+figures from the Mac.
+
+Every figure below was measured, on the machine described, in a release
+build with nothing else running. Where something was only read in the code
+it says so.
+
+## The machine
+
+A cloud container. It decides what the figures below can and cannot say.
+
+| | |
+|---|---|
+| Processor | Intel Xeon, 2.1 GHz, **4 cores**, one thread each |
+| Memory | 16 GB |
+| Graphics card | **none**: Vulkan through llvmpipe (LLVM 20.1.2), drawing on the CPU, under Xvfb 1280x800 |
+| Sound device | none |
+| System, compiler | Linux 6.18 x86-64, rustc 1.97.0 |
+
+So:
+
+* Simulation figures (ticks, F5, loading, saving, monsters, physics) are
+  real, for a slow four-core x86 machine. An Apple M5 will be several times
+  faster per core; the *shape* (which map, which stage, how it grows) is
+  what carries over.
+* **Every figure that draws is the software renderer's and is not a
+  graphics figure.** They are recorded so that the commands are known to
+  work, and marked. No graphics improvement will be claimed from here.
+* "8 or more threads" cannot be measured on four cores. Eight workers on
+  four cores were run to show that the results do not change; the timing
+  says nothing about an eight-core machine.
+
+## What was measured: the baseline
+
+The frozen build `2db7d6ca`, with two changes that alter no behaviour of
+Fio: the measuring tools print the 99th percentile and the worst case
+(`0018c9f`), and `play_digest` can read the office map from its pack
+(`11a6ce3`; without it the tick timings stop at that map).
+
+The raw output of every run, and every table in full, is in
+`bench/review/baseline-container/` (`SUMMARY.md` there). What follows is the
+part that matters. "Spread" is the lowest and highest of the repeats'
+medians.
+
+### Play: the cost of a tick
+
+`PLAY_TIME=1 cargo test --release -p fio-diff --test play_digest --
+--ignored --nocapture`. Each map is played 3,600 ticks (a minute) by three
+scripts: `walk` (forward, turning), `rove` (all over the map, shooting and
+using) and `pair` (two players: the simulation's side of split screen), on
+1, 4 and 8 workers. Five repeats. A tick has 16.7 ms at 60 Hz.
+
+Two of the shipped maps are Big World maps (an enabled `bigworldsettings`
+entity, activation radius 2,048): `BigWorld_streaming_test` (3,604 plain
+brushes, 44 things) and **`Office_1970s`**, the only one furnished as a
+game would be (9,406 brushes, 10,165 things). So the office rows below
+*are* the Big World streaming measurement; the test map is too light to
+show its cost.
+This first table keeps the far cells in memory, as the command above does.
+The app does not: see the table after it.
+
+| map | script | median ms (spread) | p99 ms | worst ms |
+|---|---|---|---|---|
+| Simple_Map_Test (small) | walk | 0.0011 (0.0009–0.0017) | 0.003 | 0.10 |
+| Simple_Map_Test | pair | 0.0022 (0.0019–0.0041) | 0.010 | 0.50 |
+| **Office_1970s** (Big World, furnished) | walk | 0.066 (0.061–0.078) | 0.58 | 8.4 |
+| **Office_1970s** | **rove** | 0.20 (0.19–0.24) | **17.8** | **55.5** |
+| **Office_1970s** | **pair** | 0.74 (0.61–0.93) | **14.6** | **33.4** |
+| BigWorld_streaming_test (Big World, bare) | walk | 0.0083 (0.0079–0.0085) | 0.19 | 2.3 |
+| BigWorld_streaming_test | rove | 0.014 (0.013–0.017) | 0.41 | 6.2 |
+| BigWorld_streaming_test | pair | 0.022 (0.018–0.023) | 0.48 | 6.0 |
+| Terrain_Test_medium | walk | 0.0018 (0.0011–0.0021) | 0.003 | 1.0 |
+| Terrain_Stacked_Test | rove | 0.0027 (0.0026–0.0038) | 0.019 | 2.9 |
+| MonsterTest | rove | 0.0037 (0.0033–0.0041) | 0.033 | 0.67 |
+| physics_test | rove | 0.0050 (0.0047–0.0073) | 0.056 | 0.51 |
+| Portal_Test | rove | 0.0045 (0.0030–0.0083) | 0.035 | 6.4 |
+
+(One worker. "Worst" is the worst tick of all five repeats.)
+
+### Play on a Big World map as the app plays it: far cells on the disk
+
+In the app, F5 on a Big World map puts what is far from the player on the
+disk (`owner.rs` `stream_play`), unless the map sets `keep_in_memory`;
+neither shipped Big World map does. `PLAY_DISK=1` makes `play_digest` do
+the same. Seven rounds, memory and disk turn about in one sitting, one
+worker (`baseline-container/interleaved/frozen/`).
+
+| | | median ms (spread) | mean | p99 ms | worst ms |
+|---|---|---|---|---|---|
+| Office_1970s, walk | in memory | 0.065 (0.060–0.087) | 0.11 | 0.57 | 9.4 |
+| | **on disk** | 0.057 (0.054–0.065) | 0.12 | 0.59 | 10.9 |
+| Office_1970s, rove | in memory | 0.20 (0.19–0.25) | 0.82 | 18.0 | 54.9 |
+| | **on disk** | 0.26 (0.22–0.30) | 1.11 | **20.3** | **69.0** |
+| Office_1970s, pair | in memory | 0.65 (0.61–0.76) | 1.57 | 13.8 | 27.3 |
+| | **on disk** | 0.68 (0.65–0.74) | 1.76 | **16.0** | **46.0** |
+| BigWorld_streaming_test, rove | in memory | 0.017 (0.014–0.018) | 0.041 | 0.47 | 6.4 |
+| | on disk | 0.014 (0.013–0.016) | 0.059 | 1.79 | 4.6 |
+
+(As first run, the roving scripts of a `PLAY_DISK` run stood still whenever
+their next target was on the disk, so they timed a shorter journey. Mended
+before these figures were taken: `REVIEW.md`, fixed, no. 16.)
+
+**What it says.** Every shipped map but one plays in a few thousandths of a
+millisecond a tick. The one is the office map, and what costs there is Big
+World streaming of a furnished map: when the player moves about it the median
+tick is still under a third of a millisecond, but one tick in a hundred
+takes 16 to 20 ms and the worst take 46 to 69 ms (three or four frames lost
+at 60 Hz). Keeping the far cells on the disk, against keeping them in
+memory, adds about a third to the roving tick's mean, an eighth to its p99
+and a quarter to its worst; walking a short way it adds nothing. That is
+the simulation's one hot spot on the shipped maps; it is in the tail, not
+the median, and it is streaming, not the size of the map as such (walking,
+the same map ticks in under 0.1 ms).
+
+The container's disk is a network volume of unknown speed. On the Mac's
+own SSD the disk part may weigh less: the script below measures both.
+
+**How far to trust a figure from this container.** The same build and the
+same command, at three times in one night, gave an office `rove` (in
+memory) median of 0.20, 0.25 and 0.20 ms, a mean of 0.81, 0.96 and 0.82 and
+a worst of 55, 77 and 55: the machine itself moves by a fifth or more
+between sittings, far more than the spread of five repeats run back to
+back. So the tables here are good for the shape and for anything
+compared within one sitting, and **every before-and-after in Part 3 will be
+run turn about** (frozen, mine, frozen, mine) in one sitting, as the table
+above and the one under "The review's fixes" were.
+
+### Play: 1, 4 and 8 workers, and one core
+
+| Office_1970s, far cells in memory | 1 worker | 4 workers | 8 workers (on 4 cores) | 1 core only (`taskset -c 0`) |
+|---|---|---|---|---|
+| walk, median ms | 0.066 | 0.064 | 0.058 | 0.073 |
+| rove, median / p99 / worst | 0.20 / 17.8 / 55.5 | 0.21 / 17.8 / 64.0 | 0.23 / 19.0 / 57.9 | 0.23 / 19.3 / 57.7 |
+| pair, median / p99 / worst | 0.74 / 14.6 / 33.4 | 0.71 / 13.7 / 33.9 | 0.64 / 13.7 / 37.7 | 0.74 / 14.3 / 39.9 |
+
+**What it says.** The number of workers makes no difference a repeat would
+not also make: the tick is one thread's work on these maps, and so are its
+spikes. With the far cells on disk it is the same (`rove` p99 20.8, 20.8
+and 20.2 ms on 1, 4 and 8 workers; `pair` 16.4, 14.8 and 15.3; five
+repeats, one sitting). (`RAYON_NUM_THREADS=1` does not hold Fio to one
+core: the background pool and the helper threads stay. `taskset` does.)
+
+### Monsters
+
+`ai_crowd crowd_tick_cost` and `monster_arena arena_cost`: the AI step
+alone, milliseconds per AI tick, three repeats.
+
+| awake monsters | 1 thread (spread) | all 4 cores (spread) |
+|---|---|---|
+| 64 (crowd) | 0.041 (0.040–0.046) | 0.050 (0.038–0.055) |
+| 256 | 0.142 (0.137–0.143) | 0.166 (0.135–0.168) |
+| 512 | 0.431 (0.372–0.460) | 0.582 (0.463–0.664) |
+| 1,024 | 1.42 (1.13–1.46) | 1.19 (1.03–1.28) |
+| 2,048 | 3.23 (2.94–3.48) | 2.42 (2.24–2.60) |
+| 1,024 fighting (arena 8 x 128) | 2.03 (1.98–2.25) | 1.87 (1.85–2.22) |
+
+**What it says.** A thousand monsters cost 1.4 ms of a 16.7 ms tick. Using
+all cores is *slower* than one from 64 to 512 monsters and gains a quarter
+at most above that: the cores are not earning their keep here.
+
+**Not covered:** monsters walking by a navigation mesh. No shipped map has
+navigation, and these crowds do not use it. It needs a map made for it
+(Part 3, if wanted).
+
+### Physics bodies
+
+`soma_cost`: props dropped into a walled pit, 600 ticks, three repeats.
+
+| moving props | mean tick ms (spread) | worst tick ms |
+|---|---|---|
+| 50 | 0.015 (0.015–0.016) | 0.90 |
+| 200 | 0.059 (0.058–0.065) | 3.0 |
+| 500 | 1.94 (1.83–2.11) | 9.0 |
+| 1,000 | 5.81 (5.57–6.40) | **18.4** |
+
+**What it says.** Fine to 200. Between 200 and 500 the cost rises
+thirty-fold for two and a half times the bodies, and at 1,000 the worst tick
+is over the 16.7 ms a frame has.
+
+### F5 (Play start) and Stop on the office map
+
+This times `PlaySession::start` and `stop`. The app does one thing more
+after it on a Big World map, which this command leaves out: it writes the
+far cells to the disk (`stream_play`). That step has no timing of its own
+yet; it is inside the app's figures only.
+
+`FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost
+play_big_map -- --ignored --nocapture`, five repeats.
+
+| | median ms | spread |
+|---|---|---|
+| First F5 (nothing read yet) | 422 | 382–451 |
+| Later F5 (median of presses 2 to 14) | 117 | 109–128 |
+| of which: streaming | 36 | 35–38 |
+| scenery | 25 | 20–33 |
+| props | 17 | 16–18 |
+| entity index | 9 | 8–10 |
+| Stop | 46 | 44–48 |
+
+In the first press about 270 ms on each of the four threads is "model
+prefetch": the models read and prepared.
+
+### Loading and saving
+
+| | median | spread | from |
+|---|---|---|---|
+| Office map, file to World | 327 ms | 276–395 | `load_cost open_big_map`, 5 repeats |
+| Office map, file to a World ready to draw (models and textures waited for) | 3,378 ms | one run of 3 loads | `--bench-suite` `load_ms` |
+| Office map saved | 198 ms | one run of 3 saves | `--bench-suite` `save_ms` |
+| BigWorld map, ready to draw | 189 ms | one run | `--bench-suite` |
+| Small map, ready to draw | 4.8 ms | 4.7–7.5 | `--bench-suite`, 5 repeats |
+| Memory the office map's records take | +105 MB | | `load_cost big_map_records_memory` |
+
+From `load_cost load_cost_per_map` (five repeats), the entity tables of four
+small maps take far longer than their size suggests:
+
+| map | things | entities ready, ms |
+|---|---|---|
+| _SHOWCASE | 59 | 505 |
+| Wet_Decal_Test | 9 | 400 |
+| Topdown_example | 10 | 275 |
+| Elevator_Test | 53 | 104 |
+| Office_1970s | 10,165 | 20 |
+
+### Memory
+
+| | |
+|---|---|
+| Simulation alone, office map, a minute of Play (3,600 ticks, `rove`), far cells in memory | peak 176 MB |
+| The same, an hour's worth (216,000 ticks) | peak 185 MB (+9 MB) |
+| A minute, far cells **on disk** (as the app plays it) | peak 205 MB |
+| An hour's worth, far cells on disk | peak 213 MB (+8 MB) |
+| Resident through ten minutes' worth, sampled twice a second: in memory / on disk | 177 to 179 MB / 207 to 210 MB, flat in both |
+| Whole program at rest in Play, small map (`--play-audit`) | 582 MB *with the software renderer* |
+| Whole program in Play, office map (`--play-audit`) | 2,050 MB *with the software renderer* |
+
+The simulation does not grow in any way that matters over an hour, either
+way. Over that hour the tick itself was slower than over the first minute
+(in memory: median 0.31 ms against 0.22, p99 21 against 17, worst 102; on
+disk: median 0.44 against 0.26, p99 31 against 20, worst 131): either the
+longer walk reaches heavier parts of the map or something slows as Play
+goes on. Not yet known which; first on the list for Part 3.
+
+**Keeping the far cells on the disk did not lower the simulation's
+resident memory on the office map: it was 30 MB higher** (208 MB against
+177), while the roving tick cost about a third more. Two cautions
+before reading much into it: resident memory is what the system has given
+the program, and the allocator here (glibc) may keep what Fio has freed, so
+this does not show how much Fio holds live; and the Mac has a different
+allocator and a faster disk. It is a figure to take again on the Mac, and
+then a question for the owner rather than something to change: disk paging
+is a feature, and at 10,000 things it may simply be below the size it is
+meant for.
+
+The whole-program figures include the software renderer keeping every
+texture in ordinary memory. They are not what a machine with a graphics
+card will show. An hour of Play *with* drawing was not run here (at 14
+frames a second it would say nothing): it is in the Mac commands.
+
+### Program size and start-up
+
+| | |
+|---|---|
+| `fio-app`, release as the workspace builds it (thin LTO, line tables kept) | 291.0 MB |
+| The same, stripped | 41.6 MB |
+| Start to first frame and out, small map | 4.9 s (4.7–5.2), 5 repeats, **software renderer** |
+| The same, office map | 13.0 s (11.5–13.8), **software renderer** |
+
+Of the 4.9 s, about 3 s is the software driver compiling the drawing
+pipelines (sampled with a debugger: the main thread sits in
+`create_render_pipeline`). Start-up has to be measured on the Mac. One
+thing seen in passing: the user packs are listed twice at start, three
+seconds apart ("[Assets] User pack …" printed twice); whether they are read
+twice was not followed up.
+
+### Figures that draw (software renderer: not graphics figures)
+
+Recorded to show the commands work and to have this container's numbers
+beside a later run on the same container.
+
+| | small map | office map |
+|---|---|---|
+| Editor frame, whole window, wall ms (median) | 13.6 | 14.3 |
+| Editor frame, UI thread's CPU ms (median / p99 / worst) | 1.04 / 1.77 / 3.03 | 2.54 / 4.46 / 4.61 |
+| Three 2D views drawn, ms | 6.1 | 753 |
+| Play frame drawn at 640x360, ms | 7.2 | 1,814 |
+| `--bench 100 --bench-size 1280x720`, ms a frame | 40.3 (36.9–42.5) | not run |
+| `--play-audit 20`: ticks a second / paints a second | 59.8 / 26.9 | 59.2 / 14.4 |
+| `--play-audit 20`: cores used by main / fio-sim / fio-render | 0.07 / 0.00 / 0.02 | 0.15 / 0.02 / 0.02 |
+
+The one line here that is Fio's own: in the audit the simulation keeps its
+60 ticks a second on the office map while the software renderer manages 14
+frames, and Fio's own threads use about a fifth of one core between them.
+
+## The commands, as checked
+
+Run from the repository's root unless it says otherwise.
+
+| Command | Checked | Note |
+|---|---|---|
+| `fio-app --map maps/X.json --bench-suite OUT.json [--suite-frames N]` | works | The office map takes about 25 minutes on a software renderer. `--map maps/Office_1970s.json` finds the map inside its pack. |
+| `fio-app --map maps/X.json --play-audit 20 --audit-json OUT.json` | works | `--play-console ss` added to it gives split screen. |
+| `fio-app --bench N --bench-size 1280x720` | works | Printed no p99 and no worst frame: added (`bench … p99 … worst`). |
+| `PLAY_TIME=1 cargo test --release -p fio-diff --test play_digest -- --ignored --nocapture` | **failed** on the frozen build | Stopped at the office map (in a pack). Mended, `11a6ce3`. |
+| The same with `PLAY_DISK=1` (far cells on the disk, as the app plays a Big World) | ran, but **measured the wrong thing** | The roving scripts stood still for every target on the disk. Mended, `26a7960`. |
+| `FIO_PROF=1 FIO_PRESSES=14 cargo test --release -p fio-app --test load_cost play_big_map -- --ignored --nocapture` | works | `HANDOFF.md` gave it without `--ignored`, which runs nothing. Corrected. |
+| Debug > Profiler | not checked | Needs a person at the window. |
+| `fio-rs/bench/run.py` | not used | As asked. |
+
+`xvfb-run -a -s "-screen 0 1280x800x24"` goes before `fio-app` where there
+is no screen.
+
+## To run on the Mac (Apple M5)
+
+One script runs everything above, five times each, plus what only a
+graphics card can answer: both renderers, the office, Big World and terrain
+maps drawn, a room of two facing mirrors (`bench/review/maps/Mirror_Room.json`,
+made for this: no shipped map has a mirror), portals, and split screen.
+Quit other programs first. It opens and closes Fio's window many times;
+leave the machine alone while it runs (about an hour; `HOUR=1` adds an hour
+of Play for memory).
+
+```bash
+git fetch origin 4.0-review && git checkout 4.0-review
+```
+
+```bash
+cd fio-rs && cargo build --release -p fio-app && cd ..
+```
+
+```bash
+fio-rs/bench/review/measure.sh ~/fio-baseline-m5
+```
+
+```bash
+python3 fio-rs/bench/review/summarise.py ~/fio-baseline-m5 > ~/fio-baseline-m5/SUMMARY.md
+```
+
+Send back the folder `~/fio-baseline-m5` (or just its `SUMMARY.md` and
+`machine.txt`). `summarise.py` only reads the results and prints tables; it
+is no part of Fio.
+
+This measures `4.0-review` as it stands, which is the frozen build plus the
+review's fixes. For the paths measured the two are the same program: see
+"The review's fixes" below.
+
+By hand, at the window, since no command reaches them: Debug > Profiler
+during Play on the office map (which stage leads when the frame rate
+dips?), and finding D of `REVIEW.md` (a texture stamp while it is laid).
+
+## The review's fixes: is play unchanged?
+
+The fixes of Part 1 are not optimisations, but they touch the simulation
+(monsters and pick-ups made during Play, the Player Start, terrain), so the
+same proof was asked of them as will be asked of every Part 3 change.
+
+**Digests.** `PLAY_OUT=DIR cargo test --release -p fio-diff --test
+play_digest -- --ignored --nocapture` plays every shipped map for a minute
+under each of the three scripts, on 1 and on 8 workers, writes a digest of
+the whole state every 60 ticks, and saves every map again. Run on the
+frozen build and on `4.0-review`, and the two folders compared:
+
+| | frozen against fixed |
+|---|---|
+| 234 play digests (39 maps, 3 scripts, 1 and 8 workers) | **all the same**; 1 and 8 workers agree in both |
+| 39 maps saved again | 28 the same byte for byte; 11 differ only in `created`, which a map saved without one is given at the moment of saving (so they differ between any two runs of one build) |
+| The two Big World maps with the far cells on the disk, 12 digests | **all the same**, and each the same as its in-memory digest |
+
+**Times.** Frozen and fixed turn about, seven rounds in one sitting, one
+worker (`baseline-container/interleaved/`):
+
+| | frozen: median (spread) / p99 / worst ms | fixed: median (spread) / p99 / worst ms |
+|---|---|---|
+| Office_1970s walk | 0.065 (0.060–0.087) / 0.57 / 9.4 | 0.068 (0.059–0.077) / 0.60 / 8.2 |
+| Office_1970s rove | 0.20 (0.19–0.25) / 18.0 / 54.9 | 0.21 (0.19–0.27) / 18.0 / 70.4 |
+| Office_1970s pair | 0.65 (0.61–0.76) / 13.8 / 27.3 | 0.71 (0.60–0.77) / 13.7 / 27.4 |
+| Office_1970s rove, on disk | 0.26 (0.22–0.30) / 20.3 / 69.0 | 0.26 (0.23–0.31) / 20.3 / 81.8 |
+| Office_1970s pair, on disk | 0.68 (0.65–0.74) / 16.0 / 46.0 | 0.72 (0.63–0.79) / 15.8 / 46.4 |
+| BigWorld_streaming_test rove | 0.017 (0.014–0.018) / 0.47 / 6.4 | 0.017 (0.015–0.017) / 0.48 / 6.0 |
+
+No difference that the spread does not cover. (The single worst tick of a
+run is the least steady figure here: it moves by a quarter from run to run
+of one build.)
+
+What a mapper or player sees differently after the fixes is listed in
+`REVIEW.md`; none of it is in the paths timed here.
+
+## Kept changes
+
+None yet.
+
+## Tried and dropped
+
+Nothing yet.
+
+## What to look at first in Part 3
+
+In the order the baseline suggests. Each is to be profiled before anything
+is changed, one change at a time, kept only if the gain is clearly more
+than the spread, with the play digests compared on 1 and 8 workers after
+any change to the simulation.
+
+1. **Big World streaming of a furnished map: the office map's slow ticks**
+   (as the app plays it, p99 16 to 20 ms and worst 46 to 69 ms when roving
+   or with two players; somewhat less with the far cells kept in memory).
+   The only place the simulation misses a frame on a shipped map.
+   `tick_cost office_streaming_spike` is a starting point; the slowdown
+   over an hour of Play belongs here, and so does timing the step that
+   writes the far cells out at F5.
+2. **The office map from file to drawable: 3.4 s**, of which reading the
+   file into a World is 0.33 s. The rest is models and textures.
+3. **First F5: 422 ms**, most of it model prefetch; and the things the
+   review found read or decoded twice (`REVIEW.md`, "Left alone").
+4. **Entity tables of small maps taking 0.1 to 0.5 s** (_SHOWCASE,
+   Wet_Decal_Test, Topdown_example, Elevator_Test).
+5. **Physics between 200 and 1,000 moving bodies** (thirty-fold for two and
+   a half times the bodies; worst tick 18 ms at 1,000).
+6. **Monster AI on several cores**: slower than one core from 64 to 512
+   monsters.
+7. **Stop on the office map: 46 ms.**
+8. Everything that draws, start-up and whole-program memory: **after the
+   Mac's figures**, not before.
+
+And one question rather than a change, once the Mac has answered it too:
+on the office map, keeping the far cells on the disk cost a third more on
+the roving tick and 30 MB *more* resident memory than keeping them in
+memory. If the Mac shows the same, is this map below the size disk paging
+is meant for, and should a map of this size keep itself in memory? That is
+a change to how a shipped map plays, so it is the owner's to make.
