@@ -28,17 +28,21 @@ impl App {
         self.refresh_view();
     }
 
-    /// `bound_view_horizon`: while a Big World session runs, nothing past
-    /// its loaded cells is there to see, so the view ends with them (from
-    /// overhead, as far as its fit says); any other time the view distance
-    /// alone rules.
+    /// `bound_view_horizon`: while a Big World map is streamed, in Play or
+    /// round the editor's camera, nothing past its live cells is there to
+    /// see, so the view ends with them (from overhead, as far as its fit
+    /// says); any other time the view distance alone rules.
     pub(crate) fn sync_view_limit(&mut self) {
         let world = self
             .session
             .as_ref()
             .filter(|_| self.playing())
             .and_then(|s| s.streaming.as_ref());
-        let [limit, second] = [0, 1].map(|place| world.map(|s| s.view_limit(place)));
+        let [mut limit, mut second] = [0, 1].map(|place| world.map(|s| s.view_limit(place)));
+        if !self.playing() {
+            limit = self.editor_stream.view_limit();
+            second = limit;
+        }
         let was = self.ui.view_distance.limit();
         self.ui.view_distance.set_limit(limit);
         if self.ui.view_distance.limit() != was {
@@ -62,7 +66,10 @@ impl App {
     fn report_fog_band(&mut self) {
         let (start, end) = self.vd().resolve();
         let far = self.vd().far_plane();
-        self.log("Info", format!("Fog: {start:.0} → {end:.0} (opaque), clip at {far:.0}"));
+        self.log(
+            "Info",
+            format!("Fog: {start:.0} → {end:.0} (opaque), clip at {far:.0}"),
+        );
     }
 
     /// `cmd_view_distance`: `r_viewdistance [units]` and its aliases.
@@ -88,15 +95,25 @@ impl App {
 
     /// `cmd_distance_fog`: `r_distancefog [on|off]`; anything else toggles.
     pub(crate) fn cmd_distance_fog(&mut self, a: &str) {
-        let wanted = if a.trim().is_empty() { None } else { parse_switch(a) };
+        let wanted = if a.trim().is_empty() {
+            None
+        } else {
+            parse_switch(a)
+        };
         let vd = &mut self.ui.view_distance;
         vd.fog_enabled = wanted.unwrap_or(!vd.fog_enabled);
         self.refresh_view();
         let on = self.vd().fog_enabled;
-        self.log("Info", format!("Distance fog: {}", if on { "ON" } else { "OFF" }));
+        self.log(
+            "Info",
+            format!("Distance fog: {}", if on { "ON" } else { "OFF" }),
+        );
         if !on {
             let far = self.vd().far_plane();
-            self.log("Warning", format!("With fog off, geometry will pop at the far plane ({far:.0} units)."));
+            self.log(
+                "Warning",
+                format!("With fog off, geometry will pop at the far plane ({far:.0} units)."),
+            );
         }
     }
 
@@ -203,12 +220,20 @@ impl App {
             return self.log("Info", format!("Fog colour: [{r:.2}, {g:.2}, {b:.2}]"));
         }
         let Some(color) = parse_color(&parts) else {
-            return self.log("Error", "Usage: r_fogcolor <r> <g> <b>   (0-255 or 0.0-1.0)");
+            return self.log(
+                "Error",
+                "Usage: r_fogcolor <r> <g> <b>   (0-255 or 0.0-1.0)",
+            );
         };
         self.ui.view_distance.set_fog_color(color);
         self.refresh_view();
         let [r, g, b] = self.vd().fog_color();
-        self.log("Info", format!("Fog colour: [{r:.2}, {g:.2}, {b:.2}] (also the background past the far plane)"));
+        self.log(
+            "Info",
+            format!(
+                "Fog colour: [{r:.2}, {g:.2}, {b:.2}] (also the background past the far plane)"
+            ),
+        );
     }
 
     /// `cmd_ambient`: `ambient <level> | <r> <g> <b> | off`, a light over
@@ -227,7 +252,11 @@ impl App {
                 return self.log("Error", usage);
             };
             // A lone number above 1 is a 0-255 byte.
-            self.ui.view_distance.set_ambient_level(if level > 1.0 { level / 255.0 } else { level });
+            self.ui.view_distance.set_ambient_level(if level > 1.0 {
+                level / 255.0
+            } else {
+                level
+            });
         } else {
             let Some(color) = parse_color(&parts[..parts.len().min(3)]) else {
                 return self.log("Error", usage);
@@ -250,10 +279,22 @@ impl App {
             format!("Renderer: {}", self.renderer.name()),
             "Display: Textured".into(),
             format!("Shadows: {}", if shadows { "ON" } else { "OFF" }),
-            format!("Water quality cap: {}", if self.scene.water_cheap { "cheap (all water)" } else { "per brush" }),
+            format!(
+                "Water quality cap: {}",
+                if self.scene.water_cheap {
+                    "cheap (all water)"
+                } else {
+                    "per brush"
+                }
+            ),
             "--- View Distance & Fog ---".into(),
         ];
-        lines.extend(self.vd().describe().into_iter().map(|(k, v)| format!("{k}: {v}")));
+        lines.extend(
+            self.vd()
+                .describe()
+                .into_iter()
+                .map(|(k, v)| format!("{k}: {v}")),
+        );
         self.log("Info", lines.join("\n"));
     }
 
@@ -264,7 +305,10 @@ impl App {
         let on = !g.shadows_enabled();
         g.toggle_shadows(on);
         self.request_redraw();
-        self.log("Info", format!("Shadows: {}", if on { "ON" } else { "OFF" }));
+        self.log(
+            "Info",
+            format!("Shadows: {}", if on { "ON" } else { "OFF" }),
+        );
     }
 
     /// `cam [camera] [seconds]`: 1 First Person, 2 Third Person, 3 Overhead
@@ -287,7 +331,10 @@ impl App {
             } else if let Some(mode) = CameraMode::parse(word) {
                 target = Some(mode);
             } else {
-                self.log("Warning", format!("cam: ignoring unknown argument '{word}'"));
+                self.log(
+                    "Warning",
+                    format!("cam: ignoring unknown argument '{word}'"),
+                );
             }
         }
         let seconds = timed.unwrap_or(1.0);
@@ -323,7 +370,11 @@ impl App {
         if !self.require_play("physics") {
             return;
         }
-        let arg = if a.is_empty() { "toggle".to_string() } else { a.trim().to_lowercase() };
+        let arg = if a.is_empty() {
+            "toggle".to_string()
+        } else {
+            a.trim().to_lowercase()
+        };
         let p = &mut self.session.as_mut().unwrap().players.body;
         p.physics_enabled = match arg.as_str() {
             "on" | "1" | "true" => true,
@@ -359,7 +410,11 @@ impl App {
                 .and_then(|d| match d {
                     fio_json::Value::Object(m) => {
                         let field = |k: &str| m.get(k).map(py_str).unwrap_or_else(|| "?".into());
-                        Some(format!("  [map: {}, saved: {}]", field("map"), field("saved_at")))
+                        Some(format!(
+                            "  [map: {}, saved: {}]",
+                            field("map"),
+                            field("saved_at")
+                        ))
                     }
                     _ => None,
                 })

@@ -43,7 +43,7 @@ use fio_json::{Key, Map, Value};
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::{FastMap, FastSet};
 use fio_world::spatial::{cells_within, Cell};
-use fio_world::{Handle, ObjectRef, World};
+use fio_world::{ObjectRef, World};
 
 use super::page_store::{PageStore, Paged, Reply, Request, StoreOptions};
 use super::{Cells, Filing, Players, NONE};
@@ -156,8 +156,8 @@ pub(crate) struct Paging {
     arrived: FastMap<ObjectRef, Paged>,
     /// Objects away that differ from how they were authored.
     changed: FastSet<ObjectRef>,
-    /// The monsters taken out or brought back since the AI was last told.
-    monsters: Vec<(Handle, Map)>,
+    /// Monsters were taken out or brought back since the AI was last told.
+    monsters: bool,
     notices: Vec<String>,
     /// The disk refused: everything comes back and stays.
     failed: bool,
@@ -387,7 +387,7 @@ impl Paging {
             queue: VecDeque::new(),
             arrived: FastMap::default(),
             changed: FastSet::default(),
-            monsters: Vec::new(),
+            monsters: false,
             notices: Vec::new(),
             failed: false,
             counts: PagingCounts::default(),
@@ -787,7 +787,7 @@ impl Paging {
                     let p = &world.things.props[r];
                     changed |= log.has_moved(h);
                     let monster = &*world.things.kind[r] == fio_ai::host::MONSTER_KIND;
-                    if monster && !monsters.settled(world, h, p) {
+                    if monster && !monsters.settled(world, h) {
                         self.left(cells, o); // next time
                         continue;
                     }
@@ -800,7 +800,7 @@ impl Paging {
                         },
                     );
                     if monster {
-                        self.monsters.push((h, stand_in.clone()));
+                        self.monsters = true;
                     }
                     world
                         .page_out_thing(h, stand_in)
@@ -864,22 +864,18 @@ impl Paging {
         } else {
             paged
         };
-        let monster = match o {
+        match o {
             ObjectRef::Brush(h) => {
                 world.page_in_brush(h, paged.rec);
-                None
             }
             ObjectRef::Thing(h) => {
-                let monster = world
+                self.monsters |= world
                     .things
                     .row(h)
                     .is_some_and(|r| &*world.things.kind[r] == fio_ai::host::MONSTER_KIND);
-                let copy = monster.then(|| (h, paged.rec.clone()));
                 world.page_in_thing(h, paged.rec, paged.shape.unwrap_or_default());
-                copy
             }
-        };
-        self.monsters.extend(monster);
+        }
         if let Some(w) = paged.writes {
             log.put_writes(o, w);
         }
@@ -1009,7 +1005,8 @@ impl Paging {
         self.failed
     }
 
-    pub fn take_monsters(&mut self) -> Vec<(Handle, Map)> {
+    /// Whether monsters went or came since this was last asked.
+    pub fn take_monsters(&mut self) -> bool {
         std::mem::take(&mut self.monsters)
     }
 

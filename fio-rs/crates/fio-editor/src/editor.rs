@@ -10,8 +10,8 @@
 
 use crate::delta::Patch;
 use crate::grid::{Grid, ViewKind};
-use crate::level_delta::LevelDelta;
 use crate::history::{Change, History, Kind, SelEntry, Step};
+use crate::level_delta::LevelDelta;
 use crate::placement;
 use crate::pynum::{self, float};
 use fio_entities::{EntityContext, Registry};
@@ -68,7 +68,8 @@ pub enum EditorError {
 }
 
 /// What is said when the map has its only one of an entity already.
-pub const ONLY_ONE: &str = "Only one of this entity is allowed per map - selected the existing one.";
+pub const ONLY_ONE: &str =
+    "Only one of this entity is allowed per map - selected the existing one.";
 
 impl std::fmt::Display for EditorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -327,16 +328,24 @@ impl Editor {
         Self::open_with(path.as_ref(), registry, cx, parsed, true)
     }
 
-    fn open_with(path: &Path, registry: Registry, cx: EntityContext, parsed: impl FnOnce(), mend: bool) -> Result<Self, EditorError> {
-        let bytes =
-            fio_format::pack_maps::read(path).map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
+    fn open_with(
+        path: &Path,
+        registry: Registry,
+        cx: EntityContext,
+        parsed: impl FnOnce(),
+        mend: bool,
+    ) -> Result<Self, EditorError> {
+        let bytes = fio_format::pack_maps::read(path)
+            .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
         let mut doc = fio_json::parse_bytes(&bytes)
             .map_err(|e| EditorError::Load(format!("{}: {e:?}", path.display())))?;
         // `_is_minified_json`: all on one line.
         let minified = !bytes.trim_ascii().contains(&b'\n');
         drop(bytes);
         // The terrain's paint and stamps are kept beside the map.
-        let paint = doc.as_object_mut().and_then(|level| terrain_stamp::join_level(level, path));
+        let paint = doc
+            .as_object_mut()
+            .and_then(|level| terrain_stamp::join_level(level, path));
         parsed();
         let mended = doc.as_object_mut().filter(|_| mend).map(crate::ids::mend);
         let mut ed = Editor::load_doc_owned(doc, registry, cx, now_iso)?;
@@ -355,7 +364,8 @@ impl Editor {
 
     /// The map's ids were put right before it was loaded.
     pub fn take_mended(&mut self, mended: Option<crate::ids::Mended>) {
-        self.load_errors.extend(mended.as_ref().and_then(crate::ids::Mended::note));
+        self.load_errors
+            .extend(mended.as_ref().and_then(crate::ids::Mended::note));
         self.mended = mended.map(std::sync::Arc::new);
     }
 
@@ -398,8 +408,7 @@ impl Editor {
                 });
             }
         }
-        if let Some(Value::Array(things)) =
-            level.as_object_mut().and_then(|l| l.get_mut("things"))
+        if let Some(Value::Array(things)) = level.as_object_mut().and_then(|l| l.get_mut("things"))
         {
             things.extend(self.untyped.iter().cloned());
         }
@@ -425,9 +434,8 @@ impl Editor {
                 .filter(|v| v.truthy())
                 .map(fio_entities::pyval::py_str)
                 .collect();
-            if let Some(Value::Array(groups)) = level
-                .as_object_mut()
-                .and_then(|l| l.get_mut("visgroups"))
+            if let Some(Value::Array(groups)) =
+                level.as_object_mut().and_then(|l| l.get_mut("visgroups"))
             {
                 for g in groups.iter_mut().filter_map(Value::as_object_mut) {
                     if let Some(Value::Array(ids)) = g.get_mut("ids") {
@@ -456,7 +464,10 @@ impl Editor {
         let (text, stamps) = self.map_text(self.minified)?;
         keep_backup(path, text.as_bytes());
         if let Some(stamps) = &stamps {
-            keep_backup(&path.with_extension("paint"), terrain_stamp::stamp_file_text(stamps).as_bytes());
+            keep_backup(
+                &path.with_extension("paint"),
+                terrain_stamp::stamp_file_text(stamps).as_bytes(),
+            );
         }
         fio_format::fileio::commit_map_texts(path, &text, stamps.as_ref())
             .map_err(|e| EditorError::Io(format!("{}: {e}", path.display())))?;
@@ -476,18 +487,28 @@ impl Editor {
         };
         let mut why = e.message;
         for kind in ["brushes", "things"] {
-            let row = why
-                .strip_prefix(kind)
-                .and_then(|s| s.strip_prefix('[')?.split(']').next()?.parse::<usize>().ok());
+            let row = why.strip_prefix(kind).and_then(|s| {
+                s.strip_prefix('[')?
+                    .split(']')
+                    .next()?
+                    .parse::<usize>()
+                    .ok()
+            });
             let Some(rec) = row.and_then(|r| level.get(kind)?.as_array()?.get(r)) else {
                 continue;
             };
             let props = rec.get("properties").unwrap_or(rec);
-            if let Some(name) = props.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+            if let Some(name) = props
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+            {
                 why = format!("'{name}': {why}");
             }
         }
-        Err(EditorError::Save(format!("not saved, as the map could not be opened again: {why}")))
+        Err(EditorError::Save(format!(
+            "not saved, as the map could not be opened again: {why}"
+        )))
     }
 
     pub fn save(&mut self) -> Result<(), EditorError> {
@@ -836,7 +857,10 @@ impl Editor {
         let before = self.world.thing_record(row);
         let mut after = before.clone();
         f(&mut after);
-        if let (Some(b), Some(a)) = (before.get("properties").and_then(Value::as_object), after.get_mut("properties").and_then(Value::as_object_mut)) {
+        if let (Some(b), Some(a)) = (
+            before.get("properties").and_then(Value::as_object),
+            after.get_mut("properties").and_then(Value::as_object_mut),
+        ) {
             crate::ids::keep(b, a);
         }
         if after == before || self.too_far(Some(&before), &after, false) {
@@ -1557,7 +1581,9 @@ impl Editor {
             .map(|r| self.world.brushes.handle(r))
             .collect();
         let things: Vec<Handle> = (0..self.world.things.len())
-            .filter(|&r| self.world.things.flags[r] & fio_world::store::thing_flags::HIDDEN != 0)
+            .filter(|&r| {
+                self.world.things.flags[r] & fio_world::store::thing_flags::HIDDEN_ITSELF != 0
+            })
             .map(|r| self.world.things.handle(r))
             .collect();
         if brushes.is_empty() && things.is_empty() {
@@ -1606,7 +1632,11 @@ impl Editor {
         sources.retain(|o| {
             let ObjectRef::Thing(h) = o else { return true };
             let r = self.world.things.row(*h).unwrap();
-            let ty = self.world.things.props[r].get("type").and_then(Value::as_str).unwrap_or("").to_string();
+            let ty = self.world.things.props[r]
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             !self.copy_refused(&ty)
         });
         if sources.is_empty() {
@@ -1670,7 +1700,10 @@ impl Editor {
         self.begin("Clone");
         let made = self.clone_selection(None).first().copied();
         if let Some(copy) = made {
-            self.translate_world(copy, &std::array::from_fn(|k| Value::Float(at[k] - from[k])));
+            self.translate_world(
+                copy,
+                &std::array::from_fn(|k| Value::Float(at[k] - from[k])),
+            );
         }
         self.commit();
         made
@@ -1679,10 +1712,16 @@ impl Editor {
     /// Where `o` stands: a thing's place, a brush's middle.
     pub fn position_of(&self, o: ObjectRef) -> Option<[f64; 3]> {
         match o {
-            ObjectRef::Thing(h) => Some(self.world.things.pos[self.world.things.row(h)?].to_array()),
+            ObjectRef::Thing(h) => {
+                Some(self.world.things.pos[self.world.things.row(h)?].to_array())
+            }
             ObjectRef::Brush(h) => {
                 let pos = self.world.brushes.record(h)?.get("pos")?.as_array()?;
-                Some([pos.first()?.as_f64()?, pos.get(1)?.as_f64()?, pos.get(2)?.as_f64()?])
+                Some([
+                    pos.first()?.as_f64()?,
+                    pos.get(1)?.as_f64()?,
+                    pos.get(2)?.as_f64()?,
+                ])
             }
         }
     }
@@ -1712,7 +1751,11 @@ impl Editor {
         let mut sources = self.clipboard.clone();
         sources.retain(|c| {
             let Clip::Thing(rec) = c else { return true };
-            let ty = rec.get("properties").and_then(|p| p.get("type")).and_then(Value::as_str).unwrap_or("");
+            let ty = rec
+                .get("properties")
+                .and_then(|p| p.get("type"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             !self.copy_refused(ty)
         });
         if sources.is_empty() {
@@ -1923,7 +1966,12 @@ impl Editor {
             "LevelChanger" => {
                 thing.set_property("target_map", Value::Str(String::new()));
                 // Named as the editor calls it (Rust only).
-                if let Some(n) = thing.properties.get("name").and_then(Value::as_str).and_then(|n| n.strip_prefix("LevelChanger_")) {
+                if let Some(n) = thing
+                    .properties
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .and_then(|n| n.strip_prefix("LevelChanger_"))
+                {
                     let name = format!("WorldChanger_{n}");
                     thing.set_property("name", Value::Str(name));
                 }
@@ -2158,15 +2206,28 @@ impl Editor {
         // The primary PlayerStart owns the map's HD sky and its sky image:
         // one set or cleared there leaves no other start with one
         // (`hd_sky_panel.store`, `canonicalize_sky_image_ownership`).
-        let own = (self.primary_start() == Some(h)).then(|| self.world.things.row(h)).flatten().map(|r| {
-            let was = &self.world.things.props[r];
-            (HD_KEYS.iter().any(|k| was.get(k) != props.get(k)), was.get("sky_image") != props.get("sky_image"))
-        });
+        let own = (self.primary_start() == Some(h))
+            .then(|| self.world.things.row(h))
+            .flatten()
+            .map(|r| {
+                let was = &self.world.things.props[r];
+                (
+                    HD_KEYS.iter().any(|k| was.get(k) != props.get(k)),
+                    was.get("sky_image") != props.get("sky_image"),
+                )
+            });
         let hd: Vec<(&'static str, Value)> = match own {
-            Some((true, _)) => HD_KEYS.iter().filter_map(|k| props.get(k).map(|v| (*k, v.clone()))).collect(),
+            Some((true, _)) => HD_KEYS
+                .iter()
+                .filter_map(|k| props.get(k).map(|v| (*k, v.clone())))
+                .collect(),
             _ => Vec::new(),
         };
-        let sky = props.get("sky_image").and_then(Value::as_str).unwrap_or_default().to_string();
+        let sky = props
+            .get("sky_image")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         self.begin(label);
         let changed = self.edit_thing(h, |rec| {
             rec.insert("properties", Value::Object(props));

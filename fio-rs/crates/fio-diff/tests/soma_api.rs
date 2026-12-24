@@ -464,7 +464,18 @@ impl Run {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|rec| self.world.add_thing_record(rec.as_object().unwrap()))
+                    .map(|rec| {
+                        let rec = rec.as_object().unwrap();
+                        let h = self.world.add_thing_record(rec);
+                        // (The streaming's stamp is a column here, no key.)
+                        let props = rec.get("properties").and_then(Value::as_object);
+                        let tier = props.and_then(|p| p.get("_sim_tier")?.as_i64());
+                        if let Some(tier) = tier {
+                            let r = self.world.things.row(h).unwrap();
+                            self.world.set_tier(r, tier as u8);
+                        }
+                        h
+                    })
                     .collect();
                 let s = &mut self.session;
                 if hs.len() > 1 {

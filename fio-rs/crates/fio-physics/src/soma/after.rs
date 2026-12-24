@@ -55,7 +55,8 @@
 //! player's colliders: the glue's) and the NumPy path of `_sync` (from
 //! `SYNC_VECTOR_FROM` = 56 rows, in `soma.rs`).
 
-use super::{Soma, SyncWrite};
+use super::beneath::{Ask, Beneath};
+use super::{any_set, Soma, SyncWrite};
 use crate::gravity_volumes::GravityVolumes;
 use crate::grid::SpatialGrid;
 use crate::rigid::bodies::{dot_c, norm_rows};
@@ -78,7 +79,13 @@ pub const IMPACT_SPEED: f64 = 50.0;
 pub enum Event {
     /// `'contact'`: it ran into something (`other`: the row it met, `None`
     /// for the world; `axis`: the main axis of the contact's normal).
-    Contact { row: usize, other: Option<usize>, axis: usize, speed: f64, normal: [f64; 3] },
+    Contact {
+        row: usize,
+        other: Option<usize>,
+        axis: usize,
+        speed: f64,
+        normal: [f64; 3],
+    },
     /// `'landed'`: it came down onto the ground.
     Landed { row: usize, speed: f64 },
     /// `'toppled'`: it went over (`axis`, `sign`: the way it leans).
@@ -91,7 +98,12 @@ pub enum Event {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Notice {
     /// `listener(entity, speed, other)` of `on_impact`.
-    Impact { row: usize, listener: u32, speed: f64, other: Option<usize> },
+    Impact {
+        row: usize,
+        listener: u32,
+        speed: f64,
+        other: Option<usize>,
+    },
     /// `body.rest_callback(entity)` (`set_rest_callback`: a Prop's OnRest).
     RestCallback { row: usize },
     /// `listener(entity)` of `on_rest`.
@@ -127,7 +139,7 @@ pub(crate) struct Scratch {
     found: Vec<usize>,
     ups: Vec<([f64; 3], f64)>,
     floor_held: Vec<bool>,
-    others: Vec<usize>,
+    beneath: Beneath,
     rows: Vec<usize>,
     flags: Vec<bool>,
     landing: Vec<f64>,
@@ -195,7 +207,7 @@ impl Soma {
 
     /// `_recover_rows is None or _recover_rows`: [`Soma::recover`] is due.
     pub fn recover_due(&self) -> bool {
-        self.recover_all || self.recover.iter().any(|&r| r)
+        self.recover_all || any_set(&self.recover)
     }
 
     /// `_placed(index)`: drawn where it is now, not on its way there.
@@ -210,7 +222,12 @@ impl Soma {
     /// [`take_placement`](Soma::take_placement), then, put somewhere,
     /// drawn there ([`Soma::placed`]) and looked at by the next
     /// [`Soma::recover`].
-    pub fn take_placement_at(&mut self, row: usize, origin: Option<[f64; 3]>, rotation: Option<[f64; 3]>) {
+    pub fn take_placement_at(
+        &mut self,
+        row: usize,
+        origin: Option<[f64; 3]>,
+        rotation: Option<[f64; 3]>,
+    ) {
         let put = finite3(origin.unwrap_or([0.0; 3]));
         self.take_placement(row, origin, rotation);
         if put {
@@ -230,7 +247,8 @@ impl Soma {
             self.prev_position.clear();
             self.prev_position.extend_from_slice(&self.rows.position);
             self.prev_orientation.clear();
-            self.prev_orientation.extend_from_slice(&self.rows.orientation);
+            self.prev_orientation
+                .extend_from_slice(&self.rows.orientation);
             self.prev_valid = true;
             self.stepped.clear();
         } else if !self.stepped.is_empty() {
@@ -292,7 +310,13 @@ impl Soma {
     /// has put them -- `placement(row)` is the entity's `(origin,
     /// rotation)` as [`Soma::take_placement`] reads them -- moving at the
     /// speed they were moved at (kept when let go).
-    pub fn refresh_carried(&mut self, mut placement: impl FnMut(usize) -> (Option<[f64; 3]>, Option<[f64; 3]>)) {
+    pub fn refresh_carried(
+        &mut self,
+        mut placement: impl FnMut(usize) -> (Option<[f64; 3]>, Option<[f64; 3]>),
+    ) {
+        if !any_set(&self.kinematic) {
+            return;
+        }
         for i in 0..self.len() {
             if !self.kinematic[i] {
                 continue;
@@ -338,7 +362,11 @@ impl Soma {
     pub fn limit_speed(&mut self, moving: &[usize]) {
         for (column, limit) in [(0, MAX_SPEED), (1, MAX_SPIN)] {
             for &i in moving {
-                let v = if column == 0 { &mut self.rows.velocity[i] } else { &mut self.rows.spin[i] };
+                let v = if column == 0 {
+                    &mut self.rows.velocity[i]
+                } else {
+                    &mut self.rows.spin[i]
+                };
                 let speed = norm_rows(*v);
                 if speed > limit {
                     let k = limit / speed;
@@ -357,7 +385,11 @@ impl Soma {
         let h = self.rows.half[i];
         let abs = |row: [f64; 3]| [row[0].abs(), row[1].abs(), row[2].abs()];
         let half = match self.rows.kind[i] {
-            BOX => [dot_c(abs(r[0]), h), dot_c(abs(r[1]), h), dot_c(abs(r[2]), h)],
+            BOX => [
+                dot_c(abs(r[0]), h),
+                dot_c(abs(r[1]), h),
+                dot_c(abs(r[2]), h),
+            ],
             CYLINDER => {
                 let axis = [r[0][1], r[1][1], r[2][1]];
                 axis.map(|a| a.abs() * h[1] + 0.0f64.max(1.0 - a * a).sqrt() * h[0])
@@ -385,7 +417,14 @@ impl Soma {
     /// `rigid._points(kind, half, rotation, rows)` (the world's up): every
     /// contact point of `rows`, boxes first, then cylinders, then balls,
     /// each in row order, as `(owner, local)`.
-    fn points_of(&self, rows: &[usize], rotation: &[Mat3], owner: &mut Vec<usize>, local: &mut Vec<[f64; 3]>, one: &mut Vec<[f64; 3]>) {
+    fn points_of(
+        &self,
+        rows: &[usize],
+        rotation: &[Mat3],
+        owner: &mut Vec<usize>,
+        local: &mut Vec<[f64; 3]>,
+        one: &mut Vec<[f64; 3]>,
+    ) {
         owner.clear();
         local.clear();
         for kind in [BOX, CYLINDER, SPHERE] {
@@ -440,12 +479,21 @@ impl Soma {
             sc.interest[i] = (all || sc.interest[i]) && sc.candidates[i];
         }
         self.boxes_into(&mut sc.lo, &mut sc.hi);
-        pairs::body_pairs(&sc.lo, &sc.hi, &sc.interest, &sc.candidates, &mut sc.pairs, &mut sc.pa, &mut sc.pb);
+        pairs::body_pairs(
+            &sc.lo,
+            &sc.hi,
+            &sc.interest,
+            &sc.candidates,
+            &mut sc.pairs,
+            &mut sc.pa,
+            &mut sc.pb,
+        );
         if sc.pa.is_empty() {
             self.after_scratch = sc;
             return;
         }
-        self.rows.rotations(&mut sc.rotation);
+        let met = sc.pa.iter().chain(&sc.pb).map(|&r| r as usize);
+        self.rows.rotations_of(met, &mut sc.rotation);
         sc.normal.clear();
         sc.depth.clear();
         let mut kept = 0;
@@ -453,8 +501,14 @@ impl Soma {
             let (a, b) = (sc.pa[k] as usize, sc.pb[k] as usize);
             let r = &self.rows;
             let (normal, depth) = pairs::pair_axis_one::<false>(
-                r.kind[a], r.half[a], r.position[a], &sc.rotation[a],
-                r.kind[b], r.half[b], r.position[b], &sc.rotation[b],
+                r.kind[a],
+                r.half[a],
+                r.position[a],
+                &sc.rotation[a],
+                r.kind[b],
+                r.half[b],
+                r.position[b],
+                &sc.rotation[b],
             );
             if depth > SLOP {
                 sc.pa[kept] = a as u32;
@@ -492,7 +546,11 @@ impl Soma {
                     let ia = if sc.held[a] { 0.0 } else { sc.inv[a] };
                     let ib = if sc.held[b] { 0.0 } else { sc.inv[b] };
                     let total = ia + ib;
-                    let share = if total > 0.0 { 1.0 / total.max(1e-12) } else { 0.0 };
+                    let share = if total > 0.0 {
+                        1.0 / total.max(1e-12)
+                    } else {
+                        0.0
+                    };
                     let nrm = sc.normal[k];
                     let (row, part) = if side == 0 {
                         (a, nrm.map(|x| x * (sc.depth[k] * ia * share)))
@@ -534,7 +592,8 @@ impl Soma {
                 let before = [p[0] + w[0], p[1] + w[1], p[2] + w[2]];
                 let s = sc.shift[i];
                 sc.before.push(before);
-                sc.after.push([before[0] + s[0], before[1] + s[1], before[2] + s[2]]);
+                sc.after
+                    .push([before[0] + s[0], before[1] + s[1], before[2] + s[2]]);
             }
             world::world_contacts(grid, &sc.before, &sc.before, None, &mut sc.contacts);
             sc.was.clear();
@@ -588,7 +647,12 @@ impl Soma {
     /// two units of its contact points, along its own up, nor another
     /// body's box (then it is filed as resting on that one). In zero-g
     /// nothing falls, so nothing wakes.
-    pub fn wake_floating(&mut self, grid: &SpatialGrid, field: Option<&GravityVolumes>, among: Option<&[usize]>) {
+    pub fn wake_floating(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        among: Option<&[usize]>,
+    ) {
         let n = self.len();
         let mut sc = std::mem::take(&mut self.after_scratch);
         sc.flags.clear();
@@ -624,7 +688,8 @@ impl Soma {
                 sc.ups[i] = self.up_pull(i);
             }
         }
-        self.rows.rotations(&mut sc.rotation);
+        self.rows
+            .rotations_of(found.iter().copied(), &mut sc.rotation);
         let (mut owner, mut local, mut one) = (
             std::mem::take(&mut sc.owner),
             std::mem::take(&mut sc.local),
@@ -665,46 +730,37 @@ impl Soma {
         }
         // `_world_boxes()`: kept for the queries after, as Python keeps them.
         self.world_boxes();
-        sc.lo.clone_from(&self.boxes_lo);
-        sc.hi.clone_from(&self.boxes_hi);
-        sc.others.clear();
-        sc.others.extend((0..n).filter(|&o| self.solid[o] && !self.inactive[o] && self.physics_enabled[o]));
-        for &i in &found {
-            if sc.floor_held[i] {
-                continue;
-            }
-            // Standing on another body is held up too.
-            let (mut axis, mut sign) = (1, 1.0);
+        sc.beneath.asks.clear();
+        for &i in found.iter().filter(|&&i| !sc.floor_held[i]) {
+            let (mut axis, mut up) = (1, true);
             if own {
                 let u = sc.ups[i].0;
                 axis = main_axis(u);
-                sign = if u[axis] >= 0.0 { 1.0 } else { -1.0 };
+                up = u[axis] >= 0.0;
             }
-            let (mut below, mut above) = (sc.lo[i], sc.hi[i]);
-            if sign > 0.0 {
-                below[axis] -= 2.0;
-            } else {
-                above[axis] += 2.0;
-            }
-            let beneath = sc.others.iter().copied().find(|&o| {
-                o != i
-                    && (0..3).all(|k| sc.lo[o][k] <= above[k] && sc.hi[o][k] >= below[k])
-                    && if sign > 0.0 {
-                        sc.hi[o][axis] <= sc.lo[i][axis] + 2.0
-                    } else {
-                        sc.lo[o][axis] >= sc.hi[i][axis] - 2.0
-                    }
-            });
-            match beneath {
-                Some(o) => self.support[i] = o as i64,
+            sc.beneath.asks.push(Ask { row: i, axis, up });
+        }
+        self.rest_or_wake(&mut sc.beneath);
+        sc.found = found;
+        self.after_scratch = sc;
+    }
+
+    /// Of the bodies that ask (`among.asks`, no floor under them): one
+    /// standing on another body is held up too and filed as resting on it;
+    /// the others wake. By the boxes kept.
+    pub(crate) fn rest_or_wake(&mut self, among: &mut Beneath) {
+        among.find(&self.boxes_lo, &self.boxes_hi, |o| {
+            self.solid[o] && !self.inactive[o] && self.physics_enabled[o]
+        });
+        for (ask, on) in among.asks.iter().zip(&among.on) {
+            match *on {
+                Some(o) => self.support[ask.row] = o as i64,
                 None => {
-                    self.rows.awake[i] = true;
-                    self.quiet[i] = false;
+                    self.rows.awake[ask.row] = true;
+                    self.quiet[ask.row] = false;
                 }
             }
         }
-        sc.found = found;
-        self.after_scratch = sc;
     }
 
     // -- after the solve ----------------------------------------------------------
@@ -713,7 +769,13 @@ impl Soma {
     /// more than 45 degrees from the world's, or from its gravity's when any
     /// of `rows` has its own (then, in zero-g, none is). Asks the volumes
     /// first, as `_ups` does.
-    pub fn tipped_rows(&mut self, grid: &SpatialGrid, field: Option<&GravityVolumes>, rows: &[usize], out: &mut Vec<bool>) {
+    pub fn tipped_rows(
+        &mut self,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        rows: &[usize],
+        out: &mut Vec<bool>,
+    ) {
         self.gravity_ready(grid, field, rows);
         out.clear();
         if self.any_own_gravity(rows) {
@@ -755,7 +817,11 @@ impl Soma {
         let hard = sc.imp_rows.len();
         for k in 0..hard {
             if sc.imp_met[k] >= 0 {
-                let (o, b, cl) = (sc.imp_met[k] as usize, sc.imp_rows[k] as i64, sc.imp_closing[k]);
+                let (o, b, cl) = (
+                    sc.imp_met[k] as usize,
+                    sc.imp_rows[k] as i64,
+                    sc.imp_closing[k],
+                );
                 sc.imp_rows.push(o);
                 sc.imp_met.push(b);
                 sc.imp_closing.push(cl);
@@ -765,7 +831,11 @@ impl Soma {
         sc.order.extend(0..sc.imp_rows.len());
         // np.argsort(-closing, kind='stable').
         let closing = &sc.imp_closing;
-        sc.order.sort_by(|&p, &q| (-closing[p]).partial_cmp(&-closing[q]).unwrap_or(std::cmp::Ordering::Equal));
+        sc.order.sort_by(|&p, &q| {
+            (-closing[p])
+                .partial_cmp(&-closing[q])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         sc.seen.clear();
         sc.seen.resize(self.len(), false);
         for &k in &sc.order {
@@ -862,7 +932,11 @@ impl Soma {
             }
             self.which_way(&heard, &mut sc);
         }
-        let all = if heard.is_empty() { contacts } else { Some(&heard) };
+        let all = if heard.is_empty() {
+            contacts
+        } else {
+            Some(&heard)
+        };
         if let Some(c) = all.filter(|c| !c.is_empty()) {
             for k in 0..c.len() {
                 if sc.up[k] {
@@ -879,7 +953,11 @@ impl Soma {
                 sc.order.clear();
                 sc.order.extend(0..c.len());
                 let speed = &c.speed;
-                sc.order.sort_by(|&p, &q| speed[p].partial_cmp(&speed[q]).unwrap_or(std::cmp::Ordering::Equal));
+                sc.order.sort_by(|&p, &q| {
+                    speed[p]
+                        .partial_cmp(&speed[q])
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
                 sc.seen.clear();
                 sc.seen.resize(n, false);
                 for &k in &sc.order {
@@ -915,7 +993,10 @@ impl Soma {
         if wanted {
             for (k, &i) in moving.iter().enumerate() {
                 if self.grounded[i] && !sc.flags[k] {
-                    self.events.push(Event::Landed { row: i, speed: sc.landing[i] });
+                    self.events.push(Event::Landed {
+                        row: i,
+                        speed: sc.landing[i],
+                    });
                 }
             }
         }
@@ -931,7 +1012,11 @@ impl Soma {
                 let r = rigid::qmat(self.rows.orientation[i]);
                 let lean = [r[0][1], r[1][1], r[2][1]];
                 let axis = if lean[0].abs() >= lean[2].abs() { 0 } else { 2 };
-                self.events.push(Event::Toppled { row: i, axis, sign: if lean[axis] >= 0.0 { 1.0 } else { -1.0 } });
+                self.events.push(Event::Toppled {
+                    row: i,
+                    axis,
+                    sign: if lean[axis] >= 0.0 { 1.0 } else { -1.0 },
+                });
             }
         }
         let mut sc = sc;
@@ -992,7 +1077,11 @@ impl Soma {
 
     /// `off_rest(entity, callback)`.
     pub fn off_rest(&mut self, row: usize, listener: u32) {
-        if let Some(k) = self.rest_listeners.iter().position(|&e| e == (row as u32, listener)) {
+        if let Some(k) = self
+            .rest_listeners
+            .iter()
+            .position(|&e| e == (row as u32, listener))
+        {
             self.rest_listeners.remove(k);
         }
     }
@@ -1008,7 +1097,11 @@ impl Soma {
 
     /// `off_impact(entity, callback)`.
     pub fn off_impact(&mut self, row: usize, listener: u32) {
-        if let Some(k) = self.impact_listeners.iter().position(|&e| e == (row as u32, listener)) {
+        if let Some(k) = self
+            .impact_listeners
+            .iter()
+            .position(|&e| e == (row as u32, listener))
+        {
             self.impact_listeners.remove(k);
         }
     }
@@ -1059,7 +1152,12 @@ impl Soma {
     /// drawn now, between that step and the next by
     /// [`Soma::interpolation_alpha`] -- never written to an entity. Into
     /// `rows`, `origins`, `turns` (cleared; empty when nothing moves).
-    pub fn render_poses(&self, rows: &mut Vec<usize>, origins: &mut Vec<[f64; 3]>, turns: &mut Vec<Quat>) {
+    pub fn render_poses(
+        &self,
+        rows: &mut Vec<usize>,
+        origins: &mut Vec<[f64; 3]>,
+        turns: &mut Vec<Quat>,
+    ) {
         rows.clear();
         origins.clear();
         turns.clear();
@@ -1166,12 +1264,30 @@ mod tests {
         s.rows.awake = vec![false, false];
         let mut writes = Vec::new();
         let grid = SpatialGrid::new();
-        s.after_step(&grid, None, &[0, 1], None, &[true, false], |_| (true, true), &mut writes);
+        s.after_step(
+            &grid,
+            None,
+            &[0, 1],
+            None,
+            &[true, false],
+            |_| (true, true),
+            &mut writes,
+        );
         let mut notices = Vec::new();
         s.drain_notices(&mut notices);
         assert_eq!(
             notices,
-            [Notice::RestCallback { row: 0 }, Notice::Rest { row: 0, listener: 7 }, Notice::Rest { row: 0, listener: 3 }]
+            [
+                Notice::RestCallback { row: 0 },
+                Notice::Rest {
+                    row: 0,
+                    listener: 7
+                },
+                Notice::Rest {
+                    row: 0,
+                    listener: 3
+                }
+            ]
         );
         let mut events = Vec::new();
         s.drain_events(&mut events);

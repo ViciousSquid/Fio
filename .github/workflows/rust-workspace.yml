@@ -23,6 +23,12 @@ on:
         description: Use the owner's Mac (self-hosted) for the macOS jobs, not GitHub's
         type: boolean
         default: true
+  # From FULL BUILD ALL PLATFORMS.
+  workflow_call:
+    inputs:
+      own_mac:
+        type: boolean
+        default: true
 
 permissions:
   contents: read

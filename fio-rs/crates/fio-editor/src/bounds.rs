@@ -14,7 +14,7 @@
 
 use crate::grid::ViewKind;
 use crate::pick::brush_bounds;
-use fio_world::journal::{Cursor, Drained, ALL};
+use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::{Handle, World};
 use std::collections::HashMap;
 
@@ -82,7 +82,7 @@ impl BoundsIndex {
         self.refreshed_last = 0;
         match self.cursor {
             None => {
-                self.cursor = Some(world.subscribe_brushes(ALL));
+                self.cursor = Some(world.subscribe_brushes(ALL & !VISIBILITY));
                 self.rebuild(world);
             }
             Some(c) => match world.drain_brushes(c) {

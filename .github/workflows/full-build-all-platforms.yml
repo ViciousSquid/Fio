@@ -1,0 +1,114 @@
+name: FULL BUILD ALL PLATFORMS
+
+# One run for a release of Fio: every test, the packages for Windows x64,
+# Windows ARM64, macOS (one universal DMG) and Linux x64, then one GitHub
+# release with all four, named by the version in fio-rs/version.txt.
+#
+# Actions > FULL BUILD ALL PLATFORMS > Run workflow, on the branch to release.
+# The tests and builds are those every push runs (rust-workspace.yml,
+# fio-rs-build.yml), on the commit released.
+
+on:
+  workflow_dispatch:
+    inputs:
+      own_mac:
+        description: Use the owner's Mac (self-hosted) for the macOS jobs, not GitHub's
+        type: boolean
+        default: true
+      release:
+        description: Make the GitHub release (off, only build the packages)
+        type: boolean
+        default: true
+
+# Only the release job, which runs no build tools, may write.
+permissions:
+  contents: read
+
+jobs:
+  # First, and in seconds: a version already released stops the run here.
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: fio-rs/version.txt
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Read it, and see that it is not released yet
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+){3})$/\1/p' fio-rs/version.txt)"
+          if [ -z "$version" ]; then
+            echo "fio-rs/version.txt does not say 'version A.B.C.D': $(cat fio-rs/version.txt)"
+            exit 1
+          fi
+          # (Tags cover releases too: a release is made with its tag.)
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" --jq '.[].ref')"
+          if [ "$RELEASE" = true ] && grep -qxF "refs/tags/$version" <<< "$tags"; then
+            echo "$version is released already: raise fio-rs/version.txt first."
+            exit 1
+          fi
+          echo "Fio $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/rust-workspace.yml
+    with:
+      own_mac: ${{ inputs.own_mac }}
+
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/fio-rs-build.yml
+    with:
+      own_mac: ${{ inputs.own_mac }}
+
+  release:
+    name: Create the GitHub release
+    if: inputs.release
+    needs: [version, tests, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: fio-{windows-*,macos,linux-*}
+          path: release
+          merge-multiple: true
+
+      - name: Name the packages as every release has
+        run: |
+          set -euo pipefail
+          cd release
+          mv "Fio-$VERSION-Windows-x64.zip" "Fio_${VERSION}_Windows.zip"
+          mv "Fio-$VERSION-Windows-ARM64.zip" "Fio_${VERSION}_Windows_ARM64.zip"
+          mv "Fio-$VERSION-macOS.dmg" "Fio_${VERSION}_macOS.dmg"
+          # (A tar keeps what a zip can lose: that Fio may be run.)
+          mv "Fio-$VERSION-Linux-x64.tar.gz" "Fio_${VERSION}_linux.tar.gz"
+          ls -lh
+          test "$(ls | wc -l)" = 4
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Fio $VERSION" \
+            --generate-notes

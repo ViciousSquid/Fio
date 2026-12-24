@@ -24,7 +24,9 @@
 //!   not, and Stop has nothing of the streaming's to put back;
 //! * `plugins/bigworld/editor_streaming.py::EditorCellStream.local_data` --
 //!   Edit: the editor holds only the records resident around the
-//!   PlayerStart ([`edit_view`]).
+//!   PlayerStart ([`edit_view`], for what Python recorded). Fio's own
+//!   editor holds the whole map and streams it as Play does, round its
+//!   camera ([`editor`]).
 //!
 //! While a player is seen from overhead, the radii round them, the tiers and
 //! how far they see are fitted to their screen ([`fit`]).
@@ -63,6 +65,7 @@
 //! * Two things sharing one `id` are one object to Python's index and two
 //!   here (objects are identified by store slot).
 
+pub mod editor;
 pub mod fit;
 pub mod page_store;
 pub mod paging;
@@ -495,15 +498,7 @@ impl Cells {
             brush_cell_range(rec, solver, cs)
         });
         for (r, range) in ranges.into_iter().enumerate() {
-            let h = world.brushes.handle(r);
-            let slot = h.slot as usize;
-            grow(&mut self.brush_handles, slot, None);
-            grow(&mut self.brush_ref, slot, 0);
-            self.brush_handles[slot] = Some(h);
-            for c in fio_world::spatial::cells_in(range) {
-                let id = self.cell(c) as usize;
-                self.cell_brushes[id].push(h.slot);
-            }
+            self.file_brush(world.brushes.handle(r), range);
         }
         let filed = fio_par::map_range(world.things.len(), INDEX_PARALLEL_MIN, |r| {
             Self::filing_of(world, r, persistent_types, cs)
@@ -511,6 +506,63 @@ impl Cells {
         for (r, filed) in filed.into_iter().enumerate() {
             self.file(world, r, filed);
         }
+    }
+
+    /// A brush into the cells of `range`.
+    fn file_brush(&mut self, h: Handle, range: (i64, i64, i64, i64)) {
+        let slot = h.slot as usize;
+        grow(&mut self.brush_handles, slot, None);
+        grow(&mut self.brush_ref, slot, 0);
+        self.brush_handles[slot] = Some(h);
+        for c in fio_world::spatial::cells_in(range) {
+            let id = self.cell(c) as usize;
+            self.cell_brushes[id].push(h.slot);
+        }
+    }
+
+    /// The brushes of `slots`, moved, made or gone since they were filed:
+    /// filed again where they are now, each with the references its cells
+    /// hold for it (a new cell in reach is activated).
+    fn refile_brushes(
+        &mut self,
+        world: &World,
+        solver: &dyn Solver,
+        slots: &[u32],
+        players: Players,
+        delta: &mut Delta,
+    ) {
+        delta.clear();
+        if slots.is_empty() {
+            return;
+        }
+        let mut out = vec![false; self.brush_handles.len()];
+        for &s in slots {
+            if let Some(o) = out.get_mut(s as usize) {
+                *o = true;
+                self.brush_ref[s as usize] = 0;
+                self.brush_handles[s as usize] = None;
+            }
+        }
+        // (Which cells they were in is kept nowhere: one look at each.)
+        for list in &mut self.cell_brushes {
+            list.retain(|&s| !out[s as usize]);
+        }
+        for &s in slots {
+            let Some(r) = world.brushes.slot_row(s) else {
+                continue;
+            };
+            let range = brush_cell_range(&world.brushes.records[r], solver, self.cell_size);
+            self.file_brush(world.brushes.handle(r), range);
+            for c in fio_world::spatial::cells_in(range) {
+                if self.active.contains(&c) {
+                    self.brush_ref[s as usize] += 1;
+                } else if self.in_reach(c, players) {
+                    self.activate_cell(c, delta);
+                    delta.entering_cells.push(c);
+                }
+            }
+        }
+        delta.changed = true;
     }
 
     /// The thing at `r`'s filing, and a light's radius.
@@ -1458,6 +1510,11 @@ impl Streaming {
         if self.epoch == world.epoch {
             return false;
         }
+        self.sync_all(world, log, players)
+    }
+
+    /// [`Streaming::sync_world`], whether or not anything came or went.
+    fn sync_all(&mut self, world: &mut World, log: &mut WriteLog, players: Players) -> bool {
         self.epoch = world.epoch;
         let mut delta = std::mem::take(&mut self.moved);
         let registered = self
@@ -1486,6 +1543,48 @@ impl Streaming {
         }
         self.moved = delta;
         changed
+    }
+
+    /// The objects in these slots were edited, made or taken away in the
+    /// editor (`editor`): each is filed as it is now, and parked or brought
+    /// in as its cells have it. A slot may be named more than once. Returns
+    /// whether there were any.
+    fn edited(
+        &mut self,
+        world: &mut World,
+        solver: &dyn Solver,
+        log: &mut WriteLog,
+        (brushes, things): (&[u32], &[u32]),
+        players: Players,
+    ) -> bool {
+        if !brushes.is_empty() {
+            let mut slots = brushes.to_vec();
+            slots.sort_unstable();
+            slots.dedup();
+            let mut delta = std::mem::take(&mut self.moved);
+            self.cells
+                .refile_brushes(world, solver, &slots, players, &mut delta);
+            self.apply(world, log, &delta);
+            if !delta.entering_cells.is_empty() {
+                self.retier(world, players);
+            }
+            self.moved = delta;
+            for s in slots {
+                if let Some(r) = world.brushes.slot_row(s) {
+                    let live = self.cells.is_brush_active(s);
+                    world.park_brushes([r], !live);
+                }
+            }
+        }
+        if !things.is_empty() {
+            for &s in things {
+                if self.cells.thing_handle(s).is_some() {
+                    self.cells.unfile(s);
+                }
+            }
+            self.sync_all(world, log, players);
+        }
+        !(brushes.is_empty() && things.is_empty())
     }
 
     /// `_sync_visual_horizon()`, `_sync_fit(fit)`: the radii and tiers from

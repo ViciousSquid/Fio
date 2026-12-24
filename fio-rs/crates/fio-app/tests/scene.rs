@@ -808,6 +808,27 @@ fn selecting_filtering_hiding_and_moving_write_rows_and_no_corners() {
         assert_eq!(s.triangle_count(), n);
     }
 
+    // Switched off by the streaming while editing: out of the 3D view and
+    // of the shadows, and in the 2D views as it was.
+    s.set_editing(true);
+    let mut seen = Default::default();
+    assert!(s.changed_casters(&mut seen).is_none());
+    let flat = s.view_2d(0);
+    for (parked, n) in [(true, 12), (false, 24)] {
+        ed.world.park_brushes([0], parked);
+        s.sync(&mut ed.world, &[]);
+        assert_eq!(written_3d(&mut s), ([0, 0, 1], 36));
+        assert_eq!((s.triangle_count(), s.brushes_drawn), (n, n / 12));
+        let told: Vec<(u32, bool)> = s
+            .changed_casters(&mut seen)
+            .unwrap()
+            .map(|(slot, c)| (slot, c.is_some()))
+            .collect();
+        assert_eq!(told, [(wall.slot, !parked)]);
+        assert_eq!(s.view_2d(0), flat);
+    }
+    s.set_editing(false);
+
     // The door opens: four rows for where it is, and its own says which;
     // then the four alone, turned or not.
     let mut rt = RuntimeTable::default();

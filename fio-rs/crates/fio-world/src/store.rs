@@ -10,7 +10,7 @@ use crate::journal::{Journal, MOVED, STATE, VISIBILITY};
 use crate::reach::{hold, in_world, into_world};
 use crate::slots::{Handle, Slots};
 use crate::spatial::NO_TIER;
-use fio_json::{Map, Value};
+use fio_json::{Key, Map, Value};
 use fio_math::DVec3;
 
 /// What a switch the streaming has thrown reads as.
@@ -397,6 +397,24 @@ pub struct ThingStore {
     /// The properties and layout are away (`World::page_out_thing`):
     /// `props[row]` is a stand-in.
     pub(crate) away: Vec<bool>,
+    /// What the writes since [`ThingStore::note`] replaced; `None`: nobody
+    /// asked.
+    notes: Option<Vec<Note>>,
+}
+
+/// What one write of a thing replaced ([`ThingStore::note`]).
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub thing: Handle,
+    pub was: Was,
+}
+
+#[derive(Clone, Debug)]
+pub enum Was {
+    /// A property: its value (`None`: it had none), and, where the write added
+    /// or removed it, the record's keys before that.
+    Value(Key, Option<Value>, Option<Vec<Key>>),
+    Pos(DVec3),
 }
 
 pub fn type_token(t: &str) -> String {
@@ -404,6 +422,18 @@ pub fn type_token(t: &str) -> String {
 }
 
 impl ThingStore {
+    /// From here to [`ThingStore::noted`], every write of one property and
+    /// every move notes what it replaced, in the order they are made: how who
+    /// lets the monsters' AI write to the World learns what to undo, without a
+    /// copy of what it might write to.
+    pub fn note(&mut self, mut room: Vec<Note>) {
+        room.clear();
+        self.notes = Some(room);
+    }
+    pub fn noted(&mut self) -> Vec<Note> {
+        self.notes.take().unwrap_or_default()
+    }
+
     /// Out of the running world: hidden by its record, or parked.
     pub fn hidden(&self, row: usize) -> bool {
         self.flags[row] & thing_flags::HIDDEN != 0
@@ -589,7 +619,13 @@ impl ThingStore {
         let Some(r) = self.slots.row(h).filter(|_| in_world(pos.to_array())) else {
             return false;
         };
-        self.pos[r] = pos;
+        let was = std::mem::replace(&mut self.pos[r], pos);
+        if let Some(notes) = self.notes.as_mut().filter(|_| was != pos) {
+            notes.push(Note {
+                thing: h,
+                was: Was::Pos(was),
+            });
+        }
         journal.record(h.slot, MOVED);
         true
     }
@@ -621,6 +657,15 @@ impl ThingStore {
             return false;
         };
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        if let Some(notes) = &mut self.notes {
+            let p = &self.props[r];
+            let was = p.get(key);
+            if was != Some(&value) {
+                let keys = was.is_none().then(|| p.keys().cloned().collect());
+                let was = Was::Value(key.into(), was.cloned(), keys);
+                notes.push(Note { thing: h, was });
+            }
+        }
         self.props[r].insert(key, value);
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
@@ -636,7 +681,14 @@ impl ThingStore {
     pub(crate) fn remove(&mut self, h: Handle, key: &str, journal: &mut Journal) -> Option<Value> {
         let r = self.slots.row(h)?;
         debug_assert!(!self.away[r], "a write to a thing whose record is away");
+        let p = &self.props[r];
+        let noting = self.notes.is_some() && p.contains_key(key);
+        let keys: Option<Vec<Key>> = noting.then(|| p.keys().cloned().collect());
         let old = self.props[r].remove(key)?;
+        if let Some(notes) = &mut self.notes {
+            let was = Was::Value(key.into(), Some(old.clone()), keys);
+            notes.push(Note { thing: h, was });
+        }
         hold_id(&mut self.ids[r], &mut self.props[r]);
         let p = &self.props[r];
         mirror_str(&mut self.names[r], p.get("name"));

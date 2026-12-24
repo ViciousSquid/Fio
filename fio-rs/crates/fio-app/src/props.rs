@@ -18,7 +18,11 @@ pub const ANGLES: [&str; 8] = ["0°", "45°", "90°", "135°", "180°", "225°",
 /// "fov_2d" -> "Fov 2D").
 pub fn title(key: &str) -> String {
     // Said as the rest of the editor says it (Rust only).
-    let key = if key == "generate_level" { "generate_world" } else { key };
+    let key = if key == "generate_level" {
+        "generate_world"
+    } else {
+        key
+    };
     let mut out = String::with_capacity(key.len());
     let mut prev_cased = false;
     for c in key.chars() {
@@ -99,12 +103,19 @@ pub fn shown_kind(kind: &str) -> &str {
 /// `EDITOR_PRIMARY_PROPERTIES` of the class with world type token `kind`
 /// (read from `editor/things.py` and the plugins' classes).
 pub fn primary_properties(kind: &str) -> &'static [&'static str] {
-    const MONSTER: &[&str] =
-        &["monster_type", "monster_id", "angle", "health", "damage", "awake", "sprite_width", "sprite_height"];
+    const MONSTER: &[&str] = &[
+        "monster_type",
+        "monster_id",
+        "angle",
+        "health",
+        "damage",
+        "awake",
+        "sprite_width",
+        "sprite_height",
+    ];
     match token(kind).as_str() {
         "bigworld" | "bigworldsettings" => &[
             "enabled",
-            "editor_streaming",
             "activation_radius",
             "deactivation_radius",
             "sim_near_radius",
@@ -139,7 +150,15 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
             "emissive_intensity",
             "emissive_radius",
         ],
-        "levelchanger" => &["target_map", "delay", "fade_time", "show_radius", "radius", "usable", "generate_level"],
+        "levelchanger" => &[
+            "target_map",
+            "delay",
+            "fade_time",
+            "show_radius",
+            "radius",
+            "usable",
+            "generate_level",
+        ],
         "light" => &[
             "intensity",
             "radius",
@@ -167,7 +186,14 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
         "logiccommand" => &["command", "disabled"],
         "logicgate" => &["logic_type", "initial_state"],
         "logicrelay" => &["disabled", "fire_once"],
-        "logictimer" => &["interval", "timer_enabled", "start_on", "one_shot", "show_on_screen", "screen_text"],
+        "logictimer" => &[
+            "interval",
+            "timer_enabled",
+            "start_on",
+            "one_shot",
+            "show_on_screen",
+            "screen_text",
+        ],
         "playerstart" => &["angle"],
         "portal" => &[
             "portal_target",
@@ -187,7 +213,16 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
             "shimmer_pulse",
         ],
         "reflectionprobe" => &["radius", "show_radius"],
-        "speaker" => &["sound_file", "radius", "global", "show_radius", "volume", "looping", "play_on_start", "state"],
+        "speaker" => &[
+            "sound_file",
+            "radius",
+            "global",
+            "show_radius",
+            "volume",
+            "looping",
+            "play_on_start",
+            "state",
+        ],
         "trigger" => &["action"],
         _ => &[],
     }
@@ -196,7 +231,13 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
 /// `EDITOR_ADVANCED_PROPERTIES`: only prop_physics has any.
 pub fn advanced_properties(kind: &str) -> &'static [&'static str] {
     match token(kind).as_str() {
-        "propphysics" => &["carry_reach", "carry_distance", "carry_offset", "drop_velocity", "drop_angular_velocity"],
+        "propphysics" => &[
+            "carry_reach",
+            "carry_distance",
+            "carry_offset",
+            "drop_velocity",
+            "drop_angular_velocity",
+        ],
         _ => &[],
     }
 }
@@ -231,12 +272,25 @@ const MONSTER_ONLY: [&str; 15] = [
 /// Whether `_iterate_thing_properties` leaves `key` to a dedicated widget
 /// (or out) for `class`.
 pub fn skipped(class: Class, key: &str) -> bool {
-    if matches!(key, "name" | "id" | "_io_connections" | "type") {
+    // (`editor_streaming`: View > Camera > Editor > Streaming.)
+    if matches!(
+        key,
+        "name" | "id" | "_io_connections" | "type" | "editor_streaming"
+    ) {
         return true;
     }
     let any = |keys: &[&str]| keys.contains(&key);
     match class {
-        Class::Light if any(&["colour", "parent_mover", "parent_offset", "path_target", "path_speed", "path_start_on"]) => {
+        Class::Light
+            if any(&[
+                "colour",
+                "parent_mover",
+                "parent_offset",
+                "path_target",
+                "path_speed",
+                "path_start_on",
+            ]) =>
+        {
             return true
         }
         c if c.is_prop()
@@ -304,12 +358,32 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "drops_items",
             "weapon_in_hand",
         ]),
-        Class::PathNode => any(&["radius", "show_radius", "affects_type", "next_node", "wait_time", "speed", "patrol_speed"]),
-        Class::LogicCamera => any(&["path_target", "speed", "fov_override", "look_ahead", "lookat_return_time", fio_sim::cutscene::SHOW_PLAYER]),
+        Class::PathNode => any(&[
+            "radius",
+            "show_radius",
+            "affects_type",
+            "next_node",
+            "wait_time",
+            "speed",
+            "patrol_speed",
+        ]),
+        Class::LogicCamera => any(&[
+            "path_target",
+            "speed",
+            "fov_override",
+            "look_ahead",
+            "lookat_return_time",
+            fio_sim::cutscene::SHOW_PLAYER,
+        ]),
         Class::Shake => any(&["intensity", "duration"]),
-        Class::LogicSpawner => {
-            any(&["spawn_type", "target_node", "max_spawn", "spawn_properties", "spawn_count", "spawn_radius"])
-        }
+        Class::LogicSpawner => any(&[
+            "spawn_type",
+            "target_node",
+            "max_spawn",
+            "spawn_properties",
+            "spawn_count",
+            "spawn_radius",
+        ]),
         Class::LogicState => any(&["store_name", "initial_data", "_runtime_data"]),
         _ => false,
     }
@@ -321,13 +395,36 @@ pub enum Row {
     /// `angle`: the nearest of eight directions.
     Angle { key: String, index: usize },
     /// A checkbox: its label beside it (`"Enabled"` for a light's state).
-    Check { key: String, label: String, on: bool },
+    Check {
+        key: String,
+        label: String,
+        on: bool,
+    },
     /// A whole number (a `QSpinBox`), within `min..=max`.
-    Int { key: String, label: String, value: i64, min: i64, max: i64, step: i64 },
+    Int {
+        key: String,
+        label: String,
+        value: i64,
+        min: i64,
+        max: i64,
+        step: i64,
+    },
     /// A decimal (a `QDoubleSpinBox`).
-    Float { key: String, label: String, value: f64, min: f64, max: f64, step: f64, decimals: usize },
+    Float {
+        key: String,
+        label: String,
+        value: f64,
+        min: f64,
+        max: f64,
+        step: f64,
+        decimals: usize,
+    },
     /// Anything else, as text (`str(value)`).
-    Text { key: String, label: String, text: String },
+    Text {
+        key: String,
+        label: String,
+        text: String,
+    },
 }
 
 impl Row {
@@ -360,26 +457,57 @@ pub fn row_for(class: Class, key: &str, value: &Value) -> Row {
     }
     if key == "keep_in_memory" {
         let label = "Keep Whole World In Memory In Play".into();
-        return Row::Check { key: key_s, label, on: value.truthy() };
+        return Row::Check {
+            key: key_s,
+            label,
+            on: value.truthy(),
+        };
     }
     if key == "disk_streaming" {
         let label = "Disk Streaming (Python's Fio only)".into();
-        return Row::Check { key: key_s, label, on: value.truthy() };
+        return Row::Check {
+            key: key_s,
+            label,
+            on: value.truthy(),
+        };
     }
     let light = matches!(class, Class::Light | Class::LightVolume);
     if light && key == "state" {
-        return Row::Check { key: key_s, label: "Enabled".into(), on: value.truthy() };
+        return Row::Check {
+            key: key_s,
+            label: "Enabled".into(),
+            on: value.truthy(),
+        };
     }
     if class == Class::Light && key == "cookie_enabled" {
-        return Row::Check { key: key_s, label: "Project Image (Cookie)".into(), on: value.truthy() };
+        return Row::Check {
+            key: key_s,
+            label: "Project Image (Cookie)".into(),
+            on: value.truthy(),
+        };
     }
     if class == Class::Light && key == "cookie_shadow_floor" {
         let v = as_f(value).unwrap_or(0.15);
-        return Row::Float { key: key_s, label, value: v, min: 0.0, max: 1.0, step: 0.05, decimals: 2 };
+        return Row::Float {
+            key: key_s,
+            label,
+            value: v,
+            min: 0.0,
+            max: 1.0,
+            step: 0.05,
+            decimals: 2,
+        };
     }
     if light && key == "shadow_map_size" {
         let v = as_f(value).unwrap_or(0.0).max(0.0) as i64;
-        return Row::Int { key: key_s, label, value: v, min: 0, max: 4096, step: 128 };
+        return Row::Int {
+            key: key_s,
+            label,
+            value: v,
+            min: 0,
+            max: 4096,
+            step: 128,
+        };
     }
     if light && matches!(key, "shadow_softness" | "shadow_bias") {
         // engine.constants SHADOW_SOFTNESS_DEFAULT / SHADOW_BIAS_DEFAULT.
@@ -387,18 +515,49 @@ pub fn row_for(class: Class, key: &str, value: &Value) -> Row {
         let default = if softness { 1.5 } else { 1.0 };
         let v = as_f(value).filter(|v| *v > 0.0).unwrap_or(default);
         let step = if softness { 0.25 } else { 0.1 };
-        return Row::Float { key: key_s, label, value: v, min: 0.05, max: 16.0, step, decimals: 2 };
+        return Row::Float {
+            key: key_s,
+            label,
+            value: v,
+            min: 0.05,
+            max: 16.0,
+            step,
+            decimals: 2,
+        };
     }
     match value {
-        Value::Bool(b) => Row::Check { key: key_s, label, on: *b },
-        Value::Int(i) => {
-            Row::Int { key: key_s, label, value: *i, min: i32::MIN as i64, max: i32::MAX as i64, step: 1 }
-        }
-        Value::Float(f) => {
-            Row::Float { key: key_s, label, value: *f, min: -999999.0, max: 999999.0, step: 0.1, decimals: 3 }
-        }
-        Value::Null => Row::Text { key: key_s, label, text: String::new() },
-        v => Row::Text { key: key_s, label, text: py_str(v) },
+        Value::Bool(b) => Row::Check {
+            key: key_s,
+            label,
+            on: *b,
+        },
+        Value::Int(i) => Row::Int {
+            key: key_s,
+            label,
+            value: *i,
+            min: i32::MIN as i64,
+            max: i32::MAX as i64,
+            step: 1,
+        },
+        Value::Float(f) => Row::Float {
+            key: key_s,
+            label,
+            value: *f,
+            min: -999999.0,
+            max: 999999.0,
+            step: 0.1,
+            decimals: 3,
+        },
+        Value::Null => Row::Text {
+            key: key_s,
+            label,
+            text: String::new(),
+        },
+        v => Row::Text {
+            key: key_s,
+            label,
+            text: py_str(v),
+        },
     }
 }
 
@@ -422,7 +581,11 @@ pub fn thing_rows(kind: &str, props: &Map, keys: Option<&[&str]>) -> Vec<Row> {
     if keys.is_none() {
         items.sort_by(|a, b| a.0.cmp(b.0));
     }
-    items.into_iter().filter(|(k, _)| !skipped(class, k)).map(|(k, v)| row_for(class, k, v)).collect()
+    items
+        .into_iter()
+        .filter(|(k, _)| !skipped(class, k))
+        .map(|(k, v)| row_for(class, k, v))
+        .collect()
 }
 
 /// The rows "Other Properties" shows for a class whose own editors are not
@@ -438,7 +601,10 @@ pub fn other_rows(kind: &str, props: &Map) -> Vec<Row> {
         .collect();
     items.sort_by(|a, b| a.0.cmp(b.0));
     let class = class_of(kind);
-    items.into_iter().map(|(k, v)| row_for(class, k, v)).collect()
+    items
+        .into_iter()
+        .map(|(k, v)| row_for(class, k, v))
+        .collect()
 }
 
 /// What a row's edit stores: the control's value in the type the property
@@ -452,9 +618,8 @@ pub fn value_of(row: &Row, text: &str, previous: Option<&Value>) -> Value {
         Row::Text { .. } => match previous {
             // A list or object edited as text keeps its shape when the text
             // still parses as one.
-            Some(Value::Array(_) | Value::Object(_)) => {
-                fio_json::parse_bytes(text.as_bytes()).unwrap_or_else(|_| Value::Str(text.to_string()))
-            }
+            Some(Value::Array(_) | Value::Object(_)) => fio_json::parse_bytes(text.as_bytes())
+                .unwrap_or_else(|_| Value::Str(text.to_string())),
             _ => Value::Str(text.to_string()),
         },
     }
@@ -546,7 +711,9 @@ pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
             BrushTab::Gravity => volume,
             BrushTab::Shader => shader && !(trigger || volume) && !curve,
             BrushTab::Appearance => !(trigger || volume),
-            BrushTab::Io => trigger_flag || truthy(brush, "is_mover") || truthy(brush, "is_door") || volume,
+            BrushTab::Io => {
+                trigger_flag || truthy(brush, "is_mover") || truthy(brush, "is_door") || volume
+            }
         })
         .collect()
 }
@@ -556,9 +723,21 @@ pub const BEHAVIOURS: [(&str, &str, &str); 6] = [
     ("is_trigger", "Trigger", "Activates other objects"),
     ("is_mover", "Mover", "Moves back and forth"),
     ("is_door", "Door", "Opens when triggered"),
-    ("is_physics", "Physics", "Falls, is pushed and tumbles in play"),
-    ("is_gravity_volume", "Gravity", "Changes gravity inside it in play"),
-    ("is_light_volume", "Light volume", "Replaces this brush with a light that lights exactly its box"),
+    (
+        "is_physics",
+        "Physics",
+        "Falls, is pushed and tumbles in play",
+    ),
+    (
+        "is_gravity_volume",
+        "Gravity",
+        "Changes gravity inside it in play",
+    ),
+    (
+        "is_light_volume",
+        "Light volume",
+        "Replaces this brush with a light that lights exactly its box",
+    ),
 ];
 
 fn kind_of_flag(key: &str) -> Kind<'static> {
@@ -623,7 +802,11 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
             b.insert("is_mover", Value::Bool(true));
             setdefault(&mut b, "speed", Value::Float(64.0));
             setdefault(&mut b, "distance", Value::Float(128.0));
-            setdefault(&mut b, "direction", Value::Array(vec![Value::Int(0), Value::Int(1), Value::Int(0)]));
+            setdefault(
+                &mut b,
+                "direction",
+                Value::Array(vec![Value::Int(0), Value::Int(1), Value::Int(0)]),
+            );
         }
         ("is_mover", false) => kinds::unmake_mover(&mut b),
         ("is_door", true) => {
@@ -649,7 +832,11 @@ pub fn set_behaviour(brush: &Map, key: &str, on: bool) -> Result<Map, String> {
 
 /// `on_shader_changed(shader)`: the brush's new record, or why not.
 pub fn set_shader(brush: &Map, shader: &str) -> Result<Map, String> {
-    let shader = if matches!(shader.to_lowercase().as_str(), "none" | "<none>" | "") { "<None>" } else { shader };
+    let shader = if matches!(shader.to_lowercase().as_str(), "none" | "<none>" | "") {
+        "<None>"
+    } else {
+        shader
+    };
     if let Some(why) = kinds::refusal(brush, Kind::Shader(Some(shader))) {
         return Err(why.into());
     }
@@ -748,9 +935,22 @@ mod tests {
         // In EDITOR_PRIMARY_PROPERTIES order; colour and name are not rows.
         assert_eq!(keys, ["intensity", "radius", "state", "shadow_map_size"]);
         assert!(matches!(&rows[2], Row::Check { label, on: true, .. } if label == "Enabled"));
-        assert!(matches!(&rows[3], Row::Int { max: 4096, step: 128, .. }));
+        assert!(matches!(
+            &rows[3],
+            Row::Int {
+                max: 4096,
+                step: 128,
+                ..
+            }
+        ));
         let start = map(&[("angle", Value::Float(100.0))]);
-        assert_eq!(thing_rows("playerstart", &start, Some(&["angle"])), [Row::Angle { key: "angle".into(), index: 2 }]);
+        assert_eq!(
+            thing_rows("playerstart", &start, Some(&["angle"])),
+            [Row::Angle {
+                key: "angle".into(),
+                index: 2
+            }]
+        );
         // A monster's own keys never show on another class.
         let other = map(&[("health", Value::Int(5)), ("zeta", Value::Str("z".into()))]);
         assert_eq!(thing_rows("speaker", &other, None).len(), 1);
@@ -761,21 +961,39 @@ mod tests {
     #[test]
     fn a_big_world_can_be_kept_in_memory() {
         let kept = |rows: &[Row]| match &rows[..] {
-            [Row::Check { key, on, .. }, Row::Check { key: next, on: false, .. }] => {
-                assert_eq!((key.as_str(), next.as_str()), ("keep_in_memory", "disk_streaming"));
+            [Row::Check { key, on, .. }, Row::Check {
+                key: next,
+                on: false,
+                ..
+            }] => {
+                assert_eq!(
+                    (key.as_str(), next.as_str()),
+                    ("keep_in_memory", "disk_streaming")
+                );
                 *on
             }
             other => panic!("{other:?}"),
         };
         let mut p = map(&[("disk_streaming", Value::Bool(false))]);
-        assert!(!kept(&thing_rows("bigworld", &p, Some(primary_properties("bigworld")))));
+        assert!(!kept(&thing_rows(
+            "bigworld",
+            &p,
+            Some(primary_properties("bigworld"))
+        )));
         p.insert("keep_in_memory", Value::Bool(true));
-        assert!(kept(&thing_rows("bigworldsettings", &p, Some(primary_properties("bigworldsettings")))));
+        assert!(kept(&thing_rows(
+            "bigworldsettings",
+            &p,
+            Some(primary_properties("bigworldsettings"))
+        )));
     }
 
     #[test]
     fn behaviours_exclude_each_other_as_brush_kinds_say() {
-        let plain = map(&[("pos", Value::Array(vec![])), ("size", Value::Array(vec![]))]);
+        let plain = map(&[
+            ("pos", Value::Array(vec![])),
+            ("size", Value::Array(vec![])),
+        ]);
         let trig = set_behaviour(&plain, "is_trigger", true).unwrap();
         assert!(trig.get("is_trigger").is_some_and(Value::truthy));
         // A trigger cannot be a gravity volume or physics; it may be a mover.
@@ -784,7 +1002,10 @@ mod tests {
         assert!(behaviour_enabled(&trig, "is_mover"));
         assert!(set_behaviour(&trig, "is_physics", true).is_err());
         assert!(!shader_enabled(&trig));
-        assert_eq!(brush_tabs(&trig), [BrushTab::General, BrushTab::Trigger, BrushTab::Io]);
+        assert_eq!(
+            brush_tabs(&trig),
+            [BrushTab::General, BrushTab::Trigger, BrushTab::Io]
+        );
         // A door replaces a mover.
         let mover = set_behaviour(&plain, "is_mover", true).unwrap();
         assert_eq!(mover.get("speed"), Some(&Value::Float(64.0)));
@@ -801,9 +1022,18 @@ mod tests {
         let plain = map(&[("pos", Value::Array(vec![]))]);
         let water = set_shader(&plain, "Water").unwrap();
         assert_eq!(water.get("water_fresnel"), Some(&Value::Float(0.65)));
-        assert_eq!(brush_tabs(&water), [BrushTab::General, BrushTab::Shader, BrushTab::Appearance]);
+        assert_eq!(
+            brush_tabs(&water),
+            [BrushTab::General, BrushTab::Shader, BrushTab::Appearance]
+        );
         let fields = crate::forms::tab_fields(BrushTab::Shader, &water).unwrap();
-        assert!(matches!(fields, [crate::forms::Field::Group { title: "Water Properties", .. }]));
+        assert!(matches!(
+            fields,
+            [crate::forms::Field::Group {
+                title: "Water Properties",
+                ..
+            }]
+        ));
         let none = set_shader(&water, "<None>").unwrap();
         assert!(none.get("water_opacity").is_none());
         assert_eq!(none.get("is_fog"), Some(&Value::Bool(false)));
@@ -829,7 +1059,12 @@ pub struct Targets {
 impl Targets {
     /// `(source name, label)` for every connection aimed at `o`, by its
     /// UUID or its name.
-    pub fn sources(&mut self, world: &fio_world::World, o: fio_world::ObjectRef, edits: u64) -> Vec<(String, String)> {
+    pub fn sources(
+        &mut self,
+        world: &fio_world::World,
+        o: fio_world::ObjectRef,
+        edits: u64,
+    ) -> Vec<(String, String)> {
         use fio_logic::connection::OutputConnection;
         use fio_logic::index::{SceneEntity, TargetIndex};
         use fio_logic::manager::{EntityKind, EntityRef};
@@ -837,16 +1072,23 @@ impl Targets {
         let key = (world.epoch, nb, world.things.len(), edits);
         if self.key != Some(key) {
             let parse = |list: &[Value]| -> Vec<OutputConnection> {
-                list.iter().filter_map(|v| OutputConnection::from_value(v).ok()).collect()
+                list.iter()
+                    .filter_map(|v| OutputConnection::from_value(v).ok())
+                    .collect()
             };
             let brush_conns: Vec<Vec<OutputConnection>> = (0..nb)
                 .map(|r| {
                     let rec = &world.brushes.records[r];
-                    let list = rec.get("_io_connections").or_else(|| rec.get("io_connections"));
-                    list.and_then(Value::as_array).map(|l| parse(l)).unwrap_or_default()
+                    let list = rec
+                        .get("_io_connections")
+                        .or_else(|| rec.get("io_connections"));
+                    list.and_then(Value::as_array)
+                        .map(|l| parse(l))
+                        .unwrap_or_default()
                 })
                 .collect();
-            let thing_conns: Vec<Vec<OutputConnection>> = world.things.io.iter().map(|l| parse(l)).collect();
+            let thing_conns: Vec<Vec<OutputConnection>> =
+                world.things.io.iter().map(|l| parse(l)).collect();
             let brushes: Vec<SceneEntity<'_>> = (0..nb)
                 .map(|r| SceneEntity {
                     entity: EntityRef(r as u32),
@@ -870,18 +1112,34 @@ impl Targets {
         }
         let (name, id) = match o {
             fio_world::ObjectRef::Brush(h) => match world.brushes.row(h) {
-                Some(r) => (world.brushes.records[r].get("name").map(py_str).unwrap_or_default(), world.brushes.ids[r].to_string()),
+                Some(r) => (
+                    world.brushes.records[r]
+                        .get("name")
+                        .map(py_str)
+                        .unwrap_or_default(),
+                    world.brushes.ids[r].to_string(),
+                ),
                 None => return Vec::new(),
             },
             fio_world::ObjectRef::Thing(h) => match world.things.row(h) {
-                Some(r) => (world.things.props[r].get("name").map(py_str).unwrap_or_default(), world.things.ids[r].to_string()),
+                Some(r) => (
+                    world.things.props[r]
+                        .get("name")
+                        .map(py_str)
+                        .unwrap_or_default(),
+                    world.things.ids[r].to_string(),
+                ),
                 None => return Vec::new(),
             },
         };
         // Names are read live: a rename shows at once.
         self.index.find_targeting_sources(&name, &id, |e| {
             let r = e.0 as usize;
-            let props = if r < nb { world.brushes.records.get(r) } else { world.things.props.get(r - nb) };
+            let props = if r < nb {
+                world.brushes.records.get(r)
+            } else {
+                world.things.props.get(r - nb)
+            };
             match props.and_then(|p| p.get("name")) {
                 Some(v) if v.truthy() => py_str(v),
                 _ => "unnamed".into(),
@@ -891,8 +1149,18 @@ impl Targets {
 }
 
 /// `_PER_OBJECT_KEYS`: never copied to the rest of a selection.
-pub const PER_OBJECT_KEYS: [&str; 10] =
-    ["name", "id", "pos", "type", "brush_group", "_io_connections", "io_connections", "primary", "creation_index", "targetname"];
+pub const PER_OBJECT_KEYS: [&str; 10] = [
+    "name",
+    "id",
+    "pos",
+    "type",
+    "brush_group",
+    "_io_connections",
+    "io_connections",
+    "primary",
+    "creation_index",
+    "targetname",
+];
 
 /// `_shared_edit_targets(key)`: the other selected objects an edit of `key`
 /// on `primary` also goes to: brushes to brushes that have the key (a Glow
@@ -911,7 +1179,8 @@ pub fn shared_targets(
     let brush_has = |h| {
         world.brushes.row(h).is_some_and(|r| {
             let b = &world.brushes.records[r];
-            b.contains_key(key) || (key == "glow_off" && b.get("shader").and_then(Value::as_str) == Some("Glow"))
+            b.contains_key(key)
+                || (key == "glow_off" && b.get("shader").and_then(Value::as_str) == Some("Glow"))
         })
     };
     selection
@@ -920,9 +1189,10 @@ pub fn shared_targets(
         .filter(|&o| o != primary)
         .filter(|&o| match (primary, o) {
             (ObjectRef::Brush(_), ObjectRef::Brush(h)) => !key.starts_with("is_") && brush_has(h),
-            (ObjectRef::Thing(_), ObjectRef::Thing(h)) => {
-                world.things.row(h).is_some_and(|r| world.things.props[r].contains_key(key))
-            }
+            (ObjectRef::Thing(_), ObjectRef::Thing(h)) => world
+                .things
+                .row(h)
+                .is_some_and(|r| world.things.props[r].contains_key(key)),
             _ => false,
         })
         .collect()

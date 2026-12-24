@@ -29,6 +29,72 @@ pub struct Splash {
     window: Rc<Window>,
     surface: Surface,
     picture: Picture,
+    times: Option<Times>,
+}
+
+/// With `FIO_LOAD_TIMES` set: how long each stage took, printed as the next
+/// one begins, with the processor time of all threads (Linux). A stage is
+/// its text up to the first digit.
+struct Times {
+    stage: String,
+    began: (Instant, f64),
+    start: (Instant, f64),
+}
+
+impl Times {
+    fn new() -> Option<Times> {
+        std::env::var_os("FIO_LOAD_TIMES")?;
+        let now = Self::now();
+        Some(Times {
+            stage: "Opening the splash".into(),
+            began: now,
+            start: now,
+        })
+    }
+
+    fn now() -> (Instant, f64) {
+        // (`utime`, `stime`: the 14th and 15th, in hundredths; the name may hold spaces.)
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        let ticks = stat
+            .rsplit(')')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .skip(11)
+            .take(2);
+        (
+            Instant::now(),
+            ticks.filter_map(|t| t.parse::<f64>().ok()).sum::<f64>() / 100.0,
+        )
+    }
+
+    fn line(what: &str, a: (Instant, f64), b: (Instant, f64)) {
+        eprintln!(
+            "load: {:7.3} s, {:6.2} s of processor: {what}",
+            (b.0 - a.0).as_secs_f64(),
+            b.1 - a.1
+        );
+    }
+
+    fn next(&mut self, stage: &str) {
+        let stage = stage
+            .split(|c: char| c.is_ascii_digit())
+            .next()
+            .unwrap_or("")
+            .trim_end();
+        if stage != self.stage {
+            let now = Self::now();
+            Self::line(&self.stage, self.began, now);
+            (self.stage, self.began) = (stage.to_string(), now);
+        }
+    }
+}
+
+impl Drop for Times {
+    fn drop(&mut self) {
+        self.next("");
+        Self::line("all of it, to the first picture", self.start, Self::now());
+    }
 }
 
 /// Opens the window, and is done once it has been drawn.
@@ -48,7 +114,9 @@ impl Opening {
             .with_resizable(false)
             .with_window_level(WindowLevel::AlwaysOnTop)
             .with_inner_size(size);
-        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        let screen = el
+            .primary_monitor()
+            .or_else(|| el.available_monitors().next());
         if let Some(m) = screen {
             let size = size.to_physical::<i32>(m.scale_factor());
             let (at, all) = (m.position(), m.size());
@@ -62,7 +130,12 @@ impl Opening {
         let context = softbuffer::Context::new(window.clone()).ok()?;
         let surface = Surface::new(&context, window.clone()).ok()?;
         window.request_redraw();
-        Some(Splash { window, surface, picture })
+        Some(Splash {
+            window,
+            surface,
+            picture,
+            times: Times::new(),
+        })
     }
 }
 
@@ -94,7 +167,9 @@ impl Splash {
     /// for its picture soon is not waited for.
     pub fn open(el: &mut EventLoop<()>, root: &std::path::Path) -> Option<Splash> {
         let mut assets = fio_sim::assets::Assets::new(root);
-        let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?).ok()?.to_rgba8();
+        let image = fio_sim::pictures::load(&assets.bytes("assets/splash.png")?)
+            .ok()?
+            .to_rgba8();
         let font = assets.bytes("assets/fonts/editor/FioUI-Regular.ttf");
         let picture = Picture {
             size: [image.width(), image.height()],
@@ -102,13 +177,20 @@ impl Splash {
             font: font.and_then(|b| FontVec::try_from_vec(b).ok()),
         };
         let until = Instant::now() + Duration::from_millis(250);
-        let mut opening = Opening { picture: Some(picture), splash: None, until };
+        let mut opening = Opening {
+            picture: Some(picture),
+            splash: None,
+            until,
+        };
         el.run_app_on_demand(&mut opening).ok()?;
         opening.splash
     }
 
     /// `set_progress(value, message)`: drawn at once.
     pub fn progress(&mut self, percent: u32, stage: &str) {
+        if let Some(t) = &mut self.times {
+            t.next(stage);
+        }
         let size = self.window.inner_size();
         let (Some(w), Some(h)) = (size.width.try_into().ok(), size.height.try_into().ok()) else {
             return;
@@ -116,9 +198,12 @@ impl Splash {
         if self.surface.resize(w, h).is_err() {
             return;
         }
-        let Ok(mut out) = self.surface.buffer_mut() else { return };
+        let Ok(mut out) = self.surface.buffer_mut() else {
+            return;
+        };
         let text = format!("{percent}%  {stage}");
-        self.picture.draw(&mut out, [size.width, size.height], percent, &text);
+        self.picture
+            .draw(&mut out, [size.width, size.height], percent, &text);
         let _ = out.present();
     }
 }
@@ -130,7 +215,8 @@ impl Picture {
         let ground = [0x2b, 0x2b, 0x2bu8];
         let pack = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
         let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
-            [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
+            [0, 1, 2]
+                .map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
         };
         let tall = (self.size[1] as f32 * k) as u32;
         let bar = tall + (BAR as f32 * k) as u32;
@@ -152,12 +238,21 @@ impl Picture {
         }
         let Some(font) = &self.font else { return };
         let font = font.as_scaled(14.6 * k);
-        let width = |text: &str| text.chars().map(|c| font.h_advance(font.glyph_id(c))).sum::<f32>();
+        let width = |text: &str| {
+            text.chars()
+                .map(|c| font.h_advance(font.glyph_id(c)))
+                .sum::<f32>()
+        };
         // A long name loses its end, not the line's both.
         let mut text = std::borrow::Cow::from(text);
         while width(&text) > size[0] as f32 - 16.0 * k && text.chars().count() > 8 {
             let keep = text.chars().count() - 2;
-            text = text.chars().take(keep).chain(['…']).collect::<String>().into();
+            text = text
+                .chars()
+                .take(keep)
+                .chain(['…'])
+                .collect::<String>()
+                .into();
         }
         let wide = width(&text);
         let mut x = (size[0] as f32 - wide) / 2.0;
@@ -166,7 +261,9 @@ impl Picture {
             let id = font.glyph_id(c);
             let glyph = id.with_scale_and_position(font.scale(), ab_glyph::point(x, base));
             x += font.h_advance(id);
-            let Some(shape) = font.outline_glyph(glyph) else { continue };
+            let Some(shape) = font.outline_glyph(glyph) else {
+                continue;
+            };
             let at = shape.px_bounds().min;
             shape.draw(|gx, gy, cover| {
                 let (px, py) = (at.x as i64 + i64::from(gx), at.y as i64 + i64::from(gy));
@@ -185,11 +282,18 @@ mod tests {
 
     #[test]
     fn the_bar_fills_under_the_picture() {
-        let p = Picture { size: [100, 20], rgba: vec![255; 100 * 20 * 4], font: None };
+        let p = Picture {
+            size: [100, 20],
+            rgba: vec![255; 100 * 20 * 4],
+            font: None,
+        };
         let size = [200, 92];
         let mut out = vec![0; 200 * 92];
         p.draw(&mut out, size, 25, "");
         let at = |x: usize, y: usize| out[y * 200 + x];
-        assert_eq!((at(5, 5), at(49, 45), at(50, 45), at(5, 80)), (0xffffff, 0xf08000, 0x3c3f41, 0x2b2b2b));
+        assert_eq!(
+            (at(5, 5), at(49, 45), at(50, 45), at(5, 80)),
+            (0xffffff, 0xf08000, 0x3c3f41, 0x2b2b2b)
+        );
     }
 }

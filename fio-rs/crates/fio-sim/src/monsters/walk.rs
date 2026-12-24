@@ -50,9 +50,10 @@ impl Monsters {
         if self.things_changed(world) || self.place(h).is_none() {
             self.refresh(world);
         }
-        let Some(place) = self.place(h) else {
+        if self.place(h).is_none() {
             return false;
-        };
+        }
+        self.note_writes(world);
         let mut host = Host {
             combat: &mut self.combat,
             index,
@@ -81,20 +82,7 @@ impl Monsters {
         if done {
             self.walked.who.insert(h);
         }
-        // Its writes, as `log_writes` puts them in the log.
-        let Some(r) = world.things.row(h) else {
-            return done;
-        };
-        if let Some(changes) = diff_records(&self.shadow[place], &world.things.props[r]) {
-            log.record_changes(ObjectRef::Thing(h), &self.shadow[place], &changes, false);
-            sync_shadow(&mut self.shadow[place], &world.things.props[r]);
-        }
-        let (at, was) = (world.things.pos[r], self.shadow_pos[place]);
-        if at != was {
-            world.things.pos[r] = was;
-            log.set_thing_pos(world, h, at, false);
-            self.shadow_pos[place] = at;
-        }
+        self.log_writes(world, log);
         done
     }
 }

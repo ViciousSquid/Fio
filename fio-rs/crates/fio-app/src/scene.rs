@@ -233,6 +233,10 @@ struct Item {
     group: u8,
     /// Left out by the view filters: its spans hold nothing.
     filtered: bool,
+    /// While editing, switched off by the streaming: not in the 3D view
+    /// ([`Pools::on_3d`]), and in the 2D views as ever
+    /// ([`Scene::set_editing`]).
+    parked: bool,
     /// A brush whose drawn faces are all nodraw: Filter > Nodraw hides it
     /// everywhere (it has nothing else to show).
     all_nodraw: bool,
@@ -445,7 +449,7 @@ impl Pools {
     /// Whether `it` is in the 3D view. One that is not keeps its place in the
     /// tables: its row says so, and the chunks (`cull`) leave it out.
     fn on_3d(it: &Item) -> bool {
-        !it.filtered
+        !it.filtered && !it.parked
     }
     /// `it`'s row in the objects' table.
     fn row(&self, it: &Item, shown: bool) -> ObjectRow {
@@ -580,6 +584,8 @@ pub struct Scene {
     repaint: bool,
     relight: bool,
     hidden_out: bool,
+    /// The map is being edited ([`Scene::set_editing`]).
+    editing: bool,
     /// The view filters' hidden groups (`filters::ViewFilters::mask`).
     filter_mask: u32,
     /// Ids of hidden visgroups' members, and the cordon's box while it is
@@ -773,6 +779,7 @@ impl Scene {
             repaint: false,
             relight: false,
             hidden_out: false,
+            editing: false,
             filtered: HashSet::new(),
             filtered_version: 0,
             left_out_seen: (0, 0),
@@ -908,6 +915,15 @@ impl Scene {
         self.pools.plain = !highlight;
         self.relight |= self.hidden_out != hidden_out;
         self.hidden_out = hidden_out;
+    }
+
+    /// Whether the map is being edited. What the streaming has switched off
+    /// is then out of the 3D view and of its lights and shadows alone: the
+    /// 2D views show the whole map. In Play it is hidden everywhere.
+    /// Nothing may be parked when this changes.
+    pub fn set_editing(&mut self, on: bool) {
+        self.editing = on;
+        self.marks.editing = on;
     }
 
     /// Take the view filters (`None` in Play: Play shows all): their
@@ -1307,6 +1323,7 @@ impl Scene {
         let seams = &self.seams;
         let tex = self.textures.as_ref();
         let solid = self.display == crate::brush_shapes::Display::SolidLit;
+        let editing = self.editing;
         fio_par::map(rows, DERIVE_PARALLEL_MIN, |&row| {
             let rec = &world.brushes.records[row];
             let mut bounds = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -1322,7 +1339,7 @@ impl Scene {
             let seam = seams.get(world.brushes.handle(row).slot);
             let mut it = derive_brush(
                 rec,
-                world.brushes.flags[row],
+                drawn_flags(world, row, editing),
                 &mut bounds,
                 texf,
                 seam,
@@ -1355,7 +1372,10 @@ impl Scene {
             .get(h.slot as usize)?
             .as_ref()
             .filter(|it| it.gen == h.gen)?;
-        let now = Some((world.brushes.revision[row], world.brushes.flags[row]));
+        let now = Some((
+            world.brushes.revision[row],
+            drawn_flags(world, row, self.editing),
+        ));
         if it.made_of == now {
             return Some(Held::Drawn);
         }
@@ -1384,7 +1404,8 @@ impl Scene {
         };
         if let (Key::Thing(s), true) = (k, geometry) {
             let hidden_out = self.hidden_out;
-            let live_light = live.filter(|(row, _)| !(hidden_out && hidden_light(world, *row)));
+            let out = |row| (hidden_out || world.things.is_parked(row)) && hidden_light(world, row);
+            let live_light = live.filter(|(row, _)| !out(*row));
             let mut l = live_light.and_then(|(row, _)| light_of(world, row));
             // An emissive decal's.
             if let Some((row, _)) = live_light.filter(|(r, _)| &*world.things.kind[*r] == "decal") {
@@ -1446,7 +1467,7 @@ impl Scene {
             if let Some(it) = table[i].take() {
                 self.pools.drop_item(&it);
                 if let Key::Brush(s) = k {
-                    self.brushes_drawn -= usize::from(it.spans[0].is_some());
+                    self.brushes_drawn -= usize::from(it.spans[0].is_some() && !it.parked);
                     self.dynamic.remove(&s);
                     if it.caster.is_some() {
                         self.note_caster(s, it.home.is_some());
@@ -1470,6 +1491,19 @@ impl Scene {
             Key::Brush(_) => ObjectRef::Brush(h),
             Key::Thing(_) => ObjectRef::Thing(h),
         };
+        // What it is drawn by: while editing, its own flags, parked or not.
+        let (parked, own_hidden, flags) = match k {
+            Key::Brush(_) => {
+                let parked = self.editing && world.brushes.is_parked(row);
+                (parked, false, drawn_flags(world, row, self.editing))
+            }
+            Key::Thing(_) => {
+                use fio_world::store::thing_flags::HIDDEN_ITSELF;
+                let parked = self.editing && world.things.is_parked(row);
+                let own = world.things.flags[row] & HIDDEN_ITSELF != 0;
+                (parked, own, 0)
+            }
+        };
         let held = match k {
             Key::Brush(_) if geometry => self.held(world, row),
             _ => None,
@@ -1478,7 +1512,8 @@ impl Scene {
         let geometry = geometry && held != Some(Held::Drawn);
         let reuse = !geometry && matches!(&table[i], Some(it) if it.gen == h.gen);
         let mut placed = reuse;
-        let drawn = table[i].as_ref().is_some_and(|it| it.spans[0].is_some());
+        let counted = |it: &Item| it.spans[0].is_some() && !it.parked;
+        let drawn = table[i].as_ref().is_some_and(counted);
         let mut it = if reuse {
             table[i].take().unwrap()
         } else {
@@ -1500,7 +1535,7 @@ impl Scene {
                     let seam = self.seams.get(h.slot);
                     let mut it = derive_brush(
                         rec,
-                        world.brushes.flags[row],
+                        flags,
                         &mut self.bounds,
                         tex,
                         seam,
@@ -1509,9 +1544,7 @@ impl Scene {
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
-                Key::Thing(_)
-                    if world.things.flags[row] & fio_world::store::thing_flags::HIDDEN != 0 =>
-                {
+                Key::Thing(_) if world.things.hidden(row) && !(parked && !own_hidden) => {
                     // Hidden (Edit > Hide Selected): drawn nowhere.
                     empty_item()
                 }
@@ -1542,7 +1575,7 @@ impl Scene {
                 }
             };
             if matches!(k, Key::Brush(_)) {
-                fresh.made_of = Some((world.brushes.revision[row], world.brushes.flags[row]));
+                fresh.made_of = Some((world.brushes.revision[row], flags));
             }
             match old {
                 // The same object: keep its spans (rewritten in place if it fits).
@@ -1598,6 +1631,7 @@ impl Scene {
             fresh
         };
         it.selected = self.selected.contains(&obj);
+        let switched = std::mem::replace(&mut it.parked, parked) != parked;
         if matches!(k, Key::Brush(_)) && it.mirror.is_some() {
             self.mirror_slots.insert(h.slot);
         }
@@ -1635,9 +1669,9 @@ impl Scene {
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
         if let Key::Brush(s) = k {
-            self.brushes_drawn += usize::from(it.spans[0].is_some());
+            self.brushes_drawn += usize::from(counted(&it));
             self.brushes_drawn -= usize::from(drawn);
-            if !reuse {
+            if !reuse || switched {
                 self.note_caster(s, it.home.is_some());
             }
             if it.home.is_some() {
@@ -2258,7 +2292,7 @@ impl Scene {
     fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
         let it = self.brushes.get(slot as usize)?.as_ref()?;
         let c = it.posed_caster.as_ref().or(it.caster.as_ref())?;
-        (!it.filtered).then_some(c)
+        Pools::on_3d(it).then_some(c)
     }
 
     /// The brushes whose caster is another than when `seen` was here last,
@@ -2280,7 +2314,7 @@ impl Scene {
     ) -> impl Iterator<Item = &std::sync::Arc<crate::shadow_maps::Caster>> + '_ {
         self.brushes.iter().filter_map(|it| {
             let it = it.as_ref()?;
-            if it.filtered || it.home.is_some() {
+            if it.filtered || it.parked || it.home.is_some() {
                 return None;
             }
             it.caster.as_ref()
@@ -2471,6 +2505,20 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
 /// falloff]` (falloff 0: a point light; 1 round, 2 flat: a light volume).
 pub type LightRow = [f32; 16];
 
+/// The flags the brush in `row` is drawn by: while editing, its own.
+fn drawn_flags(world: &World, row: usize, editing: bool) -> u16 {
+    let flags = world.brushes.flags[row];
+    if !editing || flags & bf::PARKED == 0 {
+        return flags;
+    }
+    let own = if flags & bf::HIDDEN_ITSELF != 0 {
+        bf::HIDDEN
+    } else {
+        0
+    };
+    flags & !(bf::PARKED | bf::HIDDEN) | own
+}
+
 /// An entity that lights and is hidden: out of the running world, so it
 /// gives no light in Play (`_get_active_lights`).
 fn hidden_light(world: &World, row: usize) -> bool {
@@ -2653,6 +2701,7 @@ fn empty_item() -> Item {
         selected: false,
         group: 0,
         filtered: false,
+        parked: false,
         all_nodraw: false,
         mirror: None,
         id: Box::from(""),
