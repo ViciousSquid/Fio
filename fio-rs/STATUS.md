@@ -3496,5 +3496,5 @@ entry in `fio-app/src/graphics.rs`. The values are worked out once for each rend
 pipelines from outside Fio, and fails if a feature that is off costs any.
 
 **Radiosity** is a checkbox of Features in Advanced, kept as `[Renderer] radiosity`. Never touched, it follows the map's or the
-console's; set by hand it wins over the map's, its commands too, and the console's own word counts for the session. **Antialiasing** is a drop-down of Quality, the same key as the console's command. **Waiting:** whether the card can run Advanced is asked of `renderers::advanced_here`, which says yes until
-agent/classic-independent brings the one that knows.
+console's; set by hand it wins over the map's, its commands too, and the console's own word counts for the session. **Antialiasing** is a drop-down of Quality, the same key as the console's command. Whether the card can run Advanced is
+asked of `renderers::advanced_here`, which has the reason when it cannot.
