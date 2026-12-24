@@ -601,6 +601,24 @@ impl Monsters {
         world.things.len() != self.thing_count || world.thing_epoch != self.thing_epoch
     }
 
+    /// Every monster there is, in things' order, as `monster_handles` finds
+    /// them: those listed, less any that went since, and with those that came.
+    pub(crate) fn listed(&self, world: &World) -> Vec<Handle> {
+        let Some(passed) = world.things_since(self.thing_epoch) else {
+            return monster_handles(world);
+        };
+        let mut listed = self.handles.clone();
+        let t = &world.things;
+        for (h, came) in passed {
+            if !came {
+                listed.retain(|m| *m != h);
+            } else if t.row(h).is_some_and(|r| &*t.kind[r] == MONSTER_KIND) {
+                listed.push(h);
+            }
+        }
+        listed
+    }
+
     /// Re-read the monster list when things came or went.
     fn refresh(&mut self, world: &World) {
         let t = &world.things;

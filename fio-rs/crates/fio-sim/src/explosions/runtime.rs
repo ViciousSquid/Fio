@@ -1018,15 +1018,12 @@ impl Explosions {
         }
         let world = &mut *cx.parts.world;
         let before = world.things.len();
-        for &h in gone {
-            world.remove_thing(h);
-        }
+        cx.parts.index.remove_things(world, cx.parts.writes, gone);
         cx.gameplay
             .state
             .session_things
             .retain(|t| !gone.contains(t));
-        self.after_membership(before, world.things.len());
-        cx.parts.index.rebuild(cx.parts.world);
+        self.after_membership(before, cx.parts.world.things.len());
     }
 
     fn physics<'b>(&self, cx: &'b mut Cx<'_>) -> Option<&'b mut dyn BlastPush> {
@@ -1172,10 +1169,11 @@ impl Explosions {
                     );
                 }
             }
+            let monsters = cx.monsters.listed(cx.parts.world);
             let parts = cx.parts.reborrow();
             cx.monsters
                 .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
-                    for m in fio_ai::host::monster_handles(ax.world) {
+                    for m in monsters {
                         let Some(r) = ax.world.things.row(m) else {
                             continue;
                         };
@@ -1752,10 +1750,11 @@ impl Explosions {
 
         // Monsters.
         let gibbed = &mut self.gibbed;
+        let monsters = cx.monsters.listed(cx.parts.world);
         let parts = cx.parts.reborrow();
         cx.monsters
             .with_ai(parts, cx.gameplay, grid, now, |ai, ax| {
-                for m in fio_ai::host::monster_handles(ax.world) {
+                for m in monsters {
                     let Some(r) = ax.world.things.row(m) else {
                         continue;
                     };
