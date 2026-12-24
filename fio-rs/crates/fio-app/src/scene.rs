@@ -1659,7 +1659,7 @@ impl Scene {
             let kept = std::mem::take(&mut self.probe_rows);
             let version = self.probes_version;
             self.probes_seen = None;
-            self.sync_probes(world);
+            self.read_probes(world);
             self.probes_version = version;
             assert_eq!(self.probe_rows, kept, "the reflection probes");
         }
@@ -1983,11 +1983,15 @@ impl Scene {
     /// The ReflectionProbes (`_probe_slots`), read again when the entities
     /// changed; `get_radius`.
     fn sync_probes(&mut self, world: &World) {
-        let t = &self.entities;
-        if self.probes_seen == Some(t.version()) {
+        if self.probes_seen == Some(self.entities.version()) {
             return;
         }
         let _stage = fio_prof::count::stage("probes");
+        self.read_probes(world);
+    }
+
+    fn read_probes(&mut self, world: &World) {
+        let t = &self.entities;
         let rows = &mut self.probe_rows;
         let mut look = |row: u32| {
             let at = row as usize;
