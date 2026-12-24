@@ -1,7 +1,7 @@
 # Performance of Fio 4.0 (Rust)
 
-The state of this document: **the baseline is taken; nothing has been
-optimised yet.** Part 3 waits for the owner's go-ahead and for the graphics
+The state of this document: **the baseline is taken**; what has been
+optimised since is under "Kept changes". Part 3 waits for the owner's go-ahead and for the graphics
 figures from the Mac.
 
 Every figure below was measured, on the machine described, in a release
@@ -271,7 +271,7 @@ frames a second it would say nothing): it is in the Mac commands.
 
 Of the 4.9 s, about 3 s is the software driver compiling the drawing
 pipelines (sampled with a debugger: the main thread sits in
-`create_render_pipeline`). Start-up has to be measured on the Mac. One
+`create_render_pipeline`; since changed, see "The renderer at start"). Start-up has to be measured on the Mac. One
 thing seen in passing: the user packs are listed twice at start, three
 seconds apart ("[Assets] User pack …" printed twice); whether they are read
 twice was not followed up.
@@ -514,7 +514,72 @@ next to nothing either way, and what costs is **crossing from cell to cell**:
 over 1,500 ticks on one worker, with 800 monsters put into the office map, the
 mean was 1.60 ms, p99 15.0 and the worst tick 43.1.
 
+### The renderer at start (2026-12-24)
+
+From the start of the program to its first picture. How it works now:
+THREADING.md, "Done: the renderer made while the map is read". The container
+above; LTO off, 16 codegen units; `FIO_LOAD_TIMES=1`, Xvfb, no sound; the
+program before and after in turn, five times each, nothing else running;
+medians in ms. A *first* start has an empty home folder, a *second* finds
+there what the software driver keeps of its own compiling.
+
+| process start to first picture | first, before | after | second, before | after |
+|---|---|---|---|---|
+| no map | 5,482 | 2,339 | 5,150 | 1,949 |
+| Simple_Map_Test | 7,593 | 3,867 | 6,002 | 2,085 |
+| _SHOWCASE | 10,532 | 6,724 | 6,839 | 3,806 |
+| Office_1970s | 15,005 | 11,554 | 12,445 | 9,554 |
+
+By the splash's stages, second start, before / after:
+
+| stage | Simple_Map_Test | Office_1970s |
+|---|---|---|
+| Reading the map | 7 / 20 | 360 / 390 |
+| Building | 12 / 13 | 395 / 363 |
+| Finding its pictures and models | 84 / 123 | 162 / 182 |
+| Loading pictures, then models | 1,605 / 1,283 | 3,893 / 4,110 |
+| **Starting the graphics card** | **3,728 / 30** | **3,427 / 17** |
+| Preparing the renderer | 8 / 17 | 9 / 15 |
+| Sending the pictures to the card, first picture | 480 / 514 | 4,295 / 4,388 |
+
+The stages while the map is read are not slower code: the renderer's threads
+now take cores beside them, on a machine with four.
+
+What the graphics stage was (one run on the small map with the libraries'
+own scopes timed): 127 pipelines, 3.9 s, of which **the driver's own compiling
+3.7 s**; reading and checking WGSL 0.24 s; writing SPIR-V 0.05 s; instance,
+adapter and device 0.08 s. **2.6 s of it was the terrain's fourteen**, on a map
+with no terrain. A first picture draws with 5 (no map) to about 35 of them.
+So the gain is mostly work not done before the picture, not work moved. The
+processor time to the first picture fell too: 9.9 to 6.2 s on the small map.
+
+**This is the software driver.** It compiles on the processor, and how long a
+graphics card's driver takes over the same pipelines is not known from here;
+what carries over is how many it is asked for before the first picture. To be
+measured on the Mac with the same command.
+
+The first use of what was put off, _SHOWCASE, the render thread's ms for the
+first frame after it, before / after, two runs each (a usual frame is 45–60):
+
+| | 0.2 s after the first picture | 5 s after |
+|---|---|---|
+| Classic to Advanced | 232, 273 / 460, 310 | 238, 247 / 245, 232 |
+| Play | 82, 96 / 83, 81 | 95, 86 / 95, 97 |
+
+So only a switch of renderer in the first moments waits longer than it did.
+On the small map the last pipeline is made 1.5 to 2 s after the first picture;
+on _SHOWCASE, redrawing all the while, after about 5 s.
+
+The pictures are the same: `--frames 4 --view-shot` of the 32 maps in `maps/`
+and Office_1970s, in both renderers, in Edit and in Play, 132 pairs, byte for
+byte.
+
 ## Tried and dropped
+
+* **wgpu's pipeline cache kept on the disk.** Not built. wgpu has it for
+  Vulkan alone (not Metal, not DirectX 12), its loading is `unsafe` (it trusts
+  the file), and Vulkan drivers keep a cache of their own: the first and second
+  starts above differ by it.
 
 * **Switching cells in bulk on one core.** 324–340 ms over the run against
   255–282 one by one, so one core keeps the plain loop. On four cores bulk is

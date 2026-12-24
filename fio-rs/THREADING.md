@@ -482,8 +482,8 @@ pictures and its models, though it needs none of them.
 * `fio-pipes-N` make them ahead of use, in three calls: while the map is read,
   what nearly every first picture draws with; once the window is there, the
   rest of the renderer in use (the ground's only if the map has any); after
-  the first picture, on one thread, everything else, so that Play and the
-  other renderer find theirs made. Half the cores, four at most, for the
+  the first picture, on one thread more, everything else, so that Play and
+  the other renderer find theirs made. Half the cores, four at most, for the
   first two. They end before the program does (`later::Device::stop`).
 * A script's run (`--frames`, `--bench`, `--bench-suite`, `--play-audit`)
   makes them all before its first frame and stops at one that fails, as

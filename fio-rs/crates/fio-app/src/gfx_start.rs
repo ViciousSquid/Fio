@@ -89,8 +89,8 @@ pub fn for_map(gfx: &Gfx, terrain: bool) {
 }
 
 /// The first picture is out: everything else, so that no first use of it
-/// (Play, the other renderer) waits; the ground's last. One thread: nobody
-/// is waiting now.
+/// (Play, the other renderer) waits; the ground's last. One thread more, for
+/// nobody is waiting now (those still at the map's go on to these).
 pub fn rest(gfx: &Gfx) {
     gfx.later.make(1, |name| {
         let name = name.strip_suffix("_hd").unwrap_or(name);
