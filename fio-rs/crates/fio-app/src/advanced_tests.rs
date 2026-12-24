@@ -34,6 +34,11 @@ fn app(tag: &str, map: &str, gfx: Gfx) -> crate::App {
 fn picture(a: &mut crate::App) -> Vec<u8> {
     a.sync_scene();
     a.scene.textures.as_mut().unwrap().wait();
+    // (No film grain: it moves with the clock.)
+    if a.scene.look.grain != 0.0 {
+        a.scene.look.grain = 0.0;
+        a.scene.look_version += 1;
+    }
     a.sync_scene();
     let (cam, _) = crate::frame_camera(&a.scene);
     let g = a.gfx.as_mut().unwrap();
@@ -269,6 +274,35 @@ fn a_card_without_its_needs_is_not_given_advanced() {
         assert!(said[0].contains(why), "{said:?}");
         same(&picture(&mut a), &want, why);
     }
+}
+
+/// Switched to while running, Advanced draws what it draws from the start,
+/// and Classic again what it drew before; the toast comes when it draws.
+#[test]
+fn a_switch_draws_what_a_start_does() {
+    let Some(mut g) = open(None) else { return };
+    // (Every material map before the picture.)
+    g.wait_for_materials();
+    g.set_renderer(Renderer::Advanced);
+    g.finish_advanced(true);
+    let mut from_start = app("adv-start", MAP, g);
+    from_start.renderer = Renderer::Advanced;
+    let advanced = picture(&mut from_start);
+    let mut g = open(None).unwrap();
+    g.wait_for_materials();
+    let mut a = app("adv-switch", MAP, g);
+    let classic = picture(&mut a);
+    assert!(classic != advanced);
+    for _ in 0..2 {
+        a.set_renderer(Renderer::Advanced, None);
+        a.gfx.as_mut().unwrap().finish_advanced(true);
+        same(&picture(&mut a), &advanced, "switched to Advanced");
+        assert!(a.gfx.as_ref().unwrap().renderer() == Renderer::Advanced);
+        a.set_renderer(Renderer::Classic, None);
+        same(&picture(&mut a), &classic, "back to Classic");
+    }
+    let said = says(&a);
+    assert_eq!(said, ["Renderer: Advanced  \u{d7}2"], "once a switch");
 }
 
 /// Cards of several sizes, down to the basic ones and below: Classic starts,
