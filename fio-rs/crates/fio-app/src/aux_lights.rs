@@ -645,12 +645,14 @@ impl AuxLights {
             }
             Moved::Any => {
                 self.looked += self.movable.len();
+                fio_prof::tally::rows(self.movable.len());
                 slots.extend(self.movable.keys().filter_map(elsewhere));
             }
         }
         slots.sort_unstable();
         slots.dedup();
         self.looked += slots.len();
+        fio_prof::tally::rows(slots.len());
         let (mut lit, mut changed) = (Vec::new(), false);
         for slot in slots {
             let had = self.films.remove(&slot).is_some();
@@ -779,6 +781,7 @@ impl AuxLights {
         seen: u64,
         clock: f64,
     ) {
+        let _stage = fio_prof::tally::within("aux lights");
         if self.root != root {
             self.root = root.to_path_buf();
             self.worker = None;
@@ -813,6 +816,7 @@ impl AuxLights {
             }
         }
         if again {
+            fio_prof::tally::rows(self.films.len() + self.looks.len());
             let wants: Vec<_> = self
                 .films
                 .values()
@@ -863,6 +867,7 @@ impl AuxLights {
         }
         self.clock = clock;
         self.looked += self.glows.len() + self.groups.len();
+        fio_prof::tally::rows(self.glows.len() + self.groups.len());
         let lights: Vec<(LightRow, f32)> = self
             .glows
             .values()
@@ -894,6 +899,7 @@ impl AuxLights {
     /// The lights of the groups with a film in them, at `clock`.
     fn play(&mut self, clock: f64) {
         self.looked += self.playing.len();
+        fio_prof::tally::rows(self.playing.len());
         for i in 0..self.playing.len() {
             let g = self.playing[i];
             let (row, size) = shape(&self.screens, &self.groups[g], clock);

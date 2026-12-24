@@ -80,6 +80,8 @@ mod files_tests;
 mod files_ui;
 mod focus_ui;
 mod forms_ui;
+#[cfg(test)]
+mod frame_count_tests;
 mod frame_figures;
 #[cfg(test)]
 mod frame_rate_tests;
@@ -736,13 +738,16 @@ impl App {
             }
         }
         // Where what moves is this frame, and where it is seen from.
+        let stage = fio_prof::tally::within("what moves placed");
         s.place_things(&self.ed.world);
         for place in 0..s.players.len() {
             s.place_camera_of(place, &self.ed.world);
         }
+        drop(stage);
         self.session = Some(s);
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
+        let stage = fio_prof::tally::within("hud");
         let s = self.session.as_ref().unwrap();
         let mode = s.players.camera.mode();
         let mut cam = play_camera_of(s, 0);
@@ -799,9 +804,12 @@ impl App {
         // from this frame's camera).
         let first = mode == CameraMode::FirstPerson;
         let second = self.split.shown.as_ref().map(|two| two.ears);
+        drop(stage);
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
+        let stage = fio_prof::tally::within("navigation shown");
         self.nav_see();
         self.nav_show_see();
+        drop(stage);
         if away {
             let session = self.session.take().unwrap();
             self.send_ticks(session, dt, held);
@@ -1094,6 +1102,7 @@ impl App {
             self.write_view_filters();
         }
         if !self.playing() {
+            let _stage = fio_prof::tally::within("editor streaming");
             self.editor_stream
                 .select(&mut self.ed.world, &self.ed.selection);
             self.editor_stream.frame(
@@ -1102,6 +1111,7 @@ impl App {
                 self.cam.pos.map(f64::from),
             );
         }
+        let stage = fio_prof::tally::within("settings and filters");
         self.scene.set_editing(!self.playing());
         // The view filters apply while editing; Play shows the world as it is.
         let filters = (!self.playing()).then_some(&self.ui.view_filters);
@@ -1139,6 +1149,7 @@ impl App {
                 selection.push(target);
             }
         }
+        drop(stage);
         self.preview_frame();
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
@@ -1252,7 +1263,9 @@ impl App {
         // The collision overlay: the selected models' (Show) and the
         // console's, built again only when something it draws changed.
         self.sync_collision_overlay();
+        let stage = fio_prof::tally::within("hit shapes");
         self.sync_shapes();
+        drop(stage);
         self.sync_debug_draw();
         // The GUI screens: the carriers the journals name derived again, a
         // picture baked when its values changed, the aim's hover per frame.
@@ -1265,6 +1278,7 @@ impl App {
             Some(s) => s.render_clock(),
             None => self.scene.effects.editor_clock(),
         };
+        let _stage = fio_prof::tally::within("gui screens: pose");
         self.gui_screens.pose(&self.ed.world, &self.scene.entities);
         self.gui_screens.sync(
             &mut self.ed.world,

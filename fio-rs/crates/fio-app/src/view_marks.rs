@@ -318,6 +318,7 @@ impl ViewMarks {
             slots.sort_unstable();
             slots.dedup();
         }
+        fio_prof::tally::rows(slots.len());
         let changed = full || !slots.is_empty();
         if changed {
             let registry = self.registry.as_ref().expect("made above");
@@ -501,6 +502,7 @@ impl ViewMarks {
     /// (the links apart).
     pub fn lines(&self) -> (Vec<Line3>, Vec<Line3>) {
         let mut out = (Vec::new(), Vec::new());
+        fio_prof::tally::rows(self.extras.len());
         for e in self
             .extras
             .iter()
@@ -982,9 +984,8 @@ impl Placed {
     /// The box round it in the world: centre (from `from`), half extents.
     pub fn reach(&self, from: [f32; 3]) -> ([f32; 3], [f32; 3]) {
         let (lo, hi) = (self.wire.lo, self.wire.hi);
-        let (c, h): (Vec<f32>, Vec<f32>) = (0..3)
-            .map(|i| ((lo[i] + hi[i]) * 0.5, (hi[i] - lo[i]) * 0.5))
-            .unzip();
+        let c: [f32; 3] = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
+        let h: [f32; 3] = std::array::from_fn(|i| (hi[i] - lo[i]) * 0.5);
         let m = &self.at;
         let centre = |a: usize| (0..3).map(|i| m[i][a] * c[i]).sum::<f32>() + m[3][a] - from[a];
         let half = |a: usize| (0..3).map(|i| (m[i][a] * h[i]).abs()).sum::<f32>();

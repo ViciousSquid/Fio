@@ -524,6 +524,7 @@ impl ScenePass for FogVolumes {
         let (Some(bind), Some(table)) = (self.bake_bind.as_ref(), self.table.as_ref()) else {
             return;
         };
+        fio_prof::tally::rows(self.volumes.len());
         for (i, v) in self.volumes.iter().enumerate() {
             let Some(lit) = self.lit.get_mut(&v.slot).filter(|_| v.volumetric) else {
                 continue;

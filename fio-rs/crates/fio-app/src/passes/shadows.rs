@@ -595,7 +595,8 @@ impl ScenePass for Shadows {
             brushes.tidy();
             #[cfg(debug_assertions)]
             if self.checks.due() {
-                assert!(brushes.holds(scene.shadow_casters()), "the shadow casters");
+                let holds = || brushes.holds(scene.shadow_casters());
+                assert!(fio_prof::tally::aside(holds), "the shadow casters");
             }
         }
         let t = &scene.entities;

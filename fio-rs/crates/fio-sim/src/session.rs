@@ -3302,6 +3302,23 @@ impl PlaySession {
                 faces.push((c, f));
             }
         }
+        if !self.gui.on_screen.is_empty() {
+            faces.retain(|(c, f)| {
+                let layout = crate::gui_runtime::GuiRuntime::record(world, *c)
+                    .and_then(|r| crate::gui::layout_for(r, f));
+                !layout.is_some_and(crate::gui_on_screen::is_on_screen)
+            });
+        }
+        self.refresh_gui_views_of(world, &faces)
+    }
+
+    /// [`Self::refresh_gui_views`] of `faces` alone (`(carrier, face)`): those
+    /// near enough to be read.
+    pub fn refresh_gui_views_of(
+        &mut self,
+        world: &World,
+        faces: &[(fio_world::ObjectRef, String)],
+    ) -> &crate::gui_runtime::GuiViews {
         let live = crate::gui_runtime::Live {
             movers: &self.gameplay.state.movers,
             portals: Some(&self.portals),
@@ -3314,14 +3331,7 @@ impl PlaySession {
             live: &live,
             solver: &self.solver,
         };
-        if !self.gui.on_screen.is_empty() {
-            faces.retain(|(c, f)| {
-                let layout = crate::gui_runtime::GuiRuntime::record(world, *c)
-                    .and_then(|r| crate::gui::layout_for(r, f));
-                !layout.is_some_and(crate::gui_on_screen::is_on_screen)
-            });
-        }
-        self.gui_views.refresh(world, &faces, &lookup);
+        self.gui_views.refresh(world, faces, &lookup);
         &self.gui_views
     }
 

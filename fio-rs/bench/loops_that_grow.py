@@ -78,4 +78,5 @@ def main(out):
                 rest = {fn: v[0] for fn, v in by.items()}
 
 
-main(sys.argv[1])
+if __name__ == "__main__":
+    main(sys.argv[1])

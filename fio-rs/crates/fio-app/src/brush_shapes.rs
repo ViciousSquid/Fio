@@ -234,6 +234,7 @@ impl Shapes {
                 every(world)
             }
         };
+        fio_prof::tally::rows(slots.len());
         for slot in slots {
             let row = world.brushes.slot_row(slot);
             let now = row.and_then(|row| {

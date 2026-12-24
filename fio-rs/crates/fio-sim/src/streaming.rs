@@ -1895,7 +1895,10 @@ impl Streaming {
                     self.cells.unfile(s);
                 }
             }
-            self.cells.thing_epoch = None;
+            // (These to be filed again, and no others looked at.)
+            let rows = things.iter().filter_map(|&s| world.things.slot_row(s));
+            let edited = rows.map(|r| world.things.handle(r));
+            self.cells.unfiled.extend(edited);
             self.sync_all(world, log, players);
         }
         any

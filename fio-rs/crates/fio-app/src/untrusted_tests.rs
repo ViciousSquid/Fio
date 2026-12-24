@@ -736,7 +736,7 @@ fn a_portal_deleted_while_paused_leaves_the_others_drawn() {
                 &a.session.as_ref().expect("Play goes on").portals,
             );
             let mut rows = Vec::new();
-            fio_app::portal_views::rows_of(w, portals, None, &mut rows);
+            fio_app::portal_views::rows_of(w, portals, None, &mut Vec::new(), &mut rows);
             for r in &rows {
                 fio_app::portal_views::eyes(&rows, r.pos);
             }
