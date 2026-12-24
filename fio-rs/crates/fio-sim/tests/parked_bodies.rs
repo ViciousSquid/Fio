@@ -1,16 +1,20 @@
-//! What parking bodies and bringing some of them back costs, by how many are
-//! parked. Ignored; run it built for release:
+//! What bodies that do nothing cost: parked ones, by how many come back from
+//! among how many, and ones at rest near the player. Ignored; run it built
+//! for release:
 //!
 //! ```text
-//! cargo test --release -p fio-sim --test parked_bodies -- --ignored --nocapture
+//! cargo test --release -p fio-sim --test parked_bodies -- --ignored --nocapture --test-threads 1
 //! ```
 
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Instant;
 
 use fio_geometry::GeoCache;
 use fio_physics::{SpatialGrid, Still};
 use fio_sim::assets::Assets;
 use fio_sim::props::PropPhysics;
+use fio_sim::session::PlaySession;
 use fio_sim::writes::WriteLog;
 use fio_world::spatial;
 use fio_world::store::Parked;
@@ -103,6 +107,94 @@ fn some_come_back_from_among_many() {
                 median(away),
                 median(idle)
             );
+        }
+    }
+}
+
+/// `n` crates standing on a floor in rows 32 apart round the player, and at
+/// the end of the middle row, if `driven`, a heavy one to drive through them.
+fn standing(n: usize, driven: bool) -> (World, PlaySession, f64) {
+    let side = (n as f64).sqrt().ceil() as i64;
+    let mut things = vec![
+        r#"{"type":"playerstart","pos":[0,48,0],"properties":{"name":"Start","id":"start","primary":true,"angle":90}}"#
+            .to_string(),
+    ];
+    let mut thing = |x: i64, z: i64, size: i64, mass: i64| {
+        things.push(format!(
+            r#"{{"type":"prop_physics","pos":[{x},{},{z}],"properties":{{"model_path":"m.obj","mass":{mass},"physics_enabled":true,"no_collision":false,"collision_size":[{size},{size},{size}]}}}}"#,
+            size / 2
+        ));
+    };
+    if driven {
+        thing(-(side / 2) * 32 - 80, 80, 40, 500);
+    }
+    // (A clearing of 64 round the player.)
+    let spots = (0..).map(|k| (k % side - side / 2, k / side - side / 2));
+    let clear = |&(x, z): &(i64, i64)| x.abs() > 2 || z.abs() > 2;
+    for (x, z) in spots.filter(clear).take(n) {
+        thing(x * 32, z * 32, 16, 5);
+    }
+    let doc = format!(
+        r#"{{"version":5,"mass_unit":"kg","brushes":[{{"pos":[0,-8,0],"size":[16384,16,16384],"id":"floor"}}],"things":[{}]}}"#,
+        things.join(",")
+    );
+    let mut world = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let t = Instant::now();
+    let session = PlaySession::start(&mut world).unwrap();
+    (world, session, t.elapsed().as_secs_f64() * 1e3)
+}
+
+/// A tick with `N` bodies at rest near the player, and one with a heavy body
+/// driven through them; the mean of 400 ticks (200 steps of the physics),
+/// milliseconds, and what became of every body as one number.
+#[test]
+#[ignore]
+fn bodies_at_rest_near_the_player() {
+    for driven in [false, true] {
+        for n in [0, 100, 1000, 5000] {
+            let (mut world, mut session, start) = standing(n, driven);
+            fio_par::with_threads(1, || {
+                for _ in 0..60 {
+                    session.tick_on(&mut world);
+                }
+                fio_prof::set_enabled(true);
+                let _ = fio_prof::take();
+                let (mut whole, mut awake) = (0.0, 0);
+                for _ in 0..400 {
+                    if driven {
+                        session.props.soma.wake(0, Some([300.0, 0.0, 0.0]));
+                    }
+                    let t = Instant::now();
+                    session.tick_on(&mut world);
+                    whole += t.elapsed().as_secs_f64() * 1e3 / 400.0;
+                    let rows = &session.props.soma.rows;
+                    awake += rows.awake.iter().filter(|&&a| a).count();
+                }
+                fio_prof::set_enabled(false);
+                let mut stages: BTreeMap<&str, f64> = BTreeMap::new();
+                for s in fio_prof::take().into_iter().flat_map(|t| t.spans) {
+                    *stages.entry(s.name).or_default() += (s.end_ns - s.start_ns) as f64 * 1e-6;
+                }
+                let mut hash = DefaultHasher::new();
+                let b = &session.props.soma.rows;
+                for i in 0..b.len() {
+                    b.position[i].map(f64::to_bits).hash(&mut hash);
+                    b.orientation[i].map(f64::to_bits).hash(&mut hash);
+                    b.velocity[i].map(f64::to_bits).hash(&mut hash);
+                    (b.still[i].to_bits(), b.awake[i]).hash(&mut hash);
+                }
+                println!(
+                    "{n:>5} {} | tick {whole:.4} awake {:.1} | start {start:.0} ms | {:016x}",
+                    if driven { "driven" } else { "rest  " },
+                    awake as f64 / 400.0,
+                    hash.finish()
+                );
+                let mut by: Vec<_> = stages.into_iter().collect();
+                by.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for (stage, ms) in by.iter().take(9) {
+                    println!("        {:>8.4} {stage}", ms / 400.0);
+                }
+            });
         }
     }
 }

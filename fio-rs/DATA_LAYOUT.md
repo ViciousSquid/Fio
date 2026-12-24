@@ -316,6 +316,39 @@ above it is 1.5 to 2.1 ms, and the largest part of that found (0.5 to 1.0 ms) is
 `Soma::wake_dependents`, called once for each body that is hidden and looking
 over every live one each time. That has nothing to do with the stash.
 
+## Bodies at rest
+
+What a loose prop costs while it rests near the player (`fio-sim/tests/
+parked_bodies.rs`, `bodies_at_rest_near_the_player`; cloud container, one
+worker, middle of five runs, ms a tick). "Driven": a heavy body goes through
+them; 6 to 22 are awake at a time.
+
+| At rest | A tick, nothing moves | of it physics | Driven, before | Driven, now |
+|---|---|---|---|---|
+| 100 | 0.010 | 0.002 | 0.090 | 0.062 |
+| 1,000 | 0.03 to 0.04 | 0.004 to 0.006 | 0.35 | 0.24 |
+| 5,000 | 0.11 to 0.12 | 0.019 | 1.22 | 0.79 |
+
+* **Nothing moving, a prop costs 20 to 25 ns a tick**, about 4 of them in physics:
+  the step ends when no body is awake.
+* **Something moving, the cost was the broad phase**, which sorted every body
+  several times a step to find what the few that move could touch. Those
+  outside the box round all the moving ones are now left out before the sort
+  (`rigid::pairs::within_reach`). Pairs and their order are the same. It
+  does not show on the office map, whose times are within the spread.
+* **The scans of flags are not worth lists of the awake.** `fixed_step`'s
+  own passes over every row, with `after_solve` and `steer_held`, are 1.6% of
+  the benchmark's instructions (callgrind), where the rigid step is 54%; and
+  `awake` is written in about twenty-five places that would each have to keep
+  a list.
+* **`Soma::wake_floating` is quadratic in stacked bodies**, and runs over every
+  body in the step after any one is registered: 0.8 ms for 1,000 in stacks of
+  five, 13 ms for 5,000 (standing on the floor, 0.3 and 1.7). Left: a map with
+  thousands of stacked props that also spawns some would want it.
+* **Bodies made only when something comes near** would save set-up of about
+  6 µs a prop at Play start (some 30 ms for 5,000, all of the start counted)
+  and what a body's columns hold. Neither calls for it at the sizes maps have.
+
 ## Left, in the order they look worth doing
 
 1. **Colour, filter and transform out of the 3D vertices** and into a row per
