@@ -324,7 +324,7 @@ impl Plan {
 /// What a pass builds its pipelines from (once, at start).
 #[allow(dead_code)] // `queue`: for passes that upload at start (models, sky images).
 pub struct Build<'a> {
-    pub device: &'a wgpu::Device,
+    pub device: &'a crate::later::Device,
     pub queue: &'a wgpu::Queue,
     /// The 3D view's bind group layouts: 0 the view's uniform (`U`), 1 the
     /// brush texture array (`texel`), 2 the lights and their grid.
@@ -344,7 +344,7 @@ pub struct Build<'a> {
 
 impl Build<'_> {
     /// The pass's shader module: the prelude and `wgsl`.
-    pub fn module(&self, label: &str, wgsl: &str) -> wgpu::ShaderModule {
+    pub fn module(&self, label: &'static str, wgsl: &str) -> crate::later::ShaderModule {
         self.device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -389,6 +389,8 @@ pub struct Sync<'a> {
     pub advanced: bool,
     /// The reflection probes and their pictures.
     pub probes: &'a crate::probe_gfx::Probes,
+    /// The clouds' noise (one texel until a map has clouds).
+    pub clouds: &'a wgpu::TextureView,
     /// Bytes uploaded this frame (the status bar's count): add yours.
     pub uploaded: usize,
 }

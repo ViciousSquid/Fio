@@ -53,10 +53,13 @@ impl Cond {
             Cond::On(k, d) => flag(b, k, d),
             Cond::Off(k, d) => !flag(b, k, d),
             Cond::Lacks(k, d, a) => !actors(b, k, d).contains(&a),
-            Cond::OilBarrel => fio_entities::prop::oil_barrel_variant(&text_of(b, "model_path", "")).is_some(),
+            Cond::OilBarrel => {
+                fio_entities::prop::oil_barrel_variant(&text_of(b, "model_path", "")).is_some()
+            }
             Cond::Truthy(k) => b.get(k).is_some_and(Value::truthy),
             Cond::CollectsAs(kind) => {
-                b.get("collect_enabled").is_some_and(Value::truthy) && fio_entities::prop::collect_kind(b) == kind
+                b.get("collect_enabled").is_some_and(Value::truthy)
+                    && fio_entities::prop::collect_kind(b) == kind
             }
             Cond::OwnSprite => !collection_owns_sprite(b),
             Cond::Wreck(w) => fio_entities::prop::wreck_of(b) == w,
@@ -71,7 +74,13 @@ impl Cond {
 pub enum Field {
     /// A checkbox. `invert`: ticked means the key is false (Glowing is
     /// `not glow_off`).
-    Check { key: &'static str, label: &'static str, default: bool, invert: bool, tip: &'static str },
+    Check {
+        key: &'static str,
+        label: &'static str,
+        default: bool,
+        invert: bool,
+        tip: &'static str,
+    },
     /// A combo of `(stored, shown)` choices.
     Choice {
         key: &'static str,
@@ -81,11 +90,26 @@ pub enum Field {
         tip: &'static str,
     },
     /// A combo of numbers: the choice nearest the value shows.
-    Nearest { key: &'static str, label: &'static str, items: &'static [(&'static str, f64)], default: f64, tip: &'static str },
+    Nearest {
+        key: &'static str,
+        label: &'static str,
+        items: &'static [(&'static str, f64)],
+        default: f64,
+        tip: &'static str,
+    },
     /// A line of text, stored trimmed.
-    Line { key: &'static str, label: &'static str, placeholder: &'static str, tip: &'static str },
+    Line {
+        key: &'static str,
+        label: &'static str,
+        placeholder: &'static str,
+        tip: &'static str,
+    },
     /// A `QLineEdit` holding a number: `float(text)`, or `default` empty.
-    Number { key: &'static str, label: &'static str, default: f64 },
+    Number {
+        key: &'static str,
+        label: &'static str,
+        default: f64,
+    },
     /// A spin box. `int`: whole numbers, stored as an int unless `float`.
     Spin {
         key: &'static str,
@@ -112,18 +136,41 @@ pub enum Field {
         tip: &'static str,
     },
     /// X, Y, Z (`_vec3_row`).
-    Vec3 { key: &'static str, label: &'static str, default: [f64; 3] },
+    Vec3 {
+        key: &'static str,
+        label: &'static str,
+        default: [f64; 3],
+    },
     /// [`Field::Vec3`] with a tooltip.
-    Vec3Tip { key: &'static str, label: &'static str, default: [f64; 3], tip: &'static str },
+    Vec3Tip {
+        key: &'static str,
+        label: &'static str,
+        default: [f64; 3],
+        tip: &'static str,
+    },
     /// A colour button, stored as three 0..1 floats.
-    Colour { key: &'static str, label: &'static str, default: [f64; 3] },
+    Colour {
+        key: &'static str,
+        label: &'static str,
+        default: [f64; 3],
+    },
     /// The brush's one colour (`colour`, or a console `tint`), with Reset
     /// when `reset`.
-    BrushColour { label: &'static str, reset: bool, tip: &'static str },
+    BrushColour {
+        label: &'static str,
+        reset: bool,
+        tip: &'static str,
+    },
     /// The actor checkboxes (`engine.actor_filters`) of a list key.
-    Actors { key: &'static str, default: &'static [&'static str] },
+    Actors {
+        key: &'static str,
+        default: &'static [&'static str],
+    },
     /// The path node names, editable (`_pathnode_combo`); `(none)` is "".
-    PathNode { key: &'static str, label: &'static str },
+    PathNode {
+        key: &'static str,
+        label: &'static str,
+    },
     /// A physics brush's Mass (kg): sets its density.
     Mass,
     /// Water's Caustics combo, Reach and Strength.
@@ -131,10 +178,20 @@ pub enum Field {
     /// Water's Direction checkbox, its N/S/E/W and Flow Speed.
     Flow,
     /// A slider of 0..100 per cent, stored as 0..1 (the Shake's Intensity).
-    Percent { key: &'static str, label: &'static str, default: f64, tip: &'static str },
+    Percent {
+        key: &'static str,
+        label: &'static str,
+        default: f64,
+        tip: &'static str,
+    },
     /// An editable combo of `items` (and the current value when it is none
     /// of them); `(none)` is "".
-    Pick { key: &'static str, label: &'static str, items: &'static [&'static str], tip: &'static str },
+    Pick {
+        key: &'static str,
+        label: &'static str,
+        items: &'static [&'static str],
+        tip: &'static str,
+    },
     /// A monster's type, then its sprite variant.
     MonsterType,
     /// A monster's patrol node: the path nodes it may use, the others
@@ -149,7 +206,11 @@ pub enum Field {
     Cutscene,
     /// A colour swatch stored as three 0..255 ints
     /// (`add_color_picker_widget`).
-    Rgb255 { key: &'static str, label: &'static str, default: [u8; 3] },
+    Rgb255 {
+        key: &'static str,
+        label: &'static str,
+        default: [u8; 3],
+    },
     /// "Attach to Mover": a checkbox showing the Parent Mover combo
     /// (`_build_attach_to_mover`).
     AttachMover,
@@ -172,12 +233,28 @@ pub enum Field {
     /// The u0 v0 u1 v1 boxes of a light's `colour_region`.
     Region,
     /// A line of text stored as typed (a decal's words).
-    Text { key: &'static str, label: &'static str, placeholder: &'static str, tip: &'static str },
+    Text {
+        key: &'static str,
+        label: &'static str,
+        placeholder: &'static str,
+        tip: &'static str,
+    },
     /// A slider of `lo..=hi` per cent stored as hundredths, its value shown
     /// as a percentage (`+` signed when `signed`).
-    PercentSlider { key: &'static str, label: &'static str, lo: i64, hi: i64, default: f64, signed: bool, tip: &'static str },
+    PercentSlider {
+        key: &'static str,
+        label: &'static str,
+        lo: i64,
+        hi: i64,
+        default: f64,
+        signed: bool,
+        tip: &'static str,
+    },
     /// A Tint swatch of 0..1 floats with Reset to white (`_add_tint_widget`).
-    Tint { key: &'static str, tip: &'static str },
+    Tint {
+        key: &'static str,
+        tip: &'static str,
+    },
     /// A decal's Font (`decal_text.font_names`).
     Font,
     /// A PlayerStart's "Start: Primary" box (`_build_player_start_primary`).
@@ -215,7 +292,10 @@ pub enum Field {
     Warn(&'static str),
     /// A collapsible section (`CollapsibleSection(title, expanded=True,
     /// count=rows)`).
-    Section { title: &'static str, fields: &'static [Field] },
+    Section {
+        title: &'static str,
+        fields: &'static [Field],
+    },
     /// A Prop's Representation: Model or Sprite (`render_mode` "model" or
     /// "billboard"), with what switching brings (`set_representation`).
     Representation,
@@ -226,12 +306,20 @@ pub enum Field {
     BarrelVariant,
     /// Three bare boxes (`add_vector3_widget`): typing one changes only
     /// that component on the rest of a selection.
-    Vector { key: &'static str, label: &'static str },
+    Vector {
+        key: &'static str,
+        label: &'static str,
+    },
     /// A sprite's width and height, 1 to 4096 (`sprite_size`).
     SpriteSize,
     /// A read-only path and "..." listing `dir`'s pictures; stored from the
     /// Fio root.
-    File { key: &'static str, label: &'static str, dir: &'static str, exts: &'static [&'static str] },
+    File {
+        key: &'static str,
+        label: &'static str,
+        dir: &'static str,
+        exts: &'static [&'static str],
+    },
     /// A plain Prop's Collision: Off, AABB, Mesh or Simplified, each a set
     /// of keys (`PROP_COLLISION_CHOICES`).
     PropCollision,
@@ -248,14 +336,20 @@ pub enum Field {
     Preview(Preview),
     /// A [`Field::Spin`] with an eye beside it that shows its reach in the
     /// 2D views (`_sight_preview_thing`, `_explosion_preview_thing`).
-    Eye { spin: &'static Field, colour: [u8; 3], tip: &'static str },
+    Eye {
+        spin: &'static Field,
+        colour: [u8; 3],
+        tip: &'static str,
+    },
     /// "Leaves flames behind", "Select fire spawner" and "Fires:"
     /// (`_leaves_flames_rows`).
     Flames(&'static str),
     /// A LevelChanger's Destination Spawn (`_build_destination_spawn`).
     Destination,
     /// A Speaker's sound (`add_sound_file_widget`).
-    Sound { key: &'static str },
+    Sound {
+        key: &'static str,
+    },
     /// A key door's "Linked to: ..." line and "Select Key Prop"
     /// (`_update_door_key_link`).
     DoorKey,
@@ -272,7 +366,11 @@ pub enum Field {
     Explodes,
     /// An explosion's Volume or Shake: 0..100 %, stored as 0..1
     /// (`_explosion_volume_row`, `_explosion_shake_row`).
-    Loudness { key: &'static str, label: &'static str, tip: &'static str },
+    Loudness {
+        key: &'static str,
+        label: &'static str,
+        tip: &'static str,
+    },
     /// The Wreck combo (`_barrel_wreck_rows`' on_wreck).
     Wreck,
     /// The Fuse combo (`_barrel_wreck_rows`' on_fuse).
@@ -287,16 +385,26 @@ pub enum Field {
     /// takes the key off.
     CollisionSize,
     /// `QGroupBox(title)` in `colour`.
-    Group { title: &'static str, colour: [u8; 3], fields: &'static [Field] },
+    Group {
+        title: &'static str,
+        colour: [u8; 3],
+        fields: &'static [Field],
+    },
     /// Rows of another list, in place.
     Rows(&'static [Field]),
     /// Fields side by side, two to a line across the page: a tick box alone,
     /// or a label and its value.
     Pairs(&'static [Field]),
     /// Rows shown only when `cond` holds.
-    When { cond: Cond, fields: &'static [Field] },
+    When {
+        cond: Cond,
+        fields: &'static [Field],
+    },
     /// Rows greyed out unless `cond` holds.
-    Enabled { cond: Cond, fields: &'static [Field] },
+    Enabled {
+        cond: Cond,
+        fields: &'static [Field],
+    },
 }
 
 /// What a [`Field::Preview`] button plays.
@@ -364,7 +472,10 @@ pub fn text_of(b: &Map, key: &str, default: &str) -> String {
 pub fn flag(b: &Map, key: &str, default: bool) -> bool {
     match b.get(key) {
         None | Some(Value::Null) => default,
-        Some(Value::Str(s)) => !matches!(s.trim().to_lowercase().as_str(), "false" | "0" | "no" | "off" | ""),
+        Some(Value::Str(s)) => !matches!(
+            s.trim().to_lowercase().as_str(),
+            "false" | "0" | "no" | "off" | ""
+        ),
         Some(v) => v.truthy(),
     }
 }
@@ -375,7 +486,12 @@ pub fn number(b: &Map, key: &str, default: f64) -> f64 {
         Some(Value::Int(i)) => *i as f64,
         Some(Value::Float(f)) if f.is_finite() => *f,
         Some(Value::Bool(x)) => *x as i64 as f64,
-        Some(Value::Str(s)) => s.trim().parse().ok().filter(|f: &f64| f.is_finite()).unwrap_or(default),
+        Some(Value::Str(s)) => s
+            .trim()
+            .parse()
+            .ok()
+            .filter(|f: &f64| f.is_finite())
+            .unwrap_or(default),
         _ => default,
     }
 }
@@ -394,21 +510,43 @@ pub fn vec3(b: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
 /// `actor_filters.parse(brush.get(key), default)`, in `ACTORS` order.
 pub fn actors(b: &Map, key: &str, default: &[&'static str]) -> Vec<&'static str> {
     let names: Vec<String> = match b.get(key) {
-        None | Some(Value::Null) => return ACTORS.iter().copied().filter(|a| default.contains(a)).collect(),
-        Some(Value::Str(s)) => s.replace(',', " ").split_whitespace().map(str::to_string).collect(),
+        None | Some(Value::Null) => {
+            return ACTORS
+                .iter()
+                .copied()
+                .filter(|a| default.contains(a))
+                .collect()
+        }
+        Some(Value::Str(s)) => s
+            .replace(',', " ")
+            .split_whitespace()
+            .map(str::to_string)
+            .collect(),
         Some(Value::Array(a)) => a.iter().map(py_str).collect(),
-        Some(_) => return ACTORS.iter().copied().filter(|a| default.contains(a)).collect(),
+        Some(_) => {
+            return ACTORS
+                .iter()
+                .copied()
+                .filter(|a| default.contains(a))
+                .collect()
+        }
     };
     let found: Vec<&str> = names
         .iter()
         .filter_map(|n| match n.trim().to_lowercase().as_str() {
             "player" | "players" => Some("player"),
-            "props" | "prop" | "prop_physics" | "physics" | "physics_props" | "physics props" => Some("props"),
+            "props" | "prop" | "prop_physics" | "physics" | "physics_props" | "physics props" => {
+                Some("props")
+            }
             "monsters" | "monster" => Some("monsters"),
             _ => None,
         })
         .collect();
-    ACTORS.iter().copied().filter(|a| found.contains(a)).collect()
+    ACTORS
+        .iter()
+        .copied()
+        .filter(|a| found.contains(a))
+        .collect()
 }
 
 /// `actor_filters.ACTORS` and their `LABELS`.
@@ -429,17 +567,23 @@ pub fn actor_tip(i: usize) -> &'static str {
 /// only: a textured brush not tinted is white, as it is drawn.
 pub fn brush_colour(b: &Map) -> [f64; 3] {
     let glows = b.get("shader").and_then(Value::as_str) == Some("Glow");
-    if !glows && fio_geometry::faces::is_textured(b) && crate::mapview::texture_tint(b) == [1.0; 3] {
+    if !glows && fio_geometry::faces::is_textured(b) && crate::mapview::texture_tint(b) == [1.0; 3]
+    {
         return [1.0; 3];
     }
-    let v = b.get("tint").filter(|v| v.truthy()).or_else(|| b.get("colour"));
+    let v = b
+        .get("tint")
+        .filter(|v| v.truthy())
+        .or_else(|| b.get("colour"));
     normalize_color(v, [0.8, 0.8, 0.8])
 }
 
 /// `constants.normalize_color(rgb, default)`: three 0..1 components (one
 /// above 1 is read as 0..255), or `default` for a missing or malformed one.
 pub fn normalize_color(rgb: Option<&Value>, default: [f64; 3]) -> [f64; 3] {
-    let Some(Value::Array(a)) = rgb else { return default };
+    let Some(Value::Array(a)) = rgb else {
+        return default;
+    };
     if a.len() < 3 {
         return default;
     }
@@ -483,7 +627,10 @@ pub fn path_nodes(world: &fio_world::World) -> Vec<String> {
     let mut out = vec!["(none)".to_string()];
     for (r, kind) in world.things.kind.iter().enumerate() {
         if crate::props::token(kind) == "pathnode" {
-            let n = world.things.props[r].get("name").map(py_str).unwrap_or_default();
+            let n = world.things.props[r]
+                .get("name")
+                .map(py_str)
+                .unwrap_or_default();
             if !n.is_empty() {
                 out.push(n);
             }
@@ -517,7 +664,9 @@ pub fn set(b: &mut Map, key: &str, value: Value) -> Result<(), String> {
         // _disable_trigger_damage_if_props: a trigger the props set off
         // deals no damage.
         "trigger_filters" => {
-            let props = value.as_array().is_some_and(|a| a.iter().any(|v| v.as_str() == Some("props")));
+            let props = value
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("props")));
             b.insert(key, value);
             if props && flag(b, "hurt", false) {
                 b.insert("hurt", Value::Bool(false));
@@ -564,7 +713,11 @@ fn set_hurt(b: &mut Map, on: bool) {
 /// ([`set`]) and keeps what it was in `before`; unticking it puts that back
 /// (`_disable_trigger_damage_if_props`).
 pub fn set_trigger_filters(b: &mut Map, actors: Value, before: &mut Option<bool>) {
-    let props = |b: &Map| b.get("trigger_filters").and_then(Value::as_array).is_some_and(|a| a.iter().any(|v| v.as_str() == Some("props")));
+    let props = |b: &Map| {
+        b.get("trigger_filters")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("props")))
+    };
     let (had, hurt) = (props(b), flag(b, "hurt", false));
     let _ = set(b, "trigger_filters", actors);
     match (had, props(b)) {
@@ -592,7 +745,11 @@ pub fn brush_shared_keys(before: &Map, after: &Map, own: &[&str]) -> Vec<(String
         "door_key_name" => changed("door_needs_key"),
         _ => own.contains(&k),
     };
-    after.iter().filter(|(k, _)| changed(k) && !alone(k)).map(|(k, v)| (k.to_string(), v.clone())).collect()
+    after
+        .iter()
+        .filter(|(k, _)| changed(k) && !alone(k))
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect()
 }
 
 /// `_pick_brush_colour` on another selected brush: its record in `colour`,
@@ -619,7 +776,10 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
     match key {
         // A prop_physics always collides as its Simplified shape.
         "collision_shape" if physics => {
-            p.insert(key, Value::Str(fio_entities::prop::PROP_PHYSICS_COLLISION_SHAPE.into()));
+            p.insert(
+                key,
+                Value::Str(fio_entities::prop::PROP_PHYSICS_COLLISION_SHAPE.into()),
+            );
         }
         // Its mass goes with its volume.
         "scale" if physics => {
@@ -644,7 +804,13 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
         "spawn_type" => {
             let monster = value.as_str() == Some("Monster");
             p.insert(key, value);
-            if !monster && p.get(SPAWNED).and_then(Value::as_object).is_some_and(|m| ["monster_type", "variant", "random"].iter().any(|k| m.contains_key(k))) {
+            if !monster
+                && p.get(SPAWNED).and_then(Value::as_object).is_some_and(|m| {
+                    ["monster_type", "variant", "random"]
+                        .iter()
+                        .any(|k| m.contains_key(k))
+                })
+            {
                 set_spawned(p, |sp| remove(sp, &["monster_type", "variant", "random"]));
             }
         }
@@ -714,7 +880,10 @@ pub const FIRE_VARIANTS: [(&str, &str); 5] = [
 
 /// A spawner's `spawn_properties` (an empty one when it has none).
 pub fn spawned(p: &Map) -> Map {
-    p.get(SPAWNED).and_then(Value::as_object).cloned().unwrap_or_default()
+    p.get(SPAWNED)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Write `spawn_properties` back, changed by `f`.
@@ -726,7 +895,8 @@ pub fn set_spawned(p: &mut Map, f: impl FnOnce(&mut Map)) {
 
 /// Whether the Fire row shows: the spawner makes Effects, FIRE ones.
 pub fn spawns_fire(p: &Map) -> bool {
-    text_of(p, "spawn_type", "").to_lowercase() == "effect" && text_of(&spawned(p), "effect_type", "FIRE").to_uppercase() == "FIRE"
+    text_of(p, "spawn_type", "").to_lowercase() == "effect"
+        && text_of(&spawned(p), "effect_type", "FIRE").to_uppercase() == "FIRE"
 }
 
 /// `MONSTER_TYPES` and `MONSTER_VARIANTS`.
@@ -769,7 +939,11 @@ impl Lists {
                 let n = p.get("name").map(py_str).unwrap_or_default();
                 if !n.is_empty() {
                     let a = text_of(p, "affects_type", "both").trim().to_lowercase();
-                    let a = if matches!(a.as_str(), "human" | "flying" | "both") { a } else { "both".into() };
+                    let a = if matches!(a.as_str(), "human" | "flying" | "both") {
+                        a
+                    } else {
+                        "both".into()
+                    };
                     nodes.push((n, a));
                 }
             }
@@ -777,7 +951,12 @@ impl Lists {
         let mut files = Vec::new();
         if cutscenes {
             let names = fio_format::user_files::list(root, "cutscenes");
-            files.extend(names.iter().filter(|n| n.ends_with(".json")).map(|n| format!("cutscenes/{n}")));
+            files.extend(
+                names
+                    .iter()
+                    .filter(|n| n.ends_with(".json"))
+                    .map(|n| format!("cutscenes/{n}")),
+            );
             files.sort();
         }
         let mut movers = Vec::new();
@@ -791,16 +970,31 @@ impl Lists {
             }
         }
         let items = Items::of(world.level_value("items"));
-        Lists { nodes, cutscenes: files, movers, fonts: Vec::new(), items, places: Vec::new(), meshes: Vec::new(), tidy: false }
+        Lists {
+            nodes,
+            cutscenes: files,
+            movers,
+            fonts: Vec::new(),
+            items,
+            places: Vec::new(),
+            meshes: Vec::new(),
+            tidy: false,
+        }
     }
 
     pub fn places(world: &fio_world::World) -> Vec<String> {
         let t = &world.things;
-        let named = (0..t.len()).filter(|&r| crate::props::token(&t.kind[r]) != "pathnode").map(|r| t.names[r].to_string());
+        let named = (0..t.len())
+            .filter(|&r| crate::props::token(&t.kind[r]) != "pathnode")
+            .map(|r| t.names[r].to_string());
         let mut names: Vec<String> = named.filter(|n| !n.is_empty()).collect();
         names.sort();
         names.dedup();
-        [fio_logic::ACTIVATOR_TOKEN, fio_logic::PLAYER_TOKEN].into_iter().map(String::from).chain(names).collect()
+        [fio_logic::ACTIVATOR_TOKEN, fio_logic::PLAYER_TOKEN]
+            .into_iter()
+            .map(String::from)
+            .chain(names)
+            .collect()
     }
 
     /// The path node names a light may start along: sorted, once each.
@@ -823,7 +1017,10 @@ pub fn attach_to_mover(p: &mut Map, name: &str, pos: [f64; 3], movers: &[(String
     }
     p.insert("parent_mover", Value::Str(name.into()));
     if let Some((_, m)) = movers.iter().find(|(n, _)| n == name) {
-        p.insert("parent_offset", floats([pos[0] - m[0], pos[1] - m[1], pos[2] - m[2]]));
+        p.insert(
+            "parent_offset",
+            floats([pos[0] - m[0], pos[1] - m[1], pos[2] - m[2]]),
+        );
     }
 }
 
@@ -859,7 +1056,12 @@ pub fn region_of(value: Option<&Value>) -> Option<[f64; 4]> {
 /// What `set_region` stores for the boxes `values`: the region, or "" for
 /// the whole picture.
 pub fn region_value(values: [f64; 4]) -> Value {
-    let rounded = Value::Array(values.iter().map(|v| Value::Float((v * 1000.0).round() / 1000.0)).collect());
+    let rounded = Value::Array(
+        values
+            .iter()
+            .map(|v| Value::Float((v * 1000.0).round() / 1000.0))
+            .collect(),
+    );
     match region_of(Some(&rounded)) {
         Some(r) => Value::Array(r.iter().map(|v| Value::Float(*v)).collect()),
         None => Value::Str(String::new()),
@@ -870,16 +1072,24 @@ pub fn region_value(values: [f64; 4]) -> Value {
 /// `root` with `/` (what `_normalise_project_asset_path` stores), sorted.
 pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<String> {
     fn walk(root: &std::path::Path, at: &std::path::Path, exts: &[&str], out: &mut Vec<String>) {
-        let Ok(entries) = std::fs::read_dir(at) else { return };
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
         for e in entries.flatten() {
             let path = e.path();
             // (A linked folder could lead anywhere, or round.)
             let linked = e.file_type().is_ok_and(|t| t.is_symlink());
-            let there = !linked || path.strip_prefix(root).is_ok_and(|rel| fio_format::user_files::in_project(root, rel).is_file());
+            let there = !linked
+                || path
+                    .strip_prefix(root)
+                    .is_ok_and(|rel| fio_format::user_files::in_project(root, rel).is_file());
             if !linked && path.is_dir() {
                 walk(root, &path, exts, out);
             } else if there {
-                let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                let ext = path
+                    .extension()
+                    .map(|x| x.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
                 if exts.contains(&ext.as_str()) {
                     if let Ok(rel) = path.strip_prefix(root) {
                         out.push(rel.to_string_lossy().replace('\\', "/"));
@@ -891,7 +1101,11 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
     let mut out = Vec::new();
     walk(root, &root.join(dir), exts, &mut out);
     if dir == "maps" {
-        out.extend(fio_format::pack_maps::in_folder(&root.join(dir)).into_iter().map(|n| format!("maps/{n}")));
+        out.extend(
+            fio_format::pack_maps::in_folder(&root.join(dir))
+                .into_iter()
+                .map(|n| format!("maps/{n}")),
+        );
     }
     // And the user's own, which a built Fio keeps elsewhere.
     if let Some(own) = fio_format::user_files::dir(root) {
@@ -906,9 +1120,18 @@ pub fn asset_files(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<Stri
 /// (`asset_dialog.get_open_asset_file`): read when a list is opened.
 pub fn project_assets(root: &std::path::Path, dir: &str, exts: &[&str]) -> Vec<String> {
     let mut out = asset_files(root, dir, exts);
-    let packed = crate::asset_index::AssetIndex::scan(root).pack_assets(&format!("{}/", dir.trim_end_matches('/')));
-    let known = |p: &str| p.rsplit_once('.').is_some_and(|(_, e)| exts.contains(&e.to_lowercase().as_str()));
-    out.extend(packed.into_iter().flat_map(|(_, held)| held).filter(|p| known(p)));
+    let packed = crate::asset_index::AssetIndex::scan(root)
+        .pack_assets(&format!("{}/", dir.trim_end_matches('/')));
+    let known = |p: &str| {
+        p.rsplit_once('.')
+            .is_some_and(|(_, e)| exts.contains(&e.to_lowercase().as_str()))
+    };
+    out.extend(
+        packed
+            .into_iter()
+            .flat_map(|(_, held)| held)
+            .filter(|p| known(p)),
+    );
     // A texture's material maps are not pictures to pick.
     out.retain(|p| !crate::hd_material::is_companion(p));
     out.sort_by_cached_key(|s| (s.to_lowercase(), s.clone()));
@@ -983,7 +1206,10 @@ pub fn caustic_strength(b: &Map) -> f64 {
 
 /// The water's flow: `Some(direction)` when it flows.
 pub fn flow_of(b: &Map) -> Option<&'static str> {
-    let d = b.get("water_flow").and_then(Value::as_str).map(|s| s.trim().to_uppercase())?;
+    let d = b
+        .get("water_flow")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_uppercase())?;
     FLOW_DIRECTIONS.iter().copied().find(|x| **x == d)
 }
 
@@ -1008,10 +1234,23 @@ const ORANGE: [u8; 3] = [0xF0, 0x80, 0x00];
 const ONCE_MULTIPLE: &[(&str, &str)] = &[("Once", "Once"), ("Multiple", "Multiple")];
 const TOUCH_USE: &[(&str, &str)] = &[("touch", "touch"), ("use", "use")];
 const POLL: &[(&str, f64)] = &[("1.0 s", 1.0), ("0.5 s", 0.5), ("0.25 s", 0.25)];
-const ACTIONS: &[(&str, &str)] = &[("target", "target"), ("hurt", "hurt"), ("teleport", "teleport")];
-const SAVES: &[(&str, &str)] = &[("none", "none"), ("quicksave", "quicksave"), ("quickload", "quickload")];
-const DOLLY_WAYS: &[(&str, &str)] =
-    &[("auto", "Auto"), ("east", "East"), ("west", "West"), ("north", "North"), ("south", "South")];
+const ACTIONS: &[(&str, &str)] = &[
+    ("target", "target"),
+    ("hurt", "hurt"),
+    ("teleport", "teleport"),
+];
+const SAVES: &[(&str, &str)] = &[
+    ("none", "none"),
+    ("quicksave", "quicksave"),
+    ("quickload", "quickload"),
+];
+const DOLLY_WAYS: &[(&str, &str)] = &[
+    ("auto", "Auto"),
+    ("east", "East"),
+    ("west", "West"),
+    ("north", "North"),
+    ("south", "South"),
+];
 
 /// `_create_trigger_tab`.
 pub const TRIGGER: &[Field] = &[
@@ -1164,21 +1403,42 @@ pub const MOVER: &[Field] = &[
     Field::Enabled {
         cond: Cond::Off("rotate", false),
         fields: &[
-            Field::Number { key: "speed", label: "Speed", default: 64.0 },
-            Field::Number { key: "distance", label: "Distance", default: 128.0 },
-            Field::Vec3 { key: "direction", label: "Direction", default: [0.0, 1.0, 0.0] },
+            Field::Number {
+                key: "speed",
+                label: "Speed",
+                default: 64.0,
+            },
+            Field::Number {
+                key: "distance",
+                label: "Distance",
+                default: 128.0,
+            },
+            Field::Vec3 {
+                key: "direction",
+                label: "Direction",
+                default: [0.0, 1.0, 0.0],
+            },
         ],
     },
     Field::Group {
         title: "PathNode Waypoint",
         colour: [0x26, 0xA6, 0x9A],
-        fields: &[Field::PathNode { key: "path_target", label: "Path Target" }],
+        fields: &[Field::PathNode {
+            key: "path_target",
+            label: "Path Target",
+        }],
     },
     Field::Group {
         title: "Options",
         colour: ORANGE,
         fields: &[
-            Field::Check { key: "start_on", label: "Start moving immediately", default: false, invert: false, tip: "" },
+            Field::Check {
+                key: "start_on",
+                label: "Start moving immediately",
+                default: false,
+                invert: false,
+                tip: "",
+            },
             Field::Check {
                 key: "rotate",
                 label: "Rotate continuously (func_rotating)",
@@ -1188,20 +1448,37 @@ pub const MOVER: &[Field] = &[
             },
             Field::When {
                 cond: Cond::On("rotate", false),
-                fields: &[Field::Vec3 { key: "rot_axis", label: "", default: [0.0, 1.0, 0.0] }],
+                fields: &[Field::Vec3 {
+                    key: "rot_axis",
+                    label: "",
+                    default: [0.0, 1.0, 0.0],
+                }],
             },
         ],
     },
 ];
 
 const DOOR_MODES: &[(&str, &str)] = &[("slide", "Slide"), ("swing", "Swing (hinged)")];
-const DOOR_WAYS: &[(&str, &str)] =
-    &[("up", "up"), ("down", "down"), ("north", "north"), ("south", "south"), ("east", "east"), ("west", "west")];
+const DOOR_WAYS: &[(&str, &str)] = &[
+    ("up", "up"),
+    ("down", "down"),
+    ("north", "north"),
+    ("south", "south"),
+    ("east", "east"),
+    ("west", "west"),
+];
 const HINGES: &[(&str, &str)] = &[("min", "-X / -Z end"), ("max", "+X / +Z end")];
-const SIDES: &[(&str, &str)] =
-    &[("away", "Away from the opener"), ("positive", "Towards +X / +Z"), ("negative", "Towards -X / -Z")];
-pub const KEYS: &[(&str, &str)] =
-    &[("blue_key", "blue_key"), ("red_key", "red_key"), ("yellow_key", "yellow_key"), ("custom", "custom")];
+const SIDES: &[(&str, &str)] = &[
+    ("away", "Away from the opener"),
+    ("positive", "Towards +X / +Z"),
+    ("negative", "Towards -X / -Z"),
+];
+pub const KEYS: &[(&str, &str)] = &[
+    ("blue_key", "blue_key"),
+    ("red_key", "red_key"),
+    ("yellow_key", "yellow_key"),
+    ("custom", "custom"),
+];
 
 /// `_create_door_tab`.
 pub const DOOR: &[Field] = &[
@@ -1291,11 +1568,38 @@ pub const DOOR: &[Field] = &[
 
 const SHAPES: &[(&str, &str)] = &[("mesh", "Mesh"), ("aabb", "AABB")];
 
-const fn unit_spin(key: &'static str, label: &'static str, default: f64, tip: &'static str) -> Field {
-    Field::Spin { key, label, min: 0.0, max: 1.0, step: 0.05, decimals: 2, suffix: "", default, store: Store::Float, tip }
+const fn unit_spin(
+    key: &'static str,
+    label: &'static str,
+    default: f64,
+    tip: &'static str,
+) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 1.0,
+        step: 0.05,
+        decimals: 2,
+        suffix: "",
+        default,
+        store: Store::Float,
+        tip,
+    }
 }
 const fn damping(key: &'static str, label: &'static str, default: f64, tip: &'static str) -> Field {
-    Field::Spin { key, label, min: 0.0, max: 100.0, step: 0.01, decimals: 3, suffix: "", default, store: Store::Float, tip }
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 100.0,
+        step: 0.01,
+        decimals: 3,
+        suffix: "",
+        default,
+        store: Store::Float,
+        tip,
+    }
 }
 
 /// `_create_physics_tab`.
@@ -1354,8 +1658,25 @@ pub const PHYSICS: &[Field] = &[
     Field::Rows(BRUSH_CARRY),
 ];
 
-const fn carry_spin(key: &'static str, label: &'static str, min: f64, default: f64, tip: &'static str) -> Field {
-    Field::Spin { key, label, min, max: 10000.0, step: 1.0, decimals: 1, suffix: "", default, store: Store::Float, tip }
+const fn carry_spin(
+    key: &'static str,
+    label: &'static str,
+    min: f64,
+    default: f64,
+    tip: &'static str,
+) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min,
+        max: 10000.0,
+        step: 1.0,
+        decimals: 1,
+        suffix: "",
+        default,
+        store: Store::Float,
+        tip,
+    }
 }
 
 /// A physics brush's carrying (Rust-only, owner 2026-12-21: "a
@@ -1386,8 +1707,14 @@ pub const BRUSH_CARRY: &[Field] = &[
     Field::Vec3 { key: "drop_angular_velocity", label: "Drop Angular Velocity", default: [0.0, 0.0, 0.0] },
 ];
 
-const GRAVITY_WAYS: &[(&str, &str)] =
-    &[("down", "Down"), ("up", "Up"), ("north", "North"), ("south", "South"), ("east", "East"), ("west", "West")];
+const GRAVITY_WAYS: &[(&str, &str)] = &[
+    ("down", "Down"),
+    ("up", "Up"),
+    ("north", "North"),
+    ("south", "South"),
+    ("east", "East"),
+    ("west", "West"),
+];
 
 /// `_create_gravity_tab`.
 pub const GRAVITY: &[Field] = &[
@@ -1461,10 +1788,28 @@ pub const GRAVITY: &[Field] = &[
 ];
 
 const fn slider(key: &'static str, label: &'static str, default: f64, tip: &'static str) -> Field {
-    Field::Slider { key, label, lo: 0, hi: 100, scale: 100.0, default, decimals: 2, tip }
+    Field::Slider {
+        key,
+        label,
+        lo: 0,
+        hi: 100,
+        scale: 100.0,
+        default,
+        decimals: 2,
+        tip,
+    }
 }
 const fn ior(key: &'static str, default: f64, tip: &'static str) -> Field {
-    Field::Slider { key, label: "Refraction", lo: 100, hi: 250, scale: 100.0, default, decimals: 2, tip }
+    Field::Slider {
+        key,
+        label: "Refraction",
+        lo: 100,
+        hi: 250,
+        scale: 100.0,
+        default,
+        decimals: 2,
+        tip,
+    }
 }
 
 /// `_create_glass_properties`.
@@ -1472,21 +1817,44 @@ pub const GLASS: &[Field] = &[Field::Group {
     title: "Glass Properties",
     colour: [0x00, 0xBF, 0xFF],
     fields: &[
-        Field::Colour { key: "glass_color", label: "Tint Colour", default: [0.9, 0.95, 1.0] },
+        Field::Colour {
+            key: "glass_color",
+            label: "Tint Colour",
+            default: [0.9, 0.95, 1.0],
+        },
         slider("glass_opacity", "Opacity", 0.3, ""),
         Field::Group {
             title: "Distortion Effects",
             colour: [0x87, 0xCE, 0xEB],
             fields: &[
-                slider("glass_distortion", "Warp Strength", 0.5, "How much the view through glass is warped"),
-                ior("glass_refraction", 1.5, "Index of refraction (1.0=air, 1.5=glass, 2.4=diamond)"),
-                slider("glass_roughness", "Roughness", 0.0, "Surface roughness (0=clear, 1=frosted)"),
+                slider(
+                    "glass_distortion",
+                    "Warp Strength",
+                    0.5,
+                    "How much the view through glass is warped",
+                ),
+                ior(
+                    "glass_refraction",
+                    1.5,
+                    "Index of refraction (1.0=air, 1.5=glass, 2.4=diamond)",
+                ),
+                slider(
+                    "glass_roughness",
+                    "Roughness",
+                    0.0,
+                    "Surface roughness (0=clear, 1=frosted)",
+                ),
             ],
         },
         Field::Group {
             title: "Fresnel Effect",
             colour: [0x98, 0xFB, 0x98],
-            fields: &[slider("glass_fresnel", "Intensity", 0.5, "Edge reflection intensity")],
+            fields: &[slider(
+                "glass_fresnel",
+                "Intensity",
+                0.5,
+                "Edge reflection intensity",
+            )],
         },
     ],
 }];
@@ -1494,7 +1862,13 @@ pub const GLASS: &[Field] = &[Field::Group {
 /// `_add_emissive_rows`.
 const fn emissive(tip: &'static str) -> [Field; 2] {
     [
-        Field::Check { key: "emissive", label: "Emissive", default: false, invert: false, tip },
+        Field::Check {
+            key: "emissive",
+            label: "Emissive",
+            default: false,
+            invert: false,
+            tip,
+        },
         Field::When {
             cond: Cond::On("emissive", false),
             fields: &[
@@ -1604,7 +1978,10 @@ pub const WATER: &[Field] = &[Field::Group {
     ],
 }];
 
-const FOG_LOOKS: &[(&str, &str)] = &[("standard", "Standard"), (crate::fog_volume::VOLUMETRIC, "Volumetric")];
+const FOG_LOOKS: &[(&str, &str)] = &[
+    ("standard", "Standard"),
+    (crate::fog_volume::VOLUMETRIC, "Volumetric"),
+];
 
 /// `_create_fog_properties`.
 pub const FOG: &[Field] = &[Field::Group {
@@ -1627,13 +2004,21 @@ pub const FOG: &[Field] = &[Field::Group {
 }];
 
 /// `_create_appearance_tab`.
-pub const APPEARANCE: &[Field] = &[Field::BrushColour { label: "Brush Colour", reset: true, tip: "" }];
+pub const APPEARANCE: &[Field] = &[Field::BrushColour {
+    label: "Brush Colour",
+    reset: true,
+    tip: "",
+}];
 
 // ---------------------------------------------------------------------------
 // Entities' groups (`_build_*_group`), under their Properties rows
 // ---------------------------------------------------------------------------
 
-const PATROL_MODES: &[(&str, &str)] = &[("loop", "loop"), ("ping_pong", "ping_pong"), ("once", "once")];
+const PATROL_MODES: &[(&str, &str)] = &[
+    ("loop", "loop"),
+    ("ping_pong", "ping_pong"),
+    ("once", "once"),
+];
 
 /// Under a monster's Properties rows: how it looks.
 pub const MONSTER: &[Field] = &[
@@ -1711,7 +2096,11 @@ pub const CARRIED: [(&str, &str); 6] = [
     ("yellow_key", "Yellow Key"),
 ];
 
-const COLLECTED_BY: &[(&str, &str)] = &[("everyone", "everyone"), ("players", "players only"), ("monsters", "monsters only")];
+const COLLECTED_BY: &[(&str, &str)] = &[
+    ("everyone", "everyone"),
+    ("players", "players only"),
+    ("monsters", "monsters only"),
+];
 
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
 
@@ -1732,7 +2121,13 @@ pub const PATH_NODE: &[Field] = &[Field::Group {
             store: Store::Float,
             tip: "",
         },
-        Field::Check { key: "show_radius", label: "Show radius", default: false, invert: false, tip: "" },
+        Field::Check {
+            key: "show_radius",
+            label: "Show radius",
+            default: false,
+            invert: false,
+            tip: "",
+        },
         Field::Choice {
             key: "affects_type",
             label: "Affects Type",
@@ -1886,60 +2281,69 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
 
 /// `_build_spawner_group`: the Spawner group, then Monster Spawn Settings
 /// while it spawns monsters.
-pub const SPAWNER: &[Field] = &[Field::Group {
-    title: "Spawner",
-    colour: [0xAB, 0x47, 0xBC],
-    fields: &[
-        Field::Choice {
-            key: "spawn_type",
-            label: "Spawn Type",
-            items: SPAWN_TYPES,
-            default: "Monster",
-            tip: "Entity class to instantiate when Spawn is fired",
-        },
-        Field::PathNode { key: "target_node", label: "Target Node" },
-        Field::Spin {
-            key: "max_spawn",
-            label: "Max Spawn",
-            min: 0.0,
-            max: 9999.0,
-            step: 1.0,
-            decimals: 0,
-            suffix: "",
-            default: 0.0,
-            store: Store::Int,
-            tip: "Maximum entities this spawner will create. 0 = unlimited.",
-        },
-        Field::Spin {
-            key: "spawn_count",
-            label: "Per Spawn",
-            min: 1.0,
-            max: 64.0,
-            step: 1.0,
-            decimals: 0,
-            suffix: "",
-            default: 1.0,
-            store: Store::Int,
-            tip: "Entities made by each Spawn.",
-        },
-        Field::Spin {
-            key: "spawn_radius",
-            label: "Scatter",
-            min: 0.0,
-            max: 4096.0,
-            step: 1.0,
-            decimals: 0,
-            suffix: " u",
-            default: 0.0,
-            store: Store::Float,
-            tip: "Scatter each Spawn's entities this far around the spawn point. 0 = all on it.",
-        },
-        Field::SpawnFire,
-    ],
-},
+pub const SPAWNER: &[Field] = &[
+    Field::Group {
+        title: "Spawner",
+        colour: [0xAB, 0x47, 0xBC],
+        fields: &[
+            Field::Choice {
+                key: "spawn_type",
+                label: "Spawn Type",
+                items: SPAWN_TYPES,
+                default: "Monster",
+                tip: "Entity class to instantiate when Spawn is fired",
+            },
+            Field::PathNode {
+                key: "target_node",
+                label: "Target Node",
+            },
+            Field::Spin {
+                key: "max_spawn",
+                label: "Max Spawn",
+                min: 0.0,
+                max: 9999.0,
+                step: 1.0,
+                decimals: 0,
+                suffix: "",
+                default: 0.0,
+                store: Store::Int,
+                tip: "Maximum entities this spawner will create. 0 = unlimited.",
+            },
+            Field::Spin {
+                key: "spawn_count",
+                label: "Per Spawn",
+                min: 1.0,
+                max: 64.0,
+                step: 1.0,
+                decimals: 0,
+                suffix: "",
+                default: 1.0,
+                store: Store::Int,
+                tip: "Entities made by each Spawn.",
+            },
+            Field::Spin {
+                key: "spawn_radius",
+                label: "Scatter",
+                min: 0.0,
+                max: 4096.0,
+                step: 1.0,
+                decimals: 0,
+                suffix: " u",
+                default: 0.0,
+                store: Store::Float,
+                tip:
+                    "Scatter each Spawn's entities this far around the spawn point. 0 = all on it.",
+            },
+            Field::SpawnFire,
+        ],
+    },
     Field::When {
         cond: Cond::Is("spawn_type", "monster", "Monster"),
-        fields: &[Field::Group { title: "Monster Spawn Settings", colour: [0xF0, 0x80, 0x00], fields: &[Field::SpawnMonster] }],
+        fields: &[Field::Group {
+            title: "Monster Spawn Settings",
+            colour: [0xF0, 0x80, 0x00],
+            fields: &[Field::SpawnMonster],
+        }],
     },
 ];
 
@@ -1977,7 +2381,9 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::FollowPath => out.extend(["path_target", "path_speed", "path_start_on"]),
             Field::Region => out.push(REGION),
             Field::PortalTarget => out.push("portal_target"),
-            Field::Text { key, .. } | Field::PercentSlider { key, .. } | Field::Tint { key, .. } => out.push(key),
+            Field::Text { key, .. }
+            | Field::PercentSlider { key, .. }
+            | Field::Tint { key, .. } => out.push(key),
             Field::Font => out.push("font"),
             Field::KeyValue => out.extend(["store_name", "capacity", "initial_data"]),
             Field::SpawnFire | Field::SpawnMonster => out.push(SPAWNED),
@@ -1994,7 +2400,9 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
             Field::CollisionShow | Field::CollisionStatus | Field::CollisionButtons => {}
             Field::Heading(_) | Field::Preview(_) | Field::Flames(_) | Field::DoorKey => {}
-            Field::CustomiseSprites => out.extend(["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"]),
+            Field::CustomiseSprites => {
+                out.extend(["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"])
+            }
             Field::Eye { spin, .. } => keys_of(std::slice::from_ref(spin), out),
             Field::Destination => out.push("destination_spawn"),
             Field::Sound { key } => out.push(key),
@@ -2016,9 +2424,11 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::PhysicsShape => out.push("collision_shape"),
             Field::CollisionSize => out.push("collision_size"),
             Field::Section { fields, .. } => keys_of(fields, out),
-            Field::Group { fields, .. } | Field::When { fields, .. } | Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Pairs(fields) => {
-                keys_of(fields, out)
-            }
+            Field::Group { fields, .. }
+            | Field::When { fields, .. }
+            | Field::Enabled { fields, .. }
+            | Field::Rows(fields)
+            | Field::Pairs(fields) => keys_of(fields, out),
         }
     }
 }
@@ -2061,7 +2471,11 @@ const TEXTURE_ROWS: &[Field] = &[
 
 /// A Light's rows above its primary properties.
 pub const LIGHT: &[Field] = &[
-    Field::Rgb255 { key: "colour", label: "Colour", default: [255, 255, 255] },
+    Field::Rgb255 {
+        key: "colour",
+        label: "Colour",
+        default: [255, 255, 255],
+    },
     Field::AttachMover,
     Field::FollowPath,
     Field::Rows(TEXTURE_ROWS),
@@ -2179,7 +2593,11 @@ pub const EMISSIVE: &[Field] = &[
 pub use fio_sim::decal_text::{font_name, font_names, font_names_cached, FONTS};
 
 /// The LogicState editor, in a teal box with no title.
-pub const LOGIC_STATE: &[Field] = &[Field::Group { title: "", colour: [0x26, 0xA6, 0x9A], fields: &[Field::KeyValue] }];
+pub const LOGIC_STATE: &[Field] = &[Field::Group {
+    title: "",
+    colour: [0x26, 0xA6, 0x9A],
+    fields: &[Field::KeyValue],
+}];
 
 /// A store's capacity unless it says.
 pub const MAX_PAIRS: i64 = fio_logic::store::MAX_PAIRS as i64;
@@ -2205,10 +2623,26 @@ impl StateOf {
     /// Its name, colour and tooltip.
     pub fn shown(self) -> (&'static str, [u8; 3], &'static str) {
         match self {
-            StateOf::Default => ("default", [0x88, 0x88, 0x88], "A designer default. Nothing has written this during play."),
-            StateOf::Set => ("set", [0x88, 0xFF, 0x88], "Written during play, and equal to the designer default."),
-            StateOf::Changed => ("changed", [0xF0, 0x80, 0x00], "Written during play, and different from the designer default."),
-            StateOf::Runtime => ("runtime", [0x88, 0xAA, 0xFF], "Created during play. This key has no designer default."),
+            StateOf::Default => (
+                "default",
+                [0x88, 0x88, 0x88],
+                "A designer default. Nothing has written this during play.",
+            ),
+            StateOf::Set => (
+                "set",
+                [0x88, 0xFF, 0x88],
+                "Written during play, and equal to the designer default.",
+            ),
+            StateOf::Changed => (
+                "changed",
+                [0xF0, 0x80, 0x00],
+                "Written during play, and different from the designer default.",
+            ),
+            StateOf::Runtime => (
+                "runtime",
+                [0x88, 0xAA, 0xFF],
+                "Created during play. This key has no designer default.",
+            ),
         }
     }
 }
@@ -2228,19 +2662,40 @@ pub struct StateRow {
 pub fn state_rows(p: &Map, live: Option<&fio_logic::values::StateMap>) -> Vec<StateRow> {
     use fio_logic::values::{format_value, load_json_value, type_of};
     let mut rows: Vec<StateRow> = Vec::new();
-    for (k, v) in p.get("initial_data").and_then(Value::as_object).into_iter().flat_map(|d| d.iter()) {
+    for (k, v) in p
+        .get("initial_data")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|d| d.iter())
+    {
         let sv = load_json_value(v);
         let text = format_value(&sv);
-        rows.push(StateRow { key: k.to_string(), kind: type_of(&sv), value: text.clone(), state: StateOf::Default, default: Some(text) });
+        rows.push(StateRow {
+            key: k.to_string(),
+            kind: type_of(&sv),
+            value: text.clone(),
+            state: StateOf::Default,
+            default: Some(text),
+        });
     }
     for (k, v) in live.into_iter().flat_map(|l| l.iter()) {
         let (kind, value) = (type_of(v), format_value(v));
         match rows.iter_mut().find(|r| r.key == *k) {
             Some(r) => {
-                r.state = if r.value == value { StateOf::Set } else { StateOf::Changed };
+                r.state = if r.value == value {
+                    StateOf::Set
+                } else {
+                    StateOf::Changed
+                };
                 (r.kind, r.value) = (kind, value);
             }
-            None => rows.push(StateRow { key: k.to_string(), kind, value, state: StateOf::Runtime, default: None }),
+            None => rows.push(StateRow {
+                key: k.to_string(),
+                kind,
+                value,
+                state: StateOf::Runtime,
+                default: None,
+            }),
         }
     }
     rows.sort_by(|a, b| a.key.cmp(&b.key));
@@ -2274,7 +2729,10 @@ pub fn unused_state_key(existing: &[String]) -> String {
     if !existing.iter().any(|k| k == "new_key") {
         return "new_key".into();
     }
-    (2..).map(|i| format!("new_key_{i}")).find(|k| !existing.contains(k)).unwrap()
+    (2..)
+        .map(|i| format!("new_key_{i}"))
+        .find(|k| !existing.contains(k))
+        .unwrap()
 }
 
 /// A PlayerStart's rows under its Angle.
@@ -2339,12 +2797,17 @@ pub const PLAYER_START: &[Field] = &[
 ];
 
 /// The Sky image presets: (shown, stored).
-pub const SKY_PRESETS: [(&str, &str); 3] =
-    [("None", ""), ("Clouds", "assets/backgrounds/cloudy-sky-panorama.webp"), ("Space", "assets/backgrounds/void-panorama-q80.webp")];
+pub const SKY_PRESETS: [(&str, &str); 3] = [
+    ("None", ""),
+    ("Cloudy sky", "assets/backgrounds/cloudy-sky-panorama.webp"),
+    ("Space", "assets/backgrounds/void-panorama-q80.webp"),
+];
 
 /// `sky_cycle_panel.summary`: one line on a start's sky cycle.
 pub fn sky_cycle_summary(p: &Map) -> String {
-    let Some(v) = fio_editor::sky_cycle_value(p) else { return "None".into() };
+    let Some(v) = fio_editor::sky_cycle_value(p) else {
+        return "None".into();
+    };
     let truth = |v: Option<&Value>, d: bool| match v {
         Some(Value::Bool(b)) => *b,
         Some(Value::Int(i)) => *i != 0,
@@ -2358,11 +2821,17 @@ pub fn sky_cycle_summary(p: &Map) -> String {
     };
     let finite = |v: Option<&Value>| v.and_then(Value::as_f64).filter(|f| f.is_finite());
     let frames: Vec<&Map> = match v.get("keyframes").and_then(Value::as_array) {
-        Some(list) if truth(v.get("enabled"), true) => list.iter().filter_map(|e| e.as_object()).collect(),
+        Some(list) if truth(v.get("enabled"), true) => {
+            list.iter().filter_map(|e| e.as_object()).collect()
+        }
         _ => Vec::new(),
     };
     if frames.is_empty() {
-        return if v.get("enabled") == Some(&Value::Bool(false)) { "Off".into() } else { "Not readable".into() };
+        return if v.get("enabled") == Some(&Value::Bool(false)) {
+            "Off".into()
+        } else {
+            "Not readable".into()
+        };
     }
     let stage = finite(v.get("stage_seconds")).unwrap_or(210.0).max(0.5);
     let looping = truth(v.get("loop"), false);
@@ -2379,8 +2848,19 @@ pub fn sky_cycle_summary(p: &Map) -> String {
         n if looping => n,
         n => n - 1,
     };
-    let seconds: f64 = (0..transitions).map(|i| finite(frames[i].get("seconds")).map(|s| s.max(0.5)).unwrap_or(stage)).sum();
-    format!("{} ({:.1} min, {})", names.join(" > "), seconds / 60.0, if looping { "loops" } else { "then holds" })
+    let seconds: f64 = (0..transitions)
+        .map(|i| {
+            finite(frames[i].get("seconds"))
+                .map(|s| s.max(0.5))
+                .unwrap_or(stage)
+        })
+        .sum();
+    format!(
+        "{} ({:.1} min, {})",
+        names.join(" > "),
+        seconds / 60.0,
+        if looping { "loops" } else { "then holds" }
+    )
 }
 
 /// What `sky_cycle.problems` finds in the text of a cycle: the JSON, its
@@ -2417,7 +2897,10 @@ pub const SHIMMERS_SHOWN: [&str; 3] = ["Off", "Feather", "Rim"];
 pub fn shimmer_of(p: &Map) -> usize {
     match p.get("shimmer") {
         None => 1,
-        Some(Value::Str(s)) => SHIMMERS.iter().position(|c| *c == s.trim().to_lowercase()).unwrap_or(0),
+        Some(Value::Str(s)) => SHIMMERS
+            .iter()
+            .position(|c| *c == s.trim().to_lowercase())
+            .unwrap_or(0),
         Some(Value::Bool(true)) => 1,
         Some(_) => 0,
     }
@@ -2427,10 +2910,20 @@ pub fn shimmer_of(p: &Map) -> usize {
 /// to be made): the rows of every portal linked to it, in things order.
 pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> Vec<usize> {
     let t = &world.things;
-    let portals: Vec<usize> = (0..t.len()).filter(|&r| crate::props::token(&t.kind[r]) == "portal").collect();
-    let Some(me) = portals.iter().position(|&r| r == row) else { return vec![row] };
+    let portals: Vec<usize> = (0..t.len())
+        .filter(|&r| crate::props::token(&t.kind[r]) == "portal")
+        .collect();
+    let Some(me) = portals.iter().position(|&r| r == row) else {
+        return vec![row];
+    };
     let name = |r: usize| t.props[r].get("name").map(py_str).unwrap_or_default();
-    let target_of = |r: usize| if r == row { target.to_string() } else { text_of(&t.props[r], "portal_target", "") };
+    let target_of = |r: usize| {
+        if r == row {
+            target.to_string()
+        } else {
+            text_of(&t.props[r], "portal_target", "")
+        }
+    };
     let mut seen = vec![false; portals.len()];
     seen[me] = true;
     let mut stack = vec![me];
@@ -2440,29 +2933,42 @@ pub fn portal_group_with(world: &fio_world::World, row: usize, target: &str) -> 
             if j == i || seen[j] {
                 continue;
             }
-            let linked = (!ti.is_empty() && name(o) == ti) || (!ni.is_empty() && target_of(o) == ni);
+            let linked =
+                (!ti.is_empty() && name(o) == ti) || (!ni.is_empty() && target_of(o) == ni);
             if linked {
                 seen[j] = true;
                 stack.push(j);
             }
         }
     }
-    portals.iter().enumerate().filter(|(i, _)| seen[*i]).map(|(_, &r)| r).collect()
+    portals
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| seen[*i])
+        .map(|(_, &r)| r)
+        .collect()
 }
 
 /// The rows an entity's page draws above its primary properties (Python
 /// builds these before `_iterate_thing_properties`).
 /// `PROP_COLLISION_CHOICES`: a plain Prop's Collision, and the shape each
 /// saves (`None`: Off, `no_collision` alone).
-pub const PROP_COLLISION_CHOICES: [(&str, Option<&str>); 4] =
-    [("Off", None), ("AABB", Some("aabb")), ("Mesh", Some("mesh")), ("Simplified", Some("simple"))];
+pub const PROP_COLLISION_CHOICES: [(&str, Option<&str>); 4] = [
+    ("Off", None),
+    ("AABB", Some("aabb")),
+    ("Mesh", Some("mesh")),
+    ("Simplified", Some("simple")),
+];
 
 /// `_prop_collision_label(props)`.
 pub fn prop_collision_label(p: &Map) -> &'static str {
     if flag(p, "no_collision", false) {
         return "Off";
     }
-    match text_of(p, "collision_shape", "mesh").to_lowercase().as_str() {
+    match text_of(p, "collision_shape", "mesh")
+        .to_lowercase()
+        .as_str()
+    {
         "mesh" => "Mesh",
         "simple" => "Simplified",
         _ => "AABB",
@@ -2471,7 +2977,9 @@ pub fn prop_collision_label(p: &Map) -> &'static str {
 
 /// `on_collision(label)`: the keys of that choice (one undo step).
 pub fn set_prop_collision(p: &mut Map, label: &str) {
-    let Some((_, shape)) = PROP_COLLISION_CHOICES.iter().find(|(l, _)| *l == label) else { return };
+    let Some((_, shape)) = PROP_COLLISION_CHOICES.iter().find(|(l, _)| *l == label) else {
+        return;
+    };
     set_thing(p, "no_collision", Value::Bool(shape.is_none()));
     if let Some(shape) = shape {
         set_thing(p, "collision_shape", Value::Str((*shape).into()));
@@ -2485,15 +2993,22 @@ pub fn is_billboard(p: &Map) -> bool {
 
 /// `_shows_animation_tab`: a Prop showing a model.
 pub fn shows_animation_tab(p: &Map) -> bool {
-    text_of(p, "render_mode", "model").to_lowercase() == "model" && p.get("model_path").is_some_and(Value::truthy)
+    text_of(p, "render_mode", "model").to_lowercase() == "model"
+        && p.get("model_path").is_some_and(Value::truthy)
 }
 
 /// `set_representation(label)`: Model gives a Prop with no mesh the Oil
 /// Barrel (its whole preset); Sprite restores its resolved sprite (a
 /// collectible's own) at 32 x 32.
 pub fn set_representation(p: &mut Map, model: bool) {
-    use fio_entities::prop::{collect_sprite_path, model_settings, DEFAULT_MODEL_PATH, PICKUP_SPRITE};
-    set_thing(p, "render_mode", Value::Str(if model { "model" } else { "billboard" }.into()));
+    use fio_entities::prop::{
+        collect_sprite_path, model_settings, DEFAULT_MODEL_PATH, PICKUP_SPRITE,
+    };
+    set_thing(
+        p,
+        "render_mode",
+        Value::Str(if model { "model" } else { "billboard" }.into()),
+    );
     if model {
         if !p.get("model_path").is_some_and(Value::truthy) {
             for (k, v) in model_settings(DEFAULT_MODEL_PATH).unwrap_or_default() {
@@ -2504,7 +3019,9 @@ pub fn set_representation(p: &mut Map, model: bool) {
         let sprite = if p.get("collect_enabled").is_some_and(Value::truthy) {
             collect_sprite_path(p)
         } else {
-            p.get("sprite_path").cloned().unwrap_or_else(|| Value::Str(PICKUP_SPRITE.into()))
+            p.get("sprite_path")
+                .cloned()
+                .unwrap_or_else(|| Value::Str(PICKUP_SPRITE.into()))
         };
         set_thing(p, "sprite_path", sprite);
         set_thing(p, "sprite_size", floats2([32.0, 32.0]));
@@ -2533,14 +3050,17 @@ pub fn sprite_size(p: &Map) -> [f64; 2] {
         _ => None,
     };
     match p.get("sprite_size") {
-        Some(Value::Array(a)) if a.len() >= 2 => [num(&a[0]).unwrap_or(32.0), num(&a[1]).unwrap_or(32.0)],
+        Some(Value::Array(a)) if a.len() >= 2 => {
+            [num(&a[0]).unwrap_or(32.0), num(&a[1]).unwrap_or(32.0)]
+        }
         _ => [32.0, 32.0],
     }
 }
 
 /// `choose(model_path)`: the model and the settings it brings.
 pub fn choose_model(p: &mut Map, path: &str) {
-    let mut settings = fio_entities::prop::model_settings(path).unwrap_or_else(|| vec![("model_path", Value::Null)]);
+    let mut settings = fio_entities::prop::model_settings(path)
+        .unwrap_or_else(|| vec![("model_path", Value::Null)]);
     for (k, v) in settings.iter_mut() {
         if *k == "model_path" {
             *v = Value::Str(path.into());
@@ -2556,7 +3076,11 @@ pub fn choose_model(p: &mut Map, path: &str) {
 pub fn model_presets(model_path: &str) -> (Vec<String>, usize) {
     use fio_entities::prop::{model_preset_name, MODEL_PRESETS};
     let mut names: Vec<String> = MODEL_PRESETS.iter().map(|(n, _)| n.to_string()).collect();
-    let preset = if model_path.is_empty() { Some("Oil Barrel") } else { model_preset_name(model_path) };
+    let preset = if model_path.is_empty() {
+        Some("Oil Barrel")
+    } else {
+        model_preset_name(model_path)
+    };
     let at = match preset {
         Some(p) => names.iter().position(|n| n == p).unwrap_or(0),
         None => {
@@ -2572,7 +3096,8 @@ pub fn model_presets(model_path: &str) -> (Vec<String>, usize) {
 /// Collectible and its collection type chooses the sprite.
 pub fn collection_owns_sprite(p: &Map) -> bool {
     let kind = text_of(p, "collect_type", "health").to_lowercase();
-    p.get("collect_enabled").is_some_and(Value::truthy) && fio_entities::prop::COLLECT_TYPES.contains(&kind.as_str())
+    p.get("collect_enabled").is_some_and(Value::truthy)
+        && fio_entities::prop::COLLECT_TYPES.contains(&kind.as_str())
 }
 
 /// The map's item definitions as the Collection rows read them
@@ -2584,7 +3109,13 @@ pub struct Items {
 }
 
 /// `DEFAULT_DEFINITIONS`' names, in `ITEM_IDS` order.
-const ITEM_NAMES: [&str; 5] = ["Pistol", "Shotgun", "Rocket Launcher", "Cigarette", "Wine Glass"];
+const ITEM_NAMES: [&str; 5] = [
+    "Pistol",
+    "Shotgun",
+    "Rocket Launcher",
+    "Cigarette",
+    "Wine Glass",
+];
 
 impl Default for Items {
     fn default() -> Items {
@@ -2602,11 +3133,19 @@ impl Items {
         let mut sprites = Vec::new();
         for (i, id) in ITEM_IDS.iter().enumerate() {
             let shipped = Value::Str(format!("assets/sprites/{id}.png"));
-            let own = custom.filter(|_| id.starts_with("custom")).and_then(|m| m.get(id)).and_then(Value::as_object);
+            let own = custom
+                .filter(|_| id.starts_with("custom"))
+                .and_then(|m| m.get(id))
+                .and_then(Value::as_object);
             match own {
                 // `ItemDefinitions.name`: `str(definition.get('name') or item_id)`.
                 Some(d) => {
-                    names.push(d.get("name").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| id.to_string()));
+                    names.push(
+                        d.get("name")
+                            .filter(|v| v.truthy())
+                            .map(py_str)
+                            .unwrap_or_else(|| id.to_string()),
+                    );
                     sprites.push(d.get("world_sprite").cloned());
                 }
                 None => {
@@ -2627,7 +3166,14 @@ impl Items {
             .zip(&self.names)
             .map(|(id, n)| {
                 let twice = self.names.iter().filter(|o| *o == n).count() > 1;
-                (if twice { format!("{n} ({id})") } else { n.clone() }, *id)
+                (
+                    if twice {
+                        format!("{n} ({id})")
+                    } else {
+                        n.clone()
+                    },
+                    *id,
+                )
             })
             .collect()
     }
@@ -2649,12 +3195,17 @@ fn show_item(p: &mut Map, id: &Value, items: &Items) {
 
 /// `_set_prop_key_sprite(collect_key_name)`.
 fn show_key(p: &mut Map, key: &Value) {
-    let path = key.as_str().map(fio_entities::prop::key_sprite_path).unwrap_or(fio_entities::prop::PICKUP_SPRITE);
+    let path = key
+        .as_str()
+        .map(fio_entities::prop::key_sprite_path)
+        .unwrap_or(fio_entities::prop::PICKUP_SPRITE);
     set_thing(p, "sprite_path", Value::Str(path.into()));
 }
 
 fn get_or(p: &Map, key: &str, default: &str) -> Value {
-    p.get(key).cloned().unwrap_or_else(|| Value::Str(default.into()))
+    p.get(key)
+        .cloned()
+        .unwrap_or_else(|| Value::Str(default.into()))
 }
 
 /// `on_prop_collectible_toggled(checked)`: a collectible shows its
@@ -2664,7 +3215,11 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
     use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE};
     set_thing(p, "collect_enabled", Value::Bool(on));
     if on {
-        let raw = p.get("collect_type").filter(|v| v.truthy()).map(py_str).unwrap_or_else(|| "health".into());
+        let raw = p
+            .get("collect_type")
+            .filter(|v| v.truthy())
+            .map(py_str)
+            .unwrap_or_else(|| "health".into());
         match raw.to_lowercase().as_str() {
             "item" => show_item(p, &get_or(p, "collect_item", "gun1"), items),
             "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
@@ -2691,7 +3246,11 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
 pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
     use fio_entities::prop::{AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE};
     let kind = kind.to_lowercase();
-    let kind = if COLLECT_TYPES.contains(&kind.as_str()) { kind } else { "health".into() };
+    let kind = if COLLECT_TYPES.contains(&kind.as_str()) {
+        kind
+    } else {
+        "health".into()
+    };
     set_thing(p, "collect_enabled", Value::Bool(true));
     set_thing(p, "collect_type", Value::Str(kind.clone()));
     set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
@@ -2721,7 +3280,11 @@ pub fn set_collect_item(p: &mut Map, id: &str, items: &Items) {
 }
 
 /// `KEY_NAMES` and the Key combo's labels.
-pub const KEY_LABELS: [(&str, &str); 3] = [("blue_key", "Blue Key"), ("red_key", "Red Key"), ("yellow_key", "Yellow Key")];
+pub const KEY_LABELS: [(&str, &str); 3] = [
+    ("blue_key", "Blue Key"),
+    ("red_key", "Red Key"),
+    ("yellow_key", "Yellow Key"),
+];
 
 /// `on_collect_key_name_changed(collect_key_name)`.
 pub fn set_collect_key(p: &mut Map, key: &str) {
@@ -2784,7 +3347,11 @@ pub fn set_explosive(p: &mut Map, on: bool) -> Vec<&'static str> {
 }
 
 /// The Wreck combo's choices (`wreck_names`).
-pub const WRECK_NAMES: [(&str, &str); 3] = [("pieces", "Pieces"), ("husk", "Husk stays"), ("launched", "Husk launched")];
+pub const WRECK_NAMES: [(&str, &str); 3] = [
+    ("pieces", "Pieces"),
+    ("husk", "Husk stays"),
+    ("launched", "Husk launched"),
+];
 /// The Fuse combo's choices (`fuse_names`).
 pub const FUSE_NAMES: [(&str, &str); 2] = [("fixed", "Fixed"), ("damage", "Damage speeds it up")];
 
@@ -2861,9 +3428,16 @@ fn is_prop_type(ty: &str) -> bool {
 /// (`collection`); a prop_physics collides as Simplified whatever it is
 /// given, and its mass goes with its scale. `component`: only that element
 /// of the list was typed; `p` keeps the rest of its own.
-pub fn share(p: &mut Map, key: &str, value: &Value, component: Option<usize>, collection: bool) -> bool {
+pub fn share(
+    p: &mut Map,
+    key: &str,
+    value: &Value,
+    component: Option<usize>,
+    collection: bool,
+) -> bool {
     use fio_entities::prop::{is_physics_setting, PROP_PHYSICS_TYPE};
-    if crate::props::PER_OBJECT_KEYS.contains(&key) || key.starts_with('_') || !p.contains_key(key) {
+    if crate::props::PER_OBJECT_KEYS.contains(&key) || key.starts_with('_') || !p.contains_key(key)
+    {
         return false;
     }
     let ty = text_of(p, "type", "");
@@ -2919,10 +3493,22 @@ pub const PROP: &[Field] = &[
         cond: Cond::Isnt("render_mode", "billboard", "model"),
         fields: &[
             Field::ModelPreset,
-            Field::When { cond: Cond::OilBarrel, fields: &[Field::BarrelVariant] },
-            Field::Vector { key: "scale", label: "Scale" },
-            Field::Vector { key: "rotation", label: "Rotation" },
-            Field::Tint { key: "tint", tip: "Multiplies the model's colour. White leaves it as it is." },
+            Field::When {
+                cond: Cond::OilBarrel,
+                fields: &[Field::BarrelVariant],
+            },
+            Field::Vector {
+                key: "scale",
+                label: "Scale",
+            },
+            Field::Vector {
+                key: "rotation",
+                label: "Rotation",
+            },
+            Field::Tint {
+                key: "tint",
+                tip: "Multiplies the model's colour. White leaves it as it is.",
+            },
         ],
     },
     // `_refresh_prop_collection_appearance` has the last word on Sprite
@@ -2932,17 +3518,30 @@ pub const PROP: &[Field] = &[
         cond: Cond::Isnt("render_mode", "model", "billboard"),
         fields: &[Field::When {
             cond: Cond::OwnSprite,
-            fields: &[Field::File { key: "sprite_path", label: "Sprite Path", dir: "assets/sprites", exts: &["png", "jpg", "jpeg", "bmp"] }],
+            fields: &[Field::File {
+                key: "sprite_path",
+                label: "Sprite Path",
+                dir: "assets/sprites",
+                exts: &["png", "jpg", "jpeg", "bmp"],
+            }],
         }],
     },
-    Field::When { cond: Cond::Is("render_mode", "billboard", "model"), fields: &[Field::SpriteSize] },
+    Field::When {
+        cond: Cond::Is("render_mode", "billboard", "model"),
+        fields: &[Field::SpriteSize],
+    },
     Field::Hint("Use the I/O tab for advanced targeting"),
 ];
 
 /// A plain Prop's Collision tab.
 pub const PROP_COLLISION: &[Field] = &[Field::Section {
     title: "Collision",
-    fields: &[Field::PropCollision, Field::CollisionShow, Field::CollisionStatus, Field::CollisionButtons],
+    fields: &[
+        Field::PropCollision,
+        Field::CollisionShow,
+        Field::CollisionStatus,
+        Field::CollisionButtons,
+    ],
 }];
 
 /// `_build_collect_ui`: a prop_physics's Interaction, then its Collection
@@ -3016,8 +3615,13 @@ const EYE_TIP: &str = "Show the blast radius in the 2D views";
 const PUSH_TIP: &str = "How hard the blast pushes at its centre, falling to nothing at the radius. Monsters, the player and props with Physics on are shoved away; a prop with Physics off is never moved, nor is any when physics is off in Settings. 0: no push.";
 const DAMAGE_TIP: &str = "Damage dealt to everything within the radius that the blast can see (walls stop it): the player, monsters, explosive props. 0: none.";
 
-const EFFECT_TYPES: &[(&str, &str)] =
-    &[("FIRE", "FIRE"), ("ORB", "ORB"), ("EXPLOSION", "EXPLOSION"), ("CUSTOM", "CUSTOM"), ("PARTICLES", "PARTICLES")];
+const EFFECT_TYPES: &[(&str, &str)] = &[
+    ("FIRE", "FIRE"),
+    ("ORB", "ORB"),
+    ("EXPLOSION", "EXPLOSION"),
+    ("CUSTOM", "CUSTOM"),
+    ("PARTICLES", "PARTICLES"),
+];
 const EFFECT_FIRES: &[(&str, &str)] = &[
     (FIRE_VARIANTS[0].1, FIRE_VARIANTS[0].0),
     (FIRE_VARIANTS[1].1, FIRE_VARIANTS[1].0),
@@ -3032,12 +3636,35 @@ const EFFECT_ORBS: &[(&str, &str)] = &[
     ("assets/textures/effects/orb04.gif", "Orb 04"),
     ("assets/textures/effects/orb05.gif", "Orb 05"),
 ];
-const EMITTERS: &[(&str, &str)] =
-    &[("NONE", "NONE"), ("SMOKE", "SMOKE"), ("STEAM", "STEAM"), ("SPARKS", "SPARKS"), ("SPLASH", "SPLASH"), ("MIST", "MIST")];
+const EMITTERS: &[(&str, &str)] = &[
+    ("NONE", "NONE"),
+    ("SMOKE", "SMOKE"),
+    ("STEAM", "STEAM"),
+    ("SPARKS", "SPARKS"),
+    ("SPLASH", "SPLASH"),
+    ("MIST", "MIST"),
+];
 
 /// A slider over hundredths (`add_scaled_slider`).
-const fn hundredths(key: &'static str, label: &'static str, lo: i64, hi: i64, default: f64, decimals: usize, tip: &'static str) -> Field {
-    Field::Slider { key, label, lo, hi, scale: 100.0, default, decimals, tip }
+const fn hundredths(
+    key: &'static str,
+    label: &'static str,
+    lo: i64,
+    hi: i64,
+    default: f64,
+    decimals: usize,
+    tip: &'static str,
+) -> Field {
+    Field::Slider {
+        key,
+        label,
+        lo,
+        hi,
+        scale: 100.0,
+        default,
+        decimals,
+        tip,
+    }
 }
 
 const fn returns(label: &'static str) -> Field {
@@ -3173,22 +3800,40 @@ pub fn start_names(root: &std::path::Path, target_map: &str) -> Vec<String> {
     use std::sync::Mutex;
     type Kept = Option<(std::path::PathBuf, std::time::SystemTime, Vec<String>)>;
     static KEPT: Mutex<Kept> = Mutex::new(None);
-    let Some(path) = fio_sim::io_host::map_path(target_map).map(|p| fio_format::user_files::join(root, p)) else { return Vec::new() };
-    let Some((_, Some(when))) = fio_format::pack_maps::size_and_time(&path) else { return Vec::new() };
+    let Some(path) =
+        fio_sim::io_host::map_path(target_map).map(|p| fio_format::user_files::join(root, p))
+    else {
+        return Vec::new();
+    };
+    let Some((_, Some(when))) = fio_format::pack_maps::size_and_time(&path) else {
+        return Vec::new();
+    };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, _, names)) = kept.as_ref().filter(|(p, w, _)| *p == path && *w == when) {
         return names.clone();
     }
-    let names = fio_format::pack_maps::read(&path).ok().and_then(|b| fio_json::parse_bytes(&b).ok()).map(|doc| starts_in(&doc)).unwrap_or_default();
+    let names = fio_format::pack_maps::read(&path)
+        .ok()
+        .and_then(|b| fio_json::parse_bytes(&b).ok())
+        .map(|doc| starts_in(&doc))
+        .unwrap_or_default();
     *kept = Some((path, when, names.clone()));
     names
 }
 
 fn starts_in(doc: &Value) -> Vec<String> {
-    let things = doc.get("things").and_then(Value::as_array).map(|a| a.as_slice()).unwrap_or(&[]);
+    let things = doc
+        .get("things")
+        .and_then(Value::as_array)
+        .map(|a| a.as_slice())
+        .unwrap_or(&[]);
     let mut starts: Vec<((u8, i64, usize), &Map)> = things
         .iter()
-        .filter(|t| t.get("type").and_then(Value::as_str).is_some_and(|k| k.eq_ignore_ascii_case("playerstart")))
+        .filter(|t| {
+            t.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|k| k.eq_ignore_ascii_case("playerstart"))
+        })
         .filter_map(|t| t.get("properties").and_then(Value::as_object))
         .enumerate()
         .map(|(i, p)| match p.get("creation_index") {
@@ -3198,13 +3843,20 @@ fn starts_in(doc: &Value) -> Vec<String> {
         .collect();
     starts.sort_by_key(|(k, _)| *k);
     // The primary, else the first made, leads.
-    if let Some(i) = starts.iter().position(|(_, p)| p.get("primary") == Some(&Value::Bool(true))) {
+    if let Some(i) = starts
+        .iter()
+        .position(|(_, p)| p.get("primary") == Some(&Value::Bool(true)))
+    {
         let primary = starts.remove(i);
         starts.insert(0, primary);
     }
     let mut names: Vec<String> = Vec::new();
     for (_, p) in starts {
-        if let Some(n) = p.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+        if let Some(n) = p
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+        {
             if !names.iter().any(|m| m == n) {
                 names.push(n.to_string());
             }
@@ -3213,8 +3865,27 @@ fn starts_in(doc: &Value) -> Vec<String> {
     names
 }
 
-const fn whole(key: &'static str, label: &'static str, max: f64, suffix: &'static str, default: f64, store: Store, tip: &'static str) -> Field {
-    Field::Spin { key, label, min: 0.0, max, step: 1.0, decimals: 0, suffix, default, store, tip }
+const fn whole(
+    key: &'static str,
+    label: &'static str,
+    max: f64,
+    suffix: &'static str,
+    default: f64,
+    store: Store,
+    tip: &'static str,
+) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max,
+        step: 1.0,
+        decimals: 0,
+        suffix,
+        default,
+        store,
+        tip,
+    }
 }
 
 /// `_build_explosive_ui`: Explodes, and while it is ticked the Explosive
@@ -3356,10 +4027,33 @@ pub const EXPLOSIVE: &[Field] = &[
 /// A prop_physics's General rows (`_create_thing_properties_tab`):
 /// Interaction and Collection first, above Representation; Explodes after
 /// the I/O note.
-pub const PROP_PHYSICS: &[Field] = &[Field::Rows(COLLECT), Field::Rows(PROP), Field::Rows(EXPLOSIVE)];
+pub const PROP_PHYSICS: &[Field] = &[
+    Field::Rows(COLLECT),
+    Field::Rows(PROP),
+    Field::Rows(EXPLOSIVE),
+];
 
-const fn unit(key: &'static str, label: &'static str, max: f64, decimals: usize, step: f64, default: f64, tip: &'static str) -> Field {
-    Field::Spin { key, label, min: 0.0, max, step, decimals, suffix: "", default, store: Store::Float, tip }
+const fn unit(
+    key: &'static str,
+    label: &'static str,
+    max: f64,
+    decimals: usize,
+    step: f64,
+    default: f64,
+    tip: &'static str,
+) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max,
+        step,
+        decimals,
+        suffix: "",
+        default,
+        store: Store::Float,
+        tip,
+    }
 }
 
 /// A prop_physics's Physics tab (`_create_prop_physics_tab`,
@@ -3548,7 +4242,13 @@ pub fn thing_before(kind: &str) -> &'static [Field] {
     match class_of(kind) {
         // Awake first of all (Python has it under Damage).
         Class::Monster => &[
-            Field::Check { key: "awake", label: "Awake", default: false, invert: false, tip: "It is awake when Play starts" },
+            Field::Check {
+                key: "awake",
+                label: "Awake",
+                default: false,
+                invert: false,
+                tip: "It is awake when Play starts",
+            },
             Field::MonsterType,
         ],
         Class::Prop => PROP,
@@ -3569,9 +4269,15 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
         (Class::Light, "cookie_texture") => Some(COOKIE),
         (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
-        (Class::Light | Class::LightVolume, key) => crate::light_form::light_row(class_of(kind), key),
-        (Class::Other, "logic_type") if token(kind) == "logicgate" => Some(crate::light_form::LOGIC_TYPE),
-        (Class::Other, "sound_file") if token(kind) == "speaker" => Some(&[Field::Sound { key: "sound_file" }]),
+        (Class::Light | Class::LightVolume, key) => {
+            crate::light_form::light_row(class_of(kind), key)
+        }
+        (Class::Other, "logic_type") if token(kind) == "logicgate" => {
+            Some(crate::light_form::LOGIC_TYPE)
+        }
+        (Class::Other, "sound_file") if token(kind) == "speaker" => {
+            Some(&[Field::Sound { key: "sound_file" }])
+        }
         _ => None,
     }
 }
@@ -3620,6 +4326,22 @@ mod tests {
     /// No class Python has a panel for shows its bare keys: it has its own
     /// fields here, or the rows its class lists. The rest are plugins'
     /// classes, whose keys Python lists bare too.
+    /// The pictures offered as a sky: none is called as the Clouds setting
+    /// is, a map keeps the path it has, and each comes with Fio.
+    #[test]
+    fn the_sky_images_offered_are_fios_own() {
+        let names = SKY_PRESETS.map(|(name, _)| name);
+        assert_eq!(names, ["None", "Cloudy sky", "Space"]);
+        assert_eq!(
+            SKY_PRESETS[1].1,
+            "assets/backgrounds/cloudy-sky-panorama.webp"
+        );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for (name, path) in &SKY_PRESETS[1..] {
+            assert!(root.join(path).is_file(), "{name}: {path}");
+        }
+    }
+
     #[test]
     fn no_class_with_a_panel_shows_bare_keys() {
         use crate::props::{primary_properties, token};
@@ -3627,7 +4349,11 @@ mod tests {
             .map(|c| token(&c.token))
             // What a map's unknown type is held as: its keys are all there is.
             .filter(|t| !t.contains("unresolved"))
-            .filter(|t| thing_groups(t).is_empty() && thing_before(t).is_empty() && primary_properties(t).is_empty())
+            .filter(|t| {
+                thing_groups(t).is_empty()
+                    && thing_before(t).is_empty()
+                    && primary_properties(t).is_empty()
+            })
             .collect();
         assert_eq!(bare, [""; 0]);
     }
@@ -3643,18 +4369,40 @@ mod tests {
     #[test]
     fn an_effects_type_brings_its_size_light_and_emitter() {
         let s = |t: &str| Value::Str(t.into());
-        let mut p = map(&[("type", s("effect")), ("effect_type", s("FIRE")), ("lifetime", Value::Float(0.01))]);
+        let mut p = map(&[
+            ("type", s("effect")),
+            ("effect_type", s("FIRE")),
+            ("lifetime", Value::Float(0.01)),
+        ]);
         set_thing(&mut p, "effect_type", s("PARTICLES"));
-        assert_eq!((p.get("height"), p.get("light_enabled"), p.get("emitter")), (Some(&Value::Float(8.0)), Some(&Value::Bool(false)), Some(&s("SMOKE"))));
+        assert_eq!(
+            (p.get("height"), p.get("light_enabled"), p.get("emitter")),
+            (
+                Some(&Value::Float(8.0)),
+                Some(&Value::Bool(false)),
+                Some(&s("SMOKE"))
+            )
+        );
         // An emitter of its own stays.
         set_thing(&mut p, "effect_type", s("EXPLOSION"));
-        assert_eq!((p.get("lifetime"), p.get("emitter")), (Some(&Value::Float(0.5)), Some(&s("SMOKE"))));
+        assert_eq!(
+            (p.get("lifetime"), p.get("emitter")),
+            (Some(&Value::Float(0.5)), Some(&s("SMOKE")))
+        );
         set_thing(&mut p, "explosion_volume", Value::Float(0.0));
         assert_eq!(p.get("silent"), Some(&Value::Bool(true)));
         // Every authored key has a row: none is lost with the flat list.
         let mut keys = Vec::new();
         keys_of(EFFECT, &mut keys);
-        for k in ["custom_gif", "custom_loop", "orb_texture", "emitter_tint", "light_colour", "return_after_explosion", "heat_haze"] {
+        for k in [
+            "custom_gif",
+            "custom_loop",
+            "orb_texture",
+            "emitter_tint",
+            "light_colour",
+            "return_after_explosion",
+            "heat_haze",
+        ] {
             assert!(keys.contains(&k), "{k}");
         }
     }
@@ -3687,7 +4435,10 @@ mod tests {
     #[test]
     fn props_detection_turns_damage_off_and_greys_it() {
         let mut b = map(&[("hurt", Value::Bool(true))]);
-        let both = Value::Array(vec![Value::Str("player".into()), Value::Str("props".into())]);
+        let both = Value::Array(vec![
+            Value::Str("player".into()),
+            Value::Str("props".into()),
+        ]);
         assert!(Cond::Lacks("trigger_filters", &["player"], "props").holds(&b));
         set(&mut b, "trigger_filters", both).unwrap();
         assert_eq!(b.get("hurt"), Some(&Value::Bool(false)));
@@ -3698,7 +4449,11 @@ mod tests {
     fn unticking_props_restores_hurts_on_contact() {
         let list = |a: &[&str]| Value::Array(a.iter().map(|s| Value::Str((*s).into())).collect());
         for hurt in [true, false] {
-            let mut b = map(&[("hurt", Value::Bool(hurt)), ("hurt_amount", Value::Int(5)), ("trigger_filters", list(&["player"]))]);
+            let mut b = map(&[
+                ("hurt", Value::Bool(hurt)),
+                ("hurt_amount", Value::Int(5)),
+                ("trigger_filters", list(&["player"])),
+            ]);
             let (was, mut before) = (b.clone(), None);
             set_trigger_filters(&mut b, list(&["player", "props"]), &mut before);
             assert_eq!(b.get("hurt"), Some(&Value::Bool(false)));
@@ -3715,7 +4470,11 @@ mod tests {
         for (stored, _) in SPAWN_TYPES {
             assert!(reg.entity_types().iter().any(|t| t == stored), "{stored}");
         }
-        let missing: Vec<_> = reg.entity_types().iter().filter(|t| !t.starts_with("Deathmatch") && !SPAWN_TYPES.iter().any(|(s, _)| s == t)).collect();
+        let missing: Vec<_> = reg
+            .entity_types()
+            .iter()
+            .filter(|t| !t.starts_with("Deathmatch") && !SPAWN_TYPES.iter().any(|(s, _)| s == t))
+            .collect();
         assert!(missing.is_empty(), "{missing:?}");
     }
 
@@ -3732,7 +4491,10 @@ mod tests {
     fn a_key_door_gets_the_default_key_and_a_rotating_mover_stops_travelling() {
         let mut b = Map::new();
         set(&mut b, "door_needs_key", Value::Bool(true)).unwrap();
-        assert_eq!(b.get("door_key_name").and_then(Value::as_str), Some(DEFAULT_KEY_NAME));
+        assert_eq!(
+            b.get("door_key_name").and_then(Value::as_str),
+            Some(DEFAULT_KEY_NAME)
+        );
         set(&mut b, "rotate", Value::Bool(true)).unwrap();
         assert_eq!(vec3(&b, "direction", [9.0; 3]), [0.0, 0.0, 0.0]);
         set(&mut b, "rotate", Value::Bool(false)).unwrap();
@@ -3756,7 +4518,10 @@ mod tests {
 
     #[test]
     fn a_monster_type_brings_its_sprite_size_and_no_patrol_no_target() {
-        let mut p = map(&[("patrol", Value::Bool(true)), ("patrol_target", Value::Str("PathNode_2".into()))]);
+        let mut p = map(&[
+            ("patrol", Value::Bool(true)),
+            ("patrol_target", Value::Str("PathNode_2".into())),
+        ]);
         set_thing(&mut p, "monster_type", Value::Str("flying".into()));
         assert_eq!(p.get("sprite_width"), Some(&Value::Int(160)));
         assert_eq!(p.get("sprite_height"), Some(&Value::Int(160)));
@@ -3769,7 +4534,13 @@ mod tests {
     fn every_group_key_is_one_the_skip_rules_take_off_the_rows() {
         // Python's _iterate_thing_properties skips what the groups edit, so
         // no key shows twice.
-        for kind in ["monster", "path_node", "logic_camera", "shake", "logic_spawner"] {
+        for kind in [
+            "monster",
+            "path_node",
+            "logic_camera",
+            "shake",
+            "logic_spawner",
+        ] {
             let mut keys = Vec::new();
             keys_of(thing_groups(kind), &mut keys);
             assert!(!keys.is_empty(), "{kind}");
@@ -3778,7 +4549,9 @@ mod tests {
                 // A monster's rows are the ones its class lists, and its own
                 // pictures (Customise Sprites) are not among them.
                 let own = ["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"].contains(&k);
-                if own && !crate::props::primary_properties(kind).contains(&k) || matches!(k, "cutscene_file" | "projectile_sprite") {
+                if own && !crate::props::primary_properties(kind).contains(&k)
+                    || matches!(k, "cutscene_file" | "projectile_sprite")
+                {
                     continue;
                 }
                 assert!(crate::props::skipped(class, k), "{kind}: {k}");
@@ -3794,7 +4567,10 @@ mod tests {
     }
     #[test]
     fn a_region_is_stored_unless_it_is_the_whole_picture() {
-        assert_eq!(region_value([0.0, 0.0, 1.0, 1.0]), Value::Str(String::new()));
+        assert_eq!(
+            region_value([0.0, 0.0, 1.0, 1.0]),
+            Value::Str(String::new())
+        );
         let v = region_value([0.5, 0.25, 0.1, 1.0]);
         assert_eq!(region_of(Some(&v)), Some([0.1, 0.25, 0.5, 1.0]));
         assert_eq!(region_of(Some(&Value::Str("x".into()))), None);
@@ -3817,7 +4593,10 @@ mod tests {
 
     #[test]
     fn a_light_colour_reads_as_0_to_255() {
-        let p = map(&[("colour", Value::Array(vec![Value::Int(10), Value::Float(300.0), Value::Int(7)]))]);
+        let p = map(&[(
+            "colour",
+            Value::Array(vec![Value::Int(10), Value::Float(300.0), Value::Int(7)]),
+        )]);
         assert_eq!(rgb255(&p, "colour", [255; 3]), [10, 255, 7]);
         assert_eq!(rgb255(&Map::new(), "colour", [255; 3]), [255; 3]);
     }
@@ -3826,7 +4605,16 @@ mod tests {
     fn a_light_draws_its_dedicated_rows_and_the_rows_leave_them_out() {
         let mut keys = Vec::new();
         keys_of(thing_before("light"), &mut keys);
-        for k in ["colour", "parent_mover", "path_target", "path_speed", "path_start_on", TEXTURE_COLOUR, REGION, GAIN] {
+        for k in [
+            "colour",
+            "parent_mover",
+            "path_target",
+            "path_speed",
+            "path_start_on",
+            TEXTURE_COLOUR,
+            REGION,
+            GAIN,
+        ] {
             assert!(keys.contains(&k), "{k}");
         }
         let primary = crate::props::primary_properties("light");
@@ -3834,15 +4622,29 @@ mod tests {
         assert!(row_fields("light", "cookie_texture").is_some());
         assert!(row_fields("light", "intensity").is_none());
         assert!(matches!(thing_before("decal"), [Field::AttachMover]));
-        assert!(matches!(thing_before("monster"), [Field::Check { key: "awake", .. }, Field::MonsterType]));
+        assert!(matches!(
+            thing_before("monster"),
+            [Field::Check { key: "awake", .. }, Field::MonsterType]
+        ));
     }
 
     #[test]
     fn asset_files_are_project_relative_and_filtered() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let files = asset_files(&root, "assets/textures/cookies", &["png", "jpg", "jpeg", "bmp", "tga"]);
-        assert!(files.iter().any(|f| f == "assets/textures/cookies/Galaxy.jpg"), "{files:?}");
-        assert!(files.iter().all(|f| f.starts_with("assets/textures/cookies/")));
+        let files = asset_files(
+            &root,
+            "assets/textures/cookies",
+            &["png", "jpg", "jpeg", "bmp", "tga"],
+        );
+        assert!(
+            files
+                .iter()
+                .any(|f| f == "assets/textures/cookies/Galaxy.jpg"),
+            "{files:?}"
+        );
+        assert!(files
+            .iter()
+            .all(|f| f.starts_with("assets/textures/cookies/")));
     }
     #[test]
     fn a_portal_group_follows_links_either_way_and_the_edit_about_to_be_made() {
@@ -3866,10 +4668,16 @@ mod tests {
     #[test]
     fn shimmer_reads_as_python_does() {
         assert_eq!(shimmer_of(&Map::new()), 1);
-        assert_eq!(shimmer_of(&map(&[("shimmer", Value::Str(" Rim ".into()))])), 2);
+        assert_eq!(
+            shimmer_of(&map(&[("shimmer", Value::Str(" Rim ".into()))])),
+            2
+        );
         assert_eq!(shimmer_of(&map(&[("shimmer", Value::Bool(true))])), 1);
         assert_eq!(shimmer_of(&map(&[("shimmer", Value::Bool(false))])), 0);
-        assert_eq!(shimmer_of(&map(&[("shimmer", Value::Str("wobble".into()))])), 0);
+        assert_eq!(
+            shimmer_of(&map(&[("shimmer", Value::Str("wobble".into()))])),
+            0
+        );
     }
     #[test]
     fn decal_fonts_are_pythons_then_the_others_by_their_own_names() {
@@ -3879,8 +4687,14 @@ mod tests {
         // VT323-Regular.ttf names itself "VT323"; editor/ fonts are not listed.
         assert!(names.contains(&"VT323".to_string()), "{names:?}");
         assert!(!names.iter().any(|n| n.contains("Mono")), "{names:?}");
-        assert_eq!(font_name(Some(&Value::Str(" hornet display ".into())), &names), "Hornet Display");
-        assert_eq!(font_name(Some(&Value::Str("Comic".into())), &names), "Fio UI");
+        assert_eq!(
+            font_name(Some(&Value::Str(" hornet display ".into())), &names),
+            "Hornet Display"
+        );
+        assert_eq!(
+            font_name(Some(&Value::Str("Comic".into())), &names),
+            "Fio UI"
+        );
         assert_eq!(font_name(None, &names), "Fio UI");
     }
 
@@ -3899,15 +4713,26 @@ mod tests {
         let cycle = fio_json::parse(SKY_CYCLE_TEMPLATE).unwrap();
         let p = map(&[("sky_cycle", cycle.clone())]);
         assert_eq!(sky_cycle_summary(&p), "Day > Evening (3.5 min, then holds)");
-        let text = map(&[("sky_cycle", Value::Str(r#"{"loop": true, "stage_seconds": 30, "keyframes": [{}, {"seconds": 90}]}"#.into()))]);
+        let text = map(&[(
+            "sky_cycle",
+            Value::Str(
+                r#"{"loop": true, "stage_seconds": 30, "keyframes": [{}, {"seconds": 90}]}"#.into(),
+            ),
+        )]);
         assert_eq!(sky_cycle_summary(&text), "1 > 2 (2.0 min, loops)");
-        let off = map(&[("sky_cycle", Value::Str(r#"{"enabled": false, "keyframes": [{}]}"#.into()))]);
+        let off = map(&[(
+            "sky_cycle",
+            Value::Str(r#"{"enabled": false, "keyframes": [{}]}"#.into()),
+        )]);
         assert_eq!(sky_cycle_summary(&off), "Off");
         assert!(sky_cycle_problems(SKY_CYCLE_TEMPLATE).is_empty());
         assert_eq!(sky_cycle_problems(r#"{"keyframes": []}"#).len(), 1);
-        let bad = sky_cycle_problems(r#"{"ease": "fast", "keyframes": [3, {"hd": {"exposure": 1}}]}"#);
+        let bad =
+            sky_cycle_problems(r#"{"ease": "fast", "keyframes": [3, {"hd": {"exposure": 1}}]}"#);
         assert_eq!(bad.len(), 3, "{bad:?}");
-        assert!(sky_cycle_problems("{").first().is_some_and(|p| p.starts_with("Not JSON")));
+        assert!(sky_cycle_problems("{")
+            .first()
+            .is_some_and(|p| p.starts_with("Not JSON")));
         // `classic` and the light entries (`tests/engine/test_sky_cycle.py`).
         let bad = sky_cycle_problems(
             r#"{"keyframes": [{"classic": {"tint": "red"}, "lights": [{"match": "X"}, {"intensity": 1}, {"match": "Y", "colour": [1, 2, 3]}]}]}"#,
@@ -3939,31 +4764,63 @@ mod tests {
     #[test]
     fn a_logic_states_table_writes_back_as_python_does() {
         let mut p = map(&[("capacity", Value::Int(2))]);
-        let rows = vec![("b".to_string(), "5".to_string()), (" ".to_string(), "x".to_string()), ("a".to_string(), "true".to_string()), ("c".to_string(), "x".to_string())];
+        let rows = vec![
+            ("b".to_string(), "5".to_string()),
+            (" ".to_string(), "x".to_string()),
+            ("a".to_string(), "true".to_string()),
+            ("c".to_string(), "x".to_string()),
+        ];
         write_back_kv(&mut p, &rows);
         let data = p.get("initial_data").and_then(Value::as_object).unwrap();
         assert_eq!(data.len(), 2, "capacity");
         assert_eq!(data.get("b"), Some(&Value::Int(5)));
         assert_eq!(data.get("a"), Some(&Value::Bool(true)));
         let shown = state_rows(&p, None);
-        assert_eq!((shown[0].key.as_str(), shown[0].kind, shown[0].value.as_str(), shown[0].state), ("a", "bool", "true", StateOf::Default));
+        assert_eq!(
+            (
+                shown[0].key.as_str(),
+                shown[0].kind,
+                shown[0].value.as_str(),
+                shown[0].state
+            ),
+            ("a", "bool", "true", StateOf::Default)
+        );
         assert_eq!(shown[1].kind, "int");
         // In Play: b as it was, a written, n made.
         let mut live = fio_logic::values::StateMap::new();
         for (k, v) in [("b", "5"), ("a", "false"), ("n", "1")] {
             live.insert(k, fio_logic::values::parse_str(v));
         }
-        let shown: Vec<_> = state_rows(&p, Some(&live)).into_iter().map(|r| (r.key, r.value, r.state, r.default)).collect();
-        let row = |k: &str, v: &str, s, d: Option<&str>| (k.to_string(), v.to_string(), s, d.map(String::from));
-        assert_eq!(shown, [row("a", "false", StateOf::Changed, Some("true")), row("b", "5", StateOf::Set, Some("5")), row("n", "1", StateOf::Runtime, None)]);
-        assert_eq!(unused_state_key(&["new_key".into(), "new_key_2".into()]), "new_key_3");
+        let shown: Vec<_> = state_rows(&p, Some(&live))
+            .into_iter()
+            .map(|r| (r.key, r.value, r.state, r.default))
+            .collect();
+        let row = |k: &str, v: &str, s, d: Option<&str>| {
+            (k.to_string(), v.to_string(), s, d.map(String::from))
+        };
+        assert_eq!(
+            shown,
+            [
+                row("a", "false", StateOf::Changed, Some("true")),
+                row("b", "5", StateOf::Set, Some("5")),
+                row("n", "1", StateOf::Runtime, None)
+            ]
+        );
+        assert_eq!(
+            unused_state_key(&["new_key".into(), "new_key_2".into()]),
+            "new_key_3"
+        );
         assert_eq!(capacity(&Map::new()), MAX_PAIRS);
     }
 
     #[test]
     fn a_props_representation_collision_and_model_follow_python() {
         let s = |t: &str| Value::Str(t.into());
-        let mut p = map(&[("type", s("prop")), ("render_mode", s("billboard")), ("sprite_path", s("assets/sprites/pickup.png"))]);
+        let mut p = map(&[
+            ("type", s("prop")),
+            ("render_mode", s("billboard")),
+            ("sprite_path", s("assets/sprites/pickup.png")),
+        ]);
         // Model with no mesh: the whole Oil Barrel preset, physics left out.
         set_representation(&mut p, true);
         assert_eq!(p.get("render_mode"), Some(&s("model")));
@@ -3975,7 +4832,10 @@ mod tests {
         choose_model(&mut p, "assets/models/ball.obj");
         assert_eq!(p.get("model_path"), Some(&s("assets/models/ball.obj")));
         assert!(p.get("physics_enabled").is_none() && p.get("carry_enabled").is_none());
-        assert_eq!(model_presets("assets/models/ball.obj"), (vec!["Oil Barrel".to_string(), "Ball".to_string()], 1));
+        assert_eq!(
+            model_presets("assets/models/ball.obj"),
+            (vec!["Oil Barrel".to_string(), "Ball".to_string()], 1)
+        );
         assert_eq!(model_presets("assets/models/crate.obj").0[2], "crate.obj");
         // Sprite: its sprite again at 32 x 32.
         set_representation(&mut p, false);
@@ -3986,10 +4846,23 @@ mod tests {
         set_prop_collision(&mut p, "Off");
         assert_eq!(prop_collision_label(&p), "Off");
         set_prop_collision(&mut p, "Simplified");
-        assert_eq!((p.get("no_collision"), prop_collision_label(&p)), (Some(&Value::Bool(false)), "Simplified"));
-        assert_eq!(thing_tabs("prop", &p).iter().map(|t| t.0).collect::<Vec<_>>(), ["Collision"]);
+        assert_eq!(
+            (p.get("no_collision"), prop_collision_label(&p)),
+            (Some(&Value::Bool(false)), "Simplified")
+        );
+        assert_eq!(
+            thing_tabs("prop", &p)
+                .iter()
+                .map(|t| t.0)
+                .collect::<Vec<_>>(),
+            ["Collision"]
+        );
         // A prop_physics always collides as Simplified, and scaling it scales its mass.
-        let mut q = map(&[("type", s("prop_physics")), ("mass", Value::Float(20.0)), ("scale", Value::Array(vec![Value::Int(1); 3]))]);
+        let mut q = map(&[
+            ("type", s("prop_physics")),
+            ("mass", Value::Float(20.0)),
+            ("scale", Value::Array(vec![Value::Int(1); 3])),
+        ]);
         set_thing(&mut q, "collision_shape", s("aabb"));
         assert_eq!(q.get("collision_shape"), Some(&s("simple")));
         set_thing(&mut q, "scale", floats([2.0, 1.0, 1.0]));
@@ -4007,7 +4880,10 @@ mod tests {
             p.insert(k, v);
         }
         p.insert("render_mode", Value::Str("model".into()));
-        p.insert("model_path", Value::Str("assets/models/Oil_Drum_Grey.obj".into()));
+        p.insert(
+            "model_path",
+            Value::Str("assets/models/Oil_Drum_Grey.obj".into()),
+        );
         p.insert("collect_type", Value::Str("item".into()));
         p
     }
@@ -4032,8 +4908,16 @@ mod tests {
         assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/gun3.png")));
         set_collect_type(&mut p, "ammo", &items);
         assert_eq!(
-            (p.get("collect_value"), p.get("sprite_path"), p.get("collect_activation")),
-            (Some(&Value::Int(8)), Some(&s("assets/sprites/ammo.png")), Some(&s("walk_over")))
+            (
+                p.get("collect_value"),
+                p.get("sprite_path"),
+                p.get("collect_activation")
+            ),
+            (
+                Some(&Value::Int(8)),
+                Some(&s("assets/sprites/ammo.png")),
+                Some(&s("walk_over"))
+            )
         );
         set_collect_type(&mut p, "key", &items);
         assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/bluekey.png")));
@@ -4044,11 +4928,17 @@ mod tests {
         choose_collect_sprite(&mut p, "assets/sprites/heart.png");
         assert_eq!(collect_sprite_shown(&p), "assets/sprites/heart.png");
         clear_collect_sprite(&mut p, &items);
-        assert_eq!((p.get("collect_custom_sprite"), p.get("sprite_path")), (Some(&s("")), Some(&s("assets/sprites/health.png"))));
+        assert_eq!(
+            (p.get("collect_custom_sprite"), p.get("sprite_path")),
+            (Some(&s("")), Some(&s("assets/sprites/health.png")))
+        );
         // No longer collectible: a model again, the one it had.
         set_collectible(&mut p, false, &items);
         assert_eq!(p.get("render_mode"), Some(&s("model")));
-        assert_eq!(p.get("model_path"), Some(&s("assets/models/Oil_Drum_Grey.obj")));
+        assert_eq!(
+            p.get("model_path"),
+            Some(&s("assets/models/Oil_Drum_Grey.obj"))
+        );
         // A float setting stays a float.
         set_thing(&mut p, "collect_respawn_time", Value::Int(5));
         assert_eq!(p.get("collect_respawn_time"), Some(&Value::Float(5.0)));
@@ -4058,15 +4948,33 @@ mod tests {
     fn item_names_are_the_maps_and_told_apart_by_id() {
         let items = Items::default();
         assert_eq!(items.choices()[0], ("Pistol".to_string(), "gun1"));
-        let doc = fio_json::parse(r#"{"custom1": {"name": "Pistol", "world_sprite": ""}, "custom2": {"kind": "pickup"}}"#).unwrap();
+        let doc = fio_json::parse(
+            r#"{"custom1": {"name": "Pistol", "world_sprite": ""}, "custom2": {"kind": "pickup"}}"#,
+        )
+        .unwrap();
         let items = Items::of(Some(&doc));
         let labels: Vec<String> = items.choices().into_iter().map(|(l, _)| l).collect();
-        assert_eq!(labels, ["Pistol (gun1)", "Shotgun", "Rocket Launcher", "Pistol (custom1)", "custom2"]);
+        assert_eq!(
+            labels,
+            [
+                "Pistol (gun1)",
+                "Shotgun",
+                "Rocket Launcher",
+                "Pistol (custom1)",
+                "custom2"
+            ]
+        );
         // A custom item with no world sprite leaves the Prop's sprite be.
         let mut p = barrel();
-        p.insert("sprite_path", Value::Str("assets/sprites/pickup.png".into()));
+        p.insert(
+            "sprite_path",
+            Value::Str("assets/sprites/pickup.png".into()),
+        );
         set_collect_item(&mut p, "custom1", &items);
-        assert_eq!(p.get("sprite_path").and_then(Value::as_str), Some("assets/sprites/pickup.png"));
+        assert_eq!(
+            p.get("sprite_path").and_then(Value::as_str),
+            Some("assets/sprites/pickup.png")
+        );
     }
 
     #[test]
@@ -4079,7 +4987,11 @@ mod tests {
         assert_eq!(p.get("explosive"), Some(&Value::Bool(true)));
         // What it had stays; the rest is written out, an old leaves_husk as wreck.
         assert_eq!(p.get("burn_time"), Some(&Value::Float(0.0)));
-        assert!(!own.contains(&"burn_time") && own.contains(&"explosive_health") && own.contains(&"wreck"));
+        assert!(
+            !own.contains(&"burn_time")
+                && own.contains(&"explosive_health")
+                && own.contains(&"wreck")
+        );
         assert_eq!(p.get("explosive_health"), Some(&Value::Int(20)));
         assert_eq!(p.get("wreck").and_then(Value::as_str), Some("launched"));
         assert!(!p.contains_key("leaves_husk"));
@@ -4096,7 +5008,10 @@ mod tests {
         let mut p = barrel();
         p.insert("no_collision", Value::Bool(true));
         set_topples(&mut p, true);
-        assert_eq!((p.get("topples"), p.get("no_collision")), (Some(&Value::Bool(true)), Some(&Value::Bool(false))));
+        assert_eq!(
+            (p.get("topples"), p.get("no_collision")),
+            (Some(&Value::Bool(true)), Some(&Value::Bool(false)))
+        );
         p.insert("no_collision", Value::Bool(true));
         set_topples(&mut p, false);
         assert_eq!(p.get("no_collision"), Some(&Value::Bool(true)));
@@ -4115,14 +5030,44 @@ mod tests {
         let (mut general, mut ai) = (Vec::new(), Vec::new());
         keys_of(thing_groups("monster"), &mut general);
         keys_of(tabs[0].1, &mut ai);
-        for k in ["sight", "can_hear", "team", "non_hostile", "patrol", "patrol_mode", "portal_aware", "triggered", "wake_on_sight", "dead"] {
+        for k in [
+            "sight",
+            "can_hear",
+            "team",
+            "non_hostile",
+            "patrol",
+            "patrol_mode",
+            "portal_aware",
+            "triggered",
+            "wake_on_sight",
+            "dead",
+        ] {
             assert!(ai.contains(&k), "{k}");
         }
-        assert!(matches!(thing_before("monster")[0], Field::Check { key: "awake", .. }), "Awake is at the top");
-        for k in ["limited_ammo", "ammo", "takes_health", "takes_ammo", "seeks_pickups", "inventory_enabled", "uses_weapons", "takes_keys", "drops_items"] {
+        assert!(
+            matches!(
+                thing_before("monster")[0],
+                Field::Check { key: "awake", .. }
+            ),
+            "Awake is at the top"
+        );
+        for k in [
+            "limited_ammo",
+            "ammo",
+            "takes_health",
+            "takes_ammo",
+            "seeks_pickups",
+            "inventory_enabled",
+            "uses_weapons",
+            "takes_keys",
+            "drops_items",
+        ] {
             assert!(ai.contains(&k), "{k}");
         }
-        assert!(general.contains(&"projectile_sprite") && general.iter().all(|k| !ai.contains(k)), "{general:?}");
+        assert!(
+            general.contains(&"projectile_sprite") && general.iter().all(|k| !ai.contains(k)),
+            "{general:?}"
+        );
     }
 
     #[test]
@@ -4132,17 +5077,30 @@ mod tests {
         assert_eq!(tabs, ["Physics", "Animation"]);
         // The Collection rows come first. Compared by keys: a `const`
         // slice has no one address, so `ptr::eq` is up to the compiler.
-        let Field::Rows(first) = thing_before("prop_physics")[0] else { panic!("Collection rows first") };
+        let Field::Rows(first) = thing_before("prop_physics")[0] else {
+            panic!("Collection rows first")
+        };
         let (mut got, mut want) = (Vec::new(), Vec::new());
         keys_of(first, &mut got);
         keys_of(COLLECT, &mut want);
         assert_eq!(got, want);
         assert!(matches!(thing_before("prop")[0], Field::Representation));
-        assert!(!crate::props::has_unported_groups(crate::props::Class::PropPhysics));
+        assert!(!crate::props::has_unported_groups(
+            crate::props::Class::PropPhysics
+        ));
         let mut keys = Vec::new();
         keys_of(PROP_PHYSICS, &mut keys);
         keys_of(PROP_PHYSICS_TAB, &mut keys);
-        for k in ["collect_enabled", "collect_type", "collect_value", "explosive", "wreck", "mass", "topples", "collision_size"] {
+        for k in [
+            "collect_enabled",
+            "collect_type",
+            "collect_value",
+            "explosive",
+            "wreck",
+            "mass",
+            "topples",
+            "collision_size",
+        ] {
             assert!(keys.contains(&k), "{k}");
         }
         // The tooltips' 200 kg is engine.physics.rules.HEAVY_MASS.
@@ -4162,29 +5120,72 @@ mod tests {
         assert!(!share(&mut plain, "mass", &Value::Float(50.0), None, false));
         assert_eq!(plain.get("mass"), Some(&Value::Float(20.0)));
         // The sprite a collection choice shows does not either; another sprite does.
-        assert!(!share(&mut plain, "sprite_path", &s("assets/sprites/ammo.png"), None, true));
-        assert!(share(&mut plain, "sprite_path", &s("assets/sprites/x.png"), None, false));
+        assert!(!share(
+            &mut plain,
+            "sprite_path",
+            &s("assets/sprites/ammo.png"),
+            None,
+            true
+        ));
+        assert!(share(
+            &mut plain,
+            "sprite_path",
+            &s("assets/sprites/x.png"),
+            None,
+            false
+        ));
         // Nor a key it does not have, nor a per-object key.
-        assert!(!share(&mut plain, "gravity", &Value::Bool(false), None, false));
+        assert!(!share(
+            &mut plain,
+            "gravity",
+            &Value::Bool(false),
+            None,
+            false
+        ));
         assert!(!share(&mut plain, "name", &s("x"), None, false));
         let mut other = barrel();
         other.insert("mass", Value::Float(10.0));
         assert!(share(&mut other, "mass", &Value::Int(50), None, false));
         assert_eq!(other.get("mass"), Some(&Value::Float(50.0)));
         // Its scale's element only, and its own mass rescaled with it.
-        other.insert("scale", Value::Array(vec![Value::Int(1), Value::Int(2), Value::Int(1)]));
-        assert!(share(&mut other, "scale", &floats([3.0, 1.0, 1.0]), Some(0), false));
-        assert_eq!(other.get("scale"), Some(&Value::Array(vec![Value::Float(3.0), Value::Int(2), Value::Int(1)])));
+        other.insert(
+            "scale",
+            Value::Array(vec![Value::Int(1), Value::Int(2), Value::Int(1)]),
+        );
+        assert!(share(
+            &mut other,
+            "scale",
+            &floats([3.0, 1.0, 1.0]),
+            Some(0),
+            false
+        ));
+        assert_eq!(
+            other.get("scale"),
+            Some(&Value::Array(vec![
+                Value::Float(3.0),
+                Value::Int(2),
+                Value::Int(1)
+            ]))
+        );
         assert_eq!(other.get("mass"), Some(&Value::Float(150.0)));
         other.insert("collision_shape", s("simple"));
-        assert!(share(&mut other, "collision_shape", &s("mesh"), None, false));
+        assert!(share(
+            &mut other,
+            "collision_shape",
+            &s("mesh"),
+            None,
+            false
+        ));
         assert_eq!(other.get("collision_shape"), Some(&s("simple")));
         // What goes on: what changed, not the primary's rescaled mass nor its own keys.
         let before = barrel();
         let mut after = before.clone();
         set_thing(&mut after, "scale", floats([2.0, 1.0, 1.0]));
         let own = set_explosive(&mut after, true);
-        let keys: Vec<String> = shared_keys(&before, &after, &own).into_iter().map(|(k, _)| k).collect();
+        let keys: Vec<String> = shared_keys(&before, &after, &own)
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
         assert_eq!(keys, ["scale", "explosive"]);
     }
 
@@ -4196,14 +5197,20 @@ mod tests {
     #[test]
     fn a_physics_brush_shows_the_carry_controls_of_a_prop_physics() {
         use crate::props::{advanced_properties, brush_tabs, BrushTab};
-        let mut b = map(&[("pos", Value::vec3([0.0, 32.0, 0.0])), ("size", Value::vec3([64.0; 3]))]);
+        let mut b = map(&[
+            ("pos", Value::vec3([0.0, 32.0, 0.0])),
+            ("size", Value::vec3([64.0; 3])),
+        ]);
         assert!(!brush_tabs(&b).contains(&BrushTab::Physics));
         fio_physics::brush_body::make(&mut b);
         assert!(brush_tabs(&b).contains(&BrushTab::Physics));
         let fields = tab_fields(BrushTab::Physics, &b).unwrap();
         let rows = shown(fields, &b);
-        let carry: Vec<&str> =
-            rows.iter().copied().filter(|k| k.starts_with("carry_") || k.starts_with("drop_")).collect();
+        let carry: Vec<&str> = rows
+            .iter()
+            .copied()
+            .filter(|k| k.starts_with("carry_") || k.starts_with("drop_"))
+            .collect();
         assert_eq!(carry, fio_geometry::kinds::CARRY_KEYS);
         // The prop_physics's own: Carryable (Interaction) and Advanced.
         let mut prop = Vec::new();
@@ -4217,7 +5224,9 @@ mod tests {
         fn label_of(fields: &[Field], out: &mut Vec<&'static str>) {
             for f in fields {
                 match *f {
-                    Field::Check { key, label, .. } | Field::Spin { key, label, .. } | Field::Vec3 { key, label, .. }
+                    Field::Check { key, label, .. }
+                    | Field::Spin { key, label, .. }
+                    | Field::Vec3 { key, label, .. }
                         if fio_geometry::kinds::CARRY_KEYS.contains(&key) =>
                     {
                         out.push(label)
@@ -4228,9 +5237,15 @@ mod tests {
             }
         }
         label_of(fields, &mut labels);
-        let titles: Vec<String> = advanced_properties("prop_physics").iter().map(|k| crate::props::title(k)).collect();
+        let titles: Vec<String> = advanced_properties("prop_physics")
+            .iter()
+            .map(|k| crate::props::title(k))
+            .collect();
         assert_eq!(labels[0], "Carryable");
-        assert_eq!(labels[1..], titles.iter().map(String::as_str).collect::<Vec<_>>()[..]);
+        assert_eq!(
+            labels[1..],
+            titles.iter().map(String::as_str).collect::<Vec<_>>()[..]
+        );
         // Made carryable as a placed prop_physics is, its settings a
         // prop_physics's defaults.
         let placed = fio_entities::prop::prop_physics_defaults();
@@ -4244,8 +5259,12 @@ mod tests {
         // The fields' defaults are the same.
         for f in BRUSH_CARRY {
             match *f {
-                Field::Spin { key, default, .. } => assert_eq!(b.get(key), Some(&Value::Float(default)), "{key}"),
-                Field::Vec3 { key, default, .. } => assert_eq!(b.get(key), Some(&floats(default)), "{key}"),
+                Field::Spin { key, default, .. } => {
+                    assert_eq!(b.get(key), Some(&Value::Float(default)), "{key}")
+                }
+                Field::Vec3 { key, default, .. } => {
+                    assert_eq!(b.get(key), Some(&floats(default)), "{key}")
+                }
                 _ => {}
             }
         }
@@ -4269,9 +5288,11 @@ mod tests {
                         out.extend(shown(fields, b));
                     }
                 }
-                Field::Enabled { fields, .. } | Field::Rows(fields) | Field::Pairs(fields) | Field::Group { fields, .. } | Field::Section { fields, .. } => {
-                    out.extend(shown(fields, b))
-                }
+                Field::Enabled { fields, .. }
+                | Field::Rows(fields)
+                | Field::Pairs(fields)
+                | Field::Group { fields, .. }
+                | Field::Section { fields, .. } => out.extend(shown(fields, b)),
                 f => keys_of(std::slice::from_ref(f), &mut out),
             }
         }
@@ -4284,27 +5305,70 @@ mod tests {
         let mut p = barrel();
         let rows = shown(PROP_PHYSICS, &p);
         assert_eq!(&rows[..2], ["carry_enabled", "collect_enabled"]);
-        assert!(!rows.contains(&"collect_type") && rows.contains(&"model_path") && !rows.contains(&"sprite_path"));
+        assert!(
+            !rows.contains(&"collect_type")
+                && rows.contains(&"model_path")
+                && !rows.contains(&"sprite_path")
+        );
         assert_eq!(rows.last(), Some(&"explosive"));
         // A key pickup (Key_Test's Prop_1): its key and how it is collected;
         // the key owns the sprite, so no Sprite Path, but Sprite Size.
-        for (k, v) in [("collect_enabled", Value::Bool(true)), ("collect_type", s("key")), ("render_mode", s("billboard"))] {
+        for (k, v) in [
+            ("collect_enabled", Value::Bool(true)),
+            ("collect_type", s("key")),
+            ("render_mode", s("billboard")),
+        ] {
             p.insert(k, v);
         }
         let rows = shown(PROP_PHYSICS, &p);
-        for k in ["collect_type", "collect_key_name", "collect_activation", "collect_respawns", "collect_lit", "sprite_size"] {
+        for k in [
+            "collect_type",
+            "collect_key_name",
+            "collect_activation",
+            "collect_respawns",
+            "collect_lit",
+            "sprite_size",
+        ] {
             assert!(rows.contains(&k), "{k}");
         }
-        for k in ["collect_item", "collect_value", "collect_custom_sprite", "sprite_path", "model_path"] {
+        for k in [
+            "collect_item",
+            "collect_value",
+            "collect_custom_sprite",
+            "sprite_path",
+            "model_path",
+        ] {
             assert!(!rows.contains(&k), "{k}");
         }
         p.insert("collect_type", s("health"));
         let rows = shown(PROP_PHYSICS, &p);
-        assert!(rows.contains(&"collect_value") && rows.contains(&"collect_custom_sprite") && !rows.contains(&"collect_activation"));
+        assert!(
+            rows.contains(&"collect_value")
+                && rows.contains(&"collect_custom_sprite")
+                && !rows.contains(&"collect_activation")
+        );
         // Explodes shows its section.
         set_explosive(&mut p, true);
         let rows = shown(PROP_PHYSICS, &p);
-        assert!(rows.ends_with(&["explosive", "explosive_health", "explosion_damage", "explosion_radius", "explosion_force", "explosion_volume", "explosion_shake", "heat_haze", "wreck", "leaves_husk", "husk_launch", "husk_time", "debris", "burn_time", "fuse", "scorch", "impact_damage"]));
+        assert!(rows.ends_with(&[
+            "explosive",
+            "explosive_health",
+            "explosion_damage",
+            "explosion_radius",
+            "explosion_force",
+            "explosion_volume",
+            "explosion_shake",
+            "heat_haze",
+            "wreck",
+            "leaves_husk",
+            "husk_launch",
+            "husk_time",
+            "debris",
+            "burn_time",
+            "fuse",
+            "scorch",
+            "impact_damage"
+        ]));
         // A plain billboard Prop shows its Sprite Path.
         let plain = map(&[("type", s("prop")), ("render_mode", s("billboard"))]);
         assert!(shown(PROP, &plain).contains(&"sprite_path"));
