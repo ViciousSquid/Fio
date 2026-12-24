@@ -32,9 +32,9 @@ use fio_sim::terrain::frame::Frame;
 use fio_sim::terrain::grass::{Blade, MAX_DISTANCE};
 use fio_sim::terrain::look::{effective_layers, MAX_PALETTE, TILING_SCALE};
 use fio_sim::terrain::mesh::{grid_indices, BlockVertex};
-use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::paint::{Tile, MIP_LEVELS, SIDE};
 use fio_sim::terrain::table::{visible, Source};
+use fio_sim::terrain::TerraceMode;
 use fio_sim::terrain::{Terrain as Land, TerrainSet};
 
 use super::{Build, ScenePass, Stage, Sync, View};
@@ -141,7 +141,12 @@ fn look(t: &Land, f: &Frame) -> Look {
         soil: row([0.0, 0.0, l.grass.height, 0.0]),
         blocks: if t.shape.mode == TerraceMode::Blocks {
             let cell = t.block_cell();
-            row([cell, t.terrace_step(), t.offset_x.rem_euclid(cell), t.offset_z.rem_euclid(cell)])
+            row([
+                cell,
+                t.terrace_step(),
+                t.offset_x.rem_euclid(cell),
+                t.offset_z.rem_euclid(cell),
+            ])
         } else {
             [0.0; 4]
         },
@@ -443,8 +448,10 @@ impl Maker {
     fn pipes(&self, device: &crate::later::Device, hd: bool, style: Style) -> Pipes {
         let distance = style == Style::Distance;
         // Lines where the adapter draws them, else filled.
-        let lines =
-            style != Style::Filled && device.features().contains(wgpu::Features::POLYGON_MODE_LINE);
+        let lines = style != Style::Filled
+            && device
+                .features()
+                .contains(wgpu::Features::POLYGON_MODE_LINE);
         // The Wireframe display draws in the stage's pass, which has no
         // surfaces' data (`draw_surfaces`).
         let data_target = hd && !distance;
@@ -509,7 +516,11 @@ impl Maker {
                     // The ground and its walls are not seen from beneath or
                     // within (owner; Python shows the ground's underside).
                     // The walls' strip is wound the other way about.
-                    cull_mode: (!blades).then_some(if strip { wgpu::Face::Back } else { wgpu::Face::Front }),
+                    cull_mode: (!blades).then_some(if strip {
+                        wgpu::Face::Back
+                    } else {
+                        wgpu::Face::Front
+                    }),
                     polygon_mode: if lines {
                         wgpu::PolygonMode::Line
                     } else {
@@ -664,7 +675,8 @@ impl Terrain {
             formats: [b.scene_format, b.hdr_format],
             depth: [b.depth(true), b.depth(false)],
         };
-        let pipes = [Style::Filled, Style::Lines, Style::Distance].map(|_| [OnceLock::new(), OnceLock::new()]);
+        let pipes = [Style::Filled, Style::Lines, Style::Distance]
+            .map(|_| [OnceLock::new(), OnceLock::new()]);
         for (hd, p) in pipes[Style::Filled as usize].iter().enumerate() {
             let _ = p.set(maker.pipes(b.device, hd == 1, Style::Filled));
         }
@@ -1023,11 +1035,10 @@ impl Terrain {
             .collect();
         // Nearest first: what it hides is not shaded.
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let p = self.pipes[style as usize][usize::from(view.hd)]
-            .get_or_init(|| {
-                self.maker
-                    .pipes(&crate::later::Device::new(view.device), view.hd, style)
-            });
+        let p = self.pipes[style as usize][usize::from(view.hd)].get_or_init(|| {
+            self.maker
+                .pipes(&crate::later::Device::new(view.device), view.hd, style)
+        });
         pass.set_bind_group(3, &self.bind, &[]);
         pass.set_vertex_buffer(1, self.records.slice(..));
         let field = |pass: &mut wgpu::RenderPass<'_>, pipe: &wgpu::RenderPipeline, weld: bool| {

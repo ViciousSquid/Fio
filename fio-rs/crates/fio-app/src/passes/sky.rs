@@ -183,7 +183,10 @@ impl Sky {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState { color: mix, alpha: mix }),
+                        blend: Some(wgpu::BlendState {
+                            color: mix,
+                            alpha: mix,
+                        }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -223,10 +226,20 @@ impl Sky {
 
     /// Upload panorama `p` and draw its cube map (`_load_background_image`
     /// / `_sky_upload`, `_build_sky_cube`).
-    fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, p: &fio_app::sky::Panorama, size: u32) -> Held {
+    fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        p: &fio_app::sky::Panorama,
+        size: u32,
+    ) -> Held {
         let pano = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky panorama"),
-            size: wgpu::Extent3d { width: p.width, height: p.height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: p.width,
+                height: p.height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -237,12 +250,20 @@ impl Sky {
         queue.write_texture(
             pano.as_image_copy(),
             &p.rgba,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.width * 4), rows_per_image: Some(p.height) },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(p.width * 4),
+                rows_per_image: Some(p.height),
+            },
             pano.size(),
         );
         let cube = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sky cube"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 6 },
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 6,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -256,12 +277,19 @@ impl Sky {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&pano.create_view(&Default::default())),
+                    resource: wgpu::BindingResource::TextureView(
+                        &pano.create_view(&Default::default()),
+                    ),
                 },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.pano_samp) },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.pano_samp),
+                },
             ],
         });
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sky cube") });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("sky cube"),
+        });
         for face in 0..6u32 {
             let view = cube.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2),
@@ -275,7 +303,10 @@ impl Sky {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 ..Default::default()
             });
@@ -288,7 +319,10 @@ impl Sky {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
-        Held { pano: pano.create_view(&Default::default()), cube }
+        Held {
+            pano: pano.create_view(&Default::default()),
+            cube,
+        }
     }
 }
 
@@ -304,7 +338,11 @@ impl ScenePass for Sky {
     /// nothing wants it), and this frame's base, fade and opacity.
     fn sync(&mut self, s: &mut Sync<'_>) {
         let sky = &s.scene.sky;
-        let key = (sky.version, sky.panoramas.version, s.scene.look.atmosphere.is_some());
+        let key = (
+            sky.version,
+            sky.panoramas.version,
+            s.scene.look.atmosphere.is_some(),
+        );
         if self.seen == Some(key) {
             return;
         }
@@ -329,7 +367,11 @@ impl ScenePass for Sky {
         self.bind = None;
         // The base panorama, whatever its fade: what the water reflects.
         let base_held = self.held.contains_key(&frame.base);
-        let shared = if base_held { frame.base.clone() } else { String::new() };
+        let shared = if base_held {
+            frame.base.clone()
+        } else {
+            String::new()
+        };
         if shared != self.shared {
             let mut share = self.share.lock().expect("sky share");
             share.pano = self.held.get(&shared).map(|h| h.pano.clone());
@@ -341,19 +383,32 @@ impl ScenePass for Sky {
         };
         let next = self.held.get(&frame.next).filter(|_| frame.blend > 0.0);
         let blend = if next.is_some() { frame.blend } else { 0.0 };
-        s.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&[blend, 0.0, 0.0, 0.0]));
+        s.queue.write_buffer(
+            &self.params,
+            0,
+            bytemuck::cast_slice(&[blend, 0.0, 0.0, 0.0]),
+        );
         s.uploaded += 16;
         self.bind = Some(s.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sky"),
             layout: &self.own_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&base.cube) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&base.cube),
+                },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&next.unwrap_or(base).cube),
                 },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.cube_samp) },
-                wgpu::BindGroupEntry { binding: 3, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.cube_samp),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.params.as_entire_binding(),
+                },
             ],
         }));
     }
@@ -367,10 +422,17 @@ impl ScenePass for Sky {
     }
 
     fn draw(&self, _stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
-        let Some(bind) = self.bind.as_ref().filter(|_| !(view.hd && self.procedural)) else { return };
+        let Some(bind) = self.bind.as_ref().filter(|_| !(view.hd && self.procedural)) else {
+            return;
+        };
         pass.set_pipeline(if view.hd { &self.hd } else { &self.classic });
         let o = self.opacity as f64;
-        pass.set_blend_constant(wgpu::Color { r: o, g: o, b: o, a: o });
+        pass.set_blend_constant(wgpu::Color {
+            r: o,
+            g: o,
+            b: o,
+            a: o,
+        });
         pass.set_bind_group(3, bind, &[]);
         pass.draw(0..3, 0..1);
     }

@@ -207,7 +207,12 @@ impl GuiPass {
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("gui screens"),
-            bind_group_layouts: &[Some(groups[0]), Some(groups[1]), Some(groups[2]), Some(&layout)],
+            bind_group_layouts: &[
+                Some(groups[0]),
+                Some(groups[1]),
+                Some(groups[2]),
+                Some(&layout),
+            ],
             immediate_size: 0,
         });
         let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
@@ -244,7 +249,11 @@ impl GuiPass {
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     // `glPolygonOffset(-1.0, -4.0)`.
-                    bias: wgpu::DepthBiasState { constant: -4, slope_scale: -1.0, clamp: 0.0 },
+                    bias: wgpu::DepthBiasState {
+                        constant: -4,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
@@ -253,15 +262,17 @@ impl GuiPass {
         };
         let pipe = pipe_for("gui_fs", scene_format);
         let pipe_hd = pipe_for("gui_fs_hd", hdr_format);
-        let sampler_for = |wrap: wgpu::AddressMode| device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("gui screens"),
-            address_mode_u: wrap,
-            address_mode_v: wrap,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler_for = |wrap: wgpu::AddressMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("gui screens"),
+                address_mode_u: wrap,
+                address_mode_v: wrap,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        };
         let sampler = sampler_for(wgpu::AddressMode::ClampToEdge);
         let sampler_wrap = sampler_for(wgpu::AddressMode::Repeat);
         let align = (device.limits().min_uniform_buffer_offset_alignment as u64).max(UNIFORM_SIZE);
@@ -305,8 +316,17 @@ impl GuiPass {
         })
     }
 
-    fn bind(&self, device: &wgpu::Device, key: &PictureKey, view: &wgpu::TextureView) -> wgpu::BindGroup {
-        let sampler = if matches!(key, PictureKey::Element(..)) { &self.sampler_wrap } else { &self.sampler };
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        key: &PictureKey,
+        view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        let sampler = if matches!(key, PictureKey::Element(..)) {
+            &self.sampler_wrap
+        } else {
+            &self.sampler
+        };
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("gui screen"),
             layout: &self.layout,
@@ -319,16 +339,30 @@ impl GuiPass {
                         size: wgpu::BufferSize::new(UNIFORM_SIZE),
                     }),
                 },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
             ],
         })
     }
 
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: PictureKey, p: &Picture) {
         let levels = mip_chain(p);
-        let size = wgpu::Extent3d { width: p.w, height: p.h, depth_or_array_layers: 1 };
-        if let Some(h) = self.pictures.get(&key).filter(|h| h.view.texture().size() == size) {
+        let size = wgpu::Extent3d {
+            width: p.w,
+            height: p.h,
+            depth_or_array_layers: 1,
+        };
+        if let Some(h) = self
+            .pictures
+            .get(&key)
+            .filter(|h| h.view.texture().size() == size)
+        {
             // The next frame of a GIF, or a changed value.
             Self::write(queue, h.view.texture(), &levels);
             return;
@@ -360,8 +394,16 @@ impl GuiPass {
                     aspect: wgpu::TextureAspect::All,
                 },
                 px,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(*h) },
-                wgpu::Extent3d { width: *w, height: *h, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(*h),
+                },
+                wgpu::Extent3d {
+                    width: *w,
+                    height: *h,
+                    depth_or_array_layers: 1,
+                },
             );
         }
     }
@@ -404,8 +446,11 @@ impl GuiPass {
         if need > self.ubuf.size() {
             self.ubuf = Self::uniform_buffer(device, need.next_power_of_two());
             // The bind groups name the buffer: made again for the new one.
-            let views: Vec<(PictureKey, wgpu::TextureView)> =
-                self.pictures.iter().map(|(k, h)| (k.clone(), h.view.clone())).collect();
+            let views: Vec<(PictureKey, wgpu::TextureView)> = self
+                .pictures
+                .iter()
+                .map(|(k, h)| (k.clone(), h.view.clone()))
+                .collect();
             for (k, view) in views {
                 let bind = self.bind(device, &k, &view);
                 if let Some(h) = self.pictures.get_mut(&k) {
@@ -418,7 +463,8 @@ impl GuiPass {
         for (i, d) in screens.draws.iter().enumerate() {
             let at = i * self.align as usize;
             data[at..at + UNIFORM_SIZE as usize].copy_from_slice(bytemuck::bytes_of(&d.uniform));
-            self.draws.push((d.picture.clone(), d.first, d.count, at as u32, d.flaps));
+            self.draws
+                .push((d.picture.clone(), d.first, d.count, at as u32, d.flaps));
         }
         if !data.is_empty() {
             queue.write_buffer(&self.ubuf, 0, &data);
@@ -426,7 +472,13 @@ impl GuiPass {
     }
 
     /// Record the screens into the view's pass (`hd`: its HDR target).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, hd: bool, tex: &wgpu::BindGroup, lights: &wgpu::BindGroup) {
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        hd: bool,
+        tex: &wgpu::BindGroup,
+        lights: &wgpu::BindGroup,
+    ) {
         if self.draws.is_empty() {
             return;
         }
@@ -436,7 +488,9 @@ impl GuiPass {
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         let mut held = false;
         for (key, first, count, offset, flaps) in &self.draws {
-            let Some(h) = self.pictures.get(key) else { continue };
+            let Some(h) = self.pictures.get(key) else {
+                continue;
+            };
             if *flaps != held {
                 held = *flaps;
                 pass.set_vertex_buffer(0, if held { &self.flaps } else { &self.vbuf }.slice(..));

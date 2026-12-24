@@ -69,20 +69,20 @@ use fio_app::scene::Scene;
 
 use crate::gfx::Camera;
 
-pub mod atmosphere;
 mod aids;
+pub mod atmosphere;
 mod collision;
 mod debug_draw;
 mod effects;
-mod models;
-mod placed_decals;
-mod shapes;
-pub mod shadows;
-pub mod sun_map;
 mod fog_volumes;
 mod glass;
+mod models;
+mod placed_decals;
+pub mod shadows;
+mod shapes;
 mod sky;
 mod sprites;
+pub mod sun_map;
 mod terrain;
 mod water;
 
@@ -163,9 +163,21 @@ pub struct Read {
 }
 
 impl Read {
-    pub const COLOUR: Read = Read { colour: true, depth: false, hook: false };
-    pub const DEPTH: Read = Read { colour: false, depth: true, hook: false };
-    pub const HOOK: Read = Read { colour: false, depth: false, hook: true };
+    pub const COLOUR: Read = Read {
+        colour: true,
+        depth: false,
+        hook: false,
+    };
+    pub const DEPTH: Read = Read {
+        colour: false,
+        depth: true,
+        hook: false,
+    };
+    pub const HOOK: Read = Read {
+        colour: false,
+        depth: false,
+        hook: true,
+    };
 
     pub fn any(self) -> bool {
         self.colour || self.depth || self.hook
@@ -175,7 +187,11 @@ impl Read {
 impl std::ops::BitOr for Read {
     type Output = Read;
     fn bitor(self, o: Read) -> Read {
-        Read { colour: self.colour || o.colour, depth: self.depth || o.depth, hook: self.hook || o.hook }
+        Read {
+            colour: self.colour || o.colour,
+            depth: self.depth || o.depth,
+            hook: self.hook || o.hook,
+        }
     }
 }
 
@@ -220,12 +236,18 @@ impl Plan {
         let mut fresh = false;
         for st in Stage::ALL {
             let r = reads.at(st);
-            debug_assert!(st != Stage::Opaque || !r.any(), "nothing is read before the opaque passes");
+            debug_assert!(
+                st != Stage::Opaque || !r.any(),
+                "nothing is read before the opaque passes"
+            );
             if r.hook || (r.colour && !fresh) || (r.depth && !split) {
                 // A hook may draw over the colour (the fog) or move it to
                 // another target (Advanced's resolve): a copy after it is new.
                 let copy_colour = r.colour && (r.hook || !fresh);
-                plan.0[st as usize] = Some(Split { hooks: r.hook, copy_colour });
+                plan.0[st as usize] = Some(Split {
+                    hooks: r.hook,
+                    copy_colour,
+                });
                 split = true;
                 fresh = copy_colour || (fresh && !r.hook);
             }
@@ -279,21 +301,24 @@ pub struct Build<'a> {
 impl Build<'_> {
     /// The pass's shader module: the prelude and `wgsl`.
     pub fn module(&self, label: &'static str, wgsl: &str) -> crate::later::ShaderModule {
-        self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
-        })
+        self.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(format!("{}\n{}", self.prelude, wgsl).into()),
+            })
     }
 
     /// A pipeline layout of the view's three groups and the pass's own.
     pub fn layout(&self, label: &str, own: &[&wgpu::BindGroupLayout]) -> wgpu::PipelineLayout {
-        let mut groups: Vec<Option<&wgpu::BindGroupLayout>> = self.groups.iter().map(|g| Some(*g)).collect();
+        let mut groups: Vec<Option<&wgpu::BindGroupLayout>> =
+            self.groups.iter().map(|g| Some(*g)).collect();
         groups.extend(own.iter().map(|g| Some(*g)));
-        self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &groups,
-            immediate_size: 0,
-        })
+        self.device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            })
     }
 
     /// The depth state of an opaque pass (tests and writes) or a blended one
@@ -420,7 +445,14 @@ pub trait ScenePass: Send {
     /// over `colour`.
     ///
     /// [`reads`]: ScenePass::reads
-    fn hook(&self, _stage: Stage, _enc: &mut wgpu::CommandEncoder, _view: &View<'_>, _colour: &wgpu::TextureView) {}
+    fn hook(
+        &self,
+        _stage: Stage,
+        _enc: &mut wgpu::CommandEncoder,
+        _view: &View<'_>,
+        _colour: &wgpu::TextureView,
+    ) {
+    }
 }
 
 /// The map's sky panorama as the sky pass holds it, for the passes that
@@ -493,35 +525,104 @@ mod tests {
     fn one_split_serves_every_depth_read() {
         // Decals, the fog, water's depth: the first split makes the depth
         // readable for the rest of the frame.
-        let p = plan(&[(Stage::Decals, Read::DEPTH), (Stage::Blended, Read::DEPTH), (Stage::Translucent, Read::DEPTH)], &EVERY);
-        assert_eq!(p.at(Stage::Decals), Some(Split { hooks: false, copy_colour: false }));
+        let p = plan(
+            &[
+                (Stage::Decals, Read::DEPTH),
+                (Stage::Blended, Read::DEPTH),
+                (Stage::Translucent, Read::DEPTH),
+            ],
+            &EVERY,
+        );
+        assert_eq!(
+            p.at(Stage::Decals),
+            Some(Split {
+                hooks: false,
+                copy_colour: false
+            })
+        );
         assert_eq!(p.counts(), (1, 0));
     }
 
     #[test]
     fn a_copy_is_made_again_only_when_stale() {
         // The haze, water and glass, with every stage drawing: a copy each.
-        let all = [(Stage::Decals, Read::DEPTH), (Stage::Haze, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH), (Stage::Translucent, Read::COLOUR)];
+        let all = [
+            (Stage::Decals, Read::DEPTH),
+            (Stage::Haze, Read::COLOUR),
+            (Stage::Blended, Read::COLOUR | Read::DEPTH),
+            (Stage::Translucent, Read::COLOUR),
+        ];
         assert_eq!(plan(&all, &EVERY).counts(), (4, 3));
         // Nothing drawn at Haze or Blended or Sprites: the haze's copy
         // serves the water and the glass too.
-        let p = plan(&all, &[Stage::Opaque, Stage::Sky, Stage::Decals, Stage::Effects, Stage::Overlay]);
+        let p = plan(
+            &all,
+            &[
+                Stage::Opaque,
+                Stage::Sky,
+                Stage::Decals,
+                Stage::Effects,
+                Stage::Overlay,
+            ],
+        );
         assert_eq!(p.counts(), (2, 1));
-        assert_eq!(p.at(Stage::Haze), Some(Split { hooks: false, copy_colour: true }));
+        assert_eq!(
+            p.at(Stage::Haze),
+            Some(Split {
+                hooks: false,
+                copy_colour: true
+            })
+        );
         assert_eq!(p.at(Stage::Blended), None);
         // Two readers at one stage share one copy.
-        assert_eq!(plan(&[(Stage::Blended, Read::COLOUR), (Stage::Blended, Read::COLOUR | Read::DEPTH)], &EVERY).counts(), (1, 1));
+        assert_eq!(
+            plan(
+                &[
+                    (Stage::Blended, Read::COLOUR),
+                    (Stage::Blended, Read::COLOUR | Read::DEPTH)
+                ],
+                &EVERY
+            )
+            .counts(),
+            (1, 1)
+        );
     }
 
     #[test]
     fn hooks_split_and_stale_the_copy() {
         // A hook always splits; a copy asked with it is taken after it.
         let p = plan(&[(Stage::Effects, Read::DEPTH | Read::HOOK)], &EVERY);
-        assert_eq!(p.at(Stage::Effects), Some(Split { hooks: true, copy_colour: false }));
-        let p = plan(&[(Stage::Haze, Read::COLOUR), (Stage::Blended, Read::HOOK | Read::COLOUR)], &[]);
-        assert_eq!(p.at(Stage::Blended), Some(Split { hooks: true, copy_colour: true }));
+        assert_eq!(
+            p.at(Stage::Effects),
+            Some(Split {
+                hooks: true,
+                copy_colour: false
+            })
+        );
+        let p = plan(
+            &[
+                (Stage::Haze, Read::COLOUR),
+                (Stage::Blended, Read::HOOK | Read::COLOUR),
+            ],
+            &[],
+        );
+        assert_eq!(
+            p.at(Stage::Blended),
+            Some(Split {
+                hooks: true,
+                copy_colour: true
+            })
+        );
         // A copy before a hook is stale after it, even with nothing drawn.
-        let p = plan(&[(Stage::Decals, Read::HOOK), (Stage::Effects, Read::COLOUR), (Stage::Haze, Read::HOOK), (Stage::Blended, Read::COLOUR)], &[]);
+        let p = plan(
+            &[
+                (Stage::Decals, Read::HOOK),
+                (Stage::Effects, Read::COLOUR),
+                (Stage::Haze, Read::HOOK),
+                (Stage::Blended, Read::COLOUR),
+            ],
+            &[],
+        );
         assert_eq!(p.counts(), (4, 2));
     }
 
