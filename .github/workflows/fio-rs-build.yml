@@ -1,6 +1,6 @@
-name: Fio (Rust) binaries
+name: Fio binaries
 
-# Builds the Rust editor (fio-rs, the fio-app crate) for Windows x64,
+# Builds Fio (fio-rs, the fio-app crate) for Windows x64,
 # Windows ARM64, macOS (one universal DMG: Apple Silicon and Intel) and
 # Linux x64.
 #
@@ -15,9 +15,9 @@ name: Fio (Rust) binaries
 # plays a map headless (`--ticks`). Linux also draws a frame of the editor
 # with a software Vulkan driver.
 #
-# Runs on: a manual run (Actions > Fio (Rust) binaries > Run workflow), a
-# push that changes fio-rs or this file (artifacts only), and a tag
-# fio-rs-v* (also publishes a GitHub pre-release with the four packages).
+# Runs on: a manual run (Actions > Fio binaries > Run workflow), a push that
+# changes fio-rs or this file, and as part of FULL BUILD ALL PLATFORMS
+# (full-build-all-platforms.yml), which makes the release of its packages.
 
 on:
   workflow_dispatch:
@@ -26,9 +26,14 @@ on:
         description: Use the owner's Mac (self-hosted) for the macOS job, not GitHub's
         type: boolean
         default: true
+  # From FULL BUILD ALL PLATFORMS.
+  workflow_call:
+    inputs:
+      own_mac:
+        type: boolean
+        default: true
   push:
     branches: ["**"]
-    tags: ["fio-rs-v*"]
     paths:
       - "fio-rs/**"
       - ".github/workflows/fio-rs-build.yml"
@@ -37,7 +42,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: fio-rs-build-${{ github.ref }}
+  # (By workflow too: a push does not stop a FULL BUILD on its way.)
+  group: fio-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -85,7 +91,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = ((Get-Content fio-rs/version.txt -Raw) -replace '^version\s+', '').Trim()
-          $name = "Fio-rs-$version-Windows-${{ matrix.arch }}"
+          $name = "Fio-$version-Windows-${{ matrix.arch }}"
           $out = "dist/Fio"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "fio-rs/target/${{ matrix.target }}/release/fio-app.exe" "$out/Fio.exe"
@@ -121,7 +127,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: fio-rs-windows-${{ matrix.arch }}
+          name: fio-windows-${{ matrix.arch }}
           path: dist/${{ env.PACKAGE }}.zip
           if-no-files-found: error
 
@@ -251,7 +257,7 @@ jobs:
           python .github/macos-dmg/make_background.py build/dmg-background
           tiffutil -cathidpicheck build/dmg-background.png build/dmg-background@2x.png \
             -out build/dmg-background.tiff
-          name="Fio-rs-$FIO_VERSION-macOS"
+          name="Fio-$FIO_VERSION-macOS"
           dmgbuild -s .github/macos-dmg/dmg_settings.py \
             -D app=dist/Fio.app -D background=build/dmg-background.tiff \
             "Fio" "dist/$name.dmg"
@@ -260,7 +266,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: fio-rs-macos
+          name: fio-macos
           path: dist/${{ env.PACKAGE }}.dmg
           if-no-files-found: error
 
@@ -299,7 +305,7 @@ jobs:
           set -euo pipefail
           version="$(sed -n -E 's/^version ([0-9]+(\.[0-9]+)+).*/\1/p' fio-rs/version.txt)"
           test -n "$version"
-          name="Fio-rs-$version-Linux-x64"
+          name="Fio-$version-Linux-x64"
           mkdir -p dist/Fio
           cp fio-rs/target/release/fio-app dist/Fio/fio
           for item in $FIO_DATA; do cp -R "$item" dist/Fio/; done
@@ -340,7 +346,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: fio-rs-blood-demo-screenshots
+          name: fio-blood-demo-screenshots
           path: |
             ${{ runner.temp }}/blood-demo-full.ppm
             ${{ runner.temp }}/blood-demo-view.ppm
@@ -348,32 +354,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: fio-rs-linux-x64
+          name: fio-linux-x64
           path: dist/${{ env.PACKAGE }}.tar.gz
           if-no-files-found: error
-
-  release:
-    name: Publish the pre-release (tags fio-rs-v*)
-    if: startsWith(github.ref, 'refs/tags/fio-rs-v')
-    needs: [windows, macos, linux]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: fio-rs-*
-          path: release
-          merge-multiple: true
-
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ls -lh release
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Fio (Rust) $GITHUB_REF_NAME" \
-            --notes "The Rust build of the Fio editor, for Windows x64, Windows ARM64, macOS (universal) and Linux x64." \
-            --prerelease
