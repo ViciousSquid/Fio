@@ -290,7 +290,13 @@ impl Picture {
         let tall = font.height() * 1.4;
         let top = (size[1] as f32 - tall * lines.len() as f32) / 2.0;
         for (i, line) in lines.iter().enumerate() {
-            write(out, size, &font, line, top + tall * i as f32 + font.ascent());
+            write(
+                out,
+                size,
+                &font,
+                line,
+                top + tall * i as f32 + font.ascent(),
+            );
         }
     }
 
@@ -359,11 +365,21 @@ mod tests {
     #[test]
     fn a_message_is_written_in_lines() {
         let root = fio_sim::assets::default_project_root();
-        let Some(p) = Picture::load(&root) else { return };
+        let Some(p) = Picture::load(&root) else {
+            return;
+        };
         let size = [400, 240];
         let mut out = vec![0; 400 * 240];
-        p.words(&mut out, size, &"The graphics card is too small for Fio. ".repeat(5));
-        let ink = |y: usize| out[y * 400..(y + 1) * 400].iter().any(|&c| c != pack(GROUND));
+        p.words(
+            &mut out,
+            size,
+            &"The graphics card is too small for Fio. ".repeat(5),
+        );
+        let ink = |y: usize| {
+            out[y * 400..(y + 1) * 400]
+                .iter()
+                .any(|&c| c != pack(GROUND))
+        };
         let rows: Vec<bool> = (0..240).map(ink).collect();
         let lines = rows.windows(2).filter(|w| !w[0] && w[1]).count();
         assert!(lines >= 3, "{lines}");

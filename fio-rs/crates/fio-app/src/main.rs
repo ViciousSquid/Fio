@@ -84,10 +84,10 @@ mod game_saves;
 mod game_saves_tests;
 mod gfx;
 mod gfx_start;
+mod graphics;
 mod gui_editor_canvas;
 mod gui_editor_form;
 mod gui_editor_ui;
-mod graphics;
 mod gui_gfx;
 mod gui_props_ui;
 mod gui_zoom;
@@ -612,7 +612,7 @@ impl App {
         let was = std::mem::replace(&mut self.renderer, r);
         // (Advanced is not there until it is made: `hear_of_advanced`.)
         let there = r == fio_app::renderers::Renderer::Classic
-            || self.gfx_home().is_some_and(|g| g.has_advanced());
+            || self.gfx_home().is_none_or(|g| g.has_advanced());
         if was != r && there {
             // `_take_over_renderer`'s toast.
             self.tell_renderer(ToastLevel::Success, format!("Renderer: {}", r.name()));
@@ -1336,11 +1336,6 @@ impl App {
         if self.ended.is_some() {
             return self.end_shown(el, None);
         }
-        // The card's own callbacks may have been heard from.
-        if let Some(why) = self.gfx.as_ref().and_then(|g| g.trouble.said()) {
-            self.graphics_again(&why);
-            return self.request_redraw();
-        }
         if let Some(o) = self.suite.take() {
             self.render_home();
             self.sync_scene();
@@ -1453,6 +1448,13 @@ impl App {
         // Everything up to here ran while the render thread drew the last
         // frame; the renderer comes back now, for this frame's uploads.
         self.render_home();
+        // The card's own callbacks may have been heard from.
+        if let Some(why) = self.gfx.as_ref().and_then(|g| g.trouble.said()) {
+            self.graphics_again(&why);
+            if self.ended.is_some() {
+                return self.end_shown(el, None);
+            }
+        }
         // The edits come home (Play's ticks stay out until the next frame).
         if !self.away_play {
             self.sim_home();

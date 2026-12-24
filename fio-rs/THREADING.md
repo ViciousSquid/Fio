@@ -485,6 +485,7 @@ pictures and its models, though it needs none of them.
   the first picture, on one thread more, everything else, so that Play and
   the other renderer find theirs made. Half the cores, four at most, for the
   first two. They end before the program does (`later::Device::stop`).
+  (Of Advanced this is no longer so: see below.)
 * A script's run (`--frames`, `--bench`, `--bench-suite`, `--play-audit`)
   makes them all before its first frame and stops at one that fails, as
   before; the measuring ones do not start the thread, whose work would be in
@@ -494,3 +495,24 @@ Tests: `later.rs` (made once by eight threads at a time; one that fails; one
 wgpu refuses, on a thread and where it is drawn with) and `gfx_start.rs`
 (every pipeline Fio has is made; the lists of names match the shaders).
 Figures: PERFORMANCE.md, "The renderer at start".
+
+### Advanced, when it is picked (2026-12-24)
+
+Of what is above, `Gfx::make` now makes Classic alone, and `later::Device` has
+Classic's pipelines alone. Advanced has a `later::Device` of its own
+(`Device::checked`), made with the rest of it when it is picked
+(`fio-app/src/advanced.rs`; the rule is in ARCHITECTURE.md):
+
+* **Saved in the settings**: `fio-gfx-start` makes it after Classic's groups,
+  while the map is read, and its threads make its pipelines. The main thread
+  waits for them before the first picture (`Gfx::finish_advanced`), but not
+  for the ground's on a map without a terrain.
+* **Picked while running**: the layouts, textures and descriptions are made on
+  the UI thread (3 ms), the pipelines by `fio-pipes-N`. Classic draws until
+  they are all there; `Gfx::apply` looks once a frame until then, and not
+  after.
+* **Never picked**: nothing. `gfx_start::rest` makes Classic's others after the
+  first picture, no longer Advanced's.
+* The card's callbacks (`gfx::Trouble`) come on any thread and only write down
+  what they are told. The main thread reads it when the renderer is home, and
+  there makes the graphics again if it must.

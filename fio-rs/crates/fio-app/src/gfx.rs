@@ -2137,6 +2137,12 @@ impl Trouble {
     }
 }
 
+/// There is nothing to draw with (`said`, for the log).
+fn no_driver(said: &dyn std::fmt::Display) -> String {
+    eprintln!("fio-app: {said}");
+    "No graphics card or graphics driver that Fio can use was found. It draws with Vulkan, Direct3D 12, Metal or OpenGL.".into()
+}
+
 /// The graphics card, before anything is made on it.
 #[derive(Clone)]
 pub struct Card {
@@ -2160,7 +2166,7 @@ impl Card {
             compatible_surface: surface,
             ..Default::default()
         }))
-        .map_err(|e| format!("No graphics card that Fio can use was found ({e})"))?;
+        .map_err(|e| no_driver(&e))?;
         // Where the adapter has them: subgroups (Vulkan, DX12, Metal), with
         // which the 3D shaders walk their lights once per subgroup
         // (`shader_3d`); depth clamping, for a portal's aperture to be drawn
@@ -2184,7 +2190,10 @@ impl Card {
         // that refuses all the same is asked again without the extras.)
         let (device, queue) = open(has & like)
             .or_else(|_| open(wgpu::Features::empty()))
-            .map_err(|e| format!("The graphics card {} could not be started ({e})", adapter.get_info().name))?;
+            .map_err(|e| {
+                eprintln!("fio-app: {e}");
+                format!("The graphics card {} could not be started. A newer driver for it may help.", adapter.get_info().name)
+            })?;
         let trouble = Arc::new(Trouble::default());
         let noted = trouble.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| match noted.advanced.load(Ordering::Acquire) {
@@ -2202,7 +2211,10 @@ impl Card {
         if let Some(less) = card.told() {
             eprintln!("fio-app: {less}");
         }
-        fio_app::renderers::set_advanced_here(fio_app::card::advanced_unmet(&adapter, &device.limits()));
+        // (A test's smaller card is not this computer's.)
+        if as_if.is_none() {
+            fio_app::renderers::set_advanced_here(fio_app::card::advanced_unmet(&adapter, &device.limits()));
+        }
         Ok(Card { instance, adapter, device, queue, trouble })
     }
 
@@ -2227,7 +2239,7 @@ impl Gfx {
     /// The card, and all that is drawn with, for `window`.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
         let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window.clone()).map_err(|e| format!("Fio's window cannot be drawn in ({e})"))?;
+        let surface = instance.create_surface(window.clone()).map_err(|e| no_driver(&e))?;
         let card = Card::open(instance, Some(&surface))?;
         let config = card.configure(&surface, &window);
         let mut g = Self::make(card);
@@ -3148,9 +3160,6 @@ impl Gfx {
     /// Record the passes of the views whose content changed.
     fn draw_views(&mut self, enc: &mut wgpu::CommandEncoder, views: &[ViewJob], generation: u64) {
         self.views_drawn_last = 0;
-        if self.shows_hd() {
-            self.make_targets(views);
-        }
         if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
             while let Some(i) = self.probes.next() {
                 self.take_probe(enc, i, cam);
@@ -3166,6 +3175,9 @@ impl Gfx {
                     }
                 }
             }
+        }
+        if self.shows_hd() {
+            self.make_targets(views);
         }
         let first = self.fog;
         for job in views {

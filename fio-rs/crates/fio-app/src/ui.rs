@@ -569,9 +569,7 @@ impl App {
         {
             self.ui.renderer_cycled = Some(now);
             let next = self.renderer.next();
-            if self.offers(next) {
-                self.choose_renderer(next);
-            }
+            self.choose_renderer(next);
         }
     }
 
@@ -1045,9 +1043,14 @@ impl App {
     /// Switch the 3D view to `r` now and save it as `[Renderer] renderer`
     /// (View > Renderer, F11; what Settings > Display shows).
     pub(crate) fn choose_renderer(&mut self, r: fio_app::renderers::Renderer) {
+        if !self.offers(r) {
+            return;
+        }
         self.set_renderer(r, None);
+        let there = self.gfx.as_ref().is_none_or(|g| !g.settling());
         match self.ui.settings.save_renderer(r) {
-            Ok(()) => self.ui.status = format!("Renderer: {}", r.name()),
+            Ok(()) if there => self.ui.status = format!("Renderer: {}", r.name()),
+            Ok(()) => self.ui.status = format!("Starting the {} renderer", r.name()),
             Err(e) => self.ui.status = format!("Renderer setting not saved: {e}"),
         }
     }
