@@ -211,7 +211,10 @@ impl TerrainView {
                 // screen may ask for less than the map does.
                 let config = s.streaming.as_ref().map(|st| {
                     let live = (0..s.players.len()).map(|p| st.cells.radii(p).0);
-                    Config { activation_radius: live.fold(0.0, f64::max), ..st.config }
+                    Config {
+                        activation_radius: live.fold(0.0, f64::max),
+                        ..st.config
+                    }
                 });
                 let set = s.terrain.clone();
                 let stream = set.as_deref().and_then(|t| radius(config.as_ref()?, t));

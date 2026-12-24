@@ -353,7 +353,8 @@ impl Scene {
             });
         }
         let near: Vec<Mirror> = used.into_iter().map(|i| all[i].clone()).collect();
-        if near != self.mirrors.near || nodes != self.mirrors.nodes || second != self.mirrors.second {
+        if near != self.mirrors.near || nodes != self.mirrors.nodes || second != self.mirrors.second
+        {
             self.mirrors.second = second;
             self.mirrors.near = near;
             self.mirrors.nodes = nodes;

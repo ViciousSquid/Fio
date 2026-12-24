@@ -42,7 +42,9 @@
 //! thing). All three are made again only when the simulation changed them.
 
 use crate::monster_looks::Look;
-use fio_sim::entity_rows::{render_kind, ENT_MONSTER, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS};
+use fio_sim::entity_rows::{
+    render_kind, ENT_MONSTER, ENT_PROP, KIND_MODEL, KIND_SPRITE, WEAPON_ICONS,
+};
 use fio_sim::entity_table::EntityTable;
 use fio_sim::play_camera::{Body, InHand, Pose};
 
@@ -338,7 +340,6 @@ type BuiltFor = (
     u64,
 );
 
-
 /// How far a soldier goes in one walk cycle (two steps, four pictures).
 const WALK_CYCLE: f64 = 104.0;
 /// Still for this long (seconds), it stands.
@@ -442,8 +443,11 @@ fn body_images(look: &Look, pose: Pose) -> Vec<String> {
     let names: Vec<String> = match pose {
         Pose::Marine { .. } => (1..=8)
             .flat_map(|v| {
-                let steps = (1..=4).flat_map(move |n| [format!("walk_{n}_{v}"), format!("shoot_walk_{n}_{v}")]);
-                [format!("idle_{v}"), format!("shoot_{v}")].into_iter().chain(steps)
+                let steps = (1..=4)
+                    .flat_map(move |n| [format!("walk_{n}_{v}"), format!("shoot_walk_{n}_{v}")]);
+                [format!("idle_{v}"), format!("shoot_{v}")]
+                    .into_iter()
+                    .chain(steps)
             })
             .chain(["dead".to_string()])
             .collect(),
@@ -451,8 +455,12 @@ fn body_images(look: &Look, pose: Pose) -> Vec<String> {
         Pose::Ground { .. } => ["top", "top_pistol"]
             .iter()
             .flat_map(|top| {
-                let steps = (1..=4).flat_map(move |n| [format!("{top}_walk_{n}"), format!("{top}_shoot_walk_{n}")]);
-                [format!("{top}_idle"), format!("{top}_shoot")].into_iter().chain(steps)
+                let steps = (1..=4).flat_map(move |n| {
+                    [format!("{top}_walk_{n}"), format!("{top}_shoot_walk_{n}")]
+                });
+                [format!("{top}_idle"), format!("{top}_shoot")]
+                    .into_iter()
+                    .chain(steps)
             })
             .chain(["top_unarmed_idle".to_string()])
             .chain((1..=4).map(|n| format!("top_unarmed_walk_{n}")))
@@ -476,7 +484,11 @@ fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String 
                 InHand::Pistol => "top_pistol_",
                 InHand::Long => "top_",
             };
-            (frame == "player_shoot_g" && held != InHand::Nothing, String::new(), top)
+            (
+                frame == "player_shoot_g" && held != InHand::Nothing,
+                String::new(),
+                top,
+            )
         }
     };
     let name = match (walk, firing) {
@@ -491,8 +503,15 @@ fn body_image(look: &Look, b: &Body, eye: [f64; 3], walk: Option<u8>) -> String 
 /// `b` standing still, not firing (dead, if they are).
 fn standing(b: &Body) -> Body {
     let pose = match b.pose {
-        Pose::Marine { dead, grounded, .. } => Pose::Marine { firing: false, dead, grounded },
-        Pose::Ground { held, .. } => Pose::Ground { frame: "player1", held },
+        Pose::Marine { dead, grounded, .. } => Pose::Marine {
+            firing: false,
+            dead,
+            grounded,
+        },
+        Pose::Ground { held, .. } => Pose::Ground {
+            frame: "player1",
+            held,
+        },
     };
     Body { pose, ..*b }
 }
@@ -679,7 +698,10 @@ impl Sprites {
             let gait = self.gaits.entry(PLAYER_SLOT - f.player).or_insert(new);
             let walk = gait.step(at, grounded, now);
             // (Only the suit's colour: the same pictures.)
-            let pictures = Look { tint: [255; 3], ..f.look };
+            let pictures = Look {
+                tint: [255; 3],
+                ..f.look
+            };
             if self.bodies.insert((pictures, ground)) {
                 t.preload_paths(body_images(&f.look, b.pose).iter().map(String::as_str));
             }
@@ -687,7 +709,9 @@ impl Sprites {
             // stands, and that picture is always there: never unseen.
             let path = body_image(&f.look, b, eye, walk);
             let still = body_image(&f.look, &standing(b), eye, None);
-            let own = t.resolve_path(&path).filter(|id| path != still && t.is_shown(*id));
+            let own = t
+                .resolve_path(&path)
+                .filter(|id| path != still && t.is_shown(*id));
             let Some(tex) = own.or_else(|| t.show_now(&still)) else {
                 continue;
             };
@@ -923,7 +947,12 @@ impl Sprites {
             self.tint_by_recipe.push(
                 path.as_deref()
                     .filter(|p| crate::monster_looks::takes_colour(p))
-                    .map(|_| recipe.first().and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0)).unwrap_or(crate::monster_looks::GREEN.map(|c| f32::from(c) / 255.0))),
+                    .map(|_| {
+                        recipe
+                            .first()
+                            .and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0))
+                            .unwrap_or(crate::monster_looks::GREEN.map(|c| f32::from(c) / 255.0))
+                    }),
             );
             self.top_by_recipe
                 .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
@@ -1054,7 +1083,9 @@ impl Sprites {
                 }
             }
             // A suit that takes a colour (the shader).
-            let tint = usize::try_from(key).ok().and_then(|k| self.tint_by_recipe.get(k).copied().flatten());
+            let tint = usize::try_from(key)
+                .ok()
+                .and_then(|k| self.tint_by_recipe.get(k).copied().flatten());
             if let (Some(tint), None) = (tint, pickup) {
                 spin[0] = TINTED;
                 edge = tint;
@@ -1103,16 +1134,36 @@ impl Sprites {
         use fio_sim::entity_rows::{monster_sprite_candidates, MonsterState};
         let mut paths: Vec<String> = Vec::new();
         for look in looks {
-            for pose in [Pose::Marine { firing: false, dead: false, grounded: true }, Pose::Ground { frame: "player1", held: InHand::Long }] {
+            for pose in [
+                Pose::Marine {
+                    firing: false,
+                    dead: false,
+                    grounded: true,
+                },
+                Pose::Ground {
+                    frame: "player1",
+                    held: InHand::Long,
+                },
+            ] {
                 paths.extend(body_images(look, pose));
             }
         }
         t.preload_paths(paths.iter().map(String::as_str));
-        let text = |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
-        let words = ["monster_type", "variant", "helmet", "custom_idle", "custom_shoot", "custom_dead"];
+        let text =
+            |p: &fio_json::Map, k: &str| p.get(k).map(fio_logic::pystr::py_str).unwrap_or_default();
+        let words = [
+            "monster_type",
+            "variant",
+            "helmet",
+            "custom_idle",
+            "custom_shoot",
+            "custom_dead",
+        ];
         let mut kinds = std::collections::BTreeMap::new();
         for p in &world.things.props {
-            let spawned = p.get("spawn_properties").and_then(fio_json::Value::as_object);
+            let spawned = p
+                .get("spawn_properties")
+                .and_then(fio_json::Value::as_object);
             for p in [Some(p), spawned].into_iter().flatten() {
                 if p.contains_key("monster_type") {
                     kinds.entry(words.map(|k| text(p, k))).or_insert(p);
@@ -1124,12 +1175,26 @@ impl Sprites {
             paths.extend(["rocket", "projectile"].map(|n| format!("assets/sprites/{n}.png")));
         }
         for p in kinds.into_values() {
-            let turns = (1..=8).flat_map(|v| [(MonsterState::Live, Some(v)), (MonsterState::Shooting, Some(v))]);
+            let turns = (1..=8).flat_map(|v| {
+                [
+                    (MonsterState::Live, Some(v)),
+                    (MonsterState::Shooting, Some(v)),
+                ]
+            });
             for (state, turn) in turns.chain([(MonsterState::Dead, None)]) {
                 let recipe = monster_sprite_candidates(p, state, turn);
-                let found = recipe.iter().filter_map(|(_, name, folder, _)| sprite_path(name, folder)).find(|p| t.has(p));
-                let walk = found.as_deref().and_then(walk_images).filter(|w| w.iter().all(|p| t.has(p)));
-                let above = found.as_deref().and_then(top_images).map(|(still, steps)| [still].into_iter().chain(steps.into_iter().flatten()));
+                let found = recipe
+                    .iter()
+                    .filter_map(|(_, name, folder, _)| sprite_path(name, folder))
+                    .find(|p| t.has(p));
+                let walk = found
+                    .as_deref()
+                    .and_then(walk_images)
+                    .filter(|w| w.iter().all(|p| t.has(p)));
+                let above = found
+                    .as_deref()
+                    .and_then(top_images)
+                    .map(|(still, steps)| [still].into_iter().chain(steps.into_iter().flatten()));
                 paths.extend(above.into_iter().flatten().filter(|p| t.has(p)));
                 paths.extend(found.into_iter().chain(walk.into_iter().flatten()));
             }
@@ -1269,7 +1334,8 @@ impl Sprites {
         };
         // The bullet marks: a 2-unit cube about each.
         let marks_version = s.gunfire.marks_version;
-        if self.marks_seen != Some(marks_version) || self.marks.len() != s.gunfire.marks.len() * 36 {
+        if self.marks_seen != Some(marks_version) || self.marks.len() != s.gunfire.marks.len() * 36
+        {
             self.marks_seen = Some(marks_version);
             self.marks = s
                 .gunfire
@@ -1538,21 +1604,48 @@ mod tests {
         };
         let eye = [0.0, 0.0, 300.0];
         let look = Look::new("", "variant2", "");
-        let marine = body(Pose::Marine { firing: true, dead: false, grounded: true });
+        let marine = body(Pose::Marine {
+            firing: true,
+            dead: false,
+            grounded: true,
+        });
         let at = "assets/sprites/monsters/human";
-        assert_eq!(body_image(&look, &marine, eye, Some(1)), format!("{at}/helmet_variant2/shoot_walk_2_1.png"));
-        assert_eq!(body_image(&Look::default(), &marine, eye, None), format!("{at}/shoot_1.png"));
-        for (frame, walk, name) in [("player1", None, "top_idle"), ("player2_g", Some(0), "top_walk_1"), ("player_shoot_g", None, "top_shoot")] {
-            let b = body(Pose::Ground { frame, held: InHand::Long });
+        assert_eq!(
+            body_image(&look, &marine, eye, Some(1)),
+            format!("{at}/helmet_variant2/shoot_walk_2_1.png")
+        );
+        assert_eq!(
+            body_image(&Look::default(), &marine, eye, None),
+            format!("{at}/shoot_1.png")
+        );
+        for (frame, walk, name) in [
+            ("player1", None, "top_idle"),
+            ("player2_g", Some(0), "top_walk_1"),
+            ("player_shoot_g", None, "top_shoot"),
+        ] {
+            let b = body(Pose::Ground {
+                frame,
+                held: InHand::Long,
+            });
             let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
             assert_eq!(path, format!("{at}/hazmat/{name}.png"));
             assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
             // They hold what they have in hand, or nothing.
-            for (held, top) in [(InHand::Pistol, "top_pistol_"), (InHand::Nothing, "top_unarmed_")] {
+            for (held, top) in [
+                (InHand::Pistol, "top_pistol_"),
+                (InHand::Nothing, "top_unarmed_"),
+            ] {
                 let b = body(Pose::Ground { frame, held });
                 let path = body_image(&Look::new("hazmat", "", ""), &b, eye, walk);
-                let name = if held == InHand::Nothing { name.replace("shoot", "idle") } else { name.to_string() };
-                assert_eq!(path, format!("{at}/hazmat/{}.png", name.replace("top_", top)));
+                let name = if held == InHand::Nothing {
+                    name.replace("shoot", "idle")
+                } else {
+                    name.to_string()
+                };
+                assert_eq!(
+                    path,
+                    format!("{at}/hazmat/{}.png", name.replace("top_", top))
+                );
                 assert!(body_images(&Look::new("hazmat", "", ""), b.pose).contains(&path));
             }
         }
@@ -1569,9 +1662,17 @@ mod tests {
             size: [80.0, 120.0],
             up: [0.0, 1.0, 0.0],
             alpha: 1.0,
-            pose: Pose::Marine { firing: true, dead: false, grounded: true },
+            pose: Pose::Marine {
+                firing: true,
+                dead: false,
+                grounded: true,
+            },
         };
-        let figure = Figure { player: 0, body, look: Look::new("hazmat", "", "") };
+        let figure = Figure {
+            player: 0,
+            body,
+            look: Look::new("hazmat", "", ""),
+        };
         let drawn = Sprites::default().figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
         assert_eq!(drawn.len(), 1);
         assert!(!t.layers[t.layers.len() - 1].mips.is_empty() || !t.ready.is_empty());
@@ -1599,8 +1700,20 @@ mod tests {
         t.wait();
         assert!(t.progress().is_none());
         let before = t.layers.len();
-        for name in ["hazmat/idle_3", "hazmat/shoot_7", "hazmat/dead", "variant1/idle_8", "variant1/dead", "variant1/top_walk_2", "idle_1"] {
-            assert!(t.resolve_path(&format!("assets/sprites/monsters/human/{name}.png")).is_some(), "{name}");
+        for name in [
+            "hazmat/idle_3",
+            "hazmat/shoot_7",
+            "hazmat/dead",
+            "variant1/idle_8",
+            "variant1/dead",
+            "variant1/top_walk_2",
+            "idle_1",
+        ] {
+            assert!(
+                t.resolve_path(&format!("assets/sprites/monsters/human/{name}.png"))
+                    .is_some(),
+                "{name}"
+            );
         }
         assert_eq!(t.layers.len(), before, "all were loaded already");
     }
@@ -1827,7 +1940,14 @@ mod tests {
     #[test]
     fn every_monster_has_its_pictures_from_above() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        for folder in ["human", "human/variant1", "human/custom", "human/hazmat", "flying", "flying/variant1"] {
+        for folder in [
+            "human",
+            "human/variant1",
+            "human/custom",
+            "human/hazmat",
+            "flying",
+            "flying/variant1",
+        ] {
             for name in ["idle_3", "shoot_8", "dead"] {
                 let own = format!("assets/sprites/monsters/{folder}/{name}.png");
                 let (still, steps) = top_images(&own).unwrap();

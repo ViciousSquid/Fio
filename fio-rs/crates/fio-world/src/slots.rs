@@ -54,7 +54,10 @@ impl Slots {
             }
         };
         self.row_to_slot.push(slot);
-        Handle { slot, gen: self.gens[slot as usize] }
+        Handle {
+            slot,
+            gen: self.gens[slot as usize],
+        }
     }
 
     /// Dense row of a live handle.
@@ -72,7 +75,10 @@ impl Slots {
     #[inline]
     pub fn handle(&self, row: usize) -> Handle {
         let slot = self.row_to_slot[row];
-        Handle { slot, gen: self.gens[slot as usize] }
+        Handle {
+            slot,
+            gen: self.gens[slot as usize],
+        }
     }
 
     /// Row of a raw slot index (as recorded by the journal), if live.

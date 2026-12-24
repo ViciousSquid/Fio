@@ -170,8 +170,18 @@ pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) 
     let t = &world.things;
     // A portal just deleted has no row here, and its partner no way through:
     // `target` counts the runtime's rows, those after it are one further on.
-    let gone = |i: usize| portals.rows.get(i).is_none_or(|r| t.row(r.handle).is_none());
-    let before = |i: usize| portals.rows[..i].iter().filter(|r| t.row(r.handle).is_none()).count();
+    let gone = |i: usize| {
+        portals
+            .rows
+            .get(i)
+            .is_none_or(|r| t.row(r.handle).is_none())
+    };
+    let before = |i: usize| {
+        portals.rows[..i]
+            .iter()
+            .filter(|r| t.row(r.handle).is_none())
+            .count()
+    };
     for r in &portals.rows {
         let Some(row) = t.row(r.handle) else { continue };
         let p = &t.props[row];
@@ -180,7 +190,11 @@ pub fn rows_of(world: &World, portals: &sim::Portals, out: &mut Vec<PortalRow>) 
             basis: r.basis,
             width: r.width.max(16.0),
             height: r.height.max(16.0),
-            target: r.target.map(|i| i as usize).filter(|&i| !gone(i)).map(|i| i - before(i)),
+            target: r
+                .target
+                .map(|i| i as usize)
+                .filter(|&i| !gone(i))
+                .map(|i| i - before(i)),
             active: r.active,
             fade: r.fade_alpha.clamp(0.0, 1.0),
             fade_distance: float_property(p.get("fade_distance"), 2048.0).max(64.0),
