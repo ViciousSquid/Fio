@@ -77,9 +77,15 @@ enum Meets {
 
 /// A body: a row of the live ones, or of the parked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct Body {
-    parked: bool,
-    row: usize,
+pub struct Body {
+    pub parked: bool,
+    pub row: usize,
+}
+
+impl Body {
+    fn live(row: usize) -> Body {
+        Body { parked: false, row }
+    }
 }
 
 /// A body that goes with a mover.
@@ -106,6 +112,8 @@ pub(crate) struct Scratch {
     stirs: Vec<bool>,
     placed: Vec<usize>,
     parked: Vec<usize>,
+    /// No step comes: see [`Soma::board`].
+    frozen: bool,
 }
 
 type Box3 = ([f64; 3], [f64; 3]);
@@ -243,7 +251,7 @@ impl Soma {
         on: Box3,
         like: Goes,
         gravity: f64,
-        may: &mut impl FnMut(usize) -> bool,
+        may: &mut impl FnMut(Body) -> bool,
         sc: &mut Scratch,
     ) {
         sc.near.clear();
@@ -260,11 +268,11 @@ impl Soma {
         for &row in &sc.near {
             let body = Body { parked, row };
             let goes = self.may_go(row)
-                && (parked || !self.inactive[row])
+                && (parked || sc.frozen || !self.inactive[row])
                 && self
                     .standing_up(row, gravity)
                     .is_some_and(|up| stands_on(self.filed_box(row), on, up));
-            if goes && !sc.taken.contains(&body) && may(row) {
+            if goes && !sc.taken.contains(&body) && may(body) {
                 sc.taken.insert(body);
                 sc.goes.push(Goes { body, ..like });
                 // (Of one at rest since Play began it was not known.)
@@ -379,14 +387,15 @@ impl Soma {
     /// The movers `moved` (by their rows, ascending) have moved since the
     /// last step: what rests on them is made ready to go with them in the
     /// step that is next ([`Soma::fixed_step`]), what they came into is
-    /// woken. The parked ones for which `parked_may` holds (by their place in
-    /// the stash) and those of distant cells are put where their mover has
+    /// woken. Those for which `may` does not hold are not there. The parked
+    /// ones and those of distant cells are put where their mover has
     /// taken them: the live ones' poses into `writes`, the parked ones' into
     /// `parked_writes` (their rows being places in the stash).
     ///
     /// To be called before every step, with no mover too. With `steps` false
     /// no step comes (a cutscene plays, the bodies stand still while movers
-    /// go on): all are put where their movers are.
+    /// go on): all are put where their movers are, and `may` alone says which
+    /// are there (what the bodies know of it is from before the cutscene).
     #[allow(clippy::too_many_arguments)]
     pub fn board(
         &mut self,
@@ -394,7 +403,7 @@ impl Soma {
         field: Option<&GravityVolumes>,
         moved: &[Moved],
         steps: bool,
-        mut parked_may: impl FnMut(usize) -> bool,
+        mut may: impl FnMut(Body) -> bool,
         writes: &mut Vec<SyncWrite>,
         parked_writes: &mut Vec<SyncWrite>,
     ) {
@@ -406,6 +415,7 @@ impl Soma {
         fio_prof::scope!("soma movers");
         let mut sc = std::mem::take(&mut self.aboard_scratch);
         let mut stash = self.stash.take();
+        sc.frozen = !steps;
         sc.taken.clear();
         sc.goes.clear();
         sc.motions.clear();
@@ -428,7 +438,7 @@ impl Soma {
         // `carry` those are.
         let mut near: Vec<Option<usize>> = vec![None; sc.motions.len()];
         for (with, near) in near.iter_mut().enumerate() {
-            let live = self.find_aboard(grid, field, with, &mut stash, &mut parked_may, &mut sc);
+            let live = self.find_aboard(grid, field, with, &mut stash, &mut may, &mut sc);
             if live && steps && !sc.motions[with].is_put {
                 *near = Some(carry.motions.len());
                 carry.motions.push(sc.motions[with]);
@@ -463,7 +473,7 @@ impl Soma {
         field: Option<&GravityVolumes>,
         with: usize,
         stash: &mut Option<Box<Soma>>,
-        parked_may: &mut impl FnMut(usize) -> bool,
+        may: &mut impl FnMut(Body) -> bool,
         sc: &mut Scratch,
     ) -> bool {
         let gravity = self.gravity;
@@ -485,7 +495,9 @@ impl Soma {
         let first = sc.goes.len();
         sc.near.clear();
         self.rows_near(lo, hi, &mut sc.near);
-        sc.near.retain(|&i| self.may_go(i) && !self.inactive[i]);
+        let frozen = sc.frozen;
+        sc.near
+            .retain(|&i| self.may_go(i) && (frozen || !self.inactive[i]) && may(Body::live(i)));
         if !sc.near.is_empty() {
             self.gravity_ready(grid, field, &sc.near);
         }
@@ -527,7 +539,7 @@ impl Soma {
                 if stash.may_go(row)
                     && !sc.taken.contains(&body)
                     && stash.meets(grid, &m, row, gravity, &mut sc.points) == Meets::On
-                    && parked_may(row)
+                    && may(body)
                 {
                     take(sc, body);
                 }
@@ -542,9 +554,9 @@ impl Soma {
                 (Some(s), true) => s.world_box(like.body.row),
                 _ => self.world_box(like.body.row),
             };
-            self.what_stands_on((grid, field), false, on, like, gravity, &mut |_| true, sc);
+            self.what_stands_on((grid, field), false, on, like, gravity, may, sc);
             if let Some(s) = stash {
-                s.what_stands_on((grid, field), true, on, like, gravity, parked_may, sc);
+                s.what_stands_on((grid, field), true, on, like, gravity, may, sc);
             }
         }
         any
@@ -675,6 +687,7 @@ impl Soma {
             return false;
         }
         let mut sc = std::mem::take(&mut self.aboard_scratch);
+        sc.frozen = false;
         sc.goes.clear();
         sc.taken.clear();
         for &row in moving.iter().filter(|&&i| goes(self, i)) {

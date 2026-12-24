@@ -40,7 +40,7 @@ use fio_logic::pystr::py_float_of;
 use fio_math::DVec3;
 use fio_physics::gravity_volumes::GravityVolumes;
 use fio_physics::player::Player;
-use fio_physics::soma::aboard::Moved;
+use fio_physics::soma::aboard::{Body, Moved};
 use fio_physics::soma::player::SteppedPlayer;
 use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
 use fio_physics::{rules, MoverRuntime, SpatialGrid};
@@ -933,8 +933,9 @@ impl PropPhysics {
         if self.moved.is_empty() {
             return;
         }
+        // (Not `refresh_flags`: bodies come and go between the rows and the
+        // stash in a step only, and this is none.)
         let mut writes = std::mem::take(&mut self.writes);
-        self.refresh_flags(world);
         self.board(world, log, grid, field, false, &mut writes);
         self.writes = writes;
     }
@@ -951,26 +952,20 @@ impl PropPhysics {
         steps: bool,
         writes: &mut Vec<SyncWrite>,
     ) {
-        let stowed = &self.stowed;
+        let (rows, stowed) = (&self.things, &self.stowed);
         let things = &world.things;
         // (One the map or an input has hidden or switched off is not there,
         // parked or not.)
-        let only_parked = |k: usize| {
+        let there = |b: Body| {
+            let h = if b.parked { stowed[b.row] } else { rows[b.row] };
             things
-                .row(stowed[k])
+                .row(h)
                 .is_some_and(|r| things.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0)
         };
         let mut parked = std::mem::take(&mut self.parked_writes);
         let cell = |p: [f64; 3]| cell_of_point(p[0], p[2], CELL_SIZE);
-        self.soma.board(
-            grid,
-            field,
-            &self.moved,
-            steps,
-            only_parked,
-            writes,
-            &mut parked,
-        );
+        self.soma
+            .board(grid, field, &self.moved, steps, there, writes, &mut parked);
         self.apply(world, log, writes);
         for w in parked.drain(..) {
             let h = self.stowed[w.row];

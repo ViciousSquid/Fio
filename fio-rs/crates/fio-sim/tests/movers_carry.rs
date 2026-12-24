@@ -1030,6 +1030,8 @@ fn a_cutscene_leaves_nothing_behind() {
             r#","cutscene_file":"cutscenes/film.json""#,
         ),
         a_crate("crate", [60.0, 8.0, 0.0]),
+        a_crate("shown", [-60.0, 8.0, 0.0]),
+        a_crate("hidden", [0.0, 8.0, 60.0]),
     ];
     let doc = format!(
         r#"{{"version":5,"mass_unit":"kg","brushes":[{}],"things":[{}]}}"#,
@@ -1040,10 +1042,15 @@ fn a_cutscene_leaves_nothing_behind() {
     let s = PlaySession::start_in(&mut w, &dir).unwrap();
     let mut p = Play { w, s };
     p.run(60);
-    p.tell("lift", "Open");
+    p.tell("shown", "Hide");
     p.run(10);
     p.tell("cam", "Start");
     assert!(p.s.cutscene.active());
+    // (What is shown and hidden while it plays is there, and is not.)
+    p.tell("shown", "Show");
+    p.tell("hidden", "Hide");
+    let hidden = p.at("hidden");
+    p.tell("lift", "Open");
     let mut played = 0;
     for t in 0..300 {
         p.run(1);
@@ -1054,6 +1061,9 @@ fn a_cutscene_leaves_nothing_behind() {
             "tick {t}: {at:?}, {l:?}"
         );
         assert!((at[0].hypot(at[2]) - 60.0).abs() < 1.0, "tick {t}: {at:?}");
+        let up = p.at("shown")[1] - at[1];
+        assert!(up.abs() < 1.0, "tick {t}: {up}");
+        assert_eq!(p.at("hidden"), hidden, "tick {t}");
     }
     assert!(played > 150, "{played}");
     std::fs::remove_dir_all(&dir).unwrap();
