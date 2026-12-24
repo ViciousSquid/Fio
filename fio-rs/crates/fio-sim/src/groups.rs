@@ -30,10 +30,13 @@ use fio_geometry::placement::{authored_box, rotation_matrix, Rot3, Runtime};
 use fio_geometry::py::py_str;
 use fio_json::{Map, Value};
 use fio_math::DVec3;
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
-use crate::movers::MoverTable;
+use crate::model_rotate::Rotations;
+use crate::movers::{Follow, MoverTable};
 use crate::players::Players;
+use crate::watch::{Watch, CARRIED};
 use crate::writes::WriteLog;
 
 pub const GROUP_KEY: &str = "brush_group";
@@ -144,6 +147,11 @@ struct Link {
 #[derive(Clone, Debug, Default)]
 pub struct Groups {
     links: Vec<Link>,
+    /// Each leader's link.
+    link_of: FastMap<Handle, u32>,
+    /// Scratch: the leaders that moved, and their links.
+    moved: Vec<Handle>,
+    due: Vec<u32>,
     /// `_leader_of`: each carried entity's leader.
     leader_of: Vec<(Handle, Handle)>,
     /// The collision proxies of the carried or turning solid models.
@@ -258,9 +266,18 @@ impl Groups {
             leader_of.push((th, world.brushes.handle(leader)));
         }
         Groups {
+            link_of: links.iter().zip(0..).map(|(l, i)| (l.leader, i)).collect(),
             links,
             leader_of,
             models: CarriedModels::default(),
+            ..Groups::default()
+        }
+    }
+
+    /// The mover table is to tell of the leaders from now on.
+    pub fn follow(&self, table: &mut MoverTable) {
+        for link in &self.links {
+            table.follow(link.leader, Follow::Group);
         }
     }
 
@@ -280,6 +297,7 @@ impl Groups {
         solver: &dyn Solver,
     ) {
         self.models.items.clear();
+        self.models.all = true;
         for (i, &thing) in scenery.things.iter().enumerate() {
             let Some(row) = world.things.row(thing) else {
                 continue;
@@ -359,7 +377,15 @@ impl Groups {
         players: &mut Players,
     ) {
         use fio_physics::MoverRuntime;
-        for link in &mut self.links {
+        table.take_stirred(Follow::Group, &mut self.moved);
+        self.due.clear();
+        let links = self.moved.iter().filter_map(|h| self.link_of.get(h));
+        self.due.extend(links);
+        self.due.sort_unstable();
+        self.due.dedup();
+        for &i in &self.due {
+            let link = &mut self.links[i as usize];
+            table.looked += 1;
             let Some(now) = table.position_of(link.leader) else {
                 continue;
             };
@@ -497,6 +523,12 @@ pub struct CarriedModel {
 #[derive(Clone, Debug, Default)]
 pub struct CarriedModels {
     pub items: Vec<CarriedModel>,
+    /// The items were made or put back: all of them are looked at next.
+    pub all: bool,
+    of: FastMap<Handle, u32>,
+    /// Scratch: what was moved or turned, and its items.
+    told: Vec<Handle>,
+    due: Vec<u32>,
 }
 
 impl CarriedModels {
@@ -509,6 +541,7 @@ impl CarriedModels {
         base: usize,
     ) {
         self.items.retain(|i| !gone(i.thing));
+        self.all = true;
         for item in &mut self.items {
             if let Some((at, _)) = &mut item.mesh {
                 if let Some(now) = meshes.iter().position(|m| m.source == item.handle) {
@@ -518,6 +551,26 @@ impl CarriedModels {
         }
     }
 
+    /// Which items are to be looked at: those whose model has moved or
+    /// turned since the last call, or all of them.
+    fn find(&mut self, watch: &mut Watch, rotations: &mut Rotations) {
+        self.due.clear();
+        let told = watch.take(CARRIED, &mut self.told);
+        let filed = |h: &Handle| self.of.get(h).copied();
+        self.due.extend(self.told.iter().filter_map(filed));
+        rotations.take_turned(&mut self.told);
+        self.due.extend(self.told.iter().filter_map(filed));
+        if !told || std::mem::take(&mut self.all) {
+            let items = self.items.iter().zip(0..);
+            self.of = items.map(|(m, i)| (m.thing, i)).collect();
+            self.items.iter().for_each(|m| watch.add(CARRIED, m.thing));
+            self.due = (0..self.items.len() as u32).collect();
+        }
+        self.due.sort_unstable();
+        self.due.dedup();
+        watch.looked += self.due.len() as u64;
+    }
+
     /// `follow(players)`: place each proxy where its model is drawn
     /// now (its thing's position; its Rotate angle, `angle_of`); a player
     /// standing on one goes with the surface under them. Whether any moved.
@@ -525,20 +578,25 @@ impl CarriedModels {
         &mut self,
         table: &mut MoverTable,
         world: &World,
-        angle_of: impl Fn(Handle) -> Option<(f64, u8)>,
+        watch: &mut Watch,
+        rotations: &mut Rotations,
         meshes: &mut fio_physics::MeshWorld,
         grid: &mut fio_physics::SpatialGrid,
         players: &mut Players,
     ) -> bool {
         let mut changed = false;
-        for item in &mut self.items {
+        self.find(watch, rotations);
+        for &i in &self.due {
+            let item = &mut self.items[i as usize];
             let Some(row) = world.things.row(item.thing) else {
                 continue;
             };
             let p = world.things.pos[row];
             let pos = [p.x, p.y, p.z];
             let (angle, axis_index) = match item.basis {
-                Some(_) => angle_of(item.thing)
+                Some(_) => rotations
+                    .of(item.thing)
+                    .map(|r| (r.motion.angle, r.axis))
                     .map(|(a, x)| (if a.is_finite() { a } else { 0.0 }, x))
                     .unwrap_or((0.0, item.axis)),
                 None => (0.0, item.axis),

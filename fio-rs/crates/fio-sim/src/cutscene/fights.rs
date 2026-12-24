@@ -77,9 +77,20 @@ pub fn restore_all(cx: &mut Cx<'_>, json: &mut JsonCutscene) {
 }
 
 /// `_update_json_fights(cs, elapsed)`: the fights that begin now begun, the
-/// ones that are over ended.
+/// ones that are over ended. Those still to come are not looked at.
 pub fn update(cx: &mut Cx<'_>, json: &mut JsonCutscene, elapsed: f64) {
-    for index in 0..json.fights.len() {
+    while json
+        .fights
+        .get(json.next_fight)
+        .is_some_and(|f| f.start <= elapsed)
+    {
+        json.waiting.push(json.next_fight);
+        json.next_fight += 1;
+    }
+    let mut due = std::mem::take(&mut json.waiting);
+    due.extend(json.fighting.iter().map(|(i, _)| *i));
+    due.sort_unstable();
+    for &index in &due {
         let fight = &json.fights[index];
         let going = json.fighting.iter().position(|(i, _)| *i == index);
         match going {
@@ -131,4 +142,7 @@ pub fn update(cx: &mut Cx<'_>, json: &mut JsonCutscene, elapsed: f64) {
             _ => {}
         }
     }
+    let going = |i: &usize| json.fighting.iter().any(|(f, _)| f == i);
+    due.retain(|i| elapsed < json.fights[*i].end && !going(i));
+    json.waiting = due;
 }

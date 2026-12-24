@@ -27,7 +27,10 @@
 use fio_ai::rng::PyRandom;
 use fio_json::Map;
 use fio_logic::pystr::{py_float_of, py_str};
+use fio_world::fasthash::FastMap;
 use fio_world::{Handle, World};
+
+use crate::watch::{Watch, EFFECT};
 
 /// `FAMILY_FIRE` ... `FAMILY_PARTICLES`.
 pub const FAMILY_FIRE: u8 = 0;
@@ -97,17 +100,23 @@ pub struct EffectStore {
     pub generation: u64,
     /// The world epoch [`EffectStore::project`] last reconciled at.
     projected: Option<u64>,
+    /// Each Effect's row.
+    of: FastMap<Handle, u32>,
+    /// None of `returns` is over before this.
+    returns_due: f64,
+    /// Scratch.
+    told: Vec<Handle>,
 }
 
 impl EffectStore {
     /// `index_of(thing)`.
     pub fn index_of(&self, h: Handle) -> Option<usize> {
-        self.rows.iter().position(|r| r.thing == h)
+        self.of.get(&h).map(|&i| i as usize)
     }
 
     /// The row of an Effect, for the renderer.
     pub fn row(&self, h: Handle) -> Option<&EffectRow> {
-        self.rows.iter().find(|r| r.thing == h)
+        self.index_of(h).map(|i| &self.rows[i])
     }
 
     fn pos_of(world: &World, h: Handle) -> [f32; 3] {
@@ -123,6 +132,7 @@ impl EffectStore {
         let empty = Map::new();
         let props = props.unwrap_or(&empty);
         let family = effect_family(&authored_type(props));
+        self.of.insert(h, self.rows.len() as u32);
         self.rows.push(EffectRow {
             thing: h,
             pos: Self::pos_of(world, h),
@@ -140,6 +150,7 @@ impl EffectStore {
     pub fn begin_session(&mut self, world: &World, rng: &mut PyRandom) {
         self.returns.clear();
         self.rows.clear();
+        self.of.clear();
         let t = &world.things;
         for r in 0..t.len() {
             if &*t.kind[r] == EFFECT_KIND {
@@ -199,6 +210,10 @@ impl EffectStore {
         self.generation += 1;
         match return_to.filter(|s| !s.is_empty()) {
             Some(t) => {
+                self.returns_due = match self.returns.is_empty() {
+                    true => end,
+                    false => self.returns_due.min(end),
+                };
                 let t = t.trim().to_uppercase();
                 match self.returns.iter_mut().find(|e| e.0 == h) {
                     Some(e) => {
@@ -239,7 +254,7 @@ impl EffectStore {
         now: f64,
         rng: &mut PyRandom,
     ) -> Vec<(Handle, String)> {
-        if self.returns.is_empty() {
+        if self.returns.is_empty() || now < self.returns_due {
             return Vec::new();
         }
         let mut finished = Vec::new();
@@ -251,6 +266,7 @@ impl EffectStore {
                 kept.push((h, t, end));
             }
         }
+        self.returns_due = kept.iter().map(|k| k.2).fold(f64::INFINITY, f64::min);
         self.returns = kept;
         let mut out = Vec::new();
         for (h, t) in finished {
@@ -279,18 +295,40 @@ impl EffectStore {
     /// Effects gone from the world are dropped, an Effect with no row yet
     /// gets one (one draw each, in thing order), and every row re-reads its
     /// authored position and lifetime (`refresh_authored`).
-    pub fn project(&mut self, world: &World, rng: &mut PyRandom) {
+    ///
+    /// Only the Effects that came, went or were written since are looked at
+    /// (`crate::watch`); all of them the first time.
+    pub fn project(&mut self, world: &mut World, watch: &mut Watch, rng: &mut PyRandom) {
         // Only when things came or went (the reconcile runs on a changed
         // row set); a fire that moves updates its row where it is moved.
         if self.projected == Some(world.epoch) {
             return;
         }
-        self.projected = Some(world.epoch);
+        watch.sync(world);
+        let world = &*world;
+        let mut told = std::mem::take(&mut self.told);
+        let known = watch.take(EFFECT, &mut told);
+        if self.projected.replace(world.epoch).is_some() && known {
+            watch.looked += told.len() as u64;
+            self.project_told(world, &mut told, rng);
+            self.told = told;
+            if cfg!(debug_assertions) {
+                self.check(world);
+            }
+            return;
+        }
+        self.told = told;
         let before = self.rows.len();
         self.rows.retain(|r| world.things.row(r.thing).is_some());
         if self.rows.len() != before {
             self.generation += 1;
         }
+        self.of = self
+            .rows
+            .iter()
+            .zip(0..)
+            .map(|(r, i)| (r.thing, i))
+            .collect();
         let t = &world.things;
         for r in 0..t.len() {
             if &*t.kind[r] != EFFECT_KIND {
@@ -315,6 +353,52 @@ impl EffectStore {
         }
     }
 
+    /// [`EffectStore::project`] for the things `told` alone.
+    fn project_told(&mut self, world: &World, told: &mut Vec<Handle>, rng: &mut PyRandom) {
+        let t = &world.things;
+        let before = self.rows.len();
+        told.retain(|&h| {
+            let here = t.row(h).is_some();
+            if let Some(i) = (!here).then(|| self.of.remove(&h)).flatten() {
+                self.rows.swap_remove(i as usize);
+                if let Some(moved) = self.rows.get(i as usize) {
+                    self.of.insert(moved.thing, i);
+                }
+            }
+            here
+        });
+        self.generation += u64::from(self.rows.len() != before);
+        told.sort_unstable_by_key(|&h| t.row(h));
+        for &h in &*told {
+            let Some(r) = t.row(h).filter(|&r| &*t.kind[r] == EFFECT_KIND) else {
+                continue;
+            };
+            let Some(i) = self.index_of(h) else {
+                self.append(world, h, rng);
+                continue;
+            };
+            let (pos, lifetime) = (Self::pos_of(world, h), lifetime_of(&t.props[r]));
+            let row = &mut self.rows[i];
+            if row.pos != pos || row.lifetime != lifetime {
+                (row.pos, row.lifetime) = (pos, lifetime);
+                self.generation += 1;
+            }
+        }
+    }
+
+    /// The rows against the World's Effects, all of them.
+    fn check(&self, world: &World) {
+        let t = &world.things;
+        let mut n = 0;
+        for r in (0..t.len()).filter(|&r| &*t.kind[r] == EFFECT_KIND) {
+            let h = t.handle(r);
+            let row = self.row(h).expect("an Effect came and has no row");
+            assert!(row.pos == Self::pos_of(world, h) && row.lifetime == lifetime_of(&t.props[r]));
+            n += 1;
+        }
+        assert_eq!((n, n), (self.rows.len(), self.of.len()));
+    }
+
     /// A moved Effect's row (`set_position`: no new generation).
     pub fn set_position(&mut self, h: Handle, pos: [f64; 3]) {
         if let Some(i) = self.index_of(h) {
@@ -325,6 +409,7 @@ impl EffectStore {
     pub fn clear(&mut self) {
         self.projected = None;
         self.rows.clear();
+        self.of.clear();
         self.returns.clear();
         self.generation += 1;
     }

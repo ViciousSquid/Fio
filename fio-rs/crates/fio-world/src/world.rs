@@ -754,6 +754,16 @@ impl World {
     pub fn drain_things(&mut self, c: Cursor) -> Drained {
         self.thing_journal.drain(c)
     }
+    /// Each record of the thing journal `c` has not seen, given to `see`
+    /// with the thing that now has its slot (`crate::journal::Journal::visit`).
+    pub fn visit_things(&mut self, c: Cursor, mut see: impl FnMut(&ThingStore, u32, u8)) -> bool {
+        let (journal, things) = (&mut self.thing_journal, &self.things);
+        journal.visit(c, |slot, flags| see(things, slot, flags))
+    }
+    /// [`World::visit_things`], `c` left where it is.
+    pub fn peek_things(&self, c: Cursor, mut see: impl FnMut(u32, u8)) -> bool {
+        self.thing_journal.peek(c, |slot, flags| see(slot, flags))
+    }
 }
 
 #[cfg(test)]

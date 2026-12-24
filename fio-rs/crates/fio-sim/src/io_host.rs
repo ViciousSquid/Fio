@@ -99,6 +99,8 @@ pub struct GameState {
     pub level_complete_ui: Option<crate::interact::LevelCompleteUi>,
     /// The table's cursor on the brush journal.
     pub(crate) brush_cursor: Option<Cursor>,
+    /// The things the stages keep rows for, and which were written.
+    pub watch: crate::watch::Watch,
     /// `collision_runtime._dirty`.
     pub collision_dirty: bool,
     /// The latest level change asked for, until the application takes it.
@@ -173,6 +175,8 @@ pub struct GameState {
     /// The doors' state codes at the end of the last door tick
     /// (`_door_codes`, for `_door_sounds`).
     pub(crate) door_codes: Option<Vec<u8>>,
+    /// Scratch: the doors whose state was written since then.
+    pub(crate) recoded: Vec<u32>,
     pub(crate) target_index: std::cell::RefCell<Option<((u64, usize, usize, u64), TargetIndex)>>,
 }
 
@@ -459,6 +463,12 @@ impl<'a> Host<'a> {
         }
     }
 
+    /// Whether the mover table's rows are their brushes as they are now.
+    pub(crate) fn brushes_told(&self) -> bool {
+        let caught_up = |c| self.world.brush_cursor_caught_up(c);
+        !self.writes.has_pending() && self.state.brush_cursor.is_some_and(caught_up)
+    }
+
     /// Commit every write still open (a phase of the tick is over).
     pub fn flush(&mut self) {
         if self.writes.has_pending() {
@@ -484,6 +494,17 @@ impl<'a> Host<'a> {
             speed,
             wait_time,
         })
+    }
+
+    /// What [`Host::path_node_view`] answers stands while this does; `None`
+    /// while a chain has written something the World is not told of yet.
+    pub(crate) fn nodes_version(&mut self) -> Option<u64> {
+        if self.writes.has_pending() {
+            return None;
+        }
+        self.state.watch.sync(self.world);
+        // (Both only ever move on.)
+        Some(self.state.watch.nodes.wrapping_add(self.index.epoch))
     }
 
     pub(crate) fn path_next(&self, node: Handle) -> String {
@@ -577,6 +598,10 @@ impl<'a> IoHost for Host<'a> {
             }
             self.writes.flush_one(self.world, o);
         }
+    }
+    fn written_timers(&mut self, out: &mut Vec<EntityRef>) -> bool {
+        let watch = &mut self.state.watch;
+        watch.timers(self.world, self.index, self.writes, out)
     }
     fn wake_physics_body(&mut self, e: EntityRef) {
         if let Some(h) = self.index.thing_handle(e) {
@@ -1110,17 +1135,20 @@ impl<'a> Host<'a> {
                 self.set_brush(h, "start_on", Value::Bool(true));
                 if let Some(r) = state_row {
                     self.state.movers.movers[r].forward = input == "open";
+                    self.state.movers.wake_mover(r);
                 }
             }
             "setposition" => {
                 if let (Some(v), Some(r)) = (fio_logic::handlers::finite(parameter), state_row) {
                     self.state.movers.movers[r].progress = f64::max(0.0, f64::min(1.0, v));
+                    self.state.movers.wake_mover(r);
                 }
             }
             "reverse" => {
                 if let Some(r) = state_row {
                     let m = &mut self.state.movers.movers[r];
                     m.forward = !m.forward;
+                    self.state.movers.wake_mover(r);
                 }
             }
             "followpath" => {
@@ -1195,8 +1223,9 @@ fn door_state_code(cx: &mut Cx<'_, '_>, h: Handle, create: bool) -> Option<u8> {
                 d.dir_valid = false;
                 d.swing_side = 0.0;
                 d.swing_now = 0.0;
+                t.set_door_code(row, CLOSED);
             }
-            Some(d.code)
+            Some(t.doors[row].code)
         }
         None => {
             if create {
@@ -1509,6 +1538,9 @@ impl<'c, 'a> MoverCtx for Cx<'c, 'a> {
     }
     fn path_node(&self, name: &str) -> Option<PathNodeView> {
         self.host.path_node_view(name)
+    }
+    fn nodes_version(&mut self) -> Option<u64> {
+        self.host.nodes_version()
     }
     fn path_next(&self, node: Handle) -> String {
         self.host.path_next(node)

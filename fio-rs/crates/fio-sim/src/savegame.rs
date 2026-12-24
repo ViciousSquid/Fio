@@ -1570,9 +1570,11 @@ impl PlaySession {
             self.grid
                 .sync(world, &self.gameplay.state.movers, &self.solver);
         }
-        self.explosions
-            .effects
-            .project(world, &mut self.monsters.combat.rng);
+        self.explosions.effects.project(
+            world,
+            &mut self.gameplay.state.watch,
+            &mut self.monsters.combat.rng,
+        );
         // Drawn where it is, not on its way there.
         for p in self.players.iter_mut() {
             p.prev_eye_pos = crate::session::eye_of(&p.body).pos;

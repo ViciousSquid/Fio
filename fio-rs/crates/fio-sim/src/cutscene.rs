@@ -270,24 +270,16 @@ impl<'a> Sample<'a> {
 
 /// `_cutscene_sample(rows, elapsed, initial_pos, initial_yaw)`: linear
 /// interpolation between the two bracketing keyframes (the last equal-time
-/// left frame, the first equal-time right frame), cuts at teleports.
+/// left frame, the first equal-time right frame), cuts at teleports. The rows
+/// are by time; only those two are looked at.
 pub fn sample<'a>(
     rows: &'a [Key],
     elapsed: f64,
     initial: Option<([f64; 3], f64)>,
 ) -> Option<Sample<'a>> {
-    let mut left: Option<&Key> = None;
-    let mut right: Option<&Key> = None;
-    for row in rows {
-        let when = row.time;
-        if elapsed <= when {
-            if right.is_none_or(|r| when < r.time) {
-                right = Some(row);
-            }
-        } else if left.is_none_or(|l| when >= l.time) {
-            left = Some(row);
-        }
-    }
+    debug_assert!(rows.windows(2).all(|w| w[0].time <= w[1].time));
+    let (before, after) = rows.split_at(rows.partition_point(|k| k.time < elapsed));
+    let (left, right) = (before.last(), after.first());
     let Some(right) = right else {
         return left.map(Sample::raw);
     };
@@ -404,6 +396,10 @@ pub struct JsonCutscene {
     spawned: Vec<Handle>,
     /// `fight_events`, by time.
     fights: Vec<Fight>,
+    /// Those from here on have not come yet; those that have, and neither
+    /// begun (nobody to fight was there) nor passed.
+    next_fight: usize,
+    waiting: Vec<usize>,
     /// `active_fights`: the fights going on, in the order they began, as
     /// `(index in fights, what each attacker was)`.
     fighting: Vec<(usize, Vec<(Handle, fights::Before)>)>,
@@ -422,6 +418,19 @@ pub struct PathCutscene {
     pub lookat_target: Option<ObjectRef>,
     pub lookat_return_remaining: Option<f64>,
     look_initialized: bool,
+    /// The node it goes to as it was read, and [`CutsceneRuntime::nodes`]
+    /// then.
+    seen: Option<(u64, Leg)>,
+}
+
+/// What a tick on a path needs of the PathNodes.
+#[derive(Clone, Debug)]
+struct Leg {
+    node: Handle,
+    target: [f64; 3],
+    /// Its `next_node`, and where that is.
+    next: String,
+    next_pos: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Debug)]
@@ -489,6 +498,9 @@ impl CutsceneState {
 /// Owns the cutscene state machine; the session stays the orchestrator.
 #[derive(Debug, Default)]
 pub struct CutsceneRuntime {
+    /// Moves on whenever a PathNode may have changed (`crate::watch`), as the
+    /// tick that updates the cutscene finds it; `None`: not known.
+    pub nodes: Option<u64>,
     pub state: Option<CutsceneState>,
     serial: u64,
     /// Queued HUD messages `(line, text)` for the presentation layer.
@@ -920,6 +932,7 @@ impl CutsceneRuntime {
                     lookat_target: None,
                     lookat_return_remaining: None,
                     look_initialized: false,
+                    seen: None,
                 }),
                 elapsed: 0.0,
                 cam_pos: None,
@@ -1126,6 +1139,8 @@ impl CutsceneRuntime {
                     .filter(|e| kind(e) == "fight")
                     .map(|e| Fight::parse(e))
                     .collect(),
+                next_fight: 0,
+                waiting: Vec::new(),
                 fighting: Vec::new(),
             }),
         });
@@ -1182,6 +1197,7 @@ impl CutsceneRuntime {
                 return true;
             };
             cs.next_io_event += 1;
+            self.nodes = None;
             if !event.target_name.is_empty()
                 || !event.target_id.is_empty()
                 || !event.input.is_empty()
@@ -1334,7 +1350,20 @@ impl CutsceneRuntime {
                 .map(|p| text(p, "next_node").trim().to_string())
                 .unwrap_or_default()
         };
-        let Some(node) = cx.index.find_path_node(cx.world, &p.current_node) else {
+        // (Looked up again when a PathNode may have changed.)
+        let read = || {
+            let node = cx.index.find_path_node(cx.world, &p.current_node)?;
+            let next = next_of(cx, node);
+            let found = cx.index.find_path_node(cx.world, &next);
+            Some(Leg {
+                node,
+                target: node_pos(cx, node).unwrap_or([0.0; 3]),
+                next_pos: found.and_then(|h| node_pos(cx, h)),
+                next,
+            })
+        };
+        let kept = p.seen.take().filter(|(v, _)| Some(*v) == self.nodes);
+        let Some(leg) = kept.map(|(_, leg)| leg).or_else(read) else {
             io.log(
                 "IO",
                 &format!(
@@ -1346,7 +1375,8 @@ impl CutsceneRuntime {
             io.fire_output(self, cx, entity, "OnFinished", None);
             return;
         };
-        let target = node_pos(cx, node).unwrap_or([0.0; 3]);
+        p.seen = self.nodes.map(|v| (v, leg.clone()));
+        let (node, target) = (leg.node, leg.target);
         let origin = p.origin;
         let seg = [
             target[0] - origin[0],
@@ -1366,19 +1396,9 @@ impl CutsceneRuntime {
             origin[2] + seg[2] * t,
         ];
         cs.cam_pos = Some(current);
-        let next_name = next_of(cx, node);
-        let path_look = if p.look_ahead {
-            if next_name.is_empty() {
-                target
-            } else {
-                cx.index
-                    .find_path_node(cx.world, &next_name)
-                    .and_then(|h| node_pos(cx, h))
-                    .unwrap_or(target)
-            }
-        } else {
-            target
-        };
+        let next_name = leg.next;
+        let ahead = leg.next_pos.filter(|_| p.look_ahead);
+        let path_look = ahead.unwrap_or(target);
         let mut look = path_look;
         if let Some(focus) = p.lookat_target {
             match entity_pos(cx, focus) {
@@ -1436,6 +1456,7 @@ impl CutsceneRuntime {
             if !next_name.is_empty() {
                 p.origin = target;
                 p.current_node = next_name;
+                p.seen = None;
                 p.lerp_t = 0.0;
             } else {
                 self.state = None;

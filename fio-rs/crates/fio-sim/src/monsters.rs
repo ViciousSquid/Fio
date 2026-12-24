@@ -464,6 +464,12 @@ impl Monsters {
         &self.handles
     }
 
+    /// [`Monsters::handles`], read again if things came or went.
+    pub(crate) fn listed(&mut self, world: &World) -> Vec<Handle> {
+        self.refresh(world);
+        self.handles.clone()
+    }
+
     /// A saved game was put back over the monsters, already logged: take
     /// them as they are now.
     pub(crate) fn resync(&mut self, world: &World) {
