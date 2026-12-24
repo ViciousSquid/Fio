@@ -138,10 +138,7 @@ fn state(s: &PlaySession, world: &World) -> Map {
     };
     let collected = s.pickups.collected().iter().map(|&h| name_of(world, h));
     out.insert("collected", sorted(collected.collect()));
-    out.insert(
-        "keys",
-        sorted(s.players.keys.iter().cloned().collect()),
-    );
+    out.insert("keys", sorted(s.players.keys.iter().cloned().collect()));
     out.insert("dolly", f(s.players.dolly.extra()));
     let marks = s
         .gunfire
@@ -199,6 +196,49 @@ fn set_up(world: &mut World, fixture: &Value) {
     }
 }
 
+/// Rust's own (PARITY.md, "What rests on a brush that moves goes with it"):
+/// a body of `stands_on_meshes.json`, and the tick from which it goes with
+/// what it came down on, where Python's is left behind.
+const RIDES: [(&str, u64); 2] = [
+    // Python's falls asleep at a height of 145, and the table on the lift goes
+    // on through it to 192 and back.
+    ("on_riding", 32),
+    // Python's stays where it fell while the table under it turns.
+    ("on_wheel", 34),
+];
+
+/// Where such a body has to be instead, at the end of tick `t` (`None`: it is
+/// there). `before`: its place a tick ago.
+fn rides(name: &str, t: u64, got: &Map, want: &Map, before: Option<[f64; 3]>) -> Option<String> {
+    let place = |m: &Map, key: String| m.get(&*key).and_then(Value::as_vec3).unwrap();
+    let at = place(got, format!("{name}.pos"));
+    let near = |a: f64, b: f64, by: f64| (a - b).abs() <= by;
+    // (The bodies step every second tick.)
+    if t % 2 == 1 {
+        return (before != Some(at)).then(|| format!("{name} moved between two steps: {at:?}"));
+    }
+    let ok = match name {
+        // As high over the table as it came down, all the way up and down.
+        "on_riding" => {
+            let table = place(want, "riding.pos".into());
+            near(at[0], 4.0, 0.1) && near(at[1] - table[1], 20.7, 0.5) && near(at[2], 505.0, 0.1)
+        }
+        // Round the table's middle at its 30 degrees a second, turning too.
+        _ => {
+            let turned = 0.5 * (t - 32) as f64;
+            let (x, z) = (at[0] - 300.0, at[2]);
+            let round = 10f64.atan2(20.0).to_degrees() - z.atan2(x).to_degrees();
+            let yaw = place(got, format!("{name}.rotation"))[1];
+            near(x.hypot(z), 20f64.hypot(10.0), 0.2)
+                && near(round, turned, 0.5)
+                && near(at[1], 82.0, 0.5)
+                // (Past a right angle the same turn is written otherwise.)
+                && (turned > 85.0 || near(yaw, turned, 0.5))
+        }
+    };
+    (!ok).then(|| format!("{name} does not ride: {at:?}"))
+}
+
 #[test]
 fn play_input_fixtures_replay() {
     let dir = workspace_root().join("diff/fixtures/play_inputs");
@@ -232,10 +272,22 @@ fn play_input_fixtures_replay() {
         // they fell, come back (at this tick) where they were placed and fall
         // from there; Python's from where they were taken.
         let own: &[(&str, u64, [f64; 3])] = if path.ends_with("collects.json") {
-            &[("potion", 15, [300.0, 40.0, 0.0]), ("comes_back", 41, [300.0, 40.0, 100.0])]
+            &[
+                ("potion", 15, [300.0, 40.0, 0.0]),
+                ("comes_back", 41, [300.0, 40.0, 100.0]),
+            ]
         } else {
             &[]
         };
+        let riders: &[(&str, u64)] = if path.ends_with("stands_on_meshes.json") {
+            &RIDES
+        } else {
+            &[]
+        };
+        let mut before: Vec<Option<[f64; 3]>> = vec![None; riders.len()];
+        // When `on_riding` came to rest, here and in Python (it falls
+        // asleep later there, on its way through the table).
+        let mut rested = [Vec::new(), Vec::new()];
         'frames: for frame in fixture.get("frames").and_then(Value::as_array).unwrap() {
             let t = frame.get("t").and_then(Value::as_f64).unwrap() as u64;
             if t > 0 {
@@ -268,13 +320,36 @@ fn play_input_fixtures_replay() {
                 }
             }
             let got = state(&s, &world);
+            for ((name, from), before) in riders.iter().zip(&mut before) {
+                if t >= *from {
+                    if let Some(off) = rides(name, t, &got, &want, *before) {
+                        wrong.push(format!("stands_on_meshes.json tick {t}: {off}"));
+                        break 'frames;
+                    }
+                }
+                *before = got.get(&*format!("{name}.pos")).and_then(Value::as_vec3);
+            }
             for (key, expected) in want.iter() {
                 let got = got.get(key).unwrap_or(&Value::Null);
-                if let Some((_, back, placed)) = own.iter().find(|o| key == format!("{}.pos", o.0).as_str() && t >= o.1) {
+                if let Some((_, back, placed)) = own
+                    .iter()
+                    .find(|o| key == format!("{}.pos", o.0).as_str() && t >= o.1)
+                {
                     if t == *back {
-                        assert_eq!(got, &Value::Array(placed.map(Value::Float).to_vec()), "{key}: back in its place");
+                        assert_eq!(
+                            got,
+                            &Value::Array(placed.map(Value::Float).to_vec()),
+                            "{key}: back in its place"
+                        );
                     }
                     continue;
+                }
+                let its = |r: &&(&str, u64)| {
+                    let mut of = [".pos", ".rotation"].iter();
+                    t >= r.1 && of.any(|k| key == format!("{}{k}", r.0).as_str())
+                };
+                if riders.iter().any(|r| its(&r)) {
+                    continue; // (`rides` has seen to it.)
                 }
                 if !agree(got, expected, slack) {
                     wrong.push(format!(
@@ -298,9 +373,21 @@ fn play_input_fixtures_replay() {
                 .into_iter()
                 .flatten();
             let expected = expected.map(|o| o.as_array().unwrap().to_vec());
-            let fell = |o: &Vec<Value>| own.iter().any(|w| o[0] == text(w.0) && o[1] == text("OnRest") && t > w.1);
-            let fired = fired.filter(|o| !fell(o)).collect();
-            let (fired, expected) = (by_source(fired), by_source(expected.filter(|o| !fell(o)).collect()));
+            let fell = |o: &Vec<Value>| {
+                own.iter()
+                    .any(|w| o[0] == text(w.0) && o[1] == text("OnRest") && t > w.1)
+            };
+            let mut told = |o: &Vec<Value>, side: usize| {
+                let its = !riders.is_empty() && o[0] == text("on_riding") && o[1] == text("OnRest");
+                if its {
+                    rested[side].push(t);
+                }
+                !its
+            };
+            let fired = fired.filter(|o| !fell(o) && told(o, 0)).collect();
+            let expected = expected.filter(|o| !fell(o)).collect::<Vec<_>>();
+            let expected = expected.into_iter().filter(|o| told(o, 1)).collect();
+            let (fired, expected) = (by_source(fired), by_source(expected));
             if t > 0 && fired != expected {
                 wrong.push(format!(
                     "{} tick {t}: outputs:\n  rust   {fired:?}\n  python {expected:?}",
@@ -308,6 +395,9 @@ fn play_input_fixtures_replay() {
                 ));
                 break;
             }
+        }
+        if !riders.is_empty() && (rested[0].len(), rested[1].len()) != (1, 1) {
+            wrong.push(format!("on_riding rests once: {rested:?}"));
         }
         assert_eq!(s.gameplay.state.unported_inputs, 0);
         s.stop(&mut world);

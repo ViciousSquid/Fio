@@ -411,6 +411,14 @@ What a mapper or player sees differently after the fixes is listed in
 
 ## Kept changes
 
+### The tick's stages go over what is awake (2026-12-24)
+
+Timers, delayed inputs, doors and movers, what is carried, lights, Effects and
+explosives, cutscenes, looping sounds. What each went over and goes over now,
+the times and what is left: [DATA_LAYOUT.md](DATA_LAYOUT.md), "The stages between
+the player and the physics". 38 maps played by three scripts for 1,800 ticks
+(`play_digest`), at 1 and at 8 workers, are to the last bit what they were.
+
 ### Data layout, and monsters by tier (2026-12-24)
 
 What was changed and why: [DATA_LAYOUT.md](DATA_LAYOUT.md). Same container as
@@ -521,6 +529,73 @@ bodies to the last bit). What was changed and which loops remain:
 DATA_LAYOUT.md, "Bodies at rest".
 
 Not measured: whole-program memory, file loading, and anything drawn.
+
+### The editor over a large map (2026-12-24)
+
+Editor code that went through every object of the map to act on a few of
+them. Same container (4 cores, software graphics), `Office_1970s` (9,406
+brushes, 10,165 things), release builds without LTO,
+the middle of three runs. The whole window is laid out by egui with no window
+and no renderer behind it, so **nothing drawn is in these figures**. ms:
+
+| A frame of the editor | Before | After |
+|---|---|---|
+| At rest; flying the camera | 0.48; 0.48 | 0.30; 0.38 |
+| Dragging a brush, each mouse move | 23.0 | 0.88 |
+| Dragging 200 things | 25.2 | 2.2 |
+| A property written | 23.7 | 0.69 |
+| The same, of the object selected | 40.6 | 1.0 |
+| The same, with the console on show | 31.1 | 0.70 |
+| The same, with a search typed in the hierarchy | 19.8 | 0.67 |
+| A name written | 32.4 | 0.69 |
+| The same, the hierarchy A to Z | 39.0 | 15 |
+| A letter typed in the hierarchy's search | 19.9 | 9.2 |
+| Another object selected | 18.8 | 2.0 |
+| A property written, `showcollision all` on | 30.8 | 4.8 to 6.2 |
+| A thing deleted, or that undone | not measured | 14 to 15 |
+
+| One call | Before | After |
+|---|---|---|
+| The surface under the pointer (a decal dragged; 40 a frame while flying with navigation on show) | 12.3 | 0.02 |
+| What a 2D click may take | 1.19 | 0.04 |
+| The nearest object of a 3D click | 0.95 | 0.10 |
+| Delete, undo, redo of 1 thing | 0.58, 0.16, 0.17 | 0.24, 0.10, 0.06 |
+| Delete, undo, redo of 1,000 brushes | 80, 91, 83 | 1.3, 2.5, 1.5 |
+| Delete, undo, redo of 1,000 things | 140, 137, 138 | 7.0, 4.5, 5.5 |
+
+"After" is of a later sitting and has the rest of this file's work of the day in
+it, which "before" has not. The container was as quick both times: solving
+every brush, which has not changed, took 2.4 and 2.5 ms.
+
+What was done, each held by a test that makes edits at random and compares
+with everything read anew (or, for the stores, with one after another):
+
+* **The hierarchy** keeps what it reads of each object
+  (`hierarchy::Objects`) and reads again those the journals name. Only when
+  that is another is the tree built again, and a name alone is written into it.
+* **"Targeted by"** (`props::Targets`) keeps the objects that aim at something
+  and what at. It was made anew from the whole map at every command, a
+  selection among them.
+* **The console's links** (`console_text::LinkedNames`) are gathered again when
+  a name or a wire changed, not at every edit and spawn.
+* **The views' links** (`view_links`) are matched up again only when a name, id
+  or group a link was looked for by changed.
+* **The surface under a ray** goes along the bounds index's cells and stops
+  where it has met something (`BoundsIndex::along`); a prop's record is copied
+  only when the ray meets the ball round it, nearer than what it has met.
+* **Many objects removed or put back** move each column once
+  (`World::remove_brushes`, `insert_brushes_at` and their like for things).
+* **Names, groups and types** are looked up in the stores (`named`, `grouped`,
+  `of_kind`): the GUI screens' conditions, a copy's new name, the PlayerStarts
+  asked for five times an edit, what moves with a group.
+* **Picking** goes by the bounds index and dense columns; a record is opened of
+  what is hit.
+* **The 2D views' type labels** are laid out again when one, or the view, moved.
+
+Every loop that is left, and why: DATA_LAYOUT.md, "The editor's loops".
+
+`cargo test --release -p fio-app --bin fio-app editor_cost -- --ignored
+--nocapture --test-threads=1`.
 
 ### Streaming flags in columns (2026-12-24)
 
@@ -693,6 +768,12 @@ warm; the processor time of all threads until then:
 | Classic, _SHOWCASE | 2.80 s, 7.58 s | 2.53 s, 6.50 s |
 | Advanced saved, Simple_Map_Test | 1.46 s, 4.26 s | 1.41 s, 4.00 s |
 | Advanced saved, _SHOWCASE | 2.94 s, 8.65 s | 2.82 s, 7.84 s |
+
+(Before the start-up work under "Start-up" above came in. With it in both, start
+to first picture is 1.13 s and 1.16 s in Classic on _SHOWCASE, no difference;
+with Advanced saved it is 1.2 s and 1.3 s, and 0.6 s and 0.6 s on
+Simple_Map_Test, for 0.2 to 0.4 s more of the processor: Advanced has all its
+pipelines before it draws.)
 
 Before, Advanced's pipelines were also made in the seconds after the first
 picture, picked or not. That is no longer paid by who does not pick it, but by

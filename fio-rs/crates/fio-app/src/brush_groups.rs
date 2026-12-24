@@ -51,14 +51,14 @@ pub fn group_of(w: &World, o: ObjectRef) -> String {
 /// first appear, brushes before entities.
 pub fn groups(w: &World) -> Vec<(String, Vec<ObjectRef>)> {
     let mut out: Vec<(String, Vec<ObjectRef>)> = Vec::new();
-    let every = (0..w.brushes.len())
+    let every = (w.brushes.in_groups().into_iter())
         .map(|r| {
             (
                 ObjectRef::Brush(w.brushes.handle(r)),
                 w.brushes.records[r].get(GROUP_KEY),
             )
         })
-        .chain((0..w.things.len()).map(|r| {
+        .chain(w.things.in_groups().into_iter().map(|r| {
             (
                 ObjectRef::Thing(w.things.handle(r)),
                 w.things.props[r].get(GROUP_KEY),
@@ -166,10 +166,7 @@ pub fn is_mover(w: &World, o: ObjectRef) -> bool {
 /// door, its group having one already.
 pub fn second_mover(w: &World, o: ObjectRef) -> bool {
     let group = group_of(w, o);
-    !is_mover(w, o)
-        && members(w, &group)
-            .iter()
-            .any(|&m| m != o && is_mover(w, m))
+    !is_mover(w, o) && members(w, &group).iter().any(|&m| m != o && is_mover(w, m))
 }
 
 /// `too_many_movers(objects)`: whether they, as one group, would hold more

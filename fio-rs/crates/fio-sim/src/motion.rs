@@ -18,7 +18,8 @@
 //! A body's step is known only once its two ticks are over, so it is a tick
 //! late; and a monster on a lift knows of the lift's place only every other
 //! tick. Neither may slide on what it stands on, so what stands on a moving
-//! brush is drawn from where that brush is *drawn* ([`By::Ride`]), and what a
+//! brush is drawn from where that brush is *drawn* ([`By::Ride`]; of a body the
+//! step says which that is, [`Motion::ridden`]), and what a
 //! player holds from that player's drawn eye ([`By::Held`]): only its own
 //! movement on the lift, or in the hands, is blended.
 //!
@@ -41,8 +42,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use fio_geometry::placement::Runtime;
 use fio_math::det;
+use fio_physics::grid::scenery_index;
 use fio_physics::rigid::{self, qmul, Quat, UNTURNED};
-use fio_physics::MoverRuntime;
+use fio_physics::{MoverRuntime, SpatialGrid};
 use fio_prof::tally;
 use fio_world::change_log::ChangeLog;
 use fio_world::fasthash::FastMap;
@@ -205,6 +207,8 @@ struct Row {
     from: Pose,
     to: Pose,
     by: By,
+    /// What it was last found to ride, and in which step of the bodies.
+    rode: Option<(Handle, u64)>,
     /// A body's centre from its origin, in its own frame.
     offset: V3,
     /// Its turn is its body's; otherwise `q` is only what turns it on from
@@ -230,6 +234,8 @@ struct Moving {
     /// stands on it may be.
     half: V3,
     reach: f64,
+    /// A model's collision: nothing is drawn of it.
+    model: bool,
 }
 
 /// How many of [`Motion::generation`]'s lowest bits say how far the
@@ -424,7 +430,7 @@ impl Motion {
         for place in s.players.len()..MAX_PLAYERS {
             (self.held[place], self.eyes[place]) = (None, None);
         }
-        self.movers_moved(&s.gameplay.state.movers);
+        self.movers_moved(&s.gameplay.state.movers, &s.grid);
         for i in 0..s.gameplay.state.bodies_moved.len() {
             self.placed_at(s.gameplay.state.bodies_moved[i], tick);
         }
@@ -458,8 +464,12 @@ impl Motion {
             };
             let row = self.row_of(who).map(|i| self.rows[i]);
             if row.is_none_or(|r| r.since != tick && r.by != By::Held(place)) {
-                if let Some((to, offset, body)) = pose_now(s, world, who) {
-                    self.step(s, world, who, to, to, offset, body, 1);
+                let row = match who {
+                    ObjectRef::Thing(h) => world.things.row(h),
+                    ObjectRef::Brush(_) => None,
+                };
+                if let Some((to, offset, body)) = pose_now(s, world, who, row) {
+                    self.step(s, world, (who, row), to, to, offset, body, 1);
                 }
             }
         }
@@ -478,7 +488,7 @@ impl Motion {
         self.things_moved(s, world, true);
     }
 
-    fn movers_moved(&mut self, table: &MoverTable) {
+    fn movers_moved(&mut self, table: &MoverTable, grid: &SpatialGrid) {
         self.movers.clear();
         self.mover_rows.clear();
         self.around = None;
@@ -488,8 +498,11 @@ impl Motion {
         let moved = moved.unwrap_or_else(|| table.brushes().collect());
         tally::rows(moved.len());
         for brush in moved {
-            // (A carried model's collision is told of too. It is not drawn.)
-            if !table.has(brush) {
+            // (A carried or turning model's collision is told of too. It is
+            // not drawn, but bodies ride it.)
+            let model = scenery_index(brush).is_some();
+            let rest = table.rest_of(brush);
+            if !model && rest.is_none() {
                 continue;
             }
             let home = |centre| Runtime {
@@ -497,19 +510,23 @@ impl Motion {
                 axis: [0.0, 1.0, 0.0],
                 angle: 0.0,
             };
-            let to =
-                MoverRuntime::runtime(table, brush).or_else(|| table.position_of(brush).map(home));
+            let made = || match rest {
+                Some(rest) => Some(home(rest[0])),
+                None => grid.mover_home(grid.row_of(brush)?),
+            };
+            let now = MoverRuntime::runtime(table, brush);
+            let to = now.or_else(|| rest.map(|rest| home(rest[1]))).or_else(made);
             let Some(to) = to else { continue };
             // (Never moved before: it stood where it was made.)
-            let from = self.known.get(&brush).copied();
-            let from = from
-                .or_else(|| table.home_of(brush).map(home))
-                .unwrap_or(to);
-            if from == to && !self.mover_rows.contains_key(&brush) {
+            let from = self.known.insert(brush, to);
+            let from = from.or_else(made).unwrap_or(to);
+            // (Told of twice, once a tick is as good.)
+            if from == to {
                 continue;
             }
-            self.known.insert(brush, to);
-            if let Some(&i) = self.mover_rows.get(&brush) {
+            let next = self.movers.len() as u32;
+            let i = *self.mover_rows.entry(brush).or_insert(next);
+            if i != next {
                 self.movers[i as usize].to = to;
                 continue;
             }
@@ -520,8 +537,7 @@ impl Motion {
             } else {
                 from
             };
-            self.mover_rows.insert(brush, self.movers.len() as u32);
-            let half = table.half_of(brush).unwrap_or_default();
+            let half = rest.map_or([0.0; 3], |rest| rest[2]);
             let reach = half.iter().map(|h| h * h).sum::<f64>().sqrt() + 2.0 * ON_IT;
             self.movers.push(Moving {
                 brush,
@@ -529,7 +545,11 @@ impl Motion {
                 to,
                 half,
                 reach,
+                model,
             });
+            if model {
+                continue;
+            }
             let (lo, hi) = self.around.unwrap_or(([f64::MAX; 3], [f64::MIN; 3]));
             self.around = Some((
                 std::array::from_fn(|k| lo[k].min(to.centre[k] - reach)),
@@ -562,7 +582,16 @@ impl Motion {
             // it goes with has gone on.)
             let by = self.row_of(who).map(|i| self.rows[i].by);
             if was != to || by.is_some_and(|by| by != By::World) {
-                self.step(s, world, who, to, was, soma.offset[i], Some(i), STEP);
+                self.step(
+                    s,
+                    world,
+                    (who, None),
+                    to,
+                    was,
+                    soma.offset[i],
+                    Some(i),
+                    STEP,
+                );
             }
         }
     }
@@ -633,26 +662,27 @@ impl Motion {
                 Kind::Effect => STEP,
                 _ => 1,
             };
-            let Some((to, offset, body)) = pose_now(s, world, who) else {
+            let Some((to, offset, body)) = pose_now(s, world, who, Some(r)) else {
                 continue;
             };
             let was = Pose {
                 at: add(to.at, sub(old.at, at)),
                 q: to.q,
             };
-            self.step(s, world, who, to, was, offset, body, ticks);
+            self.step(s, world, (who, Some(r)), to, was, offset, body, ticks);
         }
         self.cuts.clear();
     }
 
-    /// `who`, drawn at `was` if it has no row, has stepped to `to` and is to
-    /// be there in `ticks`.
+    /// `who` (and its row in the World, if it is a thing without a body), drawn
+    /// at `was` if it has no row here, has stepped to `to` and is to be there
+    /// in `ticks`.
     #[allow(clippy::too_many_arguments)]
     fn step(
         &mut self,
         s: &PlaySession,
         world: &World,
-        who: ObjectRef,
+        (who, thing): (ObjectRef, Option<usize>),
         to: Pose,
         was: Pose,
         offset: V3,
@@ -662,7 +692,7 @@ impl Motion {
         let tick = self.tick;
         let at = self.row_of(who);
         let old = at.map(|i| self.rows[i]);
-        let mut by = self.measure(s, world, who, &to, body);
+        let mut by = self.measure(s, world, (who, thing), &to, body);
         if by == By::World {
             // Still on what it stood on at the start of this tick.
             if let Some(Row {
@@ -706,6 +736,7 @@ impl Motion {
             from,
             to,
             by,
+            rode: body.and_then(|b| self.ridden(s, who, b)),
             offset,
             body: body.is_some(),
             since: tick,
@@ -739,7 +770,7 @@ impl Motion {
         &self,
         s: &PlaySession,
         world: &World,
-        who: ObjectRef,
+        (who, row): (ObjectRef, Option<usize>),
         to: &Pose,
         body: Option<usize>,
     ) -> By {
@@ -747,7 +778,7 @@ impl Motion {
             return By::Held(place);
         }
         let row = match who {
-            ObjectRef::Thing(h) if body.is_none() => world.things.row(h),
+            ObjectRef::Thing(_) if body.is_none() => row,
             _ => None,
         };
         if let (ObjectRef::Thing(h), Some(r)) = (who, row) {
@@ -773,6 +804,11 @@ impl Motion {
                 return self.ride(brush);
             }
         }
+        if let Some(body) = body {
+            return self
+                .ridden(s, who, body)
+                .map_or(By::World, |(on, _)| self.ride(on));
+        }
         // (Nothing moves, or not near here: nearly always.)
         let Some((lo, hi)) = self.around else {
             return By::World;
@@ -780,17 +816,15 @@ impl Motion {
         if [0, 2].iter().any(|&k| to.at[k] < lo[k] || to.at[k] > hi[k]) {
             return By::World;
         }
-        let foot = match (body, row) {
-            (Some(i), _) => foot_of(s, i),
-            (None, Some(r)) => {
-                let tall = world.things.props[r].get("sprite_height");
-                let tall = tall.and_then(fio_json::Value::as_f64).unwrap_or(128.0);
-                [to.at[0], to.at[1] - tall * 0.5, to.at[2]]
-            }
-            (None, None) => return By::World,
+        // A monster: by its feet.
+        let Some(row) = row else {
+            return By::World;
         };
+        let tall = world.things.props[row].get("sprite_height");
+        let tall = tall.and_then(fio_json::Value::as_f64).unwrap_or(128.0);
+        let foot = [to.at[0], to.at[1] - tall * 0.5, to.at[2]];
         tally::rows(self.movers.len());
-        let on = self.movers.iter().find(|m| {
+        let on = self.movers.iter().filter(|m| !m.model).find(|m| {
             let (half, c) = (m.half, m.to.centre);
             if (foot[0] - c[0]).abs() > m.reach || (foot[2] - c[2]).abs() > m.reach {
                 return false;
@@ -801,6 +835,28 @@ impl Motion {
             p[0].abs() <= half[0] && p[2].abs() <= half[2] && (p[1] - half[1]).abs() <= slack
         });
         on.map_or(By::World, |m| self.ride(m.brush))
+    }
+
+    /// What the body `who` in row `body` rides, and the step of the bodies
+    /// that said so. The step says which went with a mover
+    /// ([`crate::props::PropPhysics::rides`]). One that is awake may hop a
+    /// little on it, or on what lies under it, and is not named then: it
+    /// goes with what it rests on, or with what it went with a step ago.
+    fn ridden(&self, s: &PlaySession, who: ObjectRef, body: usize) -> Option<(Handle, u64)> {
+        let (props, step) = (&s.props, s.props.soma.physics_steps);
+        tally::lookup();
+        if let Some(on) = props.rides(who) {
+            return Some((on, step));
+        }
+        let under = props
+            .soma
+            .resting_on(body)
+            .filter(|&u| u < props.soma.len());
+        if let Some(on) = under.and_then(|u| props.rides(props.who(u))) {
+            return Some((on, step));
+        }
+        let was = self.row_of(who)?;
+        self.rows[was].rode.filter(|r| r.1 + 1 >= step)
     }
 
     fn ride(&self, brush: Handle) -> By {
@@ -993,7 +1049,7 @@ impl Motion {
                 None => self.elsewhere.all(),
                 Some(moved) => {
                     for h in moved {
-                        if !self.between.contains_key(&h) {
+                        if !self.between.contains_key(&h) && scenery_index(h).is_none() {
                             self.elsewhere.note(h);
                         }
                     }
@@ -1012,7 +1068,7 @@ impl Motion {
     fn place_rows(&mut self, world: &World, eyes: &[Option<Eye>; MAX_PLAYERS]) {
         self.drawn.clear();
         let Some(u) = self.part else { return };
-        for m in &self.movers {
+        for m in self.movers.iter().filter(|m| !m.model) {
             let at = runtime_between(&m.from, &m.to, u);
             self.between.insert(m.brush, at);
         }
@@ -1116,36 +1172,27 @@ fn body_pose(s: &PlaySession, row: usize) -> Pose {
 
 /// Where `who` is at the last tick, its centre from its origin, and the body
 /// it is there as.
-fn pose_now(s: &PlaySession, world: &World, who: ObjectRef) -> Option<(Pose, V3, Option<usize>)> {
+fn pose_now(
+    s: &PlaySession,
+    world: &World,
+    who: ObjectRef,
+    thing: Option<usize>,
+) -> Option<(Pose, V3, Option<usize>)> {
     let row = match who {
         ObjectRef::Brush(h) => Some(s.props.row_of_brush(h)?),
-        ObjectRef::Thing(h) if world.things.kinds[world.things.row(h)?] == Kind::PropPhysics => {
+        ObjectRef::Thing(h) if world.things.kinds[thing?] == Kind::PropPhysics => {
             s.props.row_of(h).filter(|&i| !s.props.soma.kinematic[i])
         }
         ObjectRef::Thing(_) => None,
     };
     match (row, who) {
         (Some(i), _) => Some((body_pose(s, i), s.props.soma.offset[i], row)),
-        (None, ObjectRef::Thing(h)) => {
-            let at = world.things.pos[world.things.row(h)?].to_array();
+        (None, ObjectRef::Thing(_)) => {
+            let at = world.things.pos[thing?].to_array();
             Some((Pose::at(at), [0.0; 3], None))
         }
         (None, ObjectRef::Brush(_)) => None,
     }
-}
-
-/// The middle of the bottom of the lowest of the bodies `row` is stacked on.
-fn foot_of(s: &PlaySession, mut row: usize) -> V3 {
-    let soma = &s.props.soma;
-    // (No tower is higher; two that lean on each other go round.)
-    for _ in 0..16 {
-        match soma.resting_on(row) {
-            Some(under) if under < soma.len() => row = under,
-            _ => break,
-        }
-    }
-    let at = soma.rows.position[row];
-    [at[0], soma.world_box_np(row).0[1], at[2]]
 }
 
 /// A player's view as axes, and their heading as a turn.

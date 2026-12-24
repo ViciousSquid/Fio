@@ -23,7 +23,10 @@ impl Editor {
     /// Whether the thing is a Prop (a prop_physics included): what Convert
     /// To > Prop Physics / Prop applies to.
     pub fn is_prop(&self, h: Handle) -> bool {
-        self.world.things.row(h).is_some_and(|r| matches!(&*self.world.things.kind[r], "prop" | "propphysics"))
+        self.world
+            .things
+            .row(h)
+            .is_some_and(|r| matches!(&*self.world.things.kind[r], "prop" | "propphysics"))
     }
 
     /// `set_prop_physics(props, physics)`: the Props among `things` made
@@ -31,25 +34,53 @@ impl Editor {
     /// that kind are left be, and all of them end selected. A locked Prop
     /// refuses the lot.
     pub fn convert_props(&mut self, things: &[Handle], physics: bool) -> Result<String, String> {
-        let props: Vec<Handle> = things.iter().copied().filter(|&h| self.is_prop(h)).collect();
+        let props: Vec<Handle> = things
+            .iter()
+            .copied()
+            .filter(|&h| self.is_prop(h))
+            .collect();
         let targets: Vec<Handle> = props
             .iter()
             .copied()
-            .filter(|&h| self.world.things.row(h).is_some_and(|r| is_physics_prop(&self.world.things.props[r]) != physics))
+            .filter(|&h| {
+                self.world
+                    .things
+                    .row(h)
+                    .is_some_and(|r| is_physics_prop(&self.world.things.props[r]) != physics)
+            })
             .collect();
         if targets.is_empty() {
             return Ok(String::new());
         }
-        if targets.iter().any(|&h| self.world.things.row(h).is_some_and(|r| truthy(&self.world.things.props[r], "lock"))) {
+        if targets.iter().any(|&h| {
+            self.world
+                .things
+                .row(h)
+                .is_some_and(|r| truthy(&self.world.things.props[r], "lock"))
+        }) {
             return Err("Cannot convert a locked Prop".into());
         }
-        self.begin(if physics { "Convert To Prop Physics" } else { "Convert To Prop" });
+        self.begin(if physics {
+            "Convert To Prop Physics"
+        } else {
+            "Convert To Prop"
+        });
         for &h in &targets {
             self.edit_thing(h, |rec| {
                 if let Some(Value::Object(p)) = rec.get_mut("properties") {
                     convert_prop(p, physics);
                 }
-                rec.insert("type", Value::Str(if physics { PROP_PHYSICS_TYPE } else { PROP_TYPE }.into()));
+                rec.insert(
+                    "type",
+                    Value::Str(
+                        if physics {
+                            PROP_PHYSICS_TYPE
+                        } else {
+                            PROP_TYPE
+                        }
+                        .into(),
+                    ),
+                );
             });
         }
         self.set_selection(props.iter().map(|&h| ObjectRef::Thing(h)));
@@ -67,8 +98,14 @@ impl Editor {
     /// (`physics`; `None`: whichever it is not) or a plain brush again, as
     /// one step, selected. A locked brush, or one that may not be a physics
     /// object (`brush_kinds.refusal`), is refused.
-    pub fn set_brush_physics(&mut self, brush: Handle, physics: Option<bool>) -> Result<String, String> {
-        let Some(row) = self.world.brushes.row(brush) else { return Ok(String::new()) };
+    pub fn set_brush_physics(
+        &mut self,
+        brush: Handle,
+        physics: Option<bool>,
+    ) -> Result<String, String> {
+        let Some(row) = self.world.brushes.row(brush) else {
+            return Ok(String::new());
+        };
         let rec = &self.world.brushes.records[row];
         if truthy(rec, "lock") {
             return Err("Cannot convert a locked brush".into());
@@ -83,7 +120,11 @@ impl Editor {
                 return Err(why.into());
             }
         }
-        self.begin(if physics { "Convert To Prop Physics" } else { "Convert back to brush" });
+        self.begin(if physics {
+            "Convert To Prop Physics"
+        } else {
+            "Convert back to brush"
+        });
         self.edit_brush(brush, |b| {
             if physics {
                 brush_body::make(b)
@@ -94,7 +135,9 @@ impl Editor {
         self.set_selection([ObjectRef::Brush(brush)]);
         self.commit();
         Ok(if physics {
-            let kg = self.world.brushes.row(brush).map_or(0.0, |r| brush_body::mass(&self.world.brushes.records[r], &Solve));
+            let kg = self.world.brushes.row(brush).map_or(0.0, |r| {
+                brush_body::mass(&self.world.brushes.records[r], &Solve)
+            });
             format!("Brush made a prop_physics ({kg:.1} kg)")
         } else {
             "Brush made a plain brush again".into()
@@ -139,44 +182,61 @@ impl Editor {
         self.brush_at_2d_of(view, p, |_| true)
     }
 
-    fn brush_at_2d_of(&self, view: crate::ViewKind, p: [f64; 2], among: impl Fn(Handle) -> bool) -> Option<Handle> {
+    fn brush_at_2d_of(
+        &self,
+        view: crate::ViewKind,
+        p: [f64; 2],
+        among: impl Fn(Handle) -> bool,
+    ) -> Option<Handle> {
         let (i1, i2) = view.axes();
-        let num = |v: Option<&Value>, i: usize| match v {
-            Some(Value::Array(a)) => a.get(i).and_then(Value::as_f64).unwrap_or(0.0),
-            _ => 0.0,
-        };
-        (0..self.world.brushes.len()).rev().find_map(|r| {
-            let rec = &self.world.brushes.records[r];
-            let h = self.world.brushes.handle(r);
-            if !among(h)
-                || truthy(rec, "hidden")
-                || self.view_hidden.contains(&ObjectRef::Brush(h))
-                || (self.locked_not_selectable_2d && truthy(rec, "lock"))
-            {
+        let b = &self.world.brushes;
+        (0..b.len()).rev().find_map(|r| {
+            let inside = |i: usize, q: f64| {
+                let (p, half) = (b.pos[r][i], b.size[r][i] / 2.0);
+                (p - half).min(p + half) <= q && q <= (p - half).max(p + half)
+            };
+            if !inside(i1, p[0]) || !inside(i2, p[1]) {
                 return None;
             }
-            let (pos, size) = (rec.get("pos"), rec.get("size"));
-            let inside = |i: usize, q: f64| {
-                let (a, b) = (num(pos, i) - num(size, i) / 2.0, num(pos, i) + num(size, i) / 2.0);
-                a.min(b) <= q && q <= a.max(b)
-            };
-            (inside(i1, p[0]) && inside(i2, p[1])).then_some(h)
+            let h = b.handle(r);
+            let gone = b.hidden_itself(r)
+                || self.view_hidden.contains(&ObjectRef::Brush(h))
+                || (self.locked_not_selectable_2d && b.locked(r));
+            (!gone && among(h)).then_some(h)
         })
     }
 
     /// `get_object_at`: the first 2D candidate (a Thing before a brush).
-    pub fn object_at_2d(&mut self, view: crate::ViewKind, p: [f64; 2], zoom: f64) -> Option<ObjectRef> {
+    pub fn object_at_2d(
+        &mut self,
+        view: crate::ViewKind,
+        p: [f64; 2],
+        zoom: f64,
+    ) -> Option<ObjectRef> {
         let tol = crate::gesture::THING_PICK_PX / zoom.max(1e-6);
-        self.bounds.refresh(&mut self.world);
+        self.refresh_bounds();
         let mut idx = std::mem::take(&mut self.bounds);
-        let c = crate::pick::candidates_2d_indexed(&self.world, &self.shapes, &mut idx, view, p, tol, |o| self.skips_2d(o));
+        let c = crate::pick::candidates_2d_indexed(
+            &self.world,
+            &self.shapes,
+            &mut idx,
+            view,
+            p,
+            tol,
+            |o| self.skips_2d(o),
+        );
         self.bounds = idx;
         c.first().copied()
     }
 
     /// The Convert To targets of a right-click at `p` (world, on the view's
     /// axes) at `zoom`.
-    pub fn convert_targets(&mut self, view: crate::ViewKind, p: [f64; 2], zoom: f64) -> ConvertTargets {
+    pub fn convert_targets(
+        &mut self,
+        view: crate::ViewKind,
+        p: [f64; 2],
+        zoom: f64,
+    ) -> ConvertTargets {
         let mut t = ConvertTargets::default();
         let selected_brushes: Vec<Handle> = self
             .selection
@@ -186,9 +246,14 @@ impl Editor {
                 _ => None,
             })
             .collect();
-        let records = || selected_brushes.iter().filter_map(|&h| self.world.brushes.record(h));
+        let records = || {
+            selected_brushes
+                .iter()
+                .filter_map(|&h| self.world.brushes.record(h))
+        };
         if !records().any(fio_geometry::patch::is_curve) {
-            t.all_gravity = !selected_brushes.is_empty() && records().all(fio_geometry::kinds::is_gravity_volume);
+            t.all_gravity = !selected_brushes.is_empty()
+                && records().all(fio_geometry::kinds::is_gravity_volume);
             t.gravity = selected_brushes.clone();
         }
         // Python asks only the last brush there, so a floor made later hid a
@@ -221,11 +286,16 @@ impl Editor {
             }
         }
         for &h in &t.props {
-            let physics = self.world.things.row(h).is_some_and(|r| is_physics_prop(&self.world.things.props[r]));
+            let physics = self
+                .world
+                .things
+                .row(h)
+                .is_some_and(|r| is_physics_prop(&self.world.things.props[r]));
             t.any_physics |= physics;
             t.any_plain |= !physics;
         }
-        t.on_object = t.brush.is_some() || t.curve.is_some() || matches!(hit, Some(ObjectRef::Thing(_)));
+        t.on_object =
+            t.brush.is_some() || t.curve.is_some() || matches!(hit, Some(ObjectRef::Thing(_)));
         t
     }
 }
@@ -255,7 +325,10 @@ mod tests {
         );
         let h = ed.world.things.handle(0);
         let before = ed.world.to_level();
-        let o = ed.apply(&Command::ConvertProps { things: vec![h], physics: true });
+        let o = ed.apply(&Command::ConvertProps {
+            things: vec![h],
+            physics: true,
+        });
         assert_eq!(o, Outcome::Converted(Ok("Prop made a prop_physics".into())));
         assert_eq!(&*ed.world.things.kind[0], "propphysics");
         let p = &ed.world.things.props[0];
@@ -264,9 +337,15 @@ mod tests {
         assert_eq!(p.get("topples"), Some(&Value::Bool(true)));
         assert_eq!(ed.selection, [ObjectRef::Thing(h)]);
         // Already one: nothing to do, no step.
-        let o = ed.apply(&Command::ConvertProps { things: vec![h], physics: true });
+        let o = ed.apply(&Command::ConvertProps {
+            things: vec![h],
+            physics: true,
+        });
         assert_eq!(o, Outcome::Converted(Ok(String::new())));
-        ed.apply(&Command::ConvertProps { things: vec![h], physics: false });
+        ed.apply(&Command::ConvertProps {
+            things: vec![h],
+            physics: false,
+        });
         assert_eq!(&*ed.world.things.kind[0], "prop");
         assert!(ed.world.things.props[0].get("mass").is_none());
         ed.apply(&Command::Undo);
@@ -281,25 +360,53 @@ mod tests {
             r#"{"version":5,"brushes":[{"id":"b","pos":[0,32,0],"size":[64,64,64],"lock":true}],"things":[{"type":"prop","pos":[0,0,0],"properties":{"type":"prop","name":"P","lock":true}}]}"#,
         );
         let (t, b) = (ed.world.things.handle(0), ed.world.brushes.handle(0));
-        let o = ed.apply(&Command::ConvertProps { things: vec![t], physics: true });
-        assert_eq!(o, Outcome::Converted(Err("Cannot convert a locked Prop".into())));
-        let o = ed.apply(&Command::SetBrushPhysics { brush: b, physics: None });
-        assert_eq!(o, Outcome::Converted(Err("Cannot convert a locked brush".into())));
+        let o = ed.apply(&Command::ConvertProps {
+            things: vec![t],
+            physics: true,
+        });
+        assert_eq!(
+            o,
+            Outcome::Converted(Err("Cannot convert a locked Prop".into()))
+        );
+        let o = ed.apply(&Command::SetBrushPhysics {
+            brush: b,
+            physics: None,
+        });
+        assert_eq!(
+            o,
+            Outcome::Converted(Err("Cannot convert a locked brush".into()))
+        );
         assert_eq!(ed.apply(&Command::Undo), Outcome::Stepped(None));
     }
 
     /// A brush made a prop_physics weighs its volume; back, its settings go.
     #[test]
     fn a_brush_is_made_a_physics_object_and_back() {
-        let mut ed = editor(r#"{"version":5,"brushes":[{"id":"b","pos":[0,32,0],"size":[128,64,64]}],"things":[]}"#);
+        let mut ed = editor(
+            r#"{"version":5,"brushes":[{"id":"b","pos":[0,32,0],"size":[128,64,64]}],"things":[]}"#,
+        );
         let b = ed.world.brushes.handle(0);
         let before = ed.world.to_level();
-        let o = ed.apply(&Command::SetBrushPhysics { brush: b, physics: None });
-        assert_eq!(o, Outcome::Converted(Ok("Brush made a prop_physics (40.0 kg)".into())));
-        assert!(fio_physics::brush_body::is_physics_brush(&ed.world.brushes.records[0]));
+        let o = ed.apply(&Command::SetBrushPhysics {
+            brush: b,
+            physics: None,
+        });
+        assert_eq!(
+            o,
+            Outcome::Converted(Ok("Brush made a prop_physics (40.0 kg)".into()))
+        );
+        assert!(fio_physics::brush_body::is_physics_brush(
+            &ed.world.brushes.records[0]
+        ));
         assert_eq!(ed.selection, [ObjectRef::Brush(b)]);
-        let o = ed.apply(&Command::SetBrushPhysics { brush: b, physics: None });
-        assert_eq!(o, Outcome::Converted(Ok("Brush made a plain brush again".into())));
+        let o = ed.apply(&Command::SetBrushPhysics {
+            brush: b,
+            physics: None,
+        });
+        assert_eq!(
+            o,
+            Outcome::Converted(Ok("Brush made a plain brush again".into()))
+        );
         assert_eq!(ed.world.to_level(), before);
         ed.apply(&Command::Undo);
         ed.apply(&Command::Undo);

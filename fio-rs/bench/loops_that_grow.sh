@@ -1,7 +1,8 @@
 #!/bin/bash
 # Which lines of the tick cost more on a map with twice as much in it, with
 # nothing changing: 60 ticks at rest under callgrind, which counts
-# instructions, on each map and on it doubled. Needs valgrind.
+# instructions, on each map and on it doubled; then 60 ticks each of shots,
+# doors, crossed cells, a fight and blasts beside the player. Needs valgrind.
 #   bench/loops_that_grow.sh [out folder]
 cd "$(dirname "$0")/.." || exit 1
 out="$(realpath -m "${1:-target/loops}")"
@@ -16,6 +17,15 @@ for map in big bigger office offices; do
     --toggle-collect=fio_ticks_at_rest --dump-line=yes --compress-strings=no \
     --compress-pos=no --callgrind-out-file="$out/$map.cg" \
     "$exe" --ignored --test-threads=1 counted_by_a_profiler > "$out/$map.log" 2>&1 &
+done
+wait
+# (A profile is written each time the function is left: big.cg.1 is the shots.)
+for map in big bigger office offices; do
+  FIO_ACTION=$map valgrind --tool=callgrind --collect-atstart=no \
+    --toggle-collect=fio_ticks_in_action --dump-after=fio_ticks_in_action \
+    --dump-line=yes --compress-strings=no --compress-pos=no \
+    --callgrind-out-file="$out/$map.action.cg" \
+    "$exe" --ignored --test-threads=1 counted_in_action > "$out/$map.action.log" 2>&1 &
 done
 wait
 python3 ../../bench/loops_that_grow.py "$out"

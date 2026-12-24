@@ -10,6 +10,7 @@
 //! | [`registry`] | `editor/io_system.py` (`IO_REGISTRY`, `register_default_io`, audit) |
 //! | [`manager`] | `editor/io_system.py` (`IOManager`) |
 //! | [`handlers`] | `editor/io_handlers.py` |
+//! | [`due`] | (Rust only: who waits, by when) |
 //! | [`timing`] | `engine/logic_timing.py` |
 //! | [`triggers`] | `engine/logic_triggers.py` |
 //! | [`groups`] | `engine/io_groups.py` |
@@ -20,6 +21,7 @@
 
 pub mod commands;
 pub mod connection;
+pub mod due;
 pub mod groups;
 pub mod handlers;
 pub mod index;

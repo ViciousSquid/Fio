@@ -202,6 +202,39 @@ impl Journal {
         result
     }
 
+    /// [`Journal::drain`] for a consumer with a mark for each row of its own:
+    /// `see` is given every record it watches, in order, a row as often as it
+    /// was recorded. No list is made. False: it fell too far behind.
+    pub fn visit(&mut self, c: Cursor, see: impl FnMut(Row, u8)) -> bool {
+        let told = self.peek(c, see);
+        if let Some(at) = self
+            .consumers
+            .get_mut(&c.id)
+            .filter(|_| c.journal == self.uid)
+        {
+            at.0 = self.base + self.log.len() as u64;
+            self.trim();
+        }
+        told
+    }
+
+    /// [`Journal::visit`], the consumer left where it is.
+    pub fn peek(&self, c: Cursor, mut see: impl FnMut(Row, u8)) -> bool {
+        let head = self.base + self.log.len() as u64;
+        let at = self.consumers.get(&c.id).filter(|_| c.journal == self.uid);
+        let Some(&(next, watch)) = at.filter(|at| head - at.0 <= PENDING_LIMIT as u64) else {
+            return false;
+        };
+        let new = &self.log[(next - self.base) as usize..];
+        fio_prof::tally::rows(new.len());
+        for &(row, flags) in new {
+            if flags & watch != 0 {
+                see(row, flags & watch);
+            }
+        }
+        true
+    }
+
     /// Drop the prefix every consumer has seen; cap runaway growth.
     fn trim(&mut self) {
         let head = self.base + self.log.len() as u64;

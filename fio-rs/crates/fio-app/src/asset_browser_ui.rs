@@ -1842,10 +1842,7 @@ impl App {
                     }
                 }
                 Kind::Model => {
-                    let at = fio_editor::pick::pick_ray(&self.ed.world, o, dir, |o| {
-                        self.ed.view_hidden.contains(&o)
-                    })
-                    .map(|(_, t)| o + dir * t);
+                    let at = self.ed.along(o, dir).map(|(_, t)| o + dir * t);
                     self.add_model(&d.path, at.map(|v| [v.x, v.y, v.z]));
                 }
                 _ => {}
@@ -1900,11 +1897,11 @@ impl App {
 
     /// The face a ray meets first, of what the 3D view shows.
     pub(crate) fn face_along(
-        &self,
+        &mut self,
         o: fio_math::DVec3,
         d: fio_math::DVec3,
     ) -> Option<(fio_world::Handle, String)> {
-        fio_editor::pick::pick_face(&self.ed.world, o, d, |o| self.ed.view_hidden.contains(&o))
+        self.ed.face_along(o, d)
     }
 
     /// A world point on the 3D view at `rect`, or None behind the camera.

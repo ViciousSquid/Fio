@@ -114,28 +114,44 @@ impl Soma {
             self.boxes_lo.clear();
             self.boxes_hi.clear();
             for i in 0..n {
-                let r = rigid::qmat(self.rows.orientation[i]);
-                let h = self.rows.half[i];
-                let half = match self.rows.kind[i] {
-                    CYLINDER => {
-                        let axis = [r[0][1], r[1][1], r[2][1]];
-                        axis.map(|a| a.abs() * h[1] + np_maximum(0.0, 1.0 - a * a).sqrt() * h[0])
-                    }
-                    SPHERE => [h[0]; 3],
-                    _ => {
-                        let abs = |k: usize| [r[k][0].abs(), r[k][1].abs(), r[k][2].abs()];
-                        [dot_c(abs(0), h), dot_c(abs(1), h), dot_c(abs(2), h)]
-                    }
-                };
-                let p = self.rows.position[i];
-                self.boxes_lo
-                    .push([p[0] - half[0], p[1] - half[1], p[2] - half[2]]);
-                self.boxes_hi
-                    .push([p[0] + half[0], p[1] + half[1], p[2] + half[2]]);
+                let (lo, hi) = self.kept_box(i);
+                self.boxes_lo.push(lo);
+                self.boxes_hi.push(hi);
             }
             self.boxes_fresh = true;
         }
         (&self.boxes_lo, &self.boxes_hi)
+    }
+
+    /// One of [`world_boxes`](Self::world_boxes), as the body stands now.
+    fn kept_box(&self, i: usize) -> ([f64; 3], [f64; 3]) {
+        let r = rigid::qmat(self.rows.orientation[i]);
+        let h = self.rows.half[i];
+        let half = match self.rows.kind[i] {
+            CYLINDER => {
+                let axis = [r[0][1], r[1][1], r[2][1]];
+                axis.map(|a| a.abs() * h[1] + np_maximum(0.0, 1.0 - a * a).sqrt() * h[0])
+            }
+            SPHERE => [h[0]; 3],
+            _ => {
+                let abs = |k: usize| [r[k][0].abs(), r[k][1].abs(), r[k][2].abs()];
+                [dot_c(abs(0), h), dot_c(abs(1), h), dot_c(abs(2), h)]
+            }
+        };
+        let p = self.rows.position[i];
+        (
+            [p[0] - half[0], p[1] - half[1], p[2] - half[2]],
+            [p[0] + half[0], p[1] + half[1], p[2] + half[2]],
+        )
+    }
+
+    /// `rows` alone have moved: their boxes made again, where any are kept.
+    pub(crate) fn boxes_moved(&mut self, rows: &[usize]) {
+        if self.boxes_fresh {
+            for &i in rows {
+                (self.boxes_lo[i], self.boxes_hi[i]) = self.kept_box(i);
+            }
+        }
     }
 
     /// Whether the world boxes are kept (Python's `_boxes is not None`).

@@ -429,7 +429,6 @@ pub struct Scene {
     /// Objects whose geometry was re-derived by the last `sync` / in total.
     pub rebuilt_last: usize,
     pub rebuilt_total: usize,
-    pub brushes_drawn: usize,
     /// World bounds of the drawn brush geometry (camera framing).
     pub bounds: ([f64; 3], [f64; 3]),
     /// The selection is to be tinted again; the hidden lights read again,
@@ -512,6 +511,11 @@ pub struct Scene {
     pub mirrors: crate::mirror_views::Mirrors,
     /// The brushes with a mirror face (some may have lost theirs since).
     mirror_slots: std::collections::BTreeSet<u32>,
+    /// The slots of the brushes with a type label, and of the tagged brushes
+    /// and things (some may have lost theirs since): what the 2D views'
+    /// words are made of.
+    label_slots: std::collections::BTreeSet<u32>,
+    tag_slots: [std::collections::BTreeSet<u32>; 2],
     /// The collision overlay's lines (`crate::collision::Overlay`).
     pub collision: crate::collision::Overlay,
     /// The console's `sg`, `hitboxes` and `debugsounds` (debug_draw.rs).
@@ -584,7 +588,11 @@ pub struct Scene {
     /// scene's generation moves (`labels_2d`).
     labels: Vec<Label2D>,
     tags: Vec<Tag2D>,
-    labels_gen: Option<u64>,
+    /// What the labels and tags were gathered at: `filtered_version`; `None`
+    /// once an object with one changed.
+    labels_seen: Option<u64>,
+    /// Moves when [`Scene::labels_2d`] gives others.
+    pub labels_version: u64,
     /// Brush slots drawn away from where they were authored (Play's
     /// runtime transforms), and how far [`Scene::sync_brush_poses`] has
     /// followed what moves.
@@ -634,7 +642,6 @@ impl Scene {
             generation: 0,
             rebuilt_last: 0,
             rebuilt_total: 0,
-            brushes_drawn: 0,
             bounds: ([f64::MAX; 3], [f64::MIN; 3]),
             filter_mask: 0,
             filter_ids: Default::default(),
@@ -672,6 +679,8 @@ impl Scene {
             eye2: None,
             mirrors: Default::default(),
             mirror_slots: Default::default(),
+            label_slots: Default::default(),
+            tag_slots: Default::default(),
             collision: Default::default(),
             seams: Default::default(),
             marks: Default::default(),
@@ -705,7 +714,8 @@ impl Scene {
             sky_map: (None, String::new()),
             labels: Vec::new(),
             tags: Vec::new(),
-            labels_gen: None,
+            labels_seen: None,
+            labels_version: 0,
             posed: HashSet::new(),
             pose_seen: Following::default(),
             pose_due: Vec::new(),
@@ -1096,18 +1106,14 @@ impl Scene {
         self.rebuilt_total += self.rebuilt_last;
         self.caster_changes.trim(0);
         self.tidy();
-        self.recount();
         self.generation += 1;
         true
     }
 
-    fn recount(&mut self) {
-        self.brushes_drawn = self
-            .brushes
-            .iter()
-            .flatten()
-            .filter(|i| !i.tris.is_empty() && !i.parked)
-            .count();
+    /// How many brushes are drawn, counted.
+    pub fn brushes_drawn(&self) -> usize {
+        let drawn = |i: &&Item| !i.tris.is_empty() && !i.parked;
+        self.brushes.iter().flatten().filter(drawn).count()
     }
 
     /// Every texture the brushes name, decoded together on every core. While
@@ -1210,6 +1216,9 @@ impl Scene {
         self.epoch += 1;
         self.posed.clear();
         self.mirror_slots.clear();
+        self.label_slots.clear();
+        self.labels_seen = None;
+        self.tag_slots.iter_mut().for_each(|t| t.clear());
         self.brushes.clear();
         self.things.clear();
         self.pools.clear();
@@ -1251,7 +1260,6 @@ impl Scene {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
         self.rebuilt_total += self.rebuilt_last;
-        self.recount();
         self.caster_changes.all();
         self.standing_version += 1;
     }
@@ -1337,6 +1345,13 @@ impl Scene {
     /// derives them on every core), noting whether its shadow caster is
     /// another now.
     fn update_with(&mut self, world: &World, k: Key, geometry: bool, pre: Option<Item>) {
+        let had = match k {
+            Key::Brush(s) => self.label_slots.contains(&s) || self.tag_slots[0].contains(&s),
+            Key::Thing(s) => self.tag_slots[1].contains(&s),
+        };
+        if had {
+            self.labels_seen = None;
+        }
         let Key::Brush(slot) = k else {
             return self.update_item(world, k, geometry, pre);
         };
@@ -1604,6 +1619,14 @@ impl Scene {
                 }
             }
         }
+        if it.label.is_some() {
+            self.label_slots.insert(h.slot);
+            self.labels_seen = None;
+        }
+        if it.tag.is_some() {
+            self.tag_slots[usize::from(matches!(k, Key::Thing(_)))].insert(h.slot);
+            self.labels_seen = None;
+        }
         it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it);
         self.note_filtered(obj, it.filtered);
         self.pools.write(&mut it);
@@ -1743,7 +1766,7 @@ impl Scene {
         self.thing_changes.clear();
         self.entities_play = Some(play);
         let picked_slot = match picked {
-            Some(ObjectRef::Thing(h)) => world.things.row(h).map(|row| row as u32),
+            Some(ObjectRef::Thing(h)) => self.entities.row(h).map(|row| row as u32),
             _ => None,
         };
         self.sync_pickup_lights(world, play);
@@ -1841,13 +1864,13 @@ impl Scene {
             views.push((eye, view_of(1)));
         }
         self.sprites.set_views(&views, now, textures.as_mut());
-        // (By row, which another object's going changes.)
+        // (By row, of which there are new ones now and then.)
         let key = (self.filtered_version, self.entities.rows_version());
         if self.left_out_seen != key {
             self.left_out_seen = key;
             let row = |o: &ObjectRef| {
                 if let ObjectRef::Thing(h) = o {
-                    world.things.row(*h)
+                    self.entities.row(*h)
                 } else {
                     None
                 }
@@ -1955,8 +1978,9 @@ impl Scene {
         }
     }
 
-    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the things
-    /// journal named, or all when things came or went.
+    /// The ReflectionProbes (`_probe_slots`; `get_radius`): those the table
+    /// wrote and the things journal named (a radius is no column of the
+    /// table's), or all when the rows were numbered anew.
     fn sync_probes(&mut self, world: &World) {
         let t = &self.entities;
         let things = &world.things;
@@ -1964,25 +1988,25 @@ impl Scene {
             if t.class_bits(row) & fio_sim::entity_rows::ENT_PROBE == 0 {
                 return None;
             }
-            let radius = things.props[row]
+            let at = things.row(t.handle(row)?)?;
+            let radius = things.props[at]
                 .get("radius")
                 .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
             Some(crate::water_joins::Probe {
-                pos: things.pos[row].to_array(),
+                pos: things.pos[at].to_array(),
                 radius: radius.filter(|r| r.is_finite()).unwrap_or(512.0).max(16.0),
             })
         };
-        let rows_version = t.rows_version();
-        if self.things_full || self.probes_seen != Some(rows_version) {
-            self.probes_seen = Some(rows_version);
+        let seen = self.probes_seen.replace(t.version());
+        let written = seen.and_then(|v| t.changes_since(v));
+        let Some(written) = written.filter(|_| !self.things_full) else {
             let found = (0..t.count()).filter_map(|r| Some((r as u32, read(r)?)));
             (self.probe_rows, self.probes) = found.unzip();
             return;
-        }
-        for &slot in &self.thing_changes {
-            let Some(row) = things.slot_row(slot) else {
-                continue;
-            };
+        };
+        let named = self.thing_changes.iter();
+        let named = named.filter_map(|&slot| t.row(things.handle(things.slot_row(slot)?)));
+        for row in named.chain(written.iter().map(|&row| row as usize)) {
             let at = self.probe_rows.binary_search(&(row as u32));
             match (at, read(row)) {
                 (Ok(i), Some(p)) => self.probes[i] = p,
@@ -2377,15 +2401,30 @@ impl Scene {
     /// gathered again only after the scene changed: a view places them
     /// each frame, it does not derive them.
     pub fn labels_2d(&mut self) -> (&[Label2D], &[Tag2D]) {
-        if self.labels_gen != Some(self.generation) {
-            self.labels_gen = Some(self.generation);
-            self.labels = self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(|it| !it.filtered)
-                .filter_map(|it| it.label.as_deref().cloned())
-                .collect();
+        if self.labels_seen != Some(self.filtered_version) {
+            self.labels_seen = Some(self.filtered_version);
+            let was = (
+                std::mem::take(&mut self.labels),
+                std::mem::take(&mut self.tags),
+            );
+            fn held<'a>(
+                table: &'a [Option<Item>],
+                slots: &'a mut std::collections::BTreeSet<u32>,
+                has: fn(&Item) -> bool,
+            ) -> impl Iterator<Item = &'a Item> {
+                let of = |s: u32| table.get(s as usize).and_then(Option::as_ref);
+                slots.retain(|&s| of(s).is_some_and(has));
+                slots
+                    .iter()
+                    .filter_map(move |&s| of(s))
+                    .filter(|it| !it.filtered)
+            }
+            self.labels = held(&self.brushes, &mut self.label_slots, |it| {
+                it.label.is_some()
+            })
+            .filter_map(|it| it.label.as_deref().cloned())
+            .collect();
+            let [brushes, things] = &mut self.tag_slots;
             let tag = |it: &Item, thing| {
                 it.tag.map(|colour| Tag2D {
                     lo: it.lo,
@@ -2394,21 +2433,15 @@ impl Scene {
                     thing,
                 })
             };
-            let drawn = |i: &&Item| !i.filtered;
-            self.tags = (self
-                .brushes
-                .iter()
-                .flatten()
-                .filter(drawn)
-                .filter_map(|i| tag(i, false)))
-            .chain(
-                self.things
-                    .iter()
-                    .flatten()
-                    .filter(drawn)
-                    .filter_map(|i| tag(i, true)),
-            )
-            .collect();
+            self.tags = held(&self.brushes, brushes, |it| it.tag.is_some())
+                .filter_map(|it| tag(it, false))
+                .chain(
+                    held(&self.things, things, |it| it.tag.is_some())
+                        .filter_map(|it| tag(it, true)),
+                )
+                .collect();
+            let other = was.0 != self.labels || was.1 != self.tags;
+            self.labels_version += u64::from(other);
         }
         (&self.labels, &self.tags)
     }

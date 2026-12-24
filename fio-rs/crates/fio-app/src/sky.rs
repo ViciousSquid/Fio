@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{mpsc, Arc};
 
 use fio_json::Value;
-use fio_world::World;
+use fio_world::{Kind, World};
 
 /// `sky_fade.FADE_SECONDS`: how long a sky takes to fade in, out, or into
 /// another.
@@ -509,9 +509,7 @@ fn sequential_sum(a: &[f64]) -> f64 {
 /// `sky_image`, else the earliest-created start's, else any other start's.
 pub fn map_sky_image(world: &World) -> String {
     let t = &world.things;
-    let rows: Vec<usize> = (0..t.len())
-        .filter(|&r| &*t.kind[r] == "playerstart")
-        .collect();
+    let rows: Vec<usize> = t.of_kind(Kind::PlayerStart).collect();
     let sky = |r: usize| match t.props[r].get("sky_image") {
         Some(Value::Str(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
         _ => None,

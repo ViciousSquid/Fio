@@ -34,16 +34,20 @@
 //! filed in the grid before the bodies are registered and settled.
 //! `update_rotations` is `crate::model_rotate`.
 
+use fio_geometry::placement::Runtime;
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_float_of;
 use fio_math::DVec3;
 use fio_physics::gravity_volumes::GravityVolumes;
 use fio_physics::player::Player;
+use fio_physics::soma::aboard::{Body, Moved};
 use fio_physics::soma::player::SteppedPlayer;
 use fio_physics::soma::{stow, BodyDesc, Soma, SyncWrite, TIER_NEAR};
-use fio_physics::{rules, SpatialGrid};
+use fio_physics::{rules, MoverRuntime, SpatialGrid};
+use fio_world::fasthash::FastMap;
 use fio_world::journal::{Cursor, Drained, STATE, TIER, VISIBILITY};
 use fio_world::spatial::{cell_of_point, Cell, CELL_SIZE};
+use fio_world::store::thing_flags::{DISABLED_ITSELF, HIDDEN_ITSELF};
 use fio_world::{Handle, ObjectRef, World};
 
 use crate::assets::Assets;
@@ -335,7 +339,25 @@ pub struct PropPhysics {
     pub(crate) collision: ModelCollision,
     /// The thing journal's cursor `_refresh_flags` drains.
     cursor: Option<Cursor>,
+    /// Where each mover away from its authored place was at the last step
+    /// of the bodies, and which generation of the movers that was.
+    movers_at: FastMap<Handle, Runtime>,
+    movers_seen: Option<u64>,
+    /// A save was put back: the movers, and at the head of the next tick
+    /// what follows them, go where it has them and carry nothing there.
+    pub movers_loaded: bool,
+    /// There was no body to go with them: nobody has followed them since.
+    movers_missed: bool,
+    /// The parked things their movers have carried since
+    /// [`changed_cell`](Self::changed_cell) was last asked.
+    carried: Vec<Handle>,
+    /// The bodies that went with a mover in the last step, and which it was
+    /// ([`Soma::went_with`], by what the rows were then: a body's moves in a
+    /// repack, and a mover's when the grid is filed again). Ascending.
+    rides: Vec<(ObjectRef, Handle)>,
     /// Scratch.
+    moved: Vec<Moved>,
+    parked_writes: Vec<SyncWrite>,
     rows: Vec<usize>,
     parked: Vec<usize>,
     changed: Vec<Handle>,
@@ -738,16 +760,21 @@ impl PropPhysics {
     ///
     /// A player whose own physics is off (noclip, a spectator's free
     /// camera) touches no body: it pushes nothing and is pushed by nothing.
+    ///
+    /// `movers`: the runtimes `grid` has its movers from. What rests on one
+    /// that moved goes with it ([`Soma::board`]).
     pub fn step(
         &mut self,
         world: &mut World,
         log: &mut WriteLog,
         grid: &SpatialGrid,
+        movers: &dyn MoverRuntime,
         field: Option<&GravityVolumes>,
         players: &mut Players,
         delta: f64,
     ) {
         if self.soma.is_empty() && self.stowed.is_empty() && self.waiting.is_empty() {
+            self.movers_missed = true;
             return;
         }
         let mut writes = std::mem::take(&mut self.writes);
@@ -789,6 +816,8 @@ impl PropPhysics {
                 continue;
             }
             self.refresh_flags(world);
+            self.movers_that_moved(grid, movers);
+            self.board(world, log, grid, field, true, &mut writes);
             {
                 let things = &self.things;
                 let w: &World = world;
@@ -824,6 +853,144 @@ impl PropPhysics {
         }
         self.audit = audit;
         self.writes = writes;
+    }
+
+    /// The movers are where they are and have carried nothing there: Play
+    /// begins, or a save has put them back.
+    pub fn movers_put(&mut self, grid: &SpatialGrid, movers: &dyn MoverRuntime) {
+        self.movers_at.clear();
+        for row in grid.mover_rows() {
+            let h = grid.handle(row);
+            if let Some(at) = movers.runtime(h) {
+                self.movers_at.insert(h, at);
+            }
+        }
+        self.movers_seen = Some(movers.generation());
+        self.movers_loaded = false;
+    }
+
+    /// The movers that moved since the last step, from their table's list of
+    /// them (all are asked only when that does not go back so far), into
+    /// `moved`, in the grid's order.
+    fn movers_that_moved(&mut self, grid: &SpatialGrid, movers: &dyn MoverRuntime) {
+        self.moved.clear();
+        if std::mem::take(&mut self.movers_missed) {
+            self.movers_put(grid, movers);
+            return;
+        }
+        // (As the grid has them, which the bodies meet.)
+        let now = grid.mover_generation();
+        if self.movers_seen == now {
+            return;
+        }
+        let since = self.movers_seen.and_then(|g| movers.moved_since(g));
+        self.movers_seen = now;
+        // One that is hidden has no row: it carries nothing, wherever it goes
+        // until it is shown.
+        let unseen: Vec<Handle> = match &since {
+            Some(hs) => hs.clone(),
+            None => self.movers_at.keys().copied().collect(),
+        };
+        for h in unseen {
+            if grid.row_of(h).is_none() {
+                match movers.runtime(h) {
+                    Some(at) => _ = self.movers_at.insert(h, at),
+                    None => _ = self.movers_at.remove(&h),
+                }
+            }
+        }
+        let of = |h: &Handle| grid.row_of(*h);
+        let mut rows: Vec<u32> = match &since {
+            Some(hs) => hs.iter().filter_map(of).collect(),
+            None => grid.mover_rows().collect(),
+        };
+        rows.sort_unstable();
+        rows.dedup();
+        for row in rows {
+            let (h, at) = (grid.handle(row), grid.mover_at(row));
+            let was = match at {
+                Some(at) => self.movers_at.insert(h, at),
+                None => self.movers_at.remove(&h),
+            };
+            if was != at {
+                let from = was.or_else(|| grid.mover_home(row));
+                self.moved.extend(from.map(|from| Moved { row, from }));
+            }
+        }
+    }
+
+    /// The bodies stand still in this tick, and the movers have gone on (a
+    /// cutscene plays): what is on them is put where they are.
+    pub fn carry_alone(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        movers: &dyn MoverRuntime,
+        field: Option<&GravityVolumes>,
+    ) {
+        if self.soma.is_empty() && self.stowed.is_empty() {
+            self.movers_missed = true;
+            return;
+        }
+        self.movers_that_moved(grid, movers);
+        if self.moved.is_empty() {
+            return;
+        }
+        // (Not `refresh_flags`: bodies come and go between the rows and the
+        // stash in a step only, and this is none.)
+        let mut writes = std::mem::take(&mut self.writes);
+        self.board(world, log, grid, field, false, &mut writes);
+        self.writes = writes;
+    }
+
+    /// What the movers in `moved` have on them, before a step (or, with
+    /// `steps` false, in place of one).
+    #[allow(clippy::too_many_arguments)]
+    fn board(
+        &mut self,
+        world: &mut World,
+        log: &mut WriteLog,
+        grid: &SpatialGrid,
+        field: Option<&GravityVolumes>,
+        steps: bool,
+        writes: &mut Vec<SyncWrite>,
+    ) {
+        let (rows, stowed) = (&self.things, &self.stowed);
+        let things = &world.things;
+        // (One the map or an input has hidden or switched off is not there,
+        // parked or not.)
+        let there = |b: Body| {
+            let h = if b.parked { stowed[b.row] } else { rows[b.row] };
+            things
+                .row(h)
+                .is_some_and(|r| things.flags[r] & (HIDDEN_ITSELF | DISABLED_ITSELF) == 0)
+        };
+        let mut parked = std::mem::take(&mut self.parked_writes);
+        let cell = |p: [f64; 3]| cell_of_point(p[0], p[2], CELL_SIZE);
+        self.soma
+            .board(grid, field, &self.moved, steps, there, writes, &mut parked);
+        self.rides.clear();
+        for i in 0..self.soma.went_with.len() {
+            let (body, on) = self.soma.went_with[i];
+            self.rides.push((self.who(body as usize), grid.handle(on)));
+        }
+        self.rides.sort_unstable();
+        self.apply(world, log, writes);
+        for w in parked.drain(..) {
+            let h = self.stowed[w.row];
+            if let Some(pos) = w.pos {
+                let was = world.things.row(h).map(|r| world.things.pos[r]);
+                log.set_thing_pos(world, h, DVec3::from_array(pos), false);
+                if was.is_some_and(|was| cell(was.to_array()) != cell(pos)) {
+                    self.carried.push(h);
+                }
+            }
+            if let Some(turn) = w.turn {
+                log.set_thing_turn(world, h, turn);
+            }
+        }
+        self.parked_writes = parked;
     }
 
     /// `logic_player._bodies_near(player)`: the bodies near the player as
@@ -903,6 +1070,21 @@ impl PropPhysics {
             }
         }
         hard
+    }
+
+    /// The mover (or a carried or turning model's proxy) the body of `who`
+    /// went with in the last step, for whoever draws it.
+    pub(crate) fn rides(&self, who: ObjectRef) -> Option<Handle> {
+        let at = self.rides.binary_search_by_key(&who, |r| r.0).ok()?;
+        Some(self.rides[at].1)
+    }
+
+    /// Whose the body in `row` is.
+    pub(crate) fn who(&self, row: usize) -> ObjectRef {
+        match self.brushes[row] {
+            Some(h) => ObjectRef::Brush(h),
+            None => ObjectRef::Thing(self.things[row]),
+        }
     }
 
     /// `get_body(thing)`: the row of the thing's body.
@@ -1042,6 +1224,7 @@ impl PropPhysics {
     /// or when the rows changed: registration filed them where they are).
     pub fn changed_cell(&mut self, out: &mut Vec<ObjectRef>) {
         out.clear();
+        out.extend(self.carried.drain(..).map(ObjectRef::Thing));
         let mut moved = std::mem::take(&mut self.rows);
         let same_rows = self.soma.take_moved(&mut moved);
         let origins = &self.soma.origin;
@@ -1626,6 +1809,79 @@ mod tests {
     use super::*;
     use fio_geometry::GeoCache;
     use fio_physics::Still;
+
+    /// What asking every mover costs: once at Play start and after a load
+    /// ([`PropPhysics::movers_put`]), and in a step for which the table's
+    /// list does not go back far enough; beside a step of which the list
+    /// tells one mover. A tenth of them are away from home. Middle of 41,
+    /// microseconds. `cargo test --release -p fio-sim --lib -- --ignored
+    /// --nocapture every_mover_asked`.
+    #[test]
+    #[ignore]
+    fn every_mover_asked_timed() {
+        use fio_physics::inputs::RuntimeTable;
+        /// The table, with a list of its last mover or with none.
+        struct Told(RuntimeTable, Option<Handle>);
+        impl MoverRuntime for Told {
+            fn runtime(&self, h: Handle) -> Option<Runtime> {
+                self.0.runtime(h)
+            }
+            fn generation(&self) -> u64 {
+                self.0.generation
+            }
+            fn moved_since(&self, _: u64) -> Option<Vec<Handle>> {
+                self.1.map(|h| vec![h])
+            }
+        }
+        println!("movers |  movers_put  no list  one told");
+        for n in [10usize, 100, 1000, 5000] {
+            let brush = |k: usize| {
+                let (x, z) = (k % 71 * 100, k / 71 * 100);
+                format!(
+                    r#"{{"id":"b{k}","pos":[{x},0,{z}],"size":[64,16,64],"is_mover":true,"distance":64,"speed":10,"direction":[0,1,0]}}"#
+                )
+            };
+            let brushes: Vec<String> = (0..n).map(brush).collect();
+            let doc = format!(
+                r#"{{"version":5,"brushes":[{}],"things":[]}}"#,
+                brushes.join(",")
+            );
+            let mut world = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+            let mut told = Told(RuntimeTable::default(), None);
+            let up = |r: usize, y: f64| {
+                let (x, z) = ((r % 71 * 100) as f64, (r / 71 * 100) as f64);
+                Runtime::moved([x, y, z])
+            };
+            for r in (0..n).step_by(10) {
+                told.0.set(world.brushes.handle(r), up(r, 8.0));
+            }
+            let mut grid = SpatialGrid::new();
+            grid.populate(&mut world, &told, &GeoCache::new());
+            let mut p = PropPhysics::default();
+            let us = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e6;
+            let mut took: [Vec<f64>; 3] = Default::default();
+            for round in 0..41 {
+                let t = std::time::Instant::now();
+                p.movers_put(&grid, &told);
+                took[0].push(us(t));
+                for (k, list) in [(1, None), (2, Some(world.brushes.handle(0)))] {
+                    let y = 9.0 + (2 * round + k) as f64 * 0.1;
+                    told.0.set(world.brushes.handle(0), up(0, y));
+                    told.1 = list;
+                    grid.refresh_movers(&told);
+                    let t = std::time::Instant::now();
+                    p.movers_that_moved(&grid, &told);
+                    took[k].push(us(t));
+                    assert_eq!(p.moved.len(), 1);
+                }
+            }
+            let [a, b, c] = took.map(|mut v| {
+                v.sort_by(f64::total_cmp);
+                v[20]
+            });
+            println!("{n:>6} | {a:>11.2} {b:>8.2} {c:>9.2}");
+        }
+    }
 
     fn world_of(things: &str) -> World {
         let doc = fio_json::parse(&format!(

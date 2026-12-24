@@ -300,12 +300,59 @@ fn beside_the_record(key: &str) -> bool {
 /// The outputs of a blow (Rust only: their value is who did it).
 const BLOWS: [&str; 3] = ["OnDeath", "OnDamaged", "OnPlayerDeath"];
 
+/// Rust's own (PARITY.md, "What rests on a brush that moves goes with it"): in
+/// this session the body `bd` comes down on the mover `mv` in step
+/// [`ABOARD`] and goes along; Python's stays behind at x = 600, falls when
+/// the mover has gone from under it, and rests on the floor. Nothing else of
+/// the session may differ.
+const RIDDEN: &str = "playing/ridden";
+const ABOARD: usize = 3;
+/// The step in which the body is hidden, while the mover goes on.
+const HIDDEN: usize = 19;
+
+/// Why the body, at `at` after step `n` of `steps`, does not ride the mover,
+/// which is at `mover` (their authored x is the same: 600).
+fn left_behind(n: usize, steps: usize, at: [f64; 3], mover: [f64; 3]) -> Option<String> {
+    // (The mover's top is at 72, the drum's origin at its bottom.)
+    let (behind, high) = (mover[0] - at[0], at[1] - 72.0);
+    let ok = if n < HIDDEN {
+        // A tick behind, and what it went while the body came down.
+        (0.0..=8.0).contains(&behind) && high.abs() <= 0.5
+    } else {
+        // (Hidden and switched off for some ticks: further back on it.)
+        behind.abs() <= 48.0 && high.abs() <= 3.0
+    };
+    let ends = n + 1 < steps || (at[0] > 720.0 && high.abs() <= 0.01);
+    (!(ok && ends) || (at[2] - 300.0).abs() > 0.01)
+        .then(|| format!("bd does not ride: {at:?}, the mover at {mover:?}"))
+}
+
+/// Its `OnRest` comes sooner than Python's, on the mover and not on the floor:
+/// `fired` with the ticks from there on told from that tick.
+fn from_the_rest(fired: &[Value]) -> Vec<Value> {
+    let row = |v: &Value| v.as_array().unwrap().to_vec();
+    let rest = |v: &&Value| row(v)[1..3] == [s("Bd"), s("OnRest")];
+    let Some(at) = fired.iter().find(rest).map(|v| num(&row(v)[0]).unwrap()) else {
+        return fired.to_vec();
+    };
+    let told = |v: &Value| {
+        let mut row = row(v);
+        let t = num(&row[0]).unwrap();
+        if t >= at {
+            row[0] = Value::Str(format!("rest + {}", t - at));
+        }
+        Value::Array(row)
+    };
+    fired.iter().map(told).collect()
+}
+
 /// Every difference of one case up to the end of its first differing step.
 fn play(case: &Value) -> Vec<String> {
     // Rust only: a spawner's `OnSpawn` has the new object's UUID as its
     // value; Python's has none, so its wires here are written as Python
     // passes them on. So are those of a blow, which tell who did it.
-    let mut level = fio_json::dumps_compact(get(case, "level")).replace("OnSpawn:{value}", "OnSpawn:");
+    let mut level =
+        fio_json::dumps_compact(get(case, "level")).replace("OnSpawn:{value}", "OnSpawn:");
     for output in BLOWS {
         level = level.replace(&format!("{output}:{{value}}"), &format!("{output}:"));
     }
@@ -348,7 +395,8 @@ fn play(case: &Value) -> Vec<String> {
                 };
                 let who = |v: &String| output == "OnSpawn" && fio_logic::values::is_uuid(v);
                 let by = |v: &String| {
-                    BLOWS.contains(&&*output) && (fio_logic::player_word(v).is_some() || world.lookup_id(v).is_some())
+                    BLOWS.contains(&&*output)
+                        && (fio_logic::player_word(v).is_some() || world.lookup_id(v).is_some())
                 };
                 let value = value.filter(|v| !who(v) && !by(v));
                 fired.push(Value::Array(vec![
@@ -366,7 +414,11 @@ fn play(case: &Value) -> Vec<String> {
                 ]));
             }
         }
-        let want = list(get(step, "fired"));
+        let ridden = get(case, "name").as_str() == Some(RIDDEN) && n >= ABOARD;
+        let mut want = list(get(step, "fired")).to_vec();
+        if ridden && n + 1 == list(get(case, "steps")).len() {
+            (fired, want) = (from_the_rest(&fired), from_the_rest(&want));
+        }
         for i in 0..want.len().max(fired.len()) {
             if want.get(i) != fired.get(i) {
                 let show = |v: Option<&Value>| v.map_or("nothing".into(), text);
@@ -392,6 +444,14 @@ fn play(case: &Value) -> Vec<String> {
             }
         }
         let (ours, new) = snapshot(&world, &session);
+        if ridden {
+            let Some(ObjectRef::Brush(mover)) = world.lookup_id("mv") else {
+                panic!("no mover")
+            };
+            let mover = session.gameplay.state.movers.position_of(mover).unwrap();
+            let at = ours["bd"]["*pos"].as_vec3().unwrap();
+            found.extend(left_behind(n, list(get(case, "steps")).len(), at, mover));
+        }
         for (id, want) in &theirs {
             let Some(have) = ours.get(id) else {
                 found.push(format!("{id} is gone"));
@@ -401,6 +461,9 @@ fn play(case: &Value) -> Vec<String> {
             for k in keys {
                 if beside_the_record(k) {
                     continue;
+                }
+                if ridden && id == "bd" && k == "*pos" {
+                    continue; // (`left_behind` has seen to it.)
                 }
                 let (a, b) = (have.get(k), want.get(k));
                 let ok = match (a, b) {

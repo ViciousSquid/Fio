@@ -405,6 +405,181 @@ fn loop_cost() {
     }
 }
 
+/// What the tick after one thing came, and the tick after one went, cost
+/// more than a quiet one, stage by stage, on maps of 100, 800 and 8,192
+/// things and on the office map (DATA_LAYOUT.md, "Rows that keep their place"):
+/// `cargo test --release -p fio-sim --lib one_passes -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn one_passes() {
+    use std::collections::BTreeMap;
+    type Took = BTreeMap<&'static str, Vec<f64>>;
+    let middle = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let made = |n: usize| {
+        let mut doc = plain((n * 3 / 4).max(784), n / 20);
+        // (As many props and lights as make up the number.)
+        let things = doc.as_object_mut().unwrap().get_mut("things").unwrap();
+        let things = things.as_array_mut().unwrap();
+        for i in things.len()..n {
+            let (x, z) = ((i % 90) * 140, (i / 90) * 140);
+            let kind = if i % 3 == 0 { "Light" } else { "prop_physics" };
+            let text = format!(
+                r#"{{"type":"{kind}","pos":[{},20,{}],"properties":{{"name":"T{i}"}}}}"#,
+                x as f64 - 6300.0,
+                z as f64 - 6300.0
+            );
+            things.push(fio_json::parse(&text).unwrap());
+        }
+        things.truncate(n);
+        doc
+    };
+    for doc in [made(100), made(800), made(8192), office(0)] {
+        let mut w = load(&doc);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.players[0].vitals.god_mode = true;
+        let quiet = TickInput::default();
+        for _ in 0..240 {
+            s.step(&mut w, &quiet);
+            s.step_monster_ai(&mut w);
+        }
+        println!("{} things, {} brushes", w.things.len(), w.brushes.len());
+        fio_prof::set_enabled(true);
+        for kind in ["Light", "prop_physics", "Monster"] {
+            // By what passed, and which of two ticks it was: the physics and
+            // the AI run in every second one.
+            let mut took: [[Took; 2]; 3] = Default::default();
+            let mut passing = None;
+            for i in 0..500 {
+                let at = [1, 0, 2, 0, 0][i % 5];
+                fio_prof::take();
+                let from = Instant::now();
+                match at {
+                    1 => passing = Some(come(&mut s, &mut w, kind)),
+                    2 => go(&mut s, &mut w, passing.take().unwrap()),
+                    _ => {}
+                }
+                let us = |from: Instant| from.elapsed().as_secs_f64() * 1e6;
+                let changed = us(from);
+                let from = Instant::now();
+                s.step(&mut w, &quiet);
+                s.step_monster_ai(&mut w);
+                let mut one: BTreeMap<&str, f64> = BTreeMap::new();
+                one.insert("(the change itself)", changed);
+                one.insert("(the whole tick)", us(from));
+                for span in fio_prof::take().iter().flat_map(|t| &t.spans) {
+                    *one.entry(span.name).or_default() +=
+                        (span.end_ns - span.start_ns) as f64 * 1e-3;
+                }
+                for (name, us) in one {
+                    took[at][i % 2].entry(name).or_default().push(us);
+                }
+            }
+            println!("  {kind}: us in a quiet tick, when it came, when it went (the worst)");
+            let names: std::collections::BTreeSet<&str> = took
+                .iter()
+                .flatten()
+                .flat_map(|t| t.keys().copied())
+                .collect();
+            for name in names {
+                // The mean of the two ticks' middles.
+                let [a, b, c] = took.each_mut().map(|two| {
+                    let of = two.iter_mut().map(|t| t.get_mut(name).map_or(0.0, middle));
+                    of.sum::<f64>() / 2.0
+                });
+                let last = |t: &Took| t.get(name).map_or(0.0, |v| v[v.len() - 1]);
+                let worst = took[1..].iter().flatten().map(last).fold(0.0, f64::max);
+                if (b - a).max(c - a) > 0.5 || worst > 100.0 {
+                    println!("    {name:<34} {a:>9.2} {b:>9.2} {c:>9.2} ({worst:.1})");
+                }
+            }
+        }
+        fio_prof::set_enabled(false);
+        // The World's own row, the first of the map's and the last.
+        for (what, at) in [("first", 1), ("last", usize::MAX)] {
+            let mut took = Vec::new();
+            for _ in 0..200 {
+                let row = at.min(w.things.len() - 1);
+                let rec = w.thing_record(row);
+                let h = w.things.handle(row);
+                let from = Instant::now();
+                w.remove_thing(h);
+                took.push(from.elapsed().as_secs_f64() * 1e6);
+                w.insert_thing_record_at(row, &rec);
+            }
+            println!(
+                "  World::remove_thing, the {what}: {:.2} us",
+                middle(&mut took)
+            );
+        }
+    }
+}
+
+/// What is still read again when any thing comes or goes: every portal's row
+/// and every Effect's, among 8,192 things; beside it, only finding each one's
+/// row again (DATA_LAYOUT.md, "Rows that keep their place"):
+/// `cargo test --release -p fio-sim --lib rows_read_again -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn rows_read_again() {
+    for n in [2usize, 16, 64, 256] {
+        let things = (0..8192).map(|i| {
+            let kind = match i {
+                _ if i >= 2 * n => r#"light","properties":{"#.to_string(),
+                _ if i % 2 == 0 => r#"effect","properties":{"effect_type":"FIRE","#.to_string(),
+                _ => {
+                    // In pairs, each leading to the other.
+                    let to = ((i / 2) ^ 1) * 2 + 1;
+                    format!(r#"portal","properties":{{"portal_target":"T{to}","#)
+                }
+            };
+            format!(r#"{{"pos":[{i},0,0],"type":"{kind}"name":"T{i}"}}}}"#)
+        });
+        let things: Vec<String> = things.collect();
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{}]}}"#,
+            things.join(",")
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let lamp = w.thing_record(8191);
+        let mut portals = crate::portals::Portals::default();
+        let mut effects = crate::explosions::effects::EffectStore::default();
+        let mut rng = fio_ai::rng::PyRandom::new(1);
+        portals.rebuild_links(&w);
+        effects.project(&w, &mut rng);
+        assert_eq!((portals.rows.len(), effects.rows.len()), (n, n));
+        let mut took: [Vec<f64>; 3] = Default::default();
+        for i in 0..400 {
+            if i % 2 == 0 {
+                w.add_thing_record(&lamp);
+            } else {
+                w.remove_thing(w.things.handle(w.things.len() - 1));
+            }
+            let us = |from: Instant| from.elapsed().as_secs_f64() * 1e6;
+            let from = Instant::now();
+            portals.rebuild_links(&w);
+            took[0].push(us(from));
+            let from = Instant::now();
+            effects.project(&w, &mut rng);
+            took[1].push(us(from));
+            let from = Instant::now();
+            for r in &portals.rows {
+                std::hint::black_box(w.things.row(r.handle));
+            }
+            took[2].push(us(from));
+        }
+        let [links, rows, found] = took.map(|mut v| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        });
+        println!(
+            "{n:>4} of each: portals {links:6.2} us, Effects {rows:6.2}, only found {found:6.2}"
+        );
+    }
+}
+
 /// The nanoseconds of the best of many calls, each `n` times over.
 fn best(n: u32, mut f: impl FnMut()) -> f64 {
     let once = (0..200).map(|_| {
@@ -464,6 +639,42 @@ fn loops_that_stay() {
             });
             black_box(near.count());
         });
+        // Triggers that wait for the use key, against the player: a row as
+        // large as fio-logic's (`trigger_table::Row`), found by its number.
+        struct Use {
+            centre: [f64; 3],
+            radius: f64,
+            moves: bool,
+            _rest: [u64; 14],
+        }
+        let used: Vec<Use> = at
+            .iter()
+            .map(|&centre| Use {
+                centre,
+                radius: 96.0,
+                moves: false,
+                _rest: [0; 14],
+            })
+            .collect();
+        let uses: Vec<u32> = (0..n as u32).collect();
+        let hit = |i: u32, me: [f64; 3]| {
+            let row = &used[i as usize];
+            let d = [0, 1, 2].map(|k| row.centre[k] - me[k]);
+            !row.moves && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= row.radius * row.radius
+        };
+        let prompt = best(20, || {
+            let me = black_box([10.0, 20.0, 30.0]);
+            black_box(uses.iter().find(|&&i| hit(i, me)));
+        });
+        let prompt_filed = best(20, || {
+            let me = black_box([10.0f64, 20.0, 30.0]);
+            let cell = (
+                (me[0] / 512.0).floor() as i64,
+                (me[2] / 512.0).floor() as i64,
+            );
+            let here = cells.get(&cell).map_or(&[][..], |c| c);
+            black_box(here.iter().find(|&&i| hit(i, me)));
+        });
         // A step of the triggers' schedule: polled every quarter second.
         let mut left: Vec<(f64, bool)> = (0..n).map(|i| ((i % 3) as f64 * 0.1, false)).collect();
         let advance = best(20, || {
@@ -490,9 +701,33 @@ fn loops_that_stay() {
         });
         println!(
             "{n:>6}: GUI carriers {walk:>8.0} | by cell {filed:>6.0}    \
+             use prompt {prompt:>8.0} | by cell {prompt_filed:>6.0}    \
              trigger schedule {advance:>8.0} | a queue {queued:>8.0}"
         );
     }
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../maps");
+    let mut most: Vec<(usize, String)> = Vec::new();
+    for map in fio_format::pack_maps::files(&maps) {
+        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&map).unwrap()).unwrap();
+        let brushes = doc.get("brushes").and_then(Value::as_array);
+        let used = brushes
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object)
+            .filter(|b| {
+                b.get("is_trigger").is_some_and(Value::truthy)
+                    && fio_logic::triggers::trigger_activation(b) == "use"
+            });
+        most.push((
+            used.count(),
+            map.file_stem().unwrap().to_string_lossy().into(),
+        ));
+    }
+    most.sort();
+    println!(
+        "use triggers in the shipped maps, the most: {:?}",
+        most.iter().rev().take(3).collect::<Vec<_>>()
+    );
     // The gravity volumes' blends and the portals' tick, as the session does
     // them.
     for n in [1usize, 2, 8, 40, 200] {

@@ -4,9 +4,9 @@
 //! clear of (`LogicPortals._box_fits` with no holes); and the body part of
 //! `_push_from_exit`.
 
-use fio_physics::{Extras, MeshWorld, MoverRuntime, Player, Scene, SpatialGrid};
 use fio_geometry::GeoCache;
-use fio_world::{Handle, ObjectRef, World};
+use fio_physics::{Extras, MeshWorld, MoverRuntime, Player, Scene, SpatialGrid};
+use fio_world::{ObjectRef, World};
 
 use crate::portals::{BodyCandidate, BodyState, BodyWorld, EXIT_PUSH_BODY_SPEED};
 use crate::props::PropPhysics;
@@ -20,8 +20,7 @@ pub struct SessionBodies<'a> {
     pub log: &'a mut WriteLog,
     pub props: &'a mut PropPhysics,
     pub grid: &'a SpatialGrid,
-    pub movers: &'a [Handle],
-    pub doors: &'a [Handle],
+    pub moving: &'a fio_physics::Moving,
     pub runtime: &'a dyn MoverRuntime,
     pub solver: &'a GeoCache,
     pub meshes: &'a MeshWorld,
@@ -66,8 +65,7 @@ impl BodyWorld for SessionBodies<'_> {
         let scene = Scene {
             world: self.world,
             grid: Some(self.grid),
-            movers: self.movers,
-            doors: self.doors,
+            moving: self.moving,
             runtime: self.runtime,
             terrain: None,
             solver: self.solver,
@@ -84,7 +82,15 @@ impl BodyWorld for SessionBodies<'_> {
     }
 
     fn teleport(&mut self, entity: ObjectRef, at: P3, q: [f64; 4], velocity: P3, spin: P3) -> bool {
-        if !self.props.teleport(self.world, self.log, entity, at, q, Some(velocity), Some(spin)) {
+        if !self.props.teleport(
+            self.world,
+            self.log,
+            entity,
+            at,
+            q,
+            Some(velocity),
+            Some(spin),
+        ) {
             return false;
         }
         // The exit's gravity at once, with no grace from the entrance's.
@@ -98,13 +104,23 @@ impl BodyWorld for SessionBodies<'_> {
 /// `_push_from_exit`'s bodies: each body in `lo..hi` pushed out along the
 /// exit's `normal` at [`EXIT_PUSH_BODY_SPEED`] (an impulse of that speed
 /// times its mass), at once.
-pub fn push_bodies_from_exit(props: &mut PropPhysics, lo: P3, hi: P3, normal: P3, scratch: &mut Vec<usize>) {
+pub fn push_bodies_from_exit(
+    props: &mut PropPhysics,
+    lo: P3,
+    hi: P3,
+    normal: P3,
+    scratch: &mut Vec<usize>,
+) {
     if props.soma.is_empty() {
         return;
     }
     props.soma.bodies_in_box(lo, hi, scratch);
     for &row in scratch.iter() {
         let speed = EXIT_PUSH_BODY_SPEED * props.soma.mass[row];
-        props.soma.impulse(row, [normal[0] * speed, normal[1] * speed, normal[2] * speed], None);
+        props.soma.impulse(
+            row,
+            [normal[0] * speed, normal[1] * speed, normal[2] * speed],
+            None,
+        );
     }
 }

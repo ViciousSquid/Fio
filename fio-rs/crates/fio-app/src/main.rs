@@ -64,6 +64,8 @@ mod cutscene_wizard_ui;
 mod debug_tables_ui;
 mod edit_tools;
 #[cfg(test)]
+mod editor_cost_tests;
+#[cfg(test)]
 mod example_game_tests;
 mod file_dialog;
 #[cfg(test)]
@@ -2652,6 +2654,8 @@ fn main() {
             );
         }
     } else {
+        // (Made with the models drawn, whose files are parsed then.)
+        fio_sim::model_cache::want(&fio_sim::model_cache::Want::of_world(&ed.world));
         editor_stream.frame(&mut ed.world, &fio_geometry::GeoCache::new(), eye);
         // The GUI screens of the models shown, which mean reading them.
         let t = &ed.world.things;
@@ -2720,7 +2724,7 @@ fn main() {
         "fio-app: map {}: {} brushes ({} drawn), {} things, {} triangles",
         if empty { "(none)" } else { &map },
         ed.world.brushes.len(),
-        scene.brushes_drawn,
+        scene.brushes_drawn(),
         ed.world.things.len(),
         scene.triangle_count()
     );

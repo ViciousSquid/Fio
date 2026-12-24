@@ -28,7 +28,11 @@ pub enum Keep {
 
 impl ClipTool {
     pub fn keeps(&self) -> Keep {
-        if self.both { Keep::Both } else { Keep::Side(self.keep_positive) }
+        if self.both {
+            Keep::Both
+        } else {
+            Keep::Side(self.keep_positive)
+        }
     }
 
     /// Which half the cursor asks to keep (`_update_clip_keep_side`).
@@ -54,7 +58,11 @@ impl ClipTool {
         let mut normal = DVec3::ZERO;
         let (a1, a2) = view.axes();
         (normal[a1], normal[a2]) = (nx, ny);
-        Some(Cut { normal, offset: nx * a[0] + ny * a[1], keep_positive: self.keep_positive })
+        Some(Cut {
+            normal,
+            offset: nx * a[0] + ny * a[1],
+            keep_positive: self.keep_positive,
+        })
     }
 }
 
@@ -76,7 +84,9 @@ impl Editor {
 
     pub(crate) fn clip_press(&mut self, view: ViewKind, p: [f64; 2]) {
         let q = self.grid.snap2(p);
-        let Some(t) = self.manip.clip.as_mut() else { return };
+        let Some(t) = self.manip.clip.as_mut() else {
+            return;
+        };
         // A third click, or one in another view, starts afresh.
         if t.b.is_some() || t.view != Some(view) {
             (t.a, t.b) = (None, None);
@@ -94,7 +104,12 @@ impl Editor {
 
     pub(crate) fn clip_hover(&mut self, view: ViewKind, p: [f64; 2]) {
         let q = self.grid.snap2(p);
-        if let Some(t) = self.manip.clip.as_mut().filter(|t| t.a.is_none() || t.view == Some(view)) {
+        if let Some(t) = self
+            .manip
+            .clip
+            .as_mut()
+            .filter(|t| t.a.is_none() || t.view == Some(view))
+        {
             (t.hover, t.raw, t.view) = (Some(q), Some(p), Some(view));
             t.settle_side();
         }
@@ -154,13 +169,21 @@ impl Editor {
             return 0;
         }
         self.begin(if split { "Split" } else { "Clip" });
-        let mut taken = if split { self.all_names() } else { Default::default() };
         let mut pieces = Vec::new();
         let mut count = 0;
         for h in brushes {
-            let Some(before) = self.world.brushes.record(h).cloned() else { continue };
+            let Some(before) = self.world.brushes.record(h).cloned() else {
+                continue;
+            };
             let mut rec = before.clone();
-            if !clip_brush(&mut rec, cut.normal, cut.offset, cut.keep_positive, None, None) {
+            if !clip_brush(
+                &mut rec,
+                cut.normal,
+                cut.offset,
+                cut.keep_positive,
+                None,
+                None,
+            ) {
                 continue;
             }
             count += 1;
@@ -171,10 +194,21 @@ impl Editor {
             }
             let mut other = before;
             other.remove("_geo_epoch");
-            if clip_brush(&mut other, cut.normal, cut.offset, !cut.keep_positive, None, None) {
+            if clip_brush(
+                &mut other,
+                cut.normal,
+                cut.offset,
+                !cut.keep_positive,
+                None,
+                None,
+            ) {
                 other.insert("id", Value::Str(self.new_id()));
-                if let Some(n) = other.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
-                    let n = Self::copy_name(n, &mut taken);
+                if let Some(n) = other
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|n| !n.is_empty())
+                {
+                    let n = self.copy_name(n);
                     other.insert("name", Value::Str(n));
                 }
                 let row = self.world.brushes.row(h).unwrap() + 1;
