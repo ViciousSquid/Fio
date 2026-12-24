@@ -3369,3 +3369,25 @@ the table's rows change whenever one is parked.
 
 **A brush an input hides**, or one that stops being a solid, leaves the collision grid when the tick ends, as in Python; before, it stayed solid to loose bodies until
 a thing came or went.
+
+## What a frame looks at (2026-12-24)
+
+Every stage of a frame, in Play and in the 3D view, now goes by what changed or is near (`ARCHITECTURE.md`, "No reaching back"). The
+table of the stages, what tells each that something changed, what bounds the culling and the counts before and after are in
+`DATA_LAYOUT.md`, "What a frame looks at". `fio_prof::count` counts rows and records by stage, in debug builds alone;
+`fio-app/src/frame_count_tests.rs` holds the counts on `Office_1970s` to those on a map with the office twice. Its `UNMENDED` lists
+the eight stages that still grow, each with its reason, and may only shrink. `fio-app/tests/frame_tables.rs` holds what is kept by
+patches to what the whole gives, over random edits, and debug builds do so every 97th frame.
+
+**Changed on purpose:** an Effect that the streaming parked gives no light, as a parked Light gives none; a hidden one still does.
+
+**A deadlock, fixed:** the screen lights' worker looped inside a job of the background pool. A loader that waited for the pool could
+take that job up and never come back, so that textures and models did not arrive (`aux_lights.rs`, THREADING.md).
+
+**Pictures** (cloud container, software graphics, release builds, before and after): the 32 maps and `Office_1970s` in both renderers,
+editing and in Play, `--frames 20 --view-shot`: the same byte for byte, but that `Office_1970s` in Advanced, editing, now and then
+gives another picture, in the old build as in the new. 15 maps walked and turned through in Play, both renderers: the same.
+
+**Times** (same container, `scene_cost play_frames`, 1,200 frames of Play on `Office_1970s`, three runs each): the entities' stages
+0.08 to 0.09 ms a frame before and 0.01 after (median), 0.10 and 0.02 (mean). `sync_brush_poses` 0.007 before and 0.014 after (mean).
+The other stages are as they were, within the noise.
