@@ -35,7 +35,7 @@ fn the_flaps_are_pythons() {
             board_quads(&mut got, &frame, layout, e, board, now, [0.0, 90.0, 900.0]);
             let mut got: Vec<Vec<f64>> = got
                 .iter()
-                .map(|v| v.pos.iter().chain(&v.uv).chain([&v.shade]).map(|&v| v as f64).collect())
+                .map(|v| v.pos.iter().chain(&v.uv).chain(&v.shade[..1]).map(|&v| v as f64).collect())
                 .collect();
             let mut want: Vec<Vec<f64>> = m[2]
                 .as_array()

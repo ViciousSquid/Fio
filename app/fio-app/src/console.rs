@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const HISTORY_LIMIT: usize = 1000;
 
 /// The categories and their colours (`DebugConsole.CATEGORY_COLORS`).
-pub const CATEGORY_COLORS: [(&str, [u8; 3]); 14] = [
+pub const CATEGORY_COLORS: [(&str, [u8; 3]); 15] = [
     ("IO", [0x4F, 0xC3, 0xF7]),
     ("Speaker", [0x81, 0xC7, 0x84]),
     ("Trigger", [0xFF, 0xB7, 0x4D]),
@@ -29,6 +29,8 @@ pub const CATEGORY_COLORS: [(&str, [u8; 3]); 14] = [
     ("Cutscene", [0x66, 0xBB, 0x6A]),
     ("Toasts", [0xF0, 0x80, 0x00]),
     ("Renderer", [0x9F, 0xA8, 0xDA]),
+    // Rust-only: what the console's `dice` rolled.
+    ("Diceroll:", [0xFF, 0xD6, 0x82]),
     // Rust-only: the physics world's messages (a body given a default mass).
     ("Soma", [0x80, 0xCB, 0xC4]),
 ];
@@ -634,6 +636,10 @@ pub const ACCEPTED: &[&str] = &[
     "bind",
     "use",
     "missing",
+    "dice",
+    "diceroll",
+    "random",
+    "seed",
     "achievements",
     "pos",
     "r_presentation",
@@ -701,6 +707,10 @@ pub const RUST_COMMANDS: &[&str] = &[
     "quitgame",
     "nav_record",
     "nav_show",
+    "dice",
+    "diceroll",
+    "random",
+    "seed",
     "achievements",
 ];
 
@@ -879,6 +889,9 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["message3"], "\"text\" - Show a timed Rushford-font message on the third play-view line"),
         (&["map"], "<name> - Load a different map"),
         (&["achievements"], "[clear] - The achievements the player has in this map or game; clear forgets them, so that each can be given again"),
+        (&["dice", "diceroll"], "[2d6+3 [target] [advantage|disadvantage]] [silent|text|console|window [view|NAME]] [scale N] [size WxH] [speed N] [hold S] [times N] [for WORDS] [seed N] - Roll dice (alone: the Dice window); dice help, dice odds 2d6+3 10, dice results, dice clear"),
+        (&["random"], "[low high] - A random number, 1 to 100 unless told otherwise"),
+        (&["seed"], "[number or word|new] - What the random numbers come from: show it, keep every Play at one, or a new one each Play"),
         (&["quit"], "- Quit Fio at once (no confirmation; unsaved changes are lost)"),
     ]),
     (Some("Save / Load (Play Session)"), None, &[

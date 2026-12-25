@@ -1312,6 +1312,7 @@ impl App {
                 ("List", "list"),
                 ("Split-flap board", "flapboard"),
                 ("Bar", gui::BAR),
+                ("Dice", gui::DICE),
             ] {
                 if item(ui, edits, label) {
                     w.design.add(kind);

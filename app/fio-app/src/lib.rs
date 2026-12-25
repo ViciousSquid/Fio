@@ -28,6 +28,7 @@ pub mod curve_mesh;
 pub mod custom_items;
 pub mod cutscene_wizard;
 pub mod debug_draw;
+pub mod dice_draw;
 pub mod docks;
 pub mod drawn;
 pub mod effects;

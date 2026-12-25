@@ -853,6 +853,7 @@ dependencies = [
  "egui-winit",
  "fio-ai",
  "fio-audio",
+ "fio-dice",
  "fio-diff",
  "fio-editor",
  "fio-entities",
@@ -896,6 +897,10 @@ dependencies = [
  "lewton",
  "nanomp3",
 ]
+
+[[package]]
+name = "fio-dice"
+version = "0.1.0"
 
 [[package]]
 name = "fio-diff"
@@ -984,6 +989,7 @@ dependencies = [
 name = "fio-logic"
 version = "0.1.0"
 dependencies = [
+ "fio-dice",
  "fio-json",
  "fio-math",
  "fio-prof",
@@ -1050,6 +1056,7 @@ name = "fio-sim"
 version = "0.1.0"
 dependencies = [
  "fio-ai",
+ "fio-dice",
  "fio-entities",
  "fio-format",
  "fio-game",
@@ -1072,6 +1079,7 @@ dependencies = [
 name = "fio-world"
 version = "0.1.0"
 dependencies = [
+ "fio-dice",
  "fio-entities",
  "fio-format",
  "fio-geometry",

@@ -767,13 +767,19 @@ fn element_fields(
             if let Some(t) = f.open_combo("Image", &choices, &text_of(e, "image")) {
                 f.out.push(Set::Element("image", s(t.trim())));
             }
-            f.e_colour("Colour", "tint", e, [255; 3]);
-            f.e_int(
-                "Repeat (symbols)",
-                "count",
-                num(e, "count", 1.0),
-                (1.0, 32.0),
-            );
+            if gui::is_dice(e) {
+                f.e_text("Whose rolls", "of", e, "(the last of all)", true);
+                f.e_check("Words", "words", on(e, "words", true));
+                f.note("The name of a LogicDice: its dice fall here as it rolls. Empty: whoever rolled last.");
+            } else {
+                f.e_colour("Colour", "tint", e, [255; 3]);
+                f.e_int(
+                    "Repeat (symbols)",
+                    "count",
+                    num(e, "count", 1.0),
+                    (1.0, 32.0),
+                );
+            }
         }
     });
 }

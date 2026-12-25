@@ -36,7 +36,6 @@ fn defs(v: &Value) -> Vec<IoDef> {
 /// weapons", "Light from portals"); everything else
 /// is Python's to the letter.
 const RUST_ONLY: &[(&str, &str)] = &[
-    ("logic_state", "Random"),
     ("monster", "GiveHealth"),
     ("monster", "GiveAmmo"),
     ("monster", "OnPickup"),
@@ -116,7 +115,8 @@ fn every_types_inputs_and_outputs_are_pythons() {
                         description: format!("{}; {{value}} in the parameter is who did it: a UUID, !player, or empty", d.description),
                         ..d
                     },
-                    ("goal" | "receptacle", _) | ("prop", "Reset") => IoDef {
+                    // (With what it can ask a LogicDice.)
+                    ("goal" | "receptacle" | "logic_dice", _) | ("prop", "Reset") | ("logic_state", "GetValue" | "CopyValue") => IoDef {
                         description: reg
                             .get_inputs(name)
                             .iter()
@@ -160,8 +160,14 @@ fn every_types_inputs_and_outputs_are_pythons() {
         .iter()
         .filter_map(|t| ours(text(&list(t)[0])))
         .collect();
-    let ours: BTreeSet<&str> = reg.types().filter(|t| *t != "section").collect();
-    assert_eq!(ours, theirs, "but for the sections, which Rust alone has");
+    let ours: BTreeSet<&str> = reg
+        .types()
+        .filter(|t| !["section", "logic_dice"].contains(t))
+        .collect();
+    assert_eq!(
+        ours, theirs,
+        "but for the sections and the dice, which Rust alone has"
+    );
     for (from, to) in f.get("aliases").unwrap().as_object().unwrap().iter() {
         assert_eq!(io_type(from), text(to));
     }
@@ -211,7 +217,7 @@ fn the_same_inputs_have_code_behind_them() {
         .filter(|(kind, name)| {
             !matches!(
                 (*kind, *name),
-                ("goal" | "receptacle", _) | ("prop", "reset")
+                ("goal" | "receptacle" | "logic_dice", _) | ("prop", "reset")
             )
         })
         .collect();

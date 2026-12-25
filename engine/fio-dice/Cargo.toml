@@ -1,0 +1,9 @@
+[package]
+name = "fio-dice"
+description = "Random numbers from a seed, and dice: 2d6+3, targets, checks, advantage and odds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

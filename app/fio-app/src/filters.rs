@@ -94,7 +94,7 @@ pub fn key_index(key: &str) -> Option<u8> {
     FILTERS.iter().position(|(k, _)| *k == key).map(|i| i as u8)
 }
 
-const LOGIC_CLASSES: [&str; 8] = [
+const LOGIC_CLASSES: [&str; 9] = [
     "LogicRelay",
     "LogicGate",
     "LogicTimer",
@@ -102,6 +102,7 @@ const LOGIC_CLASSES: [&str; 8] = [
     "LogicCamera",
     "LogicSpawner",
     "LogicState",
+    "LogicDice",
     "LevelChanger",
 ];
 

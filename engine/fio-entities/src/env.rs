@@ -18,7 +18,9 @@ pub struct EntityEnv {
 impl EntityEnv {
     /// Read the decal folder under a Fio project root (missing folder: none).
     pub fn from_project_root(root: &Path) -> Self {
-        Self { decal_images: scan_decal_images(&root.join(DECAL_FOLDER)) }
+        Self {
+            decal_images: scan_decal_images(&root.join(DECAL_FOLDER)),
+        }
     }
 }
 

@@ -32,6 +32,7 @@ fio-audio = { path = "../../engine/fio-audio" }
 fio-logic = { path = "../../engine/fio-logic" }
 fio-nav = { path = "../../engine/fio-nav" }
 fio-par = { path = "../../engine/fio-par" }
+fio-dice.workspace = true
 fio-json.workspace = true
 fio-math.workspace = true
 winit = "0.30"

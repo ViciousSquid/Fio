@@ -2283,6 +2283,7 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
     ("LightVolume", "LightVolume"),
     ("LogicCamera", "LogicCamera"),
     ("LogicCommand", "LogicCommand"),
+    ("LogicDice", "LogicDice"),
     ("LogicGate", "LogicGate"),
     ("LogicRelay", "LogicRelay"),
     ("LogicSpawner", "LogicSpawner"),
@@ -2851,6 +2852,16 @@ pub const PLAYER_START: &[Field] = &[
     },
     Field::When {
         cond: Cond::On("primary", false),
+        fields: &[Field::Text {
+            key: fio_sim::hd_sky::RANDOM_SEED,
+            label: "Random seed",
+            placeholder: "(new at every Play)",
+            tip: "A number or a word that this world's dice and random numbers come from: every Play then rolls the same.\n\
+                  Empty: each Play is different.",
+        }],
+    },
+    Field::When {
+        cond: Cond::On("primary", false),
         fields: &[
             Field::Check {
                 key: fio_sim::hud::DEATH_SCREEN,
@@ -2892,6 +2903,13 @@ pub const PLAYER_START: &[Field] = &[
                 default: false,
                 invert: false,
                 tip: "Bounce lighting from the sky",
+            },
+            Field::Text {
+                key: fio_sim::hd_sky::RANDOM_SEED,
+                label: "Random seed",
+                placeholder: "(new each Play)",
+                tip: "A number or a word that all random numbers of this map come from: the same seed gives the same map \
+                      every time. Empty: each Play is different.",
             },
         ],
     },

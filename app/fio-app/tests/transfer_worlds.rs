@@ -51,14 +51,34 @@ impl Rng {
     }
     fn uuid(&mut self) -> String {
         let (a, b) = (self.next(), self.next());
-        format!("{:08x}-{:04x}-4{:03x}-a{:03x}-{:012x}", a >> 32, a >> 16 & 0xffff, a & 0xfff, b >> 48 & 0xfff, b & 0xffff_ffff_ffff)
+        format!(
+            "{:08x}-{:04x}-4{:03x}-a{:03x}-{:012x}",
+            a >> 32,
+            a >> 16 & 0xffff,
+            a & 0xfff,
+            b >> 48 & 0xfff,
+            b & 0xffff_ffff_ffff
+        )
     }
 }
 
 // -- files of its own -----------------------------------------------------------
 
 const STEMS: [&str; 14] = [
-    "brick wall", "Wände", "café (old)", "100% wool", "a&b", "壁紙", "UPPER.Case", "dot.ted.name", "it's", "#1 floor", "semi;colon", "plus+plus", "_lead", "ñandú [x]",
+    "brick wall",
+    "Wände",
+    "café (old)",
+    "100% wool",
+    "a&b",
+    "壁紙",
+    "UPPER.Case",
+    "dot.ted.name",
+    "it's",
+    "#1 floor",
+    "semi;colon",
+    "plus+plus",
+    "_lead",
+    "ñandú [x]",
 ];
 const FOLDERS: [&str; 5] = ["", "walls/", "deep/er/est/", "Ünï cödé/", "With Space/"];
 
@@ -66,12 +86,22 @@ const FOLDERS: [&str; 5] = ["", "walls/", "deep/er/est/", "Ünï cödé/", "With
 fn picture(ext: &str, seed: u64) -> Vec<u8> {
     let mut r = Rng(seed);
     let (w, h) = (4 + r.below(3) as u32 * 4, 4 + r.below(3) as u32 * 4);
-    let mut frame = || image::RgbaImage::from_fn(w, h, |_, _| image::Rgba([r.next() as u8, r.next() as u8, r.next() as u8, 255]));
+    let mut frame = || {
+        image::RgbaImage::from_fn(w, h, |_, _| {
+            image::Rgba([r.next() as u8, r.next() as u8, r.next() as u8, 255])
+        })
+    };
     let mut out = std::io::Cursor::new(Vec::new());
     if ext == "gif" {
         let mut g = image::codecs::gif::GifEncoder::new(&mut out);
         for _ in 0..3 {
-            g.encode_frame(image::Frame::from_parts(frame(), 0, 0, image::Delay::from_numer_denom_ms(100, 1))).unwrap();
+            g.encode_frame(image::Frame::from_parts(
+                frame(),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(100, 1),
+            ))
+            .unwrap();
         }
         drop(g);
         return out.into_inner();
@@ -83,13 +113,16 @@ fn picture(ext: &str, seed: u64) -> Vec<u8> {
         return raw;
     }
     let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
-    rgb.write_to(&mut out, image::ImageFormat::from_extension(ext).unwrap()).unwrap();
+    rgb.write_to(&mut out, image::ImageFormat::from_extension(ext).unwrap())
+        .unwrap();
     out.into_inner()
 }
 
 fn sound(seed: u64) -> Vec<u8> {
     let mut r = Rng(seed);
-    let samples: Vec<u8> = (0..200 + r.below(400)).flat_map(|_| (r.next() as i16).to_le_bytes()).collect();
+    let samples: Vec<u8> = (0..200 + r.below(400))
+        .flat_map(|_| (r.next() as i16).to_le_bytes())
+        .collect();
     let mut w = b"RIFF".to_vec();
     w.extend((36 + samples.len() as u32).to_le_bytes());
     w.extend(b"WAVEfmt ");
@@ -112,22 +145,46 @@ fn obj(dir: &str, stem: &str, seed: u64) -> Vec<(String, Vec<u8>)> {
     let text = format!(
         "mtllib {stem}.mtl\nv -{a} 0 -{a}\nv {a} 0 -{a}\nv {a} 0 {a}\nv -{a} 0 {a}\nv 0 {h} 0\nvt 0 0\nvt 1 0\nvt 0.5 1\nusemtl skin\nf 1/1 2/2 5/3\nf 2/1 3/2 5/3\nf 3/1 4/2 5/3\nf 4/1 1/2 5/3\nf 1/1 3/2 2/3\n"
     );
-    let mtl = format!("newmtl skin\nKd 0.8 0.7 {}\nmap_Kd -s 1 1 1 maps/{stem} skin.png\n", v(1.0));
+    let mtl = format!(
+        "newmtl skin\nKd 0.8 0.7 {}\nmap_Kd -s 1 1 1 maps/{stem} skin.png\n",
+        v(1.0)
+    );
     vec![
         (format!("{dir}{stem}.obj"), text.into_bytes()),
         (format!("{dir}{stem}.mtl"), mtl.into_bytes()),
-        (format!("{dir}maps/{stem} skin.png"), picture("png", seed ^ 5)),
-        (format!("{dir}maps/{stem} skin_n.png"), picture("png", seed ^ 6)),
+        (
+            format!("{dir}maps/{stem} skin.png"),
+            picture("png", seed ^ 5),
+        ),
+        (
+            format!("{dir}maps/{stem} skin_n.png"),
+            picture("png", seed ^ 6),
+        ),
     ]
 }
 
 /// A triangle whose buffer and picture lie beside it, named as a URI is.
 fn gltf(dir: &str, stem: &str, seed: u64) -> Vec<(String, Vec<u8>)> {
     let mut r = Rng(seed);
-    let quote = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'.' { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    let quote = |s: &str| {
+        s.bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() || b == b'.' {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect::<String>()
+    };
     let mut bin = Vec::new();
-    for p in [[0.0, 0.0, 0.0], [r.real(5.0, 30.0), 0.0, 0.0], [0.0, r.real(5.0, 30.0), 0.0]] {
-        p.iter().for_each(|c: &f64| bin.extend((*c as f32).to_le_bytes()));
+    for p in [
+        [0.0, 0.0, 0.0],
+        [r.real(5.0, 30.0), 0.0, 0.0],
+        [0.0, r.real(5.0, 30.0), 0.0],
+    ] {
+        p.iter()
+            .for_each(|c: &f64| bin.extend((*c as f32).to_le_bytes()));
     }
     for p in [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0]] {
         p.iter().for_each(|c| bin.extend(c.to_le_bytes()));
@@ -141,7 +198,11 @@ fn gltf(dir: &str, stem: &str, seed: u64) -> Vec<(String, Vec<u8>)> {
         quote(&p),
         quote(&b)
     );
-    vec![(format!("{dir}{stem}.gltf"), text.into_bytes()), (format!("{dir}{b}"), bin), (format!("{dir}{p}"), picture("png", seed ^ 9))]
+    vec![
+        (format!("{dir}{stem}.gltf"), text.into_bytes()),
+        (format!("{dir}{b}"), bin),
+        (format!("{dir}{p}"), picture("png", seed ^ 9)),
+    ]
 }
 
 /// What a world may use, by project path.
@@ -169,11 +230,21 @@ fn library(r: &mut Rng, seed: u64, other: u64) -> Library {
         let ext = ["png", "jpg", "bmp", "tga", "webp", "gif", "ppm", "PNG"][i % 8];
         let (stem, dir) = (name(r), r.pick(&FOLDERS).to_string());
         let path = format!("assets/textures/{dir}{stem}.{ext}");
-        l.files.insert(path.clone(), picture(&ext.to_lowercase(), salt(i)));
+        l.files
+            .insert(path.clone(), picture(&ext.to_lowercase(), salt(i)));
         if i % 3 == 0 {
-            l.files.insert(format!("assets/textures/{dir}{stem}_n.png"), picture("png", salt(100 + i)));
-            l.files.insert(format!("assets/textures/{dir}{stem}_m.webp"), picture("webp", salt(200 + i)));
-            l.files.insert(format!("assets/textures/{dir}{stem}.mat.json"), format!("{{\"roughness\": 0.{}}}", 1 + salt(i) % 8).into_bytes());
+            l.files.insert(
+                format!("assets/textures/{dir}{stem}_n.png"),
+                picture("png", salt(100 + i)),
+            );
+            l.files.insert(
+                format!("assets/textures/{dir}{stem}_m.webp"),
+                picture("webp", salt(200 + i)),
+            );
+            l.files.insert(
+                format!("assets/textures/{dir}{stem}.mat.json"),
+                format!("{{\"roughness\": 0.{}}}", 1 + salt(i) % 8).into_bytes(),
+            );
         }
         l.textures.push(path);
     }
@@ -192,7 +263,11 @@ fn library(r: &mut Rng, seed: u64, other: u64) -> Library {
         l.sounds.push(path);
         let dir = format!("assets/models/{}", r.pick(&FOLDERS));
         let stem = name(r);
-        let made = if i == 1 { gltf(&dir, &stem, salt(380 + i)) } else { obj(&dir, &stem, salt(380 + i)) };
+        let made = if i == 1 {
+            gltf(&dir, &stem, salt(380 + i))
+        } else {
+            obj(&dir, &stem, salt(380 + i))
+        };
         l.models.push(made[0].0.clone());
         l.files.extend(made);
     }
@@ -209,7 +284,11 @@ fn refile(v: &mut Value, key: &str, r: &mut Rng, l: &Library) {
             let keys: Vec<String> = m.keys().map(|k| k.to_string()).collect();
             for k in keys {
                 let mut held = m.get(&k).unwrap().clone();
-                let to = if k == "properties" && decal { "decal" } else { &k };
+                let to = if k == "properties" && decal {
+                    "decal"
+                } else {
+                    &k
+                };
                 if key == "decal" && k == "texture" {
                     held = Value::Str(r.pick(&l.decals).rsplit('/').next().unwrap().into());
                 } else {
@@ -226,7 +305,11 @@ fn refile(v: &mut Value, key: &str, r: &mut Rng, l: &Library) {
                 ".obj" | ".glb" | ".gltf" => r.pick(&l.models).clone(),
                 ".wav" | ".mp3" | ".ogg" => {
                     let p = r.pick(&l.sounds);
-                    if s.starts_with("assets/") { p.clone() } else { below(p, "assets/sounds/") }
+                    if s.starts_with("assets/") {
+                        p.clone()
+                    } else {
+                        below(p, "assets/sounds/")
+                    }
                 }
                 ".png" | ".jpg" | ".jpeg" | ".webp" | ".gif" | ".bmp" | ".tga" => match key {
                     "sky_image" => r.pick(&l.skies).clone(),
@@ -245,7 +328,10 @@ fn refile(v: &mut Value, key: &str, r: &mut Rng, l: &Library) {
 /// Other numbers and switches than the class's own.
 fn shake(m: &mut Map, r: &mut Rng) {
     let keys: Vec<String> = m.keys().map(|k| k.to_string()).collect();
-    for k in keys.iter().filter(|k| !matches!(k.as_str(), "id" | "name" | "type" | "pos" | "tint")) {
+    for k in keys
+        .iter()
+        .filter(|k| !matches!(k.as_str(), "id" | "name" | "type" | "pos" | "tint"))
+    {
         match m.get_mut(k) {
             Some(Value::Bool(b)) if r.chance(30) => *b = !*b,
             Some(Value::Float(f)) if r.chance(50) => *f *= r.real(0.5, 1.5),
@@ -257,13 +343,25 @@ fn shake(m: &mut Map, r: &mut Rng) {
 
 fn id_of(rec: &Map) -> Option<String> {
     let held = |m: &Map| m.get("id").and_then(Value::as_str).map(str::to_string);
-    held(rec).or_else(|| rec.get("properties").and_then(Value::as_object).and_then(held))
+    held(rec).or_else(|| {
+        rec.get("properties")
+            .and_then(Value::as_object)
+            .and_then(held)
+    })
 }
 
 fn kind_of(rec: &Map) -> String {
     let props = rec.get("properties").and_then(Value::as_object);
-    let t = rec.get("type").or_else(|| props.and_then(|p| p.get("type"))).and_then(Value::as_str);
-    t.unwrap_or(if rec.contains_key("size") { "brush" } else { "" }).to_string()
+    let t = rec
+        .get("type")
+        .or_else(|| props.and_then(|p| p.get("type")))
+        .and_then(Value::as_str);
+    t.unwrap_or(if rec.contains_key("size") {
+        "brush"
+    } else {
+        ""
+    })
+    .to_string()
 }
 
 /// Records of the shipped maps, of every kind, to take apart.
@@ -277,14 +375,29 @@ fn repo() -> PathBuf {
 }
 
 fn parts() -> Parts {
-    let mut p = Parts { brushes: Vec::new(), things: Vec::new() };
+    let mut p = Parts {
+        brushes: Vec::new(),
+        things: Vec::new(),
+    };
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let names = fio_format::pack_maps::files(&repo().join("maps"));
     for path in names {
-        let ed = Editor::open(path.to_str().unwrap(), fio_editor::default_registry(None), EntityContext::deterministic()).unwrap();
+        let ed = Editor::open(
+            path.to_str().unwrap(),
+            fio_editor::default_registry(None),
+            EntityContext::deterministic(),
+        )
+        .unwrap();
         let level = ed.level_data();
         for (key, out) in [("brushes", &mut p.brushes), ("things", &mut p.things)] {
-            for rec in level.get(key).unwrap().as_array().unwrap().iter().filter_map(Value::as_object) {
+            for rec in level
+                .get(key)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_object)
+            {
                 // As many of each shape of record, not of plain walls.
                 let shape = format!("{} {:?}", kind_of(rec), rec.keys().collect::<BTreeSet<_>>());
                 let n = seen.entry(shape).or_default();
@@ -307,9 +420,21 @@ fn terrain(r: &mut Rng, l: &Library) -> Map {
     rec.insert("offset_y", Value::Float(r.real(-300.0, -100.0)));
     let mut cells = sculpt::Cells::new();
     for _ in 0..4 {
-        let tool = [sculpt::Tool::Raise, sculpt::Tool::Lower, sculpt::Tool::Smooth, sculpt::Tool::Flatten][r.below(4)];
+        let tool = [
+            sculpt::Tool::Raise,
+            sculpt::Tool::Lower,
+            sculpt::Tool::Smooth,
+            sculpt::Tool::Flatten,
+        ][r.below(4)];
         let at = [r.real(-200.0, 200.0), r.real(-200.0, 200.0)];
-        let reached = sculpt::dab(&mut cells, 4.0, tool, at, r.real(30.0, 120.0), r.real(1.0, 25.0));
+        let reached = sculpt::dab(
+            &mut cells,
+            4.0,
+            tool,
+            at,
+            r.real(30.0, 120.0),
+            r.real(1.0, 25.0),
+        );
         sculpt::write(&mut rec, &cells, 4.0, &sculpt::tiles_of(reached).collect());
     }
     let t = fio_sim::terrain::Terrain::from_dict(&rec).unwrap();
@@ -317,9 +442,26 @@ fn terrain(r: &mut Rng, l: &Library) -> Map {
     for _ in 0..2 {
         let path = r.pick(&l.textures);
         let texture = path.strip_prefix("assets/textures/").unwrap();
-        let img = image::load_from_memory(&l.files[path]).unwrap_or_else(|_| image::DynamicImage::new_rgba8(4, 4)).to_rgba8();
-        images.insert(texture.to_string(), Some(std::sync::Arc::new(stamps::Image { w: img.width() as usize, h: img.height() as usize, rgba: img.into_raw() })));
-        let s = stamps::Stamp::new(r.uuid(), texture, [r.real(-150.0, 150.0), r.real(-150.0, 150.0)], r.real(20.0, 90.0), 0.3, 0.8).unwrap();
+        let img = image::load_from_memory(&l.files[path])
+            .unwrap_or_else(|_| image::DynamicImage::new_rgba8(4, 4))
+            .to_rgba8();
+        images.insert(
+            texture.to_string(),
+            Some(std::sync::Arc::new(stamps::Image {
+                w: img.width() as usize,
+                h: img.height() as usize,
+                rgba: img.into_raw(),
+            })),
+        );
+        let s = stamps::Stamp::new(
+            r.uuid(),
+            texture,
+            [r.real(-150.0, 150.0), r.real(-150.0, 150.0)],
+            r.real(20.0, 90.0),
+            0.3,
+            0.8,
+        )
+        .unwrap();
         let mut p = stamps::PaintEdit::open(&rec, &t, None, &mut || unreachable!());
         p.add(&rec, s, &images);
         p.write(&mut rec);
@@ -349,8 +491,20 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
     }
     // One of everything there is, and pieces of other maps.
     for class in ed.registry.entity_types().to_vec() {
-        let at = Value::Array((0..3).map(|k| Value::Float(if k == 1 { r.real(20.0, 200.0) } else { r.real(-900.0, 900.0) })).collect());
-        let Ok(mut rec) = ed.new_thing_record(&class, &at) else { continue };
+        let at = Value::Array(
+            (0..3)
+                .map(|k| {
+                    Value::Float(if k == 1 {
+                        r.real(20.0, 200.0)
+                    } else {
+                        r.real(-900.0, 900.0)
+                    })
+                })
+                .collect(),
+        );
+        let Ok(mut rec) = ed.new_thing_record(&class, &at) else {
+            continue;
+        };
         if class.eq_ignore_ascii_case("bigworldsettings") && !r.chance(20) {
             continue;
         }
@@ -363,16 +517,28 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
                 p.insert("model_path", Value::Str(r.pick(&l.models).clone()));
             }
             if p.contains_key("sound_file") {
-                p.insert("sound_file", Value::Str(r.pick(&l.sounds).rsplit('/').next().unwrap().into()));
+                p.insert(
+                    "sound_file",
+                    Value::Str(r.pick(&l.sounds).rsplit('/').next().unwrap().into()),
+                );
             }
             if p.contains_key("target_map") {
                 p.insert("target_map", Value::Str(r.pick(maps).clone()));
             }
             if class.eq_ignore_ascii_case("logiccommand") {
-                p.insert("command", Value::Str(format!("god; map {}", r.pick(maps).trim_end_matches(".json"))));
+                p.insert(
+                    "command",
+                    Value::Str(format!(
+                        "god; map {}",
+                        r.pick(maps).trim_end_matches(".json")
+                    )),
+                );
             }
             if class.eq_ignore_ascii_case("logiccamera") {
-                p.insert("cutscene_file", Value::Str("cutscenes/film one.json".into()));
+                p.insert(
+                    "cutscene_file",
+                    Value::Str("cutscenes/film one.json".into()),
+                );
             }
             if class.eq_ignore_ascii_case("decal") {
                 p.insert("text", Value::Str("Grüße\n12".into()));
@@ -384,7 +550,10 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
     }
     for _ in 0..25 {
         let mut rec = r.pick(&parts.things).clone();
-        if matches!(kind_of(&rec).as_str(), "bigworldsettings" | "levelchanger" | "logic_camera" | "logic_command") {
+        if matches!(
+            kind_of(&rec).as_str(),
+            "bigworldsettings" | "levelchanger" | "logic_camera" | "logic_command"
+        ) {
             continue;
         }
         if let Some(p) = rec.get_mut("properties").and_then(Value::as_object_mut) {
@@ -399,7 +568,14 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
         .chain(&things)
         .filter_map(|m| {
             let p = m.get("properties").and_then(Value::as_object).unwrap_or(m);
-            Some((id_of(m)?, p.get("name").and_then(Value::as_str).unwrap_or("").to_string(), kind_of(m)))
+            Some((
+                id_of(m)?,
+                p.get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                kind_of(m),
+            ))
         })
         .collect();
     let wires = |kind: &str, r: &mut Rng| {
@@ -413,9 +589,17 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
             }
             let (mut input, mut value) = (r.pick(&ins).clone(), String::new());
             if r.chance(25) {
-                let texture = r.pick(&l.textures).strip_prefix("assets/textures/").unwrap();
+                let texture = r
+                    .pick(&l.textures)
+                    .strip_prefix("assets/textures/")
+                    .unwrap();
                 let map = r.pick(maps).trim_end_matches(".json").to_string();
-                (input, value) = r.pick(&[("ShowGuiImage".to_string(), texture.to_string()), ("ChangeLevel".into(), map)]).clone();
+                (input, value) = r
+                    .pick(&[
+                        ("ShowGuiImage".to_string(), texture.to_string()),
+                        ("ChangeLevel".into(), map),
+                    ])
+                    .clone();
             }
             let wire = format!(
                 r#"{{"id": "{}", "output": "{}", "target": "", "target_id": "{id}", "input": "{input}", "parameter": "", "delay": {:.3}}}"#,
@@ -440,13 +624,22 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
     let mut level = Map::new();
     level.insert("version", Value::Int(fio_format::level::MAP_VERSION));
     level.insert("created", Value::Str("2026-01-01T00:00:00".into()));
-    level.insert("brushes", Value::Array(brushes.into_iter().map(Value::Object).collect()));
-    level.insert("things", Value::Array(things.into_iter().map(Value::Object).collect()));
+    level.insert(
+        "brushes",
+        Value::Array(brushes.into_iter().map(Value::Object).collect()),
+    );
+    level.insert(
+        "things",
+        Value::Array(things.into_iter().map(Value::Object).collect()),
+    );
     if r.chance(60) {
         level.insert("terrain_data", Value::Object(terrain(r, l)));
     }
     // What this Fio knows nothing of comes along too.
-    level.insert("someone_elses", fio_json::parse(r#"{"π": [1.5, null, "é"], "n": 1e-7}"#).unwrap());
+    level.insert(
+        "someone_elses",
+        fio_json::parse(r#"{"π": [1.5, null, "é"], "n": 1e-7}"#).unwrap(),
+    );
     Value::Object(level)
 }
 
@@ -464,10 +657,20 @@ fn write(root: &Path, files: &BTreeMap<String, Vec<u8>>) {
 fn differ(a: &Value, b: &Value, at: &str) -> Option<String> {
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
-            let odd = x.keys().chain(y.keys()).find(|k| x.contains_key(k) != y.contains_key(k));
-            odd.map(|k| format!("{at}.{k} is in one only")).or_else(|| x.iter().find_map(|(k, v)| differ(v, y.get(k)?, &format!("{at}.{k}"))))
+            let odd = x
+                .keys()
+                .chain(y.keys())
+                .find(|k| x.contains_key(k) != y.contains_key(k));
+            odd.map(|k| format!("{at}.{k} is in one only")).or_else(|| {
+                x.iter()
+                    .find_map(|(k, v)| differ(v, y.get(k)?, &format!("{at}.{k}")))
+            })
         }
-        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x.iter().zip(y).enumerate().find_map(|(i, (v, w))| differ(v, w, &format!("{at}[{i}]"))),
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => x
+            .iter()
+            .zip(y)
+            .enumerate()
+            .find_map(|(i, (v, w))| differ(v, w, &format!("{at}[{i}]"))),
         _ => {
             let (a, b) = (fio_json::dumps_compact(a), fio_json::dumps_compact(b));
             (a != b).then(|| format!("{at}: {a:.160} became {b:.160}"))
@@ -478,7 +681,13 @@ fn differ(a: &Value, b: &Value, at: &str) -> Option<String> {
 /// As the app reads a map (`loading::read_map`).
 fn open(mut level: Map, root: &Path) -> Editor {
     let ids = fio_editor::ids::mend(&mut level);
-    let mut ed = Editor::load_doc_owned(Value::Object(level), fio_editor::default_registry(Some(root)), EntityContext::deterministic(), || "now".into()).unwrap();
+    let mut ed = Editor::load_doc_owned(
+        Value::Object(level),
+        fio_editor::default_registry(Some(root)),
+        EntityContext::deterministic(),
+        || "now".into(),
+    )
+    .unwrap();
     ed.take_mended(Some(ids));
     ed
 }
@@ -487,16 +696,50 @@ fn open(mut level: Map, root: &Path) -> Editor {
 /// weapon, a spawned monster) is given a new one, in any Fio.
 fn state(ed: &Editor, s: &PlaySession, placed: &HashSet<String>) -> Value {
     let mut level = ed.world.to_level();
-    let things = level.as_object_mut().and_then(|l| l.get_mut("things")).and_then(Value::as_array_mut);
-    for p in things.into_iter().flatten().filter_map(|t| t.as_object_mut()?.get_mut("properties")?.as_object_mut()) {
-        if p.get("id").and_then(Value::as_str).is_some_and(|i| !placed.contains(i)) {
+    let things = level
+        .as_object_mut()
+        .and_then(|l| l.get_mut("things"))
+        .and_then(Value::as_array_mut);
+    for p in things
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_object_mut()?.get_mut("properties")?.as_object_mut())
+    {
+        if p.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|i| !placed.contains(i))
+        {
             p.insert("id", Value::Str("made in play".into()));
         }
     }
     let p = &s.players.body;
     let mut all = Map::new();
-    all.insert("player", Value::Array([p.pos.x as f64, p.pos.y as f64, p.pos.z as f64, p.angle, s.player_health()].map(Value::Float).to_vec()));
-    all.insert("places", Value::Array(ed.world.things.pos.iter().flat_map(|p| [p.x, p.y, p.z]).map(Value::Float).collect()));
+    all.insert(
+        "player",
+        Value::Array(
+            [
+                p.pos.x as f64,
+                p.pos.y as f64,
+                p.pos.z as f64,
+                p.angle,
+                s.player_health(),
+            ]
+            .map(Value::Float)
+            .to_vec(),
+        ),
+    );
+    all.insert(
+        "places",
+        Value::Array(
+            ed.world
+                .things
+                .pos
+                .iter()
+                .flat_map(|p| [p.x, p.y, p.z])
+                .map(Value::Float)
+                .collect(),
+        ),
+    );
     all.insert("level", level);
     Value::Object(all)
 }
@@ -506,10 +749,24 @@ fn run(ed: &mut Editor, root: &Path, mut r: Rng) -> Result<Vec<Value>, String> {
     let mut s = PlaySession::start_in(&mut ed.world, root).ok_or("Play did not start")?;
     let io = fio_logic::registry::IoRegistry::with_defaults();
     let things = &ed.world.things;
-    let name = |i: usize| things.props[i].get("name").and_then(Value::as_str).unwrap_or("").to_string();
-    let names: Vec<(String, String)> = (0..things.len()).map(|i| (things.kind[i].to_string(), name(i))).collect();
+    let name = |i: usize| {
+        things.props[i]
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let names: Vec<(String, String)> = (0..things.len())
+        .map(|i| (things.kind[i].to_string(), name(i)))
+        .collect();
     let start = ed.world.to_level();
-    let placed = start.get("things").and_then(Value::as_array).into_iter().flatten().filter_map(|t| id_of(t.as_object()?)).collect();
+    let placed = start
+        .get("things")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| id_of(t.as_object()?))
+        .collect();
     let mut out = Vec::new();
     for t in 1..=TICKS {
         let mut input = TickInput::trace_play(t);
@@ -534,11 +791,17 @@ fn run(ed: &mut Editor, root: &Path, mut r: Rng) -> Result<Vec<Value>, String> {
 /// The two worlds played by the same hands: where they first differ.
 fn play(here: &mut Editor, there: &mut Editor, roots: [&Path; 2], r: &mut Rng) -> Option<String> {
     let hands = Rng(r.next());
-    let (p, q) = match (run(here, roots[0], hands.clone()), run(there, roots[1], hands)) {
+    let (p, q) = match (
+        run(here, roots[0], hands.clone()),
+        run(there, roots[1], hands),
+    ) {
         (Ok(p), Ok(q)) => (p, q),
         (p, q) => return p.err().or(q.err()),
     };
-    p.iter().zip(&q).enumerate().find_map(|(i, (a, b))| Some(format!("tick {}: {}", (i + 1) * 15, differ(a, b, "")?)))
+    p.iter()
+        .zip(&q)
+        .enumerate()
+        .find_map(|(i, (a, b))| Some(format!("tick {}: {}", (i + 1) * 15, differ(a, b, "")?)))
 }
 
 /// All a package is where it is played: its files as they are read, its
@@ -552,16 +815,26 @@ fn record(file: &Path, root: &Path) -> Result<Value, String> {
         let sum = |data: &[u8]| Value::Int(fio_format::crc32::crc32(data) as i64);
         for n in session.names.iter().collect::<BTreeSet<_>>() {
             if n.starts_with("assets/") {
-                out.insert(n.as_str(), sum(&assets.bytes(n).ok_or_else(|| format!("{n} is not found"))?));
+                out.insert(
+                    n.as_str(),
+                    sum(&assets.bytes(n).ok_or_else(|| format!("{n} is not found"))?),
+                );
             }
             if [".obj", ".gltf"].contains(&asset_archive::suffix(n).as_str()) {
-                let model = fio_app::models::load_now(&mut assets, root, n).ok_or_else(|| format!("{n} does not load"))?;
-                out.insert(format!("model {n}"), sum(format!("{:?} {:?}", model.vertices, model.groups).as_bytes()));
+                let model = fio_app::models::load_now(&mut assets, root, n)
+                    .ok_or_else(|| format!("{n} does not load"))?;
+                out.insert(
+                    format!("model {n}"),
+                    sum(format!("{:?} {:?}", model.vertices, model.groups).as_bytes()),
+                );
             }
             if n.starts_with("maps/") && n.ends_with(".json") {
                 let mut ed = open(session.load_map(n)?.0, root);
                 out.insert(format!("world {n}"), ed.world.to_level());
-                out.insert(format!("played {n}"), Value::Array(run(&mut ed, root, Rng(77))?));
+                out.insert(
+                    format!("played {n}"),
+                    Value::Array(run(&mut ed, root, Rng(77))?),
+                );
             }
         }
         Ok(Value::Object(out))
@@ -570,25 +843,50 @@ fn record(file: &Path, root: &Path) -> Result<Value, String> {
     result
 }
 
-type Seen = (Vec<Option<Vec<u8>>>, Vec<Option<(Vec<ModelVertex>, String)>>, Vec<Option<std::sync::Arc<fio_audio::decode::Pcm>>>, Vec<String>);
+type Seen = (
+    Vec<Option<Vec<u8>>>,
+    Vec<Option<(Vec<ModelVertex>, String)>>,
+    Vec<Option<std::sync::Arc<fio_audio::decode::Pcm>>>,
+    Vec<String>,
+);
 
 /// What the game gets for each of the world's files, decoded.
 fn see(root: &Path, l: &Library) -> Seen {
     let mut assets = Assets::new(root);
     let bytes = l.files.keys().map(|f| assets.bytes(f)).collect();
-    let models = l.models.iter().map(|m| fio_app::models::load_now(&mut assets, root, m).map(|m| (m.vertices, format!("{:?}", m.groups)))).collect();
+    let models = l
+        .models
+        .iter()
+        .map(|m| {
+            fio_app::models::load_now(&mut assets, root, m)
+                .map(|m| (m.vertices, format!("{:?}", m.groups)))
+        })
+        .collect();
     let mut sounds = fio_audio::library::Library::new(root);
     let mut packs = Assets::new(root);
     sounds.set_user_packs(Box::new(move |rel| packs.bytes(rel)));
-    let heard = l.sounds.iter().map(|s| sounds.get(s.rsplit('/').next().unwrap())).collect();
+    let heard = l
+        .sounds
+        .iter()
+        .map(|s| sounds.get(s.rsplit('/').next().unwrap()))
+        .collect();
     let mut fonts = fio_sim::decal_text::font_names_cached(root);
     fonts.retain(|f| f == "VT323");
     (bytes, models, heard, fonts)
 }
 
-fn missing(ed: &Editor, root: &Path, package: Option<&PackageSession>, maps: &HashSet<String>) -> Vec<String> {
-    let found = fio_app::missing_scan::wants(&ed.world).look(&AssetIndex::scan(root), package, maps);
-    let mut out: Vec<String> = found.into_iter().map(|(path, kind, _)| format!("{kind} {path}")).collect();
+fn missing(
+    ed: &Editor,
+    root: &Path,
+    package: Option<&PackageSession>,
+    maps: &HashSet<String>,
+) -> Vec<String> {
+    let found =
+        fio_app::missing_scan::wants(&ed.world).look(&AssetIndex::scan(root), package, maps);
+    let mut out: Vec<String> = found
+        .into_iter()
+        .map(|(path, kind, _)| format!("{kind} {path}"))
+        .collect();
     out.sort();
     out
 }
@@ -608,7 +906,10 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         match r.below(3) {
             0 => {}
             1 => drop(at_b.insert(name.clone(), theirs.files[name].clone())),
-            _ => drop(at_b.insert(name.to_uppercase().replacen("ASSETS/", "assets/", 1), theirs.files[name].clone())),
+            _ => drop(at_b.insert(
+                name.to_uppercase().replacen("ASSETS/", "assets/", 1),
+                theirs.files[name].clone(),
+            )),
         }
     }
     let font = std::fs::read(repo().join("assets/fonts/VT323-Regular.ttf")).unwrap();
@@ -619,15 +920,38 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         fio_json::dumps_compact(&Value::Str(l.textures[1].clone()))
     );
     outside.insert("cutscenes/film one.json".into(), film.clone().into_bytes());
-    at_b.insert("cutscenes/film one.json".into(), br#"{"camera": [], "events": []}"#.to_vec());
-    let maps: Vec<String> = ["Der Anfang.json", "höhle (2).json", "the end.json"].map(String::from).to_vec();
-    let mut maker = Editor::new_map(fio_editor::default_registry(None), EntityContext::deterministic()).unwrap();
+    at_b.insert(
+        "cutscenes/film one.json".into(),
+        br#"{"camera": [], "events": []}"#.to_vec(),
+    );
+    let maps: Vec<String> = ["Der Anfang.json", "höhle (2).json", "the end.json"]
+        .map(String::from)
+        .to_vec();
+    let mut maker = Editor::new_map(
+        fio_editor::default_registry(None),
+        EntityContext::deterministic(),
+    )
+    .unwrap();
     for m in &maps {
         let level = if *m == maps[2] && r.chance(50) {
             // One the level generator made, of A's own textures.
-            let mut texture = || r.pick(&l.textures).strip_prefix("assets/textures/").unwrap().to_string();
-            let p = fio_app::procedural::Params { wall_tex: texture(), floor_tex: texture(), ..Default::default() };
-            fio_app::procedural::create_map(&p, seed as i64, fio_app::procedural::Rules::Fixed, |_| true)
+            let mut texture = || {
+                r.pick(&l.textures)
+                    .strip_prefix("assets/textures/")
+                    .unwrap()
+                    .to_string()
+            };
+            let p = fio_app::procedural::Params {
+                wall_tex: texture(),
+                floor_tex: texture(),
+                ..Default::default()
+            };
+            fio_app::procedural::create_map(
+                &p,
+                seed as i64,
+                fio_app::procedural::Rules::Fixed,
+                |_| true,
+            )
         } else {
             world(r, &l, parts, &maps, &mut maker)
         };
@@ -636,7 +960,10 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         let file = a.join("maps").join(m);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         fio_format::fileio::commit_map_texts(&file, &text, paint.as_ref()).unwrap();
-        at_b.insert(format!("maps/{m}"), br#"{"version": 5, "brushes": [], "things": []}"#.to_vec());
+        at_b.insert(
+            format!("maps/{m}"),
+            br#"{"version": 5, "brushes": [], "things": []}"#.to_vec(),
+        );
     }
     write(&a, &inside);
     write(&user, &outside);
@@ -644,16 +971,32 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
     user_files::set(&a, Some(user.clone()));
 
     let fonts = fio_sim::decal_text::other_fonts(&a);
-    let hooks = Hooks { own_maps: &[], font_file: &|n| fio_sim::decal_text::font_file(n, &fonts) };
+    let hooks = Hooks {
+        own_maps: &[],
+        font_file: &|n| fio_sim::decal_text::font_file(n, &fonts),
+    };
     let file = dir.join("The world — Ω.fiopak");
-    let done = export(&a, &file, &Map::new(), &a.join("maps").join(&maps[0]), &hooks, &Progress::default())?;
+    let done = export(
+        &a,
+        &file,
+        &Map::new(),
+        &a.join("maps").join(&maps[0]),
+        &hooks,
+        &Progress::default(),
+    )?;
     if seed % 3 == 0 {
         // As from a Mac whose disk keeps each accent as a character of its own.
         use unicode_normalization::UnicodeNormalization;
-        let mut zip = fio_format::zip::ZipArchive::from_bytes(std::fs::read(&file).unwrap()).unwrap();
+        let mut zip =
+            fio_format::zip::ZipArchive::from_bytes(std::fs::read(&file).unwrap()).unwrap();
         let mut out = fio_format::zip::ZipWriter::new(Vec::new());
         for e in zip.entries().to_vec() {
-            out.add(&e.name.nfd().collect::<String>(), &zip.read_entry(&e).unwrap(), fio_format::zip::STORED).unwrap();
+            out.add(
+                &e.name.nfd().collect::<String>(),
+                &zip.read_entry(&e).unwrap(),
+                fio_format::zip::STORED,
+            )
+            .unwrap();
         }
         std::fs::write(&file, out.finish().unwrap()).unwrap();
     }
@@ -664,19 +1007,33 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
     let mut here: Vec<Editor> = Vec::new();
     for m in &maps {
         let path = a.join("maps").join(m);
-        here.push(Editor::open(path.to_str().unwrap(), fio_editor::default_registry(Some(&a)), EntityContext::deterministic()).unwrap());
+        here.push(
+            Editor::open(
+                path.to_str().unwrap(),
+                fio_editor::default_registry(Some(&a)),
+                EntityContext::deterministic(),
+            )
+            .unwrap(),
+        );
     }
     let wanted: Vec<Vec<String>> = here.iter().map(|ed| missing(ed, &a, None, &know)).collect();
-    let films = fio_sim::cutscene::load_cutscene_file(&a, "cutscenes/film one.json").map(|c| format!("{c:?}"));
+    let films = fio_sim::cutscene::load_cutscene_file(&a, "cutscenes/film one.json")
+        .map(|c| format!("{c:?}"));
     // The exporter may only complain of what A has not either.
     for w in &done.warnings {
         let name = w.rsplit(": ").next().unwrap();
-        if l.files.keys().any(|f| f.ends_with(name)) || maps.iter().any(|m| name.contains(m.as_str())) {
+        if l.files.keys().any(|f| f.ends_with(name))
+            || maps.iter().any(|m| name.contains(m.as_str()))
+        {
             return Err(format!("it warned: {w}"));
         }
     }
     let ours = see(&a, &l);
-    if ours.0.iter().any(Option::is_none) || ours.1.iter().any(Option::is_none) || ours.2.iter().any(Option::is_none) || ours.3.is_empty() {
+    if ours.0.iter().any(Option::is_none)
+        || ours.1.iter().any(Option::is_none)
+        || ours.2.iter().any(Option::is_none)
+        || ours.3.is_empty()
+    {
         return Err("Fio A cannot read its own files".into());
     }
 
@@ -702,27 +1059,50 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         if theirs.3 != ours.3 {
             return Err("the font did not come".into());
         }
-        if fio_sim::cutscene::load_cutscene_file(&b, "cutscenes/film one.json").map(|c| format!("{c:?}")) != films || films.is_none() {
+        if fio_sim::cutscene::load_cutscene_file(&b, "cutscenes/film one.json")
+            .map(|c| format!("{c:?}"))
+            != films
+            || films.is_none()
+        {
             return Err("the cutscene is another".into());
         }
         for (m, (mut ed, wanted)) in maps.iter().zip(here.into_iter().zip(wanted)) {
             if !has(&format!("maps/{m}")) {
                 // Only when no map that did come leads to it.
                 let stem = m.trim_end_matches(".json");
-                let leads = |n: &String| fio_json::dumps_compact(&Value::Object(session.load_map(n).unwrap().0)).contains(&fio_json::dumps_compact(&Value::Str(stem.into())).trim_matches('"'));
-                if session.names.iter().filter(|n| n.starts_with("maps/")).any(leads) {
+                let leads = |n: &String| {
+                    fio_json::dumps_compact(&Value::Object(session.load_map(n).unwrap().0))
+                        .contains(
+                            &fio_json::dumps_compact(&Value::Str(stem.into())).trim_matches('"'),
+                        )
+                };
+                if session
+                    .names
+                    .iter()
+                    .filter(|n| n.starts_with("maps/"))
+                    .any(leads)
+                {
                     return Err(format!("{m} was left behind"));
                 }
                 continue;
             }
-            let (level, note) = session.load_map(&format!("maps/{m}")).map_err(|e| format!("{m}: {e}"))?;
+            let (level, note) = session
+                .load_map(&format!("maps/{m}"))
+                .map_err(|e| format!("{m}: {e}"))?;
             if let Some(n) = note {
                 return Err(format!("{m}: {n}"));
             }
             // Every name in it leads to a file of the package.
             let named = package_assets::map_assets(&Value::Object(level.clone()), hooks.font_file);
-            for n in named.iter().filter(|n| l.files.keys().any(|f| f.ends_with(n.as_str()))) {
-                if !session.names.iter().any(|f| asset_archive::casefold(f).ends_with(&asset_archive::casefold(n))) {
+            for n in named
+                .iter()
+                .filter(|n| l.files.keys().any(|f| f.ends_with(n.as_str())))
+            {
+                if !session
+                    .names
+                    .iter()
+                    .any(|f| asset_archive::casefold(f).ends_with(&asset_archive::casefold(n)))
+                {
                     return Err(format!("{m}: {n} was left behind"));
                 }
             }
@@ -734,7 +1114,8 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
                 text += &fio_json::dumps_compact(paint);
             }
             for f in l.files.keys() {
-                let name = fio_json::dumps_compact(&Value::Str(f.rsplit('/').next().unwrap().into()));
+                let name =
+                    fio_json::dumps_compact(&Value::Str(f.rsplit('/').next().unwrap().into()));
                 if text.contains(name.trim_matches('"')) && !has(f) {
                     return Err(format!("{m}: {f}, which it names, was left behind"));
                 }
@@ -745,7 +1126,12 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
             }
             let lacks = missing(&other, &b, Some(&session), &know);
             if lacks != wanted {
-                let odd: Vec<_> = lacks.iter().filter(|x| !wanted.contains(x)).chain(wanted.iter().filter(|x| !lacks.contains(x))).take(4).collect();
+                let odd: Vec<_> = lacks
+                    .iter()
+                    .filter(|x| !wanted.contains(x))
+                    .chain(wanted.iter().filter(|x| !lacks.contains(x)))
+                    .take(4)
+                    .collect();
                 return Err(format!("{m}: missing in one only: {odd:?}"));
             }
             if let Some(d) = play(&mut ed, &mut other, [&a, &b], r) {
@@ -760,7 +1146,11 @@ fn transfer(seed: u64, parts: &Parts, dir: &Path) -> Result<usize, String> {
         let out = PathBuf::from(out);
         std::fs::create_dir_all(&out).unwrap();
         std::fs::copy(&file, out.join(format!("{seed}.fiopak"))).unwrap();
-        std::fs::write(out.join(format!("{seed}.json")), fio_json::dumps_compact(&record(&file, &dir.join("empty"))?)).unwrap();
+        std::fs::write(
+            out.join(format!("{seed}.json")),
+            fio_json::dumps_compact(&record(&file, &dir.join("empty"))?),
+        )
+        .unwrap();
     }
     result
 }
@@ -772,22 +1162,36 @@ static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// on Windows, a Mac or Linux (`FIO_CROSS_OUT`), are here what they were there.
 #[test]
 fn a_world_from_another_system() {
-    let Some(from) = std::env::var_os("FIO_CROSS_IN") else { return };
+    let Some(from) = std::env::var_os("FIO_CROSS_IN") else {
+        return;
+    };
     let _turn = TURN.lock();
     let (mut n, mut bad) = (0, Vec::new());
     let root = std::env::temp_dir().join(format!("fio-cross-{}", std::process::id()));
     for dir in std::fs::read_dir(from).unwrap().flatten().map(|e| e.path()) {
-        for file in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "fiopak")) {
-            let there = fio_json::parse_bytes(&std::fs::read(file.with_extension("json")).unwrap()).unwrap();
+        for file in std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "fiopak"))
+        {
+            let there = fio_json::parse_bytes(&std::fs::read(file.with_extension("json")).unwrap())
+                .unwrap();
             match record(&file, &root) {
-                Ok(here) => bad.extend(differ(&there, &here, "").map(|d| format!("{}: {d}", file.display()))),
+                Ok(here) => bad
+                    .extend(differ(&there, &here, "").map(|d| format!("{}: {d}", file.display()))),
                 Err(e) => bad.push(format!("{}: {e}", file.display())),
             }
             n += 1;
         }
     }
     println!("{n} packages from other systems");
-    assert!(n > 0 && bad.is_empty(), "{} of {n}:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        n > 0 && bad.is_empty(),
+        "{} of {n}:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 #[test]
@@ -801,7 +1205,8 @@ fn a_world_never_seen_plays_the_same_in_another_fio() {
     let parts = parts();
     let mut bad = Vec::new();
     for seed in &seeds {
-        let dir = std::env::temp_dir().join(format!("fio-transfer-worlds-{}-{seed}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fio-transfer-worlds-{}-{seed}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         match transfer(*seed, &parts, &dir) {
             Ok(n) => println!("world {seed}: {n} files, the same"),
@@ -809,5 +1214,11 @@ fn a_world_never_seen_plays_the_same_in_another_fio() {
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    assert!(bad.is_empty(), "{} of {}:\n{}", bad.len(), seeds.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} of {}:\n{}",
+        bad.len(),
+        seeds.len(),
+        bad.join("\n")
+    );
 }

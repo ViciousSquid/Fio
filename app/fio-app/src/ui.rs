@@ -514,6 +514,7 @@ impl App {
             });
             self.dialogs(ui.ctx());
             self.pos_window(ui.ctx());
+            self.dice_window(ui.ctx());
             return;
         }
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
@@ -542,6 +543,7 @@ impl App {
         self.dialogs(ui.ctx());
         self.export_window(ui.ctx());
         self.pos_window(ui.ctx());
+        self.dice_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
@@ -1216,6 +1218,7 @@ impl App {
             }
             self.section_names(&painter, rect);
             self.play_hud.edit_fps(&painter, below);
+            self.dice_boxes(&painter, below);
             self.draw_sysmon(ui, below);
         }
         if playing {
@@ -1306,6 +1309,7 @@ impl App {
             }
             self.nav_play_view(ui, one);
             self.pick_wires(ui, one);
+            self.dice_boxes(&painter, rect);
             self.draw_sysmon(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
@@ -1788,6 +1792,7 @@ impl App {
                     ("LogicTimer", Some("LogicTimer")),
                     ("LogicGate", Some("LogicGate")),
                     ("LogicCommand", Some("LogicCommand")),
+                    ("LogicDice", Some("LogicDice")),
                     ("State Store", Some("LogicState")),
                 ],
             ),
@@ -2054,8 +2059,7 @@ impl App {
                     .collapsible(false)
                     .default_size([460.0, 520.0])
                     .show_dialog(ctx, |ui| {
-                        let mut rows =
-                            menus::key_rows(&self.ui.settings.prefs, &self.tools.binds);
+                        let mut rows = menus::key_rows(&self.ui.settings.prefs, &self.tools.binds);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.ui.keys_find)
                                 .hint_text("Filter by key or description")

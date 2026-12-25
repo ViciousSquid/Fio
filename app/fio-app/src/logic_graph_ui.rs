@@ -52,6 +52,7 @@ fn header_colour(kind: &str) -> Color32 {
         "logic_camera" => (150, 90, 200),
         "logic_spawner" => (45, 160, 120),
         "logic_state" => (170, 140, 50),
+        "logic_dice" => (190, 50, 80),
         _ => (85, 85, 95),
     };
     Color32::from_rgb(r, g, b)

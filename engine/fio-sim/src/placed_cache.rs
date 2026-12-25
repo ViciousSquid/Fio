@@ -229,8 +229,10 @@ mod tests {
 
     fn world(map: &str) -> fio_world::World {
         let r = fio_entities::Registry::core(fio_entities::EntityEnv::default());
-        let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&project().join("maps").join(map)).unwrap())
-            .unwrap();
+        let doc = fio_json::parse_bytes(
+            &fio_format::pack_maps::read(&project().join("maps").join(map)).unwrap(),
+        )
+        .unwrap();
         let mut cx = fio_entities::EntityContext::deterministic();
         let mut ids = fio_format::ids::SeqUuids { next: 0 };
         fio_world::load::load_map(&doc, &r, &mut cx, &mut ids, || "2026-01-01T00:00:00".into())

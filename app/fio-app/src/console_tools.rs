@@ -102,7 +102,9 @@ pub(crate) fn use_key<'a>(
     binds: &'a [(String, String)],
     game: &crate::game_input::GameInput,
 ) -> Option<&'a str> {
-    let bound = binds.iter().find(|(k, c)| c.trim() == "use" && !game.takes(k));
+    let bound = binds
+        .iter()
+        .find(|(k, c)| c.trim() == "use" && !game.takes(k));
     bound.map(|(k, _)| k.as_str())
 }
 
@@ -885,8 +887,7 @@ impl App {
         if t.hitboxes {
             let w = &self.ed.world;
             fio_prof::tally::rows(w.things.len());
-            for r in (0..w.things.len())
-                .filter(|&r| w.things.kinds[r] == fio_world::Kind::Monster)
+            for r in (0..w.things.len()).filter(|&r| w.things.kinds[r] == fio_world::Kind::Monster)
             {
                 let p = &w.things.props[r];
                 if w.things.hidden(r) || p.get("dead").is_some_and(Value::truthy) {

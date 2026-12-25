@@ -94,7 +94,7 @@ pub const SWITCH_TYPE: &str = "bigworld";
 pub const LEGACY_SWITCH_TYPE: &str = "bigworldsettings";
 
 /// `DEFAULT_PERSISTENT_TYPES`: things that are never parked.
-pub const PERSISTENT_TYPES: [&str; 8] = [
+pub const PERSISTENT_TYPES: [&str; 9] = [
     "worldmanager",
     "gamestate",
     "globalscript",
@@ -102,6 +102,7 @@ pub const PERSISTENT_TYPES: [&str; 8] = [
     "logicstate",
     "logickeyvaluestore",
     "logicrelay",
+    "logicdice",
     // What a player is to do is so wherever it was placed.
     "goal",
 ];

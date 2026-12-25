@@ -688,6 +688,7 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
         "LogicTimer" => s("logic_timer"),
         "LogicCommand" => s("logic_command"),
         "LogicState" => s("logic_state"),
+        "LogicDice" => s("logic_dice"),
         "LogicCamera" => s("logic_camera"),
         "LogicSpawner" => s("logic_spawner"),
         "LevelChanger" => s("levelchanger"),

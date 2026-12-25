@@ -17,6 +17,7 @@
 //!
 //! No GPU and no window: the session, the editor and the renderer use it.
 
+use fio_dice::Rolled;
 use fio_geometry::placement::{self, CentreHalf, Runtime};
 use fio_geometry::py::py_str;
 use fio_geometry::Solver;
@@ -26,6 +27,7 @@ use fio_logic::values::{
 };
 use fio_logic::StateValue;
 use fio_world::Kind;
+use std::sync::Arc;
 
 /// `GUI_TEXTURE` (`tool_textures.GUI`).
 pub const GUI_TEXTURE: &str = fio_geometry::tool_textures::GUI;
@@ -578,6 +580,29 @@ pub fn list_top(element: &Map, layout: Option<&Map>) -> f64 {
 /// `lookup(store, key)`: a value, or `None` for `MISSING`.
 pub trait Lookup {
     fn get(&self, store: &str, key: &str) -> Option<StateValue>;
+    /// What [`DICE`] shows of the dice called `by`.
+    fn roll(&self, _by: &str) -> Shown {
+        Shown::Sample
+    }
+}
+
+/// What there is to see of some dice.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Shown {
+    /// Out of Play: any dice, so that their place can be seen.
+    Sample,
+    /// Not rolled yet.
+    Nothing,
+    Roll(Arc<Rolled>),
+}
+
+/// The picture of an image that is dice (Rust only): the last roll of the
+/// LogicDice its `of` names, or of any, drawn as it falls.
+pub const DICE: &str = "@dice";
+
+pub fn is_dice(e: &Map) -> bool {
+    let picture = e.get("image").and_then(Value::as_str);
+    kind_of(e) == "image" && picture.is_some_and(|p| p.trim() == DICE)
 }
 
 /// No values at all (`lookup=None`).
@@ -611,6 +636,9 @@ impl Lookup for LayoutLookup<'_> {
             return (key == "page").then(|| StateValue::Str(current_page(self.layout)));
         }
         self.inner.get(store, key)
+    }
+    fn roll(&self, by: &str) -> Shown {
+        self.inner.roll(by)
     }
 }
 
@@ -1757,6 +1785,8 @@ pub struct ElementView {
     /// How full a [`BAR`] is, in [`BAR_STEPS`]: what is less than a step
     /// needs no new picture. (Its `text` is left out for the same reason.)
     pub level: u16,
+    /// The roll that [`DICE`] shows.
+    pub dice: Option<Shown>,
 }
 
 /// The element that shows a number as a length (Rust only): `text` is its
@@ -1804,6 +1834,7 @@ pub fn resolve(layout: &Map, lookup: &dyn Lookup) -> Vec<ElementView> {
                     text: String::new(),
                     items,
                     level: bar_level(&text, &full),
+                    dice: None,
                 };
             }
             ElementView {
@@ -1812,6 +1843,8 @@ pub fn resolve(layout: &Map, lookup: &dyn Lookup) -> Vec<ElementView> {
                 text,
                 items,
                 level: 0,
+                dice: is_dice(e)
+                    .then(|| lk.roll(&format_text(&py_str_or_empty(e.get("of")), Some(&lk)))),
             }
         })
         .collect()
@@ -1839,6 +1872,10 @@ pub trait LiveValues {
     /// A portal's `is_active()` in play.
     fn portal_active(&self, _thing: fio_world::Handle) -> Option<bool> {
         None
+    }
+    /// What [`DICE`] shows, and `{Name.total}` says, of the dice `by`.
+    fn roll(&self, _by: &str) -> Shown {
+        Shown::Sample
     }
     /// `{player.key}` (`player_value`); `None` outside play.
     fn player(&self, _key: &str) -> Option<StateValue> {
@@ -1946,6 +1983,17 @@ pub fn entity_value(
                 (Some((_, w)), "waiting") => StateValue::Bool(w),
                 (Some((_, w)), _) => StateValue::Bool(!w),
             }),
+            _ => None,
+        },
+        ("logic_dice", _) => match (live.roll(&text_of(props.get("name"))), lowered.as_str()) {
+            (Shown::Roll(r), "total") => Some(StateValue::Int(r.roll.total)),
+            (Shown::Roll(r), "faces") => {
+                let faces: Vec<String> = r.roll.faces.iter().map(u32::to_string).collect();
+                Some(StateValue::Str(faces.join(", ")))
+            }
+            (Shown::Roll(r), "success") => Some(StateValue::Bool(r.roll.success() == Some(true))),
+            (_, "total" | "faces") => Some(StateValue::Str(String::new())),
+            (_, "success") => Some(StateValue::Bool(false)),
             _ => None,
         },
         ("monster", _) => match lowered.as_str() {
@@ -2057,6 +2105,9 @@ impl WorldLookup<'_> {
 }
 
 impl Lookup for WorldLookup<'_> {
+    fn roll(&self, by: &str) -> Shown {
+        self.live.roll(by)
+    }
     fn get(&self, store: &str, key: &str) -> Option<StateValue> {
         use fio_world::ObjectRef;
         match self.stores {

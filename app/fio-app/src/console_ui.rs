@@ -8,6 +8,7 @@
 //! draws the ones in sight. A toast's colours are its card's fade
 //! (`console_text::ToastFades`), given when it is drawn.
 
+use crate::dice_ui::{paint_box, Rows};
 use crate::qt;
 use crate::App;
 use egui::text::{LayoutJob, TextFormat};
@@ -15,6 +16,7 @@ use egui::text_selection::LabelSelectionState;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Rect, Sense, Stroke};
 use fio_app::console::{Entry, ToastLevel, CATEGORY_COLORS, ECHO_COLOR};
 use fio_app::console_text::{self as text, card_colours, highlight, line_colour, Link};
+use fio_app::dice_draw::Layout;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -84,6 +86,15 @@ struct Block {
     links: Vec<(Rect, Link)>,
     /// How often its toast had been logged (`\u{d7}N` is in the words).
     count: u32,
+    /// The box of the dice that fall over its words.
+    dice: egui::Vec2,
+}
+
+impl Block {
+    /// Where that box is, the block at `at`.
+    fn box_at(&self, at: egui::Pos2) -> Rect {
+        Rect::from_min_size(at + vec2(0.0, CARD_GAP), self.dice)
+    }
 }
 
 /// Messages as laid out for one width and font.
@@ -102,6 +113,7 @@ impl Blocks {
         wrap: f32,
         px: f32,
         linked: (&HashSet<String>, u64),
+        dice: &Rows,
     ) {
         let key = (
             wrap as u32,
@@ -120,7 +132,14 @@ impl Blocks {
                 0
             };
             if self.by_id.get(&id).is_none_or(|b| b.count != n) {
-                self.by_id.insert(id, block(ui, e, wrap, px, linked.0));
+                let mut b = block(ui, e, wrap, px, linked.0);
+                if let Some(t) = dice.get(&id) {
+                    b.dice = Layout::of(t).size;
+                    let over = b.dice.y + 2.0 * CARD_GAP;
+                    b.inset.y += over;
+                    b.size = vec2(b.size.x.max(b.dice.x), b.size.y + over);
+                }
+                self.by_id.insert(id, b);
             }
         }
     }
@@ -377,6 +396,7 @@ fn block(ui: &egui::Ui, e: &Entry, wrap: f32, px: f32, linked: &HashSet<String>)
         galley,
         links,
         count,
+        dice: egui::Vec2::ZERO,
     }
 }
 
@@ -942,8 +962,11 @@ impl App {
             wrap,
             px,
             (&cache.names.names, cache.names_rev),
+            &self.dice.rows,
         );
         cache.dock.trim(console);
+        let (fallen, pen, root) = (self.play_hud.now(), &mut self.dice.pen, &self.root);
+        let dice = &self.dice.rows;
         // Bring the cards' fades to now, and wake for the next of them.
         if let Some(wait) = console.fades.step(now) {
             ui.ctx().request_repaint_after(wait);
@@ -1001,6 +1024,16 @@ impl App {
                             _ => (0.0, 0.0),
                         };
                         let (ink, close_ink) = paint_frame(ui.painter(), b, at, amounts);
+                        if let Some(t) = dice.get(id) {
+                            paint_box(pen, ui.painter(), root, t, b.box_at(at), fallen);
+                            if !t.rests(fallen) {
+                                ui.ctx().request_repaint();
+                            }
+                            // What they came to is not said before they land.
+                            if !t.landed(fallen) {
+                                continue;
+                            }
+                        }
                         let words = Rect::from_min_size(at + b.inset, b.galley.size());
                         #[cfg(test)]
                         cache.links.extend(
@@ -1200,14 +1233,19 @@ impl App {
             r.width() - 20.0,
             px,
             (&cache.names.names, cache.names_rev),
+            &self.dice.rows,
         );
         cache.overlay.trim(console);
+        let fallen = self.play_hud.now();
         let height: f32 = latest()
             .map(|(id, _)| cache.overlay.by_id[&id].size.y)
             .sum();
         if height > 0.0 {
             // At most a dozen lines tall (`help` is longer): its foot shows.
-            let shown = height.min(12.0 * px * 1.3);
+            let dice = latest()
+                .map(|(id, _)| cache.overlay.by_id[&id].dice.y)
+                .fold(0.0, f32::max);
+            let shown = height.min(12.0 * px * 1.3 + dice);
             let back = Rect::from_min_max(
                 pos2(r.min.x, r.min.y - shown - 12.0),
                 pos2(r.max.x, r.min.y),
@@ -1220,7 +1258,23 @@ impl App {
                 // Every card in full: they are only here while they are read.
                 let b = &cache.overlay.by_id[&id];
                 let (ink, _) = paint_frame(&painter, b, at, (0.0, 0.0));
-                painter.galley(at + b.inset, b.galley.clone(), ink);
+                let falls = self.dice.rows.get(&id);
+                if let Some(t) = falls {
+                    paint_box(
+                        &mut self.dice.pen,
+                        &painter,
+                        &self.root,
+                        t,
+                        b.box_at(at),
+                        fallen,
+                    );
+                    if !t.rests(fallen) {
+                        ui.ctx().request_repaint();
+                    }
+                }
+                if falls.is_none_or(|t| t.landed(fallen)) {
+                    painter.galley(at + b.inset, b.galley.clone(), ink);
+                }
                 at.y += b.size.y;
             }
         }
@@ -1238,7 +1292,8 @@ impl App {
         if std::mem::take(&mut self.console_focus) || !ran && !ui.memory(|m| m.has_focus(id)) {
             ui.memory_mut(|m| m.request_focus(id));
         }
-        if ran {
+        // (It stays for dice that fall in it.)
+        if ran && !self.dice.falls_in_console(fallen) {
             self.close_console_overlay();
         }
     }

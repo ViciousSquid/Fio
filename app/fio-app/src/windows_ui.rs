@@ -19,7 +19,10 @@ pub(crate) fn sid(salt: impl std::hash::Hash + std::fmt::Debug) -> Id {
 /// A push button as wide as its text; `strong` for a dialog's default.
 pub(crate) fn button(ui: &mut Ui, text: &str, strong: bool) -> egui::Response {
     let f = if strong { qt::bold(ui) } else { qt::font(ui) };
-    let (r, place) = ui.allocate_exact_size(vec2(qt::text_width(ui, text, &f) + 28.0, 28.0), Sense::hover());
+    let (r, place) = ui.allocate_exact_size(
+        vec2(qt::text_width(ui, text, &f) + 28.0, 28.0),
+        Sense::hover(),
+    );
     qt::button(ui, r, place.id.with(egui::IdSalt::new(text)), text, strong)
 }
 
@@ -67,9 +70,18 @@ fn row(ui: &mut Ui, h: f32) -> (Rect, egui::Response) {
 /// `cells` side by side in `r`, each cut at its column's end.
 fn cells(ui: &Ui, r: Rect, widths: &[Option<f32>], cells: &[(&str, Color32)], strong: bool) {
     let font = if strong { qt::bold(ui) } else { qt::font(ui) };
-    for (c, (text, colour)) in qt::columns(r.shrink2(vec2(8.0, 0.0)), widths, 10.0).into_iter().zip(cells) {
+    for (c, (text, colour)) in qt::columns(r.shrink2(vec2(8.0, 0.0)), widths, 10.0)
+        .into_iter()
+        .zip(cells)
+    {
         let p = ui.painter().with_clip_rect(c.intersect(ui.clip_rect()));
-        p.text(c.left_center(), Align2::LEFT_CENTER, *text, font.clone(), *colour);
+        p.text(
+            c.left_center(),
+            Align2::LEFT_CENTER,
+            *text,
+            font.clone(),
+            *colour,
+        );
     }
 }
 
@@ -84,33 +96,51 @@ impl App {
     /// The map's state for the reports: they are worked out when it has
     /// changed, and never from a world Play is moving.
     fn report_stale<T>(&self, held: &Option<Held<T>>) -> bool {
-        !self.owner.away() && !self.playing() && held.as_ref().is_some_and(|h| h.of != self.ed.revision)
+        !self.owner.away()
+            && !self.playing()
+            && held.as_ref().is_some_and(|h| h.of != self.ed.revision)
     }
 
     pub(crate) fn open_overview(&mut self) {
         self.whole_world();
         let report = self.overview_now();
-        self.ui.windows.overview = Some(Held { of: self.ed.revision, report });
+        self.ui.windows.overview = Some(Held {
+            of: self.ed.revision,
+            report,
+        });
     }
 
     fn overview_now(&self) -> (Overview, String, String) {
         let (created, modified) = mr::timestamps(&self.ed.world, self.ed.path.as_deref());
-        (Overview::of(&self.ed.world, &self.ed.registry), created, modified)
+        (
+            Overview::of(&self.ed.world, &self.ed.registry),
+            created,
+            modified,
+        )
     }
 
     pub(crate) fn open_validation(&mut self) {
         self.whole_world();
-        self.ui.windows.validation = Some(Held { of: self.ed.revision, report: mr::validate(&self.ed.world) });
+        self.ui.windows.validation = Some(Held {
+            of: self.ed.revision,
+            report: mr::validate(&self.ed.world),
+        });
     }
 
     pub(crate) fn open_readiness(&mut self) {
         self.whole_world();
-        self.ui.windows.readiness = Some(Held { of: self.ed.revision, report: mr::readiness(&self.ed.world, &self.root) });
+        self.ui.windows.readiness = Some(Held {
+            of: self.ed.revision,
+            report: mr::readiness(&self.ed.world, &self.root),
+        });
     }
 
     pub(crate) fn open_colours(&mut self) {
         if self.ui.windows.colours.is_none() {
-            self.ui.windows.colours = Some(ColoursWin { now: self.ui.settings.colours, tab: 0 });
+            self.ui.windows.colours = Some(ColoursWin {
+                now: self.ui.settings.colours,
+                tab: 0,
+            });
         }
     }
 
@@ -131,29 +161,59 @@ impl App {
     }
 
     fn overview_window(&mut self, ctx: &egui::Context) {
-        let Some(held) = &self.ui.windows.overview else { return };
+        let Some(held) = &self.ui.windows.overview else {
+            return;
+        };
         let (o, created, modified) = &held.report;
-        let name = self.ed.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
+        let name = self
+            .ed
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
         let mut open = true;
         let at = self.beside_3d(ctx, vec2(300.0, 420.0));
-        egui::Window::new("Project Overview").open(&mut open).collapsible(false).resizable(false).default_pos(at).show_dialog(ctx, |ui| {
-            ui.set_width(300.0);
-            ui.label(egui::RichText::new(name).font(qt::bold(ui)).color(Color32::from_rgb(0xF0, 0x80, 0x00)));
-            ui.add_space(4.0);
-            for block in o.blocks() {
-                for (label, n) in block {
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
-                    qt::label(ui, r, label, qt::p().dim);
-                    ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, n.to_string(), qt::bold(ui), qt::p().text);
+        egui::Window::new("Project Overview")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_pos(at)
+            .show_dialog(ctx, |ui| {
+                ui.set_width(300.0);
+                ui.label(
+                    egui::RichText::new(name)
+                        .font(qt::bold(ui))
+                        .color(Color32::from_rgb(0xF0, 0x80, 0x00)),
+                );
+                ui.add_space(4.0);
+                for block in o.blocks() {
+                    for (label, n) in block {
+                        let (r, _) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
+                        qt::label(ui, r, label, qt::p().dim);
+                        ui.painter().text(
+                            r.right_center(),
+                            Align2::RIGHT_CENTER,
+                            n.to_string(),
+                            qt::bold(ui),
+                            qt::p().text,
+                        );
+                    }
+                    ui.add_space(8.0);
                 }
-                ui.add_space(8.0);
-            }
-            for (label, when) in [("Created:", created), ("Last modified:", modified)] {
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
-                qt::label(ui, r, label, qt::p().dim);
-                ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, when, qt::font(ui), qt::p().text);
-            }
-        });
+                for (label, when) in [("Created:", created), ("Last modified:", modified)] {
+                    let (r, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
+                    qt::label(ui, r, label, qt::p().dim);
+                    ui.painter().text(
+                        r.right_center(),
+                        Align2::RIGHT_CENTER,
+                        when,
+                        qt::font(ui),
+                        qt::p().text,
+                    );
+                }
+            });
         if !open {
             self.ui.windows.overview = None;
         }
@@ -161,34 +221,59 @@ impl App {
 
     fn validation_window(&mut self, ctx: &egui::Context) {
         const COLS: [Option<f32>; 3] = [Some(140.0), Some(120.0), None];
-        let Some(held) = &self.ui.windows.validation else { return };
+        let Some(held) = &self.ui.windows.validation else {
+            return;
+        };
         let v = &held.report;
         let mut open = true;
         let mut picked: Option<ObjectRef> = None;
         let at = self.beside_3d(ctx, vec2(620.0, 420.0));
-        egui::Window::new("Validate Connections").open(&mut open).default_pos(at).default_size([620.0, 420.0]).show_dialog(ctx, |ui| {
-            if v.problems.is_empty() {
-                ui.label(match v.total {
-                    0 => "The map has no connections.".to_string(),
-                    n => format!("All {n} connection(s) are valid."),
-                });
-                ui.allocate_space(vec2(ui.available_width(), 0.0));
-                return;
-            }
-            ui.label(format!("{} of {} connection(s) have problems. Click one to select its object.", v.problems.len(), v.total));
-            ui.add_space(4.0);
-            header(ui, &COLS, &["Object", "Output", "Problem"]);
-            egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW_H, v.problems.len(), |ui, range| {
-                for p in &v.problems[range] {
-                    let (r, resp) = row(ui, ROW_H);
-                    let q = qt::p();
-                    cells(ui, r, &COLS, &[(p.name.as_str(), q.text), (p.what.as_str(), q.dim), (p.message.as_str(), q.text)], false);
-                    if resp.on_hover_text(&p.message).clicked() {
-                        picked = Some(p.object);
-                    }
+        egui::Window::new("Validate Connections")
+            .open(&mut open)
+            .default_pos(at)
+            .default_size([620.0, 420.0])
+            .show_dialog(ctx, |ui| {
+                if v.problems.is_empty() {
+                    ui.label(match v.total {
+                        0 => "The map has no connections.".to_string(),
+                        n => format!("All {n} connection(s) are valid."),
+                    });
+                    ui.allocate_space(vec2(ui.available_width(), 0.0));
+                    return;
                 }
+                ui.label(format!(
+                    "{} of {} connection(s) have problems. Click one to select its object.",
+                    v.problems.len(),
+                    v.total
+                ));
+                ui.add_space(4.0);
+                header(ui, &COLS, &["Object", "Output", "Problem"]);
+                egui::ScrollArea::vertical().auto_shrink(false).show_rows(
+                    ui,
+                    ROW_H,
+                    v.problems.len(),
+                    |ui, range| {
+                        for p in &v.problems[range] {
+                            let (r, resp) = row(ui, ROW_H);
+                            let q = qt::p();
+                            cells(
+                                ui,
+                                r,
+                                &COLS,
+                                &[
+                                    (p.name.as_str(), q.text),
+                                    (p.what.as_str(), q.dim),
+                                    (p.message.as_str(), q.text),
+                                ],
+                                false,
+                            );
+                            if resp.on_hover_text(&p.message).clicked() {
+                                picked = Some(p.object);
+                            }
+                        }
+                    },
+                );
             });
-        });
         if !open {
             self.ui.windows.validation = None;
         }
@@ -199,7 +284,9 @@ impl App {
 
     fn readiness_window(&mut self, ctx: &egui::Context) {
         const COLS: [Option<f32>; 3] = [None, Some(210.0), Some(110.0)];
-        let Some(held) = &self.ui.windows.readiness else { return };
+        let Some(held) = &self.ui.windows.readiness else {
+            return;
+        };
         let rows = &held.report;
         let mut open = true;
         let at = self.beside_3d(ctx, vec2(640.0, 480.0));
@@ -227,35 +314,51 @@ impl App {
 
     fn colours_window(&mut self, ctx: &egui::Context) {
         let at = self.beside_3d(ctx, vec2(380.0, 260.0));
-        let Some(win) = &mut self.ui.windows.colours else { return };
+        let Some(win) = &mut self.ui.windows.colours else {
+            return;
+        };
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
-        egui::Window::new("Colours").open(&mut open).collapsible(false).resizable(false).default_pos(at).show_dialog(ctx, |ui| {
-            ui.set_width(380.0);
-            let h = qt::tab_bar(ui, ui.cursor().min, sid("colours-tabs"), &["Grid", "Windows"], &mut win.tab);
-            ui.allocate_exact_size(vec2(380.0, h + 8.0), Sense::hover());
-            let d = Colours::default();
-            let c = &mut win.now;
-            if win.tab == 0 {
-                colour_row(ui, "Major colour:", &mut c.major);
-                colour_row(ui, "Minor colour:", &mut c.minor);
-                colour_row(ui, "Background:", &mut c.background);
-                if button(ui, "Defaults", false).clicked() {
-                    (c.major, c.minor, c.background) = (d.major, d.minor, d.background);
+        egui::Window::new("Colours")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_pos(at)
+            .show_dialog(ctx, |ui| {
+                ui.set_width(380.0);
+                let h = qt::tab_bar(
+                    ui,
+                    ui.cursor().min,
+                    sid("colours-tabs"),
+                    &["Grid", "Windows"],
+                    &mut win.tab,
+                );
+                ui.allocate_exact_size(vec2(380.0, h + 8.0), Sense::hover());
+                let d = Colours::default();
+                let c = &mut win.now;
+                if win.tab == 0 {
+                    colour_row(ui, "Major colour:", &mut c.major);
+                    colour_row(ui, "Minor colour:", &mut c.minor);
+                    colour_row(ui, "Background:", &mut c.background);
+                    if button(ui, "Defaults", false).clicked() {
+                        (c.major, c.minor, c.background) = (d.major, d.minor, d.background);
+                    }
+                } else {
+                    note(
+                        ui,
+                        "The pause menu and the other windows floating in the 3D view.",
+                    );
+                    colour_row(ui, "Title bar:", &mut c.header);
+                    if button(ui, "Defaults", false).clicked() {
+                        c.header = d.header;
+                    }
                 }
-            } else {
-                note(ui, "The pause menu and the other windows floating in the 3D view.");
-                colour_row(ui, "Title bar:", &mut c.header);
-                if button(ui, "Defaults", false).clicked() {
-                    c.header = d.header;
-                }
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ok = button(ui, "OK", true).clicked();
-                cancel = button(ui, "Cancel", false).clicked();
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ok = button(ui, "OK", true).clicked();
+                    cancel = button(ui, "Cancel", false).clicked();
+                });
             });
-        });
         cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if ok {
             let now = win.now;

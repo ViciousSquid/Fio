@@ -7,5 +7,6 @@ license.workspace = true
 
 [dependencies]
 fio-prof = { path = "../fio-prof" }
+fio-dice.workspace = true
 fio-json = { workspace = true }
 fio-math = { workspace = true }

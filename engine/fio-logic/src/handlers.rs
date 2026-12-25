@@ -331,6 +331,9 @@ pub fn register_all_input_handlers(io: &mut IoManager) {
     for (name, f) in STATE_INPUTS {
         io.register_input_handler("logic_state", name, Handler::Native(*f));
     }
+    for (name, f) in crate::dice::INPUTS {
+        io.register_input_handler(crate::dice::DICE, name, Handler::Native(f));
+    }
     register_host_inputs(io, HOST_INPUTS);
 }
 
@@ -1250,6 +1253,12 @@ fn no_store() -> String {
     "entity is not a LogicState".to_string()
 }
 
+/// A key no store holds, worked out as it is asked: a LogicDice's result, or
+/// what the host knows of the activator.
+fn state_live(io: &IoManager, host: &dyn IoHost, key: &str) -> Option<StateValue> {
+    crate::dice::asked_by_name(host, key).or_else(|| host.live_value(&io.activator_word(host), key))
+}
+
 /// `_state_pair(param)`: `key=value`, a bare key meaning `"1"`.
 fn state_pair(p: &str) -> (String, String) {
     match p.split_once('=') {
@@ -1319,7 +1328,7 @@ fn state_getvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &s
         .ok_or_else(no_store)?
         .get_value(&key)
         .cloned();
-    match v.or_else(|| host.live_value(&io.activator_word(host), &key)) {
+    match v.or_else(|| state_live(io, host, &key)) {
         None => io.fire_output(host, e, "OnKeyNotFound", Some(&key), None),
         Some(v) => io.fire_output(host, e, "OnValueRead", Some(&format_value(&v)), None),
     }
@@ -1344,7 +1353,7 @@ fn state_compare(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &st
         let live = if found {
             None
         } else {
-            host.live_value(&io.activator_word(host), &key)
+            state_live(io, host, &key)
         };
         match live {
             Some(live) => (
@@ -1414,6 +1423,19 @@ fn state_copyvalue(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &
         return Ok(());
     };
     let (mut source, dest) = (py_strip(source).to_string(), py_strip(dest).to_string());
+    // (Rust only.) From a LogicDice, unless the store has such a key.
+    if source.starts_with(crate::dice::ASKS)
+        && !host.logic_state(e).ok_or_else(no_store)?.has_key(&source)
+    {
+        let Some(value) = crate::dice::asked_by_name(host, &source) else {
+            io.fire_output(host, e, "OnKeyNotFound", Some(&source), None);
+            return Ok(());
+        };
+        let mut s = host.logic_state(e).ok_or_else(no_store)?;
+        let w = s.apply_value(&dest, &value, None).checked()?;
+        report_state_write(io, host, e, &dest, &w);
+        return Ok(());
+    }
     let mut store: Option<String> = None;
     if let Some((s, k)) = source.clone().split_once('.') {
         store = Some(py_strip(s).to_string());
@@ -1510,29 +1532,6 @@ fn state_clamp(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str)
         )
         .checked()?;
     report_state_write(io, host, e, &parts[0], &w);
-    Ok(())
-}
-/// `Random` (Rust only): "key,low,high", or "key,high" from 1. An end that is
-/// not a number is none: the value stays, and the console says so.
-fn state_random(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
-    let parts: Vec<&str> = p.split(',').map(py_strip).collect();
-    let end = |s: &str| s.parse::<i64>().ok();
-    let (key, ends) = match parts[..] {
-        [key, high] => (key, Some(1).zip(end(high))),
-        [key, low, high] => (key, end(low).zip(end(high))),
-        _ => ("", None),
-    };
-    let Some((low, high)) = ends.filter(|_| !key.is_empty()) else {
-        host.log("Error", &format!("LogicState.Random: '{p}' is not \"key,low,high\""));
-        return Ok(());
-    };
-    let n = StateValue::Str(io.pick(low, high).to_string());
-    let w = host
-        .logic_state(e)
-        .ok_or_else(no_store)?
-        .apply_value(key, &n, None)
-        .checked()?;
-    report_state_write(io, host, e, key, &w);
     Ok(())
 }
 fn state_toggle(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
@@ -1644,7 +1643,6 @@ const STATE_INPUTS: &[(&str, NativeHandler)] = &[
     ("min", state_min),
     ("max", state_max),
     ("clamp", state_clamp),
-    ("random", state_random),
     ("toggle", state_toggle),
     ("setobjectvalue", state_set_object_value),
     ("getobjectvalue", state_get_object_value),

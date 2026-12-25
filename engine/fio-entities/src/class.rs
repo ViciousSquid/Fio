@@ -275,7 +275,10 @@ pub fn heal_legacy_strings(defaults: &Map, props: &Map) -> (Map, Vec<(String, Va
 
 /// [`heal_legacy_strings`] in place: the values are healed where they are
 /// (keys and their order unchanged), nothing copied.
-pub fn heal_legacy_strings_owned(defaults: &Map, mut props: Map) -> (Map, Vec<(String, Value, String)>) {
+pub fn heal_legacy_strings_owned(
+    defaults: &Map,
+    mut props: Map,
+) -> (Map, Vec<(String, Value, String)>) {
     let mut tuples = Vec::new();
     for (k, v) in props.iter_mut() {
         let Value::Str(s) = &*v else { continue };
@@ -394,6 +397,8 @@ impl Registry {
         for c in crate::goals::classes() {
             r.register(c).expect("goals register");
         }
+        r.register(crate::dice::class())
+            .expect("LogicDice registers");
         r
     }
 

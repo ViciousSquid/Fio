@@ -73,6 +73,7 @@ pub(super) enum A {
     Camera(CameraMode),
     HdPreview,
     SysMon,
+    Dice,
     ConnectionLinks,
     /// View > Camera > Editor > Streaming: on, or the whole world.
     EditorStreaming(bool),
@@ -568,6 +569,7 @@ const DEBUG: &[Item] = &[
     act("PLAY", "", A::Play, "Drop in and play, or stop the Play that is running (F5)"),
     Item::Sep,
     check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
+    check("Dice", "", A::Dice, "Roll dice, and see the rolls of the running map"),
     act("Position (Ctrl+P)", "Ctrl+P", A::Position, "Open the live camera-position window (Ctrl+P, or the console's pos)"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
@@ -715,7 +717,11 @@ pub(crate) fn key_rows(
         out.push(("Views and Play", format!("{key}, in Play"), what.into()));
     }
     out.extend(own.into_iter().map(|(key, command)| {
-        ("Your own", key.clone(), format!("Console command: {command}"))
+        (
+            "Your own",
+            key.clone(),
+            format!("Console command: {command}"),
+        )
     }));
     out
 }
@@ -839,7 +845,12 @@ impl App {
             A::Renderer(fio_app::renderers::Renderer::Advanced) => {
                 fio_app::renderers::advanced_here().is_ok()
             }
-            A::SysMon | A::ConnectionLinks | A::Renderer(_) | A::Display(_) | A::Camera(_) => true,
+            A::SysMon
+            | A::Dice
+            | A::ConnectionLinks
+            | A::Renderer(_)
+            | A::Display(_)
+            | A::Camera(_) => true,
             A::Undo => !playing && self.ed.history.can_undo(),
             A::Redo => !playing && self.ed.history.can_redo(),
             A::Play
@@ -875,6 +886,7 @@ impl App {
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
             A::SysMon => self.sysmon.on,
+            A::Dice => self.dice.window,
             A::MonsterDebug => self.ai_debug.monsters,
             A::BotDebug => self.ai_debug.bots,
             A::DecalTool => self.ui.decal.active,
@@ -933,6 +945,7 @@ impl App {
             A::Camera(m) => self.set_camera_mode(m),
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
+            A::Dice => self.toggle_dice_window(),
             A::ConnectionLinks => self.toggle_connection_links(),
             A::EditorStreaming(on) => self.editor_stream.choose(on),
             A::NewMap => self.guard_unsaved(Pending::New),

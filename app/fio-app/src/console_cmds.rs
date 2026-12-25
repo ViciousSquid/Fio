@@ -310,6 +310,9 @@ impl App {
             "use" => self.cmd_use(),
             "missing" => self.cmd_missing(a),
             "achievements" => self.cmd_achievements(a),
+            "dice" | "diceroll" => self.cmd_dice(a, from_map),
+            "random" => self.cmd_random(a, from_map),
+            "seed" => self.cmd_seed(a, from_map),
             "pos" => self.cmd_pos(),
             "r_presentation" => self.cmd_presentation(a),
             "r_vsync" | "vsync" => self.cmd_vsync(),
@@ -376,6 +379,7 @@ impl App {
         self.drain_load_notices();
         self.drain_missing();
         self.take_achievements();
+        self.take_rolls();
         let Some(s) = self.session.as_mut() else {
             return;
         };

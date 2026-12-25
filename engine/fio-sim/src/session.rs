@@ -382,6 +382,8 @@ pub struct PlaySession {
     /// (`crate::game_keys`): the primary one.
     pub(crate) keys_from: String,
     pub ticks: u64,
+    /// What this Play's random numbers come from.
+    pub seed: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
     pub clock: f64,
     pub(crate) write_log: WriteLog,
@@ -570,7 +572,23 @@ macro_rules! combat_cx {
     };
 }
 
+/// The random numbers of a Play, from `seed` on.
+fn begin_random(
+    monsters: &mut crate::monsters::Monsters,
+    gameplay: &mut crate::gameplay::Gameplay,
+    seed: u64,
+) {
+    monsters.combat.rng = fio_ai::rng::PyRandom::new(i128::from(seed));
+    gameplay.io.random = fio_dice::Random::stream(seed, "logic");
+}
+
 impl PlaySession {
+    /// From here on its random numbers are those of `seed`.
+    pub fn reseed(&mut self, seed: u64) {
+        self.seed = seed;
+        begin_random(&mut self.monsters, &mut self.gameplay, seed);
+    }
+
     /// Enter Play: file the world's brushes into the grid, spawn at the
     /// start. `None` when the map has no PlayerStart.
     pub fn start(world: &mut World) -> Option<PlaySession> {
@@ -701,8 +719,12 @@ impl PlaySession {
         let mut pickups = crate::pickups::Pickups::start(world, &mut write_log, &later);
         pickups.start_goals(world, &mut write_log);
         let arms = crate::combat::Arms::start(world, start.row);
-        let monsters = crate::monsters::Monsters::start(world, &mut write_log);
+        let mut monsters = crate::monsters::Monsters::start(world, &mut write_log);
+        // (Nothing has drawn from either yet.)
+        let seed = world.seeding.seed(crate::hd_sky::map_seed(world));
+        begin_random(&mut monsters, &mut gameplay, seed);
         let mut s = PlaySession {
+            seed,
             players: Players::new(PlayerSlot::new(player, start.pos, arms)),
             grid,
             solver,
@@ -3360,6 +3382,7 @@ impl PlaySession {
             movers: &self.gameplay.state.movers,
             portals: Some(&self.portals),
             player: Some(&self.players),
+            rolls: Some(&self.gameplay.io.rolls),
         };
         let lookup = crate::gui::WorldLookup {
             world,
@@ -3395,6 +3418,7 @@ impl PlaySession {
             movers: &self.gameplay.state.movers,
             portals: Some(&self.portals),
             player: Some(me),
+            rolls: Some(&self.gameplay.io.rolls),
         };
         let lookup = crate::gui::WorldLookup {
             world,

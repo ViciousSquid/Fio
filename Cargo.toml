@@ -9,6 +9,7 @@ license = "MIT"
 rust-version = "1.80"
 
 [workspace.dependencies]
+fio-dice = { path = "engine/fio-dice" }
 fio-json = { path = "engine/fio-json" }
 fio-math = { path = "engine/fio-math" }
 

@@ -215,8 +215,12 @@ impl EditorStream {
 
 fn is_parked(world: &World, o: ObjectRef) -> bool {
     match o {
-        ObjectRef::Brush(h) => (world.brushes.row(h)).is_some_and(|r| world.brushes.is_streamed_away(r)),
-        ObjectRef::Thing(h) => (world.things.row(h)).is_some_and(|r| world.things.is_streamed_away(r)),
+        ObjectRef::Brush(h) => {
+            (world.brushes.row(h)).is_some_and(|r| world.brushes.is_streamed_away(r))
+        }
+        ObjectRef::Thing(h) => {
+            (world.things.row(h)).is_some_and(|r| world.things.is_streamed_away(r))
+        }
     }
 }
 

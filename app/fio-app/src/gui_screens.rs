@@ -41,6 +41,7 @@ use fio_world::journal::{Cursor, Drained, ALL};
 use fio_world::{ObjectRef, World};
 
 use crate::aux_lights::{self, GuiEmitter};
+use crate::dice_draw::{self, Sheet, Throw};
 use crate::gui_bake::{self, Baker, Picture};
 use crate::gui_film::{Films, Shown as Pictures};
 use crate::gui_flap;
@@ -80,8 +81,9 @@ fn parse_layout(text: &str) -> Arc<Map> {
 pub struct GuiVertex {
     pub pos: [f32; 3],
     pub uv: [f32; 2],
-    /// A flap's light (1: as drawn).
-    pub shade: f32,
+    /// What its colour is multiplied by: a flap's light, a word's ink
+    /// (1: as drawn).
+    pub shade: [f32; 4],
 }
 
 /// `_FRAG`'s uniforms for one screen (`_draw_face`, `_layout_uniforms`).
@@ -121,6 +123,8 @@ pub enum PictureKey {
     Element(ObjectRef, String, u32),
     /// The characters of a split-flap board: its flaps' colour and its ink.
     Flaps([u8; 3], [u8; 3]),
+    /// Every die and letter of the dice ([`Sheet`]).
+    Dice,
 }
 
 /// One screen to draw, or something on one: its picture, its triangles in
@@ -182,7 +186,7 @@ struct Face {
 struct Over {
     /// Its animated elements, and their quads in `verts`.
     moving: Vec<(u32, (u32, u32))>,
-    /// Its split-flap boards (in Play).
+    /// Its split-flap boards and its dice (in Play).
     boards: Vec<u32>,
     /// The face again, in front of those: for the cursor.
     front: (u32, u32),
@@ -208,7 +212,8 @@ impl Over {
             return Over::default();
         };
         let board = |(i, e): (usize, &Value)| {
-            (gui::kind_of(e.as_object()?) == "flapboard").then_some(i as u32)
+            let e = e.as_object()?;
+            (gui::kind_of(e) == "flapboard" || gui::is_dice(e)).then_some(i as u32)
         };
         let elements = gui::elements(layout).iter().enumerate();
         Over {
@@ -280,6 +285,9 @@ pub struct GuiScreens {
     boards: Vec<(BoardState, (u32, u32))>,
     /// The boards' characters: whether each colour's atlas is made yet.
     atlases: HashMap<PictureKey, bool>,
+    /// The dice on the screens, by screen and element; what they are made of.
+    throws: HashMap<(PictureKey, u32), Throw>,
+    dice: Option<Sheet>,
     /// What was read of each picture's layout.
     reads: HashMap<PictureKey, Read>,
     /// The elements with a picture of their own, by their screen's picture.
@@ -346,6 +354,8 @@ impl GuiScreens {
             flaps_version: 0,
             boards: Vec::new(),
             atlases: HashMap::new(),
+            throws: HashMap::new(),
+            dice: None,
             reads: HashMap::new(),
             elements: HashMap::new(),
             editor_views: GuiViews::default(),
@@ -1086,6 +1096,62 @@ impl GuiScreens {
                     .get(i as usize)
                     .and_then(Value::as_object);
                 let shown = w.views.get(i as usize).is_some_and(|v| v.shown);
+                // Dice, as they are now: again only while they fall.
+                if let Some(e) = e.filter(|e| gui::is_dice(e)) {
+                    let roll = w.views.get(i as usize).and_then(|v| v.dice.as_ref());
+                    let (Some(gui::Shown::Roll(roll)), true) = (roll, shown) else {
+                        continue;
+                    };
+                    let thrown = (w.key.clone(), i);
+                    if !self
+                        .throws
+                        .get(&thrown)
+                        .is_some_and(|t| Arc::ptr_eq(&t.rolled, roll))
+                    {
+                        self.throws
+                            .insert(thrown.clone(), Throw::new(roll.clone(), clock));
+                    }
+                    let t = &self.throws[&thrown];
+                    let sheet = self.dice.get_or_insert_with(|| {
+                        let sheet = Sheet::new(self.assets.root());
+                        self.uploads.push((PictureKey::Dice, sheet.picture.clone()));
+                        sheet
+                    });
+                    let turning = (!t.rests(clock)).then_some((clock, [0.0; 3]));
+                    self.animating |= turning.is_some();
+                    let state = BoardState {
+                        carrier: *carrier,
+                        face: face.clone(),
+                        index: i,
+                        place: [frame.origin, frame.right, frame.down],
+                        since: t.began(),
+                        turning,
+                    };
+                    let n = boards.len();
+                    if self.boards.get(n).is_none_or(|(b, _)| *b != state) {
+                        let first = self.boards[..n].last().map_or(0, |(_, (f, c))| f + c);
+                        self.boards.truncate(n);
+                        self.flap_verts.truncate(first as usize);
+                        dice_draw::on_face(
+                            &mut self.flap_verts,
+                            frame,
+                            &w.layout,
+                            e,
+                            t,
+                            sheet,
+                            clock,
+                        );
+                        let count = self.flap_verts.len() as u32 - first;
+                        self.boards.push((state.clone(), (first, count)));
+                        self.flaps_version += 1;
+                        baked_any = true;
+                    }
+                    let mut u = still_uniform(uniform);
+                    u.motion[3] = -1.0;
+                    draws.push(draw(PictureKey::Dice, self.boards[n].1, true, u));
+                    boards.push(state);
+                    continue;
+                }
                 let motion = motions.get(&(*carrier, face.clone(), i));
                 let (Some(e), Some(motion), true) = (e, motion, shown) else {
                     continue;
@@ -1163,6 +1229,7 @@ impl GuiScreens {
         for k in gone {
             self.baked.remove(&k);
             self.films.forget(&k);
+            self.throws.retain(|(s, _), _| *s != k);
             self.began.remove(&k);
             for i in self.elements.remove(&k).into_iter().flatten() {
                 if let Some(e) = element_key(&k, i) {
@@ -1219,11 +1286,12 @@ fn element_uv(layout: &Map, e: &Map) -> [f64; 4] {
     [x / cw, y / ch, (x + w) / cw, (y + h) / ch]
 }
 
-/// Whether two states of a screen are the same but for its boards' texts.
+/// Whether two states of a screen are the same but for its boards' texts and
+/// what its dice rolled.
 fn but_for_boards(a: &Map, av: &[ElementView], b: &Map, bv: &[ElementView]) -> bool {
     let board = |e: &Value| {
         e.as_object()
-            .is_some_and(|e| gui::kind_of(e) == "flapboard")
+            .is_some_and(|e| gui::kind_of(e) == "flapboard" || gui::is_dice(e))
     };
     let (ae, be) = (gui::elements(a), gui::elements(b));
     let without = |m: &Map| {
@@ -1301,7 +1369,7 @@ fn push_quad(out: &mut Vec<GuiVertex>, frame: &FaceFrame, [u0, v0, u1, v1]: [f64
         GuiVertex {
             pos: [at(0), at(1), at(2)],
             uv,
-            shade: 1.0,
+            shade: [1.0; 4],
         }
     };
     let c = [
@@ -1357,7 +1425,7 @@ fn push_fan(out: &mut Vec<GuiVertex>, frame: &FaceFrame, by: f64) {
                 (p[2] + lift[2]) as f32,
             ],
             uv: [frame.uv[i][0] as f32, frame.uv[i][1] as f32],
-            shade: 1.0,
+            shade: [1.0; 4],
         }
     };
     for i in 1..n - 1 {

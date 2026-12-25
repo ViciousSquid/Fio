@@ -22,8 +22,11 @@ pub const HUMAN_LOOKS: [&str; 1] = ["hazmat"];
 /// Rust only (owner): what a human monster can wear on his head: the choice,
 /// and the folder of its pictures. `variant1` is the soldier's helmet,
 /// `variant2` the hazmat suit's hood in the colour of what he wears.
-pub const HELMETS: [(&str, &str); 3] =
-    [("<None>", "helmet_none"), ("variant1", "helmet_variant1"), ("variant2", "helmet_variant2")];
+pub const HELMETS: [(&str, &str); 3] = [
+    ("<None>", "helmet_none"),
+    ("variant1", "helmet_variant1"),
+    ("variant2", "helmet_variant2"),
+];
 /// The helmets a human variant can wear, the one it comes with first; none
 /// for a variant that is not Fio's own (no other head is drawn for it).
 pub fn helmets_of(variant: &str) -> &'static [&'static str] {
@@ -163,10 +166,7 @@ pub fn streaming_switch_class() -> EntityClass {
         ("terrain_stream", b(false)),
         ("disk_streaming", b(false)),
         ("render_mode", s("billboard")),
-        (
-            "sprite_path",
-            s("assets/sprites/bigworldsettings.png"),
-        ),
+        ("sprite_path", s("assets/sprites/bigworldsettings.png")),
         ("sprite_size", fv(&[64.0, 64.0])),
     ]
     .into_iter()
@@ -406,7 +406,9 @@ pub fn monster_init(c: &mut Ctor<'_>) {
     let variant = match c.get("variant") {
         None => "<None>".to_string(),
         Some(Value::Str(v)) if v == "<None>" || MONSTER_VARIANTS.contains(&v.as_str()) => v.clone(),
-        Some(Value::Str(v)) if monster_type == "human" && HUMAN_LOOKS.contains(&v.as_str()) => v.clone(),
+        Some(Value::Str(v)) if monster_type == "human" && HUMAN_LOOKS.contains(&v.as_str()) => {
+            v.clone()
+        }
         Some(_) => "<None>".to_string(),
     };
     c.set("variant", Value::Str(variant));

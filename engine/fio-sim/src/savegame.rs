@@ -708,6 +708,14 @@ impl PlaySession {
         let mut out = Map::new();
         out.insert("clock", Value::Float(self.clock));
         out.insert("ticks", Value::Int(self.ticks as i64));
+        // (As text: an `Int` ends at half of them.)
+        let word = |n: u64| Value::Str(n.to_string());
+        let random = [
+            ("seed", word(self.seed)),
+            ("logic", word(io.random.state())),
+        ];
+        let random = random.into_iter().map(|(k, v)| (k.to_string(), v));
+        out.insert("random", Value::Object(random.collect()));
         if self.world_speed != 1.0 {
             out.insert("world_speed", Value::Float(self.world_speed));
         }
@@ -1399,6 +1407,13 @@ impl PlaySession {
     fn restore_rust(&mut self, world: &mut World, rust: &Map) {
         self.restore_navigation(world, object(rust, "navigation"));
         let io = &mut self.gameplay.io;
+        if let Some(random) = object(rust, "random") {
+            let word = |k: &str| random.get(k).and_then(Value::as_str)?.parse().ok();
+            self.seed = word("seed").unwrap_or(self.seed);
+            if let Some(state) = word("logic") {
+                io.random = fio_dice::Random::new(state);
+            }
+        }
         io.gate_inputs.clear();
         let none = Map::new();
         for (key, signals) in object(rust, "gate_inputs").unwrap_or(&none).iter() {

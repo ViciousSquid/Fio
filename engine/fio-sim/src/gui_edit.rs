@@ -27,7 +27,7 @@ pub const ANIMATIONS: [&str; 6] = [
     "blink",
 ];
 /// `SYMBOLS`.
-pub const SYMBOLS: [&str; 8] = [
+pub const SYMBOLS: [&str; 9] = [
     "@arrow_up",
     "@arrow_down",
     "@arrow_left",
@@ -36,6 +36,8 @@ pub const SYMBOLS: [&str; 8] = [
     "@chevron_down",
     "@dot",
     "@block",
+    // Rust only: dice, as they fall.
+    gui::DICE,
 ];
 /// `PHOSPHORS`' names.
 pub const PHOSPHORS: [&str; 2] = ["green", "amber"];
@@ -389,7 +391,10 @@ fn push_element(layout: &mut Map, e: Map) -> usize {
 pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
     let (cw, ch) = canvas_size(layout);
     let (cw, ch) = (cw as f64, ch as f64);
+    // (Dice are an image.)
+    let (kind, dice) = if kind == gui::DICE { ("image", true) } else { (kind, false) };
     let (w, h, base) = match kind {
+        _ if dice => (cw * 0.6, ch * 0.4, "Dice"),
         "text" => (cw * 0.6, ch * 0.12, "Text"),
         "button" => (cw * 0.35, ch * 0.12, "Button"),
         "image" => (cw * 0.25, cw * 0.25, "Image"),
@@ -407,7 +412,7 @@ pub fn add_element(layout: &mut Map, kind: &str, page: &str) -> usize {
     let mut e = new_element(kind, &name, rect);
     e.insert("page", s(page));
     if kind == "image" {
-        e.insert("image", s("@arrow_up"));
+        e.insert("image", s(if dice { gui::DICE } else { "@arrow_up" }));
     }
     push_element(layout, e)
 }

@@ -66,7 +66,12 @@ impl App {
             return None;
         }
         let at = (point - rect.min) / rect.size();
-        let d = cam.ray([at.x * 2.0 - 1.0, 1.0 - at.y * 2.0], rect.width() / rect.height()).map(f64::from);
+        let d = cam
+            .ray(
+                [at.x * 2.0 - 1.0, 1.0 - at.y * 2.0],
+                rect.width() / rect.height(),
+            )
+            .map(f64::from);
         let long = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         let s = self.session.as_mut()?;
         s.pick_at(&self.ed.world, cam.pos.map(f64::from), d.map(|v| v / long))
@@ -74,16 +79,36 @@ impl App {
 
     /// The Play view while a pick is on, under the HUD: the wires, and what
     /// the mouse, at `point`, is on.
-    pub(crate) fn console_pick_frame(&mut self, painter: &Painter, rect: Rect, point: Option<Pos2>) {
-        let Some(pick) = &self.console_pick else { return };
-        if let (Some(cam), Some(since)) = (&self.play_cam, pick.since.filter(|_| !pick.wires.is_empty())) {
-            draw_wires(painter, rect, cam, &pick.wires, since.elapsed().as_secs_f32());
-            painter.ctx().request_repaint_after(Duration::from_millis(33));
+    pub(crate) fn console_pick_frame(
+        &mut self,
+        painter: &Painter,
+        rect: Rect,
+        point: Option<Pos2>,
+    ) {
+        let Some(pick) = &self.console_pick else {
+            return;
+        };
+        if let (Some(cam), Some(since)) = (
+            &self.play_cam,
+            pick.since.filter(|_| !pick.wires.is_empty()),
+        ) {
+            draw_wires(
+                painter,
+                rect,
+                cam,
+                &pick.wires,
+                since.elapsed().as_secs_f32(),
+            );
+            painter
+                .ctx()
+                .request_repaint_after(Duration::from_millis(33));
         }
         let armed = pick.selected.is_none() && self.pause.is_none() && !self.ui.console_overlay;
         if armed && point != pick.hover.as_ref().map(|h| h.0) {
             let target = point.and_then(|p| self.pick_target_at(p, rect));
-            let name = target.and_then(|t| self.console_pick_label(t)).map(|l| l.name);
+            let name = target
+                .and_then(|t| self.console_pick_label(t))
+                .map(|l| l.name);
             if let Some(pick) = self.console_pick.as_mut() {
                 pick.hover = point.map(|p| (p, name));
             }
@@ -97,7 +122,11 @@ impl App {
         if !self.ui.console_overlay {
             return self.console_pick_at(point, rect);
         }
-        if self.console_pick.as_ref().is_some_and(|p| p.selected.is_some()) {
+        if self
+            .console_pick
+            .as_ref()
+            .is_some_and(|p| p.selected.is_some())
+        {
             self.whole_world();
             if let Some(target) = self.pick_target_at(point, rect) {
                 self.console_picked(target);
@@ -107,13 +136,31 @@ impl App {
 
     /// `_draw_actor_pick_hint`: what to do now, at the top of the view.
     /// Whether the click was its close button's.
-    pub(crate) fn console_pick_tip(&mut self, painter: &Painter, rect: Rect, point: Option<Pos2>, clicked: bool) -> bool {
-        let Some(pick) = self.console_pick.as_mut().filter(|p| p.selected.is_none() && !p.tip_closed) else { return false };
+    pub(crate) fn console_pick_tip(
+        &mut self,
+        painter: &Painter,
+        rect: Rect,
+        point: Option<Pos2>,
+        clicked: bool,
+    ) -> bool {
+        let Some(pick) = self
+            .console_pick
+            .as_mut()
+            .filter(|p| p.selected.is_none() && !p.tip_closed)
+        else {
+            return false;
+        };
         let text = match pick.hover.as_ref().and_then(|h| h.1.as_deref()) {
             Some(name) => format!("{name} - click to select"),
             None => "Paused: click a monster, door, mover or prop".to_string(),
         };
-        let tip = Tip { title: "PICK", text: &text, hint: "Esc: cancel", top: 24.0, centred: true };
+        let tip = Tip {
+            title: "PICK",
+            text: &text,
+            hint: "Esc: cancel",
+            top: 24.0,
+            centred: true,
+        };
         let close = view_tip::paint(painter, rect, point, &tip) && clicked;
         pick.tip_closed = close;
         close
@@ -122,11 +169,16 @@ impl App {
     /// A click in the Play view while the console's `pick` is armed, or on
     /// what is to be picked instead.
     pub(crate) fn console_pick_at(&mut self, point: Pos2, rect: Rect) {
-        let Some(armed) = self.console_pick.as_ref().map(|p| p.selected.is_none()) else { return };
+        let Some(armed) = self.console_pick.as_ref().map(|p| p.selected.is_none()) else {
+            return;
+        };
         self.whole_world();
         match self.pick_target_at(point, rect) {
             Some(target) => self.console_picked(target),
-            None if armed => self.log("Info", "pick: nothing there -- click a monster, door, mover or physics prop (Esc cancels)"),
+            None if armed => self.log(
+                "Info",
+                "pick: nothing there -- click a monster, door, mover or physics prop (Esc cancels)",
+            ),
             // A click on nothing lets the world go on, as Escape does, and
             // what was typed happens.
             None => self.end_pick(),
@@ -136,20 +188,36 @@ impl App {
 
     /// `_picked`: `target` is what the next words are for.
     pub(crate) fn console_picked(&mut self, target: ObjectRef) {
-        let Some(label) = self.console_pick_label(target) else { return };
+        let Some(label) = self.console_pick_label(target) else {
+            return;
+        };
         let world = &self.ed.world;
         let ends = |w: Wire| {
             let s = self.session.as_ref()?;
-            Some((s.position_now(world, w.from)?, s.position_now(world, w.to)?, w.from == target, w.text))
+            Some((
+                s.position_now(world, w.from)?,
+                s.position_now(world, w.to)?,
+                w.from == target,
+                w.text,
+            ))
         };
-        let wires = wires_of(world, target).into_iter().filter_map(ends).collect();
+        let wires = wires_of(world, target)
+            .into_iter()
+            .filter_map(ends)
+            .collect();
         if let Some(pick) = self.console_pick.as_mut() {
             pick.selected = Some(target);
             pick.hover = None;
             pick.wires = wires;
             pick.since = Some(Instant::now());
         }
-        let uuid = |none: &str| if label.uuid.is_empty() { none.to_string() } else { label.uuid.clone() };
+        let uuid = |none: &str| {
+            if label.uuid.is_empty() {
+                none.to_string()
+            } else {
+                label.uuid.clone()
+            }
+        };
         self.ui.status = format!("Picked {} (UUID {})", label.name, uuid("(none)"));
         let (kind, words) = (self.pick_kind(target), self.pick_words(target));
         self.log(
@@ -176,16 +244,30 @@ impl App {
                 if !on("is_door") && !on("is_mover") {
                     return None;
                 }
-                let name = w.brushes.records[row].get("name").and_then(Value::as_str).filter(|s| !s.is_empty());
-                (name.unwrap_or(kind).to_string(), w.brushes.ids[row].to_string())
+                let name = w.brushes.records[row]
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                (
+                    name.unwrap_or(kind).to_string(),
+                    w.brushes.ids[row].to_string(),
+                )
             }
             ObjectRef::Thing(h) => {
                 let row = w.things.row(h)?;
-                let body = || self.session.as_ref().is_some_and(|s| s.props.row_of(h).is_some());
+                let body = || {
+                    self.session
+                        .as_ref()
+                        .is_some_and(|s| s.props.row_of(h).is_some())
+                };
                 if w.things.kinds[row] != fio_world::Kind::Monster && !body() {
                     return None;
                 }
-                let name = if w.things.names[row].is_empty() { &w.things.kind[row] } else { &w.things.names[row] };
+                let name = if w.things.names[row].is_empty() {
+                    &w.things.kind[row]
+                } else {
+                    &w.things.names[row]
+                };
                 (name.to_string(), w.things.ids[row].to_string())
             }
         };
@@ -229,7 +311,12 @@ fn segment(rect: Rect, cam: &Camera, a: [f64; 3], b: [f64; 3]) -> Option<[Pos2; 
 fn clip(r: Rect, a: Pos2, b: Pos2) -> Option<(Pos2, Pos2)> {
     let d = b - a;
     let (mut from, mut to) = (0.0f32, 1.0f32);
-    for (p, q) in [(-d.x, a.x - r.min.x), (d.x, r.max.x - a.x), (-d.y, a.y - r.min.y), (d.y, r.max.y - a.y)] {
+    for (p, q) in [
+        (-d.x, a.x - r.min.x),
+        (d.x, r.max.x - a.x),
+        (-d.y, a.y - r.min.y),
+        (d.y, r.max.y - a.y),
+    ] {
         if p == 0.0 {
             if q < 0.0 {
                 return None;
@@ -244,13 +331,21 @@ fn clip(r: Rect, a: Pos2, b: Pos2) -> Option<(Pos2, Pos2)> {
 }
 
 /// `IOLinkOverlay.paint`.
-fn draw_wires(painter: &Painter, rect: Rect, cam: &Camera, wires: &[([f64; 3], [f64; 3], bool, String)], seconds: f32) {
+fn draw_wires(
+    painter: &Painter,
+    rect: Rect,
+    cam: &Camera,
+    wires: &[([f64; 3], [f64; 3], bool, String)],
+    seconds: f32,
+) {
     let shadow = Color32::from_black_alpha(170);
     let run = (seconds * SCROLL) % (2.0 * DASH);
     // One label to a line, however many wires share it.
     let mut labels: Vec<([Pos2; 2], Color32, Vec<&str>)> = Vec::new();
     for (from, to, out, text) in wires {
-        let Some([a, b]) = segment(rect, cam, *from, *to) else { continue };
+        let Some([a, b]) = segment(rect, cam, *from, *to) else {
+            continue;
+        };
         let colour = if *out { OUT } else { IN };
         painter.line_segment([a, b], Stroke::new(PEN + 3.0, shadow));
         let (d, long) = ((b - a).normalized(), (b - a).length());
@@ -266,11 +361,18 @@ fn draw_wires(painter: &Painter, rect: Rect, cam: &Camera, wires: &[([f64; 3], [
             // An arrowhead short of the end, and a dot at the start.
             let (tip, side) = (b - d * 10.0, vec2(-d.y, d.x) * 6.6);
             let back = tip - d * 11.0;
-            painter.add(Shape::convex_polygon(vec![tip, back + side, back - side], colour, Stroke::new(1.5, shadow)));
+            painter.add(Shape::convex_polygon(
+                vec![tip, back + side, back - side],
+                colour,
+                Stroke::new(1.5, shadow),
+            ));
             painter.circle(a, 4.0, colour, Stroke::new(1.5, shadow));
         }
         let near = |p: Pos2, q: Pos2| p.round() == q.round();
-        match labels.iter_mut().find(|l| near(l.0[0], a) && near(l.0[1], b)) {
+        match labels
+            .iter_mut()
+            .find(|l| near(l.0[0], a) && near(l.0[1], b))
+        {
             Some(l) => l.2.push(text),
             None => labels.push(([a, b], colour, vec![text])),
         }
@@ -283,8 +385,15 @@ fn draw_wires(painter: &Painter, rect: Rect, cam: &Camera, wires: &[([f64; 3], [
             (f32::from(colour.b()) * 1.3) as u8,
         );
         let lines = painter.layout_no_wrap(texts.join("\n"), font.clone(), light);
-        let r = Align2::CENTER_CENTER.anchor_size(a + (b - a) * 0.5, lines.size() + vec2(10.0, 5.0));
-        painter.rect(r, 0.0, Color32::from_rgba_unmultiplied(10, 12, 16, 200), Stroke::new(1.0, colour), egui::StrokeKind::Inside);
+        let r =
+            Align2::CENTER_CENTER.anchor_size(a + (b - a) * 0.5, lines.size() + vec2(10.0, 5.0));
+        painter.rect(
+            r,
+            0.0,
+            Color32::from_rgba_unmultiplied(10, 12, 16, 200),
+            Stroke::new(1.0, colour),
+            egui::StrokeKind::Inside,
+        );
         painter.galley(r.min + vec2(5.0, 2.5), lines, light);
     }
 }
@@ -296,14 +405,27 @@ mod tests {
     #[test]
     fn a_wire_behind_the_eye_is_cut_at_it() {
         let rect = Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(200.0, 100.0));
-        let cam = Camera { pos: [0.0; 3], yaw: 0.0, pitch: 0.0, fov_y: 90.0, near: 0.1, view: None, clip: None };
+        let cam = Camera {
+            pos: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            fov_y: 90.0,
+            near: 0.1,
+            view: None,
+            clip: None,
+        };
         let (f, s, _) = cam.basis();
-        let at = |ahead: f64, across: f64| std::array::from_fn(|k| f64::from(f[k]) * ahead + f64::from(s[k]) * across);
+        let at = |ahead: f64, across: f64| {
+            std::array::from_fn(|k| f64::from(f[k]) * ahead + f64::from(s[k]) * across)
+        };
         let [a, b] = segment(rect, &cam, at(100.0, 0.0), at(200.0, 0.0)).unwrap();
         assert!(a.distance(rect.center()) < 0.01 && b.distance(rect.center()) < 0.01);
         assert_eq!(segment(rect, &cam, at(-1.0, 0.0), at(-5.0, 3.0)), None);
         // From behind on the right to straight ahead: it comes in from the right.
         let [a, b] = segment(rect, &cam, at(-100.0, 100.0), at(100.0, 0.0)).unwrap();
-        assert!(a.x > 200.0 && b.distance(rect.center()) < 0.01, "{a:?} {b:?}");
+        assert!(
+            a.x > 200.0 && b.distance(rect.center()) < 0.01,
+            "{a:?} {b:?}"
+        );
     }
 }

@@ -21,6 +21,7 @@
 
 pub mod commands;
 pub mod connection;
+pub mod dice;
 pub mod due;
 pub mod groups;
 pub mod handlers;

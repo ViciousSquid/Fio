@@ -344,6 +344,9 @@ impl IoHost for MockHost {
     fn props(&self, e: EntityRef) -> Option<&Map> {
         self.ents.get(e.0 as usize).map(|x| &x.props)
     }
+    fn entity_extra_outputs(&self, e: EntityRef) -> Vec<String> {
+        fio_logic::dice::outputs_of(self.props_of(e))
+    }
     fn props_mut(&mut self, e: EntityRef) -> Option<&mut Map> {
         if let Some(written) = self.written.as_mut() {
             written.push(e);

@@ -9,6 +9,7 @@ license.workspace = true
 fio-prof = { path = "../fio-prof" }
 fio-game = { path = "../fio-game" }
 fio-par = { path = "../fio-par" }
+fio-dice.workspace = true
 fio-json = { workspace = true }
 fio-math = { workspace = true }
 fio-world = { path = "../fio-world" }

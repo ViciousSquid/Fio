@@ -59,7 +59,7 @@ fn quad(out: &mut Vec<GuiVertex>, c: [V3; 4], [u0, v0, u1, v1]: [f64; 4], shade:
     let at = |i: usize, u: f64, v: f64| GuiVertex {
         pos: c[i].map(|v| v as f32),
         uv: [u as f32, v as f32],
-        shade: shade as f32,
+        shade: [shade as f32, shade as f32, shade as f32, 1.0],
     };
     let q = [at(0, u0, v0), at(1, u1, v0), at(2, u1, v1), at(3, u0, v1)];
     out.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);

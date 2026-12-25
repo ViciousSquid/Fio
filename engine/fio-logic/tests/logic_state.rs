@@ -187,51 +187,6 @@ fn clamp_divide_toggle_and_legacy_counter() {
     assert!(is(val(&mut host, st, "killed"), V::Int(5)));
 }
 
-/// `Random` (Rust only): every number from low to high, none outside, told of
-/// as any write is; another session does not begin with the same ones.
-#[test]
-fn random_picks_every_number_of_its_range() {
-    let (mut io, mut host, st) = bench(&[]);
-    let mut met = [0; 5];
-    for _ in 0..300 {
-        send(&mut io, &mut host, st, "Random", "style, 1, 3");
-        let Some(V::Int(n)) = val(&mut host, st, "style") else { panic!("not a whole number") };
-        met[n as usize] += 1;
-    }
-    assert_eq!((met[0], met[4]), (0, 0));
-    assert!(met[1..4].iter().all(|n| *n > 50), "{met:?}");
-    assert!(outputs(&host).contains(&"OnValueSet".to_string()));
-    // From 1; an end alone; the ends the wrong way round; below nought.
-    for (param, low, high) in [("n,6", 1, 6), ("n,4,4", 4, 4), ("n,3,1", 1, 3), ("n,-2,-1", -2, -1)] {
-        for _ in 0..40 {
-            send(&mut io, &mut host, st, "Random", param);
-            let Some(V::Int(n)) = val(&mut host, st, "n") else { panic!("{param}") };
-            assert!((low..=high).contains(&n), "{param}: {n}");
-        }
-    }
-    for wrong in ["", "n", ",1,3", "n,one,3", "n,1,2,3", "n,1.5"] {
-        host.store(st).set_value("n", 77i64, None);
-        send(&mut io, &mut host, st, "Random", wrong);
-        assert!(is(val(&mut host, st, "n"), V::Int(77)), "{wrong}");
-    }
-    send(&mut io, &mut host, st, "Random", &format!("n,{},{}", i64::MIN, i64::MAX));
-
-    let drawn = |seed: Option<u64>| {
-        let (mut io, mut host, st) = bench(&[]);
-        if let Some(seed) = seed {
-            io.seed_chance(seed);
-        }
-        (0..8)
-            .map(|_| {
-                send(&mut io, &mut host, st, "Random", "n,1,1000000");
-                format!("{:?}", val(&mut host, st, "n"))
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(drawn(Some(7)), drawn(Some(7)));
-    assert_ne!(drawn(None), drawn(None));
-}
-
 // --- Queries ----------------------------------------------------------------------
 
 #[test]

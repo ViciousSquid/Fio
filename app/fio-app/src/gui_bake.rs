@@ -653,6 +653,9 @@ impl Baker {
         let font = text_of(e, "font");
         match gui::kind_of(e) {
             "image" => {
+                if gui::is_dice(e) {
+                    return self.dice_sample(pic, v, r);
+                }
                 let name = text_of(e, "image");
                 let tint = colour(e.get("tint"), [255, 255, 255]);
                 if name.starts_with('@') {
@@ -752,6 +755,20 @@ impl Baker {
             }
             _ => {}
         }
+    }
+
+    /// Where dice will fall, in the editor. In Play they are drawn over the
+    /// picture ([`crate::dice_draw`]).
+    fn dice_sample(&mut self, pic: &mut Picture, v: &ElementView, (x0, y0, x1, y1): (f32, f32, f32, f32)) {
+        if v.dice != Some(gui::Shown::Sample) {
+            return;
+        }
+        let Some(p) = self.image(fio_entities::dice::DICE_SPRITE) else {
+            return;
+        };
+        let side = (x1 - x0).min(y1 - y0);
+        let small = p.resized((side as u32).max(1), (side as u32).max(1));
+        pic.composite(&small, ((x0 + x1 - side) / 2.0).round() as i32, ((y0 + y1 - side) / 2.0).round() as i32);
     }
 
     /// `_draw_flapboard` at rest: the housing and each cell's character on
@@ -992,6 +1009,9 @@ impl Baker {
         };
         match gui::kind_of(e) {
             "image" => {
+                if gui::is_dice(e) {
+                    return self.dice_sample(pic, v, r);
+                }
                 let name = text_of(e, "image");
                 let fill = Self::ink(layout, e, "tint", 1.0);
                 if name == "@block" {

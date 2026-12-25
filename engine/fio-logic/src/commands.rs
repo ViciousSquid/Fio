@@ -10,6 +10,10 @@
 /// What a map may run.
 pub const MAP_MAY: &[&str] = &[
     // The console, and what there is.
+    "dice",
+    "diceroll",
+    "random",
+    "seed",
     "help",
     "list",
     "ents",

@@ -49,9 +49,18 @@ fn read(path: &Path) -> Option<Vec<Kept>> {
         _ => return None,
     }
     let doc = fio_json::parse_bytes(&std::fs::read(path).ok()?).ok()?;
-    let word = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let word = |v: &Value, key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     let list = doc.get("achievements")?.as_array()?;
-    let kept = list.iter().map(|v| Kept { game: word(v, "game"), name: word(v, "name"), text: word(v, "text") });
+    let kept = list.iter().map(|v| Kept {
+        game: word(v, "game"),
+        name: word(v, "name"),
+        text: word(v, "text"),
+    });
     Some(kept.filter(|k| !k.name.is_empty()).take(IN_ALL).collect())
 }
 
@@ -89,7 +98,10 @@ impl Cards {
     /// The first card, at the top of the view: a word above, its name, its
     /// text; the next follows as it has gone.
     pub(crate) fn draw(&mut self, painter: &Painter, rect: Rect, now: f64) {
-        if self.since.is_some_and(|t| now - t >= crate::view_messages::SHOWN) {
+        if self
+            .since
+            .is_some_and(|t| now - t >= crate::view_messages::SHOWN)
+        {
             self.waiting.pop_front();
             self.since = None;
         }
@@ -101,10 +113,20 @@ impl Cards {
         p.multiply_opacity(opacity(elapsed, 0.6) as f32);
         let most = (rect.width() - 48.0).clamp(80.0, 520.0);
         let line = |text: &str, face, pt, colour| {
-            painter.layout(text.to_string(), Font::pt(face, pt).id(), colour, most - 48.0)
+            painter.layout(
+                text.to_string(),
+                Font::pt(face, pt).id(),
+                colour,
+                most - 48.0,
+            )
         };
         let mut lines = vec![
-            line("ACHIEVEMENT", Face::UiBold, 9.0, Color32::from_rgb(230, 190, 90)),
+            line(
+                "ACHIEVEMENT",
+                Face::UiBold,
+                9.0,
+                Color32::from_rgb(230, 190, 90),
+            ),
             line(&a.name, Face::UiBold, 17.0, Color32::WHITE),
         ];
         if !a.text.is_empty() {
@@ -143,7 +165,9 @@ impl App {
     /// Those the player has, and the file they are in if it can be written.
     fn achievements(&mut self) -> &mut Vec<Kept> {
         let path = file(&self.ui.settings.path);
-        self.achievements.kept.get_or_insert_with(|| read(&path).unwrap_or_default())
+        self.achievements
+            .kept
+            .get_or_insert_with(|| read(&path).unwrap_or_default())
     }
 
     fn save_achievements(&mut self) {
@@ -154,7 +178,10 @@ impl App {
             None => Err(std::io::Error::other("the file there cannot be read")),
         };
         if let Err(e) = kept {
-            self.log("Warning", format!("Achievements are not saved in {}: {e}", path.display()));
+            self.log(
+                "Warning",
+                format!("Achievements are not saved in {}: {e}", path.display()),
+            );
         }
     }
 
@@ -175,7 +202,11 @@ impl App {
                 continue;
             }
             if kept.len() < IN_ALL && kept.iter().filter(|k| k.game == game).count() < IN_GAME {
-                kept.push(Kept { game: game.clone(), name: a.name.clone(), text: a.text.clone() });
+                kept.push(Kept {
+                    game: game.clone(),
+                    name: a.name.clone(),
+                    text: a.text.clone(),
+                });
                 new = true;
             }
             self.log("Info", format!("Achievement: {}", a.name));
@@ -194,7 +225,11 @@ impl App {
             "" => {
                 let mut lines: Vec<String> = Vec::new();
                 for k in self.achievements().iter().filter(|k| k.game == game) {
-                    lines.push(if k.text.is_empty() { k.name.clone() } else { format!("{}: {}", k.name, k.text) });
+                    lines.push(if k.text.is_empty() {
+                        k.name.clone()
+                    } else {
+                        format!("{}: {}", k.name, k.text)
+                    });
                 }
                 if lines.is_empty() {
                     lines.push("No achievements here yet.".into());
@@ -227,7 +262,10 @@ mod tests {
         let ctx = egui::Context::default();
         crate::qt::install_fonts(&ctx, &root, 9.0);
         let view = egui::Rect::from_min_size(egui::pos2(40.0, 30.0), egui::vec2(300.0, 200.0));
-        let card = |name: &str| super::Achievement { name: name.into(), text: "Every book is back on the shelf. ".repeat(4) };
+        let card = |name: &str| super::Achievement {
+            name: name.into(),
+            text: "Every book is back on the shelf. ".repeat(4),
+        };
         let mut cards = super::Cards::default();
         cards.show(card("Everything in its place"));
         cards.show(card("Second"));
@@ -239,7 +277,11 @@ mod tests {
             let drawn = |s: &&egui::Shape| s.visual_bounding_rect().is_positive();
             let shapes: Vec<_> = out.shapes.iter().map(|s| &s.shape).filter(drawn).collect();
             for s in &shapes {
-                assert!(view.contains_rect(s.visual_bounding_rect()), "{:?}", s.visual_bounding_rect());
+                assert!(
+                    view.contains_rect(s.visual_bounding_rect()),
+                    "{:?}",
+                    s.visual_bounding_rect()
+                );
             }
             let text = shapes.iter().filter_map(|s| match s {
                 egui::Shape::Text(t) => Some(t.galley.text().to_string()),
@@ -260,7 +302,10 @@ mod tests {
     const GOAL: &str = r#",{"type":"goal","pos":[0,0,0],"properties":{"name":"all_lit","id":"5f0c9b1e-0d0e-4a53-9d0e-0f4f7f2f7a10","target":"2","achievement":"Lamplighter","achievement_text":"Lit both."}}"#;
 
     fn step(a: &mut crate::App) {
-        a.session.as_mut().unwrap().step(&mut a.ed.world, &Default::default());
+        a.session
+            .as_mut()
+            .unwrap()
+            .step(&mut a.ed.world, &Default::default());
         a.run_map_commands();
     }
 
@@ -269,7 +314,10 @@ mod tests {
     #[test]
     fn an_achievement_is_given_once() {
         let mut a = app_with("achievements", GOAL);
-        assert_eq!(run(&mut a, "achievements"), ["[Info] No achievements here yet."]);
+        assert_eq!(
+            run(&mut a, "achievements"),
+            ["[Info] No achievements here yet."]
+        );
         run(&mut a, "play");
         run(&mut a, "send all_lit Add");
         step(&mut a);
@@ -277,9 +325,14 @@ mod tests {
         run(&mut a, "send all_lit Add");
         step(&mut a);
         assert!(a.play_hud.cards.busy());
-        assert_eq!(run(&mut a, "achievements"), ["[Info] Lamplighter: Lit both."]);
+        assert_eq!(
+            run(&mut a, "achievements"),
+            ["[Info] Lamplighter: Lit both."]
+        );
         let path = a.root.join("achievements.json");
-        assert!(std::fs::read_to_string(&path).unwrap().contains("Lamplighter"));
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("Lamplighter"));
 
         // Another run of Fio, which reads the file.
         a.achievements = Default::default();
@@ -292,7 +345,10 @@ mod tests {
         again(&mut a);
         assert!(!a.play_hud.cards.busy());
         run(&mut a, "achievements clear");
-        assert_eq!(run(&mut a, "achievements"), ["[Info] No achievements here yet."]);
+        assert_eq!(
+            run(&mut a, "achievements"),
+            ["[Info] No achievements here yet."]
+        );
         again(&mut a);
         assert!(a.play_hud.cards.busy());
 

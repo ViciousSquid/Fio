@@ -271,6 +271,7 @@ impl Cx<'_> {
             movers: &self.gameplay.state.movers,
             portals: Some(self.portals),
             player: Some(self.players),
+            rolls: Some(&self.gameplay.io.rolls),
         };
         let lookup = WorldLookup {
             world: self.world,
@@ -329,6 +330,8 @@ pub struct Live<'a> {
     pub portals: Option<&'a Portals>,
     /// Whose health and keys a screen shows.
     pub player: Option<&'a PlayerSlot>,
+    /// `None`: not asked for.
+    pub rolls: Option<&'a fio_dice::History>,
 }
 
 /// `gui_bindings._number`.
@@ -363,6 +366,10 @@ impl LiveValues for Live<'_> {
             .iter()
             .find(|r| r.handle == thing)
             .map(|r| r.active)
+    }
+    fn roll(&self, by: &str) -> gui::Shown {
+        let last = self.rolls.and_then(|r| r.last_of(by));
+        last.map_or(gui::Shown::Nothing, |r| gui::Shown::Roll(r.clone()))
     }
     /// `player_value(key)`.
     fn player(&self, key: &str) -> Option<StateValue> {
@@ -1670,10 +1677,11 @@ pub(crate) fn reads_values(layout: &Map) -> bool {
     }
     gui::elements(layout).iter().any(|e| {
         e.as_object().is_some_and(|e| {
-            ["enabled_if", "visible_if"].iter().any(|k| {
-                e.get(*k)
-                    .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
-            })
+            gui::is_dice(e)
+                || ["enabled_if", "visible_if"].iter().any(|k| {
+                    e.get(*k)
+                        .is_some_and(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+                })
         })
     })
 }

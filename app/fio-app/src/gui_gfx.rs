@@ -29,8 +29,8 @@ struct G { hover: vec4<f32>, cut: vec4<f32>, cursor: vec4<f32>, canvas: vec4<f32
 @group(3) @binding(1) var gui_tex: texture_2d<f32>;
 @group(3) @binding(2) var gui_samp: sampler;
 struct GO { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) wp: vec3<f32>,
-            @location(2) shade: f32 };
-@vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) shade: f32) -> GO {
+            @location(2) shade: vec4<f32> };
+@vertex fn gui_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) shade: vec4<f32>) -> GO {
     var o: GO;
     o.pos = clip_of(p);
     o.uv = uv;
@@ -56,7 +56,7 @@ fn gui_colour(i: GO) -> vec4<f32> {
     // Only the cursor, over what moves.
     if (g.motion.w > 0.5) { c = vec4<f32>(0.0); }
     // `_FLAP_FRAG`: a flap's light, and a glint as it turns up into it.
-    c = vec4<f32>(c.rgb * i.shade + max(i.shade - 1.0, 0.0) * 0.10, c.a);
+    c = vec4<f32>(c.rgb * i.shade.rgb + max(i.shade.rgb - 1.0, vec3<f32>(0.0)) * 0.10, c.a * i.shade.a);
     var lit = g.hover.x >= 0.0 && f.x >= g.hover.x && f.x <= g.hover.z
            && f.y >= g.hover.y && f.y <= g.hover.w;
     if (lit && g.cut.x > 0.5) {
@@ -180,7 +180,7 @@ fn pipe(
     layout: &wgpu::BindGroupLayout,
 ) -> crate::later::RenderPipeline {
     let pl = b.layout("gui screens", &[layout]);
-    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32];
+    let attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4];
     b.device
         .create_render_pipeline(&crate::later::RenderPipelineDescriptor {
             label: Some("gui screens"),

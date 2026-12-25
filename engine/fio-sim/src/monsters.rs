@@ -58,7 +58,7 @@ mod walk;
 
 /// `random.seed(1234)`: how the trace harness (`tools/trace_play.py`) seeds
 /// Python's `random` before Play. A game seeds [`Monsters::rng`] itself.
-pub const TRACE_SEED: i128 = 1234;
+pub const TRACE_SEED: i128 = fio_dice::DEFAULT_SEED as i128;
 
 /// What monsters and players fight with that is no one player's (each
 /// player's health is in its slot: `crate::players::Vitals`).

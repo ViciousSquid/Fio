@@ -321,12 +321,13 @@ fn io_definitions() {
             "shake",
             "logic_state",
             "receptacle",
-            "goal"
+            "goal",
+            "logic_dice"
         ]
     );
     // prop_physics shares prop's I/O
     assert_eq!(d.get_input_names("prop_physics"), d.get_input_names("prop"));
-    assert_eq!(d.get_inputs("logic_state").len(), 24);
+    assert_eq!(d.get_inputs("logic_state").len(), 23);
     assert_eq!(d.get_outputs("logic_state").len(), 11);
     // test_the_io_lists_reset_for_triggers; test_path_node_declares_camera_arrival_output
     assert!(d.get_input_names("trigger").contains(&"Reset".to_string()));
@@ -360,8 +361,8 @@ fn every_declared_input_has_exactly_one_implementation() {
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
     // TakeItem and CheckItem, a section's three, a portal's four for its
     // light (RimLightOn / Off, LightThroughOn / Off), a Prop's Reset, a
-    // receptacle's three, a goal's seven, and LogicState's Roll.
-    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4 + 1 + 3 + 7 + 1);
+    // receptacle's three, a goal's seven and a LogicDice's eleven.
+    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4 + 1 + 3 + 7 + 11);
 }
 
 #[test]

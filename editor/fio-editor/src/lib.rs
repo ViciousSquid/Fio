@@ -18,14 +18,14 @@ pub mod collision_edit;
 pub mod command;
 pub mod component;
 pub mod convert;
+pub mod csg;
 pub mod curve_bend;
 pub mod curves;
-pub mod csg;
-pub mod flames;
 pub mod decal_edit;
 pub mod delta;
 pub mod editor;
 pub mod face_texture;
+pub mod flames;
 pub mod gesture;
 pub mod gizmo;
 pub mod grid;
@@ -47,8 +47,8 @@ pub mod rotate;
 pub mod temporary;
 pub mod texture_lock;
 
-pub use component::{ComponentMode, ComponentRef};
 pub use command::{Command, NewEntity, Outcome};
+pub use component::{ComponentMode, ComponentRef};
 pub use curve_bend::{BendCommand, BendPart, BendSettings};
 pub use curves::{CurveCommand, PointCommand};
 pub use editor::{

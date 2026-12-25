@@ -423,6 +423,21 @@ pub fn map_radiosity(world: &fio_world::World) -> bool {
     start.is_some_and(|p| truth(p.get("primary"), false) && truth(p.get(RADIOSITY), false))
 }
 
+/// The PlayerStart's property that each Play of the map begins its random
+/// numbers at (`fio_dice::seed_of`); empty, they are new each time.
+pub const RANDOM_SEED: &str = "random_seed";
+
+/// The map's own seed, if it has one. Only its primary PlayerStart says so.
+pub fn map_seed(world: &fio_world::World) -> Option<u64> {
+    let start = crate::session::pick_start(world).map(|s| &world.things.props[s.row]);
+    let start = start.filter(|p| truth(p.get("primary"), false))?;
+    match start.get(RANDOM_SEED)? {
+        Value::Str(text) => fio_dice::seed_of(text),
+        Value::Int(n) => fio_dice::seed_of(&n.to_string()),
+        _ => None,
+    }
+}
+
 /// The map's HD sky as the editor's view holds it (`hd_sky_settings`):
 /// the primary PlayerStart's values, else the other starts', and the map's
 /// sky image (the primary's, else the first start's that has one).

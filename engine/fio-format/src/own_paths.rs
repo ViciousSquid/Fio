@@ -14,10 +14,18 @@ pub struct OwnPaths(Vec<String>);
 impl OwnPaths {
     pub fn new(root: &Path) -> OwnPaths {
         let mut starts = Vec::new();
-        for base in crate::user_files::dir(root).into_iter().chain([root.to_path_buf()]) {
+        for base in crate::user_files::dir(root)
+            .into_iter()
+            .chain([root.to_path_buf()])
+        {
             for base in [base.canonicalize().unwrap_or_else(|_| base.clone()), base] {
                 let text = base.to_string_lossy().replace('\\', "/");
-                let text = text.strip_prefix("//?/").unwrap_or(&text).trim_end_matches('/').to_string() + "/";
+                let text = text
+                    .strip_prefix("//?/")
+                    .unwrap_or(&text)
+                    .trim_end_matches('/')
+                    .to_string()
+                    + "/";
                 // Not a whole disk.
                 if text.len() > 4 && !starts.contains(&text) {
                     starts.push(text);
@@ -51,10 +59,12 @@ impl OwnPaths {
     pub fn outside(doc: &mut Value) -> bool {
         strings(doc, &mut |s| {
             let slashed = s.replace('\\', "/");
-            let drive = slashed.as_bytes().get(1..3) == Some(b":/") && slashed.as_bytes()[0].is_ascii_alphabetic();
+            let drive = slashed.as_bytes().get(1..3) == Some(b":/")
+                && slashed.as_bytes()[0].is_ascii_alphabetic();
             let (_, name) = slashed.rsplit_once('/')?;
             let suffix = name.rsplit_once('.')?.1.to_ascii_lowercase();
-            let file = COMPANION_SUFFIXES.iter().any(|c| c[1..] == suffix) || FILES.contains(&suffix.as_str());
+            let file = COMPANION_SUFFIXES.iter().any(|c| c[1..] == suffix)
+                || FILES.contains(&suffix.as_str());
             if !(slashed.starts_with('/') || drive) || !file {
                 return None;
             }
@@ -67,12 +77,20 @@ impl OwnPaths {
 /// C:\\Users\\...\\wood.png`, as Blender writes) becomes the picture's name.
 /// None when it has no such line. (Fio finds no picture by a full path.)
 pub fn material(data: &[u8]) -> Option<Vec<u8>> {
-    let full = |t: &[u8]| matches!(t, [b'/' | b'\\', b, ..] if !b.is_ascii_whitespace()) || matches!(t, [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic());
+    let full = |t: &[u8]| {
+        matches!(t, [b'/' | b'\\', b, ..] if !b.is_ascii_whitespace())
+            || matches!(t, [d, b':', b'/' | b'\\', ..] if d.is_ascii_alphabetic())
+    };
     let mut out = Vec::with_capacity(data.len());
     let mut any = false;
     for line in data.split_inclusive(|b| *b == b'\n') {
         let at = (1..line.len()).find(|&i| line[i - 1].is_ascii_whitespace() && full(&line[i..]));
-        let name = at.and_then(|at| Some((at, at + line[at..].iter().rposition(|b| matches!(b, b'/' | b'\\'))? + 1)));
+        let name = at.and_then(|at| {
+            Some((
+                at,
+                at + line[at..].iter().rposition(|b| matches!(b, b'/' | b'\\'))? + 1,
+            ))
+        });
         match name {
             Some((at, name)) => {
                 any = true;
@@ -86,8 +104,8 @@ pub fn material(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 const FILES: [&str; 22] = [
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tga", "tif", "tiff", "dds", "svg", "wav", "ogg", "mp3", "flac", "ttf", "otf", "bin", "json",
-    "paint", "txt", "fiopak",
+    "png", "jpg", "jpeg", "gif", "bmp", "webp", "tga", "tif", "tiff", "dds", "svg", "wav", "ogg",
+    "mp3", "flac", "ttf", "otf", "bin", "json", "paint", "txt", "fiopak",
 ];
 
 fn strings(v: &mut Value, change: &mut impl FnMut(&str) -> Option<String>) -> bool {
@@ -100,7 +118,9 @@ fn strings(v: &mut Value, change: &mut impl FnMut(&str) -> Option<String>) -> bo
             None => false,
         },
         Value::Array(a) => a.iter_mut().fold(false, |any, v| strings(v, change) | any),
-        Value::Object(m) => m.iter_mut().fold(false, |any, (_, v)| strings(v, change) | any),
+        Value::Object(m) => m
+            .iter_mut()
+            .fold(false, |any, (_, v)| strings(v, change) | any),
         _ => false,
     }
 }
@@ -113,13 +133,19 @@ mod tests {
     fn a_materials_pictures_are_named() {
         let file = b"newmtl wood\r\nKd 1 0.5 0\r\nmap_Kd C:\\Users\\Ana B\\my wood.png\r\nmap_Bump -bm 1 /home/ana/n.png\nmap_d leaf/a.png\n# a / b";
         let want = b"newmtl wood\r\nKd 1 0.5 0\r\nmap_Kd my wood.png\r\nmap_Bump -bm 1 n.png\nmap_d leaf/a.png\n# a / b";
-        assert_eq!(String::from_utf8(material(file).unwrap()).unwrap(), String::from_utf8_lossy(want));
+        assert_eq!(
+            String::from_utf8(material(file).unwrap()).unwrap(),
+            String::from_utf8_lossy(want)
+        );
         assert_eq!(material(want), None);
     }
 
     #[test]
     fn full_paths_go() {
-        let own = OwnPaths(vec!["/home/Ana Lúcia/Fio/".into(), "C:/Users/ana/Fio/".into()]);
+        let own = OwnPaths(vec![
+            "/home/Ana Lúcia/Fio/".into(),
+            "C:/Users/ana/Fio/".into(),
+        ]);
         let change = |s: &str| {
             let mut v = Value::Str(s.into());
             own.inside(&mut v);
@@ -127,10 +153,22 @@ mod tests {
             v.as_str().unwrap().to_string()
         };
         for (from, to) in [
-            ("/home/Ana Lúcia/Fio/assets/textures/é.png", "assets/textures/é.png"),
-            (r"C:\Users\ana\Fio\assets\models\a.obj", "assets/models/a.obj"),
-            ("map /home/Ana Lúcia/Fio/maps/b.json now", "map maps/b.json now"),
-            (r"say \o/ C:\Users\ana\Fio\maps\b.json", r"say \o/ maps\b.json"),
+            (
+                "/home/Ana Lúcia/Fio/assets/textures/é.png",
+                "assets/textures/é.png",
+            ),
+            (
+                r"C:\Users\ana\Fio\assets\models\a.obj",
+                "assets/models/a.obj",
+            ),
+            (
+                "map /home/Ana Lúcia/Fio/maps/b.json now",
+                "map maps/b.json now",
+            ),
+            (
+                r"say \o/ C:\Users\ana\Fio\maps\b.json",
+                r"say \o/ maps\b.json",
+            ),
             ("/home/Ana Lúcia/Pictures/me.PNG", "me.PNG"),
             (r"D:\Work\crate.glb", "crate.glb"),
             // Not paths of a computer.

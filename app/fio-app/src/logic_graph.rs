@@ -100,7 +100,11 @@ impl Node {
 
     /// Where a wire meets a pin; a pin not shown is met at the header.
     pub fn pin(&self, m: &Metrics, output: bool, name: &str) -> (f64, f64) {
-        let rows = if output { &self.rows_out } else { &self.rows_in };
+        let rows = if output {
+            &self.rows_out
+        } else {
+            &self.rows_in
+        };
         let x = self.x + if output { self.w } else { 0.0 };
         let y = match rows.iter().position(|r| r == name) {
             Some(r) => m.nh_hdr + r as f64 * m.nh_pin + (m.nh_pin / 2.0).floor(),
@@ -112,11 +116,17 @@ impl Node {
     /// `_fit_width`: its longest input and output side by side, and its
     /// header. From every declared pin, so expanding never changes it.
     fn fit_width(&self, m: &Metrics, measure: &Measure) -> f64 {
-        let widest = |names: &[String]| names.iter().map(|n| measure(Face::Pin, n)).fold(0.0, f64::max);
+        let widest = |names: &[String]| {
+            names
+                .iter()
+                .map(|n| measure(Face::Pin, n))
+                .fold(0.0, f64::max)
+        };
         let (i, o) = (widest(&self.inputs), widest(&self.outputs));
         let margin = m.pin_r * 2.0 + 6.0;
         let rows = 2.0 * margin + i + o + if i > 0.0 && o > 0.0 { COLUMN_GAP } else { 0.0 };
-        let header = 10.0 + measure(Face::Name, &self.name) + 16.0 + measure(Face::Small, &self.kind) + 8.0;
+        let header =
+            10.0 + measure(Face::Name, &self.name) + 16.0 + measure(Face::Small, &self.kind) + 8.0;
         (m.nw.max(rows + 6.0).max(header + 6.0) / 10.0).ceil() * 10.0
     }
 }
@@ -135,7 +145,8 @@ pub struct Wire {
 
 impl Wire {
     pub fn connection(&self) -> OutputConnection {
-        OutputConnection::from_value(&self.record).unwrap_or_else(|_| OutputConnection::new("", "", ""))
+        OutputConnection::from_value(&self.record)
+            .unwrap_or_else(|_| OutputConnection::new("", "", ""))
     }
 
     /// What it carries: `"param  ·  0.5s  ·  once"`.
@@ -210,51 +221,82 @@ pub fn text_of(p: &Map, key: &str) -> String {
 
 /// `_entity_name(entity)`.
 pub fn name_of(w: &World, o: ObjectRef) -> String {
-    props_of(w, o).map(|p| text_of(p, "name")).unwrap_or_default()
+    props_of(w, o)
+        .map(|p| text_of(p, "name"))
+        .unwrap_or_default()
 }
 
 /// The screens an entity shows a GUI on (`gui_surface.gui_faces`). A Prop's
 /// are all the layouts it carries: whether its model still has each screen
 /// is not looked up.
 fn gui_layouts(w: &World, o: ObjectRef) -> Vec<&Map> {
-    let Some(p) = props_of(w, o) else { return Vec::new() };
+    let Some(p) = props_of(w, o) else {
+        return Vec::new();
+    };
     match o {
-        ObjectRef::Brush(_) => gui::brush_gui_faces(p).iter().filter_map(|k| gui::layout_for(p, k)).collect(),
-        ObjectRef::Thing(_) => gui::layouts(p).into_iter().flat_map(|l| l.iter()).filter_map(|(_, l)| l.as_object()).collect(),
+        ObjectRef::Brush(_) => gui::brush_gui_faces(p)
+            .iter()
+            .filter_map(|k| gui::layout_for(p, k))
+            .collect(),
+        ObjectRef::Thing(_) => gui::layouts(p)
+            .into_iter()
+            .flat_map(|l| l.iter())
+            .filter_map(|(_, l)| l.as_object())
+            .collect(),
     }
 }
 
 /// `names`, then those of `own` it has not (`entity_inputs`).
 fn with_own(mut names: Vec<String>, own: Vec<String>) -> Vec<String> {
     let seen: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    names.extend(own.into_iter().filter(|n| !seen.contains(&n.to_lowercase())));
+    names.extend(
+        own.into_iter()
+            .filter(|n| !seen.contains(&n.to_lowercase())),
+    );
     names
 }
 
 /// The inputs and outputs a GUI gives an object, beyond its type's
 /// (`_gui_entity_io`); and a Player Start's outputs, one for each of its
-/// Game keys.
+/// Game keys, and a LogicDice's, one for each total.
 pub fn gui_io(w: &World, o: ObjectRef) -> (Vec<String>, Vec<String>) {
-    let keys = props_of(w, o).map(fio_sim::game_keys::outputs_of).unwrap_or_default();
+    let keys = props_of(w, o)
+        .map(fio_sim::game_keys::outputs_of)
+        .unwrap_or_default();
     if !keys.is_empty() {
         return (Vec::new(), keys);
+    }
+    let totals = props_of(w, o)
+        .map(fio_logic::dice::outputs_of)
+        .unwrap_or_default();
+    if !totals.is_empty() {
+        return (Vec::new(), totals);
     }
     let faces = gui_layouts(w, o);
     if faces.is_empty() {
         return Default::default();
     }
-    (gui::GUI_INPUTS.iter().map(|i| i.0.to_string()).collect(), gui::outputs_of(&faces))
+    (
+        gui::GUI_INPUTS.iter().map(|i| i.0.to_string()).collect(),
+        gui::outputs_of(&faces),
+    )
 }
 
 /// `entity_input_names(entity)`: its type's, then its GUI's.
 pub fn input_names(w: &World, o: ObjectRef) -> Vec<String> {
-    with_own(registry().get_input_names(&io_type_of(w, o)), gui_io(w, o).0)
+    with_own(
+        registry().get_input_names(&io_type_of(w, o)),
+        gui_io(w, o).0,
+    )
 }
 
 /// `entity_output_names(entity)`: its type's, then its GUI's buttons' and
 /// lists'.
 pub fn output_names(w: &World, o: ObjectRef) -> Vec<String> {
-    with_own(registry().get_output_names(&io_type_of(w, o)), gui_io(w, o).1)
+    with_own(
+        registry().get_output_names(&io_type_of(w, o)),
+        gui_io(w, o).1,
+    )
 }
 
 /// The entity's UUID.
@@ -264,7 +306,9 @@ pub fn id_of(w: &World, o: ObjectRef) -> String {
 
 /// `get_entity_type_for_io(entity)`.
 pub fn io_type_of(w: &World, o: ObjectRef) -> String {
-    let Some(p) = props_of(w, o) else { return "unknown".into() };
+    let Some(p) = props_of(w, o) else {
+        return "unknown".into();
+    };
     match o {
         ObjectRef::Brush(_) => record_io_type(p),
         ObjectRef::Thing(_) => entity_type_for_io(Some(EntityKind::Thing), Some(p), None),
@@ -273,13 +317,21 @@ pub fn io_type_of(w: &World, o: ObjectRef) -> String {
 
 /// [`io_type_of`] a brush's record.
 pub fn record_io_type(rec: &Map) -> String {
-    entity_type_for_io(Some(EntityKind::Brush), Some(rec), fio_geometry::kinds::solid_tool_kind(rec))
+    entity_type_for_io(
+        Some(EntityKind::Brush),
+        Some(rec),
+        fio_geometry::kinds::solid_tool_kind(rec),
+    )
 }
 
 /// The entity's connections, as its record holds them.
 pub fn connections_of(w: &World, o: ObjectRef) -> Vec<Value> {
     match o {
-        ObjectRef::Thing(h) => w.things.row(h).map(|r| w.things.io[r].clone()).unwrap_or_default(),
+        ObjectRef::Thing(h) => w
+            .things
+            .row(h)
+            .map(|r| w.things.io[r].clone())
+            .unwrap_or_default(),
         ObjectRef::Brush(h) => w
             .brushes
             .record(h)
@@ -300,9 +352,15 @@ fn objects(w: &World) -> impl Iterator<Item = ObjectRef> + '_ {
 /// The nodes' places the map holds.
 pub fn saved_positions(w: &World) -> BTreeMap<String, (f64, f64)> {
     let mut out = BTreeMap::new();
-    let map = w.level_value(LEVEL_KEY).and_then(|v| v.get("node_positions")).and_then(Value::as_object);
+    let map = w
+        .level_value(LEVEL_KEY)
+        .and_then(|v| v.get("node_positions"))
+        .and_then(Value::as_object);
     for (id, p) in map.into_iter().flat_map(Map::iter) {
-        if let (Some(x), Some(y)) = (p.get("x").and_then(Value::as_f64), p.get("y").and_then(Value::as_f64)) {
+        if let (Some(x), Some(y)) = (
+            p.get("x").and_then(Value::as_f64),
+            p.get("y").and_then(Value::as_f64),
+        ) {
             if x.is_finite() && y.is_finite() {
                 out.insert(id.as_str().to_string(), (x, y));
             }
@@ -336,7 +394,10 @@ pub fn signature(w: &World) -> u64 {
         let name = text_of(p, "name");
         let conns = match o {
             ObjectRef::Thing(t) => w.things.row(t).map(|r| w.things.io[r].as_slice()),
-            ObjectRef::Brush(_) => p.get("io_connections").and_then(Value::as_array).map(Vec::as_slice),
+            ObjectRef::Brush(_) => p
+                .get("io_connections")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice),
         }
         .unwrap_or(&[]);
         if name.is_empty() && conns.is_empty() {
@@ -356,7 +417,13 @@ pub fn signature(w: &World) -> u64 {
 impl Graph {
     /// The map's graph (`LogicGraphScene.__init__`).
     pub fn build(w: &World, metrics: Metrics, measure: &Measure) -> Graph {
-        let mut g = Graph { metrics, nodes: Vec::new(), wires: Vec::new(), kept: Vec::new(), saved: saved_positions(w) };
+        let mut g = Graph {
+            metrics,
+            nodes: Vec::new(),
+            wires: Vec::new(),
+            kept: Vec::new(),
+            saved: saved_positions(w),
+        };
         for o in objects(w) {
             g.push_node(w, o, measure);
         }
@@ -399,7 +466,11 @@ impl Graph {
     /// Nodes for objects added since (the wizard's), under the graph's
     /// lowest node. Those that have one already are left alone.
     pub fn add_nodes(&mut self, w: &World, objects: &[ObjectRef], measure: &Measure) {
-        let mut y = self.nodes.iter().map(|n| n.y + n.h + 40.0).fold(0.0, f64::max);
+        let mut y = self
+            .nodes
+            .iter()
+            .map(|n| n.y + n.h + 40.0)
+            .fold(0.0, f64::max);
         let x = self.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
         for &o in objects {
             if self.nodes.iter().any(|n| n.object == o) {
@@ -421,7 +492,11 @@ impl Graph {
     /// go below them.
     pub fn keep_layout(&mut self, old: &Graph) {
         let was: HashMap<&str, &Node> = old.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-        let mut below = old.nodes.iter().map(|n| n.y + n.h + 40.0).fold(f64::NEG_INFINITY, f64::max);
+        let mut below = old
+            .nodes
+            .iter()
+            .map(|n| n.y + n.h + 40.0)
+            .fold(f64::NEG_INFINITY, f64::max);
         let left = old.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
         if old.nodes.is_empty() {
             return;
@@ -463,25 +538,35 @@ impl Graph {
             let src = by_object.get(&o).copied();
             let mut left = Vec::new();
             for record in connections_of(w, o) {
-                let wire = src.zip(OutputConnection::from_value(&record).ok()).and_then(|(src, c)| {
-                    let dst = by_id
-                        .get(c.target_id.as_str())
-                        .filter(|_| !c.target_id.is_empty())
-                        .or_else(|| by_name.get(c.target_name.as_str()))
-                        .copied()?;
-                    let drawn = self.nodes[src].outputs.contains(&c.output_name)
-                        && self.nodes[dst].inputs.contains(&c.input_name);
-                    drawn.then_some((src, dst, c))
-                });
+                let wire = src
+                    .zip(OutputConnection::from_value(&record).ok())
+                    .and_then(|(src, c)| {
+                        let dst = by_id
+                            .get(c.target_id.as_str())
+                            .filter(|_| !c.target_id.is_empty())
+                            .or_else(|| by_name.get(c.target_name.as_str()))
+                            .copied()?;
+                        let drawn = self.nodes[src].outputs.contains(&c.output_name)
+                            && self.nodes[dst].inputs.contains(&c.input_name);
+                        drawn.then_some((src, dst, c))
+                    });
                 match wire {
-                    Some((src, dst, c)) => {
-                        wires.push(Wire { src, output: c.output_name, dst, input: c.input_name, record })
-                    }
+                    Some((src, dst, c)) => wires.push(Wire {
+                        src,
+                        output: c.output_name,
+                        dst,
+                        input: c.input_name,
+                        record,
+                    }),
                     None => left.push(record),
                 }
             }
             if !left.is_empty() {
-                kept.push(Kept { id: id_of(w, o), object: o, records: left });
+                kept.push(Kept {
+                    id: id_of(w, o),
+                    object: o,
+                    records: left,
+                });
             }
         }
         self.wires = wires;
@@ -496,7 +581,8 @@ impl Graph {
 
     fn relayout_each(&mut self, which: &[usize]) {
         // The pins in use, by node: found once however many nodes there are.
-        let mut used: HashMap<usize, (Vec<&str>, Vec<&str>)> = which.iter().map(|&i| (i, Default::default())).collect();
+        let mut used: HashMap<usize, (Vec<&str>, Vec<&str>)> =
+            which.iter().map(|&i| (i, Default::default())).collect();
         for w in &self.wires {
             if let Some(u) = used.get_mut(&w.src) {
                 u.0.push(&w.output);
@@ -510,7 +596,11 @@ impl Graph {
             let n = &mut self.nodes[i];
             let all = n.show_all || n.revealed;
             let shown = |names: &[String], used: &[&str]| -> Vec<String> {
-                names.iter().filter(|p| all || used.contains(&p.as_str())).cloned().collect()
+                names
+                    .iter()
+                    .filter(|p| all || used.contains(&p.as_str()))
+                    .cloned()
+                    .collect()
             };
             n.rows_out = shown(&n.outputs, &outs);
             n.rows_in = shown(&n.inputs, &ins);
@@ -525,7 +615,9 @@ impl Graph {
     /// `reflow_auto_placed`: the nodes nobody has placed, packed into
     /// columns by their heights.
     pub fn reflow(&mut self) {
-        let auto: Vec<usize> = (0..self.nodes.len()).filter(|&i| !self.saved.contains_key(&self.nodes[i].id)).collect();
+        let auto: Vec<usize> = (0..self.nodes.len())
+            .filter(|&i| !self.saved.contains_key(&self.nodes[i].id))
+            .collect();
         if auto.is_empty() {
             return;
         }
@@ -552,7 +644,9 @@ impl Graph {
     }
 
     pub fn set_all_expanded(&mut self, show: bool) {
-        let which: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].show_all != show).collect();
+        let which: Vec<usize> = (0..self.nodes.len())
+            .filter(|&i| self.nodes[i].show_all != show)
+            .collect();
         for &i in &which {
             self.nodes[i].show_all = show;
         }
@@ -563,7 +657,9 @@ impl Graph {
     /// Every other node's pins shown (or as they were), while a wire is
     /// dragged from node `src`.
     pub fn reveal_targets(&mut self, src: usize, show: bool) {
-        let which: Vec<usize> = (0..self.nodes.len()).filter(|&i| i != src && self.nodes[i].revealed != show).collect();
+        let which: Vec<usize> = (0..self.nodes.len())
+            .filter(|&i| i != src && self.nodes[i].revealed != show)
+            .collect();
         for &i in &which {
             self.nodes[i].revealed = show;
         }
@@ -636,8 +732,12 @@ impl Graph {
 
     /// Every node's place is now a decision (`store_positions`).
     pub fn place_all(&mut self) {
-        self.saved =
-            self.nodes.iter().filter(|n| !n.id.is_empty()).map(|n| (n.id.clone(), (n.x, n.y))).collect();
+        self.saved = self
+            .nodes
+            .iter()
+            .filter(|n| !n.id.is_empty())
+            .map(|n| (n.id.clone(), (n.x, n.y)))
+            .collect();
     }
 
     /// Node `i` was put where it is by hand.
@@ -658,10 +758,22 @@ impl Graph {
     /// `_create_connection`; whether it made one (a second wire between the
     /// same two pins is not made).
     #[allow(clippy::too_many_arguments)]
-    pub fn connect(&mut self, src: usize, output: &str, dst: usize, input: &str, parameter: &str, delay: f64, once: bool) -> bool {
+    pub fn connect(
+        &mut self,
+        src: usize,
+        output: &str,
+        dst: usize,
+        input: &str,
+        parameter: &str,
+        delay: f64,
+        once: bool,
+    ) -> bool {
         if !self.nodes[src].outputs.iter().any(|o| o == output)
             || !self.nodes[dst].inputs.iter().any(|i| i == input)
-            || self.wires.iter().any(|w| w.src == src && w.dst == dst && w.output == output && w.input == input)
+            || self
+                .wires
+                .iter()
+                .any(|w| w.src == src && w.dst == dst && w.output == output && w.input == input)
         {
             return false;
         }
@@ -671,7 +783,13 @@ impl Graph {
             .with_fire_once(once)
             .with_target_id(&self.nodes[dst].id);
         let record = Value::Object(c.to_dict());
-        self.wires.push(Wire { src, output: output.into(), dst, input: input.into(), record });
+        self.wires.push(Wire {
+            src,
+            output: output.into(),
+            dst,
+            input: input.into(),
+            record,
+        });
         self.relayout(src);
         self.relayout(dst);
         true
@@ -691,14 +809,18 @@ impl Graph {
 
     /// The wires at node `i`.
     pub fn wires_of(&self, i: usize) -> Vec<usize> {
-        (0..self.wires.len()).filter(|&w| self.wires[w].src == i || self.wires[w].dst == i).collect()
+        (0..self.wires.len())
+            .filter(|&w| self.wires[w].src == i || self.wires[w].dst == i)
+            .collect()
     }
 
     /// The edit dialog's OK. Only what changed is written into the record.
     pub fn edit_wire(&mut self, i: usize, parameter: &str, delay: f64, once: bool) -> bool {
         let w = &mut self.wires[i];
         let c = w.connection();
-        let Value::Object(rec) = &mut w.record else { return false };
+        let Value::Object(rec) = &mut w.record else {
+            return false;
+        };
         let mut changed = false;
         if c.parameter != parameter {
             rec.insert("parameter", Value::Str(parameter.into()));
@@ -718,7 +840,10 @@ impl Graph {
     /// A wire's tooltip (`ConnectionItem.describe`).
     pub fn describe(&self, i: usize) -> String {
         let w = &self.wires[i];
-        let mut line = format!("{}.{}  \u{2192}  {}.{}", self.nodes[w.src].name, w.output, self.nodes[w.dst].name, w.input);
+        let mut line = format!(
+            "{}.{}  \u{2192}  {}.{}",
+            self.nodes[w.src].name, w.output, self.nodes[w.dst].name, w.input
+        );
         let detail = w.label();
         if !detail.is_empty() {
             line += "\n";
@@ -738,15 +863,25 @@ impl Graph {
     pub fn undrawable_report(&self, w: &World) -> Vec<String> {
         let mut lines = Vec::new();
         for k in &self.kept {
-            let src = Self::live(w, &k.id, k.object).map(|o| name_of(w, o)).unwrap_or_default();
-            let src = if src.is_empty() { "<unnamed>".to_string() } else { src };
+            let src = Self::live(w, &k.id, k.object)
+                .map(|o| name_of(w, o))
+                .unwrap_or_default();
+            let src = if src.is_empty() {
+                "<unnamed>".to_string()
+            } else {
+                src
+            };
             for r in &k.records {
                 lines.push(match OutputConnection::from_value(r) {
                     Err(_) => format!("{src}: a connection in an old raw format"),
                     Ok(c) => format!(
                         "{src}.{} \u{2192} {}.{}",
                         c.output_name,
-                        if c.target_name.is_empty() { "<none>" } else { &c.target_name },
+                        if c.target_name.is_empty() {
+                            "<none>"
+                        } else {
+                            &c.target_name
+                        },
                         c.input_name
                     ),
                 });
@@ -785,8 +920,15 @@ impl Graph {
     /// `apply_to_entities`: each entity's wires, then the connections the
     /// graph could not draw. Only entities whose list changes are written.
     pub fn apply(&mut self, w: &World) -> Applied {
-        let mut out = Applied { skipped: self.rebind(w), ..Default::default() };
-        let held = self.nodes.iter().map(|n| (&n.id, n.object)).chain(self.kept.iter().map(|k| (&k.id, k.object)));
+        let mut out = Applied {
+            skipped: self.rebind(w),
+            ..Default::default()
+        };
+        let held = self
+            .nodes
+            .iter()
+            .map(|n| (&n.id, n.object))
+            .chain(self.kept.iter().map(|k| (&k.id, k.object)));
         let (mut any, mut alive) = (false, false);
         for (id, o) in held {
             any = true;
@@ -804,11 +946,17 @@ impl Graph {
                 lists[wire.src].push(wire.record.clone());
             }
         }
-        let mut kept: HashMap<ObjectRef, &[Value]> = self.kept.iter().map(|k| (k.object, k.records.as_slice())).collect();
+        let mut kept: HashMap<ObjectRef, &[Value]> = self
+            .kept
+            .iter()
+            .map(|k| (k.object, k.records.as_slice()))
+            .collect();
         // An entity without a node has only connections the graph left alone.
         for (i, mut list) in lists.into_iter().enumerate() {
             let n = &self.nodes[i];
-            let Some(o) = Self::live(w, &n.id, n.object) else { continue };
+            let Some(o) = Self::live(w, &n.id, n.object) else {
+                continue;
+            };
             list.extend(kept.remove(&o).into_iter().flatten().cloned());
             if list != connections_of(w, o) {
                 out.writes.push((o, list));

@@ -48,6 +48,8 @@ pub struct World {
     /// The Play that starts next keeps its I/O lines for the Debug Console,
     /// from its first output on (a Play nobody reads makes none).
     pub log_io: bool,
+    /// Where the random numbers of the Play that starts next begin.
+    pub seeding: fio_dice::Seeding,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Bumped whenever a thing is added or removed. A count of things cannot

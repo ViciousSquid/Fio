@@ -22,6 +22,7 @@ use fio_sim::gui_on_screen::{self as flat, ScreenGui};
 use fio_sim::PlaySession;
 use fio_world::World;
 
+use crate::dice_draw::{self, Pen, Throw};
 use crate::gui_bake::{self, Baker, Picture};
 use crate::gui_film::{Films, Shown as Pictures};
 use crate::gui_flap;
@@ -64,6 +65,7 @@ struct Tools {
     films: Films,
     /// Split-flap characters, by colours: `None` while they are drawn.
     atlases: HashMap<PictureKey, Option<TextureHandle>>,
+    pen: Pen,
 }
 
 /// One GUI's pictures.
@@ -81,6 +83,8 @@ struct Held {
     lit: Option<([[f32; 4]; 2], Rect, TextureHandle)>,
     /// The showing of a full image, and when it began.
     began: (Option<i64>, f64),
+    /// Its dice, by element.
+    throws: HashMap<usize, Throw>,
 }
 
 fn texture(ctx: &egui::Context, name: &str, p: &Picture, wrap: bool) -> TextureHandle {
@@ -205,7 +209,7 @@ impl GuiOver {
         }
         let tools = self.tools.get_or_insert_with(|| {
             let baker = Baker::new(root);
-            Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new() }
+            Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new(), pen: Pen::default() }
         });
         let ctx = painter.ctx();
         for (k, p) in tools.films.collect() {
@@ -224,7 +228,7 @@ impl GuiOver {
             let baked = bring(self.held.remove(&k), g, &k, size, tools, ctx, now);
             self.bakes += u64::from(baked.1);
             let mut held = baked.0;
-            draw_one(&painter, rect, at, g, &mut held, tools, now);
+            draw_one(&painter, rect, at, g, &mut held, tools, root, now);
             self.held.insert(k, held);
         }
         if let Some((x, y)) = *pointer {
@@ -254,6 +258,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
     // (A full image's GIF plays from when it was shown.)
     let film_now = if serial.is_some() { now - began.1 } else { now };
     let same = |h: &Held| Arc::ptr_eq(&h.source, &g.layout) && Arc::ptr_eq(&h.views, &g.views) && h.size == pixels;
+    let mut throws = HashMap::new();
     if let Some(mut h) = held {
         if same(&h) {
             h.began = began;
@@ -262,6 +267,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
             }
             return (h, false);
         }
+        throws = h.throws;
     }
     let layout = match image {
         Some(i) => Arc::new(gui::full_image_screen(&g.layout, i)),
@@ -285,6 +291,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
         elements: Vec::new(),
         lit: None,
         began,
+        throws,
     };
     h.show(ctx, drawn);
     (h, true)
@@ -322,7 +329,7 @@ fn element_rect(layout: &Map, i: u32) -> Option<Rect> {
     Some(Rect::from_min_size(pos2(x as f32 / cw, y as f32 / ch), vec2(w as f32 / cw, h as f32 / ch)))
 }
 
-fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools, now: f64) {
+fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools, root: &std::path::Path, now: f64) {
     if flat::anchor_of(&g.layout) == flat::FILL {
         // The rest of the view, in its background's colour.
         let [r, gr, b, a] = gui_bake::backdrop(&held.layout);
@@ -360,6 +367,21 @@ fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: 
     }
     if gui::full_image(&g.layout).is_none() {
         draw_boards(painter, at, g, tools, now);
+        draw_dice(painter, at, g, held, tools, root, now);
+    }
+}
+
+/// The dice of its elements, as they are now.
+fn draw_dice(painter: &egui::Painter, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools, root: &std::path::Path, now: f64) {
+    for (i, v) in g.views.iter().enumerate().filter(|(_, v)| v.shown) {
+        let Some(gui::Shown::Roll(roll)) = &v.dice else { continue };
+        let (Some(e), Some(part)) = (element(&g.layout, i as u32), element_rect(&g.layout, i as u32)) else { continue };
+        if !held.throws.get(&i).is_some_and(|t| Arc::ptr_eq(&t.rolled, roll)) {
+            held.throws.insert(i, Throw::new(roll.clone(), now));
+        }
+        let (t, room) = (&held.throws[&i], part_of(at, part));
+        let l = dice_draw::Layout::within(t, room.size(), dice_draw::has_words(e));
+        tools.pen.draw(&painter.with_clip_rect(at.intersect(painter.clip_rect())), root, t, room, &l, now);
     }
 }
 
@@ -392,7 +414,7 @@ fn draw_boards(painter: &egui::Painter, at: Rect, g: &ScreenGui, tools: &mut Too
             mesh.vertices.push(egui::epaint::Vertex {
                 pos: pos2(v.pos[0], v.pos[1]),
                 uv: pos2(v.uv[0], v.uv[1]),
-                color: Color32::from_gray((v.shade.clamp(0.0, 1.0) * 255.0) as u8),
+                color: Color32::from_gray((v.shade[0].clamp(0.0, 1.0) * 255.0) as u8),
             });
         }
         painter.add(Shape::mesh(mesh));

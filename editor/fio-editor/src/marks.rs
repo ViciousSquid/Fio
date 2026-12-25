@@ -84,6 +84,7 @@ pub fn icon_path<'a>(kind: &str, props: &'a Map) -> Option<Cow<'a, str>> {
         "logictimer" => "assets/sprites/logic_timer.png",
         "logiccommand" => "assets/sprites/logic_command.png",
         "logicstate" => "assets/sprites/logic_state.png",
+        "logicdice" => fio_entities::dice::DICE_SPRITE,
         "logiccamera" => "assets/sprites/logic_camera.png",
         "logicspawner" => "assets/sprites/logic_spawner.png",
         "logicgate" => match text(props, "logic_type").trim().to_lowercase().as_str() {

@@ -1,4 +1,4 @@
-//! The General rows of Big World Settings, a Receptacle and a Goal, and the
+//! The General rows of Big World Settings, a Receptacle, a Goal and a LogicDice, and the
 //! category of a Prop (`api.register_properties` of the plugins they were in
 //! Python).
 
@@ -177,6 +177,51 @@ const GOAL: &[Field] = &[
     text("achievement_text", "Text", "A line under its name."),
 ];
 
+const DICE: &[Field] = &[
+    Field::Heading("Dice"),
+    Field::Text {
+        key: "dice",
+        label: "Dice",
+        placeholder: "1d20",
+        tip: "What its input Roll rolls: 1d6, 2d6+3, 1d20+1d4-1. If they can come to 20 totals at most, each has an output of its own.",
+    },
+    Field::Text {
+        key: "target",
+        label: "Target",
+        placeholder: "(none)",
+        tip: "What a roll must come to for OnSuccess; below it is OnFailure. Empty: neither.",
+    },
+    Field::Choice {
+        key: "twice",
+        label: "Rolled",
+        items: &[("no", "Once"), ("advantage", "Twice, the better counts"), ("disadvantage", "Twice, the worse counts")],
+        default: "no",
+        tip: "Advantage and disadvantage.",
+    },
+    Field::Text {
+        key: "seed",
+        label: "Own seed",
+        placeholder: "(the map's)",
+        tip: "A number or a word that its random numbers come from, whatever the map's are. Empty: the map's.",
+    },
+    check("disabled", "Disabled", false, "When ticked, it rolls nothing until its input Enable."),
+    Field::Heading("On the screen"),
+    check("show", "Show the roll", true, "The dice tumble in a box on the screen."),
+    text("label", "Words", "What the roll is for, over the dice."),
+    Field::Text {
+        key: "box_scale",
+        label: "Scale",
+        placeholder: "1",
+        tip: "How large the dice and their box are: 0.5 is half, 2 is twice.",
+    },
+    Field::Text {
+        key: "box_size",
+        label: "Box",
+        placeholder: "(as large as it needs)",
+        tip: "The box across and down, as in 400x200: the dice fill it, unless a scale is given.",
+    },
+];
+
 /// A Prop's category, for receptacles and goals.
 pub const PROP_CATEGORY: &[Field] = &[text(
     "category",
@@ -190,6 +235,7 @@ pub fn rows(kind: &str) -> &'static [Field] {
         "bigworld" | "bigworldsettings" => WORLD,
         "receptacle" => RECEPTACLE,
         "goal" => GOAL,
+        "logicdice" => DICE,
         _ => &[],
     }
 }

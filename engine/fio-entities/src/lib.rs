@@ -21,6 +21,7 @@
 pub mod class;
 #[path = "core.rs"]
 pub mod core_types;
+pub mod dice;
 pub mod effect;
 pub mod env;
 pub mod goals;
@@ -32,13 +33,13 @@ pub mod pyval;
 pub mod thing;
 
 pub use class::{
-    declarative_init, heal_legacy_strings, legacy_model_properties, normalise_pos, ClassInfo, Ctor, EntityClass,
-    EntityContext, Registry, ThingError,
+    declarative_init, heal_legacy_strings, legacy_model_properties, normalise_pos, ClassInfo, Ctor,
+    EntityClass, EntityContext, Registry, ThingError,
 };
 pub use env::EntityEnv;
+/// The LogicState store registry is `fio_logic`'s.
+pub use fio_logic::StoreRegistry;
 pub use io::{retarget_legacy_model_inputs, LegacyModelTargets, OutputConnection};
 pub use literal::{literal_eval, Lit};
 pub use naming::{IdGen, Namer, RandomIds, SequentialIds};
-/// The LogicState store registry is `fio_logic`'s.
-pub use fio_logic::StoreRegistry;
 pub use thing::Thing;

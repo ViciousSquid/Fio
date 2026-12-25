@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fio-dice.workspace = true
 fio-json.workspace = true
 fio-math.workspace = true
 fio-format = { path = "../fio-format" }

@@ -35,7 +35,13 @@
 //! (mouse travel per frame in Play), `--path "x,z;x,z,r;..."` with `--path-log
 //! FILE` (the player walks from place to place: walk_path.rs), `--no-window`
 //! with `--view-size WxH` and `--shot x,y,z,yaw,pitch=FILE` (the 3D view drawn
-//! with no window or display, one picture or many: no_window.rs).
+//! with no window or display, one picture or many: no_window.rs), `--seed N`
+//! (what the random numbers of Play come from: a number or a word; without it
+//! a run of flags is at 1234, and a person's Play is at a new one each time).
+//!
+//! Flags that answer and end, with no window: `--roll "2d6+3 10"` (dice, and
+//! a target if there is one), `--odds "2d6+3 10"`, `--random "1 100"`, with
+//! `--seed N` and `--times N`.
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -71,6 +77,7 @@ mod cutscene_images_ui;
 mod cutscene_wizard_tests;
 mod cutscene_wizard_ui;
 mod debug_tables_ui;
+mod dice_ui;
 mod edit_tools;
 #[cfg(test)]
 mod editor_cost_tests;
@@ -269,6 +276,7 @@ pub(crate) struct Opts {
 pub(crate) struct App {
     pub(crate) ed: Editor,
     pub(crate) achievements: achievements::Achievements,
+    pub(crate) dice: dice_ui::DiceTable,
     pub(crate) root: PathBuf,
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
@@ -992,6 +1000,8 @@ impl App {
             self.ed.world.physics_off = !self.ui.settings.prefs.physics;
             // The logic's `debug_log` lines go to the console.
             self.ed.world.log_io = true;
+            self.ed.world.seeding = self.dice.seeding;
+            self.dice.play_starts();
             // A Play the user starts is a new game, where Stop restores the
             // world; one that goes on in another world never is.
             if self.ui.settings.prefs.restore_world {
@@ -2397,6 +2407,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     App {
         ed,
         achievements: Default::default(),
+        dice: Default::default(),
         root,
         next_spawn: None,
         next_stores: None,
@@ -2509,7 +2520,17 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
 }
 
 fn main() {
-    let mut args = std::env::args().skip(1);
+    let asked: Vec<String> = std::env::args().skip(1).collect();
+    match dice_ui::headless(&asked) {
+        Some(Ok(lines)) => return lines.iter().for_each(|l| println!("{l}")),
+        Some(Err(why)) => {
+            eprintln!("fio-app: {why}");
+            std::process::exit(2)
+        }
+        None => {}
+    }
+    let mut args = asked.into_iter();
+    let mut seeding = None;
     let mut max_frames = None;
     let mut ticks = None;
     let mut walk = false;
@@ -2591,6 +2612,11 @@ fn main() {
                 ))
             }
             "--no-window" => no_window = true,
+            "--seed" => {
+                let text = args.next().unwrap_or_default();
+                let seed = fio_dice::seed_of(&text).expect("--seed needs a number or a word");
+                seeding = Some(fio_dice::Seeding::Fixed(seed));
+            }
             "--view-size" => {
                 let v = args.next().expect("--view-size needs WxH");
                 let (w, h) = v.split_once('x').expect("--view-size needs WxH");
@@ -2906,6 +2932,7 @@ fn main() {
     );
 
     if let Some(n) = ticks {
+        ed.world.seeding = seeding.unwrap_or_default();
         let Some(mut s) = PlaySession::start(&mut ed.world) else {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)
@@ -3025,6 +3052,11 @@ fn main() {
     let mut app = App {
         ed,
         achievements: Default::default(),
+        // A script's Play is the same each time, a person's is not.
+        dice: dice_ui::DiceTable::new(seeding.unwrap_or(match scripted {
+            true => fio_dice::Seeding::Same,
+            false => fio_dice::Seeding::Fresh,
+        })),
         root,
         next_spawn: None,
         next_stores: None,

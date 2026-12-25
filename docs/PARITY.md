@@ -1412,8 +1412,6 @@ plays as before.
   `!player`; a PathNode of the name comes first, as before.
 * **LogicState** holds 100 keys unless its Capacity says (owner, 23 Dec; Python
   25). A map that gives a Capacity keeps it.
-* **LogicState** picks a whole number at random: `Random` (`key,low,high`, or `key,high` from 1), written and told of as any other
-  write is. Each session draws its own (`IoManager::seed_chance` makes one repeatable). Python had nothing that picked at random.
 * **LogicState**: live keys (`fio-sim::live_values`): `sees:`, `distance:`,
   `ground`, `fits:`, `nearest:`, `prop:`, for `Compare`, `TestValue` and
   `GetValue`, only when no such key is stored.
@@ -1468,6 +1466,19 @@ plays as before.
 * A path or link out of the project is not followed, but for `assets`, `maps`, `cutscenes` and `navigation` themselves.
 * Every console command is in `MAP_MAY` or `USER_ONLY` (`fio-logic/src/commands.rs`). View settings a map changes are
   put back at Stop (`view_hold.rs`).
+
+## Dice and random numbers (Rust only; owner, 2026-12-25)
+
+* `fio-dice` is the engine's own source of chance: a generator that starts from a seed, dice in words, whole and broken random
+  numbers, picks by weight, shuffles and the odds of a roll. Python has none of it; the way dice are written comes from MiniWind.
+* `LogicDice` (`logic_dice`) rolls for a map by its inputs and answers by its outputs; it keeps its last 50 results. A LogicState
+  reads them as `dice:NAME`, `dice:NAME:5` and `dice:NAME:highest|lowest|sum|average|count`.
+* The same tumbling dice are drawn over the game, in the console, in the Dice window and on a GUI (an Image whose picture is `@dice`).
+* Every roll and every random number a map or a person asks for is told in the console, whatever is kept silent about its result.
+  Not told: the engine's own picks (monsters, spread of shots, the level generator, new ids) and a game's code's `random()`.
+* The seed is 1234 unless the Player Start gives another or asks for a fresh one at each Play. Map logic and hand rolls have a run
+  of numbers each, so typing `dice` in the console does not change what the map rolls next. A saved game goes on where it was.
+* Not there: keeping the highest of several dice, and dice that roll again on their best side.
 
 ## Barrels
 

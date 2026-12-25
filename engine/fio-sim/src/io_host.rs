@@ -837,7 +837,8 @@ impl<'a> IoHost for Host<'a> {
     }
 
     /// `_gui_entity_io`'s outputs: one per button and list of the GUIs. And
-    /// a Player Start's, one per key of its `game_keys`.
+    /// a Player Start's, one per key of its `game_keys`; a LogicDice's, one
+    /// per total.
     fn entity_extra_outputs(&self, e: EntityRef) -> Vec<String> {
         let Some(rec) = self.props(e) else {
             return Vec::new();
@@ -845,6 +846,10 @@ impl<'a> IoHost for Host<'a> {
         let keys = crate::game_keys::outputs_of(rec);
         if !keys.is_empty() {
             return keys;
+        }
+        let totals = fio_logic::dice::outputs_of(rec);
+        if !totals.is_empty() {
+            return totals;
         }
         let faces = gui_layouts_of(self.index.object(e), rec);
         let held: Vec<&Map> = faces
@@ -885,6 +890,7 @@ impl<'a> IoHost for Host<'a> {
                 movers: &self.state.movers,
                 portals: None,
                 player: None,
+                rolls: None,
             };
             let lookup = crate::gui::WorldLookup {
                 world: &*self.world,

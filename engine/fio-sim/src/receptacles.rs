@@ -65,7 +65,10 @@ impl Receptacle {
     }
 
     fn free_slot(&self) -> usize {
-        self.slots.iter().position(Option::is_none).unwrap_or(self.slots.len())
+        self.slots
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or(self.slots.len())
     }
 
     fn put(&mut self, slot: usize, h: Handle) {
@@ -86,7 +89,10 @@ pub struct Receptacles {
 
 /// `str(props.get(key, default)).strip().lower()`.
 pub(crate) fn word(p: &Map, key: &str, default: &str) -> String {
-    p.get(key).map_or_else(|| default.to_string(), py_str).trim().to_lowercase()
+    p.get(key)
+        .map_or_else(|| default.to_string(), py_str)
+        .trim()
+        .to_lowercase()
 }
 
 pub(crate) fn any(word: &str) -> bool {
@@ -116,7 +122,11 @@ fn three(p: &Map, key: &str, default: [f64; 3]) -> [f64; 3] {
     let Some(Value::Array(a)) = p.get(key) else {
         return default;
     };
-    match (a.first().and_then(py_float), a.get(1).and_then(py_float), a.get(2).map_or(Some(0.0), py_float)) {
+    match (
+        a.first().and_then(py_float),
+        a.get(1).and_then(py_float),
+        a.get(2).map_or(Some(0.0), py_float),
+    ) {
         (Some(x), Some(y), Some(z)) => [x, y, z],
         _ => default,
     }
@@ -130,9 +140,17 @@ pub fn slot_at(p: &Map, at: DVec3, index: usize) -> DVec3 {
     let off = three(p, "slot_offset", [0.0; 3]);
     let (col, row) = ((index % cols) as f64, (index / cols) as f64);
     let across = (col - (cols as f64 - 1.0) / 2.0) * step[0];
-    let to = [off[0] + across, off[1] + row * step[1], off[2] + row * step[2]];
+    let to = [
+        off[0] + across,
+        off[1] + row * step[1],
+        off[2] + row * step[2],
+    ];
     let turn = three(p, "rotation", [0.0; 3]);
-    let to = if turn == [0.0; 3] { to } else { mat_vec(&qmat(quat_from_rotation(turn)), to) };
+    let to = if turn == [0.0; 3] {
+        to
+    } else {
+        mat_vec(&qmat(quat_from_rotation(turn)), to)
+    };
     DVec3::new(at.x + to[0], at.y + to[1], at.z + to[2])
 }
 
@@ -144,10 +162,21 @@ fn slot_near(p: &Map, at: DVec3, place: DVec3) -> usize {
     let off = three(p, "slot_offset", [0.0; 3]);
     let m = qmat(quat_from_rotation(three(p, "rotation", [0.0; 3])));
     let d = [place.x - at.x, place.y - at.y, place.z - at.z];
-    let local: [f64; 3] = std::array::from_fn(|k| m[0][k] * d[0] + m[1][k] * d[1] + m[2][k] * d[2] - off[k]);
-    let steps = |k: usize| if step[k] == 0.0 { 0.0 } else { local[k] / step[k] };
-    let col = (steps(0) + (cols as f64 - 1.0) / 2.0).round().clamp(0.0, cols as f64 - 1.0) as i64;
-    let row = if step[1] != 0.0 { steps(1) } else { steps(2) }.round().clamp(0.0, MOST_SLOTS as f64) as i64;
+    let local: [f64; 3] =
+        std::array::from_fn(|k| m[0][k] * d[0] + m[1][k] * d[1] + m[2][k] * d[2] - off[k]);
+    let steps = |k: usize| {
+        if step[k] == 0.0 {
+            0.0
+        } else {
+            local[k] / step[k]
+        }
+    };
+    let col = (steps(0) + (cols as f64 - 1.0) / 2.0)
+        .round()
+        .clamp(0.0, cols as f64 - 1.0) as i64;
+    let row = if step[1] != 0.0 { steps(1) } else { steps(2) }
+        .round()
+        .clamp(0.0, MOST_SLOTS as f64) as i64;
     row.saturating_mul(cols).saturating_add(col) as usize
 }
 
@@ -169,13 +198,20 @@ impl Receptacles {
     /// map's that kept what Play did.
     pub(crate) fn of(world: &World) -> Receptacles {
         let t = &world.things;
-        let list: Vec<Receptacle> =
-            (0..t.len()).filter(|&r| t.kinds[r] == Kind::Receptacle).map(|r| Receptacle::of(t.handle(r), &t.props[r])).collect();
-        let mut all = Receptacles { list, ..Default::default() };
+        let list: Vec<Receptacle> = (0..t.len())
+            .filter(|&r| t.kinds[r] == Kind::Receptacle)
+            .map(|r| Receptacle::of(t.handle(r), &t.props[r]))
+            .collect();
+        let mut all = Receptacles {
+            list,
+            ..Default::default()
+        };
         if all.list.is_empty() {
             return all;
         }
-        let away: Vec<usize> = (0..t.len()).filter(|&r| t.kinds[r].is_prop() && is_away(&t.props[r])).collect();
+        let away: Vec<usize> = (0..t.len())
+            .filter(|&r| t.kinds[r].is_prop() && is_away(&t.props[r]))
+            .collect();
         for r in away {
             // In the one with a free slot where it is.
             let found = all.list.iter().enumerate().find_map(|(i, rec)| {
@@ -201,7 +237,10 @@ impl Receptacles {
 
     /// Something outside wrote to `h`.
     pub(crate) fn written(&mut self, world: &World, h: Handle) {
-        if let (Some(r), Some(row)) = (self.list.iter_mut().find(|r| r.thing == h), world.things.row(h)) {
+        if let (Some(r), Some(row)) = (
+            self.list.iter_mut().find(|r| r.thing == h),
+            world.things.row(h),
+        ) {
             r.read(&world.things.props[row]);
         }
     }
@@ -233,7 +272,11 @@ impl Receptacles {
 
     /// What `player`'s prompt says of the receptacle they would put what
     /// they hold into.
-    pub(crate) fn prompt(&self, world: &World, player: &crate::players::PlayerSlot) -> Option<String> {
+    pub(crate) fn prompt(
+        &self,
+        world: &World,
+        player: &crate::players::PlayerSlot,
+    ) -> Option<String> {
         if self.list.is_empty() {
             return None;
         }
@@ -242,7 +285,9 @@ impl Receptacles {
         let (eye, ahead) = crate::pickups::view_of(&player.body);
         let i = self.in_view(world, &category, eye, ahead)?;
         let row = world.things.row(self.list[i].thing)?;
-        let name = world.things.props[row].get("name").map_or_else(|| "shelf".to_string(), py_str);
+        let name = world.things.props[row]
+            .get("name")
+            .map_or_else(|| "shelf".to_string(), py_str);
         Some(format!("[RMB] Put away ({name})"))
     }
 }
@@ -250,7 +295,11 @@ impl Receptacles {
 impl Pickups {
     /// Play stops: a Prop put away can be carried again as it could before
     /// (`TidySession.stop`), if what Play did is kept.
-    pub(crate) fn stop_receptacles(&mut self, world: &mut World, log: &mut crate::writes::WriteLog) {
+    pub(crate) fn stop_receptacles(
+        &mut self,
+        world: &mut World,
+        log: &mut crate::writes::WriteLog,
+    ) {
         for r in std::mem::take(&mut self.receptacles).list {
             for h in r.slots.into_iter().flatten() {
                 Self::carried_again(world, log, h);
@@ -272,17 +321,29 @@ impl Pickups {
 
     /// `consume_drop(prop)`: whether the Prop about to be dropped went into
     /// a receptacle instead.
-    pub(crate) fn stow(&mut self, cx: &mut Cx<'_>, h: Handle, eye: [f64; 3], ahead: [f64; 3]) -> bool {
+    pub(crate) fn stow(
+        &mut self,
+        cx: &mut Cx<'_>,
+        h: Handle,
+        eye: [f64; 3],
+        ahead: [f64; 3],
+    ) -> bool {
         if self.receptacles.is_empty() || self.receptacles.holds(h) {
             return false;
         }
         let Some(category) = cx.props(h).and_then(category) else {
             return false;
         };
-        let Some(i) = self.receptacles.in_view(cx.parts.world, &category, eye, ahead) else {
+        let Some(i) = self
+            .receptacles
+            .in_view(cx.parts.world, &category, eye, ahead)
+        else {
             return false;
         };
-        let (receptacle, slot) = (self.receptacles.list[i].thing, self.receptacles.list[i].free_slot());
+        let (receptacle, slot) = (
+            self.receptacles.list[i].thing,
+            self.receptacles.list[i].free_slot(),
+        );
         self.free_hands(cx, h);
         let things = &cx.parts.world.things;
         let row = things.row(receptacle).expect("in view");
@@ -290,10 +351,14 @@ impl Pickups {
         let turn = things.props[row].get("rotation").cloned();
         cx.parts.writes.set_thing_pos(cx.parts.world, h, at, false);
         self.file_moved(h, at);
-        if let Some(turn) = turn.filter(|t| cx.props(h).and_then(|p| p.get("rotation")) != Some(t)) {
+        if let Some(turn) = turn.filter(|t| cx.props(h).and_then(|p| p.get("rotation")) != Some(t))
+        {
             cx.set(h, "rotation", turn);
         }
-        let before = cx.props(h).and_then(|p| p.get("carry_enabled")).is_some_and(Value::truthy);
+        let before = cx
+            .props(h)
+            .and_then(|p| p.get("carry_enabled"))
+            .is_some_and(Value::truthy);
         cx.set(h, CARRIED_BEFORE, Value::Bool(before));
         cx.set(h, "carry_enabled", Value::Bool(false));
         cx.physics.sync_entity_position(cx.parts.world, h, false);

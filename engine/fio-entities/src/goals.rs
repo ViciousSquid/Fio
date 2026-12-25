@@ -44,14 +44,21 @@ pub(crate) fn classes() -> [EntityClass; 2] {
         ("rotation", fv(&[0.0, 0.0, 0.0])),
         ("disabled", b(false)),
     ]);
-    [("Goal", "goal", goal), ("Receptacle", "receptacle", receptacle)]
-        .map(|(name, token, defaults)| EntityClass::declarative(name, "Thing", Some(token), defaults).placeable(Some("Gameplay")))
+    [
+        ("Goal", "goal", goal),
+        ("Receptacle", "receptacle", receptacle),
+    ]
+    .map(|(name, token, defaults)| {
+        EntityClass::declarative(name, "Thing", Some(token), defaults).placeable(Some("Gameplay"))
+    })
 }
 
 /// Files that lay in Python's `plugins` folder, where they lie now.
 pub fn moved_file(path: &str) -> Option<String> {
     let slashed = path.replace('\\', "/");
-    let at = slashed.find("plugins/").filter(|&at| at == 0 || slashed.as_bytes()[at - 1] == b'/')?;
+    let at = slashed
+        .find("plugins/")
+        .filter(|&at| at == 0 || slashed.as_bytes()[at - 1] == b'/')?;
     let rest = &slashed[at + "plugins/".len()..];
     if rest == "bigworld/assets/bigworldsettings.png" {
         return Some("assets/sprites/bigworldsettings.png".into());
@@ -94,7 +101,11 @@ pub(crate) fn from_tidy(token: String, props: &mut Map) -> String {
     }
     if now == "goal" {
         // As it was: Props put away, all of them unless it says how many.
-        for (key, value) in [("target", "all"), ("counts", "put_away"), ("label", "Tidied")] {
+        for (key, value) in [
+            ("target", "all"),
+            ("counts", "put_away"),
+            ("label", "Tidied"),
+        ] {
             if !props.contains_key(key) {
                 props.insert(key, value.into());
             }
@@ -111,6 +122,12 @@ fn rename(props: &mut Map, from: &str, to: &str) {
     }
     *props = std::mem::take(props)
         .into_iter()
-        .map(|(k, v)| if k == from { (Key::from(to), v) } else { (k, v) })
+        .map(|(k, v)| {
+            if k == from {
+                (Key::from(to), v)
+            } else {
+                (k, v)
+            }
+        })
         .collect();
 }

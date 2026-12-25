@@ -638,7 +638,7 @@ fn stays(world: &World, r: usize) -> bool {
     let t = &world.things;
     match t.kinds[r] {
         PathNode | PlayerStart | BigWorld | Goal | LogicState | LogicRelay | LogicGate
-        | LogicTimer | LogicSpawner | LogicCommand | LogicCamera => true,
+        | LogicTimer | LogicSpawner | LogicCommand | LogicCamera | LogicDice => true,
         Other => t.kind[r].starts_with("logic") || STAYS.contains(&&*t.kind[r]),
         // A cutscene's own actors are its to show.
         _ => t.props[r]
