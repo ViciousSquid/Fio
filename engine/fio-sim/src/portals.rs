@@ -1313,7 +1313,7 @@ impl Portals {
                 bodies: &[],
             };
             if !hole.touches(&[lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]])
-                || Player::box_fits(scene, &ex, lo, hi)
+                || Player::hull_fits(scene, &ex, lo, hi)
             {
                 continue;
             }
@@ -1527,7 +1527,7 @@ impl Portals {
             b,
             mapped,
             half,
-            |lo, hi| Player::box_fits(scene, &ex, lo, hi),
+            |lo, hi| Player::hull_fits(scene, &ex, lo, hi),
             "Player",
         )
     }

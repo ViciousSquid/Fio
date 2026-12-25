@@ -13,7 +13,13 @@ use crate::num::v3;
 pub const SAFE_EXIT_SKIN: f64 = 0.5;
 
 /// `_box_meets_shape(lo, hi, shape, skin)` for a convex shape.
-fn box_meets_shape(lo: &[f64; 3], hi: &[f64; 3], shape: &Shape, skin: f64) -> bool {
+///
+/// `round`: what stands there is a player, who is round to what is turned
+/// (`Player::convex_relax`'s spheres), as wide as the box. The box's own
+/// corners would reach 1.4 times as far across a wall at an angle: a player
+/// that brushed the frame of a turned doorway did not "fit" where they
+/// stood, and came out of its portal a step away.
+fn box_meets_shape(lo: &[f64; 3], hi: &[f64; 3], shape: &Shape, skin: f64, round: bool) -> bool {
     let xs = [lo[0] + skin, hi[0] - skin];
     let ys = [lo[1] + skin, hi[1] - skin];
     let zs = [lo[2] + skin, hi[2] - skin];
@@ -36,7 +42,12 @@ fn box_meets_shape(lo: &[f64; 3], hi: &[f64; 3], shape: &Shape, skin: f64) -> bo
         };
         return bounds_meet(&corners, blo, bhi);
     }
+    let (wide, deep) = (hi[0] - lo[0], hi[2] - lo[2]);
+    let round = round && (wide - deep).abs() < 1e-6;
     for p in &shape.planes {
+        if round && round_clears(p, lo, hi, shape, skin) {
+            return false;
+        }
         let mut least = f64::INFINITY;
         for c in &corners {
             let v = p[0] * c[0] + p[1] * c[1] + p[2] * c[2];
@@ -49,6 +60,27 @@ fn box_meets_shape(lo: &[f64; 3], hi: &[f64; 3], shape: &Shape, skin: f64) -> bo
         }
     }
     true
+}
+
+/// Whether the upright round body that stands in the box is all in front of
+/// the face `p`: its reach across the face is its radius however the face is
+/// turned. (Equal to the box's across a face along the world's axes.)
+fn round_clears(p: &[f64; 4], lo: &[f64; 3], hi: &[f64; 3], shape: &Shape, skin: f64) -> bool {
+    let at = |x: f64, y: f64, z: f64| {
+        let v = match &shape.frame {
+            Some(f) => f.to_shape(x, y, z),
+            None => [x, y, z],
+        };
+        p[0] * v[0] + p[1] * v[1] + p[2] * v[2]
+    };
+    let mid: [f64; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+    let centre = at(mid[0], mid[1], mid[2]);
+    let nx = at(mid[0] + 1.0, mid[1], mid[2]) - centre;
+    let ny = at(mid[0], mid[1] + 1.0, mid[2]) - centre;
+    let nz = at(mid[0], mid[1], mid[2] + 1.0) - centre;
+    let radius = (hi[0] - lo[0]) * 0.5 - skin;
+    let tall = (hi[1] - lo[1]) * 0.5 - skin;
+    centre - radius * (nx * nx + nz * nz).sqrt() - tall * ny.abs() - p[3] >= 0.0
 }
 
 fn bounds_meet(corners: &[[f64; 3]; 8], blo: &[f64; 3], bhi: &[f64; 3]) -> bool {
@@ -68,15 +100,25 @@ fn bounds_meet(corners: &[[f64; 3]; 8], blo: &[f64; 3], bhi: &[f64; 3]) -> bool 
 impl Player {
     /// `LogicPortals._box_fits(lo, hi, holes)`: `true` without a grid.
     pub fn box_fits(scene: &Scene<'_>, ex: &Extras<'_>, lo: [f64; 3], hi: [f64; 3]) -> bool {
+        Self::fits(scene, ex, lo, hi, false)
+    }
+
+    /// [`Self::box_fits`] for the hull of a player, who is round to turned
+    /// walls: clear wherever walking could have put them.
+    pub fn hull_fits(scene: &Scene<'_>, ex: &Extras<'_>, lo: [f64; 3], hi: [f64; 3]) -> bool {
+        Self::fits(scene, ex, lo, hi, true)
+    }
+
+    fn fits(scene: &Scene<'_>, ex: &Extras<'_>, lo: [f64; 3], hi: [f64; 3], round: bool) -> bool {
         let Some(grid) = scene.grid else { return true };
         // (The movers that meet the box are filed in its cells.)
         let moving = Self::unfiled_moving(scene, grid);
-        let fits = Self::box_fits_among(scene, grid, ex, lo, hi, &moving);
+        let fits = Self::box_fits_among(scene, grid, ex, lo, hi, &moving, round);
         debug_assert!(
             !fits
                 || fio_prof::tally::aside(|| {
                     let all = Self::all_moving(scene);
-                    Self::box_fits_among(scene, grid, ex, lo, hi, &all)
+                    Self::box_fits_among(scene, grid, ex, lo, hi, &all, round)
                 }),
             "a mover met the box that is not filed there"
         );
@@ -90,6 +132,7 @@ impl Player {
         lo: [f64; 3],
         hi: [f64; 3],
         moving: &[Collider],
+        round: bool,
     ) -> bool {
         let (vlo, vhi): (Vec3, Vec3) = (v3(lo[0], lo[1], lo[2]), v3(hi[0], hi[1], hi[2]));
         let colliders: Vec<Collider> = grid
@@ -116,7 +159,7 @@ impl Player {
         for c in &g.mesh {
             if c.shape
                 .as_deref()
-                .is_some_and(|s| box_meets_shape(&lo, &hi, s, skin))
+                .is_some_and(|s| box_meets_shape(&lo, &hi, s, skin, round))
             {
                 return false;
             }
@@ -166,9 +209,47 @@ mod tests {
             bounds: None,
             frame: None,
         };
-        assert!(box_meets_shape(&[0.0; 3], &[3.0; 3], &shape, 0.25));
+        assert!(box_meets_shape(&[0.0; 3], &[3.0; 3], &shape, 0.25, false));
         // Resting contact within the skin passes.
-        assert!(!box_meets_shape(&[0.75, 0.0, 0.0], &[3.0; 3], &shape, 0.25));
-        assert!(!box_meets_shape(&[2.0; 3], &[3.0; 3], &shape, 0.0));
+        assert!(!box_meets_shape(
+            &[0.75, 0.0, 0.0],
+            &[3.0; 3],
+            &shape,
+            0.25,
+            false
+        ));
+        assert!(!box_meets_shape(&[2.0; 3], &[3.0; 3], &shape, 0.0, false));
+    }
+
+    /// Across a wall turned 35 degrees the corners of a 50-wide box reach
+    /// 34.8, a player 25; across one along the world's axes both reach 25.
+    #[test]
+    fn a_player_is_round_to_a_turned_wall_only() {
+        let wall = |deg: f64| {
+            let (s, c) = f64::to_radians(deg).sin_cos();
+            Shape {
+                planes: vec![[c, 0.0, -s, 0.0], [-c, 0.0, s, 8.0]],
+                bounds: None,
+                frame: None,
+            }
+        };
+        let meets = |deg: f64, gap: f64, round: bool| {
+            let (s, c) = f64::to_radians(deg).sin_cos();
+            let at = [c * gap, 0.0, -s * gap];
+            let half = [25.0, 50.0, 25.0];
+            box_meets_shape(
+                &std::array::from_fn(|k| at[k] - half[k]),
+                &std::array::from_fn(|k| at[k] + half[k]),
+                &wall(deg),
+                SAFE_EXIT_SKIN,
+                round,
+            )
+        };
+        assert!(meets(35.0, 30.0, false) && !meets(35.0, 30.0, true));
+        assert!(meets(35.0, 24.0, true) && !meets(35.0, 24.6, true));
+        for gap in [0.0, 10.0, 24.0, 24.6, 30.0] {
+            assert_eq!(meets(0.0, gap, false), meets(0.0, gap, true));
+            assert_eq!(meets(90.0, gap, false), meets(90.0, gap, true));
+        }
     }
 }

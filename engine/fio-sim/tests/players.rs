@@ -298,6 +298,69 @@ fn a_key_opens_a_door_for_who_has_it() {
     assert_ne!(door(&s), fio_sim::movers::CLOSED);
 }
 
+/// Two doors, far apart, that are one door: each opens and closes the other
+/// (a portal stands in each). With a player at either, whoever presses, and
+/// whenever, the leaves stay in step, and the second press does nothing.
+#[test]
+fn two_players_at_doors_that_are_one_door() {
+    use fio_sim::movers::{CLOSED, OPEN};
+    let leaf = |name: &str, other: &str, x: i32, side: &str| {
+        let to = |out: &str, input: &str| {
+            format!(
+                r#"{{"output":"{out}","target":"{other}","input":"{input}","parameter":"","delay":0,"fire_once":false}}"#
+            )
+        };
+        format!(
+            r#"{{"name":"{name}","id":"{name}","pos":[{x},60,-120],"size":[92,120,3],"is_door":true,"door_mode":"swing","door_swing_angle":92,"door_swing_side":"{side}","door_speed":140,"open_time":1,"io_connections":[{},{}]}}"#,
+            to("OnOpen", "Open"),
+            to("OnClose", "Close")
+        )
+    };
+    let west = leaf("west", "east", -1500, "Positive");
+    let east = leaf("east", "west", 1500, "Negative");
+    // Who presses at which tick; near enough to reach, out of the leaf's way.
+    for presses in [
+        vec![(0, 0)],
+        vec![(1, 0)],
+        vec![(0, 0), (1, 0)],
+        vec![(0, 0), (1, 1)],
+        vec![(1, 0), (0, 10)],
+        vec![(0, 0), (1, 50), (0, 70)],
+        vec![(0, 0), (1, 130), (0, 131)],
+    ] {
+        let (mut w, mut s) = play(2, &[&west, &east], &[]);
+        put(&mut s, 0, -1590.0, -100.0);
+        put(&mut s, 1, 1590.0, -140.0);
+        run(&mut s, &mut w, 2);
+        let (mut opened, mut was) = (0, CLOSED);
+        for tick in 0..600 {
+            for &(who, when) in &presses {
+                if when == tick {
+                    s.players[who].input.press(Action::Use);
+                }
+            }
+            run(&mut s, &mut w, 1);
+            let d = &s.gameplay.state.movers.doors;
+            assert!(
+                (d[0].progress - d[1].progress).abs() < 0.03,
+                "{presses:?}, tick {tick}: {} and {}",
+                d[0].progress,
+                d[1].progress
+            );
+            if d[0].code == OPEN && was != OPEN {
+                opened += 1;
+            }
+            was = d[0].code;
+        }
+        let d = &s.gameplay.state.movers.doors;
+        assert_eq!((d[0].code, d[1].code), (CLOSED, CLOSED), "{presses:?}");
+        assert!((1..=2).contains(&opened), "{presses:?}: opened {opened}");
+        if presses.iter().all(|p| p.1 < 60) {
+            assert_eq!(opened, 1, "{presses:?}: a second press opens nothing");
+        }
+    }
+}
+
 /// A screen is worked by who aims at it, unlocked by who has its key, and
 /// holds only who zoomed to it.
 #[test]
