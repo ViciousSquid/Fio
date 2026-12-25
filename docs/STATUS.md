@@ -3637,6 +3637,24 @@ picture is the same to the byte either way.
 Found, not mended: that body is never still (Soma); `Garden_Sun` and its like are point lamps of 5,200 to 5,700 units doing a sun's
 work, six faces each; shadows of what stands could be worked out when a map is saved.
 
+## Curved glass (owner, 2026-12-25)
+
+A curve may be shader Glass, and then it is drawn as glass: the winter garden of the unfinished office has its east wall and the
+roof over it as one sweep of glass from the ridge to the floor.
+
+* `kinds.rs`: Glass is the one shader a curve keeps (`CURVE_SHADER`): `refusal` lets it be set, `conflicts` and `strip_from_curve`
+  leave it, so a map that says so is read as it is written. Any other shader, and every behaviour, is taken off a curve as before.
+  The Shader tab shows for a curve of glass (`props.rs` `brush_tabs`).
+* `see_through.rs` `pane`: a glass curve's pane is its own tessellation (`patch_mesh::mesh_of`) in the world, with the normals the
+  curve is drawn with, so what is seen through it bends as the glass turns. A curve is one sheet, so the pane has both its sides
+  and the glass pass's culling shows the one towards the eye. Water and fog are volumes; a curve of either makes no pane, as before.
+* It stops the player like any curve whose Collision is on (`patch.solid`, `fio-physics` `mesh.rs`): nothing new.
+
+Tests: `fio-app/tests/see_through.rs` `a_curve_of_glass_is_a_pane_of_its_surface`, `fio-geometry/tests/hardening.rs`
+`a_curve_may_be_glass_and_nothing_else`. Seen in the 3D view from both sides in Classic, in `--no-window` pictures of the garden.
+Not done: a curve cannot be made glass from the General tab's shader box where that box is not shown for curves, and Advanced was
+not looked at.
+
 ## 512 lights at once (2026-12-25)
 
 The unfinished office has 267 to 294 lights live round the player and the shaders took 128: in the worst direction 9 to 38 lights in

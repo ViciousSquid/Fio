@@ -734,7 +734,11 @@ pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
             BrushTab::Physics => kinds::is_physics(brush),
             BrushTab::Gravity => kinds::is_gravity_volume(brush),
             BrushTab::Section => section,
-            BrushTab::Shader => shader && !(trigger || volume) && !curve,
+            // (A curve's one shader is glass.)
+            BrushTab::Shader => {
+                let glass = shader_name(brush) == kinds::CURVE_SHADER;
+                shader && !(trigger || volume) && (!curve || glass)
+            }
             BrushTab::Appearance => !(trigger || volume),
             BrushTab::Io => {
                 trigger_flag || truthy(brush, "is_mover") || truthy(brush, "is_door") || volume

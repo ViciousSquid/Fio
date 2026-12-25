@@ -420,3 +420,36 @@ fn cache_is_shareable_across_threads() {
     assert_eq!(hits + misses, 40);
     assert!(misses >= 1 && misses <= 4);
 }
+
+/// Curved glass (Rust only): of the shaders a curve may be Glass, and a map
+/// that says so keeps it; any other is taken off it as before.
+#[test]
+fn a_curve_may_be_glass_and_nothing_else() {
+    use fio_geometry::kinds::{self, Kind};
+    let curve = |shader: &str| {
+        let text = format!(
+            r#"{{"name": "c", "shader": "{shader}", "glass_opacity": 0.2, "is_trigger": false,
+                "patch": {{"width": 3, "height": 3, "points": []}}}}"#
+        );
+        match fio_json::parse_bytes(text.as_bytes()).unwrap() {
+            fio_json::Value::Object(m) => m,
+            _ => unreachable!(),
+        }
+    };
+    let mut glass = curve("Glass");
+    assert_eq!(kinds::refusal(&glass, Kind::Shader(Some("Glass"))), None);
+    assert_eq!(
+        kinds::refusal(&glass, Kind::Shader(Some("Water"))),
+        Some(kinds::NOT_CURVE)
+    );
+    assert!(kinds::conflicts(&glass).is_empty());
+    assert!(kinds::strip_from_curve(&mut glass).is_empty());
+    assert_eq!(glass.get("shader").and_then(|v| v.as_str()), Some("Glass"));
+    assert!(glass.get("glass_opacity").is_some());
+    for other in ["Water", "Fog", "Glow"] {
+        let mut c = curve(other);
+        assert!(!kinds::conflicts(&c).is_empty(), "{other}");
+        assert!(!kinds::strip_from_curve(&mut c).is_empty(), "{other}");
+        assert!(c.get("shader").is_none(), "{other}");
+    }
+}
