@@ -3691,7 +3691,7 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
 * **What the lights cost after that** (`FIO_LIGHT_GRID=none`: no cell lists a light, so no light is walked and no shadow read):
   Classic 12.2, 12.4, 12.5 ms against 16.5, 17.1, 17.3, so the lamps and their shadows are 28 % of a Classic frame (39 % by
   balls); Advanced 45.0, 45.5, 45.8 against 69.3, 69.9, 70.9, 35 %. The rest is what a pixel costs with no lamp on it.
-* **Two changes of 2026-12-25 cost more than the audit won; the first is undone, the second is not** (found on the Mac: eight commits built and a
+* **Two changes of 2026-12-25 cost more than the audit won; both are undone** (found on the Mac: eight commits built and a
   frame of each timed, then the head `609c057b` built with each suspect undone; median of 60 frames, three turns, the office's
   start; `bench-patches/` on the branch `agent/bench-m5` has what was undone):
   * *The relief's finer following* (`46dff9da`, `fio_parallax` and its call in `hd_surface`): Advanced 106.8, 106.2, 106.3 ms a
@@ -3701,8 +3701,11 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
     **Taken out** at the owner's word the same day (below, "A relief as fine as its sidecar asks").
   * *Which lamps get a shadow map* (`cfa35f58`, `shadow_maps.rs` `ShadowLight::apart`: by how far the camera is outside the
     lamp's light, where it was by how far off the lamp is): Classic 37.1, 37.0, 37.1 ms at the head and 18.6, 18.8, 18.6 with the
-    choice as it was; Advanced 106 and 82.0, 81.0, 80.1. The office has lamps of 2,000 to 9,000 units of reach, which now go
-    before every lamp near the player.
+    choice as it was; Advanced 106 and 82.0, 81.0, 80.1. The office has lamps of 2,000 to 9,000 units of reach, which went
+    before every lamp near the player. A frame's quickest was 13 ms either way, so it is likely those lamps' maps drawn again
+    most frames and not their lookups; not looked into. **Put back** at the owner's word the same day: the eight nearest the
+    camera get a map, as Python's. What it was for comes back with that: a sun far off that lights a whole room loses its map to
+    eight lamps nearer by, and shines through the walls.
   * With both undone (and the two below): Advanced 33.8, 35.0, 32.8; Classic 18.8, 18.8, 18.6.
   * No difference: the light table's ranking by how far a light shines (`46dff9da`: 105.9, 109.2, 104.4) and frosted glass
     (`39d7916d`, `34cf9abd`: 107.1, 105.2, 105.2; Classic 36.7, 36.9, 36.9).
