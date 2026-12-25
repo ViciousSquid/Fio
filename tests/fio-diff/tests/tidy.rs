@@ -6,6 +6,7 @@
 //! Every tick of the recording: the prompt, what is held, each Prop's place
 //! and whether it can be carried, and every output fired with its value.
 //! What is meant to differ (docs/PARITY.md, "Goals and receptacles"):
+//! a Prop that can be picked up says so, where the goals' line would be;
 //! `OnTidied` is `OnPutAway`; the line shows every goal, and one that is done
 //! for six seconds; an emptied slot is filled before a new one is begun.
 
@@ -86,6 +87,8 @@ fn putting_away_is_pythons_tick_for_tick() {
         tick(&mut s, &mut world, frame);
         let hud = frame.get("hud").and_then(Value::as_str).unwrap().replace("[E]", "[RMB]");
         let hud = if hud.starts_with("Tidied: ") { goals_line(i, &hud) } else { Some(hud) };
+        // (What can be picked up says so here, where Python has the goal.)
+        let hud = hud.filter(|h| s.players.hud.hud_message != "[RMB] Pick up" || h.starts_with('['));
         if let Some(hud) = hud {
             assert_eq!(s.players.hud.hud_message, hud, "tick {i}");
         }
@@ -212,7 +215,7 @@ fn a_goal_counts_its_inputs() {
     );
     let (mut w, mut s) = play(&format!("{relay}, {goal}, {}", thing("logicstate", "after", "", "")));
     s.gameplay.state.outputs = Some(Vec::new());
-    let mut send = |s: &mut PlaySession, w: &mut World, who: &str, input: &str, param: &str| {
+    let send = |s: &mut PlaySession, w: &mut World, who: &str, input: &str, param: &str| {
         s.fire_input(w, who, input, param);
         s.step(w, &Default::default());
         s.step(w, &Default::default());

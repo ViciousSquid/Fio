@@ -2381,7 +2381,7 @@ pub(crate) fn frame_camera(scene: &Scene) -> (Camera, f32) {
 #[cfg(test)]
 pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let scene = Scene::new();
-    let mut settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
+    let settings = fio_app::settings::Settings::load(&root.join("settings.ini"));
     let cam = Camera {
         pos: [0.0, 150.0, 400.0],
         yaw: -std::f32::consts::FRAC_PI_2,
@@ -2976,7 +2976,7 @@ fn main() {
         };
         std::process::exit(code);
     }
-    let mut settings =
+    let settings =
         fio_app::settings::Settings::load(&fio_app::settings::Settings::default_path(&root));
     let (_, fly_speed) = frame_camera(&scene);
     let egui_ctx = egui::Context::default();
