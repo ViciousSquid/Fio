@@ -454,14 +454,14 @@ fn pd_stain(i: PDO, h: Hit) -> vec4<f32> {
     if (h.amount <= 0.0) { discard; }
     return pd_stain(i, h);
 }
-// As the scorch marks': the factor on a gamma-encoded frame, raised to 2.2
-// for the linear one.
+// The factor on a gamma-encoded frame, raised to 2.2 for the linear one. Paint
+// has the surface's light and none of its own: Python's `display_to_scene`
+// here made a factor just past 1 nearly 4, and bright colours glowed.
 @fragment fn stain_fs_hd(i: PDO) -> @location(0) vec4<f32> {
     let h = pd_hit(i);
     if (h.amount <= 0.0) { discard; }
     let c = pd_stain(i, h);
-    let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
-    let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
+    let m = pow(max(c.rgb + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
     return vec4<f32>(m - vec3<f32>(1.0 - c.a), c.a);
 }
 
