@@ -3665,8 +3665,9 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   `FIO_LIGHT_GRID=old` is the grid as it was.
 * **Classic's soft shadow reads its last twelve taps only where the first eight disagree** (`point_shadow`): the eight are the
   corners of the filter's cube, which the others lie between. Where they do not agree, all twenty and the same sum. Of four
-  pictures three are the same to the byte and one differs in 18 pixels of 1,024,000, by 16 of 255 at most. Not yet timed on the
-  Mac. `FIO_SHADOW_TAPS=all` reads all twenty everywhere.
+  pictures three are the same to the byte and one differs in 18 pixels of 1,024,000, by 16 of 255 at most. On the Mac, median of
+  60 frames, three turns: 37.0, 38.1, 36.6 ms with all twenty and 28.7, 29.2, 28.1 with this; with the grid as it was too, 46.9,
+  45.6, 47.9. `FIO_SHADOW_TAPS=all` reads all twenty everywhere.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
   against 48.0 with it in Classic, which is nothing that can be told from the spread.
 
