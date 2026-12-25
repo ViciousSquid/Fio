@@ -33,7 +33,9 @@
 //! (the editor's 3D camera only), `--film FILE` (every second frame of the
 //! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`), `--turn N`
 //! (mouse travel per frame in Play), `--path "x,z;x,z,r;..."` with `--path-log
-//! FILE` (the player walks from place to place: walk_path.rs).
+//! FILE` (the player walks from place to place: walk_path.rs), `--no-window`
+//! with `--view-size WxH` and `--shot x,y,z,yaw,pitch=FILE` (the 3D view drawn
+//! with no window or display, one picture or many: no_window.rs).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -147,6 +149,9 @@ mod nav_show;
 mod nav_ui;
 #[cfg(test)]
 mod nav_ui_tests;
+mod no_window;
+#[cfg(test)]
+mod no_window_tests;
 mod owner;
 mod packages_ui;
 #[cfg(test)]
@@ -2528,6 +2533,9 @@ fn main() {
     let mut cam_at: Option<[f32; 5]> = None;
     let mut hd_preset = fio_app::hd::HdPreset::default();
     let mut bench_size = (1280u32, 720u32);
+    let mut no_window = false;
+    let mut view_size = [1280u32, 800];
+    let mut shots: Vec<no_window::Shot> = Vec::new();
     let mut suite_out: Option<PathBuf> = None;
     let mut suite_frames = 300u32;
     let mut audit_seconds: Option<f64> = None;
@@ -2582,6 +2590,16 @@ fn main() {
                 screenshot = Some(PathBuf::from(
                     args.next().expect("--screenshot needs a path"),
                 ))
+            }
+            "--no-window" => no_window = true,
+            "--view-size" => {
+                let v = args.next().expect("--view-size needs WxH");
+                let (w, h) = v.split_once('x').expect("--view-size needs WxH");
+                view_size = [w.parse().expect("width"), h.parse().expect("height")];
+            }
+            "--shot" => {
+                let shot = args.next().expect("--shot needs x,y,z,yaw,pitch=FILE");
+                shots.push(no_window::Shot::read(&shot).unwrap_or_else(|why| panic!("{why}")));
             }
             "--view-shot" => {
                 view_shot = Some(PathBuf::from(
@@ -2718,6 +2736,19 @@ fn main() {
     }
     if audit_seconds.is_some() || blood_demo.is_some() {
         play = true;
+    }
+    if no_window {
+        max_frames = max_frames.or(Some(no_window::FRAMES));
+        // `--camera` is where the run starts: the first picture is from there.
+        if let Some(file) = view_shot.take() {
+            shots.insert(0, no_window::Shot { at: None, file });
+        }
+        if shots.is_empty() {
+            eprintln!("fio-app: --no-window needs a --shot or a --view-shot");
+            std::process::exit(2);
+        }
+    } else if !shots.is_empty() {
+        eprintln!("fio-app: --shot is for --no-window: ignored");
     }
     // The splash, unless a script runs Fio: some of those have no display.
     let scripted = max_frames.is_some()
@@ -2952,10 +2983,12 @@ fn main() {
     let egui_ctx = egui::Context::default();
     // Always dark, whatever the OS theme.
     egui_ctx.set_theme(egui::ThemePreference::Dark);
-    let mut el = el.unwrap_or_else(|| EventLoop::new().expect("event loop"));
+    let mut el = (!no_window).then(|| el.unwrap_or_else(|| EventLoop::new().expect("event loop")));
     stage(75, "Starting the renderer");
-    el.set_control_flow(ControlFlow::Wait);
-    fio_app::platform::listen();
+    if let Some(el) = &el {
+        el.set_control_flow(ControlFlow::Wait);
+        fio_app::platform::listen();
+    }
     // The Python editor's bundled font, at its [Display] font_size.
     qt::install_fonts(&egui_ctx, &root, settings.font_size);
     // The editor's one look (the same on every platform).
@@ -2982,8 +3015,10 @@ fn main() {
     let sysmon = sysmon_ui::SysMon::from_ini(&settings.read_text());
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     // The sound device, unless FIO_NO_AUDIO is set (headless runs).
-    let mut audio =
-        fio_app::sound::GameAudio::new(&root, std::env::var_os("FIO_NO_AUDIO").is_none());
+    let mut audio = fio_app::sound::GameAudio::new(
+        &root,
+        !no_window && std::env::var_os("FIO_NO_AUDIO").is_none(),
+    );
     audio.set_volumes(
         settings.audio_volume("sound_volume"),
         settings.audio_volume("music_volume"),
@@ -3197,8 +3232,15 @@ fn main() {
             app.open_asked(path);
         }
     }
+    let Some(el) = el.as_mut() else {
+        if let Err(why) = app.run_unseen(&shots, view_size) {
+            eprintln!("fio-app: --no-window: {why}");
+            std::process::exit(1);
+        }
+        return;
+    };
     // (On demand: a plain run would end at once, the splash having ended its own.)
-    winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut el, &mut app)
+    winit::platform::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(el, &mut app)
         .expect("run");
 }
 

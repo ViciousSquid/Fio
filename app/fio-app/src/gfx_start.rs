@@ -103,7 +103,8 @@ type Seat = (wgpu::Surface<'static>, wgpu::SurfaceConfiguration);
 
 pub struct Start {
     card: Receiver<Card>,
-    seat: Sender<Seat>,
+    /// (None: no window to draw to, `--no-window`.)
+    seat: Sender<Option<Seat>>,
     thread: JoinHandle<Option<Gfx>>,
 }
 
@@ -124,8 +125,9 @@ impl Start {
                 load_time("what is drawn with, but for the pipelines", began);
                 first(&gfx.later, renderer, &graphics);
                 gfx.set_renderer(renderer);
-                let (surface, config) = from_main.recv().ok()?;
-                gfx.sit(surface, config);
+                if let Some((surface, config)) = from_main.recv().ok()? {
+                    gfx.sit(surface, config);
+                }
                 Some(gfx)
             })
             .ok()?;
@@ -141,7 +143,7 @@ impl Start {
             return None;
         }
         let config = card.configure(&surface, window);
-        self.seat.send((surface, config)).ok()?;
+        self.seat.send(Some((surface, config))).ok()?;
         self.thread.join().ok()?
     }
 }
@@ -152,6 +154,18 @@ pub fn finish(start: Option<Start>, window: &Arc<Window>) -> Result<Gfx, String>
     match start.and_then(|s| s.finish(window)) {
         Some(gfx) => Ok(gfx),
         None => Gfx::new(window.clone()),
+    }
+}
+
+/// The renderer with no window: it draws to its own targets only.
+pub fn finish_unseen(start: Option<Start>) -> Result<Gfx, String> {
+    let begun = start.and_then(|s| {
+        s.seat.send(None).ok()?;
+        s.thread.join().ok()?
+    });
+    match begun {
+        Some(gfx) => Ok(gfx),
+        None => Card::open(wgpu::Instance::default(), None).map(Gfx::make),
     }
 }
 

@@ -789,6 +789,12 @@ impl HdEnv {
         self.openness.unwrap_or(1.0)
     }
 
+    /// The view is somewhere else at once: its openness is measured there,
+    /// not eased to from the place before.
+    pub fn look_afresh(&mut self) {
+        self.openness = None;
+    }
+
     /// Whether the exposure is still easing toward the openness measured.
     pub fn easing(&self) -> bool {
         self.openness.is_some_and(|o| o != self.openness_target)

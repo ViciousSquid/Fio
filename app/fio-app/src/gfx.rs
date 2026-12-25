@@ -3610,6 +3610,14 @@ impl Gfx {
         self.hd_exposure = fio_app::hd::final_exposure(base, self.look.exposure_ev);
     }
 
+    /// The camera has been put somewhere else (`--shot`): nothing eases from
+    /// what it saw before.
+    pub(crate) fn look_afresh(&mut self) {
+        if let Some(a) = self.advanced.as_mut() {
+            a.env.look_afresh();
+        }
+    }
+
     /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
     /// Overlay are Classic's (`render_scene`: `environment and not look`).
     fn shows_hd(&self) -> bool {

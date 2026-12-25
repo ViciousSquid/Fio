@@ -113,12 +113,17 @@ fails under platform-libm by design.
   ```
   Also takes `FIO_PROF_DEPTH`, `FIO_PREWARM`, `FIO_MAP` and
   `RAYON_NUM_THREADS`.
-* **Seeing the real app headless:**
+* **Pictures with no window (use this for every screenshot):**
+  ```bash
+  fio-app --no-window --map maps/X.json --play --renderer Advanced \
+    --shot 0,92,0,90,-5=a.png --shot 200,92,0,180,0=b.png [--frames 8] [--view-size 1280x800]
+  ```
+  No window, no display, no Dock icon, no sound; the map is loaded once for all the `--shot`s. The 3D view only.
+  `--camera` with `--view-shot FILE` takes one. `--console`, `--play-console` and `--path` work too (`no_window.rs`).
+* **Seeing the editor round it** needs a display:
   ```bash
   xvfb-run -a -s "-screen 0 1280x800x24" target/debug/fio-app --map maps/X.json [--play] --frames 40 --screenshot out.ppm
   ```
-  `--view-shot` captures the 3D view only. `--renderer Classic|Advanced`,
-  `--console`, `--play-console` and `--camera` also exist.
 
 ## Crates (short)
 
