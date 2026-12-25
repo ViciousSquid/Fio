@@ -18,6 +18,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `game_keys` | string | absent | *New in 4.0.* On the primary start only: **Game keys**, the keys this world gives its game (see [below](#game-keys)). |
 | `death_screen` | bool | `true` | *New in 4.0.* On the primary start only: **Death screen**, whether Fio's is shown (see [below](#the-death-screen)). |
 | `death_title`, `death_line` | string | absent | *New in 4.0.* On the primary start only: the death screen's words. Empty: Fio's own. |
+| `friendly_fire` | bool | `false` | *New in 4.0.* On the primary start only: **Players hurt each other**, whether one player's shots and explosions hurt the other in split screen. Off, they do no harm. It can be changed while playing: `set Start friendly_fire true`. |
 | `random_seed` | string | absent | *New in 4.0.* On the primary start only: **Random seed**, what this world's [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) rolls come from, so that every Play rolls the same. Empty: each Play is different. |
 | `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 

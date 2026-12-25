@@ -1,0 +1,9716 @@
+{
+ "version": 5,
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "69d774f1-af91-5272-91f8-e0024208e75b",
+   "name": "Ground",
+   "pos": [
+    0.0,
+    -32.0,
+    0.0
+   ],
+   "size": [
+    6400.0,
+    64.0,
+    4000.0
+   ],
+   "textures": {
+    "north": "cobblestone.jpg",
+    "south": "cobblestone.jpg",
+    "east": "cobblestone.jpg",
+    "west": "cobblestone.jpg",
+    "top": "cobblestone.jpg",
+    "down": "cobblestone.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     50.0,
+     0.5
+    ],
+    "south": [
+     50.0,
+     0.5
+    ],
+    "east": [
+     31.25,
+     0.5
+    ],
+    "west": [
+     31.25,
+     0.5
+    ],
+    "top": [
+     50.0,
+     31.25
+    ],
+    "down": [
+     50.0,
+     31.25
+    ]
+   }
+  },
+  {
+   "id": "eb9ff268-cb51-5b9c-968a-5bb0504827c5",
+   "name": "Wall N",
+   "pos": [
+    0.0,
+    256.0,
+    2032.0
+   ],
+   "size": [
+    6528.0,
+    512.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     51.0,
+     4.0
+    ],
+    "south": [
+     51.0,
+     4.0
+    ],
+    "east": [
+     0.5,
+     4.0
+    ],
+    "west": [
+     0.5,
+     4.0
+    ],
+    "top": [
+     51.0,
+     0.5
+    ],
+    "down": [
+     51.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "540b455a-22a3-5bf2-85f9-3666191f26f1",
+   "name": "Wall S",
+   "pos": [
+    0.0,
+    256.0,
+    -2032.0
+   ],
+   "size": [
+    6528.0,
+    512.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     51.0,
+     4.0
+    ],
+    "south": [
+     51.0,
+     4.0
+    ],
+    "east": [
+     0.5,
+     4.0
+    ],
+    "west": [
+     0.5,
+     4.0
+    ],
+    "top": [
+     51.0,
+     0.5
+    ],
+    "down": [
+     51.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "e17c0535-d845-52a3-8e22-65892c0245a9",
+   "name": "Wall E",
+   "pos": [
+    3232.0,
+    256.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    512.0,
+    4000.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.5,
+     4.0
+    ],
+    "south": [
+     0.5,
+     4.0
+    ],
+    "east": [
+     31.25,
+     4.0
+    ],
+    "west": [
+     31.25,
+     4.0
+    ],
+    "top": [
+     0.5,
+     31.25
+    ],
+    "down": [
+     0.5,
+     31.25
+    ]
+   }
+  },
+  {
+   "id": "b0dde69b-4936-5ef1-acf9-038edfafefc2",
+   "name": "Wall W",
+   "pos": [
+    -3232.0,
+    256.0,
+    0.0
+   ],
+   "size": [
+    64.0,
+    512.0,
+    4000.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.5,
+     4.0
+    ],
+    "south": [
+     0.5,
+     4.0
+    ],
+    "east": [
+     31.25,
+     4.0
+    ],
+    "west": [
+     31.25,
+     4.0
+    ],
+    "top": [
+     0.5,
+     31.25
+    ],
+    "down": [
+     0.5,
+     31.25
+    ]
+   }
+  },
+  {
+   "id": "7d619505-bf87-53f7-8d6b-6c1966ad0c63",
+   "name": "WallWalk N",
+   "pos": [
+    0.0,
+    240.0,
+    1872.0
+   ],
+   "size": [
+    3200.0,
+    32.0,
+    256.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     25.0,
+     0.25
+    ],
+    "south": [
+     25.0,
+     0.25
+    ],
+    "east": [
+     2.0,
+     0.25
+    ],
+    "west": [
+     2.0,
+     0.25
+    ],
+    "top": [
+     25.0,
+     2.0
+    ],
+    "down": [
+     25.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "ee59f588-ae8f-5133-ad3b-f856cbb2749a",
+   "name": "WallWalk N Support",
+   "pos": [
+    0.0,
+    112.0,
+    1968.0
+   ],
+   "size": [
+    3200.0,
+    224.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     25.0,
+     1.75
+    ],
+    "south": [
+     25.0,
+     1.75
+    ],
+    "east": [
+     0.5,
+     1.75
+    ],
+    "west": [
+     0.5,
+     1.75
+    ],
+    "top": [
+     25.0,
+     0.5
+    ],
+    "down": [
+     25.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "037613dd-01f0-5bbc-8ad6-a92e6a5d8e55",
+   "name": "WallStair NW step1",
+   "pos": [
+    -2158.0,
+    0.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "e196061b-0fcc-5c69-823a-c3d17bdc2bd1",
+   "name": "WallStair NW step2",
+   "pos": [
+    -2122.0,
+    16.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "c6058b52-04c3-551d-98b4-884679264a7d",
+   "name": "WallStair NW step3",
+   "pos": [
+    -2086.0,
+    32.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "10134a72-9571-5ff7-8020-7d226afecddd",
+   "name": "WallStair NW step4",
+   "pos": [
+    -2050.0,
+    48.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "c07b3b53-4087-5469-adaf-04bbe0f3d656",
+   "name": "WallStair NW step5",
+   "pos": [
+    -2014.0,
+    64.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "b3cf411d-064d-5b04-b17d-73e2eef44960",
+   "name": "WallStair NW step6",
+   "pos": [
+    -1978.0,
+    80.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "303113a7-1fbc-55c9-90b0-a1893e45325c",
+   "name": "WallStair NW step7",
+   "pos": [
+    -1942.0,
+    96.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "2d2eb273-7df2-5b1f-941c-9d2135f817da",
+   "name": "WallStair NW step8",
+   "pos": [
+    -1906.0,
+    112.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "eae0f6ef-84e8-533c-8431-456aad468dcf",
+   "name": "WallStair NW step9",
+   "pos": [
+    -1870.0,
+    128.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "e301d334-11bd-5fbf-9da6-8cc81bcd1152",
+   "name": "WallStair NW step10",
+   "pos": [
+    -1834.0,
+    144.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "7238e125-a69d-55ce-8a4e-04369cd3c611",
+   "name": "WallStair NW step11",
+   "pos": [
+    -1798.0,
+    160.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "0e9a3f0b-75f4-5e5c-b480-1572ef160438",
+   "name": "WallStair NW step12",
+   "pos": [
+    -1762.0,
+    176.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "3545b25c-fb5c-5381-a4c6-2c3a3e8e0fd0",
+   "name": "WallStair NW step13",
+   "pos": [
+    -1726.0,
+    192.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "3ad338d2-d2ce-5f8a-99ef-c27a089119bc",
+   "name": "WallStair NW step14",
+   "pos": [
+    -1690.0,
+    208.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5e55ced7-5fe3-5911-a5a6-e1c4cbb6a939",
+   "name": "WallStair NW step15",
+   "pos": [
+    -1654.0,
+    224.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "7bc9f0a3-4d3f-5902-82dd-5ba7197fa01a",
+   "name": "WallStair NW step16",
+   "pos": [
+    -1618.0,
+    240.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "25a3d59e-becd-5755-9703-947eb812bcd0",
+   "name": "WallStair NE step1",
+   "pos": [
+    2158.0,
+    0.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "50810992-bbdc-5a53-acbc-c52e17caa325",
+   "name": "WallStair NE step2",
+   "pos": [
+    2122.0,
+    16.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5c8e7b41-1b7e-5d28-92aa-0a3abf7eae8c",
+   "name": "WallStair NE step3",
+   "pos": [
+    2086.0,
+    32.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "27d21e6f-0210-526c-ab80-ae643cb04856",
+   "name": "WallStair NE step4",
+   "pos": [
+    2050.0,
+    48.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "7bdf432a-5937-50c0-b4ad-9dbec19c4921",
+   "name": "WallStair NE step5",
+   "pos": [
+    2014.0,
+    64.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "38532abb-5964-5665-8343-c27f7d0d8c85",
+   "name": "WallStair NE step6",
+   "pos": [
+    1978.0,
+    80.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "76bd8b83-4495-5911-be4f-27bb035197bd",
+   "name": "WallStair NE step7",
+   "pos": [
+    1942.0,
+    96.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "42e88cf6-e0b1-5af0-8676-17e5374a2eb2",
+   "name": "WallStair NE step8",
+   "pos": [
+    1906.0,
+    112.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5220a2dd-a435-52c7-9fef-855cb05e01a6",
+   "name": "WallStair NE step9",
+   "pos": [
+    1870.0,
+    128.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "dbb61e63-2a64-5838-8070-790b456775c6",
+   "name": "WallStair NE step10",
+   "pos": [
+    1834.0,
+    144.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "aa2951e9-7b74-53a5-a2ae-af8e3fd39d8f",
+   "name": "WallStair NE step11",
+   "pos": [
+    1798.0,
+    160.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "02c7b844-d174-512b-aa5a-29906d582ab3",
+   "name": "WallStair NE step12",
+   "pos": [
+    1762.0,
+    176.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "e4adaefa-f45e-58ac-87e0-67c79c695349",
+   "name": "WallStair NE step13",
+   "pos": [
+    1726.0,
+    192.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "a6ef3df1-f137-529b-85ea-1c822cf63ecb",
+   "name": "WallStair NE step14",
+   "pos": [
+    1690.0,
+    208.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5f06d32c-9fd7-5272-bcb0-5b6ea51fc208",
+   "name": "WallStair NE step15",
+   "pos": [
+    1654.0,
+    224.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "0139eb3a-d557-5b77-be46-d8a27033e548",
+   "name": "WallStair NE step16",
+   "pos": [
+    1618.0,
+    240.0,
+    1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "05064df5-4cad-56e7-a00e-eeba77b29726",
+   "name": "WallWalk S",
+   "pos": [
+    0.0,
+    240.0,
+    -1872.0
+   ],
+   "size": [
+    3200.0,
+    32.0,
+    256.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     25.0,
+     0.25
+    ],
+    "south": [
+     25.0,
+     0.25
+    ],
+    "east": [
+     2.0,
+     0.25
+    ],
+    "west": [
+     2.0,
+     0.25
+    ],
+    "top": [
+     25.0,
+     2.0
+    ],
+    "down": [
+     25.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "c419a135-b915-5849-a171-7d43dbb4ba50",
+   "name": "WallWalk S Support",
+   "pos": [
+    0.0,
+    112.0,
+    -1968.0
+   ],
+   "size": [
+    3200.0,
+    224.0,
+    64.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     25.0,
+     1.75
+    ],
+    "south": [
+     25.0,
+     1.75
+    ],
+    "east": [
+     0.5,
+     1.75
+    ],
+    "west": [
+     0.5,
+     1.75
+    ],
+    "top": [
+     25.0,
+     0.5
+    ],
+    "down": [
+     25.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "06e110a3-bbdf-5791-9c4e-f544f0750649",
+   "name": "WallStair SW step1",
+   "pos": [
+    -2158.0,
+    0.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "501598e7-0c15-5a53-8ddd-092460f4db24",
+   "name": "WallStair SW step2",
+   "pos": [
+    -2122.0,
+    16.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "d083abd7-7165-5aed-bcfe-529f66c68369",
+   "name": "WallStair SW step3",
+   "pos": [
+    -2086.0,
+    32.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "de806692-32a7-5314-8107-85839cb1eed7",
+   "name": "WallStair SW step4",
+   "pos": [
+    -2050.0,
+    48.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "2a497d58-6355-57ea-8740-19a322d61557",
+   "name": "WallStair SW step5",
+   "pos": [
+    -2014.0,
+    64.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "403d691b-3988-5ca2-b1eb-8b0caa3ef769",
+   "name": "WallStair SW step6",
+   "pos": [
+    -1978.0,
+    80.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "0b8093ce-82e8-5830-95a8-c554e1d2f5e8",
+   "name": "WallStair SW step7",
+   "pos": [
+    -1942.0,
+    96.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "6ee11990-43e3-567f-a69f-6e4057bc559c",
+   "name": "WallStair SW step8",
+   "pos": [
+    -1906.0,
+    112.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "33d92701-5873-52c5-8143-5bb58e6ca06b",
+   "name": "WallStair SW step9",
+   "pos": [
+    -1870.0,
+    128.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "c181a738-3afe-55d3-a87c-307b85b25b53",
+   "name": "WallStair SW step10",
+   "pos": [
+    -1834.0,
+    144.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "67b8cb70-fd33-5cf5-b9d7-e5f643d27c38",
+   "name": "WallStair SW step11",
+   "pos": [
+    -1798.0,
+    160.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "b9c614da-f4ce-54c9-b1bb-f7cfdc7c1c96",
+   "name": "WallStair SW step12",
+   "pos": [
+    -1762.0,
+    176.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "0244dc8d-8f12-598e-bbe5-036b6ac4e04b",
+   "name": "WallStair SW step13",
+   "pos": [
+    -1726.0,
+    192.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "944d621c-bd19-5ddc-b8b7-5f0f83f7c68b",
+   "name": "WallStair SW step14",
+   "pos": [
+    -1690.0,
+    208.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "de6b1ed8-7d5a-51ad-bfb3-beece705a4d6",
+   "name": "WallStair SW step15",
+   "pos": [
+    -1654.0,
+    224.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "d5031928-82e2-525b-9bc4-09896be6deac",
+   "name": "WallStair SW step16",
+   "pos": [
+    -1618.0,
+    240.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "e50ade8e-9e56-5e44-8efe-2319300745ae",
+   "name": "WallStair SE step1",
+   "pos": [
+    2158.0,
+    0.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "2423e287-f70f-5a39-8dac-7df2ea9edef6",
+   "name": "WallStair SE step2",
+   "pos": [
+    2122.0,
+    16.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "428f6ce9-c5ab-595d-9fc4-1e7bd5da6669",
+   "name": "WallStair SE step3",
+   "pos": [
+    2086.0,
+    32.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "2013ab98-0265-54ad-9136-5299aa2becf7",
+   "name": "WallStair SE step4",
+   "pos": [
+    2050.0,
+    48.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "3fd309aa-4a5a-556d-abb2-8393e68e1f02",
+   "name": "WallStair SE step5",
+   "pos": [
+    2014.0,
+    64.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "06807726-ff56-5967-91d9-14f5bfbc12e1",
+   "name": "WallStair SE step6",
+   "pos": [
+    1978.0,
+    80.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5258b973-1c66-5b21-b8fd-9e564824128e",
+   "name": "WallStair SE step7",
+   "pos": [
+    1942.0,
+    96.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "8bcf548d-c9df-5b6a-96d1-bcc4eeac82cb",
+   "name": "WallStair SE step8",
+   "pos": [
+    1906.0,
+    112.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "17038361-b1f3-564d-83ef-b9de446ee8f9",
+   "name": "WallStair SE step9",
+   "pos": [
+    1870.0,
+    128.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "5d06d6d5-c665-5641-842b-81e30ea3babc",
+   "name": "WallStair SE step10",
+   "pos": [
+    1834.0,
+    144.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "f0c069ec-884c-52c4-ad5b-c55a087b4759",
+   "name": "WallStair SE step11",
+   "pos": [
+    1798.0,
+    160.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "a558c50b-a717-5baf-b1d8-3326c998cb04",
+   "name": "WallStair SE step12",
+   "pos": [
+    1762.0,
+    176.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "139cc515-8c2e-54f1-87c2-27ac9641d777",
+   "name": "WallStair SE step13",
+   "pos": [
+    1726.0,
+    192.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "13dc92db-8304-5670-866b-b7689dd81e39",
+   "name": "WallStair SE step14",
+   "pos": [
+    1690.0,
+    208.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "639fb56c-4cca-551c-9f7c-9e35e7fdff24",
+   "name": "WallStair SE step15",
+   "pos": [
+    1654.0,
+    224.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "c99b9549-e2b4-5f2c-980e-e25976adb820",
+   "name": "WallStair SE step16",
+   "pos": [
+    1618.0,
+    240.0,
+    -1872.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    192.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.5,
+     0.25
+    ],
+    "west": [
+     1.5,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.5
+    ],
+    "down": [
+     0.28125,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "8b988826-0a18-5d3c-b339-44d88334b495",
+   "name": "red Keep Front L",
+   "pos": [
+    -1888.0,
+    256.0,
+    -320.0
+   ],
+   "size": [
+    48.0,
+    512.0,
+    384.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     4.0
+    ],
+    "south": [
+     0.375,
+     4.0
+    ],
+    "east": [
+     3.0,
+     4.0
+    ],
+    "west": [
+     3.0,
+     4.0
+    ],
+    "top": [
+     0.375,
+     3.0
+    ],
+    "down": [
+     0.375,
+     3.0
+    ]
+   }
+  },
+  {
+   "id": "6ea27fb7-c1c0-5949-a5ce-37d4febf5aee",
+   "name": "red Keep Front R",
+   "pos": [
+    -1888.0,
+    256.0,
+    320.0
+   ],
+   "size": [
+    48.0,
+    512.0,
+    384.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     4.0
+    ],
+    "south": [
+     0.375,
+     4.0
+    ],
+    "east": [
+     3.0,
+     4.0
+    ],
+    "west": [
+     3.0,
+     4.0
+    ],
+    "top": [
+     0.375,
+     3.0
+    ],
+    "down": [
+     0.375,
+     3.0
+    ]
+   }
+  },
+  {
+   "id": "f56ef330-e6d0-54bb-9501-6c058f9401fc",
+   "name": "red Keep Front Top",
+   "pos": [
+    -1888.0,
+    352.0,
+    0.0
+   ],
+   "size": [
+    48.0,
+    320.0,
+    256.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     2.5
+    ],
+    "south": [
+     0.375,
+     2.5
+    ],
+    "east": [
+     2.0,
+     2.5
+    ],
+    "west": [
+     2.0,
+     2.5
+    ],
+    "top": [
+     0.375,
+     2.0
+    ],
+    "down": [
+     0.375,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "21d7220c-8e6b-5075-9a86-3edfc18b8ec9",
+   "name": "red Keep North",
+   "pos": [
+    -2400.0,
+    256.0,
+    512.0
+   ],
+   "size": [
+    1024.0,
+    512.0,
+    48.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     8.0,
+     4.0
+    ],
+    "south": [
+     8.0,
+     4.0
+    ],
+    "east": [
+     0.375,
+     4.0
+    ],
+    "west": [
+     0.375,
+     4.0
+    ],
+    "top": [
+     8.0,
+     0.375
+    ],
+    "down": [
+     8.0,
+     0.375
+    ]
+   }
+  },
+  {
+   "id": "08f040a9-3f3c-52e8-817f-5c039cd41a9d",
+   "name": "red Keep South",
+   "pos": [
+    -2400.0,
+    256.0,
+    -512.0
+   ],
+   "size": [
+    1024.0,
+    512.0,
+    48.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     8.0,
+     4.0
+    ],
+    "south": [
+     8.0,
+     4.0
+    ],
+    "east": [
+     0.375,
+     4.0
+    ],
+    "west": [
+     0.375,
+     4.0
+    ],
+    "top": [
+     8.0,
+     0.375
+    ],
+    "down": [
+     8.0,
+     0.375
+    ]
+   }
+  },
+  {
+   "id": "0af5de1d-0a57-56b5-92df-886791078cad",
+   "name": "red Keep Upper",
+   "pos": [
+    -2736.0,
+    240.0,
+    0.0
+   ],
+   "size": [
+    352.0,
+    32.0,
+    976.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     2.75,
+     0.25
+    ],
+    "south": [
+     2.75,
+     0.25
+    ],
+    "east": [
+     7.625,
+     0.25
+    ],
+    "west": [
+     7.625,
+     0.25
+    ],
+    "top": [
+     2.75,
+     7.625
+    ],
+    "down": [
+     2.75,
+     7.625
+    ]
+   }
+  },
+  {
+   "id": "25c8b345-3685-5054-b4c6-69580d4045ed",
+   "name": "red Keep Stair step1",
+   "pos": [
+    -2002.0,
+    0.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "e71749c9-cb3f-5926-a902-0b7be600d056",
+   "name": "red Keep Stair step2",
+   "pos": [
+    -2038.0,
+    16.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "b8b97b72-e8f2-5871-8302-7f72985149aa",
+   "name": "red Keep Stair step3",
+   "pos": [
+    -2074.0,
+    32.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "d6cdc735-4ef6-5b10-8f4d-f7b4e6d07faa",
+   "name": "red Keep Stair step4",
+   "pos": [
+    -2110.0,
+    48.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "c213cb23-b418-5412-8ddf-664a4624d310",
+   "name": "red Keep Stair step5",
+   "pos": [
+    -2146.0,
+    64.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "626c86e7-cceb-5f02-94b0-92e8edd59fa7",
+   "name": "red Keep Stair step6",
+   "pos": [
+    -2182.0,
+    80.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "3a109858-d792-57f1-91d4-9edef8430801",
+   "name": "red Keep Stair step7",
+   "pos": [
+    -2218.0,
+    96.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a4f96c05-d43f-5310-b0ba-7c7a007d1101",
+   "name": "red Keep Stair step8",
+   "pos": [
+    -2254.0,
+    112.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "1cf770ee-aae7-50e7-96d2-1ac08271f92b",
+   "name": "red Keep Stair step9",
+   "pos": [
+    -2290.0,
+    128.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "1258a18a-1a0a-550b-9fb0-b073686d9e4e",
+   "name": "red Keep Stair step10",
+   "pos": [
+    -2326.0,
+    144.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "ab77f4c4-b6fc-5221-97a1-ec490737b069",
+   "name": "red Keep Stair step11",
+   "pos": [
+    -2362.0,
+    160.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "9ae5d368-857d-5ba0-b5a4-eabc6cf2d117",
+   "name": "red Keep Stair step12",
+   "pos": [
+    -2398.0,
+    176.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "7c00dd09-8d38-5dc0-a3a3-ed9ad3d0ffec",
+   "name": "red Keep Stair step13",
+   "pos": [
+    -2434.0,
+    192.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "969cdaf1-aebb-57df-9974-6c936baab545",
+   "name": "red Keep Stair step14",
+   "pos": [
+    -2470.0,
+    208.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "eade2383-f57b-5b07-8378-dde4336a5465",
+   "name": "red Keep Stair step15",
+   "pos": [
+    -2506.0,
+    224.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a0e54846-217c-5f31-aded-883cda09491b",
+   "name": "red Keep Stair step16",
+   "pos": [
+    -2542.0,
+    240.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "76e4375e-a099-5788-85a2-61423cbb8b3d",
+   "name": "red Keep Window",
+   "pos": [
+    -2912.0,
+    384.0,
+    0.0
+   ],
+   "size": [
+    48.0,
+    64.0,
+    256.0
+   ],
+   "textures": {
+    "north": "grate01_256.jpg",
+    "south": "grate01_256.jpg",
+    "east": "grate01_256.jpg",
+    "west": "grate01_256.jpg",
+    "top": "grate01_256.jpg",
+    "down": "grate01_256.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     0.5
+    ],
+    "south": [
+     0.375,
+     0.5
+    ],
+    "east": [
+     2.0,
+     0.5
+    ],
+    "west": [
+     2.0,
+     0.5
+    ],
+    "top": [
+     0.375,
+     2.0
+    ],
+    "down": [
+     0.375,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "c9389394-448b-534b-9450-e61089b15a59",
+   "name": "blue Keep Front L",
+   "pos": [
+    1888.0,
+    256.0,
+    -320.0
+   ],
+   "size": [
+    48.0,
+    512.0,
+    384.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     4.0
+    ],
+    "south": [
+     0.375,
+     4.0
+    ],
+    "east": [
+     3.0,
+     4.0
+    ],
+    "west": [
+     3.0,
+     4.0
+    ],
+    "top": [
+     0.375,
+     3.0
+    ],
+    "down": [
+     0.375,
+     3.0
+    ]
+   }
+  },
+  {
+   "id": "c2651c95-1bb4-57f9-83c7-6f0634d37eec",
+   "name": "blue Keep Front R",
+   "pos": [
+    1888.0,
+    256.0,
+    320.0
+   ],
+   "size": [
+    48.0,
+    512.0,
+    384.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     4.0
+    ],
+    "south": [
+     0.375,
+     4.0
+    ],
+    "east": [
+     3.0,
+     4.0
+    ],
+    "west": [
+     3.0,
+     4.0
+    ],
+    "top": [
+     0.375,
+     3.0
+    ],
+    "down": [
+     0.375,
+     3.0
+    ]
+   }
+  },
+  {
+   "id": "53253ca5-5945-59b1-8700-42a9d576b9c5",
+   "name": "blue Keep Front Top",
+   "pos": [
+    1888.0,
+    352.0,
+    0.0
+   ],
+   "size": [
+    48.0,
+    320.0,
+    256.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     2.5
+    ],
+    "south": [
+     0.375,
+     2.5
+    ],
+    "east": [
+     2.0,
+     2.5
+    ],
+    "west": [
+     2.0,
+     2.5
+    ],
+    "top": [
+     0.375,
+     2.0
+    ],
+    "down": [
+     0.375,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "d12b5840-5cae-508d-bad1-204891240c6d",
+   "name": "blue Keep North",
+   "pos": [
+    2400.0,
+    256.0,
+    512.0
+   ],
+   "size": [
+    1024.0,
+    512.0,
+    48.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     8.0,
+     4.0
+    ],
+    "south": [
+     8.0,
+     4.0
+    ],
+    "east": [
+     0.375,
+     4.0
+    ],
+    "west": [
+     0.375,
+     4.0
+    ],
+    "top": [
+     8.0,
+     0.375
+    ],
+    "down": [
+     8.0,
+     0.375
+    ]
+   }
+  },
+  {
+   "id": "62597a35-fd26-5cf9-ad0e-89700c0402c7",
+   "name": "blue Keep South",
+   "pos": [
+    2400.0,
+    256.0,
+    -512.0
+   ],
+   "size": [
+    1024.0,
+    512.0,
+    48.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     8.0,
+     4.0
+    ],
+    "south": [
+     8.0,
+     4.0
+    ],
+    "east": [
+     0.375,
+     4.0
+    ],
+    "west": [
+     0.375,
+     4.0
+    ],
+    "top": [
+     8.0,
+     0.375
+    ],
+    "down": [
+     8.0,
+     0.375
+    ]
+   }
+  },
+  {
+   "id": "2bc9eb61-102d-58f1-8104-96a7dc8d32ec",
+   "name": "blue Keep Upper",
+   "pos": [
+    2736.0,
+    240.0,
+    0.0
+   ],
+   "size": [
+    352.0,
+    32.0,
+    976.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     2.75,
+     0.25
+    ],
+    "south": [
+     2.75,
+     0.25
+    ],
+    "east": [
+     7.625,
+     0.25
+    ],
+    "west": [
+     7.625,
+     0.25
+    ],
+    "top": [
+     2.75,
+     7.625
+    ],
+    "down": [
+     2.75,
+     7.625
+    ]
+   }
+  },
+  {
+   "id": "973c9517-4c84-5da3-982a-9c8314e3961a",
+   "name": "blue Keep Stair step1",
+   "pos": [
+    2002.0,
+    0.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "efeb2b0e-bf2a-5d66-acf8-06bbcb769dbd",
+   "name": "blue Keep Stair step2",
+   "pos": [
+    2038.0,
+    16.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "8bb85561-81e1-56b9-8c88-3b3443a551a5",
+   "name": "blue Keep Stair step3",
+   "pos": [
+    2074.0,
+    32.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "1b9675c9-780d-5150-8148-465b801435c4",
+   "name": "blue Keep Stair step4",
+   "pos": [
+    2110.0,
+    48.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "3f349b44-795a-5478-b428-09e4324fa34a",
+   "name": "blue Keep Stair step5",
+   "pos": [
+    2146.0,
+    64.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "d08335e3-62c9-5857-9b48-97597b111cd2",
+   "name": "blue Keep Stair step6",
+   "pos": [
+    2182.0,
+    80.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "4d0a3fbb-aee7-5e47-bd4f-11cda05de294",
+   "name": "blue Keep Stair step7",
+   "pos": [
+    2218.0,
+    96.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "eb04255e-1950-5335-9431-5f4d4ad65acc",
+   "name": "blue Keep Stair step8",
+   "pos": [
+    2254.0,
+    112.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a3c4c410-2982-5c11-a793-4c12851b1e92",
+   "name": "blue Keep Stair step9",
+   "pos": [
+    2290.0,
+    128.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "23c2f436-e834-59bc-a9c4-20559100b484",
+   "name": "blue Keep Stair step10",
+   "pos": [
+    2326.0,
+    144.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "aba93c94-337a-5b97-a865-eb743c40ac66",
+   "name": "blue Keep Stair step11",
+   "pos": [
+    2362.0,
+    160.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a1cf48ed-ba3a-54c7-80cd-77664c2f1134",
+   "name": "blue Keep Stair step12",
+   "pos": [
+    2398.0,
+    176.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "ac03583d-ff95-5f56-b3ef-7d477fffc15b",
+   "name": "blue Keep Stair step13",
+   "pos": [
+    2434.0,
+    192.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "68b3ff68-a69f-57a1-bc1f-a39bf63087c7",
+   "name": "blue Keep Stair step14",
+   "pos": [
+    2470.0,
+    208.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "139a9eb3-b8dd-5527-b6c0-4d9673daca68",
+   "name": "blue Keep Stair step15",
+   "pos": [
+    2506.0,
+    224.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "e97a081d-287b-5f43-a9a2-bd2417444bb4",
+   "name": "blue Keep Stair step16",
+   "pos": [
+    2542.0,
+    240.0,
+    -360.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "0b5729d1-533c-5a31-8217-4a45214c1f6e",
+   "name": "blue Keep Window",
+   "pos": [
+    2912.0,
+    384.0,
+    0.0
+   ],
+   "size": [
+    48.0,
+    64.0,
+    256.0
+   ],
+   "textures": {
+    "north": "grate01_256.jpg",
+    "south": "grate01_256.jpg",
+    "east": "grate01_256.jpg",
+    "west": "grate01_256.jpg",
+    "top": "grate01_256.jpg",
+    "down": "grate01_256.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.375,
+     0.5
+    ],
+    "south": [
+     0.375,
+     0.5
+    ],
+    "east": [
+     2.0,
+     0.5
+    ],
+    "west": [
+     2.0,
+     0.5
+    ],
+    "top": [
+     0.375,
+     2.0
+    ],
+    "down": [
+     0.375,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "335f0bf1-2516-5c98-9a61-a1720bb5206a",
+   "name": "Cover 0",
+   "pos": [
+    -1200.0,
+    96.0,
+    -900.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    320.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     2.5,
+     1.5
+    ],
+    "west": [
+     2.5,
+     1.5
+    ],
+    "top": [
+     1.25,
+     2.5
+    ],
+    "down": [
+     1.25,
+     2.5
+    ]
+   }
+  },
+  {
+   "id": "31851e04-fcde-54b4-b1cd-86b1f288b8c2",
+   "name": "Cover 1",
+   "pos": [
+    -1200.0,
+    96.0,
+    900.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    320.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     2.5,
+     1.5
+    ],
+    "west": [
+     2.5,
+     1.5
+    ],
+    "top": [
+     1.25,
+     2.5
+    ],
+    "down": [
+     1.25,
+     2.5
+    ]
+   }
+  },
+  {
+   "id": "164f9e25-7b20-548d-8e2e-21ee80abff19",
+   "name": "Cover 2",
+   "pos": [
+    1200.0,
+    96.0,
+    -900.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    320.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     2.5,
+     1.5
+    ],
+    "west": [
+     2.5,
+     1.5
+    ],
+    "top": [
+     1.25,
+     2.5
+    ],
+    "down": [
+     1.25,
+     2.5
+    ]
+   }
+  },
+  {
+   "id": "3caf6b67-3fff-5ab2-9b3c-22462ace78e0",
+   "name": "Cover 3",
+   "pos": [
+    1200.0,
+    96.0,
+    900.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    320.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     2.5,
+     1.5
+    ],
+    "west": [
+     2.5,
+     1.5
+    ],
+    "top": [
+     1.25,
+     2.5
+    ],
+    "down": [
+     1.25,
+     2.5
+    ]
+   }
+  },
+  {
+   "id": "c1b4ffdf-f750-55e2-abc1-c70c9ae818e0",
+   "name": "Cover 4",
+   "pos": [
+    -800.0,
+    96.0,
+    0.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    160.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     1.25,
+     1.5
+    ],
+    "west": [
+     1.25,
+     1.5
+    ],
+    "top": [
+     1.25,
+     1.25
+    ],
+    "down": [
+     1.25,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "84515ca6-0a04-540e-8489-8b966e159289",
+   "name": "Cover 5",
+   "pos": [
+    800.0,
+    96.0,
+    0.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    160.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     1.25,
+     1.5
+    ],
+    "west": [
+     1.25,
+     1.5
+    ],
+    "top": [
+     1.25,
+     1.25
+    ],
+    "down": [
+     1.25,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "c8fb4513-2def-539e-949d-0e1959b900be",
+   "name": "Cover 6",
+   "pos": [
+    0.0,
+    96.0,
+    -1300.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    160.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     1.25,
+     1.5
+    ],
+    "west": [
+     1.25,
+     1.5
+    ],
+    "top": [
+     1.25,
+     1.25
+    ],
+    "down": [
+     1.25,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a7d7f844-b442-5ac0-8876-9a17ef7a9762",
+   "name": "Cover 7",
+   "pos": [
+    0.0,
+    96.0,
+    1300.0
+   ],
+   "size": [
+    160.0,
+    192.0,
+    160.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.25,
+     1.5
+    ],
+    "south": [
+     1.25,
+     1.5
+    ],
+    "east": [
+     1.25,
+     1.5
+    ],
+    "west": [
+     1.25,
+     1.5
+    ],
+    "top": [
+     1.25,
+     1.25
+    ],
+    "down": [
+     1.25,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "99aa7692-77bb-5b85-8d81-5e28ad023fcd",
+   "name": "Crate 0",
+   "pos": [
+    -1700.0,
+    48.0,
+    -400.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    96.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.75,
+     0.75
+    ],
+    "south": [
+     0.75,
+     0.75
+    ],
+    "east": [
+     0.75,
+     0.75
+    ],
+    "west": [
+     0.75,
+     0.75
+    ],
+    "top": [
+     0.75,
+     0.75
+    ],
+    "down": [
+     0.75,
+     0.75
+    ]
+   }
+  },
+  {
+   "id": "90ffa65d-c16c-542e-992a-20e74b62679c",
+   "name": "Crate 1",
+   "pos": [
+    1700.0,
+    48.0,
+    400.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    96.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.75,
+     0.75
+    ],
+    "south": [
+     0.75,
+     0.75
+    ],
+    "east": [
+     0.75,
+     0.75
+    ],
+    "west": [
+     0.75,
+     0.75
+    ],
+    "top": [
+     0.75,
+     0.75
+    ],
+    "down": [
+     0.75,
+     0.75
+    ]
+   }
+  },
+  {
+   "id": "71559bc4-2401-5892-a23b-b9d2bd9d376c",
+   "name": "Crate 2",
+   "pos": [
+    -300.0,
+    48.0,
+    1000.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    96.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.75,
+     0.75
+    ],
+    "south": [
+     0.75,
+     0.75
+    ],
+    "east": [
+     0.75,
+     0.75
+    ],
+    "west": [
+     0.75,
+     0.75
+    ],
+    "top": [
+     0.75,
+     0.75
+    ],
+    "down": [
+     0.75,
+     0.75
+    ]
+   }
+  },
+  {
+   "id": "5875af9e-a8e5-5151-bd19-c1aa1bcf9893",
+   "name": "Crate 3",
+   "pos": [
+    300.0,
+    48.0,
+    -1000.0
+   ],
+   "size": [
+    96.0,
+    96.0,
+    96.0
+   ],
+   "textures": {
+    "north": "WoodenCrate_512.jpg",
+    "south": "WoodenCrate_512.jpg",
+    "east": "WoodenCrate_512.jpg",
+    "west": "WoodenCrate_512.jpg",
+    "top": "WoodenCrate_512.jpg",
+    "down": "WoodenCrate_512.jpg"
+   },
+   "uv_scale": {
+    "north": [
+     0.75,
+     0.75
+    ],
+    "south": [
+     0.75,
+     0.75
+    ],
+    "east": [
+     0.75,
+     0.75
+    ],
+    "west": [
+     0.75,
+     0.75
+    ],
+    "top": [
+     0.75,
+     0.75
+    ],
+    "down": [
+     0.75,
+     0.75
+    ]
+   }
+  },
+  {
+   "id": "4c944c5a-4641-5aa0-9160-bb169900bd92",
+   "name": "Dais",
+   "pos": [
+    0.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    640.0,
+    128.0,
+    640.0
+   ],
+   "textures": {
+    "north": "Stone_09-512x512.png",
+    "south": "Stone_09-512x512.png",
+    "east": "Stone_09-512x512.png",
+    "west": "Stone_09-512x512.png",
+    "top": "Stone_09-512x512.png",
+    "down": "Stone_09-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     5.0,
+     1.0
+    ],
+    "south": [
+     5.0,
+     1.0
+    ],
+    "east": [
+     5.0,
+     1.0
+    ],
+    "west": [
+     5.0,
+     1.0
+    ],
+    "top": [
+     5.0,
+     5.0
+    ],
+    "down": [
+     5.0,
+     5.0
+    ]
+   }
+  },
+  {
+   "id": "2980a16a-1c00-5fd6-83ba-9c89a03cbc99",
+   "name": "Dais StairW step1",
+   "pos": [
+    -590.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "785e8c8c-c52b-58b8-a7af-def85296d2d1",
+   "name": "Dais StairW step2",
+   "pos": [
+    -554.0,
+    16.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "c4caa8ba-ca3f-52b4-99b7-af59e7ad29ce",
+   "name": "Dais StairW step3",
+   "pos": [
+    -518.0,
+    32.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "3009026f-ddba-5116-bd75-1326febf20b5",
+   "name": "Dais StairW step4",
+   "pos": [
+    -482.0,
+    48.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "06fb4bf4-7112-58c0-84dc-e2b5463933da",
+   "name": "Dais StairW step5",
+   "pos": [
+    -446.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "e239b380-ac58-584b-b964-5f2da0a6fce9",
+   "name": "Dais StairW step6",
+   "pos": [
+    -410.0,
+    80.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "a76783e9-92bb-5a87-9433-f5990ff8e9b3",
+   "name": "Dais StairW step7",
+   "pos": [
+    -374.0,
+    96.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "e710973d-d503-5ae6-947e-d0364ce29df7",
+   "name": "Dais StairW step8",
+   "pos": [
+    -338.0,
+    112.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "35d77aed-20f7-5aac-b2c7-826978bba712",
+   "name": "Dais StairE step1",
+   "pos": [
+    590.0,
+    0.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "8d0e5929-9d00-50b2-ac9a-0dc8452949a2",
+   "name": "Dais StairE step2",
+   "pos": [
+    554.0,
+    16.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "ab868aa9-5a2f-5c23-af8a-38faca5e602c",
+   "name": "Dais StairE step3",
+   "pos": [
+    518.0,
+    32.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "c8b505af-d310-53d7-b8a8-14a09b62e1cb",
+   "name": "Dais StairE step4",
+   "pos": [
+    482.0,
+    48.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "5f8dd32b-8d35-583d-bdb8-e35c6b77021a",
+   "name": "Dais StairE step5",
+   "pos": [
+    446.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "2f2ef7d8-b09e-5759-9784-48068445861a",
+   "name": "Dais StairE step6",
+   "pos": [
+    410.0,
+    80.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "2f9b2144-09f3-5dd6-b8a4-384ecfc60a07",
+   "name": "Dais StairE step7",
+   "pos": [
+    374.0,
+    96.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "cf5a1ad5-82c5-53d8-9132-201abb50d98e",
+   "name": "Dais StairE step8",
+   "pos": [
+    338.0,
+    112.0,
+    0.0
+   ],
+   "size": [
+    36.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "north": "mtlgrate.jpeg",
+    "south": "mtlgrate.jpeg",
+    "east": "mtlgrate.jpeg",
+    "west": "mtlgrate.jpeg",
+    "top": "mtlgrate.jpeg",
+    "down": "mtlgrate.jpeg"
+   },
+   "uv_scale": {
+    "north": [
+     0.28125,
+     0.25
+    ],
+    "south": [
+     0.28125,
+     0.25
+    ],
+    "east": [
+     1.25,
+     0.25
+    ],
+    "west": [
+     1.25,
+     0.25
+    ],
+    "top": [
+     0.28125,
+     1.25
+    ],
+    "down": [
+     0.28125,
+     1.25
+    ]
+   }
+  },
+  {
+   "id": "1efd27d8-a5a0-55e1-ab9b-5beefd1b1c53",
+   "name": "Clock",
+   "pos": [
+    0.0,
+    -200.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      560,
+      84
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "clock",
+       "rect": [
+        0,
+        2,
+        560,
+        46
+       ],
+       "text": "{match.clock}",
+       "font": "Fio UI Bold",
+       "size": 38,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "leader",
+       "rect": [
+        0,
+        48,
+        560,
+        32
+       ],
+       "text": "{match.leader}",
+       "font": "Fio UI",
+       "size": 22,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "top",
+     "screen_size": 0.1,
+     "background_opacity": 0.55,
+     "enabled": false
+    }
+   }
+  },
+  {
+   "id": "2639c18b-b2ad-51b3-b096-8d29e98220ae",
+   "name": "Feed",
+   "pos": [
+    0.0,
+    -240.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      620,
+      170
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "feed",
+       "rect": [
+        8,
+        4,
+        604,
+        162
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      }
+     ],
+     "screen_anchor": "top_right",
+     "screen_size": 0.18,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "44bd2ffd-a1ea-52c1-b4b1-8c97dde974a0",
+   "name": "Status",
+   "pos": [
+    0.0,
+    -280.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      760,
+      96
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "status",
+       "rect": [
+        8,
+        4,
+        744,
+        88
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 26,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "bottom",
+     "screen_size": 0.11,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "3f46107e-7cc5-582e-a204-41e718e3dba1",
+   "name": "Board",
+   "pos": [
+    0.0,
+    -320.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      740,
+      600
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        12,
+        740,
+        48
+       ],
+       "text": "SCORES",
+       "font": "Fio UI Bold",
+       "size": 36,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "head_names",
+       "rect": [
+        40,
+        74,
+        330,
+        30
+       ],
+       "text": "NAME",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "head_captures",
+       "rect": [
+        370,
+        74,
+        120,
+        30
+       ],
+       "text": "CAPTURES",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_frags",
+       "rect": [
+        490,
+        74,
+        100,
+        30
+       ],
+       "text": "FRAGS",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_deaths",
+       "rect": [
+        590,
+        74,
+        110,
+        30
+       ],
+       "text": "DEATHS",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "names",
+       "rect": [
+        40,
+        108,
+        330,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "captures",
+       "rect": [
+        370,
+        108,
+        120,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "frags",
+       "rect": [
+        490,
+        108,
+        100,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "deaths",
+       "rect": [
+        590,
+        108,
+        110,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "foot",
+       "rect": [
+        0,
+        552,
+        740,
+        36
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.68,
+     "background_opacity": 0.88,
+     "enabled": false,
+     "screen_order": 1
+    }
+   }
+  },
+  {
+   "id": "6fdf5ce6-f143-524f-a61c-7ecdcd50e506",
+   "name": "Menu",
+   "pos": [
+    0.0,
+    -360.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      720,
+      640
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        18,
+        720,
+        56
+       ],
+       "text": "ARENAS",
+       "font": "Fio UI Bold",
+       "size": 46,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "ModeLabel",
+       "rect": [
+        40,
+        104,
+        230,
+        32
+       ],
+       "text": "MODE",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "ModeLess",
+       "rect": [
+        280,
+        96,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Mode",
+       "rect": [
+        336,
+        102,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "ModeMore",
+       "rect": [
+        636,
+        96,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "ArenaLabel",
+       "rect": [
+        40,
+        156,
+        230,
+        32
+       ],
+       "text": "ARENA",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "ArenaLess",
+       "rect": [
+        280,
+        148,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Arena",
+       "rect": [
+        336,
+        154,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "ArenaMore",
+       "rect": [
+        636,
+        148,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "BotsLabel",
+       "rect": [
+        40,
+        208,
+        230,
+        32
+       ],
+       "text": "BOTS",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "BotsLess",
+       "rect": [
+        280,
+        200,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Bots",
+       "rect": [
+        336,
+        206,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "BotsMore",
+       "rect": [
+        636,
+        200,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "SkillLabel",
+       "rect": [
+        40,
+        260,
+        230,
+        32
+       ],
+       "text": "SKILL",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "SkillLess",
+       "rect": [
+        280,
+        252,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Skill",
+       "rect": [
+        336,
+        258,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "SkillMore",
+       "rect": [
+        636,
+        252,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "LimitLabel",
+       "rect": [
+        40,
+        312,
+        230,
+        32
+       ],
+       "text": "SCORE TO WIN",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "LimitLess",
+       "rect": [
+        280,
+        304,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Limit",
+       "rect": [
+        336,
+        310,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "LimitMore",
+       "rect": [
+        636,
+        304,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "TimeLabel",
+       "rect": [
+        40,
+        364,
+        230,
+        32
+       ],
+       "text": "TIME LIMIT",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "TimeLess",
+       "rect": [
+        280,
+        356,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Time",
+       "rect": [
+        336,
+        362,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "TimeMore",
+       "rect": [
+        636,
+        356,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "SideLabel",
+       "rect": [
+        40,
+        416,
+        230,
+        32
+       ],
+       "text": "YOUR TEAM",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "SideLess",
+       "rect": [
+        280,
+        408,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Side",
+       "rect": [
+        336,
+        414,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "SideMore",
+       "rect": [
+        636,
+        408,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "HumansLabel",
+       "rect": [
+        40,
+        468,
+        230,
+        32
+       ],
+       "text": "PLAYERS HERE",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "HumansLess",
+       "rect": [
+        280,
+        460,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Humans",
+       "rect": [
+        336,
+        466,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "HumansMore",
+       "rect": [
+        636,
+        460,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Play",
+       "rect": [
+        40,
+        526,
+        380,
+        62
+       ],
+       "text": "PLAY",
+       "font": "Fio UI Bold",
+       "size": 32,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        40,
+        104,
+        66
+       ],
+       "border": [
+        110,
+        200,
+        140
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Watch",
+       "rect": [
+        436,
+        526,
+        248,
+        62
+       ],
+       "text": "WATCH",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "help",
+       "rect": [
+        0,
+        600,
+        720,
+        28
+       ],
+       "text": "Tab: scores     M: this menu     R: begin again     V: watch or join",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.86,
+     "background_opacity": 0.93,
+     "enabled": false,
+     "takes_pointer": true,
+     "screen_order": 2
+    }
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    -2650.0,
+    100.0,
+    -220.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Red 1",
+    "id": "f7b22f03-abe1-5f4d-8e89-553e82ad100a",
+    "io_enabled": true,
+    "angle": 90,
+    "creation_index": 0,
+    "starting_weapon": "gun1",
+    "primary": true,
+    "game_keys": "Tab, R, M, V",
+    "sky_image": "assets/backgrounds/cloudy-sky-panorama.webp",
+    "death_screen": false,
+    "friendly_fire": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -2650.0,
+    100.0,
+    220.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Red 2",
+    "id": "9fff4a01-5f91-5d46-94a3-9a66766d0d5d",
+    "io_enabled": true,
+    "angle": 90,
+    "creation_index": 1,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -2200.0,
+    100.0,
+    150.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Red 3",
+    "id": "4c74158a-a743-5396-ba59-7ab1aef8e3a4",
+    "io_enabled": true,
+    "angle": 90,
+    "creation_index": 2,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -2510.0,
+    100.0,
+    380.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Red 4",
+    "id": "f702353d-e181-55db-9a1c-d937428831d5",
+    "io_enabled": true,
+    "angle": 90,
+    "creation_index": 3,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -2770.0,
+    100.0,
+    0.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Red 5",
+    "id": "4460e91d-8a4b-5170-893a-f48b3a5bb122",
+    "io_enabled": true,
+    "angle": 90,
+    "creation_index": 4,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    2650.0,
+    100.0,
+    -220.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Blue 1",
+    "id": "240bdccb-21ef-5fcb-bfbb-db1fd3f16aba",
+    "io_enabled": true,
+    "angle": 270,
+    "creation_index": 5,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    2650.0,
+    100.0,
+    220.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Blue 2",
+    "id": "e7ed39b5-99a6-5a00-85e8-bd7097fcab53",
+    "io_enabled": true,
+    "angle": 270,
+    "creation_index": 6,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    2200.0,
+    100.0,
+    150.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Blue 3",
+    "id": "c4d57f3f-9051-53bb-97bc-1d707c3157a9",
+    "io_enabled": true,
+    "angle": 270,
+    "creation_index": 7,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    2510.0,
+    100.0,
+    380.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Blue 4",
+    "id": "e2410cfb-4101-5c71-bff5-22acfa7da19b",
+    "io_enabled": true,
+    "angle": 270,
+    "creation_index": 8,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    2770.0,
+    100.0,
+    0.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Blue 5",
+    "id": "0041102a-c476-5367-926a-1bbb90399e88",
+    "io_enabled": true,
+    "angle": 270,
+    "creation_index": 9,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -2650.0,
+    96.0,
+    -220.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Rook",
+    "id": "faf3254a-47cb-55de-b32c-23060508e70d",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Rook",
+    "skill": "easy",
+    "tint": [
+     205,
+     120,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -2650.0,
+    96.0,
+    220.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Viper",
+    "id": "546973f0-8ed6-57c6-8cd6-367b2d74947b",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Viper",
+    "skill": "normal",
+    "tint": [
+     90,
+     170,
+     90
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -2200.0,
+    96.0,
+    150.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Echo",
+    "id": "87724ba4-52b6-5f08-9a6c-506dfd94f0a5",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Echo",
+    "skill": "normal",
+    "tint": [
+     150,
+     110,
+     200
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -2510.0,
+    96.0,
+    380.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Warden",
+    "id": "44e66be7-cbd1-5abd-bfbb-54f96fe4ccff",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Warden",
+    "skill": "hard",
+    "tint": [
+     70,
+     160,
+     190
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -2770.0,
+    96.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Bastion",
+    "id": "b60f1db6-6f65-5039-936c-e2fa77787f9f",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 90.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Bastion",
+    "skill": "normal",
+    "tint": [
+     190,
+     170,
+     80
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    2650.0,
+    96.0,
+    -220.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Moat",
+    "id": "4a19df87-e096-5553-82f8-e12650275d1a",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 270.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Moat",
+    "skill": "easy",
+    "tint": [
+     190,
+     90,
+     140
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    2650.0,
+    96.0,
+    220.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Herald",
+    "id": "93e4024e-a094-52f0-a29e-1fc105119b1b",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 270.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Herald",
+    "skill": "hard",
+    "tint": [
+     120,
+     130,
+     145
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    2200.0,
+    96.0,
+    150.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Keeper",
+    "id": "ea684cc1-3677-5118-8b79-d22455353c4b",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 270.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Keeper",
+    "skill": "normal",
+    "tint": [
+     230,
+     230,
+     225
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -1400.0,
+    50.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health W",
+    "id": "91bea221-6af3-5341-bb66-0c25beb4a801",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1400.0,
+    50.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health E",
+    "id": "2bda777c-37cf-5b78-886c-f7256440698f",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0.0,
+    178.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Shotgun Dais",
+    "id": "6592b700-1b44-53b0-a612-cd2b34d05792",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun2",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/gun2.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0.0,
+    306.0,
+    1872.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo N",
+    "id": "8f1ee5c5-ddba-54c7-9770-07a29e16f4dd",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_value": 8,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0.0,
+    306.0,
+    -1872.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo S",
+    "id": "d9c8661c-98fd-59d1-9073-c179a2c2f468",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_value": 8,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -2700.0,
+    320.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Red flag",
+    "id": "f36abab2-44b1-50c4-a86f-e68733051279",
+    "io_enabled": true,
+    "collect_enabled": false,
+    "sprite_path": "assets/sprites/arenas/red_flag.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     128.0,
+     128.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -2700.0,
+    376.0,
+    0.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Red base",
+    "id": "3cbb560f-9952-5173-8336-842c6b6e8ac6",
+    "io_enabled": true,
+    "colour": [
+     255,
+     70,
+     55
+    ],
+    "intensity": 1.6,
+    "radius": 420,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    2700.0,
+    320.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Blue flag",
+    "id": "9d44e8f2-ba08-5fdc-8dd7-6606b531ad2e",
+    "io_enabled": true,
+    "collect_enabled": false,
+    "sprite_path": "assets/sprites/arenas/blue_flag.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     128.0,
+     128.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    2700.0,
+    376.0,
+    0.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Blue base",
+    "id": "96bb644a-a3b8-5af1-a2a0-9c612089b804",
+    "io_enabled": true,
+    "colour": [
+     70,
+     120,
+     255
+    ],
+    "intensity": 1.6,
+    "radius": 420,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -2400.0,
+    420.0,
+    -1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 0 0",
+    "id": "52ce98d1-35de-5111-aa15-a8aceb0b9d06",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -2400.0,
+    420.0,
+    1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 0 1",
+    "id": "1c5f49df-aee4-5132-9c3a-3c13a9321b0a",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -1200.0,
+    420.0,
+    -1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 1 0",
+    "id": "ae3b4bd9-4c05-56fd-a07d-5bf3d043da85",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -1200.0,
+    420.0,
+    1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 1 1",
+    "id": "a07097fa-e7a6-5654-b2ad-4d3d8d5b6ac7",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    0.0,
+    420.0,
+    -1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 2 0",
+    "id": "9215d444-71d6-5959-b315-1d24646d4847",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    0.0,
+    420.0,
+    1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 2 1",
+    "id": "7bd3336c-2e50-5ae8-8f9b-4c08976ec53e",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    1200.0,
+    420.0,
+    -1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 3 0",
+    "id": "6b7b18dd-85a5-5961-8214-01258ba13019",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    1200.0,
+    420.0,
+    1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 3 1",
+    "id": "c43d027b-618f-5105-b03c-3e27baa22095",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    2400.0,
+    420.0,
+    -1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 4 0",
+    "id": "4b9b89a3-9337-52e6-92ec-ca1e2f3d5f39",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    2400.0,
+    420.0,
+    1200.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 4 1",
+    "id": "d0de9564-1c23-503d-9110-915f14149061",
+    "io_enabled": true,
+    "colour": [
+     255,
+     232,
+     205
+    ],
+    "intensity": 1.1,
+    "radius": 1700,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -2400.0,
+    380.0,
+    0.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Red Keep Light",
+    "id": "002fe96e-18d7-511b-b118-24a2c2dc5ce1",
+    "io_enabled": true,
+    "colour": [
+     255,
+     140,
+     120
+    ],
+    "intensity": 1.1,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    2400.0,
+    380.0,
+    0.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Blue Keep Light",
+    "id": "08a2fc2b-1eb3-5e70-9027-c66f578bed0c",
+    "io_enabled": true,
+    "colour": [
+     130,
+     160,
+     255
+    ],
+    "intensity": 1.1,
+    "radius": 900,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    0.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Match",
+    "id": "a1ce4d9e-6544-5464-8850-e1f3822a738f",
+    "io_enabled": true,
+    "arena": "fortress",
+    "store_name": "match",
+    "initial_data": {
+     "clock": "0:00",
+     "leader": ""
+    }
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    0.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To Courtyard",
+    "id": "6ed8b64e-3328-5049-81aa-2dd555c89719",
+    "io_enabled": true,
+    "command": "map courtyard"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    64.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To Crossfire",
+    "id": "cd443bb6-768b-5f5f-8da2-0467c2141513",
+    "io_enabled": true,
+    "command": "map crossfire"
+   },
+   "io_connections": []
+  }
+ ],
+ "created": "2026-12-25T12:00:00"
+}

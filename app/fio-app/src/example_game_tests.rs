@@ -20,13 +20,15 @@ use winit::keyboard::KeyCode;
 
 const SECOND: usize = 60;
 
-fn example() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/examples/deathmatch")
+/// `sdk/examples/<name>`.
+pub(crate) fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/examples").join(name)
 }
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
-    for e in std::fs::read_dir(from).unwrap().flatten() {
+    // (What Cargo has built there is no part of it.)
+    for e in std::fs::read_dir(from).unwrap().flatten().filter(|e| e.file_name() != "target") {
         let at = to.join(e.file_name());
         match e.path().is_dir() {
             true => copy(&e.path(), &at),
@@ -36,7 +38,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// A Fio of nobody's in a folder of its own.
-fn app(dir: &Path, map: Option<&Path>) -> App {
+pub(crate) fn app(dir: &Path, map: Option<&Path>) -> App {
     let root = dir.join("Fio");
     for d in ["maps", "assets"] {
         std::fs::create_dir_all(root.join(d)).unwrap();
@@ -51,16 +53,21 @@ fn app(dir: &Path, map: Option<&Path>) -> App {
 
 /// The example, with these rules changed, exported from its project.
 fn package(dir: &Path, rules: &[(&str, &str)]) -> PathBuf {
-    let project = dir.join("deathmatch");
-    copy(&example(), &project);
+    package_of(dir, "deathmatch", "arena", rules)
+}
+
+/// That for any of them, from the map it is to begin in.
+pub(crate) fn package_of(dir: &Path, name: &str, map: &str, rules: &[(&str, &str)]) -> PathBuf {
+    let project = dir.join(name);
+    copy(&example(name), &project);
     let file = project.join("game/data/match.txt");
     let mut text = std::fs::read_to_string(&file).unwrap();
     for (name, value) in rules {
         text += &format!("{name} {value}\n");
     }
     std::fs::write(&file, text).unwrap();
-    let mut a = app(dir, Some(&project.join("maps/arena.json")));
-    let out = dir.join("Deathmatch.fiopak");
+    let mut a = app(dir, Some(&project.join(format!("maps/{map}.json"))));
+    let out = dir.join(format!("{name}.fiopak"));
     a.export_package(out.clone());
     let ctx = egui::Context::default();
     let since = Instant::now();
@@ -73,14 +80,14 @@ fn package(dir: &Path, rules: &[(&str, &str)]) -> PathBuf {
     out
 }
 
-fn folder(tag: &str) -> PathBuf {
+pub(crate) fn folder(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("fio-example-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
 
 /// The package in Play.
-fn play(dir: &Path, file: &Path) -> App {
+pub(crate) fn play(dir: &Path, file: &Path) -> App {
     let mut a = app(dir, None);
     a.play_package(file);
     a.toggle_play();
@@ -92,21 +99,21 @@ fn play(dir: &Path, file: &Path) -> App {
 
 /// Ticks as the app runs them at 60 frames a second: what the code asked of
 /// the console is done before the next one.
-fn run(a: &mut App, ticks: usize) {
+pub(crate) fn run(a: &mut App, ticks: usize) {
     for _ in 0..ticks {
         a.run_map_commands();
         a.session.as_mut().unwrap().tick_on(&mut a.ed.world);
     }
 }
 
-fn command(a: &mut App, line: &str) {
+pub(crate) fn command(a: &mut App, line: &str) {
     a.session.as_mut().unwrap().gameplay.state.console_commands.push(line.into());
     a.run_map_commands();
     a.poll_saves(true);
 }
 
 /// A key goes down, or up, and its effect is there to be seen.
-fn key(a: &mut App, key: KeyCode, down: bool) {
+pub(crate) fn key(a: &mut App, key: KeyCode, down: bool) {
     match down {
         true => drop(a.game_press(Press::Key(key), false)),
         false => a.game_release(Press::Key(key)),
@@ -134,7 +141,7 @@ fn until(a: &mut App, over: bool, most: usize) {
 
 /// What the game would keep in a save: the match as it is, as lines of text,
 /// and what its helper is at after them.
-fn state(a: &mut App) -> String {
+pub(crate) fn state(a: &mut App) -> String {
     String::from_utf8_lossy(&a.session.as_mut().unwrap().game.as_mut().unwrap().save()).into_owned()
 }
 
@@ -163,7 +170,7 @@ fn clock(a: &mut App) -> (bool, i32) {
 }
 
 /// Every monster's place, health and orders, and the match, to the last bit.
-fn everything(a: &mut App) -> String {
+pub(crate) fn everything(a: &mut App) -> String {
     let t = &a.ed.world.things;
     let mut all: Vec<String> = (0..t.len())
         .filter(|&r| matches!(&*t.kind[r], "monster" | "prop_physics"))
@@ -179,13 +186,13 @@ fn everything(a: &mut App) -> String {
     all.join("\n")
 }
 
-fn said(a: &App, text: &str) -> usize {
+pub(crate) fn said(a: &App, text: &str) -> usize {
     a.ui.console.entries().iter().filter(|e| e.plain().contains(text)).count()
 }
 
 /// The words of an element of the GUI on the screen carried by `brush`;
 /// `None` when it is not shown.
-fn on_screen(a: &mut App, brush: &str, element: &str) -> Option<String> {
+pub(crate) fn on_screen(a: &mut App, brush: &str, element: &str) -> Option<String> {
     let w = &a.ed.world;
     let named = |o: ObjectRef| matches!(o, ObjectRef::Brush(h) if w.brushes.record(h).is_some_and(|r| r.get("name").and_then(|n| n.as_str()) == Some(brush)));
     let guis = a.session.as_mut().unwrap().screen_guis(w, 0);

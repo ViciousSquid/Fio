@@ -295,7 +295,8 @@ impl Default for Arms {
 /// the part of `LogicCombat` that is no one player's.
 #[derive(Debug)]
 pub struct Gunfire {
-    /// Whether a player's shots and blasts hurt the other players.
+    /// Whether a player's shots and blasts hurt the other players: read from
+    /// the map at every tick (`PlaySession::players_hurt_each_other`).
     pub friendly_fire: bool,
     /// `bullet_marks`, oldest first.
     pub marks: Vec<Mark>,

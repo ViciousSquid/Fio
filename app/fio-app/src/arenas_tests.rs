@@ -1,0 +1,668 @@
+//! The package `sdk/examples/arenas`, played as `example_game_tests.rs` plays
+//! the smaller example: its three arenas, its three modes, its menu, and the
+//! way from one arena to another.
+
+use std::path::{Path, PathBuf};
+
+use crate::example_game_tests::{
+    command, everything, example, folder, key, on_screen, package_of, play, run, said, state,
+};
+use crate::files_tests::one_package;
+use crate::App;
+use fio_format::package_session::PackageSession;
+use fio_world::ObjectRef;
+use winit::keyboard::KeyCode;
+
+const SECOND: usize = 60;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Row {
+    name: String,
+    bot: bool,
+    team: usize,
+    frags: i32,
+    deaths: i32,
+    captures: i32,
+    out: bool,
+    at: [f64; 3],
+}
+
+fn rows(a: &mut App) -> Vec<Row> {
+    let state = state(a);
+    let row = |l: &str| {
+        let w: Vec<&str> = l.split('\t').collect();
+        let n = |i: usize| w[i].parse::<f64>().unwrap();
+        Row {
+            name: w[17].trim_end().into(),
+            bot: w[1] == "1",
+            team: n(2) as usize,
+            frags: n(3) as i32,
+            deaths: n(4) as i32,
+            captures: n(5) as i32,
+            out: w[6] == "1",
+            at: [n(13), n(14), n(15)],
+        }
+    };
+    state
+        .lines()
+        .filter_map(|l| l.strip_prefix("fighter\t"))
+        .map(row)
+        .collect()
+}
+
+fn row(a: &mut App, name: &str) -> Row {
+    rows(a).into_iter().find(|r| r.name == name).unwrap()
+}
+
+/// The arenas, exported from `map` in a Fio that has their pictures, with these rules, and in Play.
+fn arenas(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
+    let file = whole(dir, map, rules);
+    play(dir, &file)
+}
+
+fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
+    let (from, to) = (
+        "assets/sprites/arenas",
+        dir.join("Fio/assets/sprites/arenas"),
+    );
+    std::fs::create_dir_all(&to).unwrap();
+    for f in std::fs::read_dir(example("arenas").join(from))
+        .unwrap()
+        .flatten()
+    {
+        std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+    }
+    package_of(dir, "arenas", map, rules)
+}
+
+/// The match straight away, with nobody else in it and no end to it.
+const ALONE: [(&str, &str); 3] = [("menu", "no"), ("bots", "0"), ("time_limit", "0")];
+
+fn alone(mode: &'static str) -> Vec<(&'static str, &'static str)> {
+    [&ALONE[..], &[("mode", mode)]].concat()
+}
+
+fn named(a: &App, name: &str) -> ObjectRef {
+    let w = &a.ed.world;
+    let is = |p: Option<&fio_json::Value>| p.and_then(|n| n.as_str()) == Some(name);
+    let thing = (0..w.things.len()).find(|&r| is(w.things.props[r].get("name")));
+    match thing {
+        Some(r) => ObjectRef::Thing(w.things.handle(r)),
+        None => ObjectRef::Brush(
+            w.brushes.handle(
+                (0..w.brushes.len())
+                    .find(|&r| is(w.brushes.records[r].get("name")))
+                    .expect(name),
+            ),
+        ),
+    }
+}
+
+/// Where a thing of the map is, and whether it is there to be seen.
+fn thing(a: &App, name: &str) -> ([f64; 3], bool) {
+    let ObjectRef::Thing(h) = named(a, name) else {
+        panic!("{name} is no thing")
+    };
+    let (t, r) = (&a.ed.world.things, a.ed.world.things.row(h).unwrap());
+    (t.pos[r].to_array(), !t.hidden(r))
+}
+
+/// Which arena this is, by its own word.
+fn arena(a: &App) -> String {
+    let ObjectRef::Thing(h) = named(a, "Match") else {
+        panic!()
+    };
+    let t = &a.ed.world.things;
+    t.props[t.row(h).unwrap()]
+        .get("arena")
+        .and_then(|v| v.as_str())
+        .unwrap()
+        .into()
+}
+
+/// The pointer goes to a button of the menu, and presses it.
+fn press(a: &mut App, button: &str) {
+    let carrier = named(a, "Menu");
+    let w = &a.ed.world;
+    let s = a.session.as_mut().unwrap();
+    let aspect = s.players[0].gui.view.aspect;
+    let guis = s.screen_guis(w, 0);
+    let gui = guis
+        .iter()
+        .find(|g| g.carrier == carrier)
+        .expect("the menu is up");
+    let elements = gui
+        .layout
+        .get("elements")
+        .and_then(|e| e.as_array())
+        .unwrap();
+    let e = elements
+        .iter()
+        .find(|e| e.get("name").and_then(|n| n.as_str()) == Some(button))
+        .expect(button);
+    let rect: Vec<f64> = e
+        .get("rect")
+        .and_then(|r| r.as_array())
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let [x, y, wide, high] = fio_sim::gui_on_screen::place(&gui.layout, aspect);
+    let (cw, ch) = fio_sim::gui::canvas_size(&gui.layout);
+    let at = (
+        x + wide * (rect[0] + rect[2] / 2.0) / cw as f64 - aspect / 2.0,
+        y + high * (rect[1] + rect[3] / 2.0) / ch as f64,
+    );
+    s.players[0].gui.pointer = Some(at);
+    run(a, 2);
+    assert!(a.session.as_mut().unwrap().click());
+    run(a, 3);
+}
+
+fn tap(a: &mut App, k: KeyCode) {
+    key(a, k, true);
+    key(a, k, false);
+}
+
+fn go(a: &mut App, who: &str, [x, y, z]: [f64; 3]) {
+    command(a, &format!("setpos {who} {x} {y} {z}"));
+    run(a, 3);
+}
+
+/// A package has all three arenas, whichever it is made from, and what they
+/// need that not every Fio has.
+#[test]
+fn the_package_has_every_arena_and_what_it_needs() {
+    let _one = one_package();
+    let dir = folder("arenas-whole");
+    for map in ["courtyard", "fortress"] {
+        let names = PackageSession::open(&whole(&dir, map, &[])).unwrap().names;
+        for arena in ["courtyard", "crossfire", "fortress"] {
+            assert!(names.contains(&*format!("maps/{arena}.json")), "{names:?}");
+            assert!(
+                names.contains(&*format!("navigation/{arena}.json")),
+                "{names:?}"
+            );
+        }
+        for file in [
+            "game/game.wasm",
+            "game/data/match.txt",
+            "game/data/arenas.txt",
+        ] {
+            assert!(names.contains(file), "{names:?}");
+        }
+        for team in ["red", "blue"] {
+            assert!(
+                names.contains(&*format!("assets/sprites/arenas/{team}_flag.png")),
+                "{names:?}"
+            );
+        }
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.ends_with(".rs") || n.ends_with(".toml")),
+            "{names:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// From wherever somebody may be, a bot gets to every other place that
+/// matters, and back: by the links as they go, down a ledge but not up it.
+#[test]
+fn bots_can_get_everywhere_in_every_arena() {
+    use fio_nav::distance;
+    for map in ["courtyard", "crossfire", "fortress"] {
+        let file = example("arenas").join(format!("maps/{map}.json"));
+        let doc = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let w = fio_world::World::from_level(&doc).unwrap();
+        let nav =
+            fio_nav::load_file(&example("arenas").join(format!("navigation/{map}.json"))).unwrap();
+        let scene = fio_nav::Scene::of(&w, None);
+        let found = fio_nav::suggest(&nav, &scene, &[], &[]);
+        assert!(
+            found.is_empty(),
+            "{map}: {:?}",
+            found.iter().map(|s| &s.title).collect::<Vec<_>>()
+        );
+        let mesh = &nav.meshes[0];
+        for l in &mesh.links {
+            assert!(scene.link_works(mesh, l), "{map}: {l:?}");
+        }
+        for back in [false, true] {
+            let mut seen = std::collections::HashSet::from([&*mesh.nodes[0].id]);
+            loop {
+                let had = seen.len();
+                for l in &mesh.links {
+                    let (a, b) = if back { (&*l.b, &*l.a) } else { (&*l.a, &*l.b) };
+                    if seen.contains(a) || (!l.one_way && seen.contains(b)) {
+                        seen.extend([a, b]);
+                    }
+                }
+                if seen.len() == had {
+                    break;
+                }
+            }
+            assert_eq!(seen.len(), mesh.nodes.len(), "{map}");
+        }
+        for r in 0..w.things.len() {
+            let up = match &*w.things.kind[r] {
+                "playerstart" => 100.0,
+                "prop_physics"
+                    if w.things.props[r].get("collect_enabled")
+                        == Some(&fio_json::Value::Bool(true)) =>
+                {
+                    50.0
+                }
+                "prop_physics" => 64.0,
+                _ => continue,
+            };
+            let [x, y, z] = w.things.pos[r].to_array();
+            let floor = [x, y - up, z];
+            let name = w.things.props[r].get("name");
+            assert!(
+                scene.stands(floor, 64.0, 96.0, 18.0),
+                "{map}: no room at {name:?}"
+            );
+            assert_eq!(
+                scene.floor(floor, 18.0),
+                Some(y - up),
+                "{map}: {name:?} is not on the floor"
+            );
+            let near = |n: &&fio_nav::Node| {
+                distance(n.pos, floor) < 700.0
+                    && scene.fits(mesh, floor, n.pos)
+                    && scene.fits(mesh, n.pos, floor)
+            };
+            assert!(
+                mesh.nodes.iter().any(|n| near(&n)),
+                "{map}: no way to {name:?}"
+            );
+        }
+    }
+}
+
+/// The menu comes first; what it is set to is what is played.
+#[test]
+fn a_match_is_set_up_in_the_menu() {
+    let _one = one_package();
+    let dir = folder("arenas-menu");
+    let mut a = arenas(&dir, "courtyard", &[]);
+    run(&mut a, SECOND);
+    assert!(
+        rows(&mut a).iter().all(|r| !r.bot || r.out),
+        "nobody fights before the match"
+    );
+    assert_eq!(
+        on_screen(&mut a, "Menu", "Mode").as_deref(),
+        Some("Deathmatch")
+    );
+    assert_eq!(
+        on_screen(&mut a, "Menu", "Arena").as_deref(),
+        Some("Courtyard")
+    );
+    press(&mut a, "ModeMore");
+    assert_eq!(
+        on_screen(&mut a, "Menu", "Mode").as_deref(),
+        Some("Team Deathmatch")
+    );
+    press(&mut a, "BotsLess");
+    press(&mut a, "BotsLess");
+    press(&mut a, "SideMore");
+    press(&mut a, "LimitLess");
+    press(&mut a, "SkillLess");
+    let shown: Vec<_> = ["Bots", "Side", "Limit", "Skill"]
+        .map(|e| on_screen(&mut a, "Menu", e).unwrap())
+        .into();
+    assert_eq!(shown, ["2", "Blue", "15 frags", "Hard"]);
+    press(&mut a, "Play");
+    run(&mut a, 5);
+    assert_eq!(on_screen(&mut a, "Menu", "Mode"), None);
+    let here: Vec<(bool, usize)> = rows(&mut a)
+        .iter()
+        .filter(|r| !r.out)
+        .map(|r| (r.bot, r.team))
+        .collect();
+    assert_eq!(here, [(true, 0), (true, 0), (false, 1)]);
+    assert_eq!(
+        on_screen(&mut a, "Clock", "leader").as_deref(),
+        Some("Red 0 : 0 Blue, of 15")
+    );
+
+    // M brings it up again, over the match, and takes it away.
+    tap(&mut a, KeyCode::KeyM);
+    assert_eq!(on_screen(&mut a, "Menu", "Bots").as_deref(), Some("2"));
+    tap(&mut a, KeyCode::KeyM);
+    assert_eq!(on_screen(&mut a, "Menu", "Bots"), None);
+
+    // The scores while Tab is down.
+    key(&mut a, KeyCode::Tab, true);
+    assert!(on_screen(&mut a, "Board", "names")
+        .unwrap()
+        .contains("You (Blue)"));
+    key(&mut a, KeyCode::Tab, false);
+    assert_eq!(on_screen(&mut a, "Board", "names"), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Another arena is another map: what was chosen goes along.
+#[test]
+fn another_arena_goes_on_with_what_was_chosen() {
+    let _one = one_package();
+    let dir = folder("arenas-on");
+    let mut a = arenas(&dir, "courtyard", &[]);
+    run(&mut a, 10);
+    press(&mut a, "SkillMore");
+    press(&mut a, "ArenaLess");
+    let shown: Vec<_> = ["Arena", "Mode", "Bots"]
+        .map(|e| on_screen(&mut a, "Menu", e).unwrap())
+        .into();
+    assert_eq!(shown, ["Fortress", "Capture the Flag", "7"]);
+    press(&mut a, "BotsLess");
+    press(&mut a, "Play");
+    a.poll_saves(true);
+    run(&mut a, 30);
+    assert!(a.playing(), "{}", a.ui.status);
+    assert_eq!(arena(&a), "fortress");
+    assert_eq!(on_screen(&mut a, "Menu", "Mode"), None);
+    assert_eq!(
+        on_screen(&mut a, "Clock", "leader").as_deref(),
+        Some("Red 0 : 0 Blue, of 3")
+    );
+    assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
+    assert!(
+        state(&mut a).contains("now\tskill easy"),
+        "{}",
+        state(&mut a)
+    );
+    // R stays there, and the way back is as good.
+    tap(&mut a, KeyCode::KeyR);
+    assert_eq!(arena(&a), "fortress");
+    tap(&mut a, KeyCode::KeyM);
+    press(&mut a, "ArenaMore");
+    press(&mut a, "Play");
+    a.poll_saves(true);
+    run(&mut a, 30);
+    assert_eq!(
+        (
+            &*arena(&a),
+            rows(&mut a).iter().filter(|r| r.bot && !r.out).count()
+        ),
+        ("courtyard", 4)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A player takes the flag, drops it, takes it again and brings it home; and
+/// three times is enough.
+#[test]
+fn flags_are_taken_dropped_brought_back_and_captured() {
+    const RED: [f64; 3] = [-900.0, 50.0, 0.0];
+    const BLUE: [f64; 3] = [900.0, 50.0, 0.0];
+    let _one = one_package();
+    let dir = folder("arenas-flags");
+    let mut rules = alone("flags");
+    rules.extend([
+        ("respawn", "1"),
+        ("flag_return", "5"),
+        ("intermission", "1"),
+    ]);
+    let mut a = arenas(&dir, "crossfire", &rules);
+    run(&mut a, 5);
+    let blue = |a: &App| thing(a, "Blue flag");
+    assert_eq!(blue(&a), ([900.0, 64.0, 0.0], true));
+    go(&mut a, "!player", BLUE);
+    assert!(!blue(&a).1, "it is carried");
+    assert_eq!(
+        on_screen(&mut a, "Status", "status").as_deref(),
+        Some("Red flag: home      Blue flag: with You")
+    );
+
+    // Whoever dies drops it where they are, and it goes home by itself.
+    go(&mut a, "!player", [0.0, 50.0, 800.0]);
+    run(&mut a, 2 * SECOND);
+    command(&mut a, "hurt !player 1000");
+    run(&mut a, 6);
+    let (at, seen) = blue(&a);
+    assert!(
+        seen && at[0].abs() < 40.0 && (at[2] - 800.0).abs() < 40.0 && (at[1] - 64.0).abs() < 4.0,
+        "{at:?}"
+    );
+    assert_eq!(row(&mut a, "You").frags, -1);
+    run(&mut a, 4 * SECOND);
+    assert_eq!(blue(&a).0[2], at[2], "not yet");
+    run(&mut a, 2 * SECOND);
+    assert_eq!(blue(&a), ([900.0, 64.0, 0.0], true));
+
+    for captures in 1..=3 {
+        go(&mut a, "!player", BLUE);
+        go(&mut a, "!player", RED);
+        assert_eq!(row(&mut a, "You").captures, captures);
+    }
+    assert_eq!(
+        on_screen(&mut a, "Board", "title").as_deref(),
+        Some("Red wins with 3")
+    );
+    run(&mut a, SECOND + 5);
+    assert_eq!(row(&mut a, "You").captures, 0, "the next match");
+    assert_eq!(on_screen(&mut a, "Board", "title"), None);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// In every arena the bots play what is played there, by themselves.
+#[test]
+fn bots_play_every_arena_as_it_is_meant() {
+    let _one = one_package();
+    let dir = folder("arenas-bots");
+    for (map, bots, seconds, frags, captures) in [
+        ("courtyard", "4", 120, 10, 0),
+        ("crossfire", "6", 150, 10, 1),
+        ("fortress", "8", 200, 8, 1),
+    ] {
+        let mode = if captures > 0 { "flags" } else { "free" };
+        let mut a = arenas(
+            &dir,
+            map,
+            &[
+                ("menu", "no"),
+                ("mode", mode),
+                ("bots", bots),
+                ("time_limit", "0"),
+                ("frag_limit", "0"),
+                ("capture_limit", "0"),
+            ],
+        );
+        run(&mut a, seconds * SECOND);
+        let rows = rows(&mut a);
+        assert!(
+            rows.iter().map(|r| r.deaths).sum::<i32>() >= frags,
+            "{map}: {rows:?}"
+        );
+        assert!(
+            rows.iter().map(|r| r.captures).sum::<i32>() >= captures,
+            "{map}: {rows:?}"
+        );
+        assert!(said(&a, ".OnPickup ") > 0, "{map}: nobody took anything");
+        assert!(
+            a.session.as_ref().unwrap().game.as_ref().unwrap().running(),
+            "{}",
+            a.ui.status
+        );
+        assert_eq!(said(&a, "no way"), 0);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two at one computer: each other's foes, or on one side, by the mode.
+#[test]
+fn two_players_fight_each_other_or_side_by_side() {
+    let _one = one_package();
+    let dir = folder("arenas-two");
+    for (mode, hurt) in [("free", true), ("teams", false)] {
+        let mut a = arenas(&dir, "courtyard", &alone(mode));
+        run(&mut a, 5);
+        command(&mut a, "ss");
+        run(&mut a, 4 * SECOND);
+        let there: Vec<_> = rows(&mut a)
+            .into_iter()
+            .filter(|r| !r.out)
+            .map(|r| r.name)
+            .collect();
+        assert_eq!(there, ["You", "Player 2"]);
+        // They stand face to face, and the first one fires.
+        go(&mut a, "!player", [0.0, 50.0, 850.0]);
+        go(&mut a, "!player2", [300.0, 50.0, 850.0]);
+        for quarter in 0..4 {
+            let s = a.session.as_mut().unwrap();
+            s.players[0].body.angle = f64::from(quarter) * std::f64::consts::FRAC_PI_2;
+            s.players[0].body.pitch = 0.0;
+            assert!(s.click());
+            run(&mut a, 80);
+        }
+        let health = a.session.as_ref().unwrap().players[1].vitals.health;
+        assert_eq!(health < 100.0, hurt, "{mode}: {health}");
+        command(&mut a, "hurt !player2 1000 by !player");
+        run(&mut a, 3);
+        assert_eq!(
+            (row(&mut a, "You").frags, row(&mut a, "Player 2").deaths),
+            if hurt { (1, 1) } else { (0, 0) },
+            "{mode}"
+        );
+        // One of them leaves.
+        command(&mut a, "ss");
+        run(&mut a, 2 * SECOND);
+        assert!(row(&mut a, "Player 2").out);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Whoever watches is in no match: nothing hurts them, nothing is theirs.
+#[test]
+fn who_watches_flies_about_unseen_and_comes_back() {
+    let _one = one_package();
+    let dir = folder("arenas-watch");
+    let mut a = arenas(
+        &dir,
+        "courtyard",
+        &[
+            ("menu", "no"),
+            ("bots", "3"),
+            ("time_limit", "0"),
+            ("frag_limit", "0"),
+        ],
+    );
+    run(&mut a, SECOND);
+    tap(&mut a, KeyCode::KeyV);
+    let me = |a: &App| {
+        let p = &a.session.as_ref().unwrap().players[0];
+        (
+            p.vitals.notarget,
+            p.arms.active_id().is_some(),
+            p.vitals.health,
+        )
+    };
+    assert_eq!(me(&a), (true, false, 100.0));
+    assert!(row(&mut a, "You").out);
+    go(&mut a, "!player", [0.0, 400.0, 0.0]);
+    run(&mut a, 40 * SECOND);
+    assert!(
+        a.session.as_ref().unwrap().players[0].body.pos.y > 399.0,
+        "it flies"
+    );
+    command(&mut a, "hurt !player 1000");
+    run(&mut a, 2);
+    assert_eq!(me(&a), (true, false, 100.0));
+    assert!(
+        rows(&mut a).iter().any(|r| r.deaths > 0),
+        "the others fight on"
+    );
+    tap(&mut a, KeyCode::KeyV);
+    run(&mut a, 30);
+    assert_eq!(me(&a), (false, true, 100.0));
+    assert!(!row(&mut a, "You").out && a.session.as_ref().unwrap().players[0].body.pos.y < 120.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A match gone back to goes as it went, whatever the number of threads.
+#[test]
+fn a_saved_match_for_the_flags_goes_on_the_same_with_one_worker_and_eight() {
+    let _one = one_package();
+    let dir = folder("arenas-same");
+    let file = package_of(
+        &dir,
+        "arenas",
+        "crossfire",
+        &[("menu", "no"), ("mode", "flags"), ("bots", "6")],
+    );
+    let went = |workers: usize| {
+        fio_par::with_threads(workers, || {
+            let mut a = play(&dir, &file);
+            // (Until somebody has a flag.)
+            while !state(&mut a)
+                .lines()
+                .any(|l| l.starts_with("flag") && l.split('\t').nth(4) == Some("1"))
+            {
+                run(&mut a, 1);
+            }
+            command(&mut a, "save mid");
+            let mid = everything(&mut a);
+            run(&mut a, 40 * SECOND);
+            let on = everything(&mut a);
+            assert!(rows(&mut a).iter().any(|r| r.deaths > 0) && on != mid);
+            command(&mut a, "load mid");
+            assert_eq!(everything(&mut a), mid, "{workers} workers, as loaded");
+            run(&mut a, 40 * SECOND);
+            assert_eq!(everything(&mut a), on, "{workers} workers, after it");
+            on
+        })
+    };
+    assert_eq!(went(1), went(8));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Prints how long plays go: `FIO_LONG_MAP`, `FIO_LONG_RULES`
+/// ("mode teams,bots 8") and `FIO_LONG_SECONDS`.
+#[test]
+#[ignore = "a long play, to look at"]
+fn a_long_play_in_an_arena() {
+    let _one = one_package();
+    let var = |name, or: &str| std::env::var(name).unwrap_or(or.into());
+    let map = var("FIO_LONG_MAP", "courtyard");
+    let dir = folder(&format!("arenas-long-{map}"));
+    let rules = var("FIO_LONG_RULES", "");
+    let mut all = vec![("menu", "no")];
+    all.extend(rules.split(',').filter_map(|r| r.trim().split_once(' ')));
+    let file = package_of(&dir, "arenas", &map, &all);
+    let mut a = play(&dir, &file);
+    for second in 1..=var("FIO_LONG_SECONDS", "120").parse().unwrap() {
+        run(&mut a, SECOND);
+        assert!(
+            a.session
+                .as_ref()
+                .unwrap()
+                .game
+                .as_ref()
+                .is_some_and(|g| g.running()),
+            "{}",
+            a.ui.status
+        );
+        if second % var("FIO_LONG_EACH", "20").parse::<i32>().unwrap() == 0 {
+            println!("{second} {:?}", on_screen(&mut a, "Clock", "leader"));
+            for r in rows(&mut a).iter().filter(|r| !r.out) {
+                println!(
+                    "   {} t{} {}/{}/{} at {:.0?}",
+                    r.name, r.team, r.frags, r.deaths, r.captures, r.at
+                );
+            }
+            println!(
+                "   {}",
+                state(&mut a)
+                    .lines()
+                    .filter(|l| l.starts_with("flag"))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

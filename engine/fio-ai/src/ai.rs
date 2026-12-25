@@ -552,6 +552,19 @@ impl MonsterAi {
         self.steps = steps;
     }
 
+    /// Whether `thing` is after another monster: one that hurt it, or one of
+    /// another side that is near.
+    fn has_a_monster_to_fight(&mut self, cx: &mut Cx, thing: Handle) -> bool {
+        let hurt_by = match self.fact(cx.world, thing).aggro {
+            Aggro::On(a) => cx.world.things.row(a).is_some() && !self.fact(cx.world, a).dead,
+            _ => false,
+        };
+        hurt_by
+            || self
+                .find_closest_enemy(cx, thing, MONSTER_SIGHT_RANGE)
+                .is_some()
+    }
+
     /// Who each monster goes for, of several players: the nearest it can see
     /// (alive, and not `notarget`), or the nearest of all when it sees none;
     /// it keeps the one it has unless another is a good deal better.
@@ -1788,7 +1801,9 @@ impl MonsterAi {
         }
 
         // ---- Notarget: skip all player-targeting when the cheat is on ----
-        if cx.player.notarget || f.non_hostile {
+        // (Rust only: it is the player whom they ignore, so one with another
+        // monster to fight still fights it. In Python it stops as well.)
+        if f.non_hostile || (cx.player.notarget && !self.has_a_monster_to_fight(cx, thing)) {
             self.shoots(cx.world, thing, false);
             let was_in_sight = {
                 let st = self.states.get_mut(&thing).expect("state");
@@ -1802,9 +1817,16 @@ impl MonsterAi {
                 self.sight_changed_alert(cx, thing, false, None);
             }
             self.chase_stuck_pop(thing);
-            if !self.alerts_search(cx, thing, flying, delta, true) {
-                self.update_monster_patrol(cx, thing, flying, delta);
+            // One that fights nobody and was told to walk somewhere does
+            // that, whatever it sees on the way (Rust only, as `walk_to`
+            // is): else a body stops it, and a player it sees from there
+            // it follows for ever.
+            if f.non_hostile && f.has_errand {
+                self.end_investigation(cx, thing);
+            } else if self.alerts_search(cx, thing, flying, delta, true) {
+                return;
             }
+            self.update_monster_patrol(cx, thing, flying, delta);
             return;
         }
 

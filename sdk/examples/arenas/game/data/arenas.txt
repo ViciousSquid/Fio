@@ -1,0 +1,5 @@
+# The arenas in the menu: a map's file name, the mode and the number of bots it
+# is best with, and what it is called.
+courtyard  free   4  Courtyard
+crossfire  flags  5  Crossfire
+fortress   flags  7  Fortress

@@ -281,10 +281,31 @@ const PLAY_ICON: &str = "assets/b_test.png";
 /// The Play button: green to start, red while a Play runs; dark until the
 /// pointer is on it, then Python's bright one.
 const PLAY_GREEN: [Color32; 2] = [Color32::from_rgb(0x12, 0x5c, 0x29), Color32::from_rgb(0x22, 0xb1, 0x4c)];
-const STOP_RED: [Color32; 2] = [Color32::from_rgb(0x72, 0x18, 0x18), Color32::from_rgb(0xD3, 0x2F, 0x2F)];
+pub(crate) const STOP_RED: [Color32; 2] = [Color32::from_rgb(0x72, 0x18, 0x18), Color32::from_rgb(0xD3, 0x2F, 0x2F)];
 /// Seconds to go from one to the other, and for the light to cross it.
 const PLAY_FADE: f32 = 0.3;
 const PLAY_SHIMMER: f64 = 0.65;
+
+/// The back of the Play button, and of others like it: `dark`, and `bright`
+/// under the pointer (or as bright as `at_least`), with a light that crosses
+/// once each time the pointer comes onto it.
+pub(crate) fn lit_back(ui: &egui::Ui, r: Rect, id: egui::Id, resp: &egui::Response, [dark, bright]: [Color32; 2], at_least: f32) {
+    let ctx = ui.ctx();
+    let lit = ctx.animate_bool_with_time(id, resp.hovered(), PLAY_FADE).max(at_least);
+    let ease = lit * lit * (3.0 - 2.0 * lit);
+    ui.painter().rect_filled(r, 0.0, dark.lerp_to_gamma(bright, ease));
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| {
+        let (over, began) = d.get_temp::<(bool, f64)>(id).unwrap_or((false, f64::NEG_INFINITY));
+        let began = if resp.hovered() && !over { now } else { began };
+        d.insert_temp(id, (resp.hovered(), began));
+        now - began
+    });
+    if since < PLAY_SHIMMER {
+        shimmer(ui.painter(), r, (since / PLAY_SHIMMER) as f32);
+        ctx.request_repaint();
+    }
+}
 
 /// A band of light leaning across `r`, `t` (0 to 1) of its way over.
 fn shimmer(painter: &egui::Painter, r: Rect, t: f32) {
@@ -664,24 +685,9 @@ impl App {
         let id = egui::Id::NULL.with(egui::IdSalt::new("tool-play"));
         let resp = ui.interact(r, id, Sense::click());
         let ctx = ui.ctx().clone();
-        let [dark, bright] = if playing { STOP_RED } else { PLAY_GREEN };
         self.ui.play_at = r;
         // Bright too while all else is grey (`fio_app::grey_start`).
-        let lit = ctx.animate_bool_with_time(id, resp.hovered(), PLAY_FADE).max(self.ui.grey);
-        let ease = lit * lit * (3.0 - 2.0 * lit);
-        ui.painter().rect_filled(r, 0.0, dark.lerp_to_gamma(bright, ease));
-        // The light crosses once each time the pointer comes onto it.
-        let now = ctx.input(|i| i.time);
-        let since = ctx.data_mut(|d| {
-            let (over, began) = d.get_temp::<(bool, f64)>(id).unwrap_or((false, f64::NEG_INFINITY));
-            let began = if resp.hovered() && !over { now } else { began };
-            d.insert_temp(id, (resp.hovered(), began));
-            now - began
-        });
-        if since < PLAY_SHIMMER {
-            shimmer(ui.painter(), r, (since / PLAY_SHIMMER) as f32);
-            ctx.request_repaint();
-        }
+        lit_back(ui, r, id, &resp, if playing { STOP_RED } else { PLAY_GREEN }, self.ui.grey);
         let font = egui::FontId::new(16.0, egui::FontFamily::Name("bold".into()));
         let font = if ctx.fonts(|f| f.families().contains(&font.family)) { font } else { egui::FontId::proportional(16.0) };
         let galley = ui.painter().layout_no_wrap(if playing { "Stop" } else { "Play" }.into(), font, Color32::WHITE);

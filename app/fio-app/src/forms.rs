@@ -2996,6 +2996,18 @@ pub const PLAYER_START: &[Field] = &[
     },
     Field::When {
         cond: Cond::On("primary", false),
+        fields: &[Field::Check {
+            key: fio_sim::game_keys::FRIENDLY_FIRE,
+            label: "Players hurt each other",
+            default: false,
+            invert: false,
+            tip: "For split screen: one player's bullets, rockets and explosions hurt the other player.\n\
+                  Off: they go through, and only monsters and hazards can hurt a player.\n\
+                  Example: tick it for a duel, leave it off for two playing together.",
+        }],
+    },
+    Field::When {
+        cond: Cond::On("primary", false),
         fields: &[
             Field::SkyImage,
             Field::SkyCycle,

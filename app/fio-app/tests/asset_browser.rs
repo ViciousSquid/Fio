@@ -35,7 +35,11 @@ fn newer(path: &str) -> bool {
         "assets/textures/books",
         "assets/models/1970s",
     ];
-    let files = ["assets/models/book.obj", "assets/models/tidy_object.obj"];
+    let files = [
+        "assets/models/book.obj",
+        "assets/models/tidy_object.obj",
+        "assets/textures/astroturf.png",
+    ];
     files.contains(&path)
         || folders
             .iter()
@@ -390,4 +394,16 @@ fn model_thumbnails_as_python() {
     let mean = shares.iter().sum::<f64>() / shares.len().max(1) as f64;
     assert!(mean < 0.002, "{mean:.4} of pixels differ on average");
     assert!(compared >= 10, "{compared} models compared");
+}
+
+/// The flags of a cable's Bunting are chosen in the cable's form, and are not
+/// among the textures for brushes.
+#[test]
+fn the_flags_of_a_bunting_are_not_listed() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/textures");
+    for f in ab::BUNTING_TEXTURES {
+        assert!(folder.join(f).is_file(), "{f}");
+        assert!(ab::never_listed(&format!("assets/textures/{f}")), "{f}");
+    }
+    assert!(!ab::never_listed("assets/textures/astroturf.png"));
 }

@@ -7,6 +7,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 - **Navigation.** Monsters find their way round walls, through doors and portals, and up in lifts. Walk the map and Fio draws the mesh behind you. `N`, `[` and `]` show it in Play. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 - **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
+- **Arenas**, a game made with Fio: Deathmatch, Team Deathmatch and Capture the Flag against bots, in three arenas, with a menu. It takes the place of 3.6's Deathmatch plugin. It is in `sdk/examples/arenas`.
+- **Players can hurt each other** in split screen, if the Player Start says so. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start)
 - **A GUI on the player's screen**, for a timer, a scoreboard, an inventory or a conversation. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Dice.** LogicDice rolls dice, random numbers and odds for a map, and shows them tumbling: over the game, in the console, in a window or on a GUI. [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice)
 - **Bars** in the GUI Editor, for health or progress. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#bars)

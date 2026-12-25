@@ -451,13 +451,25 @@ fn each_fires_their_own_weapon() {
     assert_eq!((s.players[1].arms.shots, s.players[1].body.pos.z), (1, z));
 }
 
-/// Players' shots hurt each other only in a session that says so.
+/// Players' shots hurt each other only where the primary Player Start says so
+/// (`friendly_fire`), set in the editor or, as a word, by the console in Play.
 #[test]
-fn players_hurt_each_other_only_when_the_session_says_so() {
-    for on in [false, true] {
+fn players_hurt_each_other_only_when_the_player_start_says_so() {
+    let word = |s: &str| Some(Value::Str(s.into()));
+    let said = [
+        (None, false),
+        (Some(Value::Bool(false)), false),
+        (Some(Value::Bool(true)), true),
+        (word("true"), true),
+        (word("false"), false),
+    ];
+    for (says, on) in said {
         for gun in [0, 1] {
             let (mut w, mut s) = play(2, &[], &[]);
-            s.gunfire.friendly_fire = on;
+            if let Some(says) = &says {
+                let start = at(&w, "Start");
+                w.set_thing_property(start, fio_sim::game_keys::FRIENDLY_FIRE, says.clone());
+            }
             put(&mut s, 1, 0.0, -300.0);
             s.players[0].arms.weapons[gun] = true;
             s.players[0].arms.ammo = 50;
@@ -875,4 +887,61 @@ fn the_traces_input_is_the_first_players() {
     };
     s.step(&mut w, &shoot);
     assert_eq!((s.players[0].arms.shots, s.players[1].arms.shots), (1, 0));
+}
+
+/// A monster that fights nobody and is told to walk somewhere goes there: a
+/// body on the way does not stop it, nor the player it would see beyond that
+/// and then follow for ever.
+#[test]
+fn one_that_fights_nobody_walks_where_it_was_told_past_a_body_and_the_player() {
+    let m = monster(
+        0,
+        -900,
+        r#","monster_type":"human","awake":true,"non_hostile":true,"walk_to":"700 96 -900""#,
+    );
+    let body = monster(0, -600, r#","monster_type":"human","non_hostile":true"#)
+        .replace(r#""M""#, r#""B""#);
+    let (mut w, mut s) = play(1, &[], &[&m, &body]);
+    w.set_thing_property(at(&w, "B"), "_kill", Value::Bool(true));
+    // (Once there it is free to go and look at the body.)
+    let there = |w: &World| {
+        let p = w.things.pos[w.things.row(at(w, "M")).unwrap()];
+        (p.x - 700.0).abs() < 40.0 && (p.z + 900.0).abs() < 40.0
+    };
+    for _ in 0..600 {
+        run(&mut s, &mut w, 1);
+        if there(&w) {
+            return;
+        }
+    }
+    panic!("it never got there");
+}
+
+/// `notarget` is for the player: two monsters of different teams fight on.
+#[test]
+fn monsters_that_ignore_the_player_still_fight_each_other() {
+    let of = |id: &str, x, team: &str| {
+        monster(
+            x,
+            -600,
+            &format!(r#","monster_type":"human","awake":true,"team":"{team}""#),
+        )
+        .replace(r#""M""#, &format!(r#""{id}""#))
+    };
+    let (mut w, mut s) = play(1, &[], &[&of("A", -200, "red"), &of("B", 200, "blue")]);
+    s.players[0].vitals.notarget = true;
+    run(&mut s, &mut w, 600);
+    let left = |id| {
+        w.things.props[w.things.row(at(&w, id)).unwrap()]
+            .get("health")
+            .and_then(|v| v.as_f64())
+            .unwrap()
+    };
+    assert!(
+        left("A") < 1000.0 && left("B") < 1000.0,
+        "{} {}",
+        left("A"),
+        left("B")
+    );
+    assert_eq!(health(&s)[0], 100.0);
 }

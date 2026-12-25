@@ -1,0 +1,20 @@
+# What the menu begins with, and the rules it does not show: a name and a value
+# on each line.
+#
+# mode is `free` (everyone for themselves), `teams` or `flags` (capture the flag).
+# skill is `easy`, `normal`, `hard` or `mixed` (each bot its own, from the map).
+# A limit of 0 is none. The times are in seconds.
+mode           free
+bots           4
+skill          mixed
+frag_limit     15
+team_limit     30
+capture_limit  3
+time_limit     300
+respawn        3
+protection     1.5
+flag_return    40
+intermission   12
+friendly_fire  no
+# `no` begins the match at once, without the menu.
+menu           yes

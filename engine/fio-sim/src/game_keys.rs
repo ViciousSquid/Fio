@@ -17,6 +17,8 @@ use crate::session::{parts, PlaySession};
 
 /// The property.
 pub const GAME_KEYS: &str = "game_keys";
+/// The same start's: players can hurt each other. Off unless ticked.
+pub const FRIENDLY_FIRE: &str = "friendly_fire";
 
 /// Every key a map may give its game, by the name it is told by, with what
 /// else a person may write (small letters, no spaces or `-` or `_`).
@@ -162,6 +164,15 @@ impl PlaySession {
             Some(r) => crate::hud::DeathScreen::of(&world.things.props[r]),
             None => Some(Default::default()),
         }
+    }
+
+    /// Whether players' shots and blasts hurt the other players: the primary
+    /// Player Start's [`FRIENDLY_FIRE`], as it is now.
+    pub(crate) fn players_hurt_each_other(&self, world: &World) -> bool {
+        let start = self.keys_giver(world).and_then(|h| world.things.row(h));
+        start.map(|r| &world.things.props[r]).is_some_and(|p| {
+            p.get(FRIENDLY_FIRE).is_some_and(|v| *v != Value::Null) && crate::hud::switched_on(p, FRIENDLY_FIRE)
+        })
     }
 
     fn keys_giver(&self, world: &World) -> Option<fio_world::Handle> {

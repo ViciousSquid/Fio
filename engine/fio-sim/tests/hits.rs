@@ -273,12 +273,12 @@ fn a_game_that_lets_all_land_or_minds_none_changes_nothing() {
 
 #[test]
 fn a_game_may_keep_players_from_each_other() {
-    let (mut w, mut s) = play(&gun("gun1"), "", "");
+    let start = gun("gun1") + r#","friendly_fire":true"#;
+    let (mut w, mut s) = play(&start, "", "");
     s.add_player(&w).unwrap();
     let id = s.players[1].id;
     s.players[1].body.pos.x = 0.0;
     s.players[1].body.pos.z = -300.0;
-    s.gunfire.friendly_fire = true;
     run(&mut s, &mut w, 30);
     let asked = judge(&mut s, |h| if h.attacker.starts_with("!player") { 0.0 } else { h.damage });
     fire(&mut s, &mut w, 0);

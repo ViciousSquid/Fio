@@ -1,0 +1,2692 @@
+{
+ "version": 5,
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "8ee6dc02-a354-5041-9a0f-3b3a57322481",
+   "name": "Floor",
+   "pos": [
+    0.0,
+    -32.0,
+    0.0
+   ],
+   "size": [
+    2304,
+    64,
+    2304
+   ],
+   "textures": {
+    "north": "Tile_03-512x512.png",
+    "south": "Tile_03-512x512.png",
+    "east": "Tile_03-512x512.png",
+    "west": "Tile_03-512x512.png",
+    "top": "Tile_03-512x512.png",
+    "down": "Tile_03-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     18.0,
+     0.5
+    ],
+    "south": [
+     18.0,
+     0.5
+    ],
+    "east": [
+     18.0,
+     0.5
+    ],
+    "west": [
+     18.0,
+     0.5
+    ],
+    "top": [
+     18.0,
+     18.0
+    ],
+    "down": [
+     18.0,
+     18.0
+    ]
+   }
+  },
+  {
+   "id": "15f768dd-0a50-59e8-bb02-d13da37fb818",
+   "name": "North",
+   "pos": [
+    0.0,
+    192.0,
+    1120.0
+   ],
+   "size": [
+    2304,
+    384,
+    64
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     18.0,
+     3.0
+    ],
+    "south": [
+     18.0,
+     3.0
+    ],
+    "east": [
+     0.5,
+     3.0
+    ],
+    "west": [
+     0.5,
+     3.0
+    ],
+    "top": [
+     18.0,
+     0.5
+    ],
+    "down": [
+     18.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "2ae712a4-555a-5025-8a9c-7699e35fc6e9",
+   "name": "South",
+   "pos": [
+    0.0,
+    192.0,
+    -1120.0
+   ],
+   "size": [
+    2304,
+    384,
+    64
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     18.0,
+     3.0
+    ],
+    "south": [
+     18.0,
+     3.0
+    ],
+    "east": [
+     0.5,
+     3.0
+    ],
+    "west": [
+     0.5,
+     3.0
+    ],
+    "top": [
+     18.0,
+     0.5
+    ],
+    "down": [
+     18.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "id": "9bbda176-aeeb-53bb-b588-5e378f598205",
+   "name": "East",
+   "pos": [
+    1120.0,
+    192.0,
+    0.0
+   ],
+   "size": [
+    64,
+    384,
+    2304
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.5,
+     3.0
+    ],
+    "south": [
+     0.5,
+     3.0
+    ],
+    "east": [
+     18.0,
+     3.0
+    ],
+    "west": [
+     18.0,
+     3.0
+    ],
+    "top": [
+     0.5,
+     18.0
+    ],
+    "down": [
+     0.5,
+     18.0
+    ]
+   }
+  },
+  {
+   "id": "6a39b94f-ad0f-523e-bda9-9cd7e3136a3e",
+   "name": "West",
+   "pos": [
+    -1120.0,
+    192.0,
+    0.0
+   ],
+   "size": [
+    64,
+    384,
+    2304
+   ],
+   "textures": {
+    "north": "concrete02.png",
+    "south": "concrete02.png",
+    "east": "concrete02.png",
+    "west": "concrete02.png",
+    "top": "concrete02.png",
+    "down": "concrete02.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.5,
+     3.0
+    ],
+    "south": [
+     0.5,
+     3.0
+    ],
+    "east": [
+     18.0,
+     3.0
+    ],
+    "west": [
+     18.0,
+     3.0
+    ],
+    "top": [
+     0.5,
+     18.0
+    ],
+    "down": [
+     0.5,
+     18.0
+    ]
+   }
+  },
+  {
+   "id": "b1c8d435-80c2-56e6-949d-1e888b1a047e",
+   "name": "Cover -320 -320",
+   "pos": [
+    -320.0,
+    96.0,
+    -320.0
+   ],
+   "size": [
+    128,
+    192,
+    256
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.0,
+     1.5
+    ],
+    "south": [
+     1.0,
+     1.5
+    ],
+    "east": [
+     2.0,
+     1.5
+    ],
+    "west": [
+     2.0,
+     1.5
+    ],
+    "top": [
+     1.0,
+     2.0
+    ],
+    "down": [
+     1.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "52022366-170d-54ba-9660-bbd019a79e16",
+   "name": "Cover -320 320",
+   "pos": [
+    -320.0,
+    96.0,
+    320.0
+   ],
+   "size": [
+    128,
+    192,
+    256
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.0,
+     1.5
+    ],
+    "south": [
+     1.0,
+     1.5
+    ],
+    "east": [
+     2.0,
+     1.5
+    ],
+    "west": [
+     2.0,
+     1.5
+    ],
+    "top": [
+     1.0,
+     2.0
+    ],
+    "down": [
+     1.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "9e14107e-6b48-581f-b4e1-13b960db041f",
+   "name": "Cover 320 -320",
+   "pos": [
+    320.0,
+    96.0,
+    -320.0
+   ],
+   "size": [
+    128,
+    192,
+    256
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.0,
+     1.5
+    ],
+    "south": [
+     1.0,
+     1.5
+    ],
+    "east": [
+     2.0,
+     1.5
+    ],
+    "west": [
+     2.0,
+     1.5
+    ],
+    "top": [
+     1.0,
+     2.0
+    ],
+    "down": [
+     1.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "be2a9f5e-cdf6-5ac3-a8f3-a35eb31583b0",
+   "name": "Cover 320 320",
+   "pos": [
+    320.0,
+    96.0,
+    320.0
+   ],
+   "size": [
+    128,
+    192,
+    256
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.0,
+     1.5
+    ],
+    "south": [
+     1.0,
+     1.5
+    ],
+    "east": [
+     2.0,
+     1.5
+    ],
+    "west": [
+     2.0,
+     1.5
+    ],
+    "top": [
+     1.0,
+     2.0
+    ],
+    "down": [
+     1.0,
+     2.0
+    ]
+   }
+  },
+  {
+   "id": "55d09808-e36d-53c2-8c05-2e4a488827fb",
+   "name": "Central Cover",
+   "pos": [
+    0.0,
+    64.0,
+    0.0
+   ],
+   "size": [
+    192,
+    128,
+    192
+   ],
+   "textures": {
+    "north": "Metal_08-512x512.png",
+    "south": "Metal_08-512x512.png",
+    "east": "Metal_08-512x512.png",
+    "west": "Metal_08-512x512.png",
+    "top": "Metal_08-512x512.png",
+    "down": "Metal_08-512x512.png"
+   },
+   "uv_scale": {
+    "north": [
+     1.5,
+     1.0
+    ],
+    "south": [
+     1.5,
+     1.0
+    ],
+    "east": [
+     1.5,
+     1.0
+    ],
+    "west": [
+     1.5,
+     1.0
+    ],
+    "top": [
+     1.5,
+     1.5
+    ],
+    "down": [
+     1.5,
+     1.5
+    ]
+   }
+  },
+  {
+   "id": "9bfc0546-44bd-5bd6-8fa5-ab12bb7af573",
+   "name": "Clock",
+   "pos": [
+    0.0,
+    -200.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      560,
+      84
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "clock",
+       "rect": [
+        0,
+        2,
+        560,
+        46
+       ],
+       "text": "{match.clock}",
+       "font": "Fio UI Bold",
+       "size": 38,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "leader",
+       "rect": [
+        0,
+        48,
+        560,
+        32
+       ],
+       "text": "{match.leader}",
+       "font": "Fio UI",
+       "size": 22,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "top",
+     "screen_size": 0.1,
+     "background_opacity": 0.55,
+     "enabled": false
+    }
+   }
+  },
+  {
+   "id": "71e92e5a-6a81-5d2b-b3be-75a06ccd809a",
+   "name": "Feed",
+   "pos": [
+    0.0,
+    -240.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      620,
+      170
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "feed",
+       "rect": [
+        8,
+        4,
+        604,
+        162
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      }
+     ],
+     "screen_anchor": "top_right",
+     "screen_size": 0.18,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "38dac5b9-8d0a-5a9f-b06f-a7c758dfb9fe",
+   "name": "Status",
+   "pos": [
+    0.0,
+    -280.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      760,
+      96
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "status",
+       "rect": [
+        8,
+        4,
+        744,
+        88
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 26,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "bottom",
+     "screen_size": 0.11,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "9f9dc3da-b434-58e1-bf0e-cfaaa58f8a2a",
+   "name": "Board",
+   "pos": [
+    0.0,
+    -320.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      740,
+      600
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        12,
+        740,
+        48
+       ],
+       "text": "SCORES",
+       "font": "Fio UI Bold",
+       "size": 36,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "head_names",
+       "rect": [
+        40,
+        74,
+        330,
+        30
+       ],
+       "text": "NAME",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "head_captures",
+       "rect": [
+        370,
+        74,
+        120,
+        30
+       ],
+       "text": "CAPTURES",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_frags",
+       "rect": [
+        490,
+        74,
+        100,
+        30
+       ],
+       "text": "FRAGS",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_deaths",
+       "rect": [
+        590,
+        74,
+        110,
+        30
+       ],
+       "text": "DEATHS",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "names",
+       "rect": [
+        40,
+        108,
+        330,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "captures",
+       "rect": [
+        370,
+        108,
+        120,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "frags",
+       "rect": [
+        490,
+        108,
+        100,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "deaths",
+       "rect": [
+        590,
+        108,
+        110,
+        430
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 28,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "foot",
+       "rect": [
+        0,
+        552,
+        740,
+        36
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.68,
+     "background_opacity": 0.88,
+     "enabled": false,
+     "screen_order": 1
+    }
+   }
+  },
+  {
+   "id": "0b784aa1-36ec-520e-8b15-c6647252e59f",
+   "name": "Menu",
+   "pos": [
+    0.0,
+    -360.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      720,
+      640
+     ],
+     "on_screen": true,
+     "background_colour": [
+      14,
+      18,
+      24
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        18,
+        720,
+        56
+       ],
+       "text": "ARENAS",
+       "font": "Fio UI Bold",
+       "size": 46,
+       "colour": [
+        255,
+        205,
+        90
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "ModeLabel",
+       "rect": [
+        40,
+        104,
+        230,
+        32
+       ],
+       "text": "MODE",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "ModeLess",
+       "rect": [
+        280,
+        96,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Mode",
+       "rect": [
+        336,
+        102,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "ModeMore",
+       "rect": [
+        636,
+        96,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "ArenaLabel",
+       "rect": [
+        40,
+        156,
+        230,
+        32
+       ],
+       "text": "ARENA",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "ArenaLess",
+       "rect": [
+        280,
+        148,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Arena",
+       "rect": [
+        336,
+        154,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "ArenaMore",
+       "rect": [
+        636,
+        148,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "BotsLabel",
+       "rect": [
+        40,
+        208,
+        230,
+        32
+       ],
+       "text": "BOTS",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "BotsLess",
+       "rect": [
+        280,
+        200,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Bots",
+       "rect": [
+        336,
+        206,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "BotsMore",
+       "rect": [
+        636,
+        200,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "SkillLabel",
+       "rect": [
+        40,
+        260,
+        230,
+        32
+       ],
+       "text": "SKILL",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "SkillLess",
+       "rect": [
+        280,
+        252,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Skill",
+       "rect": [
+        336,
+        258,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "SkillMore",
+       "rect": [
+        636,
+        252,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "LimitLabel",
+       "rect": [
+        40,
+        312,
+        230,
+        32
+       ],
+       "text": "SCORE TO WIN",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "LimitLess",
+       "rect": [
+        280,
+        304,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Limit",
+       "rect": [
+        336,
+        310,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "LimitMore",
+       "rect": [
+        636,
+        304,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "TimeLabel",
+       "rect": [
+        40,
+        364,
+        230,
+        32
+       ],
+       "text": "TIME LIMIT",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "TimeLess",
+       "rect": [
+        280,
+        356,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Time",
+       "rect": [
+        336,
+        362,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "TimeMore",
+       "rect": [
+        636,
+        356,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "SideLabel",
+       "rect": [
+        40,
+        416,
+        230,
+        32
+       ],
+       "text": "YOUR TEAM",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "SideLess",
+       "rect": [
+        280,
+        408,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Side",
+       "rect": [
+        336,
+        414,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "SideMore",
+       "rect": [
+        636,
+        408,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "HumansLabel",
+       "rect": [
+        40,
+        468,
+        230,
+        32
+       ],
+       "text": "PLAYERS HERE",
+       "font": "Fio UI",
+       "size": 20,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "left"
+      },
+      {
+       "type": "button",
+       "name": "HumansLess",
+       "rect": [
+        280,
+        460,
+        48,
+        42
+       ],
+       "text": "<",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "Humans",
+       "rect": [
+        336,
+        466,
+        292,
+        34
+       ],
+       "text": "",
+       "font": "Fio UI",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "HumansMore",
+       "rect": [
+        636,
+        460,
+        48,
+        42
+       ],
+       "text": ">",
+       "font": "Fio UI Bold",
+       "size": 24,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Play",
+       "rect": [
+        40,
+        526,
+        380,
+        62
+       ],
+       "text": "PLAY",
+       "font": "Fio UI Bold",
+       "size": 32,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        40,
+        104,
+        66
+       ],
+       "border": [
+        110,
+        200,
+        140
+       ],
+       "align": "center"
+      },
+      {
+       "type": "button",
+       "name": "Watch",
+       "rect": [
+        436,
+        526,
+        248,
+        62
+       ],
+       "text": "WATCH",
+       "font": "Fio UI Bold",
+       "size": 26,
+       "colour": [
+        235,
+        240,
+        245
+       ],
+       "fill": [
+        38,
+        58,
+        80
+       ],
+       "border": [
+        90,
+        130,
+        165
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "help",
+       "rect": [
+        0,
+        600,
+        720,
+        28
+       ],
+       "text": "Tab: scores     M: this menu     R: begin again     V: watch or join",
+       "font": "Fio UI",
+       "size": 18,
+       "colour": [
+        150,
+        165,
+        180
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.86,
+     "background_opacity": 0.93,
+     "enabled": false,
+     "takes_pointer": true,
+     "screen_order": 2
+    }
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    -850.0,
+    100.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 1",
+    "id": "5d13d02d-e9f4-5ec3-ace6-2635842b8c16",
+    "io_enabled": true,
+    "angle": 45,
+    "creation_index": 0,
+    "starting_weapon": "gun1",
+    "primary": true,
+    "game_keys": "Tab, R, M, V",
+    "sky_image": "assets/backgrounds/void-panorama-q80.webp",
+    "death_screen": false,
+    "friendly_fire": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    850.0,
+    100.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 2",
+    "id": "07de2530-df4f-5a7b-88e3-7d3fbd66d229",
+    "io_enabled": true,
+    "angle": 315,
+    "creation_index": 1,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    -850.0,
+    100.0,
+    850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 3",
+    "id": "8b88336f-5420-570e-845f-0bbe74d6f726",
+    "io_enabled": true,
+    "angle": 135,
+    "creation_index": 2,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    850.0,
+    100.0,
+    850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 4",
+    "id": "5bcd9d60-01b7-54fa-b303-13bf19459603",
+    "io_enabled": true,
+    "angle": 225,
+    "creation_index": 3,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    100.0,
+    850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 5",
+    "id": "753e3d68-1fa3-5596-86b9-1364a4a9b7ef",
+    "io_enabled": true,
+    "angle": 180,
+    "creation_index": 4,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    100.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "Start 6",
+    "id": "dde435cd-c501-5ed9-8149-413ac4f144a0",
+    "io_enabled": true,
+    "angle": 0,
+    "creation_index": 5,
+    "starting_weapon": "gun1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -850.0,
+    96.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Rook",
+    "id": "5f5fcdc9-7731-507d-aafa-d4b661b56946",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 45.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Rook",
+    "skill": "easy",
+    "tint": [
+     205,
+     120,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    850.0,
+    96.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Viper",
+    "id": "7fbfb7df-db16-59a8-be90-e0698cfe84c2",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 315.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Viper",
+    "skill": "normal",
+    "tint": [
+     90,
+     170,
+     90
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -850.0,
+    96.0,
+    850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Echo",
+    "id": "849a0a69-c1bb-5b85-9f69-857e05a7a3d6",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 135.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Echo",
+    "skill": "normal",
+    "tint": [
+     150,
+     110,
+     200
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    850.0,
+    96.0,
+    850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Warden",
+    "id": "3709bf07-665a-520b-9483-7533293f308c",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 225.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Warden",
+    "skill": "hard",
+    "tint": [
+     70,
+     160,
+     190
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    96.0,
+    850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Bastion",
+    "id": "284b22f5-6901-5170-ac34-1bc04e89f931",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 180.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Bastion",
+    "skill": "normal",
+    "tint": [
+     190,
+     170,
+     80
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    96.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Moat",
+    "id": "0fb41a9f-753e-5203-b817-b5f224f4cb7a",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Moat",
+    "skill": "easy",
+    "tint": [
+     190,
+     90,
+     140
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    -850.0,
+    96.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Herald",
+    "id": "92c543c4-ad02-5774-85a5-3768670fe214",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 45.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Herald",
+    "skill": "hard",
+    "tint": [
+     120,
+     130,
+     145
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    850.0,
+    96.0,
+    -850.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Keeper",
+    "id": "e19d1a8d-d98e-50aa-baea-0e3e861fdbcd",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 315.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Keeper",
+    "skill": "normal",
+    "tint": [
+     230,
+     230,
+     225
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": false,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -800.0,
+    50.0,
+    560.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health West",
+    "id": "5f7af9e1-7cf3-53bc-bbbc-cdf1724e8da3",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    800.0,
+    50.0,
+    -560.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Health East",
+    "id": "ab826b44-5f53-5eee-88b7-8175afd14242",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "health",
+    "collect_value": 50,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/health.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0.0,
+    50.0,
+    560.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Shotgun North",
+    "id": "f69ccff9-2109-56c1-8992-55f06d397b61",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun2",
+    "collect_value": 8,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/gun2.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    0.0,
+    50.0,
+    -560.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo South",
+    "id": "db393ea2-cd2b-5113-8921-8fe1cb42bf9f",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "ammo",
+    "collect_value": 8,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -650.0,
+    280.0,
+    -650.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 1",
+    "id": "a8eeeef4-012b-5663-b1c6-5ca175dda0cd",
+    "io_enabled": true,
+    "colour": [
+     205,
+     225,
+     255
+    ],
+    "intensity": 1.1,
+    "radius": 1400,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    650.0,
+    280.0,
+    -650.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 2",
+    "id": "74a3012a-41f1-5d39-9c51-75bf798bb096",
+    "io_enabled": true,
+    "colour": [
+     205,
+     225,
+     255
+    ],
+    "intensity": 1.1,
+    "radius": 1400,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -650.0,
+    280.0,
+    650.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 3",
+    "id": "0c4a886b-bbc9-5c00-81da-583601bee519",
+    "io_enabled": true,
+    "colour": [
+     205,
+     225,
+     255
+    ],
+    "intensity": 1.1,
+    "radius": 1400,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    650.0,
+    280.0,
+    650.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Arena Light 4",
+    "id": "b06a11ed-33e4-5e76-a73e-81d26d163ad9",
+    "io_enabled": true,
+    "colour": [
+     205,
+     225,
+     255
+    ],
+    "intensity": 1.1,
+    "radius": 1400,
+    "state": "on",
+    "casts_shadows": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    0.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Match",
+    "id": "9cdc4544-a1f8-575e-9f5b-d2418b50ca4f",
+    "io_enabled": true,
+    "arena": "courtyard",
+    "store_name": "match",
+    "initial_data": {
+     "clock": "0:00",
+     "leader": ""
+    }
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    64.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To Crossfire",
+    "id": "e4a98f43-0193-5f6e-8f5f-a2fb6e6be125",
+    "io_enabled": true,
+    "command": "map crossfire"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_command",
+   "pos": [
+    128.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To Fortress",
+    "id": "db4f4b7f-91ea-51c0-a7a8-ef96475ae1a7",
+    "io_enabled": true,
+    "command": "map fortress"
+   },
+   "io_connections": []
+  }
+ ],
+ "created": "2026-12-25T12:00:00"
+}

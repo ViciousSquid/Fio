@@ -60,6 +60,9 @@ pub const ROOT_HIDDEN_TEXTURES: [&str; 4] = ["decals", "effects", "cookies", "te
 pub const NEVER_LISTED_FOLDERS: [&str; 1] = ["assets/textures/effects/"];
 /// `tool_textures.HIDDEN`.
 pub const HIDDEN_TOOL_TEXTURES: [&str; 2] = ["tools/gravity.jpg", "tools/trigger.jpg"];
+/// The flags of a cable's Bunting (`cables::Flags`): chosen in its form, and
+/// nothing for a brush.
+pub const BUNTING_TEXTURES: [&str; 2] = ["bunting_orange_green.png", "bunting_vintage.png"];
 /// `ENGINE_ONLY_MODELS`.
 pub const ENGINE_ONLY_MODELS: [&str; 1] = ["assets/models/barrel_shard.obj"];
 /// `gameplay_sounds()` (each `sound_key`): the sounds the engine plays by
@@ -222,7 +225,7 @@ fn sort_browser(names: &mut [String]) {
     names.sort_by_cached_key(|n| browser_order(basename(n)));
 }
 
-/// `never_listed(path)`: an effect's animation or a tool texture made only
+/// `never_listed(path)`: an effect's animation, or a texture put there only
 /// by its own control.
 pub fn never_listed(rel: &str) -> bool {
     if !rel.starts_with("assets/") {
@@ -232,7 +235,7 @@ pub fn never_listed(rel: &str) -> bool {
     if NEVER_LISTED_FOLDERS.iter().any(|f| member.starts_with(f) || format!("{member}/") == *f) {
         return true;
     }
-    HIDDEN_TOOL_TEXTURES.iter().any(|n| member == casefold(&format!("assets/textures/{n}")))
+    HIDDEN_TOOL_TEXTURES.iter().chain(&BUNTING_TEXTURES).any(|n| member == casefold(&format!("assets/textures/{n}")))
 }
 
 /// `speaker_sound_path(value)`: `assets/<sounds|music>/...`, or None.

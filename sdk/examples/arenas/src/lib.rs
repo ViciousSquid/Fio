@@ -1,0 +1,1299 @@
+//! Arenas: Deathmatch, Team Deathmatch and Capture the Flag, against bots and
+//! beside a second player, in any of the package's maps. `README.md` says how
+//! to build and play it, and how to add an arena.
+//!
+//! A map has all that is not a rule: the walls and the navigation, the
+//! supplies, eight monsters, who are the bots, the Player Starts, where
+//! fighters come back, and for Capture the Flag two Props named `Red flag`
+//! and `Blue flag`. The GUIs are brushes named `Clock`, `Feed`, `Status`,
+//! `Board` and `Menu`; the LogicState `Match` holds what the clock shows.
+//!
+//! Fio's monsters see, shoot and find their way by themselves, over the map's
+//! own navigation. What is done here is what makes them bots: who wants what
+//! (`brain.rs`), and orders.
+
+mod brain;
+mod flags;
+mod settings;
+mod spots;
+
+use brain::{Bot, Kind, Supply, Task, Want};
+use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
+use flags::{At, Event, Flag, Toucher};
+use settings::{Arena, Mode, Settings, Skill};
+use spots::Spot;
+use std::borrow::Cow;
+
+const TICKS: f64 = 60.0;
+/// The bots think again after so many ticks.
+const THINK: u32 = 15;
+/// How far they see.
+const SIGHT: f64 = 1024.0;
+/// Kills told of at once.
+const FEED: usize = 5;
+/// Of a team's bots each third guards the flag.
+const GUARDS: usize = 3;
+/// How long the way to another arena may take before it is given up.
+const GOING: u32 = 600;
+pub const TEAMS: [(&str, &str); 2] = [("Red", "[215, 60, 50]"), ("Blue", "[60, 115, 225]")];
+/// How high the middle of a bot, a player, a supply and a flag is over the
+/// floor it is on.
+const BOT_UP: f64 = 96.0;
+const PLAYER_UP: f64 = 50.0;
+const SUPPLY_UP: f64 = 50.0;
+const FLAG_UP: f64 = 64.0;
+/// Whoever has a flag is this colour.
+const GOLD: &str = "[255, 200, 40]";
+/// Fio's word for the players' own side; the other team is just another.
+const OURS: &str = "player";
+const THEIRS: &str = "1";
+const SCREENS: [&str; 5] = ["Clock", "Feed", "Status", "Board", "Menu"];
+const CLOCK: usize = 0;
+const FEEDS: usize = 1;
+const STATUS: usize = 2;
+const BOARD: usize = 3;
+const MENU: usize = 4;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Phase {
+    /// Nothing is played yet.
+    #[default]
+    Waiting,
+    Fighting,
+    Over,
+}
+
+#[derive(Default)]
+struct Fighter {
+    who: Object,
+    /// Its UUID, or `!player`: what a command and a saved game need.
+    id: String,
+    title: String,
+    bot: bool,
+    /// Its colour when it has no team's.
+    tint: String,
+    skill: Skill,
+    team: usize,
+    frags: i32,
+    deaths: u32,
+    captures: u32,
+    /// Not in the match: a bot too many, a player who watches or has left.
+    out: bool,
+    /// Dead, and back in so many ticks.
+    away: Option<u32>,
+    /// Ticks for which nothing hurts it.
+    safe: u32,
+    /// It has better than the pistol.
+    armed: bool,
+    guard: bool,
+    wants: Want,
+    /// Where it was last.
+    at: [f64; 3],
+}
+
+impl Fighter {
+    fn here(&self) -> bool {
+        !self.out && self.away.is_none()
+    }
+
+    fn floor(&self) -> [f64; 3] {
+        lower(self.at, if self.bot { BOT_UP } else { PLAYER_UP })
+    }
+}
+
+#[derive(Default)]
+struct Arenas {
+    settings: Settings,
+    /// As the menu has them: they count from the next match on.
+    chosen: Settings,
+    arenas: Vec<Arena>,
+    // What a saved game keeps besides.
+    phase: Phase,
+    /// Ticks of the match so far, or since it was over.
+    ticks: u32,
+    fighters: Vec<Fighter>,
+    feed: Vec<String>,
+    flags: [Flag; 2],
+    /// The first player flies about and is in no match.
+    watching: bool,
+    /// The next match begins in so many ticks: when the second player has
+    /// come, or in the next arena.
+    going: Option<u32>,
+    // What is found again after a load.
+    world: String,
+    supplies: Vec<(Object, Kind)>,
+    spots: Vec<(Object, Spot)>,
+    flag_props: [Object; 2],
+    state: Object,
+    screens: [Object; 5],
+    // Kept from tick to tick, so that a tick makes no new lists.
+    near: Vec<Near>,
+    places: Vec<Option<[f64; 3]>>,
+    events: Vec<Event>,
+}
+
+fn ticks(seconds: f64) -> u32 {
+    (seconds * TICKS) as u32
+}
+
+/// The object of a type that has this name. (Fio finds one by its UUID.)
+fn named(fio: &Fio, kind: &str, name: &str) -> Object {
+    let is = |who: &Object| fio.property(*who, "name").as_deref() == Some(name);
+    let found = fio.find(kind).into_iter().find(is);
+    found.unwrap_or(Object::NONE)
+}
+
+/// The object needed: without it the console says so.
+fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
+    let found = named(fio, kind, name);
+    if found.is_none() {
+        fio.log(&format!("The map has no {kind} named {name}"));
+    }
+    found
+}
+
+fn lower([x, y, z]: [f64; 3], by: f64) -> [f64; 3] {
+    [x, y - by, z]
+}
+
+fn at32(at: [f64; 3]) -> [f32; 3] {
+    at.map(|v| v as f32)
+}
+
+fn apart(a: [f64; 3], b: [f64; 3]) -> f32 {
+    let d: f64 = (0..3).map(|k| (a[k] - b[k]).powi(2)).sum();
+    d.sqrt() as f32
+}
+
+impl Arenas {
+    /// What a new game, a loaded one and one gone on to another arena need.
+    fn begin(&mut self, fio: &Fio) {
+        let (settings, mut wrong) =
+            Settings::read(&fio.data_text(settings::RULES).unwrap_or_default());
+        let (arenas, more) = settings::arenas(&fio.data_text(settings::ARENAS).unwrap_or_default());
+        wrong.extend(more);
+        wrong.iter().for_each(|line| fio.log(line));
+        (self.settings, self.arenas) = (settings, arenas);
+        fio.helpers(1);
+        for output in [
+            "OnDeath",
+            "OnPlayerDeath",
+            "OnPickup",
+            "OnCollected",
+            "OnGuiPress",
+        ] {
+            fio.listen(Object::NONE, output);
+        }
+        self.state = needed(fio, "logic_state", "Match");
+        self.screens = SCREENS.map(|name| needed(fio, "brush", name));
+        self.flag_props =
+            TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
+        let team_of = |who: Object| {
+            let name = fio.property(who, "name").unwrap_or_default();
+            TEAMS.iter().position(|(team, _)| name.starts_with(team))
+        };
+        let spot = |who: Object| {
+            Some((
+                who,
+                Spot {
+                    at: fio.position(who)?,
+                    team: team_of(who),
+                },
+            ))
+        };
+        self.spots = fio
+            .find("playerstart")
+            .into_iter()
+            .filter_map(spot)
+            .collect();
+        self.world = self
+            .spots
+            .first()
+            .and_then(|s| fio.name(s.0))
+            .unwrap_or_default();
+        let kind = |who: &Object| {
+            let says = |key| fio.property(*who, key).unwrap_or_default();
+            let kind = match says("collect_type").as_str() {
+                _ if says("collect_enabled") != "true" => return None,
+                "health" => Kind::Health,
+                "ammo" => Kind::Ammo,
+                "item" => Kind::Weapon,
+                _ => return None,
+            };
+            Some((*who, kind))
+        };
+        self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
+        self.supplies.truncate(brain::MOST_SUPPLIES);
+        // Which arena this is: past the list's end when it is none of them.
+        let file = fio.property(self.state, "arena").unwrap_or_default();
+        let place = self.arenas.iter().position(|a| a.file == file);
+        self.settings.arena = place.unwrap_or(self.arenas.len());
+        self.chosen = self.settings.clone();
+    }
+
+    /// The map as it is before anybody has touched it.
+    fn begin_world(&mut self, fio: &Fio) {
+        for (flag, prop) in self.flags.iter_mut().zip(self.flag_props) {
+            *flag = Flag {
+                home: fio.position(prop).unwrap_or_default(),
+                at: At::Home,
+            };
+        }
+        for who in fio.find("monster").into_iter().take(settings::MOST_BOTS) {
+            let Some(id) = fio.name(who) else { continue };
+            self.fighters.push(Fighter {
+                who,
+                id,
+                title: fio.property(who, "name").unwrap_or_default(),
+                bot: true,
+                tint: fio.property(who, "tint").unwrap_or_default(),
+                out: true,
+                ..Fighter::default()
+            });
+        }
+    }
+
+    fn place_of(&self, who: Object) -> Option<usize> {
+        self.fighters.iter().position(|f| f.who == who)
+    }
+
+    fn flags_on(&self) -> bool {
+        self.settings.mode == Mode::Flags
+    }
+
+    fn foes(&self, a: usize, b: usize) -> bool {
+        a != b && (!self.settings.teams() || self.fighters[a].team != self.fighters[b].team)
+    }
+
+    /// The players who are there: a second one may come or go at any time.
+    /// Whoever has come into a match gets a place in it.
+    fn join(&mut self, fio: &Fio) {
+        let here = fio.find("player");
+        for i in 0..self.fighters.len() {
+            let f = &self.fighters[i];
+            if !f.bot && !f.out && !here.contains(&f.who) {
+                self.leave(fio, i);
+            }
+        }
+        if here.len() > 1 && self.watching {
+            self.watch(fio, false);
+        }
+        for who in here {
+            if self.place_of(who).is_some() {
+                continue;
+            }
+            let Some(id) = fio.name(who) else { continue };
+            let title = if id == "!player" { "You" } else { "Player 2" };
+            self.fighters.push(Fighter {
+                who,
+                title: title.into(),
+                out: id == "!player" && self.watching,
+                id,
+                team: self.settings.side,
+                ..Fighter::default()
+            });
+            let i = self.fighters.len() - 1;
+            if self.phase == Phase::Fighting && !self.fighters[i].out {
+                self.bring_back(fio, i);
+                self.show_scores(fio);
+            }
+        }
+    }
+
+    /// `i` is no longer in the match.
+    fn leave(&mut self, fio: &Fio, i: usize) {
+        self.let_fall(fio, i);
+        let f = &mut self.fighters[i];
+        (f.out, f.away, f.safe) = (true, None, 0);
+        self.show_scores(fio);
+    }
+
+    /// Teams, colours and how good they are, for as many bots as are to play.
+    fn line_up(&mut self, fio: &Fio) {
+        let (teams, side) = (self.settings.teams(), self.settings.side);
+        let mut sizes = [0; 2];
+        for f in self.fighters.iter_mut().filter(|f| !f.bot) {
+            f.team = side;
+            sizes[side] += usize::from(!f.out);
+        }
+        let mut guards = [0; 2];
+        let mut left = self.settings.bots;
+        for f in self.fighters.iter_mut().filter(|f| f.bot) {
+            f.out = left == 0;
+            if f.out {
+                fio.input(f.who, "Disable", "");
+                fio.input(f.who, "Hide", "");
+                continue;
+            }
+            left -= 1;
+            f.team = usize::from(sizes[1] < sizes[0]);
+            sizes[f.team] += 1;
+            guards[f.team] += 1;
+            f.guard = guards[f.team] % GUARDS == 0;
+            f.skill = match self.settings.skill {
+                Skill::Mixed => {
+                    let own = fio.property(f.who, "skill").unwrap_or_default();
+                    Skill::of(&own).unwrap_or(Skill::Normal)
+                }
+                all => all,
+            };
+            // Each a side of its own, unless there are teams.
+            let of = match (teams, f.team == side) {
+                (false, _) => f.title.as_str(),
+                (true, true) => OURS,
+                (true, false) => THEIRS,
+            };
+            fio.set_property(f.who, "team", of);
+            fio.command(&format!("speed {} {}", f.id, f.skill.speed()));
+        }
+    }
+
+    /// The colour of `i`: gold with a flag, else its team's, else its own.
+    fn dress(&self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        if f.bot {
+            let carries = self.flags.iter().any(|flag| flag.at == At::With(i));
+            let tint = match (carries, self.settings.teams()) {
+                (true, _) => GOLD,
+                (_, true) => TEAMS[f.team].1,
+                _ => &f.tint,
+            };
+            fio.set_property(f.who, "tint", tint);
+        }
+    }
+
+    fn begin_match(&mut self, fio: &Fio) {
+        self.settings = self.chosen.clone();
+        if self.flags_on() && self.flag_props.iter().any(|p| p.is_none()) {
+            fio.log("This arena has no flags: it is played as Team Deathmatch");
+            self.settings.mode = Mode::Teams;
+            self.chosen.mode = Mode::Teams;
+        }
+        self.going = None;
+        // (Whoever comes now is placed with all the others.)
+        self.phase = Phase::Waiting;
+        self.join(fio);
+        (self.phase, self.ticks) = (Phase::Fighting, 0);
+        self.feed.clear();
+        self.line_up(fio);
+        for flag in 0..2 {
+            self.flags[flag].at = At::Home;
+            self.put_flag(fio, flag);
+        }
+        for f in &mut self.fighters {
+            (f.frags, f.deaths, f.captures) = (0, 0, 0);
+            // (Nobody is anywhere yet.)
+            f.away = Some(0);
+        }
+        for i in 0..self.fighters.len() {
+            if !self.fighters[i].out {
+                if self.fighters[i].bot {
+                    fio.input(self.fighters[i].who, "Enable", "");
+                }
+                self.bring_back(fio, i);
+            }
+        }
+        for (supply, _) in &self.supplies {
+            fio.input(*supply, "Respawn", "");
+        }
+        for (screen, on) in [(MENU, false), (BOARD, false), (CLOCK, true)] {
+            self.show(fio, screen, on);
+        }
+        self.show_feed(fio);
+        self.show_scores(fio);
+        self.show_clock(fio);
+        self.show_status(fio);
+    }
+
+    fn end_match(&mut self, fio: &Fio) {
+        (self.phase, self.ticks) = (Phase::Over, 0);
+        for f in self.fighters.iter().filter(|f| f.bot && !f.out) {
+            fio.input(f.who, "Disable", "");
+        }
+        self.show_scores(fio);
+        self.show_clock(fio);
+        fio.log(&format!("The match is over. {}", self.leader()));
+        self.show(fio, BOARD, true);
+    }
+
+    fn bring_back(&mut self, fio: &Fio, i: usize) {
+        let others: Vec<([f64; 3], bool)> = (0..self.fighters.len())
+            .filter(|&o| o != i && self.fighters[o].here())
+            .map(|o| (self.fighters[o].at, self.foes(i, o)))
+            .collect();
+        let team = self.settings.teams().then_some(self.fighters[i].team);
+        let spots: Vec<Spot> = self
+            .spots
+            .iter()
+            .map(|(_, s)| Spot {
+                at: s.at,
+                team: s.team,
+            })
+            .collect();
+        let spot = spots::choose(&spots, team, &others, fio.random());
+        let safe = ticks(self.settings.protection);
+        let f = &mut self.fighters[i];
+        (f.away, f.safe, f.armed, f.wants) = (None, safe, false, Want::Fight);
+        let Some((start, spot)) = self.spots.get(spot) else {
+            return;
+        };
+        f.at = spot.at;
+        let start = fio.name(*start).unwrap_or_default();
+        fio.command(&format!("respawn {} {start}", f.id));
+        if !f.bot {
+            // With what everybody begins with, not with what one died with.
+            for line in ["take {} all", "give {} gun1", "give {} gun2"] {
+                fio.command(&line.replace("{}", &f.id));
+            }
+        }
+        self.dress(fio, i);
+    }
+
+    /// `victim` has died, and who did it is known, or nobody did.
+    fn died(&mut self, fio: &Fio, victim: usize, killer: Option<usize>) {
+        if self.phase != Phase::Fighting || !self.fighters[victim].here() {
+            return;
+        }
+        let wait = ticks(self.settings.respawn);
+        let v = &mut self.fighters[victim];
+        (v.deaths, v.away) = (v.deaths + 1, Some(wait));
+        let died = v.title.clone();
+        let line = match killer {
+            Some(k) if k != victim => {
+                let foe = self.foes(k, victim);
+                self.fighters[k].frags += if foe { 1 } else { -1 };
+                format!("{} killed {died}", self.fighters[k].title)
+            }
+            _ => {
+                self.fighters[victim].frags -= 1;
+                format!("{died} died")
+            }
+        };
+        self.tell(fio, line);
+        self.let_fall(fio, victim);
+        self.show_status(fio);
+        self.scored(fio);
+    }
+
+    fn tell(&mut self, fio: &Fio, line: String) {
+        fio.log(&line);
+        self.feed.push(line);
+        if self.feed.len() > FEED {
+            self.feed.remove(0);
+        }
+        self.show_feed(fio);
+    }
+
+    /// Somebody's score is another: it may be the last.
+    fn scored(&mut self, fio: &Fio) {
+        self.show_scores(fio);
+        let limit = self.settings.limit();
+        if limit > 0 && self.phase == Phase::Fighting && self.best().1 >= limit {
+            self.end_match(fio);
+        }
+    }
+
+    /// What a team has: captures, or its fighters' frags.
+    fn team_score(&self, team: usize) -> i32 {
+        let of = self.fighters.iter().filter(|f| f.team == team);
+        match self.flags_on() {
+            true => of.map(|f| f.captures as i32).sum(),
+            false => of.map(|f| f.frags).sum(),
+        }
+    }
+
+    /// Who leads and with how many, and whether another has as many.
+    fn best(&self) -> (&str, i32, bool) {
+        let scores: Vec<(&str, i32)> = match self.settings.teams() {
+            true => (0..2).map(|t| (TEAMS[t].0, self.team_score(t))).collect(),
+            false => {
+                let of = self.fighters.iter().filter(|f| !f.out);
+                of.map(|f| (f.title.as_str(), f.frags)).collect()
+            }
+        };
+        let most = scores.iter().map(|s| s.1).max().unwrap_or(0);
+        let mut first = scores.into_iter().filter(|s| s.1 == most);
+        let name = first.next().map_or("Nobody", |s| s.0);
+        (name, most, first.next().is_some())
+    }
+
+    fn leader(&self) -> String {
+        let of = match self.settings.limit() {
+            0 => String::new(),
+            limit => format!(" of {limit}"),
+        };
+        match (self.best(), self.phase, self.settings.teams()) {
+            ((_, most, true), Phase::Over, _) => format!("A draw at {most}"),
+            ((name, most, _), Phase::Over, true) => format!("{name} wins with {most}"),
+            ((name, most, _), Phase::Over, _) => format!("First: {name}, with {most}"),
+            (_, _, true) => {
+                let [red, blue] = [0, 1].map(|t| self.team_score(t));
+                format!(
+                    "Red {red} : {blue} Blue{}",
+                    if of.is_empty() { of } else { format!(",{of}") }
+                )
+            }
+            ((_, most, true), _, _) => format!("Level at {most}{of}"),
+            ((name, most, _), _, _) => format!("{name}: {most}{of}"),
+        }
+    }
+
+    // The flags.
+
+    fn put_flag(&self, fio: &Fio, flag: usize) {
+        let prop = self.flag_props[flag];
+        let Some(id) = fio.name(prop) else { return };
+        match self.flags[flag].place().filter(|_| self.flags_on()) {
+            Some([x, y, z]) => {
+                fio.command(&format!("setpos {id} {x} {y} {z}"));
+                fio.input(prop, "Show", "");
+            }
+            None => drop(fio.input(prop, "Hide", "")),
+        }
+    }
+
+    /// Whatever flag `i` has falls where they are.
+    fn let_fall(&mut self, fio: &Fio, i: usize) {
+        let at = lower(self.fighters[i].floor(), -FLAG_UP);
+        let wait = ticks(self.settings.flag_return);
+        if let Some(flag) = flags::drop(&mut self.flags, i, at, wait) {
+            self.put_flag(fio, flag);
+            let line = format!(
+                "{} dropped the {} flag",
+                self.fighters[i].title, TEAMS[flag].0
+            );
+            self.tell(fio, line);
+        }
+    }
+
+    fn step_flags(&mut self, fio: &Fio) {
+        let here = |(who, f): (usize, &Fighter)| {
+            f.here().then_some(Toucher {
+                who,
+                team: f.team,
+                at: f.at,
+            })
+        };
+        let touching: Vec<Toucher> = self.fighters.iter().enumerate().filter_map(here).collect();
+        let mut events = std::mem::take(&mut self.events);
+        flags::tick(&mut self.flags, &touching, &mut events);
+        let (any, mut captured) = (!events.is_empty(), false);
+        for event in events.drain(..) {
+            let (flag, by, did) = match event {
+                Event::Taken { flag, by } => (flag, Some(by), "took"),
+                Event::Returned { flag, by } => (flag, by, "brought back"),
+                Event::Captured { flag, by } => {
+                    self.fighters[by].captures += 1;
+                    captured = true;
+                    (flag, Some(by), "captured")
+                }
+            };
+            self.put_flag(fio, flag);
+            let line = match by {
+                Some(by) => {
+                    self.dress(fio, by);
+                    format!(
+                        "{} {did} the {} flag",
+                        self.fighters[by].title, TEAMS[flag].0
+                    )
+                }
+                None => format!("The {} flag is home again", TEAMS[flag].0),
+            };
+            self.tell(fio, line);
+        }
+        self.events = events;
+        if any {
+            self.show_status(fio);
+        }
+        if captured {
+            self.scored(fio);
+        }
+    }
+
+    // What the screens show.
+
+    fn show(&self, fio: &Fio, screen: usize, on: bool) {
+        fio.input(
+            self.screens[screen],
+            if on { "GuiOn" } else { "GuiOff" },
+            "",
+        );
+    }
+
+    fn write(&self, fio: &Fio, screen: usize, element: &str, text: &str) {
+        fio.input(
+            self.screens[screen],
+            "SetGuiText",
+            &format!("{element},{text}"),
+        );
+    }
+
+    fn put_value(&self, fio: &Fio, key: &str, text: &str) {
+        fio.input(self.state, "SetValue", &format!("{key}:string={text}"));
+    }
+
+    /// Ticks until the match is over, or the next one begins; `None`: no end.
+    fn left(&self) -> Option<u32> {
+        let whole = match self.phase {
+            Phase::Over => ticks(self.settings.intermission).max(1),
+            _ if self.settings.time_limit == 0 => return None,
+            _ => ticks(f64::from(self.settings.time_limit)),
+        };
+        Some(whole.saturating_sub(self.ticks))
+    }
+
+    fn show_clock(&self, fio: &Fio) {
+        let seconds = self.left().unwrap_or(self.ticks).div_ceil(TICKS as u32);
+        self.put_value(
+            fio,
+            "clock",
+            &format!("{}:{:02}", seconds / 60, seconds % 60),
+        );
+        let foot = match self.phase {
+            Phase::Over => format!("The next match begins in {seconds}, or with R.  M: menu"),
+            _ => "R: a new match    M: menu    V: watch".into(),
+        };
+        self.write(fio, BOARD, "foot", &foot);
+    }
+
+    fn show_feed(&self, fio: &Fio) {
+        self.write(fio, FEEDS, "feed", &self.feed.join("\\n"));
+    }
+
+    fn show_scores(&self, fio: &Fio) {
+        self.put_value(fio, "leader", &self.leader());
+        let teams = self.settings.teams();
+        let mut rows: Vec<&Fighter> = self.fighters.iter().filter(|f| !f.out).collect();
+        rows.sort_by_key(|f| {
+            (
+                teams.then_some(f.team),
+                -(f.captures as i32),
+                -f.frags,
+                f.deaths,
+            )
+        });
+        let column = |of: &dyn Fn(&Fighter) -> String| {
+            rows.iter().map(|f| of(f)).collect::<Vec<_>>().join("\\n")
+        };
+        let name = |f: &Fighter| match teams {
+            true => format!("{} ({})", f.title, TEAMS[f.team].0),
+            false => f.title.clone(),
+        };
+        self.write(fio, BOARD, "title", &self.leader());
+        self.write(fio, BOARD, "names", &column(&name));
+        self.write(fio, BOARD, "frags", &column(&|f| f.frags.to_string()));
+        self.write(fio, BOARD, "deaths", &column(&|f| f.deaths.to_string()));
+        self.write(fio, BOARD, "captures", &column(&|f| f.captures.to_string()));
+        for element in ["captures", "head_captures"] {
+            let input = if self.flags_on() {
+                "ShowElement"
+            } else {
+                "HideElement"
+            };
+            fio.input(self.screens[BOARD], input, element);
+        }
+    }
+
+    /// Where the flags are, and what holds a player up.
+    fn show_status(&self, fio: &Fio) {
+        let mut lines = Vec::new();
+        if self.phase != Phase::Waiting && self.flags_on() {
+            let place = |flag: &Flag| match flag.at {
+                At::Home => "home".into(),
+                At::Down(..) => "dropped".into(),
+                At::With(who) => format!("with {}", self.fighters[who].title),
+            };
+            let [red, blue] = self.flags.each_ref().map(place);
+            lines.push(format!("Red flag: {red}      Blue flag: {blue}"));
+        }
+        match self.phase {
+            Phase::Waiting => lines.push("M: the menu".into()),
+            _ if self.watching => lines.push("Watching.  V: join".into()),
+            Phase::Fighting => {
+                for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
+                    let Some(left) = f.away else { continue };
+                    let (who, are) = if f.id == "!player" {
+                        ("You", "are")
+                    } else {
+                        ("Player 2", "is")
+                    };
+                    lines.push(format!(
+                        "{who} {are} down: back in {}",
+                        left / TICKS as u32 + 1
+                    ));
+                }
+            }
+            Phase::Over => {}
+        }
+        self.write(fio, STATUS, "status", &lines.join("\\n"));
+    }
+
+    fn show_menu(&self, fio: &Fio) {
+        for (row, text) in self.chosen.rows(&self.arenas) {
+            self.write(fio, MENU, row, &text);
+        }
+        self.write(
+            fio,
+            MENU,
+            "Watch",
+            if self.watching { "JOIN" } else { "WATCH" },
+        );
+    }
+
+    // The menu and the keys.
+
+    fn pressed(&mut self, fio: &Fio, button: &str) {
+        match button {
+            "Play" => return self.go(fio),
+            "Watch" => {
+                self.show(fio, MENU, false);
+                self.watch(fio, !self.watching);
+                if self.phase == Phase::Waiting {
+                    self.go(fio);
+                }
+                return;
+            }
+            _ => {}
+        }
+        for (end, on) in [("Less", false), ("More", true)] {
+            if let Some(row) = button.strip_suffix(end) {
+                self.chosen.change(row, on, &self.arenas);
+            }
+        }
+        self.show_menu(fio);
+    }
+
+    /// The match the menu says, when all it needs is there: another player,
+    /// another arena.
+    fn go(&mut self, fio: &Fio) {
+        self.show(fio, MENU, false);
+        let two = fio.find("player").len() > 1;
+        self.going = Some(2);
+        if two != (self.chosen.humans > 1) {
+            if self.watching {
+                self.watch(fio, false);
+            }
+            fio.command("ss");
+        }
+        if let Some(arena) = self.arenas.get(self.chosen.arena) {
+            if self.chosen.arena != self.settings.arena {
+                // (What `save` keeps goes along, and begins the match there.)
+                fio.command(&format!("map {}", arena.file));
+                self.going = Some(GOING);
+            }
+        }
+    }
+
+    /// The first player leaves the match to fly about, or comes back into it.
+    fn watch(&mut self, fio: &Fio, on: bool) {
+        if on == self.watching {
+            return;
+        }
+        if on && fio.find("player").len() > 1 {
+            fio.log("Only one who plays alone can watch");
+            return;
+        }
+        let me = self.place_of(fio.object("!player"));
+        self.watching = on;
+        if on {
+            if let Some(i) = me.filter(|&i| self.fighters[i].away.is_some()) {
+                self.bring_back(fio, i);
+            }
+        }
+        fio.command(if on { "physics off" } else { "physics on" });
+        fio.command("notarget");
+        match (me, on) {
+            (Some(i), true) => {
+                self.leave(fio, i);
+                fio.command("take !player all");
+            }
+            (Some(i), false) => {
+                self.fighters[i].out = false;
+                if self.phase == Phase::Fighting {
+                    self.bring_back(fio, i);
+                }
+            }
+            _ => {}
+        }
+        self.show_scores(fio);
+        self.show_status(fio);
+    }
+
+    // The bots.
+
+    /// What its team has for bot `i` to do, and on what floor.
+    fn task(&self, i: usize) -> (Task, [f64; 3]) {
+        let f = &self.fighters[i];
+        if !self.flags_on() {
+            return (Task::None, f.floor());
+        }
+        let (own, theirs) = (&self.flags[f.team], &self.flags[1 - f.team]);
+        let floor = |at| lower(at, FLAG_UP);
+        let take = || match theirs.at {
+            // A friend has it: along with them.
+            At::With(who) => (Task::Guard, self.fighters[who].floor()),
+            At::Home => (Task::Take, floor(theirs.home)),
+            At::Down(at, _) => (Task::Take, floor(at)),
+        };
+        match own.at {
+            _ if theirs.at == At::With(i) => (Task::Carry, floor(own.home)),
+            At::Down(at, _) => (Task::Recover, floor(at)),
+            At::With(who) if f.guard || theirs.carrier().is_some() => {
+                (Task::Chase, self.fighters[who].floor())
+            }
+            At::Home if f.guard => (Task::Guard, floor(own.home)),
+            _ => take(),
+        }
+    }
+
+    /// Tell the helper how things are; what it answers comes to `helped` in
+    /// the next tick.
+    fn ask(&mut self, fio: &Fio) {
+        let here: Vec<usize> = (0..self.fighters.len())
+            .filter(|&i| self.fighters[i].here())
+            .collect();
+        let bots: Vec<usize> = here
+            .iter()
+            .copied()
+            .filter(|&i| self.fighters[i].bot)
+            .collect();
+        let object = |list: &[usize]| -> Vec<Object> {
+            list.iter().map(|&i| self.fighters[i].who).collect()
+        };
+        fio.sees(
+            &object(&bots),
+            &object(&here),
+            SIGHT,
+            here.len() as u32,
+            &mut self.near,
+        );
+        let mut now = Vec::new();
+        for (n, &i) in bots.iter().enumerate() {
+            let f = &self.fighters[i];
+            let seen = self.near.iter().filter(|s| s.from as usize == n);
+            let foe = |s: &&Near| self.foes(i, here[s.to as usize]);
+            let foes = seen.clone().filter(foe).count();
+            let nearest = seen.clone().find(foe);
+            // Fio's allies leave alone who does not fight, though that be a
+            // thief with their flag: this one they are told of.
+            let target = nearest.map(|s| &self.fighters[here[s.to as usize]]);
+            let target = target.filter(|t| t.bot && self.settings.teams());
+            fio.set_property(f.who, "target_name", target.map_or("", |t| &t.id));
+            let (task, to) = self.task(i);
+            now.push(Bot {
+                who: i as u8,
+                armed: f.armed,
+                at: at32(f.at),
+                health: fio.number(f.who, "health").unwrap_or(0.0) as f32,
+                ammo: fio.number(f.who, "ammo").unwrap_or(0.0) as f32,
+                enemy: nearest.map_or(f32::MAX, |s| s.distance),
+                foes: foes as u8,
+                mates: (seen.count() - foes) as u8,
+                nerve: f.skill.nerve(),
+                guard: f.guard,
+                task,
+                task_far: apart(f.floor(), to),
+                wants: f.wants,
+            });
+        }
+        let there = |(which, (who, kind)): (usize, &(Object, Kind))| {
+            let taken = fio.property(*who, "collect_collected").as_deref() == Some("true");
+            let at = fio.position(*who).filter(|_| !taken)?;
+            Some(Supply {
+                which: which as u8,
+                kind: *kind,
+                at: at32(at),
+            })
+        };
+        let supplies: Vec<Supply> = self.supplies.iter().enumerate().filter_map(there).collect();
+        fio.give(0, &brain::job(&now, &supplies));
+    }
+
+    /// Have bot `i` do as it wants. A monster goes for an enemy before it
+    /// goes where it is told, so one that is not to stop is `non_hostile`
+    /// for as long. `walk_to` is what the console's `walkto` sets: by the
+    /// map's navigation, to a place, or after an object.
+    fn order(&mut self, fio: &Fio, i: usize, wants: Want) {
+        self.fighters[i].wants = wants;
+        // Where its middle is when it stands there.
+        let spot = |[x, y, z]: [f64; 3]| format!("{x} {} {z}", y + BOT_UP);
+        let (task, at) = self.task(i);
+        let (to, runs) = match wants {
+            // (To its place: it stops short of a thing.)
+            Want::Supply(which) => {
+                let supply = self.supplies.get(usize::from(which));
+                let at = supply.and_then(|s| fio.position(s.0));
+                (at.map(|at| spot(lower(at, SUPPLY_UP))), true)
+            }
+            Want::Task => (
+                (task != Task::None).then(|| spot(at)),
+                matches!(task, Task::Carry | Task::Take | Task::Recover),
+            ),
+            Want::Fight => (
+                self.quarry(i).map(|q| spot(self.fighters[q].floor())),
+                false,
+            ),
+        };
+        let bot = self.fighters[i].who;
+        fio.set_property(bot, "non_hostile", if runs { "true" } else { "false" });
+        fio.set_property(bot, "walk_to", &to.unwrap_or_default());
+    }
+
+    /// Whom bot `i` goes looking for while it sees nobody: the best of the
+    /// others.
+    fn quarry(&self, i: usize) -> Option<usize> {
+        let foes = (0..self.fighters.len()).filter(|&o| self.foes(i, o) && self.fighters[o].here());
+        foes.max_by_key(|&o| (self.fighters[o].frags, std::cmp::Reverse(o)))
+    }
+
+    fn fight(&mut self, fio: &Fio) {
+        let whos: Vec<Object> = self.fighters.iter().map(|f| f.who).collect();
+        fio.positions(&whos, &mut self.places);
+        for (f, at) in self.fighters.iter_mut().zip(&self.places) {
+            // (Where the dead lie is where they fell; what is asked of the
+            // console is only done after the tick.)
+            if let Some(at) = at.filter(|_| f.here() && self.ticks > 1) {
+                f.at = at;
+            }
+        }
+        let mut waits = false;
+        for i in 0..self.fighters.len() {
+            let f = &mut self.fighters[i];
+            f.safe = f.safe.saturating_sub(1);
+            if f.out {
+                continue;
+            }
+            match &mut f.away {
+                Some(0) => {
+                    self.bring_back(fio, i);
+                    waits = true;
+                }
+                Some(left) => {
+                    *left -= 1;
+                    waits |= !f.bot && *left % TICKS as u32 == 0;
+                }
+                None => {}
+            }
+        }
+        if waits {
+            self.show_status(fio);
+        }
+        if self.flags_on() {
+            self.step_flags(fio);
+        }
+        if self.phase == Phase::Fighting && self.ticks % THINK == 0 {
+            self.ask(fio);
+        }
+    }
+}
+
+// A saved game. The world, the GUIs and Fio's own part of the monsters are in
+// it without this; here is what only the match knows, as lines of text. The
+// same goes along to the next arena, which takes no more of it than the
+// settings.
+
+impl Arenas {
+    fn kept(&self) -> String {
+        let phase = self.phase as u8;
+        let mut text = format!("world\t{}\n", self.world);
+        for (of, settings) in [("now", &self.settings), ("chosen", &self.chosen)] {
+            for line in settings.kept().lines() {
+                text += &format!("{of}\t{line}\n");
+            }
+        }
+        let (watching, going) = (u8::from(self.watching), self.going.map_or(-1, i64::from));
+        text += &format!("match\t{phase}\t{}\t{watching}\t{going}\n", self.ticks);
+        for Flag {
+            home: [x, y, z],
+            at,
+        } in &self.flags
+        {
+            let (state, [a, b, c], n) = match *at {
+                At::Home => (0, [0.0; 3], 0),
+                At::With(who) => (1, [0.0; 3], who as u32),
+                At::Down(at, left) => (2, at, left),
+            };
+            text += &format!("flag\t{x}\t{y}\t{z}\t{state}\t{a}\t{b}\t{c}\t{n}\n");
+        }
+        for line in &self.feed {
+            text += &format!("feed\t{line}\n");
+        }
+        for f in &self.fighters {
+            let away = f.away.map_or(-1, i64::from);
+            let [bot, out, armed, guard] = [f.bot, f.out, f.armed, f.guard].map(u8::from);
+            let [x, y, z] = f.at;
+            text += &format!(
+                "fighter\t{}\t{bot}\t{}\t{}\t{}\t",
+                f.id, f.team, f.frags, f.deaths
+            );
+            text += &format!(
+                "{}\t{out}\t{away}\t{}\t{armed}\t{guard}\t",
+                f.captures, f.safe
+            );
+            text += &format!("{}\t{}\t{x}\t{y}\t{z}\t", f.wants.byte(), f.skill.word());
+            text += &format!("{}\t{}\n", f.tint, f.title);
+        }
+        text
+    }
+
+    /// Whether it is this world's.
+    fn give_back(&mut self, fio: &Fio, text: &str) -> Option<bool> {
+        let mut flags = 0;
+        for line in text.lines() {
+            let (what, rest) = line.split_once('\t')?;
+            let mut words = rest.split('\t');
+            macro_rules! next {
+                () => {
+                    words.next()?.parse().ok()?
+                };
+            }
+            match what {
+                "world" if rest != self.world => return Some(false),
+                "world" => {}
+                // (Which arena this is, is known.)
+                "now" => self.settings.give_back(rest)?,
+                "chosen" => self.chosen.give_back(rest)?,
+                "match" => {
+                    self.phase = match next!() {
+                        0 => Phase::Waiting,
+                        1 => Phase::Fighting,
+                        _ => Phase::Over,
+                    };
+                    self.ticks = next!();
+                    let watching: u8 = next!();
+                    let going: i64 = next!();
+                    (self.watching, self.going) = (watching != 0, u32::try_from(going).ok());
+                }
+                "flag" => {
+                    let home = [next!(), next!(), next!()];
+                    let state: u8 = next!();
+                    let (at, n): ([f64; 3], u32) = ([next!(), next!(), next!()], next!());
+                    let at = match state {
+                        0 => At::Home,
+                        1 => At::With(n as usize),
+                        _ => At::Down(at, n),
+                    };
+                    *self.flags.get_mut(flags)? = Flag { home, at };
+                    flags += 1;
+                }
+                "feed" => self.feed.push(rest.into()),
+                "fighter" => {
+                    let id = words.next()?;
+                    let yes = |n: u8| n != 0;
+                    let mut f = Fighter {
+                        who: fio.object(id),
+                        id: id.into(),
+                        ..Fighter::default()
+                    };
+                    f.bot = yes(next!());
+                    f.team = usize::min(next!(), 1);
+                    (f.frags, f.deaths, f.captures) = (next!(), next!(), next!());
+                    f.out = yes(next!());
+                    let away: i64 = next!();
+                    f.away = u32::try_from(away).ok();
+                    f.safe = next!();
+                    f.armed = yes(next!());
+                    f.guard = yes(next!());
+                    f.wants = Want::of(next!());
+                    f.skill = Skill::of(words.next()?)?;
+                    f.at = [next!(), next!(), next!()];
+                    f.tint = words.next()?.into();
+                    f.title = words.next()?.into();
+                    self.fighters.push(f);
+                }
+                _ => return None,
+            }
+        }
+        let carried = self.flags.iter().filter_map(Flag::carrier);
+        (carried.max().is_none_or(|who| who < self.fighters.len())).then_some(true)
+    }
+
+    /// The settings of a match begun in another arena.
+    fn come_from(&mut self, text: &str) -> Option<()> {
+        let here = self.settings.arena;
+        let mut watching = false;
+        for line in text.lines() {
+            let (what, rest) = line.split_once('\t')?;
+            match what {
+                "chosen" => self.chosen.give_back(rest)?,
+                "match" => watching = rest.split('\t').nth(2)? == "1",
+                _ => {}
+            }
+        }
+        self.chosen.arena = here;
+        self.watching = watching;
+        Some(())
+    }
+}
+
+impl Game for Arenas {
+    fn start(&mut self, fio: &Fio) {
+        self.begin(fio);
+        self.begin_world(fio);
+        self.join(fio);
+        self.line_up_none(fio);
+        if self.settings.menu {
+            self.show_menu(fio);
+            self.show_status(fio);
+            self.show(fio, MENU, true);
+        } else {
+            self.begin_match(fio);
+        }
+    }
+
+    fn tick(&mut self, fio: &Fio, _dt: f64) {
+        self.ticks += 1;
+        if let Some(left) = &mut self.going {
+            *left -= 1;
+            if *left == 0 {
+                // (Still here: there is no way to that arena.)
+                self.chosen.arena = self.settings.arena;
+                self.begin_match(fio);
+                return;
+            }
+        }
+        if self.ticks % TICKS as u32 == 0 {
+            self.join(fio);
+            if self.phase != Phase::Waiting {
+                self.show_clock(fio);
+            }
+        }
+        match self.phase {
+            Phase::Over if self.left() == Some(0) => {
+                self.chosen.arena = self.settings.arena;
+                self.begin_match(fio);
+            }
+            Phase::Fighting if self.left() == Some(0) => self.end_match(fio),
+            Phase::Fighting => self.fight(fio),
+            _ => {}
+        }
+    }
+
+    fn help(&mut self, job: &[u8]) -> Vec<u8> {
+        brain::think(job)
+    }
+
+    fn helped(&mut self, fio: &Fio, _helper: u32, answer: &[u8]) {
+        for (i, wants) in brain::answer(answer) {
+            if self.phase == Phase::Fighting && self.fighters.get(i).is_some_and(Fighter::here) {
+                self.order(fio, i, wants);
+            }
+        }
+    }
+
+    fn output(&mut self, fio: &Fio, source: Object, output: &str, value: &str, activator: Object) {
+        let by = |id: &str| match id {
+            "" => None,
+            id => self.place_of(fio.object(id)),
+        };
+        match output {
+            "OnDeath" => {
+                if let Some(victim) = self.place_of(source) {
+                    self.died(fio, victim, by(value));
+                }
+            }
+            // The Player Start says so; the player who died set it off.
+            "OnPlayerDeath" => {
+                if let Some(victim) = self.place_of(activator) {
+                    self.died(fio, victim, by(value));
+                }
+            }
+            "OnPickup" => {
+                if let Some(i) = self.place_of(source) {
+                    self.fighters[i].armed |= matches!(value, "gun2" | "gun3");
+                }
+            }
+            // Whoever watches leaves things where they are.
+            "OnCollected"
+                if self.watching
+                    && self
+                        .place_of(activator)
+                        .is_some_and(|i| !self.fighters[i].bot) =>
+            {
+                fio.command("take !player all");
+                fio.input(source, "Respawn", "");
+            }
+            "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
+            _ => {}
+        }
+    }
+
+    fn key(&mut self, fio: &Fio, _player: Object, key: &str, down: bool) {
+        match key {
+            "R" if down && self.phase != Phase::Waiting => {
+                self.chosen.arena = self.settings.arena;
+                self.begin_match(fio);
+            }
+            "M" if down => {
+                self.show_menu(fio);
+                fio.input(self.screens[MENU], "ToggleGui", "");
+            }
+            "V" if down && self.phase != Phase::Waiting => self.watch(fio, !self.watching),
+            "Tab" if self.phase == Phase::Fighting => self.show(fio, BOARD, down),
+            _ => {}
+        }
+    }
+
+    /// Nothing hurts out of a match, nor those who have just come back, and
+    /// nobody hurts their own side unless the rules let them.
+    fn before_hit(&mut self, hit: &Hit) -> f64 {
+        let Some(v) = self.place_of(hit.victim) else {
+            return hit.damage;
+        };
+        let victim = &self.fighters[v];
+        let attacker = self.place_of(hit.attacker);
+        let friend = attacker.is_some_and(|a| a != v && !self.foes(a, v));
+        if self.phase != Phase::Fighting
+            || victim.out
+            || victim.safe > 0
+            || (friend && !self.settings.friendly_fire)
+        {
+            return 0.0;
+        }
+        let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
+        hit.damage * bot.map_or(1.0, |a| a.skill.damage())
+    }
+
+    fn save(&mut self) -> Cow<'_, [u8]> {
+        self.kept().into_bytes().into()
+    }
+
+    fn load(&mut self, fio: &Fio, state: &[u8]) {
+        // (Gone on from another arena, it has started in this one.)
+        let mut game = Arenas::default();
+        game.begin(fio);
+        let text = std::str::from_utf8(state).unwrap_or_default();
+        match game.give_back(fio, text) {
+            Some(true) => *self = game,
+            Some(false) => {
+                if self.fighters.is_empty() {
+                    self.start(fio);
+                }
+                let read = self.come_from(text);
+                if std::mem::take(&mut self.watching) && read.is_some() {
+                    self.watch(fio, true);
+                }
+                self.begin_match(fio);
+            }
+            None => {
+                fio.log("The saved match cannot be read: here is a new one");
+                self.start(fio);
+            }
+        }
+    }
+}
+
+impl Arenas {
+    /// Before the first match there is nobody but the players.
+    fn line_up_none(&mut self, fio: &Fio) {
+        for f in self.fighters.iter().filter(|f| f.bot) {
+            fio.input(f.who, "Disable", "");
+            fio.input(f.who, "Hide", "");
+        }
+        for flag in 0..2 {
+            fio.input(self.flag_props[flag], "Hide", "");
+        }
+    }
+}
+
+game!(Arenas, before_hit);

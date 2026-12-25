@@ -126,7 +126,7 @@ It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `tr
 | `monster_revive_all` | | none | The same for every Monster in the world. `each monster respawn` brings them back where they began. |
 | `debugsounds` | | `[on\|off]` | Draws each noise in Play (gunfire, explosion, splash, portal) as a fading disc on the floor, as far as monsters can hear it and cut by walls. No argument toggles. |
 | `pick` | | none | Play only. See [pick](#pick). User-only. |
-| `notarget` | | none | Play only. Monsters ignore the player. |
+| `notarget` | | none | Play only. Monsters ignore the player. They still fight each other, if they are of different teams. |
 | `walkto` | | `<monster> <place>` | *New in 4.0.* Play only. Wakes a Monster and walks it to a place: an entity (name or UUID), `!player`, or `<x> <y> <z>`. With no place it stays where it is. See [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster#walking-to-a-place). |
 
 ### pick

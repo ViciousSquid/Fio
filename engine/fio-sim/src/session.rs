@@ -1915,6 +1915,7 @@ impl PlaySession {
         // The keys the map gives its game, in every tick: what they set off
         // is done with what follows.
         self.tell_game_keys(world);
+        self.gunfire.friendly_fire = self.players.len() > 1 && self.players_hurt_each_other(world);
         tally::stage("io, gravity volumes, timers, fades");
         // The I/O system's delayed events, the logic timers, light fades.
         tally::rows(self.gameplay.state.gravity.volumes.len());
