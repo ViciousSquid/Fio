@@ -319,7 +319,9 @@ fn io_definitions() {
             "portal",
             "logic_spawner",
             "shake",
-            "logic_state"
+            "logic_state",
+            "receptacle",
+            "goal"
         ]
     );
     // prop_physics shares prop's I/O
@@ -356,9 +358,10 @@ fn every_declared_input_has_exactly_one_implementation() {
     // register_all_input_handlers registers 211 (type, input) pairs, counted
     // by hand from editor/io_handlers.py (the banner's "Registered N input
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
-    // TakeItem and CheckItem, a section's three, and a portal's four for its
-    // light (RimLightOn / Off, LightThroughOn / Off), and LogicState's Random.
-    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4 + 1);
+    // TakeItem and CheckItem, a section's three, a portal's four for its
+    // light (RimLightOn / Off, LightThroughOn / Off), a Prop's Reset, a
+    // receptacle's three, a goal's seven, and LogicState's Roll.
+    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4 + 1 + 3 + 7 + 1);
 }
 
 #[test]

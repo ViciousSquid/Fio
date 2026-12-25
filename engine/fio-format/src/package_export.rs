@@ -330,10 +330,6 @@ pub fn export_with(
     while let Some(reference) = pending.pop() {
         let Some(name) = sources.resolve(&reference) else {
             let slashed = reference.replace('\\', "/");
-            // A flag's picture: it is part of Fio, wherever that is.
-            if slashed.contains("/plugins/deathmatch/sprites/") {
-                continue;
-            }
             let outside = slashed.starts_with('/') || Path::new(&reference).is_absolute() || slashed.split('/').any(|p| p == "..");
             let kind = if outside { "Skipped asset outside the project" } else { "Missing asset" };
             errors.push(format!("{kind}: {reference}"));

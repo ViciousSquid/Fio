@@ -492,8 +492,8 @@ Agreed 2026-12-22; nothing of it is built except where said.
   (`toolbar.rs`, `view_strip.rs`, `fio-editor::arrange`). The strip is a solid dark bar (see-through was
   drawn, not liked), the FPS counter below it while it shows. The grey start is built (`grey_start.rs`). Fio opens
   with NO map (owner: never an example).
-- **Plugins are not shown to users** (owner, 2026-12-22): no Plugins menu, the workings kept. Do not bring
-  the word back into the interface. Big World has no switch but its entity (owner).
+- **There are no plugins** (owner, 2026-12-25): no Plugins menu, no plugins folder. Tidy became Goal and Receptacle,
+  Deathmatch is gone. Do not bring the word back into the interface. Big World has no switch but its entity (owner).
 - **Navigation: approved and built** (owner, 2026-12-23), with monsters following it. What it is: PARITY.md,
   "Navigation"; for users: the [wiki](https://github.com/ViciousSquid/Fio/wiki/Navigation). The owner's wishes that shaped it: patrols and mover paths in the same
   tab, each kind its own colour; "Start here" on opening, with "Don't show this again"; expanded by default, and it

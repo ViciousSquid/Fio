@@ -89,25 +89,6 @@ impl IoRegistry {
         r
     }
 
-    /// The editor's registry: [`with_defaults`](Self::with_defaults) and
-    /// what the shipped plugins add to it at start-up.
-    pub fn with_shipped_plugins() -> Self {
-        let mut r = Self::with_defaults();
-        let mk = |list: DefList| {
-            list.iter()
-                .map(|(n, d, p)| IoDef::new(n, d, p))
-                .collect::<Vec<_>>()
-        };
-        for &(entity_type, inputs, outputs) in PLUGIN_IO {
-            r.register_io(entity_type, mk(inputs), mk(outputs));
-        }
-        // Tidy's `extend_io("prop", ...)`.
-        let inputs = r.entity_inputs("prop", &mk(TIDY_PROP.0));
-        let outputs = r.entity_outputs("prop", &mk(TIDY_PROP.1));
-        r.register_io("prop", inputs, outputs);
-        r
-    }
-
     /// `register_io(entity_type, inputs, outputs)`.
     pub fn register_io(&mut self, entity_type: &str, inputs: Vec<IoDef>, outputs: Vec<IoDef>) {
         let entity_type = io_type(entity_type);
@@ -296,85 +277,6 @@ fn merge_defs(declared: &[IoDef], own: &[IoDef]) -> Vec<IoDef> {
     out
 }
 
-type DefList = &'static [(&'static str, &'static str, &'static str)];
-
-/// What Tidy adds to every Prop.
-const TIDY_PROP: (DefList, DefList) = (
-    &[(
-        "Reset",
-        "Return this tidy Prop to its authored position",
-        "",
-    )],
-    &[("OnTidied", "Fired when this Prop is put away", "")],
-);
-
-/// The I/O the shipped plugins declare (`plugins/deathmatch/plugin.py`,
-/// `plugins/tidy/plugin.py`), in the order Python registers them. Their
-/// entities can be placed and wired; nothing of theirs runs in Play yet.
-const PLUGIN_IO: &[(&str, DefList, DefList)] = &[
-    (
-        "deathmatchflag",
-        &[],
-        &[
-            ("OnTaken", "Flag picked up", "string"),
-            ("OnDrop", "Carrier dropped flag", ""),
-            ("OnReturn", "Flag returned to base", ""),
-            ("OnCapture", "Flag captured", "string"),
-        ],
-    ),
-    (
-        "deathmatchsettings",
-        &[
-            ("Restart", "Start a fresh match", ""),
-            ("EndMatch", "Finish the current match", ""),
-        ],
-        &[
-            ("OnMatchStart", "A match has started", ""),
-            ("OnFrag", "Kill feed text", "string"),
-            ("OnMatchEnd", "Winner name or Draw", "string"),
-        ],
-    ),
-    (
-        "deathmatchbot",
-        &[],
-        &[
-            ("OnDamaged", "Native weapon damage", ""),
-            ("OnDeath", "Native weapon death", ""),
-        ],
-    ),
-    (
-        "tidyreceptacle",
-        &[
-            ("Reset", "Empty the receptacle; send its objects home", ""),
-            ("Enable", "Allow objects to be placed here", ""),
-            ("Disable", "Refuse new objects", ""),
-        ],
-        &[
-            (
-                "OnObjectPlaced",
-                "Fired each time an object is stowed here",
-                "int",
-            ),
-            ("OnFull", "Fired when the receptacle reaches capacity", ""),
-        ],
-    ),
-    (
-        "tidygoal",
-        &[
-            ("Enable", "Count toward completion", ""),
-            ("Disable", "Stop counting", ""),
-        ],
-        &[
-            ("OnProgress", "Fired on every stow: 'done/need'", "string"),
-            (
-                "OnComplete",
-                "Fired once when the tidy target is reached",
-                "",
-            ),
-        ],
-    ),
-];
-
 /// What [`IoRegistry::audit_io_coverage`] reports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct IoAudit {
@@ -551,6 +453,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("ToggleRotate", "Start this model rotating, or stop it", ""),
         ("ReverseRotate", "Rotate the other way (a Turn model turns back, or on again)", ""),
         ("SetRotateSpeed", "Set the rotate speed for this Play, degrees a second (Continuous: negative is the other way)", "float"),
+        ("Reset", "Put this prop back where Play began, as it stood", ""),
      ],
      &[
         ("OnCarried", "Fired when the player carries this prop", ""),
@@ -563,6 +466,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnRotateStarted", "Fired when this model starts rotating", ""),
         ("OnRotateStopped", "Fired when this model comes to rest (a Turn model: at either end)", ""),
         ("OnRotateBeat", "Fired at each of its Beats per turn (a fan's blades passing, a wheel's joints), in step with the model", ""),
+        ("OnPutAway", "Fired when this prop is put into a receptacle", ""),
      ]),
     ("logic_relay",
      &[
@@ -831,5 +735,29 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnFalse", "Fired when a Compare/Exists/Missing test fails (param: the value)", ""),
         ("OnCompareTrue", "Legacy name for OnTrue (param: the value)", ""),
         ("OnCompareFalse", "Legacy name for OnFalse (param: the value)", ""),
+     ]),
+    ("receptacle",
+     &[
+        ("Reset", "Empty the receptacle; send its objects home", ""),
+        ("Enable", "Allow objects to be placed here", ""),
+        ("Disable", "Refuse new objects", ""),
+     ],
+     &[
+        ("OnObjectPlaced", "Fired each time an object is stowed here; {value} in the parameter is how many are inside", "int"),
+        ("OnFull", "Fired when the receptacle reaches capacity", ""),
+     ]),
+    ("goal",
+     &[
+        ("Add", "Count this many more (none given: 1)", "int"),
+        ("Subtract", "Count this many fewer (none given: 1)", "int"),
+        ("SetCount", "Make the count this", "int"),
+        ("SetTarget", "Change how many are needed: a number, or all", "string"),
+        ("Reset", "Back to nothing counted; it can be reached again", ""),
+        ("Enable", "Count, and show on the screen if it is set to", ""),
+        ("Disable", "Stop counting, and leave the screen", ""),
+     ],
+     &[
+        ("OnProgress", "Fired when the count changes; {value} in the parameter is 'done/needed'", "string"),
+        ("OnComplete", "Fired once when the target is reached", ""),
      ]),
 ];

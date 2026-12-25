@@ -11,9 +11,7 @@ use std::time::Duration;
 
 fn registry() -> Registry {
     let root = fio_sim::assets::default_project_root();
-    let mut r = Registry::core(EntityEnv::from_project_root(&root));
-    fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-    r
+    Registry::core(EntityEnv::from_project_root(&root))
 }
 
 fn load(doc: &str) -> World {

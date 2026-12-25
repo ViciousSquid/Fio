@@ -9,7 +9,6 @@ commands to this folder.
 | Component | What it does |
 |---|---|
 | `fio-editor/` | The editor without its windows: the selection, undo, the clipboard and every editing operation. |
-| `fio-plugin/` | Lets plugins written in Rust add entities, menu items, console commands and generators. No other crate uses it at present. |
 
 ## Where to begin
 

@@ -79,8 +79,7 @@ pub fn class_of(kind: &str) -> Class {
         "prop" => Class::Prop,
         "propphysics" => Class::PropPhysics,
         "portal" => Class::Portal,
-        // DeathmatchBot is a Monster.
-        "monster" | "deathmatchbot" => Class::Monster,
+        "monster" => Class::Monster,
         "pathnode" => Class::PathNode,
         "logiccamera" => Class::LogicCamera,
         "shake" => Class::Shake,
@@ -107,7 +106,7 @@ pub fn shown_kind(kind: &str) -> &str {
 }
 
 /// `EDITOR_PRIMARY_PROPERTIES` of the class with world type token `kind`
-/// (read from `editor/things.py` and the plugins' classes).
+/// (read from `editor/things.py`).
 pub fn primary_properties(kind: &str) -> &'static [&'static str] {
     const MONSTER: &[&str] = &[
         "monster_type",
@@ -133,8 +132,8 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
             "keep_in_memory",
             "disk_streaming",
         ],
-        "monster" | "deathmatchbot" => MONSTER,
-        "deathmatchflag" | "prop" | "propphysics" => &["disabled"],
+        "monster" => MONSTER,
+        "prop" | "propphysics" => &["disabled"],
         "decal" => &[
             "texture",
             "width",
@@ -734,7 +733,11 @@ pub fn brush_tabs(brush: &Map) -> Vec<BrushTab> {
             BrushTab::Physics => kinds::is_physics(brush),
             BrushTab::Gravity => kinds::is_gravity_volume(brush),
             BrushTab::Section => section,
-            BrushTab::Shader => shader && !(trigger || volume) && !curve,
+            // (A curve's one shader is glass.)
+            BrushTab::Shader => {
+                let glass = shader_name(brush) == kinds::CURVE_SHADER;
+                shader && !(trigger || volume) && (!curve || glass)
+            }
             BrushTab::Appearance => !(trigger || volume),
             BrushTab::Io => {
                 trigger_flag || truthy(brush, "is_mover") || truthy(brush, "is_door") || volume

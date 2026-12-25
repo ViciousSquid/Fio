@@ -33,7 +33,7 @@ pub struct EditorStream {
     whole: bool,
     /// The world, its epoch and whether streaming is switched off for it,
     /// when the switch entity was last looked for.
-    looked: Option<(u64, u64, bool)>,
+    looked: Option<(u64, u64)>,
     /// The switch entities, and their revisions when `config` was read.
     switches: Vec<(Handle, u32)>,
     /// The map's streaming, when it has one and it is enabled.
@@ -180,7 +180,7 @@ impl EditorStream {
     /// have some, by being opened or by being given them, is streamed,
     /// whatever was chosen before.
     fn look(&mut self, world: &World) {
-        let now = (world.identity(), world.epoch, world.streaming_off);
+        let now = (world.identity(), world.epoch);
         let revised = |&(h, revision): &(Handle, u32)| {
             let row = world.things.row(h);
             row.is_none_or(|r| world.things.revision[r] != revision)
@@ -206,7 +206,7 @@ impl EditorStream {
         }
         self.config = chosen
             .map(|r| Config::from_props(&world.things.props[r]))
-            .filter(|c| c.enabled && !world.streaming_off);
+            .filter(|c| c.enabled);
         if !had {
             self.whole = false;
         }

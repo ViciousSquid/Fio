@@ -238,7 +238,7 @@ struct Stop {
 /// What the roving player goes to: some of each kind in turn, no kind left
 /// out because another has thousands.
 fn stops(w: &World) -> Vec<Stop> {
-    let io = IoRegistry::with_shipped_plugins();
+    let io = IoRegistry::with_defaults();
     let mut kinds: Vec<(String, Vec<Stop>)> = Vec::new();
     let brushes = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r)));
     for object in brushes.chain((0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)))) {

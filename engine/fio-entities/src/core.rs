@@ -165,7 +165,7 @@ pub fn streaming_switch_class() -> EntityClass {
         ("render_mode", s("billboard")),
         (
             "sprite_path",
-            s("plugins/bigworld/assets/bigworldsettings.png"),
+            s("assets/sprites/bigworldsettings.png"),
         ),
         ("sprite_size", fv(&[64.0, 64.0])),
     ]
@@ -377,8 +377,7 @@ fn decal_init(c: &mut Ctor<'_>) {
     c.setdefault("emissive_radius", f(256.0));
 }
 
-/// `Monster.__init__` (public: plugin monsters such as DeathmatchBot
-/// subclass it).
+/// `Monster.__init__` (public: a game's own monsters subclass it).
 pub fn monster_init(c: &mut Ctor<'_>) {
     c.super_init();
     c.setdefault("type", s("monster"));

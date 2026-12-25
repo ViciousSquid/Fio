@@ -54,7 +54,7 @@ def root(work, name, settings):
     """A project of its own, so that no settings file but its own is read."""
     r = work / name
     r.mkdir()
-    for d in ("maps", "assets", "plugins", "cutscenes"):
+    for d in ("maps", "assets", "cutscenes"):
         (r / d).symlink_to(REPO / d)
     lines = ["[Renderer]"] + [f"{k} = {v}" for k, v in settings.items()]
     (r / "settings.ini").write_text("\n".join(lines) + "\n")

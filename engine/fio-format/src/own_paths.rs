@@ -52,13 +52,13 @@ impl OwnPaths {
         strings(doc, &mut |s| {
             let slashed = s.replace('\\', "/");
             let drive = slashed.as_bytes().get(1..3) == Some(b":/") && slashed.as_bytes()[0].is_ascii_alphabetic();
-            let (folder, name) = slashed.rsplit_once('/')?;
+            let (_, name) = slashed.rsplit_once('/')?;
             let suffix = name.rsplit_once('.')?.1.to_ascii_lowercase();
             let file = COMPANION_SUFFIXES.iter().any(|c| c[1..] == suffix) || FILES.contains(&suffix.as_str());
             if !(slashed.starts_with('/') || drive) || !file {
                 return None;
             }
-            Some(if folder.ends_with("/plugins/deathmatch/sprites") { format!("plugins/deathmatch/sprites/{name}") } else { name.to_string() })
+            Some(name.to_string())
         })
     }
 }
@@ -133,7 +133,6 @@ mod tests {
             (r"say \o/ C:\Users\ana\Fio\maps\b.json", r"say \o/ maps\b.json"),
             ("/home/Ana Lúcia/Pictures/me.PNG", "me.PNG"),
             (r"D:\Work\crate.glb", "crate.glb"),
-            (r"C:\old\Fio\plugins\deathmatch\sprites\red_flag.png", "plugins/deathmatch/sprites/red_flag.png"),
             // Not paths of a computer.
             ("assets/textures/a.png", "assets/textures/a.png"),
             (r"textures\a.png", r"textures\a.png"),

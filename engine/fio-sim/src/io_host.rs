@@ -188,6 +188,8 @@ pub struct GameState {
     /// The outputs the game's own code listens to, and those it has yet to
     /// be told of; `None` while it listens to none (`crate::game_host`).
     pub(crate) heard: Option<Box<crate::game_host::Heard>>,
+    /// The achievements given that the application has yet to take.
+    pub achievements: Vec<crate::goals::Achievement>,
     /// The game's code, while it is lent to be asked about hits.
     pub hits: crate::hits::Hits,
     /// An input wrote a thing since the physics world last looked
@@ -1070,14 +1072,32 @@ impl<'a> IoHost for Host<'a> {
                 self.prop_input(io, target, input, call.parameter);
                 Ok(())
             }
-            // `plugins/tidy` `register_runtime`.
-            ("tidyreceptacle" | "tidygoal", input @ ("enable" | "disable")) => {
+            ("receptacle", input @ ("enable" | "disable")) => {
                 fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
                 Ok(())
             }
-            ("tidyreceptacle", "reset") => {
+            ("receptacle", "reset") => {
                 if let Some(h) = self.index.thing_handle(target) {
-                    self.ask_explosions(io, crate::explosions::Asked::TidyEmpty(h));
+                    self.ask_explosions(io, crate::explosions::Asked::EmptyReceptacle(h));
+                }
+                Ok(())
+            }
+            ("goal", input) => {
+                use crate::goals::GoalAsk;
+                let ask = match input {
+                    "enable" | "disable" => {
+                        fio_logic::manager::set_authored_flag(
+                            self,
+                            target,
+                            "disabled",
+                            input == "disable",
+                        );
+                        Some(GoalAsk::Look)
+                    }
+                    _ => GoalAsk::of(input, call.parameter),
+                };
+                if let (Some(h), Some(ask)) = (self.index.thing_handle(target), ask) {
+                    self.ask_explosions(io, crate::explosions::Asked::Goal(h, ask));
                 }
                 Ok(())
             }

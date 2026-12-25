@@ -83,9 +83,6 @@ pub struct Settings {
     pub antialias: crate::antialias::Antialias,
     /// What the editor and Play read as they go.
     pub prefs: crate::prefs::Prefs,
-    /// The plugins switched on (`[Plugins] disabled`), and those the open
-    /// map needs.
-    pub plugins: crate::plugins::Switches,
     /// Edit > Colours... (`[GridColours]`, `[WindowColours]`).
     pub colours: crate::colours::Colours,
 }
@@ -405,7 +402,6 @@ impl Settings {
             graphics,
             antialias: crate::antialias::from_settings(&text),
             prefs: crate::prefs::Prefs::load(&text),
-            plugins: crate::plugins::Switches::load(&text),
             colours: crate::colours::Colours::from_ini(&text),
         }
     }

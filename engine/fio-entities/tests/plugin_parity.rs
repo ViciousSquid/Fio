@@ -1,4 +1,5 @@
-//! Regression tests for plugin-entity parity with the Python reference.
+//! Big World Settings, a plugin's class in Python and a core one here,
+//! against the Python reference.
 //! These do not need the generated fixtures, so they always run.
 //!
 //! Background: `editor.things.UnresolvedThing.to_dict` (a record of a type no
@@ -9,19 +10,12 @@
 //! shipped plugins loaded (root `conftest.py`), so a BigWorldSettings record
 //! must resolve: int `pos`, plus `editor_streaming` / `terrain_stream`.
 
-use fio_entities::plugins::register_shipped_plugins;
 use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_json::{parse, parse_bytes, Value};
 use std::path::PathBuf;
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn with_plugins(env: EntityEnv) -> Registry {
-    let mut r = Registry::core(env);
-    register_shipped_plugins(&mut r).unwrap();
-    r
 }
 
 /// `plugins/bigworld/config.py::FIELDS`, in order, with their defaults.
@@ -64,7 +58,7 @@ const OLD_RECORD: &str = r#"{"type": "bigworldsettings", "pos": [0, 32, 0],
 
 #[test]
 fn resolved_bigworld_keeps_int_pos_and_appends_missing_defaults() {
-    let r = with_plugins(EntityEnv::default());
+    let r = Registry::core(EntityEnv::default());
     let rec = parse(OLD_RECORD).unwrap();
     let t = r
         .from_dict(&rec, &mut EntityContext::deterministic())
@@ -143,7 +137,7 @@ fn the_streaming_switch_is_core_and_a_saved_bigworld_reloads_to_a_fixed_point() 
 }
 
 #[test]
-fn shipped_bigworld_map_record_resolves_with_plugins() {
+fn shipped_bigworld_map_record_resolves() {
     let bytes = std::fs::read(repo().join("tests/diff/fixtures/maps/BigWorld_streaming_test.json"))
         .unwrap();
     let map = parse_bytes(&bytes).unwrap();
@@ -152,7 +146,7 @@ fn shipped_bigworld_map_record_resolves_with_plugins() {
         .iter()
         .find(|t| t.get("type").and_then(Value::as_str) == Some("bigworldsettings"))
         .expect("map carries a BigWorldSettings");
-    let r = with_plugins(EntityEnv::from_project_root(&repo()));
+    let r = Registry::core(EntityEnv::from_project_root(&repo()));
     let out = r
         .from_dict(rec, &mut EntityContext::deterministic())
         .unwrap()
@@ -171,7 +165,7 @@ fn shipped_bigworld_map_record_resolves_with_plugins() {
 
 #[test]
 fn fresh_bigworld_settings_seed_config_fields_in_order() {
-    let r = with_plugins(EntityEnv::default());
+    let r = Registry::core(EntityEnv::default());
     let t = r
         .construct("BigWorld", None, None, &mut EntityContext::deterministic())
         .unwrap();
@@ -202,24 +196,4 @@ fn fresh_bigworld_settings_seed_config_fields_in_order() {
         &k[start + fields.len()..],
         ["render_mode", "sprite_path", "sprite_size"]
     );
-}
-
-/// Python writes `str(Path(__file__).parent / 'sprites' / f)`: its owner's
-/// folders in every map. Here a map says nothing of the computer it is from.
-#[test]
-fn a_flags_sprite_is_the_projects() {
-    let r = with_plugins(EntityEnv::from_project_root(&repo()));
-    let mut cx = EntityContext::deterministic();
-    for team in ["red", "blue"] {
-        let props = parse(&format!(
-            r#"{{"team": "{team}", "sprite_path": "/home/someone/Fio/plugins/x.png"}}"#
-        ))
-        .unwrap();
-        let flag = r
-            .construct("DeathmatchFlag", None, props.as_object().cloned(), &mut cx)
-            .unwrap();
-        let want = format!("plugins/deathmatch/sprites/{team}_flag.png");
-        assert!(repo().join(&want).is_file());
-        assert_eq!(flag.properties.get("sprite_path"), Some(&Value::Str(want)));
-    }
 }

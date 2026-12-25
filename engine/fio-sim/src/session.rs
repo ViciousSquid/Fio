@@ -698,7 +698,8 @@ impl PlaySession {
             let has_body = !w.physics_off && crate::props::is_body(&w.things.props[r]);
             plan.as_ref().is_some_and(far) && has_body
         };
-        let pickups = crate::pickups::Pickups::start(world, &mut write_log, &later);
+        let mut pickups = crate::pickups::Pickups::start(world, &mut write_log, &later);
+        pickups.start_goals(world, &mut write_log);
         let arms = crate::combat::Arms::start(world, start.row);
         let monsters = crate::monsters::Monsters::start(world, &mut write_log);
         let mut s = PlaySession {
@@ -1211,7 +1212,8 @@ impl PlaySession {
         // debris with the session's things.
         self.explosions.stop();
         self.gameplay.stop(world);
-        self.pickups.stop_tidy(world, &mut self.write_log);
+        self.pickups.stop_receptacles(world, &mut self.write_log);
+        crate::pickups::Pickups::forget_goals(world, &mut self.write_log);
         self.write_log.restore(world, policy);
         if self.streaming.is_some() {
             world.unpark_all();
@@ -1252,16 +1254,6 @@ impl PlaySession {
     /// world, or in this one when Stop does not restore it.
     pub fn kept_stores(&self, world: &World) -> crate::index::KeptStores {
         self.index.kept_stores(world)
-    }
-
-    /// Tidy on or off (`plugins/tidy`, `set_enabled`): on at Play start for
-    /// a map that uses it.
-    pub fn set_tidy(&mut self, world: &mut World, on: bool) {
-        if on && !self.pickups.tidy.running() {
-            self.pickups.tidy.start(world);
-        } else if !on {
-            self.pickups.stop_tidy(world, &mut self.write_log);
-        }
     }
 
     /// The write log used by systems before mutating authored world records.
@@ -2200,13 +2192,15 @@ impl PlaySession {
                 self.strike_player(world, place, damage as f64, &blow);
             }
         }
-        tally::stage("tidy prompt");
-        // `plugins.tick`, after the triggers and before the portals: Tidy's
-        // prompt, then the streaming.
+        tally::stage("goals");
+        // After the triggers and before the portals: putting away takes the
+        // prompt's place, the goals' line only a place that is free.
+        let goals = self.pickups.goals.line(world, self.clock);
         for p in self.players.iter_mut() {
-            let claimed = !p.hud.hud_message.is_empty();
-            if let Some(line) = self.pickups.tidy_line(world, p, claimed) {
+            if let Some(line) = self.pickups.receptacles.prompt(world, p) {
                 p.hud.set_message(&line);
+            } else if !goals.is_empty() && p.hud.hud_message.is_empty() {
+                p.hud.set_message(goals);
             }
         }
         tally::stage("streaming");

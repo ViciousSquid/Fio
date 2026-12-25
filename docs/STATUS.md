@@ -24,6 +24,12 @@ stand (`play_camera`, the marine Third Person draws), unless the LogicCamera's `
 the player too**. (3) The GUI element `bar` (`gui::BAR`): its value is `text`, so bindings, parameters and `SetGuiText` are
 as for a text; `ElementView::level` is in thousandths, so a smaller change makes no new picture.
 
+**Goals, receptacles, achievements; no plugins (owner, 2026-12-25), Rust only:** the Tidy plugin became two entities of
+Fio's own, Goal and Receptacle (`fio-sim/src/goals.rs`, `receptacles.rs`). A goal counts what its inputs say, or the Props
+put away; it may give an achievement, shown on a card and kept (`fio-app/src/achievements.rs`). Maps of the plugin are
+converted as they load. The Deathmatch plugin, the Plugins menu's code, `fio-plugin` and the `plugins` folder are gone;
+older entries below name them. PARITY.md, "Goals and receptacles".
+
 **Antialiasing (owner, 2026-12-24), Rust only:** the console's `antialiasing 0|1|2|4|8|default` (`aa`): PARITY.md,
 "Antialiasing". 2 and 8 samples a pixel have not been drawn yet: the software renderer they were made on has only 4.
 
@@ -361,14 +367,13 @@ generated for textures without any, models' and terrain's maps.
 | `fio-math` | foundation | 4 unit tests; grows as consumers need |
 | `fio-world` | in progress (lead) | `spatial` (cell convention, `CellIndex`, `cells_within` both paths vs brute force), `journal` (change tracking with overflow), `slots` (generational handles over packed rows), `store`/`world` (authored records + hot SoA columns, id index, single write path): 17 tests; every shipped map loads into `World` and re-exports to an identical document; `load::load_map` runs the full editor pipeline (format validation/migration → geometry load steps → entity classes → canonical document) and all 37 maps are a load→save fixed point. Not yet: play overlays, render/entity table publication |
 | `fio-format` | done (document layer) | 94 tests: validation (exact Python messages), `.fiopak` ZIP reader/writer (own ZIP + CRC32, `miniz_oxide` for deflate; all 14 shipped archives read with valid CRCs), `Level`, load/save key order, mass migration, id dedupe, `.fiosave` schema, atomic writer. All 37 maps validate and round-trip. Deferred: geometry migrations (hook `BrushMigrator`), savegame capture/restore, package asset discovery, bzip2/LZMA members |
-| `fio-entities` | done (load/save) | 39 tests: 24 core entity classes + shipped plugin classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
+| `fio-entities` | done (load/save) | 39 tests: the entity classes as a data-driven registry; Python-literal healing; corpus over 14,170 entities (no loss, save→load→save fixed point). **Differential (verified 2026-12-11):** `tests/diff_fixtures.rs` passes both tests (exact compact-JSON equality, nothing relaxed): every `things` record of every shipped map vs Python `Thing.from_dict(...).to_dict()`, and fresh `cls().to_dict()` for all 30 classes in `defaults.json` (core + plugin + `Trigger`). Regression tests in `tests/plugin_parity.rs`. Deferred: world-level post-load steps (portal groups, primary PlayerStart, item sync) |
 | `fio-geometry` | done (brush core) | 184 tests: windings/convex kernel, planes, clipping, hulls, transforms, face materials (`CANONICAL_MAP_VERSION=4`), placement (`MAP_VERSION=5`), kinds, tool textures, load-time migration pipeline; all of `tests/geometry/*` ported; corpus: 68 angled + 16,473 box brushes are sound convex solids (Euler V−E+F=2). Deferred: patch tessellation/seams/presets, mover-table caches, `BulkBoxes`. Parity risk: BLAS summation order (≤ a few ulps) until fixtures run |
 | `fio-logic` | done (logic core) | 174 tests: `state_values` exact port (Python int/float/str parsing quirks incl. underscores and Unicode digits), LogicState stores, `OutputConnection`, I/O registry (all 211 Python type/input pairs), `IoManager` dispatcher (delay queue, depth-64 loop guard), relays/gates/timers/light fades, trigger state machine; world-touching inputs routed through `IoHost`/`TriggerHost` traits. Python quirks ported and flagged (e.g. same-`update()` events fire in queue order, not due order). **Parity risk:** Python's simultaneous trigger enter/exit order depends on set hashing — not reproducible; Rust fixes it (player, props, monsters, by x) |
 | `fio-physics` | grid + player done for the brush world; rigid bodies deferred | 86 tests. `grid::SpatialGrid`: populate / add_static / `sync` through the brush journal (flag writes refresh live bits, placement or shape edits refile), movers filed for their travel and re-derived from `MoverRuntime`, off-range, get_potential_colliders, get_nearby_brushes, overlaps_wall(_batch), raycast_down(_batch), box_pairs, columns, line of sight/sound (scalar walk, DDA traversal), ray_hit_distances, doors_near, gravity volumes, `Terrain` hook — ports of tests/spatial/* and the grid/LOS parts of tests/physics/*. `player::Player`: Quake-2 movement, AABB passes, step-up, duck + view easing, jump lockout, water/swim/waterjump, zero-g, convex capsule depenetration, final ground state, terrain, void, `_Reach` mover broad phase — ports of test_player_collision.py / test_quake2_movement.py. Scenario: every shipped map with a PlayerStart, 300 ticks of play, never inside a solid box. `rules`/`setting`/`brush_body`. Precision mirrors PyGLM per value (f32 storage, f64 component arithmetic); `tests/fixtures.rs` compares **exactly** against `diff/python/test_emit_physics_fixtures.py` (not yet generated). Solid curves' collision meshes (`mesh::MeshWorld`, the player's model-mesh passes in `player/mesh_passes.rs`) and portal holes (`portal_holes`, `Extras`) are ported and bit-exact on Portal_Test. Gravity volumes (`gravity_volumes.rs`, read from the grid's filed volumes and gravity index) and the player's gravity frames (`gravity_frame.rs`: turned collider copies, reorientation, roll, `view_basis`) are ported; 33 tests in `tests/gravity.rs`, three Play fixtures exact (`fio-diff/tests/gravity.rs`). Scenery Props collide (boxes as grid rows, Mesh / Simplified triangles in `MeshWorld`). Deferred: carried / turning models' collision, Soma bodies as player colliders, editor-preview movers, `rigid.py`, `soma.py`; Soma bodies are player colliders (`Extras::bodies`, `Ground::Body`; see the Soma note above); Deferred: Prop models' triangle meshes as player colliders (only curve meshes are built), editor-preview movers |
 | `fio-sim` | Play simulation at trace parity | Owns `PlaySession` and the full `_tick_play_mode` schedule: movers/doors, Rotate animations, Entity I/O + timers + triggers, cutscenes, player, use-key interaction, pickups, Soma start settling, core world streaming + terrain, portals, combat, monster AI host; publishes the brush and entity tables. **All eight `tools/trace_play.py` maps reproduce the Python digest bit for bit for 600 ticks** (`fio-diff`). Not yet: `rigid.step` (stepped rigid bodies), explosions, brush groups/parenting, sounds — see the sections below (GUI screens: aim and presses at parity, `fio-diff --test gui_screens`) |
 | `fio-ai` | integrated | MonsterTable + monster AI (dense pass, chase, patrol, alert, doors), MT19937 parity; verified end to end on MonsterTest, BigWorld and the armed combat fixture. Ported but untraced: investigations beyond the BigWorld case, crossfire, flyers, knockback |
 | `fio-render` (data side) | in progress | 4 tests; typed column, interning and Python compatibility helpers are compiled and tested; render-table publication and GPU backends are not implemented |
-| `fio-plugin` | scaffolding, untested | `PluginManager`, `EditorApi`, registrations, generators whose `regenerate` is one undo step; Tidy and Deathmatch ported but not tested or wired into the editor. World streaming is **core** (switch entity `BigWorld`), not a plugin |
 | `fio-render` | planned (wave 3) | contract first, then Classic, then Advanced |
 | `fio-editor` | in progress (editor model at parity on 8 scenarios) | Editor model over the one `World`, GPU/UI-free: checkpoint undo/redo (49 steps, selection restore by id then row, no empty steps), selection gestures (click, Shift toggle, Alt cycle, marquee/enclose with Python's strict intersect), Brush draw, drag (one step), nudge (per-view key map, snap), clone/copy/paste/delete, entity placement (Python `pos_3d` + `place_thing_clear`), PlayerStart settling + sky ownership, inspector defaults (`show_in_panel`), save with backup. 6 unit + 12 operation tests; **differential**: `tests/editor_fixtures.rs` replays 8 scenarios (90 steps) recorded from the real Qt editor driven headless (`diff/python/test_emit_editor_fixtures.py`) — saved level text and selection identical at every step. Gaps below |
 | `fio-app` | in progress (editor UI working) | egui (always dark) + wgpu 30 desktop editor on `fio-editor`: menus, toolbar, outliner, inspector, 3D + Top/Front/Side views, right-click add-entity menu, shortcuts, Open/Save As, Play/Stop in place on the same World (`fio-sim`). Tabbed (Python) or three-pane layout (File > Settings > View). Journal-driven GPU pools for 3D and the 2D views (`scene.rs`, 2 tests: every pool equals a full rebuild after draw/nudge/select/undo/redo, idle frames upload and render nothing); Debug > Debug Tables. Verified under Xvfb + lavapipe with real X input (xdotool): draw → Ctrl+S → saved map has the new brush; Ctrl+Z reverts. Android remains planned |
@@ -611,7 +616,11 @@ cargo test --workspace --all-targets --features fio-diff/platform-libm
 Without the feature (the shipped, portable maths) the tests that depend on
 glibc's last bit are skipped (`ignore` says why).
 
-### Fixture environment: plugins are loaded
+### Fixture environment: plugins were loaded
+
+(2026-12-25: there are no plugins here any more. Big World's class is a core
+one, `tests/diff_fixtures.rs` leaves out Deathmatch's and Tidy's, and no path
+is made absolute.)
 
 The repository's root `conftest.py` (`_plugins_loaded_before_isolation`,
 session-scoped, autouse) calls `plugins.manager.load_plugins()` before any
@@ -956,7 +965,7 @@ without embedding a developer machine's absolute checkout path.
   2.35+); on a manual run and a push touching the code. The release is made by
   FULL BUILD ALL PLATFORMS (`full-build-all-platforms.yml`, by hand): every
   test, these packages, one GitHub release named by `version.txt`. Each package carries assets,
-  maps, cutscenes, the plugins' bundled files and the default
+  maps, cutscenes and the default
   settings.ini beside the executable (macOS: `Contents/Resources`); each
   job checks the architecture and runs the unpacked package from another
   folder (`--ticks 60`; Linux also draws the editor on lavapipe). A
@@ -3636,6 +3645,24 @@ picture is the same to the byte either way.
 
 Found, not mended: that body is never still (Soma); `Garden_Sun` and its like are point lamps of 5,200 to 5,700 units doing a sun's
 work, six faces each; shadows of what stands could be worked out when a map is saved.
+
+## Curved glass (owner, 2026-12-25)
+
+A curve may be shader Glass, and then it is drawn as glass: the winter garden of the unfinished office has its east wall and the
+roof over it as one sweep of glass from the ridge to the floor.
+
+* `kinds.rs`: Glass is the one shader a curve keeps (`CURVE_SHADER`): `refusal` lets it be set, `conflicts` and `strip_from_curve`
+  leave it, so a map that says so is read as it is written. Any other shader, and every behaviour, is taken off a curve as before.
+  The Shader tab shows for a curve of glass (`props.rs` `brush_tabs`).
+* `see_through.rs` `pane`: a glass curve's pane is its own tessellation (`patch_mesh::mesh_of`) in the world, with the normals the
+  curve is drawn with, so what is seen through it bends as the glass turns. A curve is one sheet, so the pane has both its sides
+  and the glass pass's culling shows the one towards the eye. Water and fog are volumes; a curve of either makes no pane, as before.
+* It stops the player like any curve whose Collision is on (`patch.solid`, `fio-physics` `mesh.rs`): nothing new.
+
+Tests: `fio-app/tests/see_through.rs` `a_curve_of_glass_is_a_pane_of_its_surface`, `fio-geometry/tests/hardening.rs`
+`a_curve_may_be_glass_and_nothing_else`. Seen in the 3D view from both sides in Classic, in `--no-window` pictures of the garden.
+Not done: a curve cannot be made glass from the General tab's shader box where that box is not shown for curves, and Advanced was
+not looked at.
 
 ## 512 lights at once (2026-12-25)
 

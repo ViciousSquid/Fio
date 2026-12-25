@@ -362,8 +362,9 @@ impl Explosions {
             Asked::StopShake => self.shake.stop(),
             Asked::CollectProp(h)
             | Asked::RespawnProp(h)
-            | Asked::TidyReset(h)
-            | Asked::TidyEmpty(h) => {
+            | Asked::ResetProp(h)
+            | Asked::EmptyReceptacle(h)
+            | Asked::Goal(h, _) => {
                 let mut pcx = crate::pickups::Cx {
                     parts: cx.parts.reborrow(),
                     gameplay: &mut *cx.gameplay,
@@ -379,8 +380,9 @@ impl Explosions {
                     Asked::RespawnProp(_) => {
                         cx.pickups.respawn_prop(&mut pcx, h);
                     }
-                    Asked::TidyReset(_) => cx.pickups.tidy_reset(&mut pcx, h),
-                    _ => cx.pickups.tidy_empty(&mut pcx, h),
+                    Asked::ResetProp(_) => cx.pickups.reset_prop(&mut pcx, h),
+                    Asked::Goal(_, ask) => cx.pickups.ask_goal(&mut pcx, h, ask),
+                    _ => cx.pickups.empty_receptacle(&mut pcx, h),
                 }
             }
             Asked::DamageProp(h, amount) => {
@@ -1007,8 +1009,7 @@ impl Explosions {
     fn build(&mut self, cx: &mut Cx<'_>, class: &str, pos: [f64; 3], props: Map) -> Map {
         let root = cx.parts.root;
         let f = self.factory.get_or_insert_with(|| {
-            let mut registry = Registry::core(EntityEnv::from_project_root(root));
-            let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
+            let registry = Registry::core(EntityEnv::from_project_root(root));
             Box::new(Factory {
                 registry,
                 cx: EntityContext::new(Box::new(RandomIds::new())),

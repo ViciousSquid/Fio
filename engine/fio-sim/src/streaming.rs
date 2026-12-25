@@ -94,7 +94,7 @@ pub const SWITCH_TYPE: &str = "bigworld";
 pub const LEGACY_SWITCH_TYPE: &str = "bigworldsettings";
 
 /// `DEFAULT_PERSISTENT_TYPES`: things that are never parked.
-pub const PERSISTENT_TYPES: [&str; 7] = [
+pub const PERSISTENT_TYPES: [&str; 8] = [
     "worldmanager",
     "gamestate",
     "globalscript",
@@ -102,6 +102,8 @@ pub const PERSISTENT_TYPES: [&str; 7] = [
     "logicstate",
     "logickeyvaluestore",
     "logicrelay",
+    // What a player is to do is so wherever it was placed.
+    "goal",
 ];
 
 /// `tiers.TIER_HYSTERESIS`.
@@ -1524,7 +1526,7 @@ impl Streaming {
     /// their cells come in.
     pub fn plan(world: &mut World, solver: &dyn Solver, players: Players) -> Option<Streaming> {
         let config = Config::of(world)?;
-        if !config.enabled || world.streaming_off {
+        if !config.enabled {
             return None;
         }
         let authored = if config.activation_radius > 0.0 {

@@ -18,7 +18,8 @@ Good places to start are `session.rs` and `gameplay.rs`.
 - `reach.rs`: which doors and level changers a player may reach from where they stand.
 - `runner.rs`: runs the world on a thread of its own, beside the drawing.
 - `session.rs`: the session: starting, ticking and stopping Play.
-- `tidy.rs`: props put away on the receptacle they belong to.
+- `goals.rs`: goals: how much of something the player is to do, and how much is done.
+- `receptacles.rs`: Props put away into receptacles.
 - `watch.rs`: tells each stage of the tick which of its things have changed.
 - `writes.rs`: notes what Play changed in the map, so that Stop can put it back.
 

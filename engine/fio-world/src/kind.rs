@@ -44,8 +44,6 @@ macro_rules! kinds {
 
 kinds! {
     Monster = "monster",
-    DeathmatchBot = "deathmatchbot",
-    DeathmatchNode = "deathmatchnode",
     PathNode = "pathnode",
     PlayerStart = "playerstart",
     Prop = "prop",
@@ -66,6 +64,8 @@ kinds! {
     LogicCommand = "logiccommand",
     LogicCamera = "logiccamera",
     BigWorld = "bigworld",
+    Goal = "goal",
+    Receptacle = "receptacle",
 }
 
 impl Kind {

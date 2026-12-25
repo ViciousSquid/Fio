@@ -40,14 +40,13 @@ const AGAINST: f64 = 0.01;
 
 /// The settings of a map, and what is told of nothing by its place (beside
 /// the logic): never parked.
-const STAYS: [&str; 8] = [
+const STAYS: [&str; 7] = [
     crate::streaming::LEGACY_SWITCH_TYPE,
     "worldmanager",
     "gamestate",
     "globalscript",
     "questcontroller",
     "logickeyvaluestore",
-    "deathmatchsettings",
     "shake",
 ];
 
@@ -638,8 +637,8 @@ fn stays(world: &World, r: usize) -> bool {
     use Kind::*;
     let t = &world.things;
     match t.kinds[r] {
-        PathNode | DeathmatchNode | PlayerStart | BigWorld | LogicState | LogicRelay
-        | LogicGate | LogicTimer | LogicSpawner | LogicCommand | LogicCamera => true,
+        PathNode | PlayerStart | BigWorld | Goal | LogicState | LogicRelay | LogicGate
+        | LogicTimer | LogicSpawner | LogicCommand | LogicCamera => true,
         Other => t.kind[r].starts_with("logic") || STAYS.contains(&&*t.kind[r]),
         // A cutscene's own actors are its to show.
         _ => t.props[r]

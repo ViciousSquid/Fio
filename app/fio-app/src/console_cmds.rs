@@ -309,6 +309,7 @@ impl App {
             "bind" => self.cmd_bind(a),
             "use" => self.cmd_use(),
             "missing" => self.cmd_missing(a),
+            "achievements" => self.cmd_achievements(a),
             "pos" => self.cmd_pos(),
             "r_presentation" => self.cmd_presentation(a),
             "r_vsync" | "vsync" => self.cmd_vsync(),
@@ -374,6 +375,7 @@ impl App {
         }
         self.drain_load_notices();
         self.drain_missing();
+        self.take_achievements();
         let Some(s) = self.session.as_mut() else {
             return;
         };

@@ -37,27 +37,28 @@ fn every_class_has_pythons_icon() {
             .iter()
             .map(|f| f.as_str().unwrap())
             .collect();
-        let got = icon_path(class, props);
-        if class == "DeathmatchFlag" {
-            // Python refuses its own flag's path and draws nothing.
-            assert!(files.is_empty());
-            assert_eq!(
-                got.as_deref(),
-                Some("plugins/deathmatch/sprites/red_flag.png")
-            );
-        } else if files.is_empty() {
+        // (Python's shipped plugins: Deathmatch is no part of Fio 4, the
+        // others' classes and files have other names.)
+        let class = match class {
+            _ if class.starts_with("Deathmatch") => continue,
+            "TidyGoal" => "Goal",
+            "TidyReceptacle" => "Receptacle",
+            "BigWorldSettings" => "BigWorld",
+            c => c,
+        };
+        let now = |f: &str| fio_entities::goals::moved_file(f).unwrap_or_else(|| f.to_string());
+        let files: Vec<String> = files.into_iter().map(now).collect();
+        let got = icon_path(class, props).map(|f| now(&f));
+        if files.is_empty() {
             assert!(SHAPES.contains(&class), "{class}");
             assert_eq!(got, None, "{class}");
         } else {
             let got = got.unwrap_or_else(|| panic!("{class} has no icon"));
-            assert!(
-                files.contains(&got.as_str()),
-                "{class}: {got}, not {files:?}"
-            );
+            assert!(files.contains(&got), "{class}: {got}, not {files:?}");
         }
         seen += 1;
     }
-    assert!(seen >= 38, "{seen}");
+    assert!(seen >= 33, "{seen}");
 }
 
 /// Whom the runtime's own index would send an input to
@@ -203,14 +204,7 @@ fn links_kept_are_those_read_anew() {
         (seed >> 11) as usize % n
     };
     let obj = |text: &str| fio_json::parse(text).unwrap().as_object().unwrap().clone();
-    let kinds = [
-        "light",
-        "pathnode",
-        "portal",
-        "deathmatchnode",
-        "monster",
-        "logicgate",
-    ];
+    let kinds = ["light", "pathnode", "portal", "monster", "logicgate"];
     let mut w = World::new();
     let mut kept = Links::default();
     let (mut groups, mut seen, mut spared) = (0, 0, 0);
@@ -267,13 +261,7 @@ fn links_kept_are_those_read_anew() {
                 let _ = w.set_thing_io(h, wire.as_array().unwrap().clone());
             }
             (9 | 10, _, Some(h)) => {
-                let key = [
-                    "next_node",
-                    "portal_target",
-                    "links",
-                    "patrol_target",
-                    "path_target",
-                ][below(5)];
+                let key = ["next_node", "portal_target", "patrol_target", "path_target"][below(4)];
                 w.set_thing_property(h, key, a);
             }
             (11, ..) if below(4) == 0 => {
@@ -383,8 +371,10 @@ fn a_picked_objects_wires_are_pythons() {
 #[test]
 fn the_inspect_window_shows_pythons_rows() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read(format!("{root}/tests/diff/fixtures/inspect.json")).unwrap();
-    let fixture = fio_json::parse_bytes(&text).unwrap();
+    let text = std::fs::read_to_string(format!("{root}/tests/diff/fixtures/inspect.json")).unwrap();
+    // (Where that picture lies now.)
+    let text = text.replace("plugins/bigworld/assets/", "assets/sprites/");
+    let fixture = fio_json::parse(&text).unwrap();
     let mut seen = 0;
     for (map, want) in fixture.as_object().unwrap().iter() {
         let file = fio_diff::map_file(format!("{root}/maps/{map}.json").as_ref());

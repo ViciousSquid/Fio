@@ -61,7 +61,23 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("section", "TurnOff"),
     ("section", "TurnOn"),
     ("section", "Toggle"),
+    ("goal", "Add"),
+    ("goal", "Subtract"),
+    ("goal", "SetCount"),
+    ("goal", "SetTarget"),
+    ("goal", "Reset"),
 ];
+
+/// Python's plugins: Tidy's two are Goal and Receptacle here, Deathmatch is
+/// no part of Fio (PARITY.md, "Goals and receptacles").
+fn ours(kind: &str) -> Option<&str> {
+    match kind {
+        "tidygoal" => Some("goal"),
+        "tidyreceptacle" => Some("receptacle"),
+        _ if kind.starts_with("deathmatch") => None,
+        _ => Some(kind),
+    }
+}
 
 fn rust_only(kind: &str, name: &str) -> bool {
     RUST_ONLY
@@ -72,12 +88,14 @@ fn rust_only(kind: &str, name: &str) -> bool {
 #[test]
 fn every_types_inputs_and_outputs_are_pythons() {
     let f = fixture();
-    let reg = IoRegistry::with_shipped_plugins();
+    let reg = IoRegistry::with_defaults();
     let types = list(f.get("types").unwrap());
     let mut differ = Vec::new();
     for t in types {
         let t = list(t);
-        let name = text(&t[0]);
+        let Some(name) = ours(text(&t[0])) else {
+            continue;
+        };
         // The descriptions are read by a person: British spelling here.
         let british = |d: Vec<IoDef>| -> Vec<IoDef> {
             d.into_iter()
@@ -98,6 +116,17 @@ fn every_types_inputs_and_outputs_are_pythons() {
                         description: format!("{}; {{value}} in the parameter is who did it: a UUID, !player, or empty", d.description),
                         ..d
                     },
+                    ("goal" | "receptacle", _) | ("prop", "Reset") => IoDef {
+                        description: reg
+                            .get_inputs(name)
+                            .iter()
+                            .chain(reg.get_outputs(name))
+                            .find(|o| o.name == d.name)
+                            .map_or(d.description.clone(), |o| o.description.clone()),
+                        ..d
+                    },
+                    // Tidy's, by its name here.
+                    ("prop", "OnTidied") => reg.get_outputs("prop").iter().find(|o| o.name == "OnPutAway").cloned().unwrap_or(d),
                     _ => d,
                 })
                 .collect()
@@ -127,7 +156,10 @@ fn every_types_inputs_and_outputs_are_pythons() {
         }
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
-    let theirs: BTreeSet<&str> = types.iter().map(|t| text(&list(t)[0])).collect();
+    let theirs: BTreeSet<&str> = types
+        .iter()
+        .filter_map(|t| ours(text(&list(t)[0])))
+        .collect();
     let ours: BTreeSet<&str> = reg.types().filter(|t| *t != "section").collect();
     assert_eq!(ours, theirs, "but for the sections, which Rust alone has");
     for (from, to) in f.get("aliases").unwrap().as_object().unwrap().iter() {
@@ -149,12 +181,15 @@ fn every_types_inputs_and_outputs_are_pythons() {
 #[test]
 fn a_group_offers_what_pythons_does() {
     let f = fixture();
-    let reg = IoRegistry::with_shipped_plugins();
+    let reg = IoRegistry::with_defaults();
     for (pair, names) in f.get("groups").unwrap().as_object().unwrap().iter() {
         let names: Vec<&str> = list(names).iter().map(text).collect();
-        let mut ours = reg.group_input_names(pair.split('+'));
-        ours.retain(|n| !pair.split('+').any(|kind| rust_only(kind, n)));
-        assert_eq!(ours, names, "{pair}");
+        let Some(kinds) = pair.split('+').map(ours).collect::<Option<Vec<&str>>>() else {
+            continue;
+        };
+        let mut had = reg.group_input_names(kinds.iter().copied());
+        had.retain(|n| names.contains(&n.as_str()) || !kinds.iter().any(|kind| rust_only(kind, n)));
+        assert_eq!(had, names, "{pair}");
     }
 }
 
@@ -172,6 +207,13 @@ fn the_same_inputs_have_code_behind_them() {
     let extra: Vec<_> = ours
         .difference(&theirs)
         .filter(|(kind, name)| !rust_only(kind, name))
+        // (Tidy registers its own as it is switched on.)
+        .filter(|(kind, name)| {
+            !matches!(
+                (*kind, *name),
+                ("goal" | "receptacle", _) | ("prop", "reset")
+            )
+        })
         .collect();
     assert!(
         missing.is_empty() && extra.is_empty(),

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 pub const HISTORY_LIMIT: usize = 1000;
 
 /// The categories and their colours (`DebugConsole.CATEGORY_COLORS`).
-pub const CATEGORY_COLORS: [(&str, [u8; 3]); 15] = [
+pub const CATEGORY_COLORS: [(&str, [u8; 3]); 14] = [
     ("IO", [0x4F, 0xC3, 0xF7]),
     ("Speaker", [0x81, 0xC7, 0x84]),
     ("Trigger", [0xFF, 0xB7, 0x4D]),
@@ -26,7 +26,6 @@ pub const CATEGORY_COLORS: [(&str, [u8; 3]); 15] = [
     ("Info", [0xFF, 0xFF, 0xFF]),
     ("MonsterAI", [0xFF, 0x70, 0x43]),
     ("Pathfinding", [0x26, 0xA6, 0x9A]),
-    ("Plugins", [0x42, 0xA5, 0xF5]),
     ("Cutscene", [0x66, 0xBB, 0x6A]),
     ("Toasts", [0xF0, 0x80, 0x00]),
     ("Renderer", [0x9F, 0xA8, 0xDA]),
@@ -635,6 +634,7 @@ pub const ACCEPTED: &[&str] = &[
     "bind",
     "use",
     "missing",
+    "achievements",
     "pos",
     "r_presentation",
     "r_vsync",
@@ -701,6 +701,7 @@ pub const RUST_COMMANDS: &[&str] = &[
     "quitgame",
     "nav_record",
     "nav_show",
+    "achievements",
 ];
 
 pub use fio_logic::commands::{user_only, USER_ONLY};
@@ -877,6 +878,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["message2"], "\"text\" - Show a timed message on the second play-view line"),
         (&["message3"], "\"text\" - Show a timed Rushford-font message on the third play-view line"),
         (&["map"], "<name> - Load a different map"),
+        (&["achievements"], "[clear] - The achievements the player has in this map or game; clear forgets them, so that each can be given again"),
         (&["quit"], "- Quit Fio at once (no confirmation; unsaved changes are lost)"),
     ]),
     (Some("Save / Load (Play Session)"), None, &[

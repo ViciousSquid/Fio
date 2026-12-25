@@ -551,9 +551,6 @@ fn link_marks(a: [f32; 3], b: [f32; 3], link: Kind) -> Vec<Mark> {
             ..mark(shape::HEAD, a, b, 10.0, c)
         });
     }
-    if link == Kind::Nav {
-        out.push(mark(shape::HEAD, b, a, 10.0, c));
-    }
     out
 }
 
@@ -579,7 +576,6 @@ pub fn look(k: Kind) -> ([f32; 4], f32, u32) {
         Kind::Logic => (c8(255, 255, 0, 200), 2.0, DOT),
         Kind::Io => (c8(0, 255, 255, 180), 2.0, DOT),
         Kind::Next => (c8(128, 128, 0, 200), 2.0, DASH),
-        Kind::Nav => (c8(38, 166, 154, 230), 2.0, 0),
         // (Navigation's own amber: a patrol is told from a mover's path.)
         Kind::Patrol => (c8(255, 176, 32, 150), 1.0, DOT),
         Kind::Path => (c8(38, 166, 154, 200), 1.0, DASH),
@@ -592,7 +588,6 @@ pub fn look(k: Kind) -> ([f32; 4], f32, u32) {
 pub fn word(k: Kind) -> Option<(&'static str, [u8; 4])> {
     match k {
         Kind::Next => Some(("next", [128, 128, 0, 200])),
-        Kind::Nav => Some(("nav", [38, 166, 154, 200])),
         Kind::Teleport => Some(("teleport", [240, 170, 255, 230])),
         _ => None,
     }
@@ -603,7 +598,7 @@ fn colour_3d(k: Kind) -> [f32; 4] {
         Kind::Logic => [1.0, 1.0, 0.0, 1.0],
         Kind::Io => [0.0, 1.0, 1.0, 1.0],
         Kind::Next => [0.502, 0.502, 0.0, 1.0],
-        Kind::Nav | Kind::Path => [0.15, 0.65, 0.60, 1.0],
+        Kind::Path => [0.15, 0.65, 0.60, 1.0],
         Kind::Patrol => [1.0, 0.69, 0.125, 1.0],
         Kind::Teleport => [0.78, 0.39, 1.0, 1.0],
         Kind::Pair => [0.0, 0.78, 1.0, 1.0],
@@ -674,7 +669,7 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
         "Speaker" => s("speaker"),
         "ReflectionProbe" => s("reflection_probe"),
         "Decal" => Some("assets/decal_button.png".into()),
-        "Monster" | "DeathmatchBot" => s("monster"),
+        "Monster" => s("monster"),
         "LogicRelay" => s("logic_relay"),
         "LogicGate" => {
             let t = props
@@ -690,7 +685,7 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
             };
             s(&format!("logic_{t}"))
         }
-        "LogicTimer" | "DeathmatchSettings" => s("logic_timer"),
+        "LogicTimer" => s("logic_timer"),
         "LogicCommand" => s("logic_command"),
         "LogicState" => s("logic_state"),
         "LogicCamera" => s("logic_camera"),
@@ -699,21 +694,8 @@ pub fn icon_path(class: &str, props: &Map) -> Option<String> {
         "Shake" => s("shake"),
         "Effect" => s("fire"),
         "Prop" | "prop_physics" => own("sprite_path").or_else(|| s("pickup")),
-        "DeathmatchSpawn" => s("player"),
-        "DeathmatchNode" => Some("plugins/deathmatch/sprites/navigation_node.png".into()),
-        // (Python names the file by its full path, refuses that and draws
-        // no flag.)
-        "DeathmatchFlag" => {
-            let team = if props.get("team").is_some_and(|t| py_str(t) == "blue") {
-                "blue"
-            } else {
-                "red"
-            };
-            Some(format!("plugins/deathmatch/sprites/{team}_flag.png"))
-        }
-        "BigWorldSettings" => Some("plugins/bigworld/assets/bigworldsettings.png".into()),
-        "TidyReceptacle" => Some("plugins/tidy/assets/tidyreceptacle.png".into()),
-        "TidyGoal" => Some("plugins/tidy/assets/tidygoal.png".into()),
+        "Receptacle" => Some(fio_entities::goals::RECEPTACLE_SPRITE.into()),
+        "Goal" => Some(fio_entities::goals::GOAL_SPRITE.into()),
         _ => own("sprite_path"),
     }
 }
@@ -1147,9 +1129,8 @@ impl Drawing<'_> {
                 0,
             );
         }
-        let node = class.is(isa::PATH_NODE);
-        if (node || &*class.name == "DeathmatchNode") && on(false) {
-            let r = num(p, "radius", if node { 256.0 } else { 36.0 });
+        if class.is(isa::PATH_NODE) && on(false) {
+            let r = num(p, "radius", 256.0);
             self.circle(r, c8(38, 166, 154, 30), c8(38, 166, 154, 220), DASH);
             let who = p
                 .get("affects_type")
@@ -1157,7 +1138,6 @@ impl Drawing<'_> {
                 .unwrap_or_default()
                 .to_lowercase();
             let who = match py_strip(&who) {
-                _ if !node => "ground",
                 w @ ("human" | "flying") => w,
                 _ => "both",
             };

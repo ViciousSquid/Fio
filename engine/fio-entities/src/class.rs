@@ -391,6 +391,9 @@ impl Registry {
         // `ENTITY_TYPES` and `ENTITY_CATEGORIES`).
         r.register(crate::core_types::streaming_switch_class())
             .expect("BigWorld registers");
+        for c in crate::goals::classes() {
+            r.register(c).expect("goals register");
+        }
         r
     }
 
@@ -688,6 +691,7 @@ impl Registry {
                 *t = crate::core_types::STREAMING_SWITCH_TOKEN.into();
             }
         }
+        token = crate::goals::from_tidy(token, &mut props);
         let matched = self.resolve_token(&token).or_else(|| {
             if ty == "thing" {
                 Some(self.classes[0].clone())
@@ -711,6 +715,14 @@ impl Registry {
                         OutputConnection::from_value(d).map_err(|e| ThingError::BadConnection(i, e))
                     })
                     .collect::<Result<_, _>>()?;
+                if matches!(token.as_str(), "prop" | "propphysics") {
+                    for c in &mut thing.io_connections {
+                        // Python's Tidy called it so.
+                        if c.output_name.eq_ignore_ascii_case("OnTidied") {
+                            c.output_name = "OnPutAway".into();
+                        }
+                    }
+                }
             }
             Some(other) => return Err(ThingError::BadIoList(other.clone())),
             None => check_raw_io(raw_io)?,

@@ -41,6 +41,10 @@ Stand in the blue area to spawn an enemy  - _demonstrates the **Spawner** entity
 
 Example game: Top down shooter
 
+### `Receptacle_Test.json`
+
+Books lie on the floor of a room, with a shelf on its wall. Pick one up (right mouse button), look at the shelf and put it away; all of them there is an achievement - _demonstrates a **Goal** that counts what is put away, a **Receptacle** and a Prop's **Category**_
+
 ### `Reel_To_Reel_Test.json`
 
 Two tape mainframes from the 1970s theme pack (`assets/theme_1970s.fiopak`). The right one's reels run from the start; use the red button to start and stop the left one's, and the blue button to reverse the right one's - _demonstrates a model Prop's **Rotate** animation (the Animation tab) and its **StartRotate/StopRotate/ToggleRotate/ReverseRotate** inputs_

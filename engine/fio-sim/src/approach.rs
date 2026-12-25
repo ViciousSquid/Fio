@@ -355,7 +355,7 @@ impl PlaySession {
                 | Asked::DamageProp(h, _)
                 | Asked::CollectProp(h)
                 | Asked::RespawnProp(h)
-                | Asked::TidyReset(h) => h,
+                | Asked::ResetProp(h) => h,
                 _ => continue,
             };
             let Some(r) = world.things.row(h) else {

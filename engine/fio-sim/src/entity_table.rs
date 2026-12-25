@@ -348,12 +348,9 @@ impl Classes {
         if let Some(i) = known {
             return i;
         }
-        let registry = self.registry.get_or_insert_with(|| {
-            let mut registry = Registry::core(EntityEnv::default());
-            // The shipped plugins are loaded in the editor (and the oracle).
-            let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
-            Arc::new(registry)
-        });
+        let registry = self
+            .registry
+            .get_or_insert_with(|| Arc::new(Registry::core(EntityEnv::default())));
         let facts = rows::class_of(registry, token, props);
         let i = match self.facts.iter().position(|f| **f == facts) {
             Some(i) => i as u32,

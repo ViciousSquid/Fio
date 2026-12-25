@@ -168,6 +168,7 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
             "togglerotate",
             "reverserotate",
             "setrotatespeed",
+            "reset",
         ],
     ),
     ("levelchanger", &["changelevel", "trigger"]),
@@ -196,14 +197,19 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("decal", &["settint", "setfont", "settextcolor"]),
-];
-
-/// The shipped plugins' (`plugins/tidy/plugin.py` `register_runtime`), by
-/// type: the host's too.
-const PLUGIN_INPUTS: &[(&str, &[&str])] = &[
-    ("prop", &["reset"]),
-    ("tidyreceptacle", &["enable", "disable", "reset"]),
-    ("tidygoal", &["enable", "disable"]),
+    ("receptacle", &["enable", "disable", "reset"]),
+    (
+        "goal",
+        &[
+            "add",
+            "subtract",
+            "setcount",
+            "settarget",
+            "reset",
+            "enable",
+            "disable",
+        ],
+    ),
 ];
 
 /// `register_all_input_handlers(io_manager)`.
@@ -326,11 +332,6 @@ pub fn register_all_input_handlers(io: &mut IoManager) {
         io.register_input_handler("logic_state", name, Handler::Native(*f));
     }
     register_host_inputs(io, HOST_INPUTS);
-}
-
-/// What the plugins' `register_runtime` adds to them.
-pub fn register_plugin_input_handlers(io: &mut IoManager) {
-    register_host_inputs(io, PLUGIN_INPUTS);
 }
 
 fn register_host_inputs(io: &mut IoManager, table: &[(&str, &[&str])]) {

@@ -18,8 +18,7 @@ fn maps_dir() -> PathBuf {
 }
 
 pub fn load(path: &Path) -> World {
-    let mut r = Registry::core(EntityEnv::default());
-    fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
+    let r = Registry::core(EntityEnv::default());
     let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(path).unwrap()).unwrap();
     let mut cx = EntityContext::deterministic();
     let mut ids = SeqUuids { next: 0 };

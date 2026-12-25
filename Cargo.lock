@@ -1031,17 +1031,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fio-plugin"
-version = "0.1.0"
-dependencies = [
- "fio-editor",
- "fio-entities",
- "fio-geometry",
- "fio-json",
- "fio-world",
-]
-
-[[package]]
 name = "fio-prof"
 version = "0.1.0"
 

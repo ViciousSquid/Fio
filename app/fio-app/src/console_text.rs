@@ -58,32 +58,10 @@ pub fn card_colours(category: &str, colour: Rgb) -> Option<(Rgb, Rgb, Rgb)> {
     Some((colour, colour, mix(CARD_GROUND, colour, 0.16)))
 }
 
-/// The colour of a line of `category` saying `text`: a plugin's by what it
-/// says (`_plugin_message_color`: errors before loads), a cutscene's red
-/// when it failed, else the category's own.
+/// The colour of a line of `category` saying `text`: a cutscene's red when
+/// it failed, else the category's own.
 pub fn line_colour(category: &str, text: &str) -> Rgb {
     match category {
-        "Plugins" => {
-            let t = text.to_lowercase();
-            let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
-            // The words are looked for after the "[Plugins]" tag, as well
-            // as in it (it holds none of them).
-            if has(&[
-                "fail",
-                "error",
-                "exception",
-                "traceback",
-                "not a fioplugin",
-                "exposes no",
-                "skipped",
-            ]) {
-                [0xEF, 0x53, 0x50]
-            } else if has(&["load", "enabled", "bundled", "register"]) {
-                [0x66, 0xBB, 0x6A]
-            } else {
-                [0x42, 0xA5, 0xF5]
-            }
-        }
         "Cutscene" if text.to_uppercase().starts_with("FAILED:") => [0xEF, 0x53, 0x50],
         _ => crate::console::category_color(category),
     }
@@ -293,12 +271,11 @@ pub struct Hide {
     pub monsters: bool,
     pub pathfinding: bool,
     pub cutscenes: bool,
-    pub plugins: bool,
 }
 
 impl Hide {
     /// Each box: its words, its tooltip and its switch.
-    pub fn boxes(&mut self) -> [(&'static str, &'static str, &mut bool); 7] {
+    pub fn boxes(&mut self) -> [(&'static str, &'static str, &mut bool); 6] {
         [
             ("Movers", "Hide I/O messages from Movers", &mut self.movers),
             (
@@ -321,11 +298,6 @@ impl Hide {
                 "Cutscenes",
                 "Hide cutscene load / error messages",
                 &mut self.cutscenes,
-            ),
-            (
-                "Plugins",
-                "Hide plugin load / error / debug messages",
-                &mut self.plugins,
             ),
         ]
     }
@@ -350,7 +322,6 @@ impl Hide {
             "MonsterAI" => self.monsters,
             "Pathfinding" => self.pathfinding,
             "Cutscene" => self.cutscenes,
-            "Plugins" => self.plugins,
             _ => false,
         }
     }
@@ -960,7 +931,6 @@ mod tests {
             ("MonsterAI", "x"),
             ("Pathfinding", "x"),
             ("Cutscene", "x"),
-            ("Plugins", "x"),
             ("Info", "Door9.OnOpen"),
         ];
         let hidden = |h: Hide| {
@@ -971,7 +941,7 @@ mod tests {
                 .map(|(i, _)| i)
                 .collect::<Vec<_>>()
         };
-        let want: [&[usize]; 7] = [&[0], &[1, 3], &[2], &[5], &[6], &[7], &[8]];
+        let want: [&[usize]; 6] = [&[0], &[1, 3], &[2], &[5], &[6], &[7]];
         assert_eq!(hidden(Hide::default()), Vec::<usize>::new());
         for (i, w) in want.iter().enumerate() {
             let mut h = Hide::default();
@@ -988,13 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn plugin_and_cutscene_lines_are_coloured_by_what_they_say() {
-        assert_eq!(
-            line_colour("Plugins", "register() failed"),
-            [0xEF, 0x53, 0x50]
-        );
-        assert_eq!(line_colour("Plugins", "Loaded bots"), [0x66, 0xBB, 0x6A]);
-        assert_eq!(line_colour("Plugins", "hello"), [0x42, 0xA5, 0xF5]);
+    fn cutscene_lines_are_coloured_by_what_they_say() {
         assert_eq!(line_colour("Cutscene", "FAILED: x"), [0xEF, 0x53, 0x50]);
         assert_eq!(line_colour("Cutscene", "intro"), [0x66, 0xBB, 0x6A]);
         // `_tint('#81C784', 0.16)` as Python gives it.

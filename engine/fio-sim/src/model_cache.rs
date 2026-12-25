@@ -573,8 +573,7 @@ mod tests {
     }
 
     fn world(map: &str) -> fio_world::World {
-        let mut r = fio_entities::Registry::core(fio_entities::EntityEnv::default());
-        fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
+        let r = fio_entities::Registry::core(fio_entities::EntityEnv::default());
         let doc = fio_json::parse_bytes(
             &fio_format::pack_maps::read(&project().join("maps").join(map)).unwrap(),
         )

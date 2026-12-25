@@ -368,8 +368,8 @@ impl Textures {
     }
 
     /// A model row's own `texture` (`_manual_model_texture_id`): one that is
-    /// in no folder of the assets but is a project path (a plugin's
-    /// `plugins/tidy/assets/covers/cover_01.png`) is that file; any other
+    /// in no folder of the assets but is a project path
+    /// (`plugins/mine/assets/cover.png`) is that file; any other
     /// is a face's texture of that name.
     pub fn resolve_manual(&mut self, name: &str) -> u32 {
         let name = name.trim().trim_matches('"');

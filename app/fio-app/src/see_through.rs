@@ -268,16 +268,44 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
         return None;
     }
     let kind = kind(rec)?;
-    if brush::is_curve(rec) {
-        return None;
-    }
-    let shape = brush::get_shape(rec, &brush::Solve)?;
-    if !shape.is_valid() {
-        return None;
-    }
     let mut tris = Vec::new();
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-    for face in shape.faces() {
+    // Curved glass (Rust only): the curve's own surface with the normals it
+    // is drawn with, so what is seen through it bends as the glass turns. A
+    // curve is one sheet: it is given both its sides, and the pass's culling
+    // shows the one towards the eye. Water and fog are volumes; a curve is
+    // neither.
+    let curve = brush::is_curve(rec);
+    if curve && kind != Kind::Glass {
+        return None;
+    }
+    let sheet = match curve {
+        true => Some(fio_geometry::patch_mesh::mesh_of(rec)?),
+        false => None,
+    };
+    if let Some(m) = &sheet {
+        let at = fio_geometry::py::pos_of(rec);
+        let corner = |i: u32, side: f64| {
+            let (p, n) = (m.positions[i as usize] + at, m.normals[i as usize] * side);
+            [p.x, p.y, p.z, n.x, n.y, n.z].map(|v| v as f32)
+        };
+        for [a, b, c] in m.triangles() {
+            tris.extend([corner(a, 1.0), corner(b, 1.0), corner(c, 1.0)]);
+            tris.extend([corner(c, -1.0), corner(b, -1.0), corner(a, -1.0)]);
+        }
+        for p in &m.positions {
+            for (a, c) in (*p + at).to_array().into_iter().enumerate() {
+                lo[a] = lo[a].min(c);
+                hi[a] = hi[a].max(c);
+            }
+        }
+    }
+    let shape = match curve {
+        true => None,
+        false => Some(brush::get_shape(rec, &brush::Solve).filter(|s| s.is_valid())?),
+    };
+    for face in shape.iter().flat_map(|s| s.faces()) {
+        let shape = shape.as_ref().expect("a face of it");
         if face.indices.len() < 3 {
             continue;
         }
@@ -294,7 +322,7 @@ pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
             tris.extend([p(0), p(t), p(t + 1)]);
         }
     }
-    for v in &shape.mesh.verts {
+    for v in shape.iter().flat_map(|s| &s.mesh.verts) {
         for (a, c) in [v.x, v.y, v.z].into_iter().enumerate() {
             lo[a] = lo[a].min(c);
             hi[a] = hi[a].max(c);

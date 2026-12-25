@@ -364,11 +364,9 @@ fn a_package_says_nothing_of_its_makers_folders() {
         r#"{{"version": 5, "brushes": [{{"id": "b", "name": "wall", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {{"top": {}, "north": {away}}}}}],
             "things": [{{"type": "playerstart", "pos": [0, 40, 0], "properties": {{"name": "s", "id": "s"}}}},
                 {{"type": "logiccamera", "pos": [0, 40, 0], "properties": {{"name": "c", "id": "c", "cutscene_file": "cutscenes/c.json"}}}},
-                {{"type": "deathmatchflag", "pos": [0, 0, 0], "properties": {{"name": "f", "id": "f", "sprite_path": {}}}}},
                 {{"type": "prop", "pos": [0, 0, 0], "properties": {{"name": "h", "id": "h", "model_path": "assets/models/hut.obj"}}}},
                 {{"type": "prop", "pos": [0, 0, 0], "properties": {{"name": "p", "id": "p", "render_mode": "billboard", "sprite_path": {}}}}}]}}"#,
         full("assets/textures/only.png"),
-        full("plugins/deathmatch/sprites/red_flag.png"),
         full("assets/sprites/mine.png"),
     );
     std::fs::write(dir.join("maps/world.json"), map).unwrap();
@@ -383,7 +381,7 @@ fn a_package_says_nothing_of_its_makers_folders() {
         assert!(!text.contains("secret"), "{name}: {text}");
     }
     let map = String::from_utf8(s.read("maps/world.json").unwrap()).unwrap();
-    for path in ["assets/textures/only.png", "me.png", "plugins/deathmatch/sprites/red_flag.png", "assets/sprites/mine.png"] {
+    for path in ["assets/textures/only.png", "me.png", "assets/sprites/mine.png"] {
         assert!(map.contains(&format!("\"{path}\"")), "{path}: {map}");
     }
     std::fs::remove_dir_all(dir).unwrap();
