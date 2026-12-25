@@ -54,6 +54,7 @@ fn run(
     let angle = f(fx.get("start").unwrap().get("angle").unwrap());
     let dt = f(fx.get("dt").unwrap());
     let mut p = Player::new(start[0], start[2], angle, true);
+    p.boxes_throw = true; // (Python's way.)
     p.pos.y = start[1] as f32;
     let scene = Scene {
         world,
@@ -210,6 +211,7 @@ fn the_harness_replays_its_own_format() {
     let mut runs = Vec::new();
     for with_grid in [true, false] {
         let mut p = Player::new(start[0], start[2], angle, true);
+        p.boxes_throw = true; // (Python's way.)
         p.pos.y = start[1] as f32;
         let scene = Scene {
             world: &world,

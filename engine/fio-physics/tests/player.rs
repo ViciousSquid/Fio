@@ -9,9 +9,12 @@ use common::*;
 use fio_geometry::Solve;
 use fio_json::{Map, Value};
 use fio_physics::constants::*;
+use fio_physics::grid::scenery_handle;
 use fio_physics::player::Ground;
 use fio_physics::rules::SV_GRAVITY;
-use fio_physics::{FlatTerrain, MoveInput, Player, Scene, SpatialGrid, Still};
+use fio_physics::{
+    Extras, FlatTerrain, MeshProxy, MeshWorld, MoveInput, Player, Scene, SpatialGrid, Still,
+};
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -1044,4 +1047,72 @@ fn reach_pads_and_holds() {
         room: 10.0,
     };
     assert!(c.holds(10.0, -10.0, 0.0) && !c.holds(10.0001, 0.0, 0.0));
+}
+
+/// A splinter: sharp towards the player's way (z = 0), its edge upright and
+/// `away` from it. Its two sides, each moved out by the player's radius,
+/// meet on the way.
+fn splinter(away: f64) -> Map {
+    let (s, c) = 5f64.to_radians().sin_cos();
+    let plane = |n: [f64; 3], d: f64| {
+        let mut m = Map::new();
+        m.insert("n", Value::Array(n.map(Value::Float).to_vec()));
+        m.insert("d", Value::Float(d));
+        Value::Object(m)
+    };
+    // (Its edge 20 before its middle: n . edge is s * 20 for both sides.)
+    let sides = [
+        plane([c, 0.0, -s], s * 20.0),
+        plane([-c, 0.0, -s], s * 20.0),
+        plane([0.0, 0.0, 1.0], 20.0),
+        plane([0.0, 1.0, 0.0], 60.0),
+        plane([0.0, -1.0, 0.0], 60.0),
+    ];
+    let mut shape = Map::new();
+    shape.insert("planes", Value::Array(sides.to_vec()));
+    let size = [80.0 * s / c, 120.0, 40.0];
+    let mut b = box_brush("splinter", [300.0, 60.0, away + 20.0], size, &[]);
+    b.insert("geometry", Value::Object(shape));
+    let mesh = fio_geometry::build_collision_mesh(&mut b, &Solve);
+    assert!(mesh.is_some());
+    b
+}
+
+/// The owner's map, 2026-12-25: a splinter of rock more than 100 units off
+/// held the player where they stood, in the middle of an open floor, once a
+/// prop with a mesh was near. (And pushed them, without one, from closer.)
+#[test]
+fn a_splinter_stops_nobody_who_does_not_touch_it() {
+    // A small mesh prop on the other side of the way.
+    let at = |x, y, z| [300.0 + x, y, -110.0 + z];
+    let prop = vec![(
+        [at(0.0, 0.0, 0.0), at(20.0, 0.0, 0.0), at(0.0, 40.0, 0.0)],
+        [0.0, 0.0, 1.0],
+    )];
+    let prop = MeshProxy::new(scenery_handle(0), prop, 256.0).unwrap();
+    let mut meshes = MeshWorld::default();
+    meshes.proxies.push(prop);
+    for (away, meshes) in [(100.0, Some(&meshes)), (45.0, Some(&meshes)), (45.0, None)] {
+        let q = Q2::new(vec![q2_floor(0.0), splinter(away)]);
+        let mut p = q.standing(0.0);
+        let scene = Scene {
+            world: &q.w,
+            grid: None,
+            moving: &fio_physics::Moving::new(&[], &[]),
+            runtime: &Still,
+            terrain: None,
+            solver: &Solve,
+            gravity: None,
+            zero_g: false,
+        };
+        let ex = Extras {
+            meshes,
+            ..Default::default()
+        };
+        for _ in 0..180 {
+            p.update_with(1.0 / 60.0, mv(0.0, 1.0), &scene, &ex);
+        }
+        assert!(p.pos.x > 500.0, "{away}: stopped at {}", p.pos.x);
+        assert!(p.pos.z.abs() < 0.01, "{away}: pushed to {}", p.pos.z);
+    }
 }
