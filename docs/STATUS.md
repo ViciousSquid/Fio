@@ -3691,17 +3691,21 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
 * **What the lights cost after that** (`FIO_LIGHT_GRID=none`: no cell lists a light, so no light is walked and no shadow read):
   Classic 12.2, 12.4, 12.5 ms against 16.5, 17.1, 17.3, so the lamps and their shadows are 28 % of a Classic frame (39 % by
   balls); Advanced 45.0, 45.5, 45.8 against 69.3, 69.9, 70.9, 35 %. The rest is what a pixel costs with no lamp on it.
-* **Advanced was made three times as slow by `46dff9da`** (found by building eight commits on the Mac and timing a frame of each
-  in turn, three turns, the office's start): its parent `b6b5578f` 41.7, 43.5, 39.7 ms and `46dff9da` 127.1, 124.7, 119.5;
-  `18ed9e99`, which has not got it, 37.4, 36.0, 37.0 and the merge that brings it in, `385dfb8a`, 94.9, 94.7, 92.2. Classic is
-  the same on both sides (27.2 and 26.8). Of that commit only the relief's finer following (`fio_parallax`, `hd_surface`) and
-  the light table's ranking touch a frame, and this map has no astroturf, so no surface asks for more than 20 steps. Which line
-  is not found: with the loop's bound put back from 130 to 20 the software renderer here draws a frame in the same time, so it
-  is not surfaces running the loop out. Not fixed.
-* **The head is uneven after `0f48a0a5`** (same run): Classic's quickest frame is 12.8 ms but its median 36.2 at `fc16057c`
-  against 14.3 and 22.3 at `0f48a0a5` (one turn); Advanced 65.7 and 104.5 against 71.5 and 92.9 (three turns). Between them
-  are the cable's dragging and far suns, frosted glass twice, and the Spotlights' cones, which on `0f48a0a5` alone measured
-  16.5 with a 95th of 18.1. Not told apart.
+* **Two changes of 2026-12-25 cost more than the audit won, and neither is undone** (found on the Mac: eight commits built and a
+  frame of each timed, then the head `609c057b` built with each suspect undone; median of 60 frames, three turns, the office's
+  start; `bench-patches/` on the branch `agent/bench-m5` has what was undone):
+  * *The relief's finer following* (`46dff9da`, `fio_parallax` and its call in `hd_surface`): Advanced 106.8, 106.2, 106.3 ms a
+    frame at the head and 50.6, 50.6, 50.7 with that shader text as it was before. It is not the loop's bound: with 130 put back to
+    20 and nothing else, 107.5, 105.2, 104.5. This map has no astroturf, so no surface asks for more than 20 steps; which of the
+    other lines it is (`close`, `flattest`, `shift`, the `fine` halving) is not found. Classic has no relief and is the same.
+  * *Which lamps get a shadow map* (`cfa35f58`, `shadow_maps.rs` `ShadowLight::apart`: by how far the camera is outside the
+    lamp's light, where it was by how far off the lamp is): Classic 37.1, 37.0, 37.1 ms at the head and 18.6, 18.8, 18.6 with the
+    choice as it was; Advanced 106 and 82.0, 81.0, 80.1. The office has lamps of 2,000 to 9,000 units of reach, which now go
+    before every lamp near the player.
+  * With both undone (and the two below): Advanced 33.8, 35.0, 32.8; Classic 18.8, 18.8, 18.6.
+  * No difference: the light table's ranking by how far a light shines (`46dff9da`: 105.9, 109.2, 104.4) and frosted glass
+    (`39d7916d`, `34cf9abd`: 107.1, 105.2, 105.2; Classic 36.7, 36.9, 36.9).
+  * Spotlights by their balls at that head (`FIO_LIGHT_GRID=round`): Advanced 117.8, 118.6, 117.7; Classic 40.7, 40.4, 40.6.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
