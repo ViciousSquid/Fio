@@ -5,9 +5,9 @@ name: Fio binaries
 # Linux x64.
 #
 # Each package is the executable with the project data it reads beside it
-# (assets, maps, cutscenes, the default settings.ini); on macOS that data is in Fio.app/Contents/Resources. A
-# built Fio (`--features fio-app/packaged`) keeps the user's settings in
-# their own data folder, never in the install (fio-app/src/user_paths.rs).
+# (assets, maps, cutscenes, the default settings.ini); on macOS that data
+# is in Fio.app/Contents/Resources. A built Fio (`--features
+# fio-app/packaged`) keeps the user's settings in their own data folder, never in the install (fio-app/src/user_paths.rs).
 #
 # Every job checks its package: the right architecture, and the packaged
 # executable, started from outside the checkout, finds its own data and

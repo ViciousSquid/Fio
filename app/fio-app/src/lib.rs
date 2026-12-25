@@ -102,6 +102,7 @@ pub mod resample;
 pub mod scene;
 pub mod sections;
 pub mod see_through;
+pub mod setting_rows;
 pub mod settings;
 pub mod shadow_maps;
 pub mod sky;

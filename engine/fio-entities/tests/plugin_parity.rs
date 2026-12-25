@@ -137,7 +137,7 @@ fn the_streaming_switch_is_core_and_a_saved_bigworld_reloads_to_a_fixed_point() 
 }
 
 #[test]
-fn shipped_bigworld_map_record_resolves_Registry::core() {
+fn shipped_bigworld_map_record_resolves() {
     let bytes = std::fs::read(repo().join("tests/diff/fixtures/maps/BigWorld_streaming_test.json"))
         .unwrap();
     let map = parse_bytes(&bytes).unwrap();
