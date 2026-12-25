@@ -385,8 +385,10 @@ fn a_picked_objects_wires_are_pythons() {
 #[test]
 fn the_inspect_window_shows_pythons_rows() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read(format!("{root}/tests/diff/fixtures/inspect.json")).unwrap();
-    let fixture = fio_json::parse_bytes(&text).unwrap();
+    let text = std::fs::read_to_string(format!("{root}/tests/diff/fixtures/inspect.json")).unwrap();
+    // (Where that picture lies now.)
+    let text = text.replace("plugins/bigworld/assets/", "assets/sprites/");
+    let fixture = fio_json::parse(&text).unwrap();
     let mut seen = 0;
     for (map, want) in fixture.as_object().unwrap().iter() {
         let file = fio_diff::map_file(format!("{root}/maps/{map}.json").as_ref());
