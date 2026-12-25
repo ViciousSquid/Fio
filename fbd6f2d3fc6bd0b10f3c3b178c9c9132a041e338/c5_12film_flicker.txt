@@ -1,0 +1,32 @@
+fio-app: map /Users/rufus/actions-runner/_work/Fio/Fio/work/maps/pics.json: 18941 brushes (18346 drawn), 10606 things, 252642 triangles
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Audio] output open at 44100 Hz
+fio-app: player spawn: tick 0 pos (-120.00, -128.00, 6580.00) feet -178.00 vel (0.00, 0.00, 0.00) on_ground false ducked false in_water false penetration 0.0000
+fio-app: Apple silicon, 10 cores, Apple M5: not low power (Apple silicon, high-performance processor). Textures may take 8 GB (automatic): integrated graphics, 24 GB memory
+fio-app: readback 2560x1600: 101358 unique colours, 96.2% pixels differ from corner pixel
+fio-app: player final: tick 660 pos (-120.00, -142.25, 6580.00) feet -192.25 vel (0.00, 0.00, 0.00) on_ground true ducked false in_water false penetration 0.0000
+fio-app: disk streaming: 0 records away now, 0 out and 0 back so far, 0 waited for, file 0 bytes
+fio-app: 658 ticks ran on the simulation thread
+fio-app: last 3D view: 35 render passes, 199 draws, 3 colour copies, 0 depth copies, 0 hooks
+fio-app: buffer uploads a frame, 655 frames (median / mean / most), writes 18 / 18.5 / 33, bytes 34472 / 37526.6 / 131864, copies 13 / 14.5 / 32, batches 1 / 1.5 / 2, on their own 0 / 0.0 / 1
+fio-app: textures: 863.4 MB used, 959.0 allocated, 0 of 465 shrunk, 863.4 at their own sizes; material maps: 0.0 used, 0.0 allocated, 0 shrunk
+fio-app: rendered 660 frames, exiting
+fio-app: readback 2560x1600: 101395 unique colours, 96.2% pixels differ from corner pixel
+fio-app: player final: tick 661 pos (-120.00, -142.25, 6580.00) feet -192.25 vel (0.00, 0.00, 0.00) on_ground true ducked false in_water false penetration 0.0000
+fio-app: disk streaming: 0 records away now, 0 out and 0 back so far, 0 waited for, file 0 bytes
+fio-app: 659 ticks ran on the simulation thread
+fio-app: last 3D view: 35 render passes, 199 draws, 3 colour copies, 0 depth copies, 0 hooks
+fio-app: buffer uploads a frame, 656 frames (median / mean / most), writes 18 / 18.5 / 33, bytes 34472 / 37522.0 / 131864, copies 17 / 14.5 / 32, batches 2 / 1.5 / 2, on their own 0 / 0.0 / 1
+fio-app: textures: 863.4 MB used, 959.0 allocated, 0 of 465 shrunk, 863.4 at their own sizes; material maps: 0.0 used, 0.0 allocated, 0 shrunk
+fio-app: rendered 661 frames, exiting
