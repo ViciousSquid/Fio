@@ -75,6 +75,18 @@ PlayerStarts go in; curves for Quake 3 alone, light volumes for Doom 3 alone; ev
 Fio draws them (exactly in Half-Life and Doom 3; on slopes without shear in the other two), under names of their own: the
 pictures are not converted. Not yet opened in the games' own editors.
 
+**Light from portals (owner, 2026-12-25), Rust only:** two options of a portal, off by default: "Rim gives light" and "Light
+comes through", with strength, reach and inputs, in Classic and Advanced (`fio-app/src/portal_lights.rs`; PARITY.md).
+
+**A sun that moves (owner, 2026-12-25), Rust only:** where a sky cycle's keyframes put the sun in different places, it goes
+from one to the next in Play, and its shadows and its bounced light with it. A lamp that stands in for the sun goes along when
+"Follows the sun" is ticked on it ("Shines at" is the point it goes round). The sun's shadow map is drawn again each
+0.07 degrees, no oftener (`the_shadows_go_with_the_sun`).
+
+**Shadow maps that fit (2026-12-25), Rust only:** all lamps' shadow maps are one texture, each as wide as the widest lamp
+asks for. Six lamps of 4096 at once are more than the 2 GB many drivers allow, and the 3D view then stayed black. Now the
+maps get narrower by quarters until they fit (`passes/shadows.rs`, `fitting`).
+
 **Renderer names (owner, 2026-12-15):** Python's HD_High renderer is called
 **Advanced** in Rust Fio: the bottom bar, F11, Settings, `--renderer` and
 `[Renderer] renderer` all say Advanced. Settings that say `HD_High` (Python's,

@@ -467,7 +467,7 @@ fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
         while (bits != 0u) {
             let k = i32(word * 32u + firstTrailingBit(bits));
             bits = bits & (bits - 1u);
-            if (lights.l[6 * k + 2].w >= 0.0) { continue; }
+            if (lights.l[6 * k + 2].w >= 0.0 || portal_light(k)) { continue; }
             let b = lights.l[6 * k + 1];
             let d = length(caustic_from(k, wp));
             if (d >= b.w) { continue; }

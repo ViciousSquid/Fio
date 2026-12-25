@@ -323,7 +323,8 @@ pub struct Player {
     /// console's `speed`).
     pub speed_scale: f64,
     /// What comes against the player's side throws them down or up as Python
-    /// had it, through a floor too: only to compare with its recordings.
+    /// had it, through a floor too, and a sharp edge is met from afar
+    /// ([`Player::beside`]): only to compare with its recordings.
     pub boxes_throw: bool,
     /// The gravity frame the player stands in (`None`: the world's).
     pub gravity_frame: Option<GravityFrame>,
@@ -1594,6 +1595,19 @@ impl Player {
         t
     }
 
+    /// Whether a point is further than `reach` from the shape's own box (all
+    /// in the shape's coordinates). Faces that meet at a sharp edge, each
+    /// moved out by the capsule's radius, meet far from the shape: their
+    /// planes alone would find a splinter where there is nothing.
+    #[inline]
+    fn beside(sh: &Shape, at: [f64; 3], reach: f64) -> bool {
+        // (A touch that lies on the box itself is no matter of rounding.)
+        let reach = reach + 1e-3;
+        sh.bounds
+            .as_ref()
+            .is_some_and(|(mn, mx)| (0..3).any(|k| at[k] < mn[k] - reach || at[k] > mx[k] + reach))
+    }
+
     /// How deep the capsule, its middle at `at`, is in the shape, and the
     /// way out (in the world).
     fn touch(
@@ -1607,6 +1621,9 @@ impl Player {
         let mut worst: Option<(f64, [f64; 3])> = None;
         for o in &Self::turned_offsets(entry, offsets) {
             let c = [px + o[0], py + o[1], pz + o[2]];
+            if Self::beside(sh, c, radius) {
+                continue;
+            }
             let mut best: Option<(f64, [f64; 3])> = None;
             let mut separated = false;
             for p in &sh.planes {
@@ -1944,6 +1961,9 @@ impl Player {
                 let turned = Self::turned_offsets(&mut shapes[i], offsets);
                 for o in &turned {
                     let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
+                    if !self.boxes_throw && Self::beside(sh, [cx, cy, cz], radius) {
+                        continue;
+                    }
                     let mut best_sd = -1e30;
                     let mut best_n: Option<[f64; 3]> = None;
                     let mut separated = false;
@@ -2076,6 +2096,9 @@ impl Player {
             let local = Self::turned_offsets(&mut shapes[i], offsets);
             let o = local[0];
             let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
+            if !self.boxes_throw && Self::beside(sh, [cx, cy, cz], radius + 0.25) {
+                continue;
+            }
             let mut best_sd = -1e30;
             let mut normal: Option<[f64; 3]> = None;
             let mut normal_y = -1.0;

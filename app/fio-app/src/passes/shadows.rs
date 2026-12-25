@@ -141,6 +141,22 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
+/// The most memory the lamps' maps may take. Every slot is as wide as the
+/// widest lamp asks for, so that one of 4096 makes each of its neighbours
+/// 400 MB; many drivers make no texture over 2 GB.
+const MOST: u64 = 2 << 30;
+
+/// The width of `slots` maps where `size` is asked for: the same, or by
+/// quarters less until they fit in [`MOST`]. Shadows get softer, never fewer.
+fn fitting(size: u32, slots: u32) -> u32 {
+    let bytes = |s: u32| u64::from(s) * u64::from(s) * 4 * 6 * u64::from(slots);
+    let mut s = size;
+    while bytes(s) > MOST && s > 256 {
+        s = s / 4 * 3;
+    }
+    s
+}
+
 fn depth_array(
     device: &wgpu::Device,
     size: u32,
@@ -216,7 +232,7 @@ impl Shadows {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(80),
+                    min_binding_size: wgpu::BufferSize::new(96),
                 },
                 count: None,
             }],
@@ -303,7 +319,7 @@ impl Shadows {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &face_buf,
                     offset: 0,
-                    size: wgpu::BufferSize::new(80),
+                    size: wgpu::BufferSize::new(96),
                 }),
             }],
         });
@@ -432,7 +448,7 @@ impl Shadows {
         self.bind_version += 1;
         if !self.enabled {
             if let Some(sun) = &mut self.sun {
-                sun.want = None;
+                sun.set_want(None);
                 sun.let_go();
             }
         }
@@ -450,13 +466,14 @@ impl Shadows {
     /// and the sun has a strength (framed per view: `SunMap::update_frame`).
     pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
         let Some(sun) = &mut self.sun else { return };
-        sun.want = want
+        let want = want
             .filter(|_| self.enabled)
             .map(|w| super::sun_map::SunWant {
                 size: w.size.clamp(512, 8192).min(self.widest),
                 ..w
             });
-        if let Some(sun) = self.sun.as_mut().filter(|s| s.want.is_none()) {
+        sun.set_want(want);
+        if let Some(sun) = self.sun.as_mut().filter(|s| s.want().is_none()) {
             sun.let_go();
         }
     }
@@ -475,7 +492,11 @@ impl Shadows {
         if size <= self.array_size && slots <= self.array_slots {
             return false;
         }
-        let (size, slots) = (size.max(self.array_size), slots.max(self.array_slots));
+        let slots = slots.max(self.array_slots);
+        let size = fitting(size.max(self.array_size), slots);
+        if (size, slots) == (self.array_size, self.array_slots) {
+            return false;
+        }
         let (array, layers, sample_view) = depth_array(&self.device, size, slots);
         (self.array, self.layers, self.sample_view) = (array, layers, sample_view);
         (self.array_size, self.array_slots) = (size, slots);
@@ -505,7 +526,7 @@ impl Shadows {
         let sun = self.sun.as_ref();
         if let (Some(models), Some(_), Some(_)) = (
             sun_models,
-            sun.and_then(|s| s.want),
+            sun.and_then(|s| s.want()),
             sun.and_then(|s| s.frame),
         ) {
             n += (self.pool.entries.len() + models) as u32;
@@ -799,6 +820,7 @@ impl Shadows {
             for (face, row) in rows.chunks_exact_mut(FACE_STRIDE as usize / 4).enumerate() {
                 row[..16].copy_from_slice(&sm::face_view_proj(job.light.pos, far, face));
                 row[16..20].copy_from_slice(&[x, y, z, far]);
+                row[20..24].copy_from_slice(&job.light.plane);
             }
             let at = FACE_STRIDE * (job.slot * 6) as u64;
             self.queue
@@ -892,12 +914,13 @@ impl ScenePass for Shadows {
                     pos: [l.row[0], l.row[1], l.row[2]],
                     radius: l.row[7],
                     filter,
+                    plane: fio_app::portal_lights::plane(&l.row).unwrap_or(sm::ALL_OF_IT),
                 });
             }
             self.lights_version += 1;
             self.version += 1;
         }
-        let wants_sun = self.sun.as_mut().filter(|s| s.want.is_some());
+        let wants_sun = self.sun.as_mut().filter(|s| s.want().is_some());
         let sun = wants_sun.is_some();
         let stale = self.sun_box_seen != Some(scene.standing_version);
         if let Some(map) = wants_sun.filter(|_| stale) {
@@ -954,8 +977,11 @@ impl ScenePass for Shadows {
 /// through the face's matrix; its depth is its distance to the light over
 /// the light's reach.
 const DEPTH_SHADER: &str = r#"
-struct Face { m: mat4x4<f32>, light: vec4<f32> };
+// (What stands behind `plane` casts no shadow: the wall a portal's light
+// comes out of.)
+struct Face { m: mat4x4<f32>, light: vec4<f32>, plane: vec4<f32> };
 @group(0) @binding(0) var<uniform> face: Face;
+fn behind(p: vec3<f32>) -> bool { return dot(face.plane.xyz, p) + face.plane.w < 0.0; }
 struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
 @vertex fn depth_vs(@location(0) p: vec3<f32>) -> VO {
     var o: VO;
@@ -973,6 +999,7 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     return o;
 }
 @fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {
+    if (behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;
@@ -1019,7 +1046,24 @@ const DEPTH_PICTURE_SHADER: &str = r#"
     return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
 }
 @fragment fn depth_picture_fs(i: Picture) -> @builtin(frag_depth) f32 {
-    if (is_hole(i.uv, i.tex_id)) { discard; }
+    if (is_hole(i.uv, i.tex_id) || behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    /// One lamp of 4096 among eight has the maps drawn narrower, not at all
+    /// beyond what a driver makes in one texture; fewer keep their size.
+    #[test]
+    fn the_maps_fit_in_one_texture() {
+        use super::{fitting, MOST};
+        assert_eq!(fitting(4096, 5), 4096);
+        assert_eq!(fitting(4096, 6), 3072);
+        assert_eq!(fitting(2048, 8), 2048);
+        for slots in 1..=64 {
+            let s = u64::from(fitting(8192, slots));
+            assert!(s * s * 24 * u64::from(slots) <= MOST);
+        }
+    }
+}

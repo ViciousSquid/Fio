@@ -146,7 +146,8 @@ fn gui_fixtures_replay() {
                 .iter()
                 .map(|r| match r {
                     SoundRequest::Play(p) => Some(p.file.to_string()),
-                    SoundRequest::Stop(_) => None,
+                    // (`Move` is Fio's own: Python never asked it.)
+                    SoundRequest::Stop(_) | SoundRequest::Move(..) => None,
                 })
                 .collect();
             let want: Vec<Option<String>> = frame

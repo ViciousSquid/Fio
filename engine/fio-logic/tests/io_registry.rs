@@ -33,7 +33,7 @@ fn defs(v: &Value) -> Vec<IoDef> {
 }
 
 /// What Rust alone has (PARITY.md, "Monsters and pickups", "Monsters' inventories and
-/// weapons"); everything else
+/// weapons", "Light from portals"); everything else
 /// is Python's to the letter.
 const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "GiveHealth"),
@@ -53,6 +53,10 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("propphysics", "OnRotateBeat"),
     ("playerstart", "OnKeyDown"),
     ("playerstart", "OnKeyUp"),
+    ("portal", "RimLightOn"),
+    ("portal", "RimLightOff"),
+    ("portal", "LightThroughOn"),
+    ("portal", "LightThroughOff"),
     ("section", "TurnOff"),
     ("section", "TurnOn"),
     ("section", "Toggle"),

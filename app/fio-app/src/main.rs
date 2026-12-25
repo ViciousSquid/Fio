@@ -1320,6 +1320,8 @@ impl App {
             self.gui_screens.emitters_version,
             clock,
         );
+        // The light the portals give.
+        (self.scene).sync_portal_lights(self.session.as_ref(), eye);
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());

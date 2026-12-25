@@ -832,6 +832,11 @@ pub struct Scene {
     pub standing_version: u64,
     /// The emissive brushes' and screens' lights, after all the others.
     pub aux_lights: crate::aux_lights::AuxLights,
+    /// The light Play's portals give ([`Scene::sync_portal_lights`]).
+    pub portal_lights: crate::portal_lights::PortalLights,
+    /// The portals (their rows) whose picture the last frame drew, as the
+    /// renderer says.
+    pub portals_in_view: Vec<usize>,
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
     /// index + 1, written into a light's row (`cookie_code`). Only grows.
     pub cookies: Vec<String>,
@@ -1029,6 +1034,8 @@ impl Scene {
             holes_seen: 0,
             standing_version: 0,
             aux_lights: Default::default(),
+            portal_lights: Default::default(),
+            portals_in_view: Vec::new(),
             cookies: Vec::new(),
             effects: Default::default(),
             placed: Default::default(),
@@ -1137,6 +1144,7 @@ impl Scene {
             &mut placed.layers_version,
             &mut aux.version,
             &mut aux.lamps_version,
+            &mut self.portal_lights.version,
             &mut marks.version,
             &mut marks.wires_version,
             &mut marks.lines_version,
@@ -2450,13 +2458,15 @@ impl Scene {
             .filter(|s| s.asked.is_none() && !ask)
             .and_then(|s| self.lights.changes.since(s.things));
         let all = changes.is_none();
+        // (A portal's beam is no lamp: a pick-up would be lit beside it too.)
         let shows = |l: &&crate::light_table::Light| {
-            !(ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r)))
+            !crate::portal_lights::is_portal(&l.row)
+                && !(ask && things.slot_row(l.slot).is_some_and(|r| things.hidden(r)))
         };
         match changes {
             Some(slots) => {
                 for &slot in slots {
-                    to.set_thing(slot, self.lights.get(slot).map(of));
+                    to.set_thing(slot, self.lights.get(slot).filter(shows).map(of));
                 }
             }
             None => {
@@ -2628,7 +2638,9 @@ impl Scene {
         slot: u32,
         how: impl FnOnce(&mut LightRow),
     ) -> bool {
-        let Some(&now) = self.lights.get(slot) else {
+        // (What shines out of a portal that moves goes by the portal's row.)
+        let own = |l: &&crate::light_table::Light| !crate::portal_lights::is_portal(&l.row);
+        let Some(&now) = self.lights.get(slot).filter(own) else {
             return false;
         };
         let (mut row, of) = match self.lights_placed.get(&slot) {
@@ -2663,6 +2675,31 @@ impl Scene {
             self.portals = rows;
             self.portals_version += 1;
         }
+    }
+
+    /// The light Play's portals give, seen from `eye` (`portal_lights`),
+    /// their rims' for those in view ([`Scene::portals_in_view`]). After the
+    /// lamps, the entities (which say what is near enough to be seen through)
+    /// and the screens' lights. Nothing where no portal is to give any.
+    pub fn sync_portal_lights(
+        &mut self,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: [f64; 3],
+    ) {
+        let _stage = fio_prof::tally::within("portal lights");
+        let near = self.sprites.portal_views.as_slice();
+        let frame = crate::portal_lights::Frame {
+            rows: &self.portals,
+            rows_version: self.portals_version,
+            in_view: &self.portals_in_view,
+            open: near,
+            eye,
+            others: &self.aux_lights.rows,
+            others_version: self.aux_lights.version,
+            clock: session.map_or(0.0, |s| s.render_clock()),
+        };
+        let changed = self.portal_lights.sync(&frame, &mut self.lights);
+        self.lights_version += u64::from(changed);
     }
 
     /// The Effects for a frame at `now` (Play's render clock, or the

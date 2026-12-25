@@ -503,3 +503,198 @@ fn the_first_switch_to_advanced_timed() {
         frame(&mut a).1
     );
 }
+
+/// Has the sun shine from bearing `azimuth`, 30 degrees up, on what is open.
+fn sun_from(a: &mut crate::App, azimuth: f64) {
+    let look = &mut a.scene.look;
+    (look.sky, look.shadow_strength) = (fio_app::hd::Sky::Panorama, 1.0);
+    look.sun = Some(fio_app::hd::Sun {
+        dir: fio_app::hd::sun_direction(azimuth, 30.0),
+        rgb: [3.0, 2.8, 2.4],
+    });
+    a.scene.look_version += 1;
+}
+
+/// A sun that moves takes its shadows with it: its map is drawn again from
+/// where it is, once it has gone far enough to see, and else is kept.
+#[test]
+fn the_shadows_go_with_the_sun() {
+    let Some(g) = open(None) else { return };
+    let mut a = app("adv-sun", MAP, g);
+    let g = a.gfx.as_mut().unwrap();
+    g.hd_set.wait = true;
+    g.set_renderer(Renderer::Advanced);
+    g.finish_advanced(true);
+    a.renderer = Renderer::Advanced;
+    // (Advanced's own settings are read with its first picture.)
+    picture(&mut a);
+    let at = |a: &mut crate::App, azimuth: f64| {
+        let still = |scene: &fio_app::scene::Scene| crate::frame_camera(scene).0;
+        a.sync_scene();
+        sun_from(a, azimuth);
+        let p = picture_from(a, still);
+        let g = a.gfx.as_ref().unwrap();
+        assert_eq!(g.renderer(), Renderer::Advanced);
+        let sun = g.shadows.sun.as_ref().unwrap();
+        let (lo, hi) = sun.frame_box.unwrap();
+        let (low, high) = (lo.map(|v| v - 64.0), hi.map(|v| v + 64.0));
+        let size = sun.want().unwrap().size;
+        let dir = fio_app::hd::sun_direction(azimuth, 30.0);
+        let right = fio_app::hd::sun_frame(dir, lo, hi, low, high, size, None);
+        (p, sun.version, sun.frame == Some(right))
+    };
+    let (first, v0, right) = at(&mut a, 120.0);
+    assert!(right);
+    let (again, v1, right) = at(&mut a, 120.0);
+    assert!(right && v1 == v0 && again == first, "a sun that stands");
+    let (_, v2, right) = at(&mut a, 120.02);
+    assert!(!right && v2 == v0, "a fiftieth of a degree");
+    let (_, v3, right) = at(&mut a, 120.1);
+    assert!(right && v3 > v0, "a tenth");
+    let (later, _, right) = at(&mut a, 160.0);
+    let other = later
+        .iter()
+        .zip(&first)
+        .filter(|(a, b)| a.abs_diff(**b) > 8);
+    let share = other.count() as f64 / first.len() as f64;
+    assert!(right && share > 0.01, "the picture: {share}");
+}
+
+/// What a sun that moves costs and how smoothly its shadows go: `SUN_MAP=...
+/// cargo test --release -p fio-app --bin fio-app a_moving_sun_timed --
+/// --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn a_moving_sun_timed() {
+    let Some(g) = open(None) else { return };
+    let map = std::env::var("SUN_MAP").expect("SUN_MAP");
+    let mut a = app("sun-timed", &map, g);
+    let middle = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let views = [
+        ("corridor", [1098.0, 92.0, 1772.0], 88f32, -7f32),
+        ("hall", [-262.0, 278.0, 1900.0], 300.0, -6.0),
+    ];
+    let cams = |a: &crate::App| {
+        let base = crate::frame_camera(&a.scene).0;
+        views.map(|(_, pos, yaw, pitch)| Camera {
+            pos,
+            yaw: yaw.to_radians(),
+            pitch: pitch.to_radians(),
+            ..base
+        })
+    };
+    let frame = |a: &mut crate::App, cam: Camera| {
+        a.sync_scene();
+        a.gfx.as_mut().unwrap().bench_3d(&[cam], 1280, 800, false).0[0]
+    };
+    let eyes = cams(&a);
+    // Classic: a lamp that stands, one that is put elsewhere each frame.
+    for _ in 0..5 {
+        frame(&mut a, eyes[0]);
+    }
+    a.scene.textures.as_mut().unwrap().wait();
+    let sun = (0..a.ed.world.things.len())
+        .find(|&r| {
+            let name = a.ed.world.things.props[r].get("name");
+            name.and_then(fio_json::Value::as_str) == Some("Rooms/Atrium_Sun")
+        })
+        .map(|r| a.ed.world.things.handle(r));
+    for (v, cam) in eyes.iter().enumerate() {
+        let still = middle((0..60).map(|_| frame(&mut a, *cam)).collect());
+        let Some(h) = sun else { continue };
+        let home = a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()];
+        let to = |a: &mut crate::App, z: f64| {
+            a.ed.world
+                .set_thing_pos(h, home + fio_math::DVec3::new(0.0, 0.0, z))
+        };
+        let moved = middle(
+            (0..60)
+                .map(|i| {
+                    to(&mut a, f64::from(i));
+                    frame(&mut a, *cam)
+                })
+                .collect(),
+        );
+        to(&mut a, 0.0);
+        println!(
+            "Classic {}: {still:.2} ms, its lamp moved {moved:.2}",
+            views[v].0
+        );
+    }
+    a.set_renderer(Renderer::Advanced, None);
+    a.gfx.as_ref().unwrap().later.make_all(2, |_| true);
+    let mut az = 235.0;
+    for (v, cam) in eyes.iter().enumerate() {
+        for _ in 0..20 {
+            sun_from(&mut a, az);
+            frame(&mut a, *cam);
+        }
+        let still = middle((0..60).map(|_| frame(&mut a, *cam)).collect());
+        let looked = middle(
+            (0..60)
+                .map(|i| {
+                    sun_from(&mut a, az + f64::from(i % 2) * 0.01);
+                    frame(&mut a, *cam)
+                })
+                .collect(),
+        );
+        let moved = middle(
+            (0..60)
+                .map(|_| {
+                    az += 0.1;
+                    sun_from(&mut a, az);
+                    frame(&mut a, *cam)
+                })
+                .collect(),
+        );
+        println!("Advanced {}: {still:.2} ms; the look alone changed {looked:.2}; its map drawn again {moved:.2}", views[v].0);
+    }
+    let s = &a.gfx.as_ref().unwrap().shadows;
+    let sun = s.sun.as_ref().unwrap();
+    let texel = sun.frame.unwrap().texel;
+    println!(
+        "a map of {}, a texel {texel:.2} units, {} shadows of brushes and models",
+        sun.want().unwrap().size,
+        s.shown(|_| false, Some(0))
+    );
+    // How far a picture goes from one step to the next, and how much of that
+    // is there and back (edges that crawl).
+    a.scene.look.grain = 0.0;
+    for step in [0.0, 0.05, 0.1, 0.2, 0.4f64] {
+        for (v, cam) in eyes.iter().enumerate() {
+            let shots: Vec<Vec<u8>> = (0..(4.0 / step).min(40.0) as usize)
+                .map(|i| {
+                    a.sync_scene();
+                    sun_from(&mut a, 218.0 + i as f64 * step);
+                    a.scene.look.grain = 0.0;
+                    a.sync_scene();
+                    let g = a.gfx.as_mut().unwrap();
+                    let p = g.bench_3d(&[*cam], 1280, 800, true).1.unwrap().rgba;
+                    p.chunks_exact(4).map(|c| c[1]).collect()
+                })
+                .collect();
+            let (mut most, mut way, mut back) = (vec![0u32; 256], 0u64, 0u64);
+            for p in 0..shots[0].len() {
+                let (mut one, mut all) = (0u8, 0u32);
+                for w in shots.windows(2) {
+                    let d = w[0][p].abs_diff(w[1][p]);
+                    one = one.max(d);
+                    all += u32::from(d);
+                }
+                most[one as usize] += 1;
+                // (Of the pixels an edge went over once: lit to dark or back.)
+                let net = u32::from(shots[0][p].abs_diff(shots.last().unwrap()[p]));
+                if net > 24 {
+                    way += u64::from(all);
+                    back += u64::from(all - net);
+                }
+            }
+            let over =
+                |n: usize| most[n..].iter().sum::<u32>() as f64 * 100.0 / shots[0].len() as f64;
+            println!("{step} degrees, {}: pixels that jump by more than 8 / 16 / 32 of 255 in a step: {:.2} / {:.2} / {:.2}%; there and back {:.0}% of the way", views[v].0, over(9), over(17), over(33), back as f64 * 100.0 / way.max(1) as f64);
+        }
+    }
+}

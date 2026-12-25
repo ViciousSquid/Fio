@@ -70,6 +70,12 @@ fn normal(world: &World, r: &SoundRequest) -> Value {
             m.insert("radius", Value::Null);
             m.insert("global", Value::Bool(false));
         }
+        // Fio's own (a speaker carried along): Python never asked it, and no
+        // map compared here carries one.
+        SoundRequest::Move(..) => {
+            m.insert("action", Value::Str("move".into()));
+            m.insert("entity", entity);
+        }
     }
     Value::Object(m)
 }

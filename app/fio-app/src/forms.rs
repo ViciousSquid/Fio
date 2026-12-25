@@ -2529,6 +2529,22 @@ pub const LIGHT: &[Field] = &[
         45.0,
         "How wide the cone is, from edge to edge.",
     ),
+    Field::Check {
+        key: "follows_sun",
+        label: "Follows the sun",
+        default: false,
+        invert: false,
+        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it.",
+    },
+    Field::When {
+        cond: Cond::On("follows_sun", false),
+        fields: &[Field::Vec3Tip {
+            key: "sun_aim",
+            label: "Shines at",
+            default: [0.0, 0.0, 0.0],
+            tip: "The point the light goes round and shines at, in the world.",
+        }],
+    },
     Field::AttachMover,
     Field::FollowPath,
     Field::Rows(TEXTURE_ROWS),
@@ -2980,6 +2996,77 @@ pub const PORTAL: &[Field] = &[Field::AttachMover, Field::Note(""), Field::Porta
 /// `SHIMMER_CHOICES` and their names.
 pub const SHIMMERS: [&str; 3] = ["off", "feather", "rim"];
 pub const SHIMMERS_SHOWN: [&str; 3] = ["Off", "Feather", "Rim"];
+
+/// A Portal's Shimmer, and the light it gives (`portal_lights`).
+pub const PORTAL_LOOK: &[Field] = &[
+    Field::Shimmer,
+    Field::Check {
+        key: "rim_light",
+        label: "Rim gives light",
+        default: false,
+        invert: false,
+        tip: "The rim lights what is around it in the Rim Colour.\nOnly in Play, and only while the portal is open and in view.",
+    },
+    Field::When {
+        cond: Cond::On("rim_light", false),
+        fields: &[
+            strength("rim_light_strength", "Rim Strength"),
+            reach(
+                "rim_light_reach",
+                "Rim Reach",
+                "How far the rim's light goes.\n0: by the portal's size.",
+            ),
+        ],
+    },
+    Field::Check {
+        key: "light_through",
+        label: "Light comes through",
+        default: false,
+        invert: false,
+        tip: "The light of the other side falls into this room, in the shape of\nthe portal: what stands in it casts a shadow.\nOnly in Play, and only while the portal is open.",
+    },
+    Field::When {
+        cond: Cond::On("light_through", false),
+        fields: &[
+            strength("light_through_strength", "Light Strength"),
+            reach(
+                "light_through_reach",
+                "Light Reach",
+                "How far into the room the light goes.\n0: by the portal's size.",
+            ),
+        ],
+    },
+];
+
+const fn strength(key: &'static str, label: &'static str) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 8.0,
+        step: 0.1,
+        decimals: 2,
+        suffix: "",
+        default: 1.0,
+        store: Store::Float,
+        tip: "How bright it is. 1: as bright as it is by itself.",
+    }
+}
+
+const fn reach(key: &'static str, label: &'static str, tip: &'static str) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 8192.0,
+        step: 32.0,
+        decimals: 0,
+        suffix: "",
+        default: 0.0,
+        store: Store::Float,
+        tip,
+    }
+}
 
 /// `shimmer_of`: the index in [`SHIMMERS`] of a portal's shimmer (Feather
 /// unless set; a map from when it was a checkbox reads true as Feather).
@@ -4379,7 +4466,7 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
     use crate::props::{class_of, token, Class};
     match (class_of(kind), key) {
         (Class::Light, "cookie_texture") => Some(COOKIE),
-        (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
+        (Class::Portal, "shimmer") => Some(PORTAL_LOOK),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
         (Class::Light | Class::LightVolume, key) => {
             crate::light_form::light_row(class_of(kind), key)
@@ -4777,6 +4864,25 @@ mod tests {
         // D about to target A joins the group; A dropping B leaves it.
         assert_eq!(portal_group_with(&world, 3, "A"), [0, 1, 2, 3]);
         assert_eq!(portal_group_with(&world, 0, ""), [0]);
+    }
+
+    #[test]
+    fn a_portals_lights_are_off_and_show_their_rows_when_on() {
+        let mut p = Map::new();
+        let rows = |p: &Map| shown(row_fields("portal", "shimmer").unwrap(), p);
+        let own = ["rim_light", "light_through"];
+        assert!(own.iter().all(|k| rows(&p).contains(k)));
+        assert!(!rows(&p).iter().any(|k| k.ends_with("_reach")));
+        p.insert("rim_light", Value::Bool(true));
+        assert!(rows(&p).contains(&"rim_light_strength") && rows(&p).contains(&"rim_light_reach"));
+        assert!(!rows(&p).contains(&"light_through_strength"));
+        p.insert("light_through", Value::Bool(true));
+        assert!(rows(&p).contains(&"light_through_reach"));
+        // Each has its place in the form, and no second row of its own.
+        for k in rows(&p) {
+            let class = crate::props::class_of("portal");
+            assert!(k == "shimmer" || crate::props::skipped(class, k), "{k}");
+        }
     }
 
     #[test]

@@ -47,6 +47,9 @@ pub const SKY_LIGHT_INTERVAL: f64 = 0.25;
 /// `OPENNESS_EVERY` (frames), `OPENNESS_SECONDS`.
 pub const OPENNESS_EVERY: u32 = 4;
 pub const OPENNESS_SECONDS: f64 = 0.9;
+/// How far a sun that moves goes before what the surfaces give back of its
+/// light is worked out again (on a thread; `bounce_sun`), in degrees.
+pub const BOUNCE_STEP: f64 = 4.0;
 /// Floats this adds to the 3D view's uniform (`U` from `sky_up` on).
 /// The clouds' two rows are gfx.rs's to fill, as the sun's.
 pub const U_FLOATS: usize = 16 * 4;
@@ -170,6 +173,8 @@ pub struct HdEnv {
     indoor: f64,
     /// The exposure's measured sky light (`held`): the panorama's up.
     sky_up: [f64; 3],
+    /// Toward the sun the bounced light is for.
+    bounce_dir: Option<[f64; 3]>,
     openness: Option<f64>,
     openness_target: f64,
     openness_time: Option<f64>,
@@ -320,6 +325,7 @@ impl HdEnv {
             ground: [0.0; 3],
             indoor: 0.0,
             sky_up: [0.0; 3],
+            bounce_dir: None,
             openness: None,
             openness_target: 1.0,
             openness_time: None,
@@ -722,10 +728,18 @@ impl HdEnv {
     }
 
     /// The sun for `radiosity`, against the sky the exposure goes by: a
-    /// sky cycle holds its first, so it does not have the volume remade.
-    pub fn bounce_sun(&self, look: &Look) -> Option<radiosity::Sun> {
-        look.sun
-            .and_then(|s| radiosity::Sun::new(s.dir, s.rgb, self.sky_up))
+    /// sky cycle holds its first, so it does not have the volume remade; and
+    /// a sun that moves only does so every [`BOUNCE_STEP`].
+    pub fn bounce_sun(&mut self, look: &Look) -> Option<radiosity::Sun> {
+        let s = look.sun?;
+        let far = |d: [f64; 3]| {
+            let cos: f64 = (0..3).map(|i| d[i] * s.dir[i]).sum();
+            cos < BOUNCE_STEP.to_radians().cos()
+        };
+        if self.bounce_dir.is_none_or(far) {
+            self.bounce_dir = Some(s.dir);
+        }
+        radiosity::Sun::new(self.bounce_dir?, s.rgb, self.sky_up)
     }
 
     /// Whether the volume, a window on a large map, should follow the view

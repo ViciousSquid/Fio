@@ -300,6 +300,8 @@ pub fn skipped(class: Class, key: &str) -> bool {
                 "spot_yaw",
                 "spot_pitch",
                 "spot_angle",
+                "follows_sun",
+                "sun_aim",
             ]) =>
         {
             return true
@@ -332,6 +334,12 @@ pub fn skipped(class: Class, key: &str) -> bool {
                 // Drawn with Shimmer.
                 "color",
                 "shimmer_pulse",
+                "rim_light",
+                "rim_light_strength",
+                "rim_light_reach",
+                "light_through",
+                "light_through_strength",
+                "light_through_reach",
             ]) =>
         {
             return true

@@ -25,6 +25,7 @@ use crate::hd_sky::{self, Default as HdDefault, HdSky, Kind};
 use crate::writes::WriteLog;
 use fio_geometry::py::{py_float, py_round, py_str};
 use fio_json::{Map, Value};
+use fio_math::DVec3;
 use fio_world::{Handle, ObjectRef, World};
 
 /// `PROPERTY`: the PlayerStart property that holds a map's cycle.
@@ -39,6 +40,17 @@ pub const UPDATE_INTERVAL: f64 = 0.1;
 /// `BLEND_STEP`: how far apart two blend values must be for the published
 /// frame to change.
 pub const BLEND_STEP: f64 = 1.0 / 512.0;
+/// The widest a sun that moves goes between two published frames, in
+/// degrees: a transition it goes far in is cut finer than [`BLEND_STEP`].
+pub const SUN_STEP: f64 = 0.1;
+/// How far the sun goes before the lamps that stand in for it follow
+/// ([`SUN_AIM`]), in degrees: each step has their shadows drawn again.
+pub const LAMP_STEP: f64 = 0.2;
+/// Whether a Light stands in for a sky cycle's sun.
+pub const FOLLOWS_SUN: &str = "follows_sun";
+/// The `[x, y, z]` such a Light shines at: it stands as far from there as it
+/// was placed, on the sun's side, and faces it.
+pub const SUN_AIM: &str = "sun_aim";
 
 /// `EASES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -456,6 +468,42 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
 }
 
+/// How far compass bearing `b` is from `a`, the short way round: -180
+/// (left out) to 180. (Halfway round it goes up: 90 to 270 by 180.)
+fn turn(a: f64, b: f64) -> f64 {
+    let d = (b - a).rem_euclid(360.0);
+    if d > 180.0 {
+        d - 360.0
+    } else {
+        d
+    }
+}
+
+/// `t` in the steps a frame is published in: [`BLEND_STEP`], or as much
+/// finer as has the sun go [`SUN_STEP`] at most.
+fn sun_steps(cycle: &Cycle, a: usize, b: usize, t: f64, base: &Map) -> f64 {
+    let at = |i: usize, key: &str| {
+        let own = cycle.keyframes[i].hd.get(key).or_else(|| base.get(key));
+        finite(own).or_else(|| finite(Some(&property_default(hd_sky::field(key)?))))
+    };
+    let (az, el) = ("hd_sun_azimuth", "hd_sun_elevation");
+    let along = at(a, az).zip(at(b, az)).map_or(0.0, |(a, b)| turn(a, b));
+    let (e, f) = at(a, el).zip(at(b, el)).unwrap_or_default();
+    // (A bearing is less of a way the higher the sun.)
+    let along = along * e.min(f).to_radians().cos();
+    let finer = (along.hypot(f - e) * BLEND_STEP / SUN_STEP).ceil().max(1.0);
+    (t / BLEND_STEP * finer).round_ties_even() * BLEND_STEP / finer
+}
+
+/// The way toward the sun (0 is +Z, 90 is +X).
+fn toward(azimuth: f64, elevation: f64) -> [f64; 3] {
+    let ((s, c), (up, level)) = (
+        azimuth.to_radians().sin_cos(),
+        elevation.clamp(1.0, 89.5).to_radians().sin_cos(),
+    );
+    [s * level, up, c * level]
+}
+
 /// `blend_hd(cycle, a, b, t, base)`: the `hd_*` values between keyframes
 /// `a` and `b`, `t` of the way -- every key either names, blended; `base`
 /// holds the map's own values (where a keyframe leaves a key out).
@@ -491,7 +539,16 @@ pub fn blend_hd(cycle: &Cycle, a: usize, b: usize, t: f64, base: &Map) -> Map {
                 };
                 let na = finite(Some(&va)).unwrap_or(d);
                 let nb = finite(Some(&vb)).unwrap_or(d);
-                Value::Float(lerp(na, nb, t))
+                // A bearing goes the short way round (Python: 350 to 10 by
+                // way of 180).
+                Value::Float(if key.as_str() == "hd_sun_azimuth" {
+                    match turn(na, nb) {
+                        d if d == nb - na => lerp(na, nb, t),
+                        d => (na + d * t).rem_euclid(360.0),
+                    }
+                } else {
+                    lerp(na, nb, t)
+                })
             }
             Kind::Colour => match (display_colour(Some(&va)), display_colour(Some(&vb))) {
                 (Some(ca), Some(cb)) => Value::Array(
@@ -799,6 +856,16 @@ struct DrivenLight {
     intensity: f64,
 }
 
+/// A lamp that stands in for the sun ([`FOLLOWS_SUN`]): Classic has no other.
+#[derive(Clone, Debug)]
+struct SunLamp {
+    thing: Handle,
+    aim: [f64; 3],
+    away: f64,
+    /// Toward the sun it was last put for.
+    at: Option<[f64; 3]>,
+}
+
 /// `SkyCycleRuntime`: the map's sky cycle in a Play session.
 ///
 /// [`start`](Self::start) reads the cycle from the primary PlayerStart and
@@ -818,6 +885,7 @@ pub struct SkyCycleRuntime {
     look_version: u64,
     since: f64,
     lights: Vec<DrivenLight>,
+    sun_lamps: Vec<SunLamp>,
     /// Per keyframe, per driven light: its entry in the keyframe's lights.
     matches: Vec<Vec<Option<usize>>>,
     /// Per driven light: the `(colour, intensity)` last written.
@@ -846,6 +914,7 @@ impl Default for SkyCycleRuntime {
             look_version: 0,
             since: 0.0,
             lights: Vec::new(),
+            sun_lamps: Vec::new(),
             matches: Vec::new(),
             written: Vec::new(),
             shown: None,
@@ -856,6 +925,36 @@ impl Default for SkyCycleRuntime {
             tints: Vec::new(),
         }
     }
+}
+
+/// Put `lamp` where `sun` (the way toward it) has it, once that is
+/// [`LAMP_STEP`] from where it stands; not while it is out.
+fn put_sun_lamp(lamp: &mut SunLamp, sun: [f64; 3], world: &mut World, writes: &mut WriteLog) {
+    let near = |at: [f64; 3]| {
+        let cos: f64 = (0..3).map(|i| at[i] * sun[i]).sum();
+        cos > LAMP_STEP.to_radians().cos()
+    };
+    if lamp.at.is_some_and(near) {
+        return;
+    }
+    let Some(r) = world.things.row(lamp.thing) else {
+        return;
+    };
+    let props = &world.things.props[r];
+    if finite(props.get("intensity")).is_some_and(|i| i <= 0.0) {
+        return;
+    }
+    lamp.at = Some(sun);
+    let at = std::array::from_fn(|i| lamp.aim[i] + sun[i] * lamp.away);
+    writes.set_thing_pos(world, lamp.thing, DVec3::from_array(at), true);
+    // (`spot_yaw`: 0 shines along +X, 90 along -Z.)
+    let yaw = sun[2].atan2(-sun[0]).to_degrees();
+    let pitch = -sun[1].clamp(-1.0, 1.0).asin().to_degrees();
+    let keys = &["spot_yaw", "spot_pitch"];
+    writes.write_keys(world, ObjectRef::Thing(lamp.thing), keys, true, |m| {
+        m.insert("spot_yaw", Value::Float(yaw));
+        m.insert("spot_pitch", Value::Float(pitch));
+    });
 }
 
 impl SkyCycleRuntime {
@@ -925,6 +1024,19 @@ impl SkyCycleRuntime {
         for r in 0..t.len() {
             if !matches!(&*t.kind[r], "light" | "lightvolume") {
                 continue;
+            }
+            let follows = t.props[r].get(FOLLOWS_SUN).is_some_and(Value::truthy);
+            let aim = follows.then(|| {
+                let aim = t.props[r].get(SUN_AIM).and_then(hd_sky::first_three);
+                aim.unwrap_or_default()
+            });
+            if let Some(aim) = aim.filter(|a| a.iter().all(|v| v.is_finite())) {
+                self.sun_lamps.push(SunLamp {
+                    thing: t.handle(r),
+                    aim,
+                    away: (t.pos[r] - DVec3::from_array(aim)).length(),
+                    at: None,
+                });
             }
             let (colour, intensity) = base_light(&t.props[r]);
             names.push(str_or_empty(t.props[r].get("name")));
@@ -1062,10 +1174,15 @@ impl SkyCycleRuntime {
             }
         }
         let mut hd = self.hd_base.clone();
-        for (k, v) in blend_hd(cycle, a, b, stepped, &self.hd_base).iter() {
+        let fine = sun_steps(cycle, a, b, t, &self.hd_base);
+        for (k, v) in blend_hd(cycle, a, b, fine, &self.hd_base).iter() {
             hd.insert(k.clone(), v.clone());
         }
         let hd_sky = hd_sky::sky_settings(&hd, sky_a);
+        let sun = toward(hd_sky.sun_azimuth, hd_sky.sun_elevation);
+        for lamp in &mut self.sun_lamps {
+            put_sun_lamp(lamp, sun, world, writes);
+        }
         let name = |i: usize| {
             let n = &cycle.keyframes[i].name;
             if n.is_empty() {
@@ -1138,6 +1255,7 @@ impl SkyCycleRuntime {
         }
         self.written = vec![None; self.lights.len()];
         self.lit = None;
+        self.sun_lamps.iter_mut().for_each(|l| l.at = None);
         let Some(saved) = saved.and_then(Value::as_object) else {
             self.refresh(world, writes);
             return;
