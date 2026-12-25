@@ -199,6 +199,8 @@ fn events(s: &mut PlaySession, scorches_seen: &mut usize) -> Vec<(&'static str, 
         .filter(|r| match r {
             SoundRequest::Play(p) => SOUNDS.contains(&&*p.file),
             SoundRequest::Stop(_) => true,
+            // Fio's own (a speaker carried along); Python never asked it.
+            SoundRequest::Move(..) => false,
         })
         .map(|r| {
             let mut m = Map::new();
@@ -219,6 +221,7 @@ fn events(s: &mut PlaySession, scorches_seen: &mut usize) -> Vec<(&'static str, 
                     m.insert("looping", Value::Bool(false));
                     m.insert("radius", Value::Null);
                 }
+                SoundRequest::Move(..) => unreachable!("left out above"),
             }
             m.insert("entity", Value::Bool(r.owner().is_some()));
             Value::Object(m)
