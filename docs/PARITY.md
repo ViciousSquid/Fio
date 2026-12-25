@@ -1127,6 +1127,8 @@ hands, places and outputs with their values are Python's tick for tick on
   the first. One that is done shows for six seconds more and leaves; Python's
   stays, and counts on. With no goal there is no line; Python then counts
   whatever is put away.
+* A Prop that can be picked up says so while it is looked at ("Pick up"), in
+  the place of the goals' line.
 * `OnProgress` is fired by the goals whose count changed; Python fires it for
   all.
 * What is put away is turned as the receptacle is, and so are the slots;
