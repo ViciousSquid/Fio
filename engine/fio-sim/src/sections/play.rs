@@ -61,7 +61,7 @@ impl PlaySession {
         let sections = &mut self.gameplay.state.sections;
         if sections.is_none() {
             // The first was drawn while Play ran.
-            *sections = Sections::start(world);
+            *sections = Sections::start(world, &self.solver);
         }
         let Some(sections) = sections.as_mut() else {
             return;

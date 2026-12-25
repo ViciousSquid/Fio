@@ -173,7 +173,11 @@ pub fn plane_value(plane: &Map, field: &str) -> Option<FieldValue> {
 }
 
 /// `choose(field, plane_value, tag_value)`.
-pub fn choose(field: &str, plane: Option<FieldValue>, tag: Option<FieldValue>) -> Option<FieldValue> {
+pub fn choose(
+    field: &str,
+    plane: Option<FieldValue>,
+    tag: Option<FieldValue>,
+) -> Option<FieldValue> {
     match precedence(field) {
         Precedence::Plane => plane,
         Precedence::Tag => tag.or(plane),
@@ -204,7 +208,10 @@ pub fn legacy_record(brush: &Map, plane: &Map) -> FaceRecord {
     let tag = plane.get("face");
     let mut r = FaceRecord::default();
     for f in FIELDS {
-        r.set(f, choose(f, plane_value(plane, f), tag_value(brush, f, tag)));
+        r.set(
+            f,
+            choose(f, plane_value(plane, f), tag_value(brush, f, tag)),
+        );
     }
     r
 }
@@ -221,7 +228,10 @@ pub fn box_record(brush: &Map, tag: &str) -> FaceRecord {
 
 /// `resolve(record, tiling)`.
 pub fn resolve(record: &FaceRecord, tiling: bool) -> Material {
-    let texture = record.texture.clone().unwrap_or_else(|| DEFAULT_TEXTURE.to_string());
+    let texture = record
+        .texture
+        .clone()
+        .unwrap_or_else(|| DEFAULT_TEXTURE.to_string());
     let shift = record.uv_shift.unwrap_or((0.0, 0.0));
     // `record.get('uv_angle') or 0.0`: a zero angle (of either sign) is 0.0.
     let angle = match record.uv_angle {
@@ -229,10 +239,22 @@ pub fn resolve(record: &FaceRecord, tiling: bool) -> Material {
         _ => 0.0,
     };
     if is_tool_texture(&texture) {
-        return Material { texture, uv_scale: None, uv_shift: shift, uv_angle: angle, natural: true };
+        return Material {
+            texture,
+            uv_scale: None,
+            uv_shift: shift,
+            uv_angle: angle,
+            natural: true,
+        };
     }
     let natural = record.uv_natural || (tiling && record.uv_scale.is_none());
-    Material { texture, uv_scale: record.uv_scale, uv_shift: shift, uv_angle: angle, natural }
+    Material {
+        texture,
+        uv_scale: record.uv_scale,
+        uv_shift: shift,
+        uv_angle: angle,
+        natural,
+    }
 }
 
 fn tiling(brush: &Map) -> bool {
@@ -246,7 +268,10 @@ pub fn plane_material(brush: &Map, plane: &Map) -> Material {
 
 /// `convex_materials(convex, tiling)`: each face's material, by face index.
 pub fn convex_materials(convex: &crate::ConvexGeometry, tiling: bool) -> Vec<Material> {
-    convex.faces().map(|f| resolve(&plane_record(f.record), tiling)).collect()
+    convex
+        .faces()
+        .map(|f| resolve(&plane_record(f.record), tiling))
+        .collect()
 }
 
 /// `box_material(brush, tag)`.
@@ -266,7 +291,10 @@ pub fn face_textures(brush: &Map) -> Vec<String> {
             .collect();
     }
     match brush.get("textures") {
-        Some(Value::Object(t)) => t.values().filter_map(|v| v.as_str().filter(|s| !s.is_empty()).map(String::from)).collect(),
+        Some(Value::Object(t)) => t
+            .values()
+            .filter_map(|v| v.as_str().filter(|s| !s.is_empty()).map(String::from))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -315,10 +343,15 @@ fn every_face(brush: &Map, test: impl Fn(&str) -> bool) -> bool {
         return false;
     }
     if has_geometry(brush) {
-        let planes = brush::planes_of(brush);
+        // (Read where they lie: `plane_value(p, "texture")` of each.)
+        let planes = brush
+            .get("geometry")
+            .and_then(|g| g.get("planes"))
+            .and_then(Value::as_array);
+        let planes = planes.map_or(&[][..], Vec::as_slice);
         return !planes.is_empty()
-            && planes.iter().all(|p| match plane_value(p, "texture") {
-                Some(FieldValue::Texture(t)) => test(&texture_stem(&t)),
+            && planes.iter().all(|p| match p.get("texture") {
+                Some(Value::Str(t)) if !t.is_empty() => test(&texture_stem(t)),
                 _ => test(""),
             });
     }
@@ -346,7 +379,9 @@ pub fn solid_tool_kind(brush: &Map) -> Option<&'static str> {
 
 /// `is_textured(brush)`.
 pub fn is_textured(brush: &Map) -> bool {
-    face_textures(brush).iter().any(|n| !UNTEXTURED.contains(&n.as_str()))
+    face_textures(brush)
+        .iter()
+        .any(|n| !UNTEXTURED.contains(&n.as_str()))
 }
 
 /// `box_material_dicts(brush)`: the five per-tag dicts describing the
@@ -354,12 +389,18 @@ pub fn is_textured(brush: &Map) -> bool {
 pub fn box_material_dicts(brush: &Map) -> Map {
     let mut out = Map::new();
     let geo = has_geometry(brush);
-    let planes = if geo { brush::planes_of(brush) } else { Vec::new() };
+    let planes = if geo {
+        brush::planes_of(brush)
+    } else {
+        Vec::new()
+    };
     for field in FIELDS {
         let mut entries = Map::new();
         if geo {
             for plane in &planes {
-                let Some(Value::Str(tag)) = plane.get("face") else { continue };
+                let Some(Value::Str(tag)) = plane.get("face") else {
+                    continue;
+                };
                 if !FACE_TAGS.contains(&tag.as_str()) {
                     continue;
                 }
@@ -383,7 +424,11 @@ pub fn box_material_dicts(brush: &Map) -> Map {
 
 /// `tag_textures(brush)`.
 pub fn tag_textures(brush: &Map) -> Map {
-    box_material_dicts(brush).get("textures").and_then(Value::as_object).cloned().unwrap_or_default()
+    box_material_dicts(brush)
+        .get("textures")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// `face_keys(brush)`: box tags, or the convex faces' keys.
@@ -407,14 +452,18 @@ pub fn plane_for_key(brush: &Map, key: &str) -> Option<usize> {
         let index = crate::py::py_int_str(rest)?;
         return (index >= 0 && (index as usize) < planes.len()).then_some(index as usize);
     }
-    planes.iter().position(|p| p.get("face").and_then(Value::as_str) == Some(key))
+    planes
+        .iter()
+        .position(|p| p.get("face").and_then(Value::as_str) == Some(key))
 }
 
 /// `face_record(brush, key)`: what the Surface Inspector shows.
 pub fn face_record(brush: &Map, key: &str) -> FaceRecord {
     if has_geometry(brush) {
         let planes = brush::planes_of(brush);
-        return plane_for_key(brush, key).map(|i| plane_record(&planes[i])).unwrap_or_default();
+        return plane_for_key(brush, key)
+            .map(|i| plane_record(&planes[i]))
+            .unwrap_or_default();
     }
     box_record(brush, key)
 }
@@ -491,7 +540,9 @@ fn write(target: &mut Map, field: &str, value: &Option<FieldValue>) {
 
 fn drop_tag_entry(brush: &mut Map, field: &str, tag: &str) {
     let key = tag_dict(field);
-    let Some(Value::Object(entries)) = brush.get(key) else { return };
+    let Some(Value::Object(entries)) = brush.get(key) else {
+        return;
+    };
     if !entries.contains_key(tag) {
         return;
     }
@@ -509,7 +560,9 @@ fn drop_tag_entry(brush: &mut Map, field: &str, tag: &str) {
 pub fn set_face_material(brush: &mut Map, key: &str, edit: &MaterialEdit) -> bool {
     let values = edit.values();
     if has_geometry(brush) && brush::is_curve(brush) {
-        let Some(planes) = brush::planes_mut(brush) else { return false };
+        let Some(planes) = brush::planes_mut(brush) else {
+            return false;
+        };
         if planes.is_empty() {
             return false;
         }
@@ -524,10 +577,14 @@ pub fn set_face_material(brush: &mut Map, key: &str, edit: &MaterialEdit) -> boo
         return true;
     }
     if has_geometry(brush) {
-        let Some(index) = plane_for_key(brush, key) else { return false };
+        let Some(index) = plane_for_key(brush, key) else {
+            return false;
+        };
         let tag = {
             let planes = brush::planes_mut(brush).unwrap();
-            let Some(plane) = planes[index].as_object_mut() else { return false };
+            let Some(plane) = planes[index].as_object_mut() else {
+                return false;
+            };
             for (f, v) in &values {
                 write(plane, f, v);
             }
@@ -546,7 +603,11 @@ pub fn set_face_material(brush: &mut Map, key: &str, edit: &MaterialEdit) -> boo
     }
     for (f, v) in &values {
         let dict = tag_dict(f);
-        let mut entries = brush.get(dict).and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut entries = brush
+            .get(dict)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
         match v {
             None => {
                 entries.remove(key);
@@ -601,7 +662,9 @@ fn has_tag_copies(brush: &Map, tags: &[String]) -> bool {
 fn drop_tag_entries(brush: &mut Map, tags: &[String]) {
     for f in FIELDS {
         let key = tag_dict(f);
-        let Some(Value::Object(entries)) = brush.get(key) else { continue };
+        let Some(Value::Object(entries)) = brush.get(key) else {
+            continue;
+        };
         let mut kept = entries.clone();
         kept.retain(|k, _| !tags.iter().any(|t| t == k));
         if kept.is_empty() {
@@ -626,7 +689,9 @@ pub fn migrate_legacy(brush: &mut Map) -> Vec<Resolution> {
     let source = brush.clone();
     let planes = brush::planes_mut(brush).unwrap();
     for pv in planes.iter_mut() {
-        let Some(plane) = pv.as_object_mut() else { continue };
+        let Some(plane) = pv.as_object_mut() else {
+            continue;
+        };
         let tag = plane.get("face").cloned();
         if !tag.as_ref().is_some_and(Value::truthy) {
             continue;
@@ -696,7 +761,9 @@ pub fn legacy_layout(brush: &Map) -> (Map, Vec<String>) {
     }
     let mut lossy = Vec::new();
     for (index, plane) in brush::planes_of(&out).iter().enumerate() {
-        if !plane.get("face").is_some_and(Value::truthy) && plane.get("uv_natural").is_some_and(Value::truthy) {
+        if !plane.get("face").is_some_and(Value::truthy)
+            && plane.get("uv_natural").is_some_and(Value::truthy)
+        {
             lossy.push(format!("#{index}.uv_natural"));
         }
     }
@@ -744,7 +811,10 @@ pub fn export_legacy_level(level: &Map) -> (Map, Map) {
             brushes.push(Value::Object(converted));
             if !faces.is_empty() {
                 let id = py_str(b.get("id").unwrap_or(&Value::Null));
-                lossy.insert(id, Value::Array(faces.into_iter().map(Value::Str).collect()));
+                lossy.insert(
+                    id,
+                    Value::Array(faces.into_iter().map(Value::Str).collect()),
+                );
             }
         }
     }
@@ -782,7 +852,11 @@ pub fn planes_onto_tags(brush: &mut Map) {
         let record = plane_record(&plane);
         for f in FIELDS {
             let dict = tag_dict(f);
-            let mut entries = brush.get(dict).and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut entries = brush
+                .get(dict)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
             match record.get(f) {
                 Some(v) => {
                     entries.insert(tag.clone(), v.stored());

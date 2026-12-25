@@ -878,7 +878,7 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("spawn");
         // (Every body and model is made, whatever its section says: it is
         // there to be brought back. A spawn output may switch one already.)
-        s.gameplay.state.sections = crate::sections::Sections::start(world);
+        s.gameplay.state.sections = crate::sections::Sections::start(world, &s.solver);
         {
             let start = world.things.handle(s.start.row);
             let parts = crate::io_host::Parts {

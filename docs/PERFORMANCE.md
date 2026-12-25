@@ -1178,3 +1178,34 @@ Opening the office in Advanced has its peak of the computer's memory about 5%
 higher than before (4.3 GB against 4.2, most of it the software renderer's):
 the material maps' files are all read before the first is decoded, for their
 sizes. Under 512 MB the peak is 3.2 GB.
+
+### The unfinished office (2026-12-25)
+
+`maps/Office_1970s_unfinished.json` as replaced that day (24,702 brushes, 5,233 things), at `6675cab`. A cloud container of
+**2 cores**, software graphics: nothing here is a graphics card's time. Builds without link-time optimisation.
+
+**Triangles in the draws the CPU writes**, a frame of Play at the PlayerStart, Classic, 1230x714 (`--play --frames 30`, whose last
+lines say it; `FIO_FAR_MODELS=0` is before). Nearly all of them are models drawn into the lamps' shadow maps:
+
+| | Before | Now |
+|---|---|---|
+| A frame, all passes | 54.2 million | 14.6 million |
+| The same on the earlier file (15,568 brushes) | 44.9 million | 11.8 million |
+| of that, models in the view itself | 2.21 million | 0.88 million |
+
+The picture of that frame differs in 0.15 % of its pixels, in 0.07 % by more than 24 of 255.
+
+**The scene following the streaming** (`scene_cost play_frames`, 1,200 frames, a jump across the map every 80 ticks), old and new
+turn about, two runs each, ms:
+
+| | Before | Now |
+|---|---|---|
+| The first frame's sync | 170, 167 | 92, 85 |
+| Sync a frame, mean | 0.45, 0.42 | 0.22, 0.23 |
+| Sync a frame, worst | 104, 104 | 46, 47 |
+| The frame after Stop | 151, 206 | 127, 89 |
+| Stop | 230, 195 | 176, 194 |
+| A tick, mean | 0.49, 0.45 | 0.49, 0.51 |
+
+Stop and the tick are within the spread. Not measured: a frame's time on a graphics card, which is what the triangles were counted
+for; Play start; the `--path` route of ENGINE_CHANGES_2026-12-25.md.

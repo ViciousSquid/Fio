@@ -54,6 +54,9 @@ pub struct Smooth {
     points: HashMap<Place, Vec<Meets>>,
     /// What each smooth brush has in there.
     brushes: HashMap<u32, Vec<(Place, Meets)>>,
+    /// By slot, the brush and the revision of its record that were read
+    /// last: a record that has not been written says what it said.
+    read: Vec<Option<(u32, u32)>>,
 }
 
 impl Smooth {
@@ -69,6 +72,7 @@ impl Smooth {
     pub fn clear(&mut self) {
         self.points.clear();
         self.brushes.clear();
+        self.read.clear();
     }
 
     /// The brushes at `slots` changed, came or went: the slots of the other
@@ -81,6 +85,17 @@ impl Smooth {
             if row.is_some_and(|r| world.brushes.is_away(r)) {
                 continue;
             }
+            // One the streaming has only shown or hidden is named here too,
+            // its record as it was: it is not solved again to find that out.
+            let read = row.map(|r| (world.brushes.handle(r).gen, world.brushes.revision[r]));
+            let at = slot as usize;
+            if read.is_some() && self.read.get(at) == Some(&read) {
+                continue;
+            }
+            if self.read.len() <= at {
+                self.read.resize(at + 1, None);
+            }
+            self.read[at] = read;
             let rec = row.map(|r| &world.brushes.records[r]);
             let now = rec.filter(|r| is_smooth(r)).map(|r| corners(r, slot));
             if now.is_none() && !self.brushes.contains_key(&slot) {

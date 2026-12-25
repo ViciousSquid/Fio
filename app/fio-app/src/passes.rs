@@ -700,7 +700,13 @@ pub trait ScenePass: Send {
 
     /// Draw those of `lamp_casters`, the vertex buffers as for the sun's map;
     /// the pipeline and group 0 are bound.
-    fn draw_lamp_casters(&self, _pass: &mut wgpu::RenderPass<'_>, _casters: &[LampCaster]) {}
+    fn draw_lamp_casters(
+        &self,
+        _pass: &mut wgpu::RenderPass<'_>,
+        _casters: &[LampCaster],
+        _lamp: [f32; 3],
+    ) {
+    }
 
     /// What it reads from the frame drawn so far, this frame, before
     /// which stages (`r.before(stage, Read::...)`; see the module's doc).

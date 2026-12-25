@@ -872,7 +872,7 @@ impl Shadows {
                 if !models.is_empty() {
                     pass.set_pipeline(&self.mesh_pipeline);
                     for p in passes {
-                        p.draw_lamp_casters(&mut pass, &models);
+                        p.draw_lamp_casters(&mut pass, &models, job.light.pos);
                     }
                 }
             }
