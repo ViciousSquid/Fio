@@ -556,6 +556,171 @@ fn steps_and_ledges() {
     assert!(feet(&p) < top);
 }
 
+// --- Steps that do not lie along the axes (Rust only) --------------------------------
+
+/// `boxes` turned about the origin, each a solid with planes then.
+fn turned(boxes: Vec<Map>, degrees: f64) -> Vec<Map> {
+    let turn = |mut b: Map| {
+        let up = fio_math::DVec3::Y;
+        let pivot = Some(fio_math::DVec3::ZERO);
+        assert!(fio_geometry::brush::rotate_brush(
+            &mut b, degrees, up, pivot
+        ));
+        b
+    };
+    boxes.into_iter().map(turn).collect()
+}
+
+/// A flight going up along +x from x = 100, `n` steps 28 deep, each as high
+/// as it reaches from the floor and going on to x = 1000, and what `more`
+/// there is; all of it turned, on a floor that is a box.
+fn flight(rise: f64, n: usize, degrees: f64, more: Vec<Map>) -> Q2 {
+    let mut all: Vec<Map> = (0..n)
+        .map(|i| {
+            let (from, top) = (100.0 + 28.0 * i as f64, rise * (i + 1) as f64);
+            box_brush(
+                &format!("step{i}"),
+                [(from + 1000.0) / 2.0, top / 2.0, 0.0],
+                [1000.0 - from, top, 800.0],
+                &[],
+            )
+        })
+        .collect();
+    all.extend(more);
+    let mut all = turned(all, degrees);
+    all.push(q2_floor(0.0));
+    Q2::new(all)
+}
+
+/// Where the player is along the flight and across it.
+fn along(p: &Player, degrees: f64) -> [f64; 2] {
+    let (s, c) = degrees.to_radians().sin_cos();
+    let (x, z) = (p.pos.x as f64, p.pos.z as f64);
+    [x * c - z * s, x * s + z * c]
+}
+
+/// The way that looks `off` degrees beside the way up the flight.
+fn facing(degrees: f64, off: f64) -> f64 {
+    (90.0 + degrees + off).to_radians()
+}
+
+/// Ticks of going forward: neither into a step nor up more than one at a
+/// time, as high as the steps under the middle of the player at the least.
+fn climb(q: &Q2, p: &mut Player, ticks: usize, rise: f64, n: usize, degrees: f64) {
+    for t in 0..ticks {
+        let before = feet(p);
+        q.frames(p, 1, mv(0.0, 1.0));
+        let under = ((along(p, degrees)[0] - 100.0) / 28.0).ceil();
+        let least = under.clamp(0.0, n as f64) * rise;
+        assert!(
+            feet(p) >= least - 0.01 && feet(p) <= before + rise + 0.01,
+            "{degrees} degrees, tick {t}: {before} to {} over {least}",
+            feet(p)
+        );
+    }
+}
+
+const TURNS: [f64; 4] = [0.0, 30.0, 45.0, 67.0];
+
+#[test]
+fn a_turned_flight_is_climbed_and_descended_as_a_straight_one() {
+    for rise in [12.0, 18.0] {
+        let mut ends = Vec::new();
+        for degrees in TURNS {
+            for off in [0.0, 25.0] {
+                let q = flight(rise, 8, degrees, vec![]);
+                let mut p = q.standing(0.0);
+                p.angle = facing(degrees, off);
+                climb(&q, &mut p, 130, rise, 8, degrees);
+                assert!((feet(&p) - 8.0 * rise).abs() < 0.01 && p.on_ground);
+                if off == 0.0 {
+                    ends.push(along(&p, degrees)[0]);
+                    assert!(along(&p, degrees)[1].abs() < 0.1);
+                }
+                p.angle = facing(degrees, off + 180.0);
+                climb(&q, &mut p, 160, rise, 8, degrees);
+                assert!(feet(&p).abs() < 0.01 && p.on_ground, "{}", feet(&p));
+            }
+        }
+        assert!(
+            ends.iter().all(|e| (e - ends[0]).abs() < 4.0),
+            "as far in the time: {ends:?}"
+        );
+    }
+}
+
+#[test]
+fn a_turned_flight_between_walls_is_climbed_pressing_on_one() {
+    let wall = |name: &str, z: f64| box_brush(name, [500.0, 200.0, z], [1000.0, 400.0, 20.0], &[]);
+    for degrees in TURNS {
+        for off in [-40.0, -10.0, 10.0, 40.0] {
+            let walls = vec![wall("left", 70.0), wall("right", -70.0)];
+            let q = flight(18.0, 8, degrees, walls);
+            let mut p = q.standing(0.0);
+            p.angle = facing(degrees, off);
+            climb(&q, &mut p, 200, 18.0, 8, degrees);
+            assert!((feet(&p) - 144.0).abs() < 0.01, "{degrees} {off}");
+            assert!(along(&p, degrees)[1].abs() < 60.0 - 24.9);
+        }
+    }
+}
+
+#[test]
+fn a_turned_step_too_high_or_with_no_room_above_stops_the_player() {
+    let stops = |rise: f64, degrees: f64, more: Vec<Map>| {
+        let q = flight(rise, 1, degrees, more);
+        let mut p = q.standing(0.0);
+        p.angle = facing(degrees, 0.0);
+        q.frames(&mut p, 120, mv(0.0, 1.0));
+        assert!(feet(&p) < 0.01 || (feet(&p) - rise).abs() < 0.01);
+        assert_eq!(feet(&p) < 0.01, along(&p, degrees)[0] < 75.1);
+        feet(&p) < 0.01
+    };
+    // Over the step, its underside so far above the floor.
+    let ceiling = |under: f64| {
+        let size = [300.0, 40.0, 400.0];
+        vec![box_brush("ceiling", [250.0, under + 20.0, 0.0], size, &[])]
+    };
+    for degrees in TURNS {
+        assert!(!stops(18.0, degrees, vec![]));
+        assert!(stops(19.0, degrees, vec![]));
+        assert!(stops(24.0, degrees, vec![]));
+        assert!(!stops(18.0, degrees, ceiling(118.5)));
+        assert!(stops(18.0, degrees, ceiling(117.5)));
+    }
+}
+
+/// A block no higher than a step, but its near side leans: steeper than
+/// ground, there is nowhere to stand on it. (A ramp's side, where it is low,
+/// is stepped onto; where it is high it is a wall.)
+#[test]
+fn only_what_can_be_stood_on_is_stepped_onto() {
+    let wedge = |degrees: f64| {
+        let (s, c) = degrees.to_radians().sin_cos();
+        let mut b = angled_brush(
+            "wedge",
+            [250.0, 8.0, 0.0],
+            [300.0, 16.0, 400.0],
+            [-s, c, 0.0],
+            Some(-140.0 * s),
+        );
+        assert!(fio_geometry::build_collision_mesh(&mut b, &Solve).is_some());
+        b
+    };
+    let q = Q2::new(vec![q2_floor(0.0), wedge(60.0)]);
+    let mut p = q.standing(0.0);
+    q.frames(&mut p, 60, mv(0.0, 1.0));
+    assert!(feet(&p) < 1.0, "{}", feet(&p));
+    // Up +x at 30 degrees, met from +z.
+    for (x, up) in [(15.0, true), (120.0, false)] {
+        let q = Q2::new(vec![q2_floor(0.0), ramp(30.0)]);
+        let mut p = Player::new(x, 300.0, PI, true);
+        p.pos.y = p.half.y;
+        q.frames(&mut p, 45, mv(0.0, 1.0));
+        assert_eq!(feet(&p) > 5.0, up, "at {x}: {}", feet(&p));
+    }
+}
+
 fn ramp(degrees: f64) -> Map {
     let rad = degrees.to_radians();
     let mut b = angled_brush(
