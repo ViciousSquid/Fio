@@ -1239,7 +1239,7 @@ impl App {
                     self.underwater_clock.elapsed().as_secs_f64(),
                 );
             }
-            // The HUD (`crate::hud`), with the use prompt (`[E] Open`, a
+            // The HUD (`crate::hud`), with the use prompt (`[RMB] Open`, a
             // GUI screen's), tips, the opening `[ESC] Pause  [F1]
             // Fullscreen` and plain messages of `key_hud` in it; damage
             // indicators, the death and level-complete screens, messages.
@@ -2063,14 +2063,8 @@ impl App {
                     .collapsible(false)
                     .default_size([460.0, 520.0])
                     .show_dialog(ctx, |ui| {
-                        let mut rows = menus::key_rows(&self.ui.settings.prefs);
-                        rows.extend(self.tools.binds.iter().map(|(key, command)| {
-                            (
-                                "Your own",
-                                key.clone(),
-                                format!("Console command: {command}"),
-                            )
-                        }));
+                        let mut rows =
+                            menus::key_rows(&self.ui.settings.prefs, &self.tools.binds);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.ui.keys_find)
                                 .hint_text("Filter by key or description")

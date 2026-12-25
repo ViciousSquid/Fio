@@ -675,7 +675,10 @@ fn key_of(prefs: &fio_app::prefs::Prefs, a: A, key: &'static str) -> &'static st
 }
 
 /// Help > Keys: (group, key, what it does), a group's rows together.
-pub(crate) fn key_rows(prefs: &fio_app::prefs::Prefs) -> Vec<(&'static str, String, String)> {
+pub(crate) fn key_rows(
+    prefs: &fio_app::prefs::Prefs,
+    binds: &[(String, String)],
+) -> Vec<(&'static str, String, String)> {
     fn walk(
         title: &'static str,
         items: &[Item],
@@ -705,6 +708,19 @@ pub(crate) fn key_rows(prefs: &fio_app::prefs::Prefs) -> Vec<(&'static str, Stri
             .iter()
             .map(|(key, what)| ("Views and Play", (*key).into(), (*what).into())),
     );
+    // The mouse in Play, and the user's own keys (`bind`).
+    let (uses, own): (Vec<_>, Vec<_>) = binds.iter().partition(|(_, c)| c.trim() == "use");
+    let mut hand: Vec<&str> = uses.iter().map(|(key, _)| key.as_str()).collect();
+    hand.push("Right click");
+    for (key, what) in [
+        ("Left click".to_string(), "Attack; throw what you hold"),
+        (hand.join(" / "), "Use, open, pick up, put down"),
+    ] {
+        out.push(("Views and Play", format!("{key}, in Play"), what.into()));
+    }
+    out.extend(own.into_iter().map(|(key, command)| {
+        ("Your own", key.clone(), format!("Console command: {command}"))
+    }));
     out
 }
 

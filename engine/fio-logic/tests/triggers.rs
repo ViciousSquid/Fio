@@ -284,21 +284,21 @@ fn prompt(io: &mut IoManager, host: &mut MockHost) -> String {
 fn use_prompts() {
     // test_use_trigger_prompt_still_wins_the_hud_line
     let (mut io, mut host, _) = use_logic([0.0, 0.0, 60.0], PI, 96.0, "Activate", &[]);
-    assert_eq!(prompt(&mut io, &mut host), "[E] Activate");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Activate");
     assert!(host.prompts.last().unwrap().1, "the default label is the how-to hint");
     // test_use_prompt_appears_and_clears_within_one_tick
     host.player.as_mut().unwrap().pos = [0.0, 0.0, 5000.0];
     assert_eq!(prompt(&mut io, &mut host), "");
     host.player.as_mut().unwrap().pos = [0.0, 0.0, 60.0];
-    assert_eq!(prompt(&mut io, &mut host), "[E] Activate");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Activate");
     // test_use_prompt_clears_when_the_player_turns_away
     host.player.as_mut().unwrap().angle = 0.0;
     assert_eq!(prompt(&mut io, &mut host), "");
     // a Use Label is the author's words
     let (mut io, mut host, trig) = use_logic([0.0, 0.0, 60.0], PI, 96.0, "", &[]);
-    assert_eq!(prompt(&mut io, &mut host), "[E] Activate");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Activate");
     host.set_prop(trig, "use_label", s("Call lift"));
-    assert_eq!(prompt(&mut io, &mut host), "[E] Call lift");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Call lift");
     assert!(!host.prompts.last().unwrap().1);
 }
 
@@ -307,13 +307,13 @@ fn use_radius_is_a_sphere_not_a_box() {
     let (mut io, mut host, _) = use_logic([80.0, 0.0, 80.0], PI + PI / 4.0, 100.0, "Activate", &[]);
     assert_eq!(prompt(&mut io, &mut host), "");
     host.player.as_mut().unwrap().pos = [60.0, 0.0, 60.0];
-    assert_eq!(prompt(&mut io, &mut host), "[E] Activate");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Activate");
 }
 
 #[test]
 fn spent_and_disabled_use_triggers_show_no_prompt() {
     let (mut io, mut host, _) = use_logic([0.0, 0.0, 60.0], PI, 96.0, "Activate", &[("trigger_type", s("once"))]);
-    assert_eq!(prompt(&mut io, &mut host), "[E] Activate");
+    assert_eq!(prompt(&mut io, &mut host), "[RMB] Activate");
     io.triggers.fired_once.insert(key1());
     assert_eq!(prompt(&mut io, &mut host), "");
     let (mut io, mut host, trig) = use_logic([0.0, 0.0, 60.0], PI, 96.0, "Activate", &[]);
@@ -346,7 +346,7 @@ fn the_prompt_and_the_firing_test_agree_at_the_boundary() {
     for (distance, expected) in [(85.0f64, true), (113.0, false)] {
         let off = distance / 2f64.sqrt();
         let (mut io, mut host, _) = use_logic([off, 0.0, off], PI + PI / 4.0, 100.0, "Activate", &[]);
-        let prompted = prompt(&mut io, &mut host) == "[E] Activate";
+        let prompted = prompt(&mut io, &mut host) == "[RMB] Activate";
         press_use(&mut io, &mut host);
         let fired = events(&host).contains(&("enter".to_string(), "player"));
         assert_eq!(prompted, expected);

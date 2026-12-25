@@ -1269,6 +1269,13 @@ follows its entity by UUID through Stop.
   (sleeves, dark gear, three heads); the walking, firing and dead frames the
   sheet lacked are made from its parts. Hazmat from above is made in the same
   style (orange hood, a slim visor; bald with no helmet).
+* **Rust only** (owner): Play's mouse is Deus Ex's: left attacks, and throws what
+  is held; right uses, picks up and puts down. The console's `use` does what the
+  right button does, so `bind E use` puts it on E too. Prompts show the mouse, or
+  the key that is bound (`KeyHud::name_use`): one blank key picture for all, with
+  the name written on it and its middle lengthened for a wide one (Python had a
+  picture for each of five keys). Help > Keys names it too. What can be taken
+  says so ("Pick up") until something has been picked up.
 * **Rust only** (owner): Hollow is on a brush's right-click menu in the 2D views.
 * **Rust only** (owner): a brush's colour, or a `tint` (console, `SetTint`),
   multiplies its textures (`mapview::texture_tint`); Python draws a textured

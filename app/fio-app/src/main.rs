@@ -779,6 +779,8 @@ impl App {
         self.play_view = hud::View::of(s, 0);
         self.gui_play.read(s);
         let interaction = &s.players.hud;
+        self.key_hud
+            .name_use(console_tools::use_key(&self.tools.binds, &self.game_input));
         self.key_hud.read(
             &interaction.hud_message,
             interaction.hud_key_name.as_deref(),
@@ -2048,19 +2050,14 @@ impl ApplicationHandler for App {
                 }
                 window.request_redraw();
             }
-            // Play's use button: one press queues the same use action that
-            // previously came from E. It is edge-triggered, so holding RMB
-            // does not repeatedly activate a nearby object.
+            // Play's use button. It is edge-triggered, so holding RMB does
+            // not repeatedly activate a nearby object.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: winit::event::MouseButton::Right,
                 ..
             } if play_look => {
-                if self.play_hud.state.level_complete.is_some() {
-                    self.confirm_level_complete();
-                } else if !self.play_hud.state.dead || self.gui_play.points() {
-                    self.gui_play.use_button();
-                }
+                self.press_use();
                 window.request_redraw();
             }
             WindowEvent::MouseInput {

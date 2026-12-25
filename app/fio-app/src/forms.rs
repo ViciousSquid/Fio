@@ -1258,7 +1258,7 @@ pub const TRIGGER: &[Field] = &[
         label: "Activation",
         items: TOUCH_USE,
         default: "touch",
-        tip: "touch — fires when player walks inside\nuse — fires when player presses E while inside",
+        tip: "touch — fires when player walks inside\nuse — fires when player presses the right mouse button while inside",
     },
     Field::Nearest {
         key: "trigger_poll_interval",

@@ -307,6 +307,7 @@ impl App {
             "message2" => self.cmd_view_message(a, 2),
             "message3" => self.cmd_view_message(a, 3),
             "bind" => self.cmd_bind(a),
+            "use" => self.cmd_use(),
             "missing" => self.cmd_missing(a),
             "pos" => self.cmd_pos(),
             "r_presentation" => self.cmd_presentation(a),

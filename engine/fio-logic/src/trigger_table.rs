@@ -123,7 +123,7 @@ pub(crate) struct Row {
     /// The sides of one that is not a box ([`TriggerHost::trigger_planes`]);
     /// of one that moves, where they were.
     pub planes: Vec<[f32; 4]>,
-    /// The "[E] ..." line of one that waits for the use key.
+    /// The "[RMB] ..." line of one that waits to be used.
     pub prompt: String,
 }
 
@@ -142,8 +142,8 @@ impl Row {
 
 fn use_prompt(props: Option<&Map>) -> String {
     match props.and_then(|p| p.get("use_label")) {
-        Some(v) if v.truthy() => format!("[E] {}", py_str(v)),
-        _ => format!("[E] {DEFAULT_USE_LABEL}"),
+        Some(v) if v.truthy() => format!("[RMB] {}", py_str(v)),
+        _ => format!("[RMB] {DEFAULT_USE_LABEL}"),
     }
 }
 

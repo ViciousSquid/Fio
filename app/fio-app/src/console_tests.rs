@@ -985,6 +985,12 @@ fn bind_saves_a_key_and_the_key_runs_its_command() {
         "[Info] No saved games found."
     );
     // In Play the keys go by position.
+    a.mods = Default::default();
+    a.set_binding("E".into(), "use".into());
+    assert!(a.play_binding(winit::keyboard::KeyCode::KeyE));
+    assert!(!a.gui_play.wants_use(), "nothing to use while editing");
+    a.press_use();
+    assert!(a.gui_play.wants_use());
     a.mods = held;
     assert!(a.play_binding(winit::keyboard::KeyCode::KeyK));
     assert!(!a.play_binding(winit::keyboard::KeyCode::KeyL));

@@ -205,7 +205,8 @@ impl App {
             s.set_gui_view(1, crate::gui_zoom::shape(size, crate::PLAY_FOV));
         }
         s.set_input(1, input);
-        self.split.key_hud.use_label = Some(if pad.is_some() { "X" } else { "ENTER" });
+        let use_key = if pad.is_some() { "X" } else { "ENTER" };
+        self.split.key_hud.name_use(Some(use_key));
     }
 
     /// What this frame shows of the second player; `dt` is how long the game

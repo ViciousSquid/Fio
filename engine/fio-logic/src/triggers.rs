@@ -373,7 +373,7 @@ pub trait TriggerHost: IoHost {
     fn dolly_tick(&mut self, _step: f64) {}
     fn trigger_event(&mut self, _event: TriggerEvent) {}
     /// The use prompt the player is facing this tick (`is_default`: the
-    /// generic "[E] Activate" hint rather than an authored label).
+    /// generic "[RMB] Activate" hint rather than an authored label).
     fn show_use_prompt(&mut self, _prompt: &str, _is_default: bool) {}
 }
 
@@ -382,7 +382,7 @@ pub const TRIGGER_POLL_TICK: f64 = 0.25;
 pub const TRIGGER_POLL_EPSILON: f64 = 1.0e-9;
 pub const HURT_INTERVAL: f64 = 0.5;
 pub const DEFAULT_USE_LABEL: &str = "Activate";
-pub const DEFAULT_USE_PROMPT: &str = "[E] Activate";
+pub const DEFAULT_USE_PROMPT: &str = "[RMB] Activate";
 
 /// The trigger runtime's state.
 #[derive(Clone, Debug, Default)]
@@ -744,7 +744,7 @@ impl IoManager {
         host.reset_dolly();
     }
 
-    /// `_sample_use_prompt()`: the "[E] ..." line for the use trigger the
+    /// `_sample_use_prompt()`: the "[RMB] ..." line for the use trigger the
     /// player is facing now ("" for none).
     fn sample_use_prompt<H: TriggerHost>(&self, host: &H, player: &PlayerView) -> &str {
         let t = &self.triggers;

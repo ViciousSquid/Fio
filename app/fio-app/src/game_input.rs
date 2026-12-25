@@ -58,6 +58,11 @@ impl GameInput {
         }
     }
 
+    /// Whether the map gives its game the key called `name`.
+    pub(crate) fn takes(&self, name: &str) -> bool {
+        fio_sim::game_keys::named(name).is_some_and(|k| self.listed.contains(&k))
+    }
+
     /// The game no longer has the keyboard: nothing is held.
     pub(crate) fn let_go(&mut self) {
         while let Some(&(what, ..)) = self.held.first() {

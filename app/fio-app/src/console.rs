@@ -633,6 +633,7 @@ pub const ACCEPTED: &[&str] = &[
     "pick",
     // The program itself, and the debug drawing (`console_tools.rs`).
     "bind",
+    "use",
     "missing",
     "pos",
     "r_presentation",
@@ -677,6 +678,8 @@ pub const PICK_UNAVAILABLE: &[(&str, &str)] = &[];
 /// the bounces of its sky light (`radiosity`);
 /// antialiasing; and sending a monster somewhere.
 pub const RUST_COMMANDS: &[&str] = &[
+    // What the right mouse button does, for a key of the user's (`bind E use`).
+    "use",
     "r_parallax",
     "r_lodbias",
     "image_lodbias",
@@ -864,6 +867,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["condump"], "[N] - Write the console history (or only its last N messages) to logs/console.txt; an existing file is never overwritten"),
         (&["fps"], "- Toggle FPS display"),
         (&["bind"], "<key> <command> - Bind a key to a console command (no arguments opens the bind dialog)"),
+        (&["use"], "- Use, pick up or put down, as the right mouse button does in Play; after 'bind E use' the prompts show E"),
         (&["pos"], "- Open the live camera-position window"),
         (&["hudstyle", "hudtext"], "0|1|2|3|4 [font] - Hide/select the HUD font (1 Rushford, 2 O.K. Retro, 3 HornetDisplay, 4 LCD/custom)"),
         (&["hudopacity"], "0..100 - Set HUD opacity"),

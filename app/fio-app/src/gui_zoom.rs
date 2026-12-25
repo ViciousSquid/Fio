@@ -65,6 +65,11 @@ impl PlayGui {
         self.use_key = true;
     }
 
+    #[cfg(test)]
+    pub(crate) fn wants_use(&self) -> bool {
+        self.use_key
+    }
+
     /// Hand the keys to the session with the next ticks, and the view the
     /// Zoom pose is fitted to (`size` in pixels, `fov_y` degrees).
     pub(crate) fn feed(&mut self, s: &mut PlaySession, size: Option<[u32; 2]>, fov_y: f32) {

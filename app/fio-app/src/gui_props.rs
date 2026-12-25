@@ -20,9 +20,9 @@ pub const EDIT_GUI_TIP: &str = "Lay out the GUI shown on the model's screen (its
 /// On a brush's face (this port's own: Python's is in the Surface Inspector).
 pub const EDIT_FACE_TIP: &str = "Lay out the GUI on this face in the GUI Editor";
 /// The Zoom box's tooltip.
-pub const ZOOM_TIP: &str = "Zoom: in Play the screen asks to be used (E) before it can be \
+pub const ZOOM_TIP: &str = "Zoom: in Play the screen asks to be used (right mouse button) before it can be \
     pressed; used, the camera moves square onto it so it fills the view and the mouse moves \
-    its cursor. Tab leaves it. Off: aiming at it and pressing E works the screen directly.";
+    its cursor. Tab leaves it. Off: aiming at it and pressing the right mouse button works the screen directly.";
 
 /// The Requires key box's tooltip.
 pub const KEY_TIP: &str = "In Play the screen shows the key it needs, and nothing on it works, \

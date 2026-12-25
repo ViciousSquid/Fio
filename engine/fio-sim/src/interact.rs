@@ -29,6 +29,8 @@ pub enum Hint {
     Drop = 1,
     Door = 2,
     Trigger = 4,
+    /// Shown until something has been picked up.
+    PickUp = 8,
 }
 
 /// `level_complete_ui`.
@@ -84,6 +86,17 @@ impl Interaction {
             self.hud_key_name = Some(k.to_string());
         }
         true
+    }
+
+    /// "[RMB] Pick up", where no other line stands.
+    pub(crate) fn hint_pick_up(&mut self) {
+        if self.hud_message.is_empty() {
+            self.set_message("[RMB] Pick up");
+        }
+    }
+
+    pub(crate) fn may_hint_pick_up(&self) -> bool {
+        self.hints_done & Hint::PickUp as u8 == 0 && self.hud_message.is_empty()
     }
 
     /// `current_hud_message = text` (the buffer is reused).

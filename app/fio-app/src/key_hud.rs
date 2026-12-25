@@ -9,12 +9,13 @@
 //! `_draw_key_hint` (Play's opening hint: `[ESC] Pause`, `[F1] Fullscreen`
 //! at the top or bottom for three seconds, `qt_game_view`'s
 //! `_play_mode_hint_timer`), `_keycap_width`, `_key_image`, `_draw_keycap`,
-//! `_draw_drawn_keycap`, and `_draw_hud`'s plain message (centred 50 px
+//! and `_draw_hud`'s plain message (centred 50 px
 //! below the middle, the door's key item under it).
 //!
-//! A key's picture is `assets/editor/keys/<key>.png` (loose or in
-//! `editor.fiopak`; `tools/make_key_images.py`): a black keycap whose body
-//! is `KEY_IMAGE_BODY` of the picture. A key without a picture is drawn.
+//! Every key is one picture, the blank `assets/editor/keys/key.png` (loose or
+//! in `editor.fiopak`; its body is `KEY_IMAGE_BODY` of it), with the key's
+//! name written on top. A wide key (Space, Backspace, `Ctrl+K`) is the same
+//! picture with its middle lengthened. Use shows the mouse.
 //! Pictures are decoded once and kept; a frame with nothing to show draws
 //! nothing and allocates nothing.
 
@@ -39,6 +40,12 @@ const TIP_SECONDS: f32 = 6.0;
 const TIP_FADE: f32 = 0.6;
 /// `KEY_IMAGE`, `KEY_IMAGE_BODY`.
 const KEY_IMAGE_BODY: f32 = 200.0 / 256.0;
+const BLANK_KEY: &str = "assets/editor/keys/key.png";
+/// How much of the picture each end is, and where on the body the name is.
+const KEY_IMAGE_END: f32 = 96.0 / 256.0;
+const KEY_LETTER: f32 = 89.0 / 200.0;
+/// The space bar's length, in heights.
+const SPACE_BAR: f32 = 3.6;
 /// `_cached_prompt_key_size`.
 const ITEM_KEY_SIZE: f32 = 64.0;
 /// `_hud_msg_font`: Fio UI bold at 14 points.
@@ -108,8 +115,8 @@ pub(crate) struct KeyHud {
     hint_since: Option<Instant>,
     pub(crate) place: PromptPlace,
     /// What the use key is called on this view, where it is not the right
-    /// mouse button (the second player's).
-    pub(crate) use_label: Option<&'static str>,
+    /// mouse button (a key the user bound to `use`, the second player's).
+    use_label: Option<String>,
 }
 
 impl KeyHud {
@@ -123,6 +130,23 @@ impl KeyHud {
     /// They were another renderer's.
     pub(crate) fn forget_pictures(&mut self) {
         self.images.clear();
+    }
+
+    /// What the prompts call the use key: `None` is the right mouse button.
+    pub(crate) fn name_use(&mut self, key: Option<&str>) {
+        if self.use_label.as_deref() != key {
+            self.use_label = key.map(str::to_string);
+        }
+    }
+
+    /// [`split_key_prompt`] of the message, whose use key may be a longer one
+    /// ("Backspace").
+    fn prompt(&self) -> Option<(&str, &str)> {
+        let own = self.use_label.as_deref().and_then(|key| {
+            let rest = self.message.strip_prefix('[')?.strip_prefix(key)?;
+            Some((key, rest.strip_prefix(']')?.trim()))
+        });
+        own.or_else(|| split_key_prompt(&self.message))
     }
 
     /// Play stopped.
@@ -146,13 +170,13 @@ impl KeyHud {
                 let _ = write!(
                     self.message,
                     "[{}] {action}",
-                    self.use_label.unwrap_or("RMB")
+                    self.use_label.as_deref().unwrap_or("RMB")
                 );
                 self.item = None;
             }
             None => {
                 let ours;
-                let message = match (self.use_label, message.strip_prefix("[RMB]")) {
+                let message = match (&self.use_label, message.strip_prefix("[RMB]")) {
                     (Some(label), Some(rest)) => {
                         ours = format!("[{label}]{rest}");
                         &ours
@@ -185,20 +209,13 @@ impl KeyHud {
         true
     }
 
-    /// A key's picture, decoded once (`_key_image`).
-    fn image(
-        &mut self,
-        ctx: &egui::Context,
-        root: &std::path::Path,
-        label: &str,
-    ) -> Option<TextureHandle> {
-        let name = label.to_lowercase();
-        if let Some(t) = self.images.get(&name) {
+    /// The blank key, decoded once.
+    fn blank_key(&mut self, ctx: &egui::Context, root: &std::path::Path) -> Option<TextureHandle> {
+        if let Some(t) = self.images.get(BLANK_KEY) {
             return t.clone();
         }
-        let path = format!("assets/editor/keys/{name}.png");
-        let t = self.load(ctx, root, &path);
-        self.images.insert(name, t.clone());
+        let t = self.load(ctx, root, BLANK_KEY);
+        self.images.insert(BLANK_KEY.to_string(), t.clone());
         t
     }
 
@@ -234,26 +251,7 @@ impl KeyHud {
         t
     }
 
-    /// `_keycap_width(label, cap_h)`.
-    fn keycap_width(
-        &mut self,
-        painter: &Painter,
-        root: &std::path::Path,
-        label: &str,
-        cap_h: f32,
-    ) -> f32 {
-        // RMB occupies the same keycap slot as a pictured keyboard key.
-        if label == "RMB" {
-            return cap_h;
-        }
-        if self.image(painter.ctx(), root, label).is_some() {
-            return cap_h;
-        }
-        let w = text_width(painter, label, keycap_font(cap_h));
-        cap_h.max(w + (cap_h * 0.7).round())
-    }
-
-    /// `_draw_keycap`: the key's picture, or a drawn key.
+    /// `_draw_keycap`: the mouse, or the blank key with `label` on it.
     fn draw_keycap(
         &mut self,
         painter: &Painter,
@@ -262,19 +260,34 @@ impl KeyHud {
         label: &str,
         alpha: f32,
     ) {
-        // The mouse graphic replaces the key image in exactly the same slot.
         if label == "RMB" {
             draw_mouse_button_icon(painter, cap, alpha);
             return;
         }
-        if let Some(tex) = self.image(painter.ctx(), root, label) {
+        if let Some(tex) = self.blank_key(painter.ctx(), root) {
+            // Its two ends as they are, and the middle as long as it must be.
             let side = cap.height() / KEY_IMAGE_BODY;
-            let target = Rect::from_center_size(cap.center(), vec2(side, side));
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            painter.image(tex.id(), target, uv, Color32::WHITE.gamma_multiply(alpha));
-            return;
+            let size = vec2(cap.width() + side - cap.height(), side);
+            let r = Rect::from_center_size(cap.center(), size);
+            let end = side * KEY_IMAGE_END;
+            let xs = [r.left(), r.left() + end, r.right() - end, r.right()];
+            let us = [0.0, KEY_IMAGE_END, 1.0 - KEY_IMAGE_END, 1.0];
+            for i in 0..3 {
+                painter.image(
+                    tex.id(),
+                    Rect::from_min_max(pos2(xs[i], r.top()), pos2(xs[i + 1], r.bottom())),
+                    Rect::from_min_max(pos2(us[i], 0.0), pos2(us[i + 1], 1.0)),
+                    Color32::WHITE.gamma_multiply(alpha),
+                );
+            }
         }
-        draw_drawn_keycap(painter, cap, label, alpha);
+        painter.text(
+            pos2(cap.center().x, cap.top() + cap.height() * KEY_LETTER),
+            Align2::CENTER_CENTER,
+            label,
+            keycap_font(cap.height()),
+            Color32::from_gray(242).gamma_multiply(alpha),
+        );
     }
 
     /// Draw the indicators over the Play view `rect` (`_draw_hud`'s key
@@ -286,7 +299,8 @@ impl KeyHud {
             .map_or(0.0, |t| (now - t).as_secs_f32().clamp(0.0, 0.25));
         self.drawn_at = Some(now);
         // `_key_prompt(msg, prompt_key)`.
-        match split_key_prompt(&self.message) {
+        let shown = self.prompt().map(|(k, a)| (k.to_string(), a.to_string()));
+        match shown {
             Some((key, action)) => {
                 let item = self.item.clone();
                 let same = self
@@ -325,7 +339,7 @@ impl KeyHud {
             self.draw_key_prompt(painter, rect, root, &p, alpha);
         }
         let has_message = !self.message.is_empty();
-        if has_message && split_key_prompt(&self.message).is_none() {
+        if has_message && self.prompt().is_none() {
             self.draw_message(painter, rect, root);
         }
         if let Some(since) = self.hint_since {
@@ -378,7 +392,7 @@ impl KeyHud {
         let font = msg_font();
         let m = font.metrics();
         let cap_h = (m.height() * 1.8).round();
-        let cap_w = self.keycap_width(painter, root, &p.key, cap_h);
+        let cap_w = keycap_width(painter, &p.key, cap_h);
         let space = (cap_h * 0.35).round();
         let text_w = if p.action.is_empty() {
             0.0
@@ -515,7 +529,7 @@ impl KeyHud {
         let n = pairs.len().min(widths.len());
         for (k, (key, word)) in pairs.iter().take(n).enumerate() {
             widths[k] = (
-                self.keycap_width(painter, root, key, cap_h),
+                keycap_width(painter, key, cap_h),
                 hud_text::advance(painter, font, word),
             );
         }
@@ -542,6 +556,18 @@ impl KeyHud {
             shadowed(painter, pos2(x, baseline), word, font, 1.0);
             x += word_w + gap;
         }
+    }
+}
+
+/// `_keycap_width(label, cap_h)`: a key's name widens it when it must.
+fn keycap_width(painter: &Painter, label: &str, cap_h: f32) -> f32 {
+    match label {
+        "RMB" => cap_h,
+        _ if label.eq_ignore_ascii_case("space") => (cap_h * SPACE_BAR).round(),
+        _ => match text_width(painter, label, keycap_font(cap_h)) {
+            w if w <= cap_h * 0.68 => cap_h,
+            w => w + (cap_h * 0.5).round(),
+        },
     }
 }
 
@@ -666,44 +692,6 @@ fn shadowed(painter: &Painter, at: egui::Pos2, text: &str, font: Font, alpha: f3
     );
 }
 
-/// `_draw_drawn_keycap`: a black key seen from above -- a soft shadow, a
-/// dark skirt, a lighter dished face inset from it, its legend in white.
-pub(crate) fn draw_drawn_keycap(painter: &Painter, cap: Rect, label: &str, alpha: f32) {
-    let fade = |c: Color32| c.gamma_multiply(alpha);
-    let h = cap.height();
-    painter.rect_filled(
-        cap.translate(vec2(1.5, 3.0)),
-        0.0,
-        fade(Color32::from_black_alpha(110)),
-    );
-    painter.rect_filled(cap, 0.0, fade(Color32::from_rgb(35, 35, 36)));
-    painter.rect_stroke(
-        cap,
-        0.0,
-        Stroke::new(1.0, fade(Color32::from_black_alpha(200))),
-        egui::StrokeKind::Inside,
-    );
-    let inset = h * 0.1;
-    let face = Rect::from_min_max(
-        pos2(cap.left() + inset, cap.top() + inset * 0.7),
-        pos2(cap.right() - inset, cap.bottom() - inset * 1.5),
-    );
-    painter.rect_filled(face, 0.0, fade(Color32::from_rgb(48, 48, 50)));
-    painter.rect_stroke(
-        face,
-        0.0,
-        Stroke::new(1.0, fade(Color32::from_rgba_unmultiplied(95, 95, 100, 160))),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        face.center(),
-        Align2::CENTER_CENTER,
-        label,
-        keycap_font(h),
-        fade(Color32::from_gray(242)),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +711,24 @@ mod tests {
         assert_eq!(split_key_prompt("Need [RMB]"), None);
     }
 
+    /// A key bound to use takes the mouse's place in every use prompt.
+    #[test]
+    fn a_bound_key_is_shown_for_use() {
+        let mut hud = KeyHud::default();
+        hud.read("[RMB] Pick up", None, None);
+        assert_eq!(hud.prompt(), Some(("RMB", "Pick up")));
+        for key in ["E", "F5", "Backspace", "Ctrl+Shift+K"] {
+            hud.name_use(Some(key));
+            hud.read("[RMB] Pick up", None, None);
+            assert_eq!(hud.prompt(), Some((key, "Pick up")));
+            hud.read("", None, Some("Use"));
+            assert_eq!(hud.prompt(), Some((key, "Use")));
+        }
+        hud.name_use(None);
+        hud.read("[RMB] Drop", None, None);
+        assert_eq!(hud.prompt(), Some(("RMB", "Drop")));
+    }
+
     /// `prompt_place`: top unless it says bottom or off.
     #[test]
     fn prompt_place_reads_the_setting() {
@@ -732,20 +738,29 @@ mod tests {
         assert_eq!(PromptPlace::parse(Some("sideways")), PromptPlace::Top);
     }
 
-    /// The keys Python ships pictures of are in the project's assets.
+    /// One blank key carries every name: there is no picture for each.
     #[test]
-    fn the_key_pictures_load() {
+    fn every_key_is_the_blank_one_with_its_name_on_it() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut assets = fio_sim::assets::Assets::new(&root);
-        for key in ["e", "esc", "f1", "f11", "f12"] {
-            let bytes = assets
-                .bytes(&format!("assets/editor/keys/{key}.png"))
-                .unwrap_or_else(|| panic!("{key}.png"));
-            assert!(
-                crate::settings_ui::png_rgba(&bytes).is_some(),
-                "{key}.png decodes"
-            );
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &root, 9.0);
+        let mut hud = KeyHud::default();
+        for (label, square) in [("E", true), ("F11", true), ("ESC", true), ("Space", false), ("Ctrl+K", false)] {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let w = keycap_width(ui.painter(), label, 40.0);
+                assert_eq!(w == 40.0, square, "{label} is {w} wide");
+                let cap = Rect::from_min_size(pos2(50.0, 50.0), vec2(w, 40.0));
+                hud.draw_keycap(ui.painter(), &root, cap, label, 1.0);
+            });
+            out.textures_delta.clear();
+            let written = out.shapes.iter().any(|s| match &s.shape {
+                egui::Shape::Text(t) => t.galley.text() == label,
+                _ => false,
+            });
+            assert!(written, "{label}");
         }
+        assert_eq!(hud.images.len(), 1, "one picture for all of them");
+        assert!(hud.images[BLANK_KEY].is_some(), "and it loads");
     }
 
     /// A tip names a key; anything else is refused.
@@ -778,5 +793,74 @@ mod tests {
             hud.tip_now(Instant::now()).is_none() && hud.tip.is_none(),
             "gone after six seconds"
         );
+    }
+}
+
+#[cfg(test)]
+mod zz_picture {
+    use super::*;
+    #[test]
+    fn zz_draw() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &root, 9.0);
+        let mut hud = KeyHud::default();
+        let (w, h) = (980usize, 420usize);
+        let mut tex: HashMap<egui::TextureId, egui::ColorImage> = HashMap::new();
+        let mut last = None;
+        for _ in 0..2 {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(w as f32, h as f32))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let p = ui.painter().clone();
+                let rows = [("RMB", "Pick up"), ("E", "Pick up"), ("F", "Open"), ("Space", "Use"), ("Shift", "Drop"), ("Backspace", "Use"), ("Ctrl+K", "Call lift"), ("F12", "Use")];
+                for (i, (k, a)) in rows.iter().enumerate() {
+                    let r = Rect::from_min_size(pos2((i % 2) as f32 * 490., (i / 2) as f32 * 100. - 50.), vec2(490., 125.));
+                    hud.draw_key_prompt(&p, r, &root, &Prompt { key: k.to_string(), action: a.to_string(), item: None }, 1.0);
+                }
+            });
+            for (id, all) in &out.textures_delta.set { for d in all.iter() {
+                let egui::ImageData::Color(img) = &d.image;
+                match d.pos {
+                    None => { tex.insert(*id, egui::ColorImage::clone(img)); }
+                    Some([x0, y0]) => { let t = tex.get_mut(id).unwrap(); for y in 0..img.size()[1] { for x in 0..img.size()[0] { let tw = t.size()[0]; let _ = tw; t[(x0 + x, y0 + y)] = img[(x, y)]; } } }
+                }
+            }
+            }
+            out.textures_delta.clear();
+            last = Some(ctx.tessellate(out.shapes, out.pixels_per_point));
+        }
+        println!("BLANK {:?} {:?}", hud.images.iter().map(|(k, v)| (k, v.as_ref().map(|t| t.id()))).collect::<Vec<_>>(), tex.iter().map(|(k, v)| (*k, v.size(), v.pixels().len())).collect::<Vec<_>>());
+        let mut px = vec![[70f32, 110., 90.]; w * h];
+        for c in last.unwrap() {
+            let egui::epaint::Primitive::Mesh(m) = c.primitive else { continue };
+            let t = &tex[&m.texture_id];
+            for i in m.indices.chunks(3) {
+                let v: Vec<_> = i.iter().map(|k| m.vertices[*k as usize]).collect();
+                let e = |a: egui::Pos2, b: egui::Pos2, x: f32, y: f32| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+                let area = e(v[0].pos, v[1].pos, v[2].pos.x, v[2].pos.y);
+                if area == 0. { continue; }
+                let lo = |f: fn(f32, f32) -> f32, g: fn(&egui::epaint::Vertex) -> f32| f(f(g(&v[0]), g(&v[1])), g(&v[2]));
+                let (x0, x1, y0, y1) = (lo(f32::min, |v| v.pos.x), lo(f32::max, |v| v.pos.x), lo(f32::min, |v| v.pos.y), lo(f32::max, |v| v.pos.y));
+                for y in y0.max(0.) as usize..(y1.ceil() as usize).min(h) { for x in x0.max(0.) as usize..(x1.ceil() as usize).min(w) {
+                    let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let b = [e(v[1].pos, v[2].pos, fx, fy) / area, e(v[2].pos, v[0].pos, fx, fy) / area, e(v[0].pos, v[1].pos, fx, fy) / area];
+                    if b.iter().any(|b| *b < 0.) || (b.contains(&0.) && area < 0.) { continue; }
+                    let mut uv = [0f32; 2]; let mut col = [0f32; 4];
+                    for k in 0..3 { uv[0] += v[k].uv.x * b[k]; uv[1] += v[k].uv.y * b[k]; for (n, c) in v[k].color.to_array().iter().enumerate() { col[n] += *c as f32 / 255. * b[k]; } }
+                    let (sx, sy) = (uv[0] * t.size()[0] as f32 - 0.5, uv[1] * t.size()[1] as f32 - 0.5);
+                    let mut s = [0f32; 4];
+                    for (ox, oy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (gx, gy) = (sx.floor() + ox as f32, sy.floor() + oy as f32);
+                        let wgt = (1. - (sx - gx).abs()) * (1. - (sy - gy).abs());
+                        let q = t[(gx.clamp(0., t.size()[0] as f32 - 1.) as usize, gy.clamp(0., t.size()[1] as f32 - 1.) as usize)].to_array();
+                        for n in 0..4 { s[n] += q[n] as f32 * wgt; }
+                    }
+                    let a = s[3] / 255. * col[3]; let p = &mut px[y * w + x];
+                    for n in 0..3 { p[n] = s[n] * col[n] + p[n] * (1. - a); }
+                } }
+            }
+        }
+        let bytes: Vec<u8> = px.iter().flatten().map(|c| c.clamp(0., 255.) as u8).collect();
+        std::fs::write("/tmp/claude-0/s/828829404930/scratchpad/keys/hud.rgb", bytes).unwrap();
     }
 }

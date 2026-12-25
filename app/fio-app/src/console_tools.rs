@@ -96,6 +96,16 @@ fn on_off(on: bool) -> &'static str {
     }
 }
 
+/// The key bound to `use`, for the prompts: not one the map gives its game,
+/// which gets there first.
+pub(crate) fn use_key<'a>(
+    binds: &'a [(String, String)],
+    game: &crate::game_input::GameInput,
+) -> Option<&'a str> {
+    let bound = binds.iter().find(|(k, c)| c.trim() == "use" && !game.takes(k));
+    bound.map(|(k, _)| k.as_str())
+}
+
 impl App {
     // -- missing ---------------------------------------------------------------
 
@@ -316,6 +326,23 @@ impl App {
         match self.tools.binds.iter_mut().find(|(k, _)| *k == key) {
             Some(b) => b.1 = command,
             None => self.tools.binds.push((key, command)),
+        }
+    }
+
+    /// `use`: for a key of the user's.
+    pub(crate) fn cmd_use(&mut self) {
+        match self.playing() {
+            true => self.press_use(),
+            false => self.log("Info", "use: only in Play"),
+        }
+    }
+
+    /// Play's use button: the right mouse button, or a key bound to `use`.
+    pub(crate) fn press_use(&mut self) {
+        if self.play_hud.state.level_complete.is_some() {
+            self.confirm_level_complete();
+        } else if !self.play_hud.state.dead || self.gui_play.points() {
+            self.gui_play.use_button();
         }
     }
 

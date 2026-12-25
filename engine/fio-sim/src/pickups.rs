@@ -959,6 +959,11 @@ impl Pickups {
                 return;
             }
             self.carry_in_view(cx, eye, forward);
+        } else if cx.parts.players.hud.may_hint_pick_up()
+            && (self.collectable_in_view(cx, eye, forward).is_some()
+                || self.carryable_in_view(cx, eye, forward).is_some())
+        {
+            cx.parts.players.hud.hint_pick_up();
         }
     }
 
@@ -991,8 +996,13 @@ impl Pickups {
         done
     }
 
-    /// `_collect_in_view(eye, forward)`.
-    fn collect_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) -> bool {
+    /// The nearest collectible in view that use collects.
+    fn collectable_in_view(
+        &mut self,
+        cx: &Cx<'_>,
+        eye: [f64; 3],
+        forward: [f64; 3],
+    ) -> Option<Handle> {
         let mut found = std::mem::take(&mut self.found);
         self.cells
             .within(eye[0], eye[2], DEFAULT_COLLECT_USE_REACH, &mut found);
@@ -1023,7 +1033,15 @@ impl Pickups {
             }
         }
         self.found = found;
-        let Some((best, _)) = best else { return false };
+        best.map(|b| b.0)
+    }
+
+    /// `_collect_in_view(eye, forward)`.
+    fn collect_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) -> bool {
+        let Some(best) = self.collectable_in_view(cx, eye, forward) else {
+            return false;
+        };
+        cx.parts.players.hud.hints_done |= Hint::PickUp as u8;
         let label = {
             let p = cx.props(best).expect("candidate");
             if p.get("collect_type").and_then(Value::as_str) == Some("item") {
@@ -1487,7 +1505,12 @@ impl Pickups {
 
     /// `_carry_in_view(eye, forward)`: the nearest carryable Prop in view,
     /// then the physics brushes (Rust-only), each as a Prop.
-    fn carry_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) {
+    fn carryable_in_view(
+        &mut self,
+        cx: &Cx<'_>,
+        eye: [f64; 3],
+        forward: [f64; 3],
+    ) -> Option<ObjectRef> {
         let mut found = std::mem::take(&mut self.found);
         self.cells
             .within(eye[0], eye[2], self.max_reach, &mut found);
@@ -1514,7 +1537,15 @@ impl Pickups {
             }
         }
         self.found = found;
-        let Some((best, _)) = best else { return };
+        best.map(|b| b.0)
+    }
+
+    /// What is in view taken into the hands.
+    fn carry_in_view(&mut self, cx: &mut Cx<'_>, eye: [f64; 3], forward: [f64; 3]) {
+        let Some(best) = self.carryable_in_view(cx, eye, forward) else {
+            return;
+        };
+        cx.parts.players.hud.hints_done |= Hint::PickUp as u8;
         cx.parts.players.hands.held = Some(best);
         let yaw = cx.parts.players.body.angle;
         cx.parts.players.hands.held_stuck = 0.0;
@@ -2776,6 +2807,14 @@ mod tests {
             step(&mut s, &mut w, false);
         }
         let h = w.things.handle(1);
+        // In view it says how to take it; looked away from, nothing.
+        assert_eq!(s.players.hud.hud_message, "[RMB] Pick up");
+        s.players.body.angle += 2.0;
+        step(&mut s, &mut w, false);
+        assert_eq!(s.players.hud.hud_message, "");
+        s.players.body.angle -= 2.0;
+        step(&mut s, &mut w, false);
+        assert_eq!(s.players.hud.hud_message, "[RMB] Pick up");
         step(&mut s, &mut w, true);
         assert_eq!(s.players.hands.held_thing(), Some(h));
         assert_eq!(

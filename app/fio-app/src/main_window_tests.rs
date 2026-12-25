@@ -152,9 +152,19 @@ fn selecting_in_a_2d_view_brings_the_properties_up() {
 #[test]
 fn the_layout_keys_are_the_settings_own() {
     let w = Window::new("keys");
-    let rows = crate::ui::menus::key_rows(&w.app.ui.settings.prefs);
+    let rows = crate::ui::menus::key_rows(&w.app.ui.settings.prefs, &[]);
     let key = |what: &str| rows.iter().find(|r| r.2 == what).map(|r| r.1.as_str());
     assert_eq!((key("Restore Layout"), key("Save Layout")), (Some("Ctrl+Alt+L"), Some("Ctrl+Shift+S")));
+    // A key bound to use is named with the mouse button it stands beside.
+    let bound = |binds: &[(&str, &str)]| {
+        let binds: Vec<_> = binds.iter().map(|(k, c)| (k.to_string(), c.to_string())).collect();
+        let rows = crate::ui::menus::key_rows(&w.app.ui.settings.prefs, &binds);
+        let of = |what: &str| rows.iter().filter(|r| r.2.starts_with(what)).map(|r| r.1.clone()).collect::<Vec<_>>();
+        (of("Use, open"), of("Console command"))
+    };
+    assert_eq!(bound(&[]), (vec!["Right click, in Play".into()], vec![]));
+    let some = bound(&[("E", "use"), ("F6", "saves")]);
+    assert_eq!(some, (vec!["E / Right click, in Play".into()], vec!["F6".into()]));
 }
 
 /// The console pinned: under the game in Play, which has less room; it is

@@ -595,7 +595,7 @@ fn who_stands_on_a_ceiling_aims_and_uses_as_they_see() {
         "the frame matters here"
     );
     run(&mut s, &mut w, 1);
-    assert_eq!(s.players[1].hud.hud_message, "[E] Press");
+    assert_eq!(s.players[1].hud.hud_message, "[RMB] Press");
     s.set_input(1, does(&[Action::Use]));
     run(&mut s, &mut w, 70);
     assert_ne!(door(&s), was, "the button was used");
