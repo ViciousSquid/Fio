@@ -51,6 +51,10 @@ pub struct World {
     /// Big World is switched off (Plugins menu), for the Play that starts
     /// next: the whole map is active.
     pub streaming_off: bool,
+    /// The Play that starts next files a light volume in the one cell of its
+    /// middle, as Python does, and not in every cell its box reaches
+    /// (`fio_sim::streaming`): for a Play held against Python's recordings.
+    pub light_volumes_as_python: bool,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Bumped whenever a thing is added or removed. A count of things cannot

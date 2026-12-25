@@ -50,6 +50,9 @@ pub struct Models {
     /// what is within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
     places: Vec<[f32; 4]>,
+    /// Where the lamps' maps have each instance: its place when it last
+    /// went further than [`STILL`], or turned.
+    lamp_places: Vec<[f32; 4]>,
     near: Near,
     /// Instances moved, for the sun's map: where they were and are, each
     /// with a version ([`ScenePass::sun_casters_moved`]).
@@ -372,6 +375,7 @@ impl Models {
             far: Vec::new(),
             balls: Vec::new(),
             places: Vec::new(),
+            lamp_places: Vec::new(),
             near: Near::default(),
             sun: ChangeLog::default(),
             lamps: ChangeLog::default(),
@@ -411,9 +415,16 @@ impl Models {
         let turned = std::mem::replace(&mut self.turns[i], turn) != turn;
         for sphere in [was, now] {
             self.sun.note(sphere.map(f32::to_bits));
-            if turned || was != now {
+        }
+        // A body that rests is never quite still: the lamps hear of it when
+        // it has gone further than a shadow shows.
+        let known = self.lamp_places[i];
+        let gone = (0..3).map(|k| (now[k] - known[k]).powi(2)).sum::<f32>();
+        if turned || gone > STILL * STILL || now[3] != known[3] {
+            for sphere in [known, now] {
                 self.lamps.note(sphere.map(f32::to_bits));
             }
+            self.lamp_places[i] = now;
         }
     }
 
@@ -710,6 +721,8 @@ impl ScenePass for Models {
             self.kinds.resize(models.instances.len(), Kind::default());
             self.places.clear();
             self.places.resize(models.instances.len(), [0.0; 4]);
+            self.lamp_places.clear();
+            self.lamp_places.resize(models.instances.len(), [0.0; 4]);
             self.turns.clear();
             self.turns.resize(models.instances.len(), 0);
             for i in 0..models.instances.len() {
@@ -733,6 +746,7 @@ impl ScenePass for Models {
                 self.runs.clone_from(&models.runs);
                 self.kinds.resize(models.instances.len(), Kind::default());
                 self.places.resize(models.instances.len(), [0.0; 4]);
+                self.lamp_places.resize(models.instances.len(), [0.0; 4]);
                 self.turns.resize(models.instances.len(), 0);
                 // (What left a run casts no more, and is in no list.)
                 self.sun.all();
@@ -876,7 +890,7 @@ impl ScenePass for Models {
 
     /// Every instance in the lamp's reach of the runs that cast: not a fading
     /// row's, nor the editor's own models'.
-    fn lamp_casters(&self, at: [f32; 3], far: f32, out: &mut Vec<LampCaster>) {
+    fn lamp_casters(&self, at: [f32; 3], far: f32, texel: f32, out: &mut Vec<LampCaster>) {
         for (r, run) in self.runs.iter().enumerate() {
             let mesh = self.meshes.get(run.model as usize);
             if run.class != fio_app::models::OPAQUE
@@ -886,8 +900,8 @@ impl ScenePass for Models {
                 continue;
             }
             for i in run.instances.clone() {
-                let place = self.places[i as usize];
-                if within(place, at, far) {
+                let place = self.lamp_places[i as usize];
+                if within(place, at, far) && !speck(place, at, texel) {
                     out.push(LampCaster {
                         model: run.model,
                         place: place.map(f32::to_bits),
@@ -976,6 +990,17 @@ fn within([x, y, z, r]: [f32; 4], at: [f32; 3], far: f32) -> bool {
     let d = [x - at[0], y - at[1], z - at[2]];
     r > 0.0 && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < (far + r) * (far + r)
 }
+
+/// Whether a ball is under a texel across in the map of a lamp at `at`.
+fn speck([x, y, z, r]: [f32; 4], at: [f32; 3], texel: f32) -> bool {
+    let d = [x - at[0], y - at[1], z - at[2]];
+    let away = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    2.0 * r < away * texel
+}
+
+/// How far a model may go, in world units, before the lamps' maps are told:
+/// a body at rest moves by thousandths of a unit each tick.
+const STILL: f32 = 0.05;
 
 /// A thing smaller than this (its ball's radius) keeps its shadow in the
 /// lamps' maps as it turns where it stands: a tape reel or a clock's hand

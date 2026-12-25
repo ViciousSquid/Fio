@@ -454,6 +454,78 @@ impl SlotOwners {
     }
 }
 
+/// The part of a face's map a box can show in: `[x0, y0, x1, y1]` in texels
+/// from the top left of a map `size` wide, two texels wider each way than its
+/// corners fall, by the face's own matrix ([`face_view_proj`]). All of the
+/// face when a corner is beside or behind the light; `None` when the box is
+/// wholly behind it or beside the face.
+pub fn face_rect(
+    (lo, hi): &([f32; 3], [f32; 3]),
+    l: [f32; 3],
+    far: f32,
+    face: usize,
+    size: u32,
+) -> Option<[u32; 4]> {
+    let m = face_view_proj(l, far, face);
+    let clip = |p: [f32; 3], r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+    let (mut ahead, mut beside) = (0, false);
+    for i in 0..8 {
+        let p = [0, 1, 2].map(|a| if i >> a & 1 == 0 { lo[a] } else { hi[a] });
+        let w = clip(p, 3);
+        // (A hundredth of a unit from the light's own plane is beside it.)
+        if w <= 0.01 {
+            beside = true;
+            continue;
+        }
+        ahead += 1;
+        for k in 0..2 {
+            let v = clip(p, k) / w;
+            low[k] = low[k].min(v);
+            high[k] = high[k].max(v);
+        }
+    }
+    if ahead == 0 {
+        return None;
+    }
+    if beside {
+        return Some([0, 0, size, size]);
+    }
+    let n = size as f32;
+    // Clip space runs up, a map's rows down.
+    let px = |v: f32| (v * 0.5 + 0.5) * n;
+    let py = |v: f32| (0.5 - v * 0.5) * n;
+    let edge = |v: f32, pad: f32| (v + pad).clamp(0.0, n);
+    let (x0, x1) = (
+        edge(px(low[0]).floor(), -2.0),
+        edge(px(high[0]).ceil(), 2.0),
+    );
+    let (y0, y1) = (
+        edge(py(high[1]).floor(), -2.0),
+        edge(py(low[1]).ceil(), 2.0),
+    );
+    (x0 < x1 && y0 < y1).then_some([x0 as u32, y0 as u32, x1 as u32, y1 as u32])
+}
+
+/// Whether what the face of a light at `l` reaching `far` lights may be
+/// within `reach` of `eye`: its 90-degree pyramid, and the light's reach,
+/// against the ball round the eye. Never no for what is; sometimes yes for
+/// what is not (beside the pyramid's edges).
+pub fn face_near(l: [f32; 3], far: f32, face: usize, eye: [f64; 3], reach: f64) -> bool {
+    let c = [0, 1, 2].map(|a| eye[a] - f64::from(l[a]));
+    let away = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+    if away > f64::from(far) + reach {
+        return false;
+    }
+    let axis = face / 2;
+    let along = if face % 2 == 0 { c[axis] } else { -c[axis] };
+    // Inside each of the four sides, or no further out than the reach.
+    let out = reach * std::f64::consts::SQRT_2;
+    [(axis + 1) % 3, (axis + 2) % 3]
+        .iter()
+        .all(|&b| along - c[b].abs() >= -out)
+}
+
 /// `_cube_faces_touched`: the cube faces (+X, -X, +Y, -Y, +Z, -Z) of the
 /// map of a light at `l` reaching `far` that any of `boxes` (world bounds,
 /// low and high) reaches. A face sees the 90-degree pyramid about its
@@ -915,6 +987,18 @@ impl Drawn {
     /// of the light, left it or changed in it. Returns the faces they reach,
     /// to be drawn again.
     pub fn follow(&mut self, pool: &CasterPool, moved: &[Moved], l: &ShadowLight) -> [bool; 6] {
+        let boxes = self.follow_boxes(pool, moved, l);
+        faces_touched(&boxes, l.pos.map(f64::from), l.far() as f64)
+    }
+
+    /// [`Drawn::follow`], giving the bounds of what came, went or changed
+    /// (where it was and where it is): the parts of the map to draw again.
+    pub fn follow_boxes(
+        &mut self,
+        pool: &CasterPool,
+        moved: &[Moved],
+        l: &ShadowLight,
+    ) -> Vec<([f32; 3], [f32; 3])> {
         let at = l.pos.map(f64::from);
         let mut boxes = Vec::new();
         pool.looked.set(pool.looked.get() + moved.len());
@@ -943,7 +1027,7 @@ impl Drawn {
                 _ => {}
             }
         }
-        faces_touched(&boxes, at, l.far() as f64)
+        boxes
     }
 
     pub fn of(pool: &CasterPool, l: &ShadowLight, size: u32, keys: &[CasterKey]) -> Drawn {
@@ -1424,5 +1508,48 @@ mod tests {
         assert_eq!(held.looked, 0, "still");
         held.update(&lights, 2, [6000.0 - 3.0, 50.0, 2001.0]);
         assert_eq!(held.looked, 200, "the lights changed");
+    }
+
+    #[test]
+    fn a_box_shows_in_the_part_of_the_face_it_is_seen_in() {
+        let (l, far, size) = ([0.0f32; 3], 1000.0, 1024);
+        // Ten units wide, 100 along +X: its near corners are 5 in 95 from the
+        // middle, 27 texels of the 512 to the edge, and 2 more.
+        let b = ([95.0, -5.0, -5.0], [105.0, 5.0, 5.0]);
+        assert_eq!(face_rect(&b, l, far, 0, size), Some([483, 483, 541, 541]));
+        // Behind the face that looks the other way, and out of the face's
+        // sight when it stands off to the side.
+        assert_eq!(face_rect(&b, l, far, 1, size), None);
+        let aside = ([95.0, -5.0, 300.0], [105.0, 5.0, 310.0]);
+        assert_eq!(face_rect(&aside, l, far, 0, size), None);
+        // One that the light is in, or beside: all of the face.
+        let about = ([-5.0, -5.0, -5.0], [50.0, 5.0, 5.0]);
+        assert_eq!(face_rect(&about, l, far, 0, size), Some([0, 0, size, size]));
+        // Up the map is down the face: one above the middle is in its top half.
+        let above = ([95.0, 40.0, -5.0], [105.0, 50.0, 5.0]);
+        let [x0, y0, x1, y1] = face_rect(&above, l, far, 0, size).unwrap();
+        assert!(
+            x0 < 512 && x1 > 512 && (y1 < 512 || y0 > 512),
+            "{:?}",
+            [x0, y0, x1, y1]
+        );
+    }
+
+    #[test]
+    fn a_face_is_near_an_eye_its_light_can_reach() {
+        let (l, far) = ([0.0f32; 3], 1000.0);
+        let near = |eye, reach| {
+            (0..6)
+                .filter(|&f| face_near(l, far, f, eye, reach))
+                .collect::<Vec<_>>()
+        };
+        // Along +X, well inside its pyramid: that face alone.
+        assert_eq!(near([500.0, 0.0, 0.0], 100.0), [0]);
+        // Between +X and +Z: both; and all six round the light itself.
+        assert_eq!(near([400.0, 0.0, 400.0], 50.0), [0, 4]);
+        assert_eq!(near([10.0, 0.0, 0.0], 100.0), [0, 1, 2, 3, 4, 5]);
+        // Past the light's reach and the eye's together: none.
+        assert!(near([1200.0, 0.0, 0.0], 100.0).is_empty());
+        assert_eq!(near([1050.0, 0.0, 0.0], 100.0), [0]);
     }
 }
