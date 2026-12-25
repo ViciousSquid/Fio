@@ -356,8 +356,9 @@ fn every_declared_input_has_exactly_one_implementation() {
     // register_all_input_handlers registers 211 (type, input) pairs, counted
     // by hand from editor/io_handlers.py (the banner's "Registered N input
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
-    // TakeItem and CheckItem, and a section's three.
-    assert_eq!(io.handler_count(), 211 + 5 + 3);
+    // TakeItem and CheckItem, a section's three, and a portal's four for its
+    // light (RimLightOn / Off, LightThroughOn / Off).
+    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4);
 }
 
 #[test]

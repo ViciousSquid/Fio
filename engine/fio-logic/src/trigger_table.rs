@@ -3,6 +3,11 @@
 //! ([`TriggerHost::changed_brushes`]). A poll compares numbers; the record is
 //! read again only for a trigger that somebody has set off.
 //!
+//! Nor is the list walked: every trigger lies in the lane of the scheduler's
+//! steps it is due in (every one, each second or each fourth, for 0.25, 0.5
+//! and 1.0 s), and a step takes the lanes whose turn it is. What the journal
+//! names changes lanes; nothing else does.
+//!
 //! What a trigger remembers (how far its poll has got, whose use key it has
 //! seen) is kept by key, not by row: a key outlives a rebuilt list, and two
 //! brushes of one key share it.
@@ -16,6 +21,7 @@ use crate::pystr::py_str;
 use crate::triggers::{
     parse_actor_filters, trigger_activation, trigger_damage, trigger_is_once,
     trigger_poll_interval, truthy, use_radius, TriggerHost, TriggerKey, DEFAULT_USE_LABEL,
+    TRIGGER_POLL_EPSILON, TRIGGER_POLL_TICK,
 };
 
 /// What a trigger's record says, and where it is.
@@ -147,7 +153,12 @@ pub(crate) struct Slot {
     pub key: TriggerKey,
     /// The first trigger of that key; `None` for one that is not in the list.
     pub brush: Option<EntityRef>,
-    /// To be polled now.
+    /// The first row of that key.
+    pub first: u32,
+    /// Several triggers have it, and move its poll on together.
+    pub shared: bool,
+    lane: Option<Lane>,
+    /// To be polled now (of a shared one).
     pub due: bool,
     /// How far its poll has got, in seconds, after the number of its turn to
     /// be written in a save.
@@ -163,7 +174,76 @@ struct Seen {
     generation: u64,
 }
 
+/// The steps a trigger is due in: each `every`-th, counted from `zero`, where
+/// its time was nothing. It has been laid there at step `at`.
+#[derive(Copy, Clone, Debug)]
+struct Lane {
+    at: i64,
+    zero: i64,
+    every: i64,
+}
+
+impl Lane {
+    /// Which of [`Table::lanes`] it is.
+    fn index(&self) -> usize {
+        (self.every - 1 + self.zero.rem_euclid(self.every)) as usize
+    }
+
+    /// How many steps it has waited at step `now`.
+    fn waited(&self, now: i64) -> i64 {
+        let all = now - self.zero;
+        if now == self.at {
+            all
+        } else {
+            all % self.every
+        }
+    }
+}
+
+/// How many steps of the scheduler an interval is: 1, 2 or 4.
+fn steps_of(interval: f64) -> i64 {
+    ((interval / TRIGGER_POLL_TICK).round_ties_even() as i64).max(1)
+}
+
+/// `row` in the sorted `list`, or not.
+fn put(list: &mut Vec<u32>, row: u32, there: bool) {
+    match (list.binary_search(&row), there) {
+        (Err(at), true) => list.insert(at, row),
+        (Ok(at), false) => _ = list.remove(at),
+        _ => {}
+    }
+}
+
+/// Use triggers a player may come to be in reach of before it is `MARGIN`
+/// from `at`.
+#[derive(Clone, Debug)]
+struct Near {
+    player: u32,
+    at: [f64; 3],
+    rows: Vec<u32>,
+}
+const MARGIN: f64 = 256.0;
+
+/// The longest interval, in steps.
+pub(crate) const LONGEST: i64 = 4;
+
 impl Slot {
+    /// How long its poll has waited at `step`.
+    fn waited(&self, step: i64) -> Option<f64> {
+        let (_, waited) = self.poll?;
+        Some(match self.lane {
+            Some(lane) => lane.waited(step) as f64 * TRIGGER_POLL_TICK,
+            None => waited,
+        })
+    }
+
+    fn leave(&mut self, step: i64) {
+        if let (Some(waited), Some((_, was))) = (self.waited(step), &mut self.poll) {
+            *was = waited;
+        }
+        self.lane = None;
+    }
+
     /// `generation` of `player` is seen; the last one seen before, if any.
     pub fn sees(&mut self, turns: &mut u64, player: u32, generation: u64) -> Option<u64> {
         if let Some(s) = self.seen.iter_mut().find(|s| s.player == player) {
@@ -186,6 +266,23 @@ pub(crate) struct Table {
     /// Those a player may use now, by row.
     pub uses: Vec<u32>,
     pub slots: Vec<Slot>,
+    /// How many steps the scheduler has made.
+    step: i64,
+    /// The rows by when they are due: at every step; at the even and at the
+    /// odd ones; at each fourth, four times. Each in level order.
+    lanes: [Vec<u32>; 7],
+    /// Due at the next step, out of their lanes' turn.
+    late: Vec<u32>,
+    /// The rows of the keys that several have: moved on one by one.
+    shared: Vec<u32>,
+    /// Every row has its place in one of these.
+    laid: bool,
+    /// Those to be polled now, in level order (given and taken).
+    pub due: Vec<u32>,
+    /// The steps in which a trigger may still see a press of the use key, or
+    /// a player, that it has not: the longest interval after the last one.
+    pub unseen: i64,
+    near: Vec<Near>,
     /// The last number given out for the order of a save.
     pub turns: u64,
     by_key: HashMap<TriggerKey, u32>,
@@ -205,7 +302,12 @@ impl Table {
         self.clear();
         for (key, brush) in triggers {
             let slot = self.slot(&key);
-            self.slots[slot as usize].brush.get_or_insert(brush);
+            let row = self.rows.len() as u32;
+            let s = &mut self.slots[slot as usize];
+            match s.brush {
+                Some(_) => s.shared = true,
+                None => (s.brush, s.first) = (Some(brush), row),
+            }
             self.by_brush.entry(brush).or_insert(self.rows.len() as u32);
             self.rows.push(Row {
                 slot,
@@ -219,13 +321,15 @@ impl Table {
     }
 
     pub fn clear(&mut self) {
+        self.unlay();
+        self.near.clear();
         self.rows.clear();
         self.uses.clear();
         self.by_brush.clear();
         self.unread.clear();
         self.stale = false;
         for s in &mut self.slots {
-            s.brush = None;
+            (s.brush, s.shared) = (None, false);
         }
     }
 
@@ -239,6 +343,9 @@ impl Table {
         self.slots.push(Slot {
             key: key.clone(),
             brush: None,
+            first: 0,
+            shared: false,
+            lane: None,
             due: false,
             poll: None,
             seen: Vec::new(),
@@ -294,23 +401,34 @@ impl Table {
     /// The rows as their records are now.
     pub fn refresh<H: TriggerHost>(&mut self, host: &mut H) {
         self.note(host);
+        let used = |row: &Row| row.rule.on && row.rule.uses && row.rule.mask & 1 != 0;
+        if self.all_unread || !self.unread.is_empty() {
+            self.unseen = LONGEST;
+            self.near.clear();
+        }
         if self.all_unread {
-            for row in &mut self.rows {
+            self.unlay();
+            self.uses.clear();
+            for (r, row) in self.rows.iter_mut().enumerate() {
                 row.read(host);
+                if used(row) {
+                    self.uses.push(r as u32);
+                }
+            }
+            self.all_unread = false;
+            self.unread.clear();
+        }
+        let mut unread = std::mem::take(&mut self.unread);
+        for r in unread.drain(..) {
+            let row = &mut self.rows[r as usize];
+            let was = steps_of(row.rule.interval);
+            row.read(host);
+            put(&mut self.uses, r, used(row));
+            if self.laid && steps_of(row.rule.interval) != was {
+                self.change_lanes(r);
             }
         }
-        for &r in &self.unread {
-            self.rows[r as usize].read(host);
-        }
-        if self.all_unread || !self.unread.is_empty() {
-            self.uses.clear();
-            let used = |row: &Row| row.rule.on && row.rule.uses && row.rule.mask & 1 != 0;
-            let rows = self.rows.iter().enumerate();
-            self.uses
-                .extend(rows.filter(|(_, row)| used(row)).map(|(r, _)| r as u32));
-        }
-        self.all_unread = false;
-        self.unread.clear();
+        self.unread = unread;
         #[cfg(debug_assertions)]
         fio_prof::tally::aside(|| {
             for row in &self.rows {
@@ -331,43 +449,163 @@ impl Table {
 
     // -- the polls ---------------------------------------------------------
 
-    /// One step of the scheduler: the triggers whose turn has come are due.
-    /// `told` is given the key of each. Whether there are any.
-    pub fn advance(&mut self, tick: f64, epsilon: f64, mut told: impl FnMut(&TriggerKey)) -> bool {
-        let mut any = false;
-        fio_prof::tally::rows(self.rows.len());
-        for (r, row) in self.rows.iter().enumerate() {
-            let slot = &mut self.slots[row.slot as usize];
-            let interval = row.rule.interval;
-            let (turn, mut elapsed) = slot.poll.unwrap_or_else(|| {
-                // Spread over the interval.
-                let steps = ((interval / tick).round_ties_even() as i64).max(1);
-                self.turns += 1;
-                (self.turns, (r as i64 % steps) as f64 * tick)
-            });
-            elapsed += tick;
-            if elapsed + epsilon >= interval {
-                (slot.due, any) = (true, true);
-                told(&slot.key);
-                elapsed %= interval;
-            }
-            slot.poll = Some((turn, elapsed));
+    /// Every row out of its lane; the keys remember how long they have waited.
+    fn unlay(&mut self) {
+        for s in &mut self.slots {
+            s.leave(self.step);
         }
-        any
+        self.lanes.iter_mut().for_each(Vec::clear);
+        self.late.clear();
+        self.shared.clear();
+        self.laid = false;
     }
 
-    pub fn none_due(&mut self) {
-        for s in &mut self.slots {
-            s.due = false;
+    /// Every row into its lane.
+    fn lay(&mut self) {
+        self.unlay();
+        self.unseen = LONGEST;
+        for r in 0..self.rows.len() as u32 {
+            let row = &self.rows[r as usize];
+            let slot = &mut self.slots[row.slot as usize];
+            if slot.poll.is_none() {
+                // Spread over the interval.
+                self.turns += 1;
+                let steps = steps_of(row.rule.interval);
+                slot.poll = Some((self.turns, (r as i64 % steps) as f64 * TRIGGER_POLL_TICK));
+            }
+            if slot.shared {
+                self.shared.push(r);
+            } else {
+                self.enter_lane(r);
+            }
         }
+        self.laid = true;
+    }
+
+    /// Into the lane of its interval, with the time it has waited.
+    fn enter_lane(&mut self, r: u32) {
+        let row = &self.rows[r as usize];
+        let slot = &mut self.slots[row.slot as usize];
+        let waited = slot.poll.map_or(0.0, |p| p.1);
+        let waited = ((waited + TRIGGER_POLL_EPSILON) / TRIGGER_POLL_TICK).floor();
+        let lane = Lane {
+            at: self.step,
+            zero: self.step - (waited as i64).max(0),
+            every: steps_of(row.rule.interval),
+        };
+        slot.lane = Some(lane);
+        put(&mut self.lanes[lane.index()], r, true);
+        // It has waited as long as it is to wait now, and longer.
+        let next = self.step + 1 - lane.zero;
+        if next > lane.every && next % lane.every != 0 {
+            put(&mut self.late, r, true);
+        }
+    }
+
+    /// Its interval is another now.
+    fn change_lanes(&mut self, r: u32) {
+        let slot = &mut self.slots[self.rows[r as usize].slot as usize];
+        if let Some(lane) = slot.lane {
+            slot.leave(self.step);
+            put(&mut self.lanes[lane.index()], r, false);
+            put(&mut self.late, r, false);
+            self.enter_lane(r);
+        }
+    }
+
+    /// One step of the scheduler: the triggers whose turn has come are `due`.
+    /// `told` is given the key of each. Whether there are any.
+    pub fn advance(&mut self, mut told: Option<&mut Vec<TriggerKey>>) -> bool {
+        if !self.laid {
+            self.lay();
+        }
+        self.step += 1;
+        self.unseen -= 1;
+        self.due.clear();
+        let (half, one) = (self.step.rem_euclid(2), self.step.rem_euclid(4));
+        for lane in [0, 1 + half as usize, 3 + one as usize] {
+            self.due.extend_from_slice(&self.lanes[lane]);
+        }
+        self.due.append(&mut self.late);
+        let mut once_more = Vec::new();
+        for &r in &self.shared {
+            let row = &self.rows[r as usize];
+            let slot = &mut self.slots[row.slot as usize];
+            let Some((_, waited)) = &mut slot.poll else {
+                continue;
+            };
+            *waited += TRIGGER_POLL_TICK;
+            if *waited + TRIGGER_POLL_EPSILON >= row.rule.interval {
+                *waited %= row.rule.interval;
+                slot.due = true;
+                once_more.push(r);
+            }
+        }
+        if !once_more.is_empty() {
+            let slot_of = |r: u32| self.rows[r as usize].slot as usize;
+            let theirs = self.shared.iter().filter(|&&r| self.slots[slot_of(r)].due);
+            self.due.extend(theirs);
+            for &r in &once_more {
+                self.slots[slot_of(r)].due = false;
+            }
+        }
+        self.due.sort_unstable();
+        fio_prof::tally::rows(self.due.len() + self.shared.len());
+        if let Some(told) = &mut told {
+            for r in &self.due {
+                let slot = &self.slots[self.rows[*r as usize].slot as usize];
+                if !slot.shared || once_more.contains(r) {
+                    told.push(slot.key.clone());
+                }
+            }
+        }
+        !self.due.is_empty()
     }
 
     /// Every poll and key press forgotten.
     pub fn forget(&mut self) {
+        self.unlay();
         for s in &mut self.slots {
             s.poll = None;
             s.seen.clear();
         }
+    }
+
+    /// The use triggers that player may be in reach of at `at`, in level
+    /// order: looked for again when it has gone some way or a trigger has
+    /// changed.
+    pub fn find_near(&mut self, player: u32, at: [f64; 3]) {
+        let far = |from: [f64; 3]| (0..3).any(|i| !((at[i] - from[i]).abs() <= MARGIN));
+        let found = self.near.iter().position(|n| n.player == player);
+        if found.is_some_and(|place| !far(self.near[place].at)) {
+            return;
+        }
+        fio_prof::tally::rows(self.uses.len());
+        let reach = |&r: &u32| {
+            let rule = &self.rows[r as usize].rule;
+            let room = rule.radius + MARGIN + 1.0;
+            rule.moves || (0..3).all(|i| !((at[i] - rule.centre[i]).abs() > room))
+        };
+        let rows = self.uses.iter().copied().filter(reach).collect();
+        let near = Near { player, at, rows };
+        match found {
+            Some(place) => self.near[place] = near,
+            None => self.near.push(near),
+        }
+    }
+
+    /// What [`Table::find_near`] found.
+    pub fn near_rows(&self, player: u32) -> &[u32] {
+        let theirs = self.near.iter().find(|n| n.player == player);
+        theirs.map_or(&[], |n| &n.rows)
+    }
+
+    /// The first row of that key, if it is one of the rows `due`.
+    pub fn is_among(&self, slot: u32, due: &[u32]) -> Option<u32> {
+        let slot = &self.slots[slot as usize];
+        slot.brush?;
+        due.binary_search(&slot.first).ok()?;
+        Some(slot.first)
     }
 
     // -- a save ------------------------------------------------------------
@@ -376,11 +614,12 @@ impl Table {
     pub fn polls(&self) -> Vec<(TriggerKey, f64)> {
         let mut polls: Vec<_> = self.slots.iter().filter(|s| s.poll.is_some()).collect();
         polls.sort_by_key(|s| s.poll.map(|p| p.0));
-        let of = |s: &Slot| Some((s.key.clone(), s.poll?.1));
+        let of = |s: &Slot| Some((s.key.clone(), s.waited(self.step)?));
         polls.into_iter().filter_map(of).collect()
     }
 
     pub fn restore_polls(&mut self, polls: Vec<(TriggerKey, f64)>) {
+        self.unlay();
         for s in &mut self.slots {
             s.poll = None;
         }
@@ -404,6 +643,7 @@ impl Table {
     }
 
     pub fn restore_seen(&mut self, seen: impl IntoIterator<Item = ((TriggerKey, u32), u64)>) {
+        self.unseen = LONGEST;
         for s in &mut self.slots {
             s.seen.clear();
         }

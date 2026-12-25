@@ -34,7 +34,7 @@ use fio_json::{Map, Value};
 
 use crate::manager::{EntityRef, IoHost, IoManager};
 use crate::pystr::{py_float_of, py_int_of, py_lower, py_str, py_strip, PyInt};
-use crate::trigger_table::{Rule, Slot, Table};
+use crate::trigger_table::{Rule, Slot, Table, LONGEST};
 
 /// How a trigger is keyed: its `id`, else its place in the brush list (as
 /// in the Python, an integer id stays an integer).
@@ -283,24 +283,32 @@ pub enum TriggerEvent {
     },
 }
 
-/// A box that everything looked for is in: the triggers' who look for it.
-#[derive(Copy, Clone, Debug)]
-pub struct Reach([f32; 6]);
+/// Where the triggers of a poll are: what is in none of them need not be
+/// told of. Their boxes by increasing low x, each with the furthest high x of
+/// it and those before it.
+#[derive(Clone, Debug, Default)]
+pub struct Reach {
+    boxes: Vec<([f32; 6], f32)>,
+}
 
 impl Reach {
-    fn none() -> Reach {
-        let (lo, hi) = (f32::INFINITY, f32::NEG_INFINITY);
-        Reach([lo, lo, lo, hi, hi, hi])
-    }
-    fn and(&mut self, bounds: &[f32; 6]) {
-        for i in 0..3 {
-            self.0[i] = self.0[i].min(bounds[i]);
-            self.0[i + 3] = self.0[i + 3].max(bounds[i + 3]);
+    fn of(bounds: impl Iterator<Item = [f32; 6]>) -> Reach {
+        let mut boxes: Vec<_> = bounds.map(|b| (b, b[3])).collect();
+        boxes.sort_unstable_by(|(a, _), (b, _)| a[0].total_cmp(&b[0]));
+        let mut furthest = f32::NEG_INFINITY;
+        for (b, far) in &mut boxes {
+            furthest = furthest.max(b[3]);
+            *far = furthest;
         }
+        Reach { boxes }
     }
     /// The overlap test of a poll: in `f32`, the bounds included.
     pub fn has(&self, pos: [f64; 3]) -> bool {
-        inside(&self.0, pos.map(|x| x as f32))
+        let p = pos.map(|x| x as f32);
+        let before = self.boxes.partition_point(|(b, _)| b[0] <= p[0]);
+        let near = self.boxes[..before].iter().rev();
+        let mut near = near.take_while(|(_, far)| *far >= p[0]);
+        near.any(|(b, _)| inside(b, p))
     }
 }
 
@@ -398,6 +406,8 @@ pub struct TriggerRuntime {
     table: Table,
     /// The players' ids (kept for its room).
     ids: Vec<u32>,
+    /// They, a tick ago.
+    ids_were: Vec<u32>,
     /// When `Some`, every scheduled poll's due set is appended (for tests and
     /// profiling: what `_poll_triggers` was asked to sample).
     pub poll_history: Option<Vec<Vec<TriggerKey>>>,
@@ -419,6 +429,7 @@ impl TriggerRuntime {
         get_kv(&self.use_generation, &id).copied().unwrap_or(0)
     }
     fn pressed_use(&mut self, id: u32) {
+        self.table.unseen = LONGEST;
         let now = self.generation(id) + 1;
         set_kv(&mut self.use_generation, &id, now);
     }
@@ -703,12 +714,22 @@ fn has_player(who: &[Contact]) -> bool {
     who.iter().any(|c| c.category == ActorCategory::Player)
 }
 
-/// A trigger polled now, where it is now.
+/// By increasing x; what is nowhere is in no trigger.
+fn sort_by_x(rows: &mut Vec<(Contact, [f32; 3])>) {
+    rows.retain(|(_, p)| !p[0].is_nan());
+    rows.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+}
+
+/// A trigger polled now that a prop, a monster or a press of the use key may
+/// set off, where it is now.
 struct Entry {
     row: u32,
     slot: u32,
     brush: EntityRef,
-    rule: Rule,
+    mask: u8,
+    uses: bool,
+    moves: bool,
+    bounds: [f32; 6],
 }
 
 fn forward_of(p: &PlayerView) -> [f64; 3] {
@@ -727,7 +748,7 @@ impl IoManager {
     /// player is facing now ("" for none).
     fn sample_use_prompt<H: TriggerHost>(&self, host: &H, player: &PlayerView) -> &str {
         let t = &self.triggers;
-        for &r in &t.table.uses {
+        for &r in t.table.near_rows(player.id) {
             let row = &t.table.rows[r as usize];
             let rule = &row.rule;
             let centre = if rule.moves {
@@ -766,25 +787,37 @@ impl IoManager {
         delta: f64,
     ) {
         self.triggers.table.refresh(host);
-        self.triggers.use_prompt.clear();
+        let mut first = std::mem::take(&mut self.triggers.use_prompt);
+        first.clear();
         let mut ids = std::mem::take(&mut self.triggers.ids);
         ids.clear();
         host.player_ids(&mut ids);
+        if ids != self.triggers.ids_were {
+            self.triggers.ids_were.clone_from(&ids);
+            self.triggers.table.unseen = LONGEST;
+        }
         for (place, &id) in ids.iter().enumerate() {
             host.act_as_player(id);
             let player = host.player();
             if (use_key_pressed && place == 0) || player.as_ref().is_some_and(|p| p.used) {
                 self.triggers.pressed_use(id);
             }
-            let prompt = player.map_or("", |p| self.sample_use_prompt(host, &p));
+            let prompt = match &player {
+                Some(p) if !self.triggers.table.uses.is_empty() => {
+                    self.triggers.table.find_near(p.id, p.pos);
+                    self.sample_use_prompt(host, p)
+                }
+                _ => "",
+            };
             if !prompt.is_empty() {
                 host.show_use_prompt(prompt, prompt == DEFAULT_USE_PROMPT);
             }
-            if place == 0 && !prompt.is_empty() {
-                self.triggers.use_prompt = prompt.to_string();
+            if place == 0 {
+                first.push_str(prompt);
             }
         }
         host.act_as_player(0);
+        self.triggers.use_prompt = first;
         let step = delta;
         self.triggers.poll_elapsed += if step > 0.0 { step } else { 0.0 };
         while self.triggers.poll_elapsed + TRIGGER_POLL_EPSILON >= TRIGGER_POLL_TICK {
@@ -793,15 +826,7 @@ impl IoManager {
             // (The poll before this one may have set something off.)
             self.triggers.table.refresh(host);
             let mut history = self.triggers.poll_history.is_some().then(Vec::new);
-            let any = self
-                .triggers
-                .table
-                .advance(TRIGGER_POLL_TICK, TRIGGER_POLL_EPSILON, |key| {
-                    if let Some(due) = history.as_mut() {
-                        due.push(key.clone());
-                    }
-                });
-            if any {
+            if self.triggers.table.advance(history.as_mut()) {
                 if let Some(h) = self.triggers.poll_history.as_mut() {
                     h.extend(history);
                 }
@@ -827,75 +852,105 @@ impl IoManager {
     ) {
         let table = &mut self.triggers.table;
         table.refresh(host);
-        for slot in &mut table.slots {
-            slot.due = trigger_ids.is_none_or(|ids| ids.contains(&slot.key));
-        }
+        let slots = &table.slots;
+        let rows = table.rows.iter().enumerate();
+        let asked = rows.filter(|(_, row)| {
+            trigger_ids.is_none_or(|ids| ids.contains(&slots[row.slot as usize].key))
+        });
+        table.due.clear();
+        table.due.extend(asked.map(|(r, _)| r as u32));
         self.poll_due(host, use_key_pressed);
     }
 
     /// The poll of the triggers that are due, their rows just refreshed.
     fn poll_due<H: TriggerHost>(&mut self, host: &mut H, use_key_pressed: bool) {
+        let due = std::mem::take(&mut self.triggers.table.due);
+        self.poll_rows(host, &due, use_key_pressed);
+        self.triggers.table.due = due;
+    }
+
+    /// The poll of the triggers in the rows `due`, in level order.
+    fn poll_rows<H: TriggerHost>(&mut self, host: &mut H, due: &[u32], use_key_pressed: bool) {
         // The players, in their order: the first rows of the pass.
         let mut ids = Vec::new();
         host.player_ids(&mut ids);
         let mut players: Vec<PlayerView> = Vec::with_capacity(ids.len());
-        for id in ids {
+        for &id in &ids {
             if host.act_as_player(id) {
                 players.extend(host.player());
             }
         }
         host.act_as_player(0);
+        if players.len() != ids.len() || players.is_empty() {
+            // (Who is away now sees the use key when it is back.)
+            self.triggers.table.unseen = LONGEST;
+        }
         let Some(first) = players.first() else {
-            self.triggers.table.none_due();
             return;
         };
         if use_key_pressed {
             self.triggers.pressed_use(first.id);
         }
-
-        // The keys that are due, in level order, and the triggers of theirs
-        // that somebody can set off.
-        let mut polled: Vec<u32> = Vec::new();
-        let mut entries: Vec<Entry> = Vec::new();
-        let table = &mut self.triggers.table;
-        for (r, row) in table.rows.iter().enumerate() {
-            if !table.slots[row.slot as usize].due {
-                continue;
-            }
-            polled.push(row.slot);
-            if row.rule.on {
-                entries.push(Entry {
-                    row: r as u32,
-                    slot: row.slot,
-                    brush: row.brush,
-                    rule: row.rule.placed(host, row.brush),
-                });
-            }
-        }
-        // (A key two brushes share is polled where the first of them is.)
-        polled.retain(|&slot| std::mem::take(&mut table.slots[slot as usize].due));
-        table.none_due();
-        if polled.is_empty() {
+        if due.is_empty() {
             return;
         }
 
-        if entries.is_empty() {
+        // Who is in which, by kind of activator, then by trigger, then by
+        // increasing x: the players at once, the things in `add_things`.
+        let row = |p: &PlayerView| (Contact::player(p.id), p.pos.map(|x| x as f32));
+        let mut by_x: Vec<(Contact, [f32; 3])> = players.iter().map(row).collect();
+        sort_by_x(&mut by_x);
+        let mut hits: Vec<(u32, Contact)> = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
+        let table = &self.triggers.table;
+        let pressed = table.unseen >= 0;
+        let mut any_on = false;
+        for &r in due {
+            let row = &table.rows[r as usize];
+            let rule = &row.rule;
+            if !rule.on {
+                continue;
+            }
+            any_on = true;
+            let bounds = if rule.moves {
+                rule.placed(host, row.brush).bounds
+            } else {
+                rule.bounds
+            };
+            let entry = Entry {
+                row: r,
+                slot: row.slot,
+                brush: row.brush,
+                mask: rule.mask,
+                uses: rule.uses && pressed,
+                moves: rule.moves,
+                bounds,
+            };
+            if rule.mask & ActorCategory::Player.bit() != 0 {
+                self.add_those_in(host, &entry, &by_x, &mut hits);
+            }
+            if entry.uses || rule.mask & !ActorCategory::Player.bit() != 0 {
+                entries.push(entry);
+            }
+        }
+        if !any_on {
             let there = self.triggers.contacts.len();
-            self.triggers.contacts.retain(|(s, _)| !polled.contains(s));
+            let table = &self.triggers.table;
+            let contacts = &mut self.triggers.contacts;
+            contacts.retain(|(slot, _)| table.is_among(*slot, due).is_none());
             if self.triggers.contacts.len() != there {
                 self.triggers.refresh_player_mirror();
             }
             return;
         }
-
-        let hits = self.find_contacts(host, &players, &entries);
+        self.add_things(host, &entries, &mut hits);
         if !(hits.is_empty() && self.triggers.contacts.is_empty()) {
-            self.tell_contacts(host, &polled, hits);
+            self.tell_contacts(host, due, hits);
         }
 
         // Use triggers: the queued use-key generation, the sphere, facing;
         // each player's own.
-        let uses = entries.iter().filter(|e| e.rule.uses);
+        let uses = entries.iter().filter(|e| e.uses);
         let uses = uses.flat_map(|e| players.iter().map(move |p| (e, p)));
         for (entry, player) in uses {
             let player_pos = player.pos.map(|x| x as f32);
@@ -904,7 +959,7 @@ impl IoManager {
             let slot = &mut table.slots[entry.slot as usize];
             let last_seen = slot.sees(&mut table.turns, player.id, generation);
             let use_edge = last_seen.is_some_and(|seen| seen < generation);
-            if !use_edge || entry.rule.mask & 1 == 0 || !inside(&entry.rule.bounds, player_pos) {
+            if !use_edge || entry.mask & 1 == 0 || !inside(&entry.bounds, player_pos) {
                 continue;
             }
             let Some(props) = host.props(entry.brush) else {
@@ -941,10 +996,13 @@ impl IoManager {
         if self.triggers.player_in_triggers.is_empty() {
             return;
         }
-        for &slot in &polled {
-            if !has_player(contacts_in(&self.triggers.contacts, slot)) {
-                continue;
-            }
+        let table = &self.triggers.table;
+        let theirs = self.triggers.contacts.iter();
+        let theirs = theirs.filter(|(_, who)| has_player(who));
+        let occupied = theirs.filter_map(|&(slot, _)| Some((table.is_among(slot, due)?, slot)));
+        let mut occupied: Vec<(u32, u32)> = occupied.collect();
+        occupied.sort_unstable();
+        for (_, slot) in occupied {
             let Some(brush) = self.triggers.table.slots[slot as usize].brush else {
                 continue;
             };
@@ -973,79 +1031,88 @@ impl IoManager {
         }
     }
 
-    /// Who is in which of `entries`, by kind of activator, then by trigger,
-    /// then by increasing x.
-    fn find_contacts<H: TriggerHost>(
+    /// Those of `who`, who go by x, that are in the trigger.
+    fn add_those_in<H: TriggerHost>(
         &self,
         host: &H,
-        players: &[PlayerView],
-        entries: &[Entry],
-    ) -> Vec<(u32, Contact)> {
-        let mut hits = Vec::new();
-        for cat in [
-            ActorCategory::Player,
-            ActorCategory::Props,
-            ActorCategory::Monsters,
-        ] {
-            let theirs = || entries.iter().filter(|e| e.rule.mask & cat.bit() != 0);
-            let mut rows: Vec<(Contact, [f32; 3])> = if cat == ActorCategory::Player {
-                let row = |p: &PlayerView| (Contact::player(p.id), p.pos.map(|x| x as f32));
-                players.iter().map(row).collect()
-            } else {
-                let mut reach = Reach::none();
-                theirs().for_each(|e| reach.and(&e.rule.bounds));
-                if theirs().next().is_none() {
-                    continue;
-                }
-                let row =
-                    |(e, p): (EntityRef, [f64; 3])| (Contact::thing(cat, e), p.map(|x| x as f32));
-                host.actors(cat, &reach).into_iter().map(row).collect()
-            };
-            rows.sort_by(|a, b| {
-                let order = a.1[0].partial_cmp(&b.1[0]);
-                order.unwrap_or(std::cmp::Ordering::Equal)
-            });
-            for e in theirs() {
-                let mut of = rows
-                    .iter()
-                    .filter(|(_, p)| inside(&e.rule.bounds, *p))
-                    .peekable();
-                if of.peek().is_none() {
-                    continue;
-                }
-                let mut planes = &self.triggers.table.rows[e.row as usize].planes;
-                let mut now = Vec::new();
-                if e.rule.moves && !planes.is_empty() {
-                    host.trigger_planes(e.brush, &mut now);
-                    planes = &now;
-                }
-                let of = of.filter(|(_, p)| within(planes, *p));
-                hits.extend(of.map(|(contact, _)| (e.slot, *contact)));
-            }
+        e: &Entry,
+        who: &[(Contact, [f32; 3])],
+        hits: &mut Vec<(u32, Contact)>,
+    ) {
+        let from = who.partition_point(|(_, p)| p[0] < e.bounds[0]);
+        let of = who[from..].iter();
+        let of = of.take_while(|(_, p)| p[0] <= e.bounds[3]);
+        let mut of = of.filter(|(_, p)| inside(&e.bounds, *p)).peekable();
+        if of.peek().is_none() {
+            return;
         }
-        hits
+        let mut planes = &self.triggers.table.rows[e.row as usize].planes;
+        let mut now = Vec::new();
+        if e.moves && !planes.is_empty() {
+            host.trigger_planes(e.brush, &mut now);
+            planes = &now;
+        }
+        let of = of.filter(|(_, p)| within(planes, *p));
+        hits.extend(of.map(|(contact, _)| (e.slot, *contact)));
     }
 
-    /// `hits` are who is in the `polled` triggers now: what came in and what
-    /// went out is told.
+    /// The props, then the monsters, that are in one of `entries`.
+    fn add_things<H: TriggerHost>(
+        &self,
+        host: &H,
+        entries: &[Entry],
+        hits: &mut Vec<(u32, Contact)>,
+    ) {
+        for cat in [ActorCategory::Props, ActorCategory::Monsters] {
+            let theirs = || entries.iter().filter(|e| e.mask & cat.bit() != 0);
+            if theirs().next().is_none() {
+                continue;
+            }
+            let reach = Reach::of(theirs().map(|e| e.bounds));
+            let row = |(e, p): (EntityRef, [f64; 3])| (Contact::thing(cat, e), p.map(|x| x as f32));
+            let mut rows: Vec<_> = host.actors(cat, &reach).into_iter().map(row).collect();
+            sort_by_x(&mut rows);
+            for e in theirs() {
+                self.add_those_in(host, e, &rows, hits);
+            }
+        }
+    }
+
+    /// `hits` are who is in the triggers of the rows `due` now: what came in
+    /// and what went out is told, trigger by trigger in level order.
     fn tell_contacts<H: TriggerHost>(
         &mut self,
         host: &mut H,
-        polled: &[u32],
+        due: &[u32],
         hits: Vec<(u32, Contact)>,
     ) {
         let was = std::mem::take(&mut self.triggers.contacts);
-        let (old, mut new): (Vec<_>, Vec<_>) =
-            was.into_iter().partition(|(slot, _)| polled.contains(slot));
+        let table = &self.triggers.table;
+        let (old, mut new): (Vec<_>, Vec<_>) = was
+            .into_iter()
+            .partition(|(slot, _)| table.is_among(*slot, due).is_some());
+        let mut at = 0;
         for (slot, contact) in hits {
-            match new.iter_mut().find(|(s, _)| *s == slot) {
-                Some((_, list)) if list.contains(&contact) => {}
-                Some((_, list)) => list.push(contact),
-                None => new.push((slot, vec![contact])),
+            if new.get(at).is_none_or(|(s, _)| *s != slot) {
+                let there = new.iter().position(|(s, _)| *s == slot);
+                at = there.unwrap_or_else(|| {
+                    new.push((slot, Vec::new()));
+                    new.len() - 1
+                });
+            }
+            let list = &mut new[at].1;
+            if !(table.slots[slot as usize].shared && list.contains(&contact)) {
+                list.push(contact);
             }
         }
+        // Those somebody was in, or is.
+        let touched = old.iter().chain(&new);
+        let touched = touched.filter_map(|&(slot, _)| Some((table.is_among(slot, due)?, slot)));
+        let mut touched: Vec<(u32, u32)> = touched.collect();
+        touched.sort_unstable();
+        touched.dedup();
         let mut moved = false;
-        for &slot in polled {
+        for (_, slot) in touched {
             let (was, is) = (contacts_in(&old, slot), contacts_in(&new, slot));
             if was == is {
                 continue;

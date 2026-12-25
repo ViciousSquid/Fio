@@ -637,3 +637,51 @@ fn a_real_light_fade_advances() {
     assert_eq!(host.get(l, "state"), Some(&s("off")));
     assert_eq!(io.timing.light_fade_count(), 0);
 }
+
+/// The list is never walked: a step of the scheduler looks at the triggers
+/// that are due in it and at no other, and a change moves only the trigger
+/// that the journal names.
+#[test]
+#[cfg(debug_assertions)]
+fn a_step_looks_only_at_what_is_due() {
+    let looked = |io: &mut IoManager, host: &mut MockHost, ticks: usize| -> u64 {
+        fio_prof::tally::begin();
+        for _ in 0..ticks {
+            io.handle_triggers(host, false, TICK);
+        }
+        fio_prof::tally::take().iter().map(|(_, l)| l.rows).sum()
+    };
+    let mut io = IoManager::new();
+    let mut host = MockHost::new();
+    host.written = Some(Vec::new());
+    host.player = Some(player_at([-1000.0, 0.0, 0.0], 0.0));
+    let interval = |i: usize| [1.0, 0.5, 0.25][i % 3];
+    let mut all = Vec::new();
+    for i in 0..300 {
+        let b = host.brush(
+            &format!("t{i}"),
+            &[
+                ("pos", vec3([i as f64 * 100.0, 0.0, 0.0])),
+                ("size", vec3([20.0; 3])),
+                ("is_trigger", t()),
+                ("trigger_type", s("Multiple")),
+                ("trigger_poll_interval", Value::Float(interval(i))),
+            ],
+        );
+        host.set_prop(b, "id", Value::Int(i as i64 + 1));
+        all.push(b);
+    }
+    rebuild(&mut io, &host);
+    io.reset_trigger_state(&mut host);
+    looked(&mut io, &mut host, 60);
+    // A second: a hundred once, a hundred twice and a hundred four times.
+    assert_eq!(looked(&mut io, &mut host, 60), 100 + 200 + 400);
+    // Between two steps: none.
+    looked(&mut io, &mut host, 1);
+    assert_eq!(looked(&mut io, &mut host, 10), 0);
+    looked(&mut io, &mut host, 4);
+    // One goes from a second to a quarter: three more looks, of it alone.
+    host.set_prop(all[0], "trigger_poll_interval", Value::Float(0.25));
+    looked(&mut io, &mut host, 60);
+    assert_eq!(looked(&mut io, &mut host, 60), 700 + 3);
+}
