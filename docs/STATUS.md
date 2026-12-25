@@ -3756,3 +3756,10 @@ of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`
 Tests: `cables::tests` (its ends are the nodes to the bit, it hangs as deep as said, the tube is closed and faces out),
 `fio-app/tests/cables.rs` (made again only when a node changed, counted; renamed, removed, undone, saved and read; `Hide` and `Show` in
 Play; parked; visgroups).
+
+## DiceRoll.fiopak, and brushes out of reach (2026-12-25)
+
+- The dice are the engine's own code (`engine/fio-dice`, `dice_draw.rs`); their pictures and LogicDice's icon are in
+  `assets/DiceRoll.fiopak` (the owner), under the paths they had.
+- What the hands can take is sought among the physics brushes within `carry_reach` (`Props::brush_rows`), not by a
+  search of every body for each of them on every tick.
