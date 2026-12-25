@@ -17,10 +17,20 @@
 //! angle is binned by its own turned box, not by the bigger world box round
 //! it, so that fragments beside it do not walk it.
 
-/// Cells across the floor plan (x and z), as Python's `LIGHT_GRID_CELLS`.
-pub const CELLS: u32 = 32;
-/// Layers of height, as Python's `LIGHT_GRID_LAYERS`.
-pub const LAYERS: u32 = 4;
+/// Cells across the floor plan (x and z). (Python's `LIGHT_GRID_CELLS` was
+/// 32, over the reach of every light.)
+pub const CELLS: u32 = 48;
+/// Layers of height (Python's `LIGHT_GRID_LAYERS` was 4): with [`WIDE`], a
+/// storey of a building of a few floors has a layer of its own.
+pub const LAYERS: u32 = 8;
+/// A light that reaches further than this from its middle, any way, does not
+/// say how large the grid is (Rust only): it is listed in the cells it
+/// reaches like any other, and a fragment beyond the grid looks in the cell
+/// at its edge, so nothing is lit otherwise. A few lamps doing a sun's work,
+/// 2,000 to 9,000 units of reach each, had the unfinished office's cells 586
+/// units across and 4,500 high: every floor in one layer, and a fragment
+/// walking some thirty lights of which ten reached it.
+pub const WIDE: f32 = 1024.0;
 /// Lights a mask holds (the shader's `MAX_LIGHTS`).
 pub const MASK_LIGHTS: usize = 512;
 /// The words of a mask, 32 lights each.
@@ -155,32 +165,57 @@ impl Default for LightGrid {
     }
 }
 
+/// `FIO_LIGHT_GRID=old`: the grid as it was, 32 cells by 4 layers over the
+/// reach of every light, to hold a frame's time against.
+fn as_it_was() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var("FIO_LIGHT_GRID").is_ok_and(|v| v.trim() == "old"))
+}
+
 impl LightGrid {
     /// Bin the first `MASK_LIGHTS` lights' reach.
     pub fn build(reach: &[Reach]) -> LightGrid {
+        Self::build_as(reach, as_it_was())
+    }
+
+    /// [`Self::build`], or (`old`) the grid as it was before [`WIDE`].
+    fn build_as(reach: &[Reach], old: bool) -> LightGrid {
+        let (cells, layers) = if old { (32, 4) } else { (CELLS, LAYERS) };
         let reach = &reach[..reach.len().min(MASK_LIGHTS)];
-        let (mut low, mut high) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-        for r in reach {
-            if let Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) = r {
-                for k in 0..3 {
-                    low[k] = low[k].min(lo[k]);
-                    high[k] = high[k].max(hi[k]);
+        // The grid is over the lights of an ordinary reach: where the lights
+        // are. With none of those, over them all.
+        let bounds = |wide: bool| {
+            let (mut low, mut high) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+            for r in reach {
+                if let Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) = r {
+                    if !wide && (0..3).any(|k| hi[k] - lo[k] > 2.0 * WIDE) {
+                        continue;
+                    }
+                    for k in 0..3 {
+                        low[k] = low[k].min(lo[k]);
+                        high[k] = high[k].max(hi[k]);
+                    }
                 }
             }
+            (low, high)
+        };
+        let (mut low, mut high) = bounds(old);
+        if !low[0].is_finite() {
+            (low, high) = bounds(true);
         }
         let mut g = LightGrid::default();
         let boxed = low[0].is_finite();
         if boxed {
             // Square cells over the floor plan; the far edges fall inside.
-            let size = (high[0] - low[0]).max(high[2] - low[2]).max(1.0) / CELLS as f32 * 1.0001;
-            let height = (high[1] - low[1]).max(1.0) / LAYERS as f32 * 1.0001;
+            let size = (high[0] - low[0]).max(high[2] - low[2]).max(1.0) / cells as f32 * 1.0001;
+            let height = (high[1] - low[1]).max(1.0) / layers as f32 * 1.0001;
             g = LightGrid {
                 corner: low,
                 inv_size: 1.0 / size,
                 inv_height: 1.0 / height,
-                cells: CELLS,
-                layers: LAYERS,
-                masks: vec![[0; WORDS]; (CELLS * CELLS * LAYERS) as usize],
+                cells,
+                layers,
+                masks: vec![[0; WORDS]; (cells * cells * layers) as usize],
             };
         }
         let (n, l) = (g.cells, g.layers);
@@ -373,6 +408,57 @@ mod tests {
             .sum::<u32>() as f32
             / g.masks.len() as f32;
         assert!(mean < 20.0, "mean lights per cell {mean}");
+    }
+
+    /// A few lamps with a sun's reach do not say how large the grid is: the
+    /// cells stay the size the others give them, and every point any light
+    /// reaches, within the grid or far beyond it, still finds that light.
+    #[test]
+    fn lights_of_a_great_reach_do_not_stretch_the_grid() {
+        let mut seed = 11u32;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut rows = Vec::new();
+        for _ in 0..150 {
+            let c = [rnd() * 4000.0 - 2000.0, rnd() * 900.0, rnd() * 4000.0];
+            rows.push(point(c, 100.0 + rnd() * 500.0));
+        }
+        let only: Vec<Reach> = rows.iter().map(reach_of).collect();
+        let small = LightGrid::build(&only);
+        // Three suns: one in the middle, one high above, one far to a side.
+        rows.push(point([0.0, 400.0, 2000.0], 9000.0));
+        rows.push(point([500.0, 6000.0, 1000.0], 5700.0));
+        rows.push(point([-12000.0, 200.0, 2000.0], 5200.0));
+        let reach: Vec<Reach> = rows.iter().map(reach_of).collect();
+        let g = LightGrid::build(&reach);
+        assert_eq!(
+            (g.corner, g.inv_size, g.inv_height),
+            (small.corner, small.inv_size, small.inv_height)
+        );
+        assert!(1.0 / g.inv_size < 120.0 && 1.0 / g.inv_height < 260.0);
+        for (k, row) in rows.iter().enumerate() {
+            let (c, r) = ([row[0], row[1], row[2]], row[7]);
+            for i in 0..600 {
+                let t = [rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0, rnd() * 2.0 - 1.0];
+                let p = [0, 1, 2].map(|a| c[a] + t[a] * r);
+                let d2: f32 = (0..3).map(|a| (p[a] - c[a]).powi(2)).sum();
+                if d2 < r * r || i == 0 {
+                    let m = g.masks[g.cell_of(p)];
+                    assert!(
+                        m[k >> 5] & (1 << (k & 31)) != 0,
+                        "light {k} missing at {p:?}"
+                    );
+                }
+            }
+        }
+        // As it was: over the reach of them all.
+        let was = LightGrid::build_as(&reach, true);
+        assert!((was.cells, was.layers) == (32, 4) && 1.0 / was.inv_size > 500.0);
+        // With nothing but suns, the grid is over them, as it was.
+        let suns = LightGrid::build(&reach[150..]);
+        assert!(suns.corner[0] < -17000.0 && 1.0 / suns.inv_size > 300.0);
     }
 
     #[test]
