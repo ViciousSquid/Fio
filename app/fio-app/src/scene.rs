@@ -1818,7 +1818,8 @@ impl Scene {
         use crate::cables;
         self.cables_made += 1;
         let c = &hung.cable;
-        let line = cables::line(hung.from, hung.to, c.tension);
+        let deep = c.deep(hung.from, hung.to);
+        let line = cables::line(hung.from, hung.to, deep);
         let bare = self.display == crate::brush_shapes::Display::SolidLit;
         let texture = c.flags.map_or(&*c.texture, |f| f.picture());
         // (A banner without its picture is no banner.)
@@ -1829,13 +1830,7 @@ impl Scene {
         };
         let (mut verts, mut indices) = (Vec::new(), Vec::new());
         match c.flags {
-            Some(_) => cables::banner(
-                (hung.from, hung.to),
-                c.tension,
-                layer,
-                &mut verts,
-                &mut indices,
-            ),
+            Some(_) => cables::banner((hung.from, hung.to), deep, layer, &mut verts, &mut indices),
             None => cables::mesh(&line, c, layer, &mut verts, &mut indices),
         }
         let mut it = empty_item();

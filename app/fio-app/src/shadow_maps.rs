@@ -11,8 +11,10 @@
 //! (`CLASS_SHADOW_CASTER`) and `entity_table._light_shadow_filter`.
 //!
 //! * A light casts shadows when it is lit (`state`) and `casts_shadows`;
-//!   up to [`MAX_SHADOW_LIGHTS`] get a map, the ones nearest the camera
-//!   when more are in play. A light keeps its slot while it keeps a map.
+//!   up to [`MAX_SHADOW_LIGHTS`] get a map; when more are in play, the ones
+//!   whose light comes nearest the camera or reaches farthest past it
+//!   ([`ShadowLight::apart`]). (Python: the nearest lamps, and a far sun
+//!   that lights the whole room then shines through its walls.) A light keeps its slot while it keeps a map.
 //! * A map is drawn again only when its signature changes: the light's
 //!   place, reach and map size, and the casters in its reach with their
 //!   geometry (a brush's derived mesh, a model's shape). Only the cube faces
@@ -309,6 +311,12 @@ impl ShadowLight {
     pub fn far(&self) -> f32 {
         self.radius.max(1.0)
     }
+
+    /// How far the camera is outside its light; less than nothing within it.
+    fn apart(&self, camera: [f64; 3]) -> f64 {
+        let d = [0, 1, 2].map(|a| f64::from(self.pos[a]) - camera[a]);
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() - f64::from(self.far())
+    }
 }
 
 /// Where the light of thing `slot` stands in the packed list: after the
@@ -319,17 +327,17 @@ pub fn packed_place(before: usize, effects: &[usize], slot: usize) -> usize {
 }
 
 /// The lights that get a map: all of them up to the budget, else the
-/// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
+/// budget's whose light is nearest the camera (ties by list order).
 pub fn pick(lights: &[ShadowLight], camera: [f64; 3], budget: usize) -> Vec<ShadowLight> {
     fio_prof::tally::rows(lights.len());
     if lights.len() <= budget {
         return lights.to_vec();
     }
-    let d2 = |l: &ShadowLight| {
-        let d = [0, 1, 2].map(|a| l.pos[a] as f64 - camera[a]);
-        d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
-    };
-    let mut order: Vec<(f64, usize)> = lights.iter().enumerate().map(|(i, l)| (d2(l), i)).collect();
+    let mut order: Vec<(f64, usize)> = lights
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.apart(camera), i))
+        .collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     order
         .into_iter()
@@ -391,7 +399,7 @@ impl Picked {
         // No light comes nearer, or goes farther, by more than the camera
         // went: the set stands for half the way between its last and the
         // next. (A little less, for the rounding.)
-        let far = |l: &ShadowLight| gone(l.pos.map(f64::from));
+        let far = |l: &ShadowLight| l.apart(camera);
         let room = if lights.len() <= self.budget {
             f64::INFINITY
         } else {
@@ -1473,6 +1481,19 @@ mod tests {
         assert!(!p.held_back());
     }
 
+    /// A sun far off that lights the whole room keeps its shadows, however
+    /// many lamps are nearer whose light does not come here.
+    #[test]
+    fn a_far_sun_goes_before_near_lamps_that_do_not_reach() {
+        let mut lights: Vec<_> = (0..20).map(|k| light(k, 150.0 + 10.0 * k as f32)).collect();
+        lights.push(ShadowLight {
+            radius: 6400.0,
+            ..light(20, 4000.0)
+        });
+        let picked = pick(&lights, [0.0; 3], 2);
+        assert_eq!(picked.iter().map(|l| l.key).collect::<Vec<_>>(), [20, 0]);
+    }
+
     /// The lights kept while the camera goes about are those a fresh look
     /// picks, and most steps look at none.
     #[test]
@@ -1484,6 +1505,7 @@ mod tests {
                     0.0,
                     (k * 91 % 200) as f32 * 40.0,
                 ],
+                radius: 100.0 + (k * 53 % 7) as f32 * 300.0,
                 ..light(k, 0.0)
             })
             .collect();

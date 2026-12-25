@@ -98,6 +98,12 @@ pub enum Command {
         at: [f64; 2],
         mods: Mods,
     },
+    /// It went down on the end of a cable: on this PathNode.
+    PressCable {
+        node: Handle,
+        camera: crate::gizmo::Camera,
+        at: [f64; 2],
+    },
     /// A Face Mode press became a drag of the face `face`.
     PressFace {
         brush: Handle,
@@ -553,6 +559,10 @@ impl Editor {
                 self.press_3d(camera, *at, *mods);
                 Outcome::Done
             }
+            C::PressCable { node, camera, at } => {
+                self.press_cable_end(*node, camera, *at);
+                Outcome::Done
+            }
             C::PressFace {
                 brush,
                 face,
@@ -859,6 +869,7 @@ impl Editor {
                 | C::Undo
                 | C::Redo
                 | C::Press3d { .. }
+                | C::PressCable { .. }
                 | C::PressFace { .. }
                 | C::Drag3d { .. }
                 | C::Release3d

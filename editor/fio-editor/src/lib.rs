@@ -13,6 +13,7 @@
 pub mod area;
 pub mod arrange;
 pub mod bounds;
+pub mod cable;
 pub mod clip;
 pub mod collision_edit;
 pub mod command;
@@ -21,6 +22,7 @@ pub mod convert;
 pub mod csg;
 pub mod curve_bend;
 pub mod curves;
+
 pub mod decal_edit;
 pub mod delta;
 pub mod editor;

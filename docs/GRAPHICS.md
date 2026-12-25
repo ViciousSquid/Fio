@@ -60,7 +60,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | Smallest texture | `texture_smallest` | yes | yes | 256 px | 256 px | row | what shrinking stops at |
 | Render scale | `render_scale` | yes | yes | 100% | 75% | row | every pixel's work, by the square |
 | Shadow quality | `shadow_map_size` | yes | yes | High (1024) | Medium (512) | light's own `shadow_map_size`; row (256 to 2048) | 24 n x n bytes a lamp; six faces when it moves |
-| Shadowed lights | `shadow_lamps` | yes | yes | 8 | 8 | row; the nearest first | as above, a lamp |
+| Shadowed lights | `shadow_lamps` | yes | yes | 8 | 8 | row; those whose light is nearest first | as above, a lamp |
 | Water quality | `water_detail` | yes | yes | High | Medium | row; console `waterquality`; brush `water_high_quality` | a copy of the picture; a march a pixel |
 | Reflections | `reflections` | - | yes | High (32 steps) | | row | steps a shiny pixel |
 | Sky quality | `sky_cubemap_size` | yes | yes | High (384) | Medium (256) | row (64 to 2048 in the file) | memory: 6 x n x n x 4 bytes |

@@ -23,6 +23,7 @@
 //! * [`faces`] — face material records and the legacy migration.
 //! * [`placement`] — bounds resolver, spin rotations, ray tests, frames,
 //!   map-layout conversions.
+//! * [`cable`] — how a cable between PathNodes hangs.
 //! * [`kinds`], [`tool_textures`], [`load`].
 //! * [`patch`] and `patch_*` — curves: the authored block, the drawn
 //!   surface, where curves touch, the curve tools and corner texturing.
@@ -30,6 +31,7 @@
 //! Records are `fio_json::Map`s so unknown keys survive every operation.
 
 pub mod brush;
+pub mod cable;
 pub mod convex;
 pub mod faces;
 pub mod gravity;

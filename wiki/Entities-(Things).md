@@ -56,6 +56,7 @@ The cable is there at once, in the editor and in Play. These appear while Link i
 (The link itself is kept as `link`: `cable`.)
 
 * Several nodes may lead to the same Next Node, so that a bundle of wires ends in one place. A node has one Next Node, so wires that spread from one place want a node each.
+* **Drag an end in the 3D view.** A ring shows on the end of a cable under the cursor: press and drag it. The other end stays where it is, and the cable stays as long as it was: it hangs deeper as the ends come together and pulls tight as they part. Pulled further than it reaches, it gets longer. Its Tension is changed to match, and one Undo takes it all back.
 * A cable goes with its nodes: move one, in the editor or in Play, and the cable follows.
 * The inputs `Hide`, `Show` and `ToggleVisibility` on either node hide or show the cable.
 * It is lit and throws shadows as a brush does. Nothing collides with it.

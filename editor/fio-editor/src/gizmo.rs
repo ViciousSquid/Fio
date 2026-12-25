@@ -12,8 +12,9 @@ use fio_geometry::brush::{brush_has_geometry, fit_brush_to_bounds, rotate_brush,
 use fio_geometry::kernel::rotation_matrix_rows;
 use fio_json::{Map, Value};
 use fio_math::{det, DVec3};
-use fio_world::ObjectRef;
+use fio_world::{Handle, ObjectRef};
 
+use crate::cable::Slack;
 use crate::component::{self, ComponentDrag, ComponentMode};
 use crate::handles::Held;
 use crate::pick::{light_volume_bounds, light_volume_box};
@@ -448,6 +449,8 @@ pub struct GizmoDrag {
     /// What it moves, as it was at the press; empty for components.
     pub group: Vec<(ObjectRef, Map)>,
     component: Option<ComponentDrag>,
+    /// The cables that go along by one end.
+    pub(crate) cables: Vec<Slack>,
     way: Way,
     /// A move so far; degrees so far; factors so far.
     pub moved: DVec3,
@@ -689,6 +692,24 @@ impl Editor {
         true
     }
 
+    /// The left button went down on the end of a cable: its node is
+    /// selected and in hand, freely in the plane of the view.
+    pub fn press_cable_end(&mut self, node: Handle, cam: &Camera, at: [f64; 2]) -> bool {
+        self.finish_held();
+        let o = ObjectRef::Thing(node);
+        if self.manip.mode != ComponentMode::Object || self.manip.clip.is_some() {
+            return false;
+        }
+        self.set_selection([o]);
+        let centre = self.gizmo_centre();
+        let lay = centre.and_then(|c| layout(GizmoMode::Move, c, cam));
+        let drag = lay.and_then(|l| self.start_gizmo(GizmoHandle::MoveView, &l, cam, at));
+        let Some(drag) = drag else { return false };
+        self.begin("Move cable");
+        self.manip.held = Some(Held::Gizmo(Box::new(drag)));
+        true
+    }
+
     fn start_gizmo(
         &self,
         handle: GizmoHandle,
@@ -810,8 +831,10 @@ impl Editor {
                 }
             }
         };
+        let going: Vec<ObjectRef> = group.iter().map(|(o, _)| *o).collect();
         Some(GizmoDrag {
             handle,
+            cables: self.cables_of(&going),
             mouse0: at,
             last: at,
             centre,
@@ -851,6 +874,7 @@ impl Editor {
                 ObjectRef::Thing(h) => self.edit_thing(h, |r| *r = rec),
             };
         }
+        self.keep_cables(&g.cables);
     }
 
     fn gizmo_to(&mut self, g: &mut GizmoDrag, cam: &Camera, at: [f64; 2], snap_on: bool) {

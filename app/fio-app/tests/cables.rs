@@ -261,10 +261,11 @@ fn the_flags_of_a_bunting_follow_its_sag() {
         s.sync(&mut ed.world, &[]);
         let (_, hung, n) = s.cables_drawn().next().unwrap();
         assert_eq!(hung.cable.flags, Some(Flags::OrangeGreen));
-        let level = 800f64.hypot(z);
-        // A whole number of flags, each some 39 units, seen from both sides.
-        assert_eq!(n % (4 * (level / 39.0).round() as usize), 0);
-        let string = cables::line(hung.from, hung.to, tension);
+        let deep = hung.cable.deep(hung.from, hung.to);
+        let long = fio_geometry::cable::length(hung.from, hung.to, deep);
+        // A whole number of flags, 39 units of string each, from both sides.
+        assert_eq!(n % (4 * (long / 39.0).round() as usize), 0);
+        let string = cables::line(hung.from, hung.to, deep);
         let low = string.iter().map(|p| p.y).fold(f64::MAX, f64::min);
         assert!(
             (f64::from(lowest(&s)) - (low - 42.5)).abs() < 1.0,

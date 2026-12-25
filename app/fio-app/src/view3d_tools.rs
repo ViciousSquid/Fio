@@ -28,6 +28,11 @@ const RADIUS: f32 = gizmo::RADIUS_PX as f32;
 /// go within this after all is still a click.
 const FACE_DRAG_PX: f32 = 4.0;
 const FACE_CLICK_PX: f32 = 12.0;
+/// How near the cursor the end of a cable has to be to be taken hold of.
+const CABLE_END_PX: f64 = 11.0;
+/// Nearer to the eye than the end by no more than this, something is not in
+/// front of it: what the cable is fastened to, or its node's own picture.
+const CABLE_END_IN: f64 = 24.0;
 
 /// The left button is down in the 3D view, on something.
 #[derive(Clone, Debug)]
@@ -289,9 +294,55 @@ impl App {
         };
         self.components_3d(&mut g);
         if gizmo_free {
+            let on = hover.and_then(|q| self.cable_end_3d(&cam, q, m.command || m.ctrl));
+            if let Some(q) = on.and_then(|(_, p)| g.at(p)) {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                g.ring(q, 7.0, 4.0, rgba([0; 3], 160));
+                g.ring(q, 7.0, 2.0, rgb(DRAG_OUTLINE));
+            }
             self.gizmo_3d(ctx, &mut g, hover);
         }
         ui.painter_at(rect).extend(g.out);
+    }
+
+    /// The end of a cable under the cursor that a press would take hold of:
+    /// its node, and where that is. Not one behind something, or whose node
+    /// the view leaves out, or with something else that takes the press.
+    fn cable_end_3d(&mut self, cam: &Camera, at: [f64; 2], ctrl: bool) -> Option<(Handle, DVec3)> {
+        if self.owner.away()
+            || self.ed.manip.mode != ComponentMode::Object
+            || self.ed.takes_press_3d(cam, at, ctrl)
+        {
+            return None;
+        }
+        let off = |p: DVec3| {
+            let q = cam.project(p)?;
+            Some((q[0] - at[0]).hypot(q[1] - at[1])).filter(|d| *d <= CABLE_END_PX)
+        };
+        let mut best: Option<(f64, DVec3, Box<str>)> = None;
+        for (_, hung, _) in self.scene.cables_drawn() {
+            for (p, id) in [(hung.from, &hung.ids[0]), (hung.to, &hung.ids[1])] {
+                if let Some(d) = off(p) {
+                    if best.as_ref().is_none_or(|b| d < b.0) {
+                        best = Some((d, p, id.clone()));
+                    }
+                }
+            }
+        }
+        let (_, p, id) = best?;
+        let Some(ObjectRef::Thing(node)) = self.ed.world.lookup_id(&id) else {
+            return None;
+        };
+        let o = ObjectRef::Thing(node);
+        if self.ed.view_hidden.contains(&o) || self.ed.is_locked(o) {
+            return None;
+        }
+        let far = (p - cam.pos).length() - CABLE_END_IN;
+        let clear = self
+            .ed
+            .nearest_3d(cam, at)
+            .is_none_or(|(n, d)| n == o || d > far);
+        clear.then_some((node, p))
     }
 
     /// The left button went down (`mousePressEvent`'s order).
@@ -330,6 +381,17 @@ impl App {
             });
             self.ui.press3 = Some(Press3::Held);
             return;
+        }
+        if self.gizmo_free() && !m.shift && !m.alt {
+            if let Some((node, _)) = self.cable_end_3d(&cam, q, ctrl) {
+                self.edit(Command::PressCable {
+                    node,
+                    camera: cam,
+                    at: q,
+                });
+                self.ui.press3 = Some(Press3::Held);
+                return;
+            }
         }
         // Shift+click selects, a plain click when Settings say so; Alt goes
         // on to what is behind.

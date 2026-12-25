@@ -204,7 +204,7 @@ rows! {
             to("8", "8", 8.0),
         ],
         auto: [8.0; 3],
-        tip: "How many lamps cast shadows at once, the nearest first. The others still give light, through walls.\n\
+        tip: "How many lamps cast shadows at once, those whose light is nearest first. The others still give light, through walls.\n\
               Every lamp costs its picture's memory, and time whenever something in its light moves.",
     }
     Water {

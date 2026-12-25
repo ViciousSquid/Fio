@@ -3762,8 +3762,15 @@ of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`
 * **Bunting** (`cable_look`: `bunting`; `cable_bunting`: `orange_green`, the default, or `vintage`): `cables::banner` hangs one
   banner along the string with the picture of its flags on it (`assets/textures/bunting_*.png`, a brush texture with holes, so its
   shadow is the flags'), cut where a flag ends. The sag that the picture has is taken out in the UVs, so the flags follow the string
-  at any tension; one flag to about 39 units of ground, four triangles each, both sides together. It has no cable colour, thickness or
+  at any tension; one flag to about 39 units of string, four triangles each, both sides together. It has no cable colour, thickness or
   texture: the cord is in the picture.
+* **An end moved in the editor** (`fio-editor::cable`; owner 2026-12-25: "behave like a real cable"): the cable stays as long as it was
+  and its other end where it is. Nearer together, it hangs deeper; pulled apart, it straightens, and past that it pays out. The drag
+  looks for the cables with one end in it once, at the press, and writes `cable_tension` with each step (all one undo step).
+  Hanging deeper than the loosest tension does, it keeps its `cable_length` too (`fio_geometry::cable`: hidden, taken for no more
+  than it adds to tension 0.1). In the 3D view the end itself can be pressed and dragged, the node need not be selected
+  (`view3d_tools::cable_end_3d`, `Command::PressCable`): not one behind something, and the gizmo goes first. Both ends moved
+  together keep the tension. Flags are now spaced along the string, not along the ground.
 * **When it is made**: `cables::Cables` files each by its node, by the name it wants and by the node that has it; an entity the journal
   names is looked up in those three, and nothing is walked. One whose nodes are where they were is not made again. Big World hides it
   when both its nodes are parked.

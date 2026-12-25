@@ -104,6 +104,8 @@ pub struct Drag {
     pub primary: ObjectRef,
     pub offset: [f64; 2],
     pub moved: bool,
+    /// The cables that go along by one end.
+    pub(crate) cables: Vec<crate::cable::Slack>,
 }
 
 /// A clipboard entry (`MainWindow._brush_clipboard`): deep copies.
@@ -1444,6 +1446,7 @@ impl Editor {
         ];
         self.drag = Some(Drag {
             view,
+            cables: self.cables_of(&group),
             group,
             primary: clicked,
             offset,
@@ -1474,6 +1477,7 @@ impl Editor {
             for o in &d.group {
                 self.translate_2d(*o, &d1, &d2, i1, i2);
             }
+            self.keep_cables(&d.cables);
         }
     }
 
