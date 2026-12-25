@@ -296,7 +296,7 @@ impl Settings {
         };
         let side = match self.teams() {
             true => crate::TEAMS[self.side].0.into(),
-            false => "Everyone for themselves".into(),
+            false => "Free for All".into(),
         };
         let arena = arenas.get(self.arena).map_or("This map", |a| &a.title);
         [

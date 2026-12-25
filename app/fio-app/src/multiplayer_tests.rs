@@ -298,6 +298,10 @@ fn a_match_is_set_up_in_the_menu() {
         on_screen(&mut a, "Menu", "Play").as_deref(),
         Some("NEW GAME")
     );
+    assert_eq!(
+        on_screen(&mut a, "Menu", "Side").as_deref(),
+        Some("Free for All")
+    );
     // The line that says how things are does not show behind it.
     assert_eq!(on_screen(&mut a, "Status", "status"), None);
     assert_eq!(
