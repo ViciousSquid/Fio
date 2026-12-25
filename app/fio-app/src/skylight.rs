@@ -554,6 +554,7 @@ mod tests {
             lo,
             hi,
             tris,
+            picture: Vec::new(),
         };
         assert_eq!(
             solid_of(&c),

@@ -27,6 +27,7 @@ fn caster(lo: [f32; 3], hi: [f32; 3]) -> Arc<Caster> {
         lo,
         hi,
         tris: box_tris(center, half),
+        picture: Vec::new(),
     })
 }
 

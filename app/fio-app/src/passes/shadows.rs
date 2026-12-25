@@ -14,6 +14,10 @@
 //! of the cube, `SHADOW_GLSL`) and Advanced's `POINT_SHADOW_GLSL` (nine
 //! hardware-compared bilinear taps), both in `gfx.rs`.
 //!
+//! The brushes that throw the shadow of a picture with holes
+//! (`Caster::picture`) are drawn after the solid ones, by a pipeline of
+//! their own ([`PICTURE_WGSL`]); where there are none, nothing is.
+//!
 //! The renderer (`gfx.rs`) holds this pass itself rather than in
 //! `passes::all`: the world's surfaces read what it makes, so the light
 //! group is rebuilt when its array is ([`Shadows::bind_version`]).
@@ -21,7 +25,8 @@
 use super::{LampCaster, ScenePass, Stage, Sync, View};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
-    self as sm, CasterPool, Drawn, Picked, ShadowLight, SlotOwners, MAX_SHADOW_LIGHTS,
+    self as sm, CasterPool, Drawn, Picked, PictureCorner, ShadowLight, SlotOwners, Spans,
+    MAX_SHADOW_LIGHTS,
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -45,9 +50,11 @@ pub struct Shadows {
     /// is read (`Knob::ShadowLimit`, `Knob::ShadowEdges`).
     size_limit: u32,
     edges: f32,
-    /// The brushes' casters, and their buffer.
-    pool: CasterPool,
+    /// The brushes' casters, and the buffers of those that are solid and
+    /// those that throw a picture's shadow.
+    pub pool: CasterPool,
     pool_buf: wgpu::Buffer,
+    picture_buf: wgpu::Buffer,
     /// What the pool and the lights were last taken at.
     scene_seen: Option<u64>,
     lights_seen: Option<u64>,
@@ -75,6 +82,7 @@ pub struct Shadows {
     block_buf: wgpu::Buffer,
     block: Vec<u8>,
     pipeline: crate::later::RenderPipeline,
+    picture_pipeline: crate::later::RenderPipeline,
     mesh_pipeline: crate::later::RenderPipeline,
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
@@ -189,10 +197,16 @@ impl Shadows {
         device: &crate::later::Device,
         queue: &crate::uploads::Queue,
         card: fio_app::card::Classic,
+        textures: &wgpu::BindGroupLayout,
     ) -> Shadows {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("depth_cube"),
             source: wgpu::ShaderSource::Wgsl(DEPTH_SHADER.into()),
+        });
+        let of_pictures = [DEPTH_SHADER, PICTURE_WGSL, DEPTH_PICTURE_SHADER].concat();
+        let of_pictures = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("depth_cube pictures"),
+            source: wgpu::ShaderSource::Wgsl(of_pictures.into()),
         });
         let face_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow face"),
@@ -212,19 +226,28 @@ impl Shadows {
             bind_group_layouts: &[Some(&face_layout)],
             immediate_size: 0,
         });
+        let picture_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("depth_cube pictures"),
+            bind_group_layouts: &[Some(&face_layout), Some(textures)],
+            immediate_size: 0,
+        });
         let pipe = |vs: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| {
+            let (module, layout, fs) = match vs {
+                "depth_picture_vs" => (&of_pictures, &picture_layout, "depth_picture_fs"),
+                _ => (&module, &layout, "depth_fs"),
+            };
             device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
                 label: Some("depth_cube"),
-                layout: Some(&layout),
+                layout: Some(layout),
                 vertex: crate::later::VertexState {
-                    module: &module,
+                    module,
                     entry_point: Some(vs),
                     compilation_options: Default::default(),
                     buffers,
                 },
                 fragment: Some(crate::later::FragmentState {
-                    module: &module,
-                    entry_point: Some("depth_fs"),
+                    module,
+                    entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[],
                 }),
@@ -250,6 +273,7 @@ impl Shadows {
                 attributes: &wgpu::vertex_attr_array![0 => Float32x3],
             })],
         );
+        let picture_pipeline = pipe("depth_picture_vs", &[Some(PICTURE_CORNERS)]);
         let mesh_pipeline = pipe(
             "depth_mesh_vs",
             &[
@@ -315,6 +339,7 @@ impl Shadows {
             edges: 2.0,
             pool: Default::default(),
             pool_buf: buffer(device, "shadow casters", 16, wgpu::BufferUsages::VERTEX),
+            picture_buf: buffer(device, "shadow pictures", 16, wgpu::BufferUsages::VERTEX),
             scene_seen: None,
             lights_seen: None,
             fx_seen: Vec::new(),
@@ -336,6 +361,7 @@ impl Shadows {
             block_buf,
             block,
             pipeline,
+            picture_pipeline,
             mesh_pipeline,
             face_buf,
             face_bind,
@@ -488,29 +514,44 @@ impl Shadows {
     }
 
     fn upload_pool(&mut self) -> usize {
-        let (pool, buf) = (&mut self.pool, &mut self.pool_buf);
-        let need = (pool.data.len() * 12) as u64;
-        if need > buf.size() {
-            *buf = buffer(
-                &self.device,
-                "shadow casters",
-                need.next_power_of_two(),
-                wgpu::BufferUsages::VERTEX,
-            );
-            pool.upload_all();
-        }
-        let uploads = pool.take_uploads();
-        let data: &[u8] = bytemuck::cast_slice(&pool.data);
-        match uploads {
-            None => 0,
-            Some(r) if r.is_empty() => {
-                if !data.is_empty() {
-                    self.queue.write_buffer(buf, 0, data);
-                }
-                data.len()
+        let (d, q) = (&self.device, &self.queue);
+        let CasterPool {
+            solids, pictures, ..
+        } = &mut self.pool;
+        upload(d, q, "shadow casters", solids, &mut self.pool_buf)
+            + upload(d, q, "shadow pictures", pictures, &mut self.picture_buf)
+    }
+}
+
+/// Bring `buf` up to date with `spans`: the bytes written.
+fn upload<V: bytemuck::Pod + Default>(
+    device: &wgpu::Device,
+    queue: &crate::uploads::Queue,
+    label: &str,
+    spans: &mut Spans<V>,
+    buf: &mut wgpu::Buffer,
+) -> usize {
+    let need = std::mem::size_of_val(&spans.data[..]) as u64;
+    if need > buf.size() {
+        *buf = buffer(
+            device,
+            label,
+            need.next_power_of_two(),
+            wgpu::BufferUsages::VERTEX,
+        );
+        spans.upload_all();
+    }
+    let uploads = spans.take_uploads();
+    let data: &[u8] = bytemuck::cast_slice(&spans.data);
+    match uploads {
+        None => 0,
+        Some(r) if r.is_empty() => {
+            if !data.is_empty() {
+                queue.write_buffer(buf, 0, data);
             }
-            Some(ranges) => crate::uploads::write_ranges(&self.queue, buf, &pool.data, &ranges),
+            data.len()
         }
+        Some(ranges) => crate::uploads::write_ranges(queue, buf, &spans.data, &ranges),
     }
 }
 
@@ -591,6 +632,8 @@ struct Job {
     /// The brushes' draws in the frame's indirect buffer: first and count,
     /// and their triangles.
     draws: (u32, u32, u64),
+    /// The same of those that throw a picture's shadow.
+    pictures: (u32, u32, u64),
     /// The models drawn over them, in the order the model pass has them.
     models: Vec<LampCaster>,
 }
@@ -608,8 +651,8 @@ impl Shadows {
     ) {
         self.faces_drawn_last = 0;
         self.sun_redrawn = self.sun.as_mut().is_some_and(|sun| {
-            let (pool, buf) = (&self.pool, &self.pool_buf);
-            sun.prepare(enc, pool, buf, self.sun_models_moved)
+            let bufs = [&self.pool_buf, &self.picture_buf];
+            sun.prepare(enc, &self.pool, bufs, view.groups[1], self.sun_models_moved)
         });
         let mut block = initial_block();
         block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
@@ -707,19 +750,27 @@ impl Shadows {
             }
             let held = &self.drawn[s].as_ref().expect("drawn").0.casters;
             let keys: Vec<_> = held.iter().map(|c| c.0).collect();
-            let first = (args.len() / 4) as u32;
-            let mut tris = 0;
-            for r in self.pool.runs(&keys) {
-                tris += u64::from(r.end - r.start) / 3;
-                args.extend([r.end - r.start, 1, r.start, 0]);
-            }
-            let draws = (first, (args.len() / 4) as u32 - first, tris);
+            let mut draws = |pictured: bool| {
+                let first = (args.len() / 4) as u32;
+                let mut tris = 0;
+                for r in self.pool.runs(&keys, pictured) {
+                    tris += u64::from(r.end - r.start) / 3;
+                    args.extend([r.end - r.start, 1, r.start, 0]);
+                }
+                (first, (args.len() / 4) as u32 - first, tris)
+            };
+            let solids = draws(false);
+            let pictures = match self.pool.pictures.data.is_empty() {
+                true => (0, 0, 0),
+                false => draws(true),
+            };
             jobs.push(Job {
                 slot: s,
                 light: l,
                 size,
                 faces,
-                draws,
+                draws: solids,
+                pictures,
                 models: casters_of(passes, &l),
             });
         }
@@ -783,6 +834,13 @@ impl Shadows {
                 let (first, count, tris) = job.draws;
                 if count > 0 {
                     pass.set_vertex_buffer(0, self.pool_buf.slice(..));
+                    pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
+                }
+                let (first, count, tris) = job.pictures;
+                if count > 0 {
+                    pass.set_pipeline(&self.picture_pipeline);
+                    pass.set_bind_group(1, view.groups[1], &[]);
+                    pass.set_vertex_buffer(0, self.picture_buf.slice(..));
                     pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
                 }
                 let at = job.light.pos.map(f64::from);
@@ -915,6 +973,53 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     return o;
 }
 @fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {
+    return length(i.wp - face.light.xyz) / face.light.w;
+}
+"#;
+
+/// [`PictureCorner`] as a vertex.
+pub(super) const PICTURE_CORNERS: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: std::mem::size_of::<PictureCorner>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Uint32],
+};
+
+/// Whether a caster's picture has a hole, by the brush textures' group
+/// (`gfx::TexArray`): the lit pass's test, on the picture as it is and never
+/// on a smaller level. Those are of what holes and leaves come to together,
+/// and from a little way off there would be no hole left.
+pub(super) const PICTURE_WGSL: &str = r#"
+@group(1) @binding(0) var tex64: texture_2d_array<f32>;
+@group(1) @binding(1) var tex128: texture_2d_array<f32>;
+@group(1) @binding(2) var tex256: texture_2d_array<f32>;
+@group(1) @binding(3) var tex512: texture_2d_array<f32>;
+@group(1) @binding(4) var tex1024: texture_2d_array<f32>;
+@group(1) @binding(5) var tex2048: texture_2d_array<f32>;
+@group(1) @binding(8) var samp: sampler;
+@group(1) @binding(9) var<storage, read> tex_map: array<u32>;
+struct Picture { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) uv: vec2<f32>,
+                 @location(2) @interpolate(flat) tex_id: u32 };
+fn is_hole(uv: vec2<f32>, tex_id: u32) -> bool {
+    let l = i32(tex_id & 0xffffu);
+    var a: f32;
+    switch ((tex_id >> 16u) & 0xffu) {
+        case 0u: { a = textureSampleLevel(tex64, samp, uv, l, 0.0).a; }
+        case 1u: { a = textureSampleLevel(tex128, samp, uv, l, 0.0).a; }
+        case 2u: { a = textureSampleLevel(tex256, samp, uv, l, 0.0).a; }
+        case 3u: { a = textureSampleLevel(tex512, samp, uv, l, 0.0).a; }
+        case 4u: { a = textureSampleLevel(tex1024, samp, uv, l, 0.0).a; }
+        default: { a = textureSampleLevel(tex2048, samp, uv, l, 0.0).a; }
+    }
+    return a < 0.1;
+}
+"#;
+
+const DEPTH_PICTURE_SHADER: &str = r#"
+@vertex fn depth_picture_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) tex: u32) -> Picture {
+    return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
+}
+@fragment fn depth_picture_fs(i: Picture) -> @builtin(frag_depth) f32 {
+    if (is_hole(i.uv, i.tex_id)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;

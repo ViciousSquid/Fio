@@ -15,7 +15,7 @@
 //! GPU-free: [`WGSL`] is what the shader reads the tables with, and
 //! [`Tables::corner`] is the same on the CPU.
 
-use crate::mapview::{Vertex, FACE_MIRROR, MIRROR_GLASS, V_AXES, V_BITS, V_LAYER};
+use crate::mapview::{Vertex, FACE_MIRROR, FACE_NODRAW, MIRROR_GLASS, V_AXES, V_BITS, V_LAYER};
 use crate::scene::SELECTED;
 use std::ops::Range;
 
@@ -176,6 +176,15 @@ impl Mesh {
 }
 
 impl FaceRow {
+    /// Its texture's id.
+    pub fn texture(&self) -> u32 {
+        self.kind >> 8
+    }
+
+    pub fn is_nodraw(&self) -> bool {
+        self.kind & 7 == FACE_NODRAW as u32
+    }
+
     /// Its colour, of an object whose row is `ob`.
     fn colour(&self, ob: ObjectRow) -> [f32; 3] {
         let fixed = |colour| match ob[3] & LIT {

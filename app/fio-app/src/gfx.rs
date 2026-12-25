@@ -2684,7 +2684,7 @@ impl Gfx {
         let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
-        let shadows = crate::passes::shadows::Shadows::new(&later, &queue, card);
+        let shadows = crate::passes::shadows::Shadows::new(&later, &queue, card, &tex_layout);
         let frame_stand_in = {
             let tex =
                 |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
@@ -3203,6 +3203,8 @@ impl Gfx {
                 };
             }
         }
+        scene.cut_out();
+        let p = &mut scene.pools;
         // The 3D view's finish, copied when it changed (the map's HD look,
         // or a sky cycle's moment in Play): the exposure follows its EV.
         if self.look_seen != Some(scene.look_version) {

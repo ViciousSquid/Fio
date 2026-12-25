@@ -6,12 +6,15 @@
 //! The casters are the shadow pass's pool (shadows.rs): brushes are drawn
 //! with the faces toward the sun culled (closed solids: a lit face cannot
 //! shadow itself), polygon offset (1, 1); the models pass's meshes
-//! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4).
+//! (`ScenePass::draw_sun_casters`) both sides, pushed back more (2.5, 4),
+//! and so are the brushes that throw the shadow of a picture with holes
+//! (`Caster::picture`): what is seen through them is no closed solid.
 //! Python keeps the standing casters in a map of their own and draws the
 //! movers over a copy; here the one map is drawn again when a caster in it,
 //! the sun or the frame changes, which is the same depth. Idle frames draw
 //! nothing.
 
+use super::shadows::{PICTURE_CORNERS, PICTURE_WGSL};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::hd::SunFrame;
 use fio_app::shadow_maps::{CasterPool, Moved};
@@ -35,6 +38,7 @@ pub struct SunMap {
     pub view: wgpu::TextureView,
     size: u32,
     brush_pipe: crate::later::RenderPipeline,
+    picture_pipe: crate::later::RenderPipeline,
     /// The models pass's meshes (`ScenePass::draw_sun_casters`).
     pub mesh_pipe: crate::later::RenderPipeline,
     pub bind: wgpu::BindGroup,
@@ -70,6 +74,22 @@ fn depth_tex(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureV
     });
     let view = tex.create_view(&Default::default());
     (tex, view)
+}
+
+/// How deep what need not be closed is drawn: both its sides are, pushed
+/// back more.
+fn open_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: FORMAT,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: Default::default(),
+        bias: wgpu::DepthBiasState {
+            constant: 4,
+            slope_scale: 2.5,
+            clamp: 0.0,
+        },
+    }
 }
 
 /// The light group's entry for the map (binding 13).
@@ -108,10 +128,19 @@ impl SunMap {
         }
     }
 
-    pub fn new(device: &crate::later::Device, queue: &crate::uploads::Queue) -> SunMap {
+    pub fn new(
+        device: &crate::later::Device,
+        queue: &crate::uploads::Queue,
+        textures: &wgpu::BindGroupLayout,
+    ) -> SunMap {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun depth"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let of_pictures = [SHADER, PICTURE_WGSL, PICTURE_SHADER].concat();
+        let of_pictures = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun depth pictures"),
+            source: wgpu::ShaderSource::Wgsl(of_pictures.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sun depth"),
@@ -192,13 +221,33 @@ impl SunMap {
             },
             fragment: None,
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: wgpu::DepthBiasState { constant: 4, slope_scale: 2.5, clamp: 0.0 },
+            depth_stencil: Some(open_depth()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let picture_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun depth pictures"),
+            bind_group_layouts: &[Some(&layout), Some(textures)],
+            immediate_size: 0,
+        });
+        let picture_pipe = device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+            label: Some("sun depth pictures"),
+            layout: Some(&picture_layout),
+            vertex: crate::later::VertexState {
+                module: &of_pictures,
+                entry_point: Some("sun_picture_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(PICTURE_CORNERS)],
+            },
+            fragment: Some(crate::later::FragmentState {
+                module: &of_pictures,
+                entry_point: Some("sun_picture_fs"),
+                compilation_options: Default::default(),
+                targets: &[],
             }),
+            primitive: Default::default(),
+            depth_stencil: Some(open_depth()),
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
@@ -226,6 +275,7 @@ impl SunMap {
             view,
             size: 1,
             brush_pipe,
+            picture_pipe,
             mesh_pipe,
             ubuf,
             bind,
@@ -260,13 +310,15 @@ impl SunMap {
     }
 
     /// Draw the map's brushes when a caster it holds, the sun or its frame
-    /// changed (`models`: whether a model did). Whether it was drawn again:
+    /// changed (`models`: whether a model did), from the pool's `solids` and
+    /// `pictures` in `bufs`, those in the brush textures' group `textures`. Whether it was drawn again:
     /// the models' meshes then go over it (`draw_sun_casters`).
     pub fn prepare(
         &mut self,
         enc: &mut wgpu::CommandEncoder,
         pool: &CasterPool,
-        pool_buf: &wgpu::Buffer,
+        bufs: [&wgpu::Buffer; 2],
+        textures: &wgpu::BindGroup,
         models: bool,
     ) -> bool {
         let (Some(want), Some(frame)) = (self.want, self.frame) else {
@@ -313,14 +365,19 @@ impl SunMap {
             }),
             ..Default::default()
         });
-        if pool.data.is_empty() {
-            return true;
-        }
         pass.set_bind_group(0, &self.bind, &[]);
-        pass.set_vertex_buffer(0, pool_buf.slice(..));
-        pass.set_pipeline(&self.brush_pipe);
         // (Every caster; the spans none has are triangles of no size.)
-        pass.draw_list(0..pool.data.len() as u32, 0..1);
+        if !pool.solids.data.is_empty() {
+            pass.set_vertex_buffer(0, bufs[0].slice(..));
+            pass.set_pipeline(&self.brush_pipe);
+            pass.draw_list(0..pool.solids.data.len() as u32, 0..1);
+        }
+        if !pool.pictures.data.is_empty() {
+            pass.set_vertex_buffer(0, bufs[1].slice(..));
+            pass.set_pipeline(&self.picture_pipe);
+            pass.set_bind_group(1, textures, &[]);
+            pass.draw_list(0..pool.pictures.data.len() as u32, 0..1);
+        }
         true
     }
 
@@ -357,5 +414,14 @@ const SHADER: &str = r#"
 @vertex fn sun_mesh_vs(@location(0) p: vec3<f32>, @location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>,
                        @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>) -> @builtin(position) vec4<f32> {
     return m * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
+}
+"#;
+
+const PICTURE_SHADER: &str = r#"
+@vertex fn sun_picture_vs(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) tex: u32) -> Picture {
+    return Picture(m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
+}
+@fragment fn sun_picture_fs(i: Picture) {
+    if (is_hole(i.uv, i.tex_id)) { discard; }
 }
 "#;

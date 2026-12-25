@@ -25,6 +25,12 @@
 //!   are); a light's map draws the spans of the casters in its reach. The
 //!   models cast their own shape: their meshes are drawn over the brushes
 //!   by the model pass (`ScenePass::draw_lamp_casters`), as into the sun's map.
+//! * A brush drawn with a picture that has holes (`Textures::holes`: leaves,
+//!   a grating) throws the shadow of the picture, where Python has its whole
+//!   box do so (owner): its drawn faces, not its solid, are kept with their
+//!   UVs in an array of their own and drawn with the alpha test of the lit
+//!   pass ([`Caster::picture`]). What nobody sees of it (nodraw, caulk)
+//!   throws nothing. No other brush is asked or drawn otherwise for it.
 //! * What changed is handed on, never looked for: the scene and the entity
 //!   table say which casters did, a pool which boxes they left and took
 //!   ([`CasterPool::changes`]), and a map is touched by those in its reach
@@ -126,20 +132,35 @@ pub struct Caster {
     pub lo: [f32; 3],
     pub hi: [f32; 3],
     pub tris: Vec<[f32; 3]>,
+    /// The triangles it is drawn with, where one of their pictures has
+    /// holes: it throws the shadow of these. Empty for any other.
+    pub picture: Vec<PictureCorner>,
+}
+
+/// A corner of a caster that throws its picture's shadow: where it is, its
+/// UV and its texture's id.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PictureCorner {
+    pub pos: [f32; 3],
+    pub uv: [f32; 2],
+    pub tex: u32,
 }
 
 impl Caster {
     /// This caster (as authored) carried by a Play runtime transform.
     pub fn posed(&self, pose: &crate::see_through::Pose) -> Caster {
-        let tris: Vec<[f32; 3]> = self
-            .tris
-            .iter()
-            .map(|p| {
-                let mut v = *p;
-                pose.vertex(&mut v, false);
-                v
-            })
-            .collect();
+        let carried = |p: &[f32; 3]| {
+            let mut v = *p;
+            pose.vertex(&mut v, false);
+            v
+        };
+        let tris: Vec<[f32; 3]> = self.tris.iter().map(carried).collect();
+        let corner = |c: &PictureCorner| PictureCorner {
+            pos: carried(&c.pos),
+            ..*c
+        };
+        let picture = self.picture.iter().map(corner).collect();
         let (lo, hi) = bounds(&tris);
         // A turn can widen the box: its reach is the turned triangles'.
         let reach = (0..3)
@@ -151,6 +172,7 @@ impl Caster {
             lo,
             hi,
             tris,
+            picture,
         }
     }
 }
@@ -208,10 +230,11 @@ pub fn caster_of(
         lo,
         hi,
         tris,
+        picture: Vec::new(),
     }))
 }
 
-fn bounds(tris: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+fn bounds<'a>(tris: impl IntoIterator<Item = &'a [f32; 3]>) -> ([f32; 3], [f32; 3]) {
     let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
     for v in tris {
         for a in 0..3 {
@@ -532,7 +555,9 @@ pub struct Entry {
     pub half: f64,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
-    /// Its vertices in the pool, and the span it owns there.
+    /// Its vertices in the pool's `solids`, or its `pictures`, and the span
+    /// it owns there.
+    pictured: bool,
     pub start: u32,
     pub len: u32,
     cap: u32,
@@ -561,71 +586,151 @@ pub struct Moved {
     pub hi: [f32; 3],
 }
 
-/// Casters' triangles in one array, by object (see the module docs): a pool
-/// is of brushes or of models, not of both.
+/// Triangles in one array, each caster's in a span it owns.
+#[derive(Default)]
+pub struct Spans<V> {
+    pub data: Vec<V>,
+    retired: usize,
+    dirty: Vec<Range<usize>>,
+    full: bool,
+}
+
+/// Casters' triangles by object (see the module docs): a pool is of brushes
+/// or of models, not of both.
 #[derive(Default)]
 pub struct CasterPool {
-    pub data: Vec<[f32; 3]>,
+    /// Those of the casters that are solid, and of those that throw their
+    /// picture's shadow.
+    pub solids: Spans<[f32; 3]>,
+    pub pictures: Spans<PictureCorner>,
     pub entries: HashMap<CasterKey, Entry>,
     /// Which came, went or changed; its version moves with each.
     pub changes: ChangeLog<Moved>,
     cells: Cells<CasterKey>,
     stamps: u64,
-    retired: usize,
-    dirty: Vec<Range<usize>>,
-    full: bool,
     /// Keys seen by the scan in progress.
     seen: Vec<CasterKey>,
     /// Casters and cells looked at so far (tests).
     pub looked: std::cell::Cell<usize>,
 }
 
-impl CasterPool {
-    fn place(
-        &mut self,
-        key: CasterKey,
-        center: [f64; 3],
-        half: f64,
-        tris: &[[f32; 3]],
-        source: Arc<Caster>,
-    ) {
+impl<V: Copy + Default> Spans<V> {
+    /// Put `tris` in the span `old` (its start and room) if they fit, else in
+    /// a new one: where they are, and the room there.
+    fn put(&mut self, old: Option<(u32, u32)>, tris: &[V]) -> (u32, u32) {
         let n = tris.len() as u32;
-        let (lo, hi) = bounds(tris);
-        self.stamps += 1;
-        let stamp = self.stamps;
-        let old = self.take(key);
         let (start, cap) = match old {
-            Some(e) if n <= e.cap => (e.start, e.cap),
+            Some((start, cap)) if n <= cap => (start, cap),
             old => {
-                if let Some(e) = old {
-                    self.retire(e.start, e.cap);
+                if let Some((start, cap)) = old {
+                    self.retire(start, cap);
                 }
                 let start = self.data.len() as u32;
-                self.data.resize(self.data.len() + n as usize, [0.0; 3]);
+                self.data.resize(self.data.len() + n as usize, V::default());
                 (start, n)
             }
         };
         let (a, c) = (start as usize, cap as usize);
         self.data[a..a + n as usize].copy_from_slice(tris);
-        self.data[a + n as usize..a + c].fill([0.0; 3]);
+        self.data[a + n as usize..a + c].fill(V::default());
         if !self.full {
             self.dirty.push(a..a + c);
         }
+        (start, cap)
+    }
+
+    fn retire(&mut self, start: u32, cap: u32) {
+        let r = start as usize..(start + cap) as usize;
+        self.data[r.clone()].fill(V::default());
+        self.retired += cap as usize;
+        if !self.full {
+            self.dirty.push(r);
+        }
+    }
+
+    /// Whether half of it is retired, so that it is time to lay it out again.
+    fn is_loose(&self) -> bool {
+        self.retired > 4096 && self.retired * 2 > self.data.len()
+    }
+
+    /// Lay `entries` (all that have a span in it) out again.
+    fn compact<'a>(&mut self, entries: impl Iterator<Item = &'a mut Entry>) {
+        let mut data = Vec::with_capacity(self.data.len() - self.retired);
+        for e in entries {
+            let (a, n) = (e.start as usize, e.len as usize);
+            let start = data.len() as u32;
+            data.extend_from_slice(&self.data[a..a + n]);
+            e.start = start;
+            e.cap = e.len;
+        }
+        self.data = data;
+        self.retired = 0;
+        self.upload_all();
+    }
+
+    /// What to upload since the last call: `None` nothing, an empty list
+    /// everything, else the ranges (merged).
+    pub fn take_uploads(&mut self) -> Option<Vec<Range<usize>>> {
+        if std::mem::take(&mut self.full) {
+            self.dirty.clear();
+            return Some(Vec::new());
+        }
+        if self.dirty.is_empty() {
+            return None;
+        }
+        let mut r = std::mem::take(&mut self.dirty);
+        r.sort_by_key(|x| x.start);
+        let mut out: Vec<Range<usize>> = Vec::with_capacity(r.len());
+        for x in r {
+            match out.last_mut() {
+                Some(l) if x.start <= l.end => l.end = l.end.max(x.end),
+                _ => out.push(x),
+            }
+        }
+        Some(out)
+    }
+
+    /// Force a full upload (a new GPU buffer).
+    pub fn upload_all(&mut self) {
+        self.full = true;
+        self.dirty.clear();
+    }
+}
+
+impl CasterPool {
+    fn place(&mut self, key: CasterKey, c: &Arc<Caster>) {
+        let pictured = !c.picture.is_empty();
+        let (lo, hi) = match pictured {
+            true => bounds(c.picture.iter().map(|v| &v.pos)),
+            false => bounds(&c.tris),
+        };
+        self.stamps += 1;
+        let stamp = self.stamps;
+        let mut old = self.take(key);
+        if let Some(e) = old.take_if(|e| e.pictured != pictured) {
+            self.retire(&e);
+        }
+        let old = old.map(|e| (e.start, e.cap));
+        let (n, (start, cap)) = match pictured {
+            true => (c.picture.len(), self.pictures.put(old, &c.picture)),
+            false => (c.tris.len(), self.solids.put(old, &c.tris)),
+        };
         self.entries.insert(
             key,
             Entry {
                 stamp,
-                center,
-                half,
+                center: c.center,
+                half: c.reach,
                 lo,
                 hi,
+                pictured,
                 start,
-                len: n,
+                len: n as u32,
                 cap,
-                source,
+                source: Arc::clone(c),
             },
         );
-        self.cells.insert(center, half, key);
+        self.cells.insert(c.center, c.reach, key);
         self.changes.note(Moved { key, lo, hi });
     }
 
@@ -641,18 +746,16 @@ impl CasterPool {
         Some(e)
     }
 
-    fn retire(&mut self, start: u32, cap: u32) {
-        let r = start as usize..(start + cap) as usize;
-        self.data[r.clone()].fill([0.0; 3]);
-        self.retired += cap as usize;
-        if !self.full {
-            self.dirty.push(r);
+    fn retire(&mut self, e: &Entry) {
+        match e.pictured {
+            true => self.pictures.retire(e.start, e.cap),
+            false => self.solids.retire(e.start, e.cap),
         }
     }
 
     fn remove(&mut self, key: CasterKey) {
         if let Some(e) = self.take(key) {
-            self.retire(e.start, e.cap);
+            self.retire(&e);
         }
     }
 
@@ -678,7 +781,7 @@ impl CasterPool {
         if self.entries.get(&key).is_some_and(held) {
             return;
         }
-        self.place(key, c.center, c.reach, &c.tris, Arc::clone(c));
+        self.place(key, c);
     }
 
     /// Whether it holds just these brushes' casters (a debug build's check of
@@ -710,59 +813,27 @@ impl CasterPool {
         self.tidy();
     }
 
-    /// Lay everything out again once half the pool is retired; after any
+    /// Lay the triangles out again once half of them are retired; after any
     /// casters were taken.
     pub fn tidy(&mut self) {
         self.changes.trim(0);
-        if self.retired > 4096 && self.retired * 2 > self.data.len() {
-            self.compact();
-        }
-    }
-
-    fn compact(&mut self) {
-        let mut keys: Vec<CasterKey> = self.entries.keys().copied().collect();
-        keys.sort_unstable();
-        let mut data = Vec::with_capacity(self.data.len() - self.retired);
-        for k in keys {
-            let e = self.entries.get_mut(&k).expect("entry");
-            let (a, n) = (e.start as usize, e.len as usize);
-            let start = data.len() as u32;
-            data.extend_from_slice(&self.data[a..a + n]);
-            e.start = start;
-            e.cap = e.len;
-        }
-        self.data = data;
-        self.retired = 0;
-        self.full = true;
-        self.dirty.clear();
-    }
-
-    /// What to upload since the last call: `None` nothing, an empty list
-    /// everything, else the ranges (merged).
-    pub fn take_uploads(&mut self) -> Option<Vec<Range<usize>>> {
-        if std::mem::take(&mut self.full) {
-            self.dirty.clear();
-            return Some(Vec::new());
-        }
-        if self.dirty.is_empty() {
-            return None;
-        }
-        let mut r = std::mem::take(&mut self.dirty);
-        r.sort_by_key(|x| x.start);
-        let mut out: Vec<Range<usize>> = Vec::with_capacity(r.len());
-        for x in r {
-            match out.last_mut() {
-                Some(l) if x.start <= l.end => l.end = l.end.max(x.end),
-                _ => out.push(x),
+        for pictured in [false, true] {
+            let loose = match pictured {
+                true => self.pictures.is_loose(),
+                false => self.solids.is_loose(),
+            };
+            if !loose {
+                continue;
+            }
+            let of = |(_, e): &(&CasterKey, &mut Entry)| e.pictured == pictured;
+            let mut held: Vec<_> = self.entries.iter_mut().filter(of).collect();
+            held.sort_unstable_by_key(|(k, _)| **k);
+            let held = held.into_iter().map(|(_, e)| e);
+            match pictured {
+                true => self.pictures.compact(held),
+                false => self.solids.compact(held),
             }
         }
-        Some(out)
-    }
-
-    /// Force a full upload (a new GPU buffer).
-    pub fn upload_all(&mut self) {
-        self.full = true;
-        self.dirty.clear();
     }
 
     /// The casters a light at `l` reaching `reach` takes, sorted by key, from
@@ -782,11 +853,13 @@ impl CasterPool {
         out
     }
 
-    /// The vertex runs of `keys` (adjacent spans merged).
-    pub fn runs(&self, keys: &[CasterKey]) -> Vec<Range<u32>> {
+    /// The vertex runs of `keys` (adjacent spans merged) in `solids`, or in
+    /// `pictures`.
+    pub fn runs(&self, keys: &[CasterKey], pictured: bool) -> Vec<Range<u32>> {
         let mut spans: Vec<Range<u32>> = keys
             .iter()
             .filter_map(|k| self.entries.get(k))
+            .filter(|e| e.pictured == pictured)
             .map(|e| e.start..e.start + e.len)
             .collect();
         spans.sort_by_key(|r| r.start);
@@ -1100,6 +1173,7 @@ mod tests {
             lo: [45.0, -5.0, -5.0],
             hi: [55.0, 5.0, 5.0],
             tris: box_tris([50.0, 0.0, 0.0], [5.0; 3]),
+            picture: Vec::new(),
         });
         let b = Arc::new(Caster {
             center: [0.0, -50.0, 0.0],
@@ -1107,11 +1181,12 @@ mod tests {
             lo: [-5.0, -55.0, -5.0],
             hi: [5.0, -45.0, 5.0],
             tris: box_tris([0.0, -50.0, 0.0], [5.0; 3]),
+            picture: Vec::new(),
         });
         let mut pool = CasterPool::default();
         pool.sync_brushes([(0, &a), (1, &b)].into_iter());
         // Two boxes appended: their 72 vertices, one merged range.
-        assert_eq!(pool.take_uploads(), Some(vec![0..72]));
+        assert_eq!(pool.solids.take_uploads(), Some(vec![0..72]));
         let l = light(7, 0.0);
         let keys = pool.in_reach([0.0; 3], 100.0);
         assert_eq!(keys, vec![0, 1]);
@@ -1120,7 +1195,7 @@ mod tests {
         let v = pool.changes.version();
         pool.sync_brushes([(0, &a), (1, &b)].into_iter());
         assert_eq!(pool.changes.version(), v);
-        assert_eq!(pool.take_uploads(), None);
+        assert_eq!(pool.solids.take_uploads(), None);
         assert_eq!(
             drawn.faces_to(&Drawn::of(&pool, &l, 1024, &keys), &l),
             [false; 6]
@@ -1132,16 +1207,55 @@ mod tests {
             lo: [-5.0, -65.0, -5.0],
             hi: [5.0, -55.0, 5.0],
             tris: box_tris([0.0, -60.0, 0.0], [5.0; 3]),
+            picture: Vec::new(),
         });
         pool.sync_brushes([(0, &a), (1, &b2)].into_iter());
-        assert_eq!(pool.take_uploads(), Some(vec![36..72]));
+        assert_eq!(pool.solids.take_uploads(), Some(vec![36..72]));
         let next = Drawn::of(&pool, &l, 1024, &pool.in_reach([0.0; 3], 100.0));
         assert_eq!(
             drawn.faces_to(&next, &l),
             [false, false, false, true, false, false]
         );
         assert_eq!(pool.entries.len(), 2);
-        assert_eq!(pool.runs(&[0, 1]), vec![0..72]);
+        assert_eq!(pool.runs(&[0, 1], false), vec![0..72]);
+    }
+
+    /// One whose picture is found to have holes goes over to those that throw
+    /// their picture's shadow, and only its lights' faces are drawn again.
+    #[test]
+    fn a_caster_with_holes_is_kept_apart() {
+        let (a, b) = (boxed([50.0, 0.0, 0.0], 5.0), boxed([0.0, -50.0, 0.0], 5.0));
+        let mut pool = CasterPool::default();
+        pool.sync_brushes([(0, &a), (1, &b)].into_iter());
+        pool.solids.take_uploads();
+        assert_eq!(pool.pictures.take_uploads(), None);
+        let l = light(7, 0.0);
+        let mut drawn = Drawn::now(&pool, &l, 1024);
+        let seen = pool.changes.version();
+        // The box below, seen by its top alone.
+        let mut cut = Arc::clone(&b);
+        let top = b.tris.iter().filter(|p| p[1] > -50.0).take(3);
+        Arc::make_mut(&mut cut).picture = top
+            .map(|&pos| PictureCorner {
+                pos,
+                uv: [0.0; 2],
+                tex: 9,
+            })
+            .collect();
+        pool.sync_brush(1, Some(&cut));
+        assert_eq!(pool.runs(&[0, 1], false), vec![0..36]);
+        assert_eq!(pool.runs(&[0, 1], true), vec![0..3]);
+        assert_eq!(pool.pictures.data, cut.picture);
+        assert!(pool.solids.data[36..] == [[0.0; 3]; 36]);
+        assert_eq!(pool.solids.take_uploads(), Some(vec![36..72]));
+        assert_eq!(pool.pictures.take_uploads(), Some(vec![0..3]));
+        let faces = drawn.follow(&pool, pool.changes.since(seen).unwrap(), &l);
+        assert_eq!(faces, [false, false, false, true, false, false]);
+        // Without holes, back it goes.
+        pool.sync_brush(1, Some(&b));
+        assert!(pool.runs(&[0, 1], true).is_empty());
+        pool.sync_brush(0, None);
+        assert_eq!(pool.pictures.data, [PictureCorner::default(); 3]);
     }
 
     /// While no light casts shadows the pool does not follow the scene: the
@@ -1158,6 +1272,7 @@ mod tests {
                 lo,
                 hi,
                 tris,
+                picture: Vec::new(),
             })
         };
         let mut pool = CasterPool::default();
@@ -1179,6 +1294,7 @@ mod tests {
             lo,
             hi,
             tris,
+            picture: Vec::new(),
         })
     }
 

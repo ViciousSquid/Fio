@@ -413,7 +413,7 @@ impl Gfx {
         self.gui.advanced(Some((&b, &shader)));
         self.portal.advanced(Some(&b));
         self.mirror.advanced(Some(&b));
-        let sun = crate::passes::sun_map::SunMap::new(&later, &self.queue);
+        let sun = crate::passes::sun_map::SunMap::new(&later, &self.queue, &self.tex_layout);
         self.shadows.sun_map(Some(sun));
         let env = crate::hd_env::HdEnv::new(&later, &self.queue, self.clouds.clone());
         let post = crate::hd_post::Post::new(
@@ -526,6 +526,9 @@ impl Gfx {
     }
 }
 
+#[cfg(test)]
+#[path = "picture_shadow_tests.rs"]
+mod picture_shadow_tests;
 #[cfg(test)]
 #[path = "advanced_tests.rs"]
 mod tests;

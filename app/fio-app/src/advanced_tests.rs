@@ -35,7 +35,10 @@ fn picture(a: &mut crate::App) -> Vec<u8> {
     picture_from(a, |scene| crate::frame_camera(scene).0)
 }
 
-fn picture_from(a: &mut crate::App, cam: impl Fn(&fio_app::scene::Scene) -> Camera) -> Vec<u8> {
+pub(super) fn picture_from(
+    a: &mut crate::App,
+    cam: impl Fn(&fio_app::scene::Scene) -> Camera,
+) -> Vec<u8> {
     a.sync_scene();
     a.scene.textures.as_mut().unwrap().wait();
     // (The look again, where the settings' rows are another renderer's now.)
@@ -54,7 +57,7 @@ fn picture_from(a: &mut crate::App, cam: impl Fn(&fio_app::scene::Scene) -> Came
         .rgba
 }
 
-fn open(as_if: Option<&wgpu::Limits>) -> Option<Gfx> {
+pub(super) fn open(as_if: Option<&wgpu::Limits>) -> Option<Gfx> {
     match Card::open_as(wgpu::Instance::default(), None, as_if) {
         Ok(card) => Some(Gfx::make(card)),
         Err(e) => {
