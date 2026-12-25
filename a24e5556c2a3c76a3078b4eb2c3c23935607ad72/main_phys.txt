@@ -1,0 +1,985 @@
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m fio-logic v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-logic)
+[1m[92m   Compiling[0m fio-format v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-format)
+[1m[92m   Compiling[0m fio-entities v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-entities)
+[1m[92m   Compiling[0m fio-world v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-world)
+[1m[92m   Compiling[0m fio-physics v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-physics)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 5.71s
+[1m[92m     Running[0m unittests src/lib.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_logic-aa4fccb3d30c60ff)
+
+running 7 tests
+test pystr::tests::digit_runs_are_numeric_characters ... ok
+test due::tests::each_is_given_once_when_its_time_comes_in_order_of_number ... ok
+test pystr::tests::int_parse_matches_python ... ok
+test pystr::tests::strip_includes_information_separators ... ok
+test pystr::tests::float_parse_matches_python ... ok
+test pystr::tests::repr_of_containers ... ok
+test pystr::tests::regexes_match_python ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/edge_io.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/edge_io-ba0b06561dad4596)
+
+running 1 test
+test a_loop_with_a_tiny_delay_does_not_freeze_play ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+[1m[92m     Running[0m tests/fixtures_replay.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fixtures_replay-718a515b43c2e8b0)
+
+running 6 tests
+test self_check_state_values_detects_mismatches ... ok
+test self_check_state_values_replay ... ok
+test self_check_state_io_detects_mismatches ... ok
+test self_check_state_io_replay ... ok
+test replay_state_values_fixture ... ok
+test replay_state_io_fixture ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+[1m[92m     Running[0m tests/handlers.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/handlers-3afb7fac598f5516)
+
+running 9 tests
+test glow_inputs ... ok
+test trigger_flag_inputs ... ok
+test command_spawner_and_decal_inputs ... ok
+test timer_screen_inputs_and_path_nodes ... ok
+test keyvalue_queries ... ok
+test runtime_inputs_are_routed_to_the_host ... ok
+test brush_visibility_and_tint ... ok
+test monster_inputs ... ok
+test door_and_mover_properties ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/io_dispatch.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/io_dispatch-045a3af72ead785a)
+
+running 36 tests
+test a_handler_that_fails_does_not_stop_the_rest ... ok
+test a_zero_delay_cycle_is_stopped_at_the_depth_limit ... ok
+test a_stopped_loop_queues_nothing_more_on_its_way_out ... ok
+test a_value_that_doubles_round_a_loop_stops_growing ... ok
+test a_cycle_with_fan_out_returns ... ok
+test an_entity_wired_to_itself_is_stopped_too ... ok
+test a_handler_failure_inside_a_chain_does_not_leak_depth ... ok
+test a_long_finite_chain_below_the_limit_is_delivered_whole ... ok
+test a_target_replaced_between_firings_receives_the_input ... ok
+test cancel_pending_during_an_update_does_not_stop_the_iterated_list ... ok
+test chains_and_fan_out ... ok
+test clip_and_nodraw_take_hide_and_show_alone ... ok
+test delays ... ok
+test delays_deliver_in_time_order_not_wiring_order ... ok
+test deleted_targets_are_skipped ... ok
+test events_due_in_one_update_fire_in_queue_order ... ok
+test explained_lines_say_the_value_who_and_why_not ... ok
+test fire_once_connections ... ok
+test firing_an_output_runs_the_targets_input ... ok
+test foreign_outputs_are_delivered_at_the_next_update ... ok
+test io_disabled_entities_neither_fire_nor_receive ... ok
+test loops ... ok
+test manager_wiring ... ok
+test name_fallback_and_missing_targets ... ok
+test no_connections_and_output_matching ... ok
+test pending_events_and_reset ... ok
+test the_limit_is_deep_enough_and_reset_clears_the_guard ... ok
+test parameters_and_pass_through ... ok
+test the_stable_id_is_preferred_over_the_name ... ok
+test undeclared_outputs_are_reported ... ok
+test unregistered_and_generic_inputs ... ok
+test unrelated_io_still_works_after_a_loop_was_stopped ... ok
+test delayed_loops_run_indefinitely ... ok
+test a_delayed_input_is_looked_at_when_it_is_due_and_not_before ... ok
+test a_chain_that_branches_at_every_step_comes_to_an_end ... ok
+test delayed_inputs_that_multiply_stop_multiplying ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+
+[1m[92m     Running[0m tests/io_graph.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/io_graph-f93d3a02cba1fb89)
+
+running 25 tests
+test connection_delay_is_python_float ... ok
+test connections_are_stored_in_order_and_removed_by_equality ... ok
+test connection_fields_round_trip_losslessly ... ok
+test entity_types_for_io ... ok
+test entity_links_resolve_both_ways ... ok
+test connection_serialisation ... ok
+test idle_managers_do_no_work ... ok
+test dormant_entities_keep_their_changes ... ok
+test io_definitions ... ok
+test legacy_model_inputs_are_retargeted ... ok
+test legacy_model_retarget_uses_held_values ... ok
+test group_membership_and_validation ... ok
+test every_declared_input_has_exactly_one_implementation ... ok
+test reverse_index_duplicates_legacy_and_things ... ok
+test pathnode_graph_validation ... ok
+test reverse_index_reads_names_live ... ok
+test groups_receive_their_inputs ... ok
+test the_index_cache_follows_the_revision ... ok
+test the_activator_is_carried_through_a_chain ... ok
+test every_declared_input_is_demonstrable ... ok
+test names_are_never_shadowed_and_brush_groups_work ... ok
+test show_wakes_only_on_a_hidden_to_visible_transition ... ok
+test validation_registered_versus_unknown_types ... ok
+test toggle_generic_delayed_and_per_member_outputs ... ok
+test validation ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+[1m[92m     Running[0m tests/io_registry.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/io_registry-04a356e9e8a61e89)
+
+running 3 tests
+test the_same_inputs_have_code_behind_them ... ok
+test every_types_inputs_and_outputs_are_pythons ... ok
+test a_group_offers_what_pythons_does ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+[1m[92m     Running[0m tests/logic_state.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/logic_state-0554b3666bb36573)
+
+running 26 tests
+test a_store_holding_unsaveable_numbers_can_be_saved_again ... ok
+test clearing ... ok
+test changed_versus_unchanged ... ok
+test a_store_round_trips_through_a_map_file ... ok
+test clamp_divide_toggle_and_legacy_counter ... ok
+test compare_and_exists ... ok
+test increment_and_decrement_methods ... ok
+test copying ... ok
+test nan_cannot_make_onvaluechanged_fire_on_every_write ... ok
+test object_local_state ... ok
+test arithmetic_inputs ... ok
+test increments_and_decrements ... ok
+test object_local_state_follows_the_activator_through_a_relay ... ok
+test multiply_in_a_loop_cannot_make_the_store_unsaveable ... ok
+test ordinary_writes_and_arithmetic_are_unaffected ... ok
+test reset_stores_puts_back_initial_data ... ok
+test persistence_through_the_registry ... ok
+test refused_and_read_paths ... ok
+test capacity ... ok
+test plugins_share_the_registry_and_speak_strings ... ok
+test arithmetic_inputs_refuse_and_leave_the_value_alone ... ok
+test setvalue_stores_typed_values ... ok
+test string_values_load_untouched_and_still_work ... ok
+test the_same_number_in_a_different_type_is_a_change ... ok
+test string_typed_and_object_unstorable ... ok
+test setvalue_refuses_an_unstorable_number ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+[1m[92m     Running[0m tests/primitives.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/primitives-29618e0f5eb91e8b)
+
+running 22 tests
+test a_trigger_starts_a_timer_that_drives_a_spawner ... ok
+test a_delayed_connection_is_not_a_timer ... ok
+test cancelpending_drops_a_relays_delayed_events ... ok
+test a_fire_once_relay_makes_the_counter_one_shot ... ok
+test a_stored_value_reaches_another_entity_through_pass_through ... ok
+test a_world_change_survives_reloading_the_level ... ok
+test and_gates ... ok
+test fire_once_relays_and_parameters ... ok
+test a_gate_counts_connections_not_sources_or_other_inputs ... ok
+test killing_five_monsters_opens_a_door ... ok
+test start_on_timers_and_the_screen_timer ... ok
+test locked_door_and_missing_key ... ok
+test ten_real_entities_forward_a_signal_to_the_end ... ok
+test relays ... ok
+test gate_signals ... ok
+test timer_state_is_filed_under_the_uuid ... ok
+test timer_inputs ... ok
+test other_gate_types ... ok
+test two_gates_keep_separate_signals ... ok
+test two_switches_and_a_gate_open_a_door ... ok
+test unnamed_signals_from_different_sources_are_different_signals ... ok
+test timers_fire_repeat_and_stop ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+[1m[92m     Running[0m tests/state_values.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/state_values-479ca289df25fd62)
+
+running 24 tests
+test integer_range_is_signed_64_bit ... ok
+test format_value_of_floats ... ok
+test clamp_and_toggle ... ok
+test explicit_types ... ok
+test arithmetic_cases ... ok
+test clamp_with_unbounded_limits_stays_storable ... ok
+test coerce_refuses_unstorable_without_raising ... ok
+test format_value_is_the_wire_form ... ok
+test legacy_and_mixed_comparisons ... ok
+test numbers_compare_as_numbers ... ok
+test a_store_is_always_strict_json ... ok
+test load_store_leaves_legacy_strings ... ok
+test ordinary_values_are_storable ... ok
+test arithmetic_refuses_unholdable_results ... ok
+test parse_leaves_strings_and_is_idempotent ... ok
+test parse_of_typed_unstorable_is_storable ... ok
+test parse_types_an_io_parameter ... ok
+test python_parser_subtleties ... ok
+test repeated_multiplication_stops_at_the_range ... ok
+test save_store_sorts_and_is_json_native ... ok
+test split_comparison_cases ... ok
+test split_typed_key_cases ... ok
+test type_of_names_the_state_type ... ok
+test unstorable_literals_are_out_of_range_and_stay_text ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/trigger_rows.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/trigger_rows-c39c146b72e1cd5a)
+
+running 1 test
+test a_host_that_names_what_changed_plays_as_one_that_does_not ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+[1m[92m     Running[0m tests/triggers.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/triggers-69baf3a52b859b14)
+
+running 27 tests
+test a_light_that_restarts_its_own_fade_keeps_pulsing ... ok
+test a_finished_fade_can_start_another_lights_fade ... ok
+test enter_exit_reentry_is_tracked_per_entity ... ok
+test default_filter_is_player_only_and_unchanged_contacts_are_silent ... ok
+test a_plain_prop_is_scenery ... ok
+test a_real_light_fade_advances ... ok
+test a_hurt_trigger_hurts_each_player_in_it_on_their_own_time ... ok
+test checkpoint_triggers_queue_their_command ... ok
+test filters_select_props_and_monsters_without_player ... ok
+test older_spellings_of_the_physics_filter_are_read ... ok
+test either_player_sets_a_trigger_off ... ok
+test fired_once_survives_a_save_by_key ... ok
+test poll_intervals ... ok
+test light_inputs ... ok
+test outputs_fire_after_every_fade_has_advanced ... ok
+test hurt_triggers ... ok
+test reset_clears_occupancy ... ok
+test spent_and_disabled_use_triggers_show_no_prompt ... ok
+test once_and_multiple_triggers ... ok
+test reset_rearms_once_triggers ... ok
+test a_use_trigger_does_not_fire_from_a_box_corner ... ok
+test use_radius_is_a_sphere_not_a_box ... ok
+test use_prompts ... ok
+test touch_test_is_a_once_triggers_one_firing ... ok
+test scheduler_polls_each_trigger_at_its_own_rate ... ok
+test the_prompt_and_the_firing_test_agree_at_the_boundary ... ok
+test triggers_with_one_interval_share_the_scheduler_ticks ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+[1m[92m     Running[0m unittests src/lib.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_physics-ed50b08a490672e4)
+
+running 116 tests
+test brush_body::tests::make_keeps_settings ... ok
+test classify::tests::water_texture_is_not_solid ... ok
+test classify::tests::filing_rules ... ok
+test collision_file::tests::collision_paths_follow_the_model ... ok
+test brush_body::tests::make_and_unmake_round_trip ... ok
+test classify::tests::what_counts_as_solid_for_the_player ... ok
+test brush_body::tests::mass_is_volume_times_density ... ok
+test brush_body::tests::set_mass_sets_density ... ok
+test brush_body::tests::body_properties_follow_settings ... ok
+test mesh::tests::a_short_mesh_is_walked_whole_and_a_long_one_is_culled ... ok
+test mesh_columns::tests::a_flat_square_and_a_wall ... ok
+test collision_file::tests::a_cube_piece_round_trips ... ok
+test collision_simplify::tests::welding_keeps_the_last_corner_of_each_key ... ok
+test mesh::tests::proxies_come_back_in_the_grids_cell_order ... ok
+test brush_body::tests::clipped_brush_weighs_what_is_left ... ok
+test collision_simplify::tests::a_box_meshes_to_twelve_consistently_wound_triangles ... ok
+test mesh_columns::tests::a_solid_spans_its_faces ... ok
+test model_mesh::tests::faces_fan_and_bad_indices_drop ... ok
+test model_mesh::tests::far_off_origins_are_removed_in_float32 ... ok
+test num::tests::floordiv_matches_python ... ok
+test num::tests::glm_vector_ops_are_f32 ... ok
+test num::tests::hypot_is_exact_on_pythagorean_triples_and_close_to_libm ... ok
+test num::tests::norm3_is_cpythons ... ok
+test grid_prep::tests::a_brush_hidden_before_its_record_goes_is_settled_as_hidden ... ok
+test player::mesh_passes::tests::a_ground_like_touch_slides_as_ground ... ok
+test obj::tests::tags_and_indices ... ok
+test player::mesh_passes::tests::a_sphere_swept_at_a_wall_stops_a_radius_short ... ok
+test player::mesh_passes::tests::closest_point_covers_face_edge_and_vertex_regions ... ok
+test player::mesh_passes::tests::footprint_projection_gives_height_inside_and_distance_outside ... ok
+test player::mesh_passes::tests::headroom_is_the_capsule_not_the_bounds ... ok
+test player::mesh_passes::tests::the_normal_faces_the_capsule_whatever_the_winding ... ok
+test player::portal_fit::tests::a_box_meets_a_convex_shape_unless_a_face_separates_them ... ok
+test portal_holes::tests::a_second_hole_cuts_the_first_holes_pieces ... ok
+test portal_holes::tests::a_turned_portal_cuts_no_hole ... ok
+test portal_holes::tests::carve_box_leaves_up_to_six_pieces_that_tile_the_rest ... ok
+test portal_holes::tests::hole_runs_from_front_to_depth_behind_the_plane ... ok
+test portal_holes::tests::only_six_axis_planes_make_a_box ... ok
+test rigid::bodies::tests::contacts_push_and_clear ... ok
+test rigid::bodies::tests::numpy_orders ... ok
+test rigid::carry::tests::a_way_there_and_back ... ok
+test rigid::carry::tests::standing_still_is_no_way ... ok
+test rigid::curves::tests::over_takes_the_shared_edge ... ok
+test rigid::curves::tests::slivers_are_dropped_and_normals_are_unit ... ok
+test rigid::ledges::tests::edge_templates_are_pythons ... ok
+test rigid::ledges::tests::edges_group_by_kind ... ok
+test rigid::ledges::tests::ledge_halves_to_the_edge ... ok
+test rigid::pairs::tests::box_on_box_meets_at_its_corners ... ok
+test rigid::pairs::tests::pairs_of_overlapping_boxes ... ok
+test rigid::pairs::tests::stacked_boxes_meet_along_y ... ok
+test rigid::pairs::tests::support_of_a_box_is_its_face_middle ... ok
+test rigid::rest::tests::balanced_over_its_supports ... ok
+test rigid::rest::tests::rests_on_its_corners_only ... ok
+test rigid::rest::tests::waits_for_what_it_rests_on ... ok
+test rigid::roll::tests::up_against_gravity_and_zero_g ... ok
+test rigid::solve::tests::a_zero_normal_gives_nothing_and_breaks_nothing ... ok
+test rigid::solve::tests::friction_and_separation ... ok
+test rigid::solve::tests::numpy_share_table ... ok
+test rigid::solve::tests::stops_or_bounces ... ok
+test rigid::svml::tests::exp_and_atan2_are_numpys ... ok
+test rigid::sweep::tests::a_fast_point_through_a_thin_wall_is_taken_back ... ok
+test rigid::sweep::tests::a_shallow_move_is_left_to_the_contacts ... ok
+test rigid::sweep::tests::right_through_from_inside_is_held ... ok
+test rigid::tangent::tests::a_ball_on_a_slope_is_met_at_its_tangent_point ... ok
+test rigid::tangent::tests::a_box_is_left_alone ... ok
+test rigid::tests::extent_of_each_shape ... ok
+test rigid::tests::inertia_of_each_shape ... ok
+test rigid::tests::quat_from_rotation_matches_python ... ok
+test rigid::tests::rotation_from_quat_matches_python ... ok
+test rigid::world::tests::dot_np_order_and_zero ... ok
+test rigid::world::tests::face_follows_pythons_argmin ... ok
+test rigid::world::tests::keep_deepest_is_stable_and_deeper_than_before ... ok
+test rigid::world::tests::point_counts_and_reach ... ok
+test rigid::world::tests::terrain_contacts ... ok
+test rules::tests::gravity_is_quake_2s ... ok
+test rules::tests::momentum_rules ... ok
+test setting::tests::normalises_modes_labels_and_legacy_switch ... ok
+test soma::aboard::tests::brushes_among_the_awake_timed ... ignored
+test soma::after::tests::carried_and_drawn ... ok
+test soma::after::tests::lost_bodies_stop ... ok
+test soma::after::tests::rest_is_told_in_order ... ok
+test soma::after::tests::recover_parts_overlapping_bodies ... ok
+test soma::api::tests::a_blast_pushes_away ... ok
+test soma::api::tests::topple_and_stand ... ok
+test soma::after::tests::speed_and_spin_are_capped ... ok
+test soma::api::tests::removal_renumbers_and_the_last_clears ... ok
+test soma::control::tests::a_held_body_is_steered_to_the_hands ... ok
+test soma::control::tests::a_non_finite_turn_is_no_turn ... ok
+test soma::control::tests::a_toppled_body_is_stood_up_and_turned_in_the_hands ... ok
+test collision_simplify::tests::a_box_is_not_worth_simplifying ... ok
+test soma::control::tests::an_impulse_pushes_and_turns ... ok
+test soma::control::tests::carried_kinematic_a_toppled_body_stands_up ... ok
+test soma::control::tests::waking_wakes_the_stack ... ok
+test soma::fixed::tests::the_clock_counts_whole_steps_and_drops_what_it_cannot_catch_up ... ok
+test soma::gravity::tests::gravity_moved_forgets ... ok
+test soma::gravity::tests::no_field_is_the_worlds ... ok
+test soma::monsters::tests::a_monster_meets_a_body ... ok
+test soma::query::tests::boxes_are_kept_until_forgotten ... ok
+test soma::query::tests::raycast_meets_the_nearest_box ... ok
+test soma::stow::tests::a_parked_body_leaves_and_comes_back_last ... ok
+test soma::stow::tests::the_audit_reports_once ... ok
+test soma::tests::fixed_step_clock ... ok
+test soma::tests::loops_over_every_body_timed ... ignored
+test soma::tests::shapes_follow_the_props ... ok
+test soma::stow::tests::many_come_back_as_one_by_one ... ok
+test soma::tests::sync_writes_only_measurable_moves ... ok
+test soma::gravity::rng::tests::draws_match_numpy ... ok
+test travel::tests::a_door_opens_by_name_or_its_own_way ... ok
+test travel::tests::a_lift_reaches_its_far_end ... ok
+test travel::tests::a_door_uses_its_direction_less_its_lip_and_a_spinner_its_radius ... ok
+test soma::beneath::tests::what_is_looked_at_grows_with_the_neighbours ... ok
+test soma::stow::tests::hidden_together_is_hidden_one_by_one ... ok
+test soma::cells::tests::those_elsewhere_are_not_looked_at ... ok
+test obj::tests::too_many_materials_keep_their_triangles ... ok
+test soma::cells::tests::the_same_bodies_as_by_looking_at_every_one ... ok
+test mesh_columns::tests::a_big_mesh_answers_as_its_whole_list ... ok
+test soma::beneath::tests::the_same_body_as_by_looking_at_every_one ... ok
+
+test result: ok. 114 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+[1m[92m     Running[0m tests/curve_mesh.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/curve_mesh-5df87018dc5f407e)
+
+running 1 test
+test curve_collision_triangles_match_python ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+[1m[92m     Running[0m tests/degenerate.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/degenerate-a8705e2ea1e28b7b)
+
+running 3 tests
+test an_edge_a_hair_from_the_centre_is_not_noise ... ok
+test an_edge_through_a_balls_centre_pushes_it_away_from_the_box ... ok
+test an_edge_through_a_drums_axis_and_any_box_give_unit_normals ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests/edge_models.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/edge_models-2bc46f6b331326bb)
+
+running 1 test
+test a_vertex_that_is_no_number_stops_nothing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+[1m[92m     Running[0m tests/fixtures.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fixtures-1ab0302c8488cbf6)
+
+running 2 tests
+test the_harness_replays_its_own_format ... ok
+test replay_python_physics_fixtures ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+[1m[92m     Running[0m tests/gravity.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/gravity-8d18cab7c0b4a7e3)
+
+running 33 tests
+test a_portal_carries_the_whole_view_and_rolls_to_the_new_floor ... ok
+test a_volume_pulls_everything_by_default ... ok
+test a_physics_only_volume_is_not_there_for_the_player ... ok
+test a_volume_not_for_the_asker_does_not_cut_its_box ... ok
+test a_repeat_during_the_fade_in_is_ignored_too ... ok
+test a_different_direction_still_reverses_the_fade ... ok
+test a_repopulate_after_the_brush_moved_takes_its_new_bounds_and_keeps_live_state ... ok
+test a_vast_gravity_volume_is_left_out_not_filed_under_every_cell ... ok
+test a_kinematic_tick_in_a_turned_frame_does_not_read_an_unwritten_push ... ok
+test a_physical_tick_carries_its_push_out_into_the_world ... ok
+test a_volume_switched_on_in_a_bodys_cell_is_asked_again ... ok
+test an_answer_does_not_hold_on_the_next_cells_edge ... ok
+test an_outside_answer_does_not_hold_on_a_volumes_face ... ok
+test each_frame_is_a_rotation_whose_down_is_the_volumes ... ok
+test batched_boxes_are_the_point_lookups_around_nested_volumes ... ok
+test each_player_has_its_own_grace ... ok
+test batched_lookups_ask_for_the_kind_of_mover ... ok
+test inside_answers_still_hold_on_the_volumes_own_faces ... ok
+test no_point_of_an_outside_box_is_inside_the_volume ... ok
+test physics_only_reads_from_the_flags_and_saved_strings ... ok
+test the_roll_never_hands_lookat_an_up_along_the_view ... ok
+test sending_the_same_direction_again_does_not_restart_the_blend ... ok
+test no_turn_without_room_the_pull_waits ... ok
+test the_same_direction_during_a_strength_ramp_changes_nothing ... ok
+test the_step_only_turns_where_there_is_room ... ok
+test the_worlds_gravity_has_no_frame ... ok
+test turning_keeps_where_the_player_looks ... ok
+test the_view_rolls_round_to_the_new_up ... ok
+test zero_g_floats_and_drifts ... ok
+test walking_on_the_ceiling_goes_where_the_player_looks ... ok
+test east_gravity_stands_the_player_on_the_east_wall ... ok
+test up_gravity_stands_the_player_on_the_ceiling ... ok
+test leaving_the_volume_puts_the_player_back_on_the_worlds_path ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+[1m[92m     Running[0m tests/grid_prep.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/grid_prep-ae4dc348f04a0707)
+
+running 4 tests
+test a_prep_moved_to_another_world_starts_over ... ok
+test a_few_changed_brushes_put_in_place_are_a_filing_of_all ... ok
+test only_changed_brushes_are_worked_out_again ... ok
+test kept_filing_equals_fresh_filing_after_random_edits ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.53s
+
+[1m[92m     Running[0m tests/hostile_models.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/hostile_models-3b883918d32d82e7)
+
+running 1 test
+test damaged_models_and_collision_files_do_no_harm ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.64s
+
+[1m[92m     Running[0m tests/player.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/player-f3b3da3d2c3f2570)
+
+running 34 tests
+test a_jump_peaks_about_46_up ... ok
+test a_non_solid_brush_never_stops_horizontal_movement ... ok
+test a_step_is_climbed_and_a_wall_is_not ... ok
+test a_hidden_mover_blocks_neither_axis ... ok
+test a_solid_wall_stops_horizontal_movement ... ok
+test falls_by_the_live_gravity ... ok
+test air_movement_keeps_momentum ... ok
+test ducking_halves_hull_and_speed ... ok
+test friction_brings_to_rest ... ok
+test ground_movement_accelerates ... ok
+test acceleration_and_friction_rules ... ok
+test holding_jump_does_not_bunny_hop ... ok
+test landing_lockout_and_air_press ... ok
+test held_sprint ... ok
+test ground_speeds ... ok
+test ducked_player_fits_under_a_low_ceiling ... ok
+test leaving_the_void_respawns ... ok
+test reach_pads_and_holds ... ok
+test standing_up_eases_back ... ok
+test the_camera_is_the_eased_eye ... ok
+test the_player_falls_through_a_non_solid_floor ... ok
+test the_player_stands_on_solid_terrain ... ok
+test view_follows_a_duck_over_half_a_second ... ok
+test waterjump ... ok
+test the_player_lands_on_a_floor ... ok
+test zero_g_floats ... ok
+test a_steep_slope_is_not_ground ... ok
+test steps_and_ledges ... ok
+test a_gentle_slope_is_walked_up ... ok
+test riding_a_lift_and_the_reach_broad_phase_agree ... ok
+test only_what_can_be_stood_on_is_stepped_onto ... ok
+test a_turned_step_too_high_or_with_no_room_above_stops_the_player ... ok
+test a_turned_flight_between_walls_is_climbed_pressing_on_one ... ok
+test a_turned_flight_is_climbed_and_descended_as_a_straight_one ... ok
+
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.51s
+
+[1m[92m     Running[0m tests/player_movers.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/player_movers-c0d20f960af6d63d)
+
+running 4 tests
+test as_with_every_mover ... ok
+test as_with_every_mover_faster ... ok
+test as_with_every_mover_out_of_the_water ... ok
+test as_with_every_mover_in_a_turned_frame ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+[1m[92m     Running[0m tests/scenario.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/scenario-2f91000cab096bcb)
+
+running 2 tests
+test simple_map_test_walk_forward ... ok
+test every_shipped_map_holds_the_player ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s
+
+[1m[92m     Running[0m tests/soma_threads.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/soma_threads-86f9113114271f62)
+
+running 3 tests
+test the_broad_phase_finds_every_pair_in_the_sweeps_order ... ok
+test the_broad_phase_finds_what_one_mover_meets_among_many_at_rest ... ok
+test a_heap_steps_to_the_same_bits_on_any_number_of_threads ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.71s
+
+[1m[92m     Running[0m tests/spatial_grid.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/spatial_grid-e8cb69259df9e6cb)
+
+running 43 tests
+test a_moved_brush_is_refiled_through_the_journal ... ok
+test a_brush_hidden_in_play_leaves_the_grid_and_a_parked_one_stays ... ok
+test a_solid_whose_kind_changes_in_play_is_filed_again ... ok
+test add_static_refuses_and_skips ... ok
+test a_turned_movers_column_follows_it ... ok
+test absurd_travel_is_capped_and_off_range ... ok
+test box_pairs_cover_every_touched_cell ... ok
+test capped_mover_collides_where_it_is_now ... ok
+test clear_removes_everything ... ok
+test distant_cells_do_not_alias ... ok
+test gravity_volumes_are_filed_apart ... ok
+test columns_give_the_true_surface ... ok
+test hidden_and_fog_are_not_solid ... ok
+test line_of_sight_tests_the_float32_box ... ok
+test line_of_sound_passes_doors_and_doors_near_finds_them ... ok
+test a_door_hidden_shown_or_written_to_is_refiled_alone ... ok
+test mesh_proxies_are_filed_by_mesh_bounds ... ok
+test movers_are_seen_where_they_are_now ... ok
+test mesh_proxy_is_tested_by_its_mesh_bounds ... ok
+test nonfinite_batch_coordinates_miss ... ok
+test nearby_brushes_widen_with_radius ... ok
+test line_of_sight_basics ... ok
+test overlaps_wall_box_and_paths ... ok
+test parked_brushes_follow_their_authored_flag ... ok
+test plain_trigger_not_solid_moving_one_is ... ok
+test potential_colliders_dedupe_and_fast_path ... ok
+test populate_files_every_solid_brush ... ok
+test raycast_down_finds_the_highest_surface_below ... ok
+test potential_colliders_never_miss ... ok
+test runtime_flags_refresh_live_bits_without_refiling ... ok
+test overlaps_wall_and_raycast_match_brute_force_and_batch ... ok
+test the_time_a_walk_takes ... ignored, a measurement
+test terrain_heights_only_when_solid ... ok
+test add_static_answers_as_a_full_populate ... ok
+test traversal_shape ... ok
+test water_is_kept_apart ... ok
+test ray_hit_distances_agree_with_line_of_sight ... ok
+test traversal_is_contiguous_and_complete ... ok
+test scenery_added_late_is_filed_as_if_it_had_been_there ... ok
+test ordinary_travels_are_filed_for_their_whole_range ... ok
+test the_broad_phase_hands_over_pythons_pairs_in_pythons_order ... ok
+test a_ray_in_a_world_walks_the_cells_it_always_did ... ok
+test a_ray_out_of_any_world_ends ... ok
+
+test result: ok. 42 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.38s
+
+[1m[92m   Doc-tests[0m fio_logic
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Doc-tests[0m fio_physics
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m   Compiling[0m fio-entities v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-entities)
+[1m[92m   Compiling[0m fio-world v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-world)
+[1m[92m   Compiling[0m fio-physics v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-physics)
+[1m[92m   Compiling[0m fio-nav v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-nav)
+[1m[92m   Compiling[0m fio-ai v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-ai)
+[1m[92m   Compiling[0m fio-sim v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-sim)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 11.40s
+[1m[92m     Running[0m unittests src/lib.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_sim-f7572bbe31cdf82b)
+
+running 358 tests
+test brush_bodies::tests::poses_bump_the_generation_only_when_they_change ... ok
+test brush_table::tests::a_box_is_pos_and_half_size ... ok
+test brush_table::tests::a_mover_takes_its_runtime_centre_and_spin ... ok
+test brush_bodies::tests::only_playable_shown_physics_brushes_are_bodies ... ok
+test brush_bodies::tests::a_brush_drops_with_its_drop_spin ... ok
+test brush_bodies::tests::a_box_brush_is_its_box ... ok
+test brush_table::tests::another_worlds_brush_is_not_taken_for_the_last_ones ... ok
+test colour_fades::tests::a_colour_is_there_after_eighteen_ticks_and_the_row_gone ... ok
+test assets::tests::project_root_prefers_the_install ... ok
+test brush_table::tests::incremental_frames_equal_a_full_rebuild ... ok
+test combat::tests::disabling_gore_clears_existing_decals ... ok
+test combat::tests::ammo_and_cooldown ... ok
+test combat::tests::gui_lower_goes_down_and_up ... ok
+test combat::tests::ray_sphere_and_mesh ... ok
+test combat::tests::scatter_is_a_fixed_cone ... ok
+test combat::tests::slab_test ... ok
+test combat::tests::monster_spheres ... ok
+test combat::tests::switch_retargets_from_where_it_is ... ok
+test combat::tests::switch_lowers_then_raises ... ok
+test combat::tests::blood_lies_square_on_what_it_hits ... ok
+test combat::tests::shots_hurt_then_kill_a_monster ... ok
+test combat::tests::verhoeven_spares_nothing ... ok
+test cutscene::tests::lerp_angle_takes_the_short_way ... ok
+test cutscene::tests::number_and_vec3_fall_back_like_python ... ok
+test cutscene::tests::sample_interpolates_clamps_and_teleports ... ok
+test debug_tables::tests::python_number_formats ... ok
+test combat::tests::a_rocket_flies_to_the_wall ... ok
+test effect_render::tests::an_emitter_has_heat_haze_when_asked ... ok
+test effect_render::tests::fire_frame_searches_right_and_holds_the_last ... ok
+test effect_render::tests::light_scale_flashes_then_fades_out ... ok
+test effect_render::tests::look_reads_defaults_and_clamps ... ok
+test effect_render::tests::python_mod_is_positive_and_never_negative_zero ... ok
+test effect_render::tests::numpy_sine_is_close_to_libm ... ok
+test entity_rows::tests::asset_paths_split_like_os_path ... ok
+test entity_rows::tests::billboard_prop_has_its_sprite_then_the_class_sprite ... ok
+test entity_rows::tests::a_human_wears_what_it_is_given ... ok
+test entity_rows::tests::editor_model_matrix_matches_pyglm ... ok
+test entity_rows::tests::emissive_decal_light_stands_off_its_face ... ok
+test entity_rows::tests::monster_recipes_follow_variant_and_rotation ... ok
+test entity_rows::tests::rotation_filename_replaces_a_view_suffix ... ok
+test entity_rows::tests::tint_reads_0_255_and_drops_white ... ok
+test entity_rows::tests::weapon_icon_needs_the_shipped_sprite ... ok
+test cutscene::tests::showcase_cutscene_runs_twenty_seconds ... ok
+test combat::tests::the_shotgun_spends_ammo_and_cools_down ... ok
+test entity_table::tests::a_monster_stood_sideways_carries_its_up_code ... ok
+test entity_table::tests::added_things_take_new_rows ... ok
+test entity_table::tests::changes_since_names_the_written_rows ... ok
+test entity_table::tests::a_journalled_change_reads_only_its_rows ... ok
+test entity_table::tests::a_thing_that_comes_or_goes_leaves_the_other_rows_alone ... ok
+test combat::tests::a_blasted_monster_bursts ... ok
+test entity_table::tests::collected_props_leave_the_visible_slots_in_play ... ok
+test entity_table::tests::light_offset_is_folded_into_pos_from_the_first_row_that_has_one ... ok
+test entity_table::tests::monster_interns_its_facings_and_fight_frames ... ok
+test entity_table::tests::looks_are_shared_and_a_nan_is_itself ... ok
+test assets::tests::archive_indexes_are_shared_until_the_file_changes ... ok
+test entity_table::tests::publishes_rows_in_thing_order_with_first_sight_ids ... ok
+test entity_table::tests::weapon_pickup_shows_its_neon_face ... ok
+test explosions::tests::a_turned_barrel_is_hit_where_it_lies ... ok
+test entity_table::tests::unchanged_rows_are_not_read_again ... ok
+test explosions::tests::settings_are_read_as_python_reads_them ... ok
+test explosions::tests::the_damage_fuse_catches_late_and_is_hurried ... ok
+test entity_table::tests::rotating_model_turns_its_matrix ... ok
+test explosions::tests::the_effect_store_draws_as_python_does ... ok
+test assets::tests::reads_loose_files_and_pack_members ... ok
+test explosions::tests::without_a_burn_it_goes_after_its_delay ... ok
+test explosions::tests::a_saved_game_keeps_the_barrels_by_id ... ok
+test explosions::tests::a_burning_barrel_scalds_and_its_fire_goes_with_it ... ok
+test explosions::tests::the_damage_input_blows_a_barrel_up_and_stop_puts_it_back ... ok
+test game_host::near::tests::measure ... ignored, a measurement
+test game_host::near::tests::a_closed_door_and_a_hill_are_in_the_way ... ok
+test game_host::near::tests::ties_go_by_the_list_and_nobody_is_near_themselves ... ok
+test game_host::near::tests::a_monster_of_any_height_is_looked_at_soon ... ok
+test game_host::near::tests::a_real_module_plays_through_its_sandbox ... ok
+test game_host::near::tests::nothing_odd_does_harm ... ok
+test game_host::tests::a_count_is_what_a_find_would_find ... ok
+test game_host::tests::a_command_goes_by_the_maps_gate ... ok
+test cutscene::tests::stop_and_a_save_during_a_fight_keep_no_actor ... ok
+test game_host::tests::a_fault_is_told_once_and_the_world_goes_on ... ok
+test game_host::tests::a_damaged_part_of_a_save_is_said_and_the_world_goes_on ... ok
+test game_host::tests::a_clock_from_a_spoilt_save_goes_on ... ok
+test combat::tests::a_shot_at_a_wall_marks_it_and_is_heard ... ok
+test game_host::tests::a_game_reads_neither_the_engines_own_keys_nor_the_projects_path ... ok
+test game_host::tests::a_ray_meets_slopes_and_terrain_where_they_are ... ok
+test game_host::tests::events_come_in_order_and_what_its_own_calls_raise_a_tick_later ... ok
+test game_host::tests::a_save_gives_it_back_where_it_was ... ok
+test game_host::tests::a_flood_of_events_is_bounded ... ok
+test game_host::near::tests::what_is_paged_out_is_near_and_stays_on_the_disk ... ok
+test game_host::tests::it_is_called_while_the_level_is_over_too ... ok
+test game_host::tests::it_is_asked_about_hits_but_not_about_those_of_its_own_calls ... ok
+test game_host::tests::it_sees_what_is_there ... ok
+test game_host::tests::it_walks_a_monster_by_its_own_body ... ok
+test game_host::tests::sixteen_megabytes_are_kept ... ignored, large
+test game_host::tests::stores_kept_from_another_session_are_there_from_the_start ... ok
+test game_host::tests::a_list_of_everything_is_no_longer_than_it_may_be ... ok
+test game_host::tests::saves_load_with_and_without_a_game ... ok
+test game_host::tests::what_it_writes_lands_in_order_and_stop_takes_it_back ... ok
+test game_host::tests::a_game_that_asks_for_nothing_changes_nothing ... ok
+test game_keys::tests::every_key_answers_to_its_own_name_and_no_two_to_one ... ok
+test game_keys::tests::names_are_read_forgivingly_and_mistakes_told ... ok
+test game_host::tests::there_is_a_most_that_can_be_listened_to ... ok
+test gameplay::tests::a_door_opening_into_a_player_waits_for_them ... ok
+test gameplay::tests::a_door_closing_on_a_player_in_its_doorway_opens_again ... ok
+test game_host::tests::what_streaming_has_put_away_answers_as_if_it_were_here ... ok
+test gameplay::tests::a_door_out_of_reach_ignores_the_use_key ... ok
+test gameplay::tests::a_door_that_needs_a_key_says_so_and_opens_once_the_key_is_held ... ok
+test gameplay::tests::a_levelchanger_faced_within_its_radius_completes_the_level_on_use ... ok
+test gameplay::tests::a_locked_door_that_takes_a_key_says_it_is_locked ... ok
+test gameplay::tests::a_locked_door_shows_nothing_and_stays_shut ... ok
+test gameplay::tests::a_started_mover_runs_and_one_not_started_costs_nothing ... ok
+test game_host::near::tests::the_same_on_one_core_and_on_many ... ok
+test gameplay::tests::a_door_that_slides_at_an_angle_waits_only_for_who_is_in_its_way ... ok
+test gameplay::tests::a_swinging_door_turns_about_its_hinge_away_from_the_player ... ok
+test gameplay::tests::a_trigger_the_player_stands_in_opens_a_door_through_its_connection ... ok
+test gameplay::tests::a_swinging_door_waits_for_a_player_in_its_sweep ... ok
+test gameplay::tests::a_trigger_at_an_angle_is_its_own_shape ... ok
+test gameplay::tests::the_use_key_opens_a_door_which_closes_again_and_stop_restores_the_map ... ok
+test gameplay::tests::move_to_path_node_sends_a_lift_there_and_it_stops ... ok
+test gui::tests::a_greyed_out_button_fires_nothing ... ok
+test gui::tests::a_list_row_selects_fires_its_text_and_goes_to_its_page ... ok
+test gui::tests::a_keypad_types_and_checks_its_code ... ok
+test gui::tests::element_at_finds_the_topmost_and_skips_a_cut_corner ... ok
+test gui::tests::inputs_write_the_layout ... ok
+test gui::tests::a_box_face_frame_and_ray ... ok
+test gui::tests::the_gui_texture_is_tools_gui_in_any_spelling ... ok
+test gui::tests::output_names_follow_python ... ok
+test gui::tests::text_fills_bindings_and_conditions_read_them ... ok
+test gui_runtime::play_tests::a_disabled_screen_is_not_aimed_at_and_inputs_drive_it ... ok
+test gui_runtime::play_tests::a_lock_screen_opens_when_used_with_its_key ... ok
+test gui_models::tests::a_terminals_text_keeps_inside_the_frame_round_its_glass ... ok
+test entity_table::tests::rows_that_stay_hold_what_a_table_made_afresh_holds ... ok
+test game_host::tests::the_same_whatever_the_core_count ... ok
+test gui_runtime::play_tests::a_wall_in_front_of_the_screen_blocks_the_aim_in_a_small_map ... ok
+test gui_runtime::play_tests::a_split_flap_board_turns_and_clatters_until_it_shows_its_text ... ok
+test gui_runtime::play_tests::a_zoom_screen_turned_off_lets_go_of_the_player ... ok
+test gui_models::tests::project_monitors_have_the_screens_python_finds ... ok
+test gui_runtime::play_tests::a_zoom_screen_asks_to_be_used_then_holds_the_player_until_tab ... ok
+test gui_runtime::play_tests::a_props_model_screen_is_aimed_at_and_pressed ... ok
+test gui_runtime::play_tests::an_unarmed_click_on_a_focused_screen_presses_it ... ok
+test gui_runtime::play_tests::aiming_focuses_the_panel_and_use_presses_the_button_under_the_cursor ... ok
+test gui_runtime::tests::a_floor_screen_is_seen_from_above_with_its_top_away ... ok
+test gui_runtime::tests::blending_turns_the_short_way ... ok
+test gui_runtime::tests::the_zoom_pose_frames_the_screen_square_on ... ok
+test hd_sky::tests::clouds_are_the_procedural_skys_until_they_are_set ... ok
+test gui_models::tests::a_flat_screen_is_fitted_from_its_texture_coordinates ... ok
+test gui_runtime::play_tests::a_screen_that_moves_is_filed_where_it_is ... ok
+test hd_sky::tests::defaults_follow_the_sky_image ... ok
+test hd_sky::tests::resolve_takes_the_primary_then_the_others ... ok
+test hd_sky::tests::values_are_clamped_parsed_and_linearised_as_python ... ok
+test hud::tests::the_timer_line_names_the_sky_stage ... ok
+test input::tests::accumulated_device_input_is_consumed_once_per_tick ... ok
+test input::tests::keys_build_move_dir ... ok
+test input::tests::latch_semantics ... ok
+test input::tests::the_games_keys_wait_in_order ... ok
+test input::tests::trace_play_script ... ok
+test input::tests::what_is_held_and_what_is_a_press ... ok
+test interact::tests::a_hint_shows_while_it_is_asked_for_and_never_again_after_it_lapses ... ok
+test interact::tests::the_first_eligible_row_wins ... ok
+test interact::tests::the_levelchanger_radius_boundary_is_squared ... ok
+test io_host::tests::a_generating_levelchanger_has_no_target_unless_a_parameter_names_one ... ok
+test io_host::tests::a_level_change_goes_to_the_authored_map_and_its_spawn ... ok
+test io_host::tests::a_map_name_resolves_under_maps_and_nowhere_else ... ok
+test gui_runtime::play_tests::the_fire_button_on_a_screen_presses_it_and_fires_no_shot ... ok
+test io_world_inputs::tests::a_map_without_volumes_keeps_the_worlds_path ... ok
+test io_world_inputs::tests::a_gravity_volume_turns_fires_and_clamps_and_stop_restores_it ... ok
+test io_world_inputs::tests::a_portal_input_drives_its_linked_group_and_stop_restores_it ... ok
+test io_world_inputs::tests::a_spawn_set_gravity_blends_and_fires_on_gravity_changed ... ok
+test io_world_inputs::tests::a_spawn_disable_runs_the_live_input_and_fires_on_disabled ... ok
+test io_world_inputs::tests::a_spawner_saved_with_the_editors_name_for_a_level_changer_makes_one ... ok
+test items::tests::complete_definitions_are_pythons ... ok
+test items::tests::custom_slots_compile_or_resolve_to_nothing ... ok
+test io_world_inputs::tests::an_input_sent_to_nothing_says_so ... ok
+test io_world_inputs::tests::a_spawner_spawns_scattered_session_things_up_to_its_max ... ok
+test items::tests::shipped_weapons_are_the_defaults ... ok
+test io_world_inputs::tests::the_start_reports_the_players_death_once_and_the_player_freezes ... ok
+test items::tests::validation_names_the_first_thing_wrong ... ok
+test gui_runtime::play_tests::every_button_of_gui_control_test_works ... ok
+test live_values::tests::the_ground_is_the_higher_of_the_terrain_and_the_floor ... ok
+test live_values::tests::a_spawner_spawns_at_anything_and_tells_who ... ok
+test loop_cost::loop_cost ... ignored
+test loop_cost::loops_that_stay ... ignored
+test loop_cost::monster_cost ... ignored
+test loop_cost::one_passes ... ignored
+test loop_cost::rows_read_again ... ignored
+test model_bounds::tests::glb_bounds_span_the_positions ... ok
+test model_bounds::tests::integer_positions_are_read ... ok
+test live_values::tests::a_logic_state_answers_about_the_world ... ok
+test model_bounds::tests::shipped_reel_is_thinnest_along_z ... ok
+test model_cache::tests::a_changed_file_is_read_again ... ok
+test game_host::tests::every_kind_of_save_keeps_all_of_it_once ... ok
+test model_file::tests::a_buffer_beside_the_model_is_noted ... ok
+test model_file::tests::a_file_is_shared_kept_for_whom_it_awaits_and_dropped ... ok
+test model_cache::tests::play_is_the_same_cold_or_warm ... ok
+test model_rotate::tests::auto_axis_is_the_thinnest_extent ... ok
+test model_rotate::tests::beats_come_evenly_round_the_turn ... ok
+test model_rotate::tests::continuous_autostart_turns_at_speed ... ok
+test model_rotate::tests::continuous_eases_up_from_rest_and_coasts_down ... ok
+test model_rotate::tests::python_modulo_takes_the_divisors_sign ... ok
+test model_rotate::tests::turn_goes_to_its_angle_and_back ... ok
+test movers::tests::a_door_slides_a_way_of_its_own ... ok
+test movers::tests::a_door_takes_its_direction_speed_and_distance_less_its_lip ... ok
+test movers::tests::a_leaf_at_an_angle_hangs_on_its_own_edge ... ok
+test movers::tests::a_moved_row_is_placed_by_its_runtime_and_reset_puts_it_back ... ok
+test movers::tests::a_repeating_mover_gets_a_state_and_a_move_once_mover_does_not ... ok
+test movers::tests::a_spinning_mover_hands_over_its_axis_and_angle ... ok
+test movers::tests::a_swing_door_shut_from_its_negative_side_keeps_the_signed_zero ... ok
+test movers::tests::door_codes_and_names_agree ... ok
+test movers::tests::swing_settings_read_the_mode_the_clamped_angle_the_hinge_and_the_side ... ok
+test movers::tests::the_ease_is_pythons ... ok
+test movers::tests::the_norm_is_the_fused_dot ... ok
+test movers::tests::the_sorted_row_lists_keep_order_and_resume_after_a_cursor ... ok
+test obj_bounds::tests::far_off_models_are_recentred ... ok
+test base64::tests::it_is_base64_and_comes_back ... ok
+test obj_bounds::tests::oil_drum_box_matches_python ... ok
+test obj_bounds::tests::tags_and_up_axis ... ok
+test parenting::tests::a_decals_angles_come_back_from_its_frame ... ok
+test phys_console::tests::a_control_is_clamped_set_and_wakes_every_body ... ok
+test phys_console::tests::sleep_toggles_and_reset_restores_the_defaults ... ok
+test pick::tests::a_frozen_body_is_kinematic_until_let_go ... ok
+test pick::tests::a_ray_picks_the_first_actor_or_door_in_sight ... ok
+test pick::tests::the_ray_picks_the_visible_body_before_the_wall ... ok
+test obj_bounds::tests::models_read_together_match_one_at_a_time ... ok
+test pickups::tests::a_brush_not_carryable_or_too_heavy_is_not_picked_up ... ok
+test pickups::tests::a_frozen_body_stays_and_cannot_be_carried ... ok
+test pickups::tests::a_heavier_body_is_thrown_slower ... ok
+test pickups::tests::a_carryable_physics_brush_is_carried_and_thrown_as_a_prop_physics ... ok
+test pickups::tests::a_held_brush_goes_through_a_portal ... ok
+test pickups::tests::a_held_brush_is_put_down_with_use ... ok
+test pickups::tests::a_physics_body_is_held_thrown_and_put_down ... ok
+test pickups::tests::a_prop_authored_collected_is_carried_after_play_starts ... ok
+test pickups::tests::a_held_brush_too_big_for_a_portal_holds_the_player_back ... ok
+test pickups::tests::an_armed_click_goes_in_when_shot_ready_or_to_throw ... ok
+test pickups::tests::an_unarmed_click_goes_in_only_to_throw_a_held_body ... ok
+test pickups::tests::cell_hash_is_cpythons_tuple_hash ... ok
+test pickups::tests::carry_follow_and_drop ... ok
+test pickups::tests::keys_and_weapon_items ... ok
+test pickups::tests::reach_disabled_and_reset_collection ... ok
+test pickups::tests::respawn_and_fade ... ok
+test pickups::tests::set_order_matches_cpython ... ok
+test pickups::tests::title_and_reach ... ok
+test pickups::tests::unknown_items_are_not_collected ... ok
+test pickups::tests::use_activated_pickups_need_the_key_and_the_view ... ok
+test pickups::tests::walk_over_health_is_collected_and_capped ... ok
+test pickups::tests::it_comes_back_where_it_was_placed ... ok
+test pictures::tests::a_picture_that_says_it_is_vast_is_refused ... ok
+test model_file::tests::bounds_of_the_whole_are_the_bounds_alone ... ok
+test pictures::tests::what_is_held_has_an_end_and_is_given_back ... ok
+test placed_cache::tests::a_moved_prop_is_another_entry ... ok
+test placed_cache::tests::a_sweep_drops_what_the_last_start_did_not_use ... ok
+test game_host::near::tests::a_crowd_is_answered_as_by_comparing_everyone ... ok
+test model_cache::tests::two_readers_share_one_value ... ok
+test play_camera::tests::a_change_blends_and_turns_back_from_where_it_is ... ok
+test play_camera::tests::a_quaternion_turns_as_the_frame_it_was_made_of ... ok
+test play_camera::tests::a_slope_counts_by_its_planes_and_a_clip_brush_not_at_all ... ok
+test play_camera::tests::a_wall_behind_brings_the_camera_in_and_it_goes_back_out ... ok
+test play_camera::tests::modes_go_round_and_have_pythons_words ... ok
+test play_camera::tests::overhead_looks_down_north_up_and_aims_level ... ok
+test play_camera::tests::third_person_stands_behind_and_above ... ok
+test play_camera::tests::what_is_in_hand_is_what_is_seen_from_above ... ok
+test players::tests::damage_takes_armor_first_and_draws_one_pain_cry ... ok
+test plugin_events::tests::only_what_is_listened_to_is_queued_in_order ... ok
+test portals::bodies::tests::a_face_crossing_inside_the_aperture_is_found_once ... ok
+test portals::bodies::tests::the_turn_maps_the_entrance_normal_onto_the_exit_back ... ok
+test portals::tests::a_crossing_is_front_to_back_inside_the_aperture ... ok
+test portals::tests::a_group_that_disagrees_is_made_inactive ... ok
+test portals::tests::a_mutual_pair_and_a_one_way_link_are_each_one_group ... ok
+test portals::tests::active_reads_strings_as_python_does ... ok
+test portals::tests::aperture_corners_and_contains_share_the_same_frame ... ok
+test portals::tests::auto_open_follows_the_player_with_hysteresis_and_fades ... ok
+test portals::tests::basis_is_orthonormal_for_tilted_portals ... ok
+test portals::tests::links_are_sought_again_when_a_name_may_be_anothers ... ok
+test portals::tests::links_chain_into_one_group_and_an_unlinked_portal_is_alone ... ok
+test portals::tests::links_resolve_once_and_only_open_pairs_cut_holes ... ok
+test portals::tests::mirror_point_shows_the_viewer_straight_back_through_the_portal ... ok
+test portals::tests::point_and_direction_mapping_use_one_shared_transform ... ok
+test portals::tests::rotation_from_basis_inverts_basis_from_rotation ... ok
+test portals::tests::setting_one_portal_sets_its_whole_group ... ok
+test props::tests::a_body_without_mass_is_reported_once ... ok
+test props::tests::a_sunk_body_is_lifted_onto_its_floor_and_restored_at_stop ... ok
+test props::tests::every_mover_asked_timed ... ignored
+test props::tests::only_physics_models_are_bodies ... ok
+test io_world_inputs::tests::a_play_makes_so_many_things_and_no_more ... ok
+test savegame_bodies::tests::a_body_restored_from_a_save_is_where_its_thing_is_and_still ... ok
+test session::tests::a_world_cannot_enter_two_play_sessions ... ok
+test session::tests::catch_up_is_bounded_and_drops_excess_backlog ... ok
+test session::tests::eye_dir_is_view_matrix_dir ... ok
+test reach::tests::every_box_that_holds_the_point_is_found_in_order ... ok
+test session::tests::game_angle_matches_python ... ok
+test session::tests::make_aboard_timed ... ignored, a measurement
+test session::tests::fixed_tick_trajectory_is_independent_of_frame_partition ... ok
+test session::tests::mouse_motion_and_action_edges_are_consumed_once ... ok
+test session::tests::session_owns_entity_index_and_restores_runtime_writes_on_stop ... ok
+test session::tests::with_physics_off_nothing_is_simulated ... ok
+test sky_cycle::tests::hd_numbers_and_colours_blend_and_choices_switch_half_way ... ok
+test sky_cycle::tests::lights_match_by_pattern_first_entry_wins_and_unmatched_are_authored ... ok
+test sky_cycle::tests::parse_reads_a_value_or_its_json_text ... ok
+test sky_cycle::tests::percent_g_formats_as_python ... ok
+test sky_cycle::tests::the_clock_runs_from_keyframe_to_keyframe_then_holds ... ok
+test sounds::tests::water_transitions_match_any_spelling ... ok
+test session::tests::model_collision_is_switched_off_and_on ... ok
+test streaming::editor::tests::a_map_without_the_entity_is_never_streamed ... ok
+test streaming::editor::tests::a_map_that_comes_to_have_the_entity_is_streamed ... ok
+test streaming::editor::tests::what_is_selected_stays_drawn_while_it_is_dragged_away ... ok
+test streaming::fit::tests::a_screen_past_the_authored_radius_keeps_the_authored_residency ... ok
+test streaming::fit::tests::a_straight_down_camera_shows_height_by_aspect ... ok
+test streaming::fit::tests::a_turned_screen_changes_the_box_alone ... ok
+test streaming::fit::tests::residency_is_sized_from_the_screen_not_the_authored_radius ... ok
+test streaming::fit::tests::whole_screens_are_fitted_as_in_python ... ok
+test streaming::editor::tests::it_parks_what_play_would_whatever_is_edited ... ok
+test streaming::page_store::tests::a_full_disk_loses_nothing_and_a_damaged_record_is_noticed ... ok
+test streaming::page_store::tests::nothing_is_left_on_the_disk ... ok
+test streaming::page_store::tests::records_come_back_as_they_went ... ok
+test streaming::paging::tests::a_name_in_any_letters_names_no_cutscene ... ok
+test streaming::paging::tests::a_name_with_spaces_is_found_wherever_a_phrase_has_it ... ok
+test streaming::paging::tests::what_the_ways_and_names_cost ... ignored
+test streaming::tests::a_switch_that_is_not_enabled_streams_nothing ... ok
+test streaming::tests::a_thing_that_walks_out_of_the_live_region_is_parked_on_the_next_crossing ... ok
+test streaming::tests::bodies_that_crossed_a_cell_are_refiled_without_a_player_crossing ... ok
+test streaming::page_store::tests::a_file_mostly_dead_is_written_afresh ... ok
+test streaming::tests::config_reads_each_field_with_its_own_default ... ok
+test streaming::tests::no_switch_entity_means_no_streaming ... ok
+test streaming::tests::play_parks_what_is_far_and_brings_in_what_the_player_nears ... ok
+test streaming::tests::terrain_fill_asks_for_the_world_or_for_ever ... ok
+test streaming::tests::the_editor_holds_only_what_is_resident_around_the_start_in_file_order ... ok
+test streaming::tests::the_legacy_type_name_switches_streaming_on_too ... ok
+test streaming::tests::the_live_list_keeps_the_order_of_a_searched_one ... ok
+test streaming::tests::tiers_have_hysteresis_on_the_way_out ... ok
+test targets::tests::a_record_is_read_again_only_when_it_changed ... ok
+test targets::tests::target_cost ... ignored
+test terrain::paint::tests::a_level_takes_its_colour_from_what_is_painted ... ok
+test terrain::paint::tests::older_paint_is_resampled_without_darkening_its_edge ... ok
+test terrain::parts::tests::a_block_goes_up_by_itself ... ok
+test terrain::parts::tests::a_vertex_an_edge_and_a_face_go_up ... ok
+test terrain::parts::tests::parts_stay_on_the_terrain ... ok
+test terrain::parts::tests::the_grid_goes_with_a_moved_terrain ... ok
+test terrain::style::tests::sanitize_clamps_and_reads_as_python_does ... ok
+test terrain::style::tests::terraces_are_flat_then_climb ... ok
+test terrain::tests::a_big_endian_heightmap_is_read ... ok
+test terrain::tests::outside_the_bounds_or_switched_off_there_is_no_height ... ok
+test terrain::tests::sculpt_is_bilinear_between_grid_points_and_cutters_lower_the_surface ... ok
+test terrain::tests::terraces_heightmaps_and_tiles_load ... ok
+test terrain::tests::the_permutation_is_a_permutation_and_noise_is_zero_on_the_lattice ... ok
+test terrain::weld::tests::pcg64_is_numpys_default_rng ... ok
+test texture_light::tests::a_frame_is_never_missed_between_two_looks ... ok
+test watch::tests::a_journal_that_ran_on_has_every_stage_read_again ... ok
+test watch::tests::each_stage_is_told_of_its_own_things_once ... ok
+test writes::tests::a_turn_is_written_as_the_general_path_writes_it ... ok
+test writes::tests::notes_put_back_what_a_copy_does ... ok
+test writes::tests::restored_records_are_those_copied_key_by_key ... ok
+test writes::tests::what_was_put_out_of_the_world_is_back_at_stop ... ok
+test game_host::tests::events_with_long_values_are_bounded_too ... ok
+test placed_cache::tests::play_is_the_same_with_placed_meshes_kept ... ok
+test pictures::tests::a_gif_of_very_many_frames_ends ... ok
+test streaming::tests::columns_say_what_python_writes_into_the_records ... ok
+test kept_lists::what_is_kept_is_what_looking_at_everything_gives ... ok
+test model_cache::tests::the_cache_answers_what_the_files_give ... ok
+test pictures::tests::damaged_pictures_do_no_harm ... ok
+test placed_cache::tests::an_entry_gives_what_placing_afresh_gives ... ok
+test kept_lists::no_brush_a_line_meets_is_passed_over ... ok
+
+test result: ok. 347 passed; 0 failed; 11 ignored; 0 measured; 0 filtered out; finished in 21.54s
+
+[1m[92m     Running[0m tests/never_in_walls.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/never_in_walls-21bc9108da121bd2)
+
+running 4 tests
+test a_lift_still_carries_and_a_door_lets_through ... ok
+test a_door_that_slides ... ok
+test a_wall_that_closes_in ... ok
+test a_door_that_swings ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.90s
+
+exit 0
