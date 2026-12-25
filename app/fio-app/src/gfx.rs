@@ -539,6 +539,8 @@ fn wire_colour(wp: vec3<f32>) -> vec3<f32> {
     let k = min(u32(x), 4u);
     return mix(ramp[k], ramp[k + 1u], x - f32(k)) * (1.0 - 0.75 * smoothstep(0.85, 1.6, t));
 }
+// (A pixel left out ends there and then: an Apple M5 draws it all the same
+// where the walk over the lights comes after a `discard`.)
 fn shade_classic(i: VO) -> vec4<f32> {
     // The texture id: its size class (bucket) and layer. Gradients are
     // taken here, in uniform control flow, for the per-bucket samples.
@@ -562,9 +564,9 @@ fn shade_classic(i: VO) -> vec4<f32> {
         case 4u: { t = textureSampleGrad(tex1024, samp, i.uv, l, dx, dy); }
         default: { t = textureSampleGrad(tex2048, samp, i.uv, l, dx, dy); }
     }
-    if (beyond(i.wp)) { discard; }
+    if (beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     if (i.unlit == 1u) { return vec4<f32>(i.c, 1.0); }
-    if (t.a < 0.1) { discard; }
+    if (t.a < 0.1) { discard; return vec4<f32>(0.0); }
     let base = t.rgb * i.c;
     let norm = normalize(i.n);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
@@ -864,9 +866,9 @@ fn shade_hd(i: VO) -> vec4<f32> {
     let nx = dpdx(n);
     let ny = dpdy(n);
     let t = texel(ms.uv, i.tex_id, dx, dy);
-    if (beyond(i.wp)) { discard; }
+    if (beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     if (i.unlit == 1u) { return vec4<f32>(display_to_scene(i.c), 1.0); }
-    if (t.a < 0.1) { discard; }
+    if (t.a < 0.1) { discard; return vec4<f32>(0.0); }
     // An overbright colour is a light source (a glow brush, a neon tube).
     let base = t.rgb * i.c;
     let over = max(base.r, max(base.g, base.b));

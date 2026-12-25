@@ -906,6 +906,10 @@ impl Shadows {
         if self.ensure_array(size, count) {
             self.drawn = Default::default();
         }
+        // (No wider than the maps came out: `fitting` makes them smaller where
+        // there are many.)
+        let widest = self.array_size;
+        let size_of = |l: &ShadowLight| size_of(l).min(widest);
         // The lit passes' block: each packed light's slot, each slot's face
         // width, its share of a layer and its filter.
         let layer = self.array_size as f32;

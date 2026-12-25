@@ -34,6 +34,10 @@ fn write_pictures(root: &std::path::Path) {
             .save(dir.join(name).with_extension("png"))
             .unwrap();
     }
+    // Nothing but a hole, black where nobody should see it.
+    image::RgbaImage::new(64, 64)
+        .save(dir.join("hole.png"))
+        .unwrap();
 }
 
 fn app(tag: &str, picture: &str, gfx: Gfx) -> crate::App {
@@ -50,6 +54,20 @@ fn app(tag: &str, picture: &str, gfx: Gfx) -> crate::App {
     a.scene.textures = Some(fio_app::textures::Textures::new(&root));
     a.gfx = Some(gfx);
     a
+}
+
+fn app_in(advanced: bool, picture: &str) -> Option<crate::App> {
+    let mut g = open(None)?;
+    g.wait_for_materials();
+    if advanced {
+        g.set_renderer(Renderer::Advanced);
+        g.finish_advanced(true);
+    }
+    let mut a = app(picture, &format!("{picture}.png"), g);
+    if advanced {
+        a.renderer = Renderer::Advanced;
+    }
+    Some(a)
 }
 
 /// How much of the floor under the panel is in the light, 0 to 1, seen from
@@ -72,16 +90,7 @@ fn lit(a: &mut crate::App) -> f64 {
 fn a_grating_lets_the_light_through_its_holes() {
     for advanced in [false, true] {
         let floor_under = |picture: &str| {
-            let mut g = open(None)?;
-            g.wait_for_materials();
-            if advanced {
-                g.set_renderer(Renderer::Advanced);
-                g.finish_advanced(true);
-            }
-            let mut a = app(picture, &format!("{picture}.png"), g);
-            if advanced {
-                a.renderer = Renderer::Advanced;
-            }
+            let mut a = app_in(advanced, picture)?;
             let seen = lit(&mut a);
             // (Only the brush that needs it is kept with its picture.)
             let g = a.gfx.as_ref().unwrap();
@@ -95,5 +104,33 @@ fn a_grating_lets_the_light_through_its_holes() {
         println!("advanced {advanced}: lit under bars {bars}, under a plate {plate}");
         assert!((0.2..0.7).contains(&bars), "in bars: {bars}");
         assert!(plate < 0.02, "all in its shadow: {plate}");
+    }
+}
+
+/// What is a hole in the picture is not drawn: the floor behind it is seen.
+/// (An Apple M5 drew it in Advanced, black, until a pixel left out was also
+/// the end of its shading.)
+#[test]
+fn a_hole_is_seen_through() {
+    for advanced in [false, true] {
+        let Some(mut a) = app_in(advanced, "hole") else {
+            return;
+        };
+        let rgba = picture_from(&mut a, |scene| Camera {
+            pos: [0.0, 200.0, 0.0],
+            yaw: 0.0,
+            pitch: -89.9,
+            fov_y: 40.0,
+            ..crate::frame_camera(scene).0
+        });
+        // (The middle of 240 x 160, but for the grid's lines on the floor.)
+        let mut seen: Vec<u8> = (50..110)
+            .flat_map(|y| (90..150).map(move |x| (y * 240 + x) * 4 + 1))
+            .map(|at| rgba[at])
+            .collect();
+        seen.sort_unstable();
+        let most = seen[seen.len() / 10];
+        println!("advanced {advanced}: {most}");
+        assert!(most > 60, "advanced {advanced}: {most}");
     }
 }

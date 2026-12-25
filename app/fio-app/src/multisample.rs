@@ -79,7 +79,7 @@ pub fn cut_out_shader(shader: &str, samples: u32) -> String {
         .replace(BEYOND, &format!("let edge = fwidth(t.a);\n    {BEYOND}"))
         .replace(
             CUT,
-            "cover = clamp((t.a - 0.1) / max(edge, 1e-4) + 0.5, 0.0, 1.0);\n    if (sample_mask() == 0u) { discard; }",
+            "cover = clamp((t.a - 0.1) / max(edge, 1e-4) + 0.5, 0.0, 1.0);\n    if (sample_mask() == 0u) { discard; return vec4<f32>(0.0); }",
         )
         // The same entry points, giving the samples.
         .replace("fn fs(", "fn fs_one(")
@@ -88,8 +88,8 @@ pub fn cut_out_shader(shader: &str, samples: u32) -> String {
 }
 
 /// Where the surfaces' shader leaves out a fragment.
-const BEYOND: &str = "if (beyond(i.wp)) { discard; }";
-const CUT: &str = "if (t.a < 0.1) { discard; }";
+const BEYOND: &str = "if (beyond(i.wp)) { discard; return vec4<f32>(0.0); }";
+const CUT: &str = "if (t.a < 0.1) { discard; return vec4<f32>(0.0); }";
 
 const CUT_OUT_WGSL: &str = r#"
 //#both

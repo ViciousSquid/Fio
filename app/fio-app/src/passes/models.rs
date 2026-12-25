@@ -1133,7 +1133,7 @@ fn model_classic(i: MO) -> vec4<f32> {
     let cookie_px = light_pixel(i.wp, false);
     let m = model_mats[i.mat];
     let s = model_base(i, m, i.uv, dx, dy);
-    if (s.a < 0.0 || beyond(i.wp)) { discard; }
+    if (s.a < 0.0 || beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
     r += model_lamps(cell, i.wp, normalize(i.n), cookie_px) * base;
@@ -1185,7 +1185,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     let ny = dpdy(n);
     let m = model_mats[i.mat];
     let s = model_base(i, m, ms.uv, dx, dy);
-    if (s.a < 0.0 || beyond(i.wp)) { discard; }
+    if (s.a < 0.0 || beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     let picked = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var albedo: vec3<f32>;
     var emission = to_lin(m.hd_emissive.rgb) * EMISSIVE_GAIN;
