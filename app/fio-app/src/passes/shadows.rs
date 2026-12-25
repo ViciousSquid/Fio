@@ -49,6 +49,15 @@ fn every_tap() -> f32 {
     f32::from(u8::from(*all))
 }
 
+/// `FIO_SHADOW_UNLIT=1`: a lamp's shadow is looked up even where the lamp
+/// sends no light (beside a spot's cone), as it was, to hold a frame's time
+/// against (1.0; else 0.0: it is not, and the picture is the same).
+fn unlit_too() -> f32 {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| std::env::var("FIO_SHADOW_UNLIT").is_ok_and(|v| v.trim() == "1"));
+    f32::from(u8::from(*all))
+}
+
 pub struct Shadows {
     device: wgpu::Device,
     queue: crate::uploads::Queue,
@@ -704,6 +713,15 @@ fn whole_maps() -> bool {
     *ON.get_or_init(|| std::env::var("FIO_SHADOW_WHOLE").is_ok_and(|v| v.trim() == "1"))
 }
 
+/// `FIO_SHADOW_REDRAW=1`, a measurement: every lamp's map is taken for
+/// undrawn at every frame. With `FIO_SHADOW_WHOLE=1` every face of every
+/// shadowed lamp is then drawn whole each frame, which is what making a
+/// lamp's shadow afresh costs (a bake of it would cost that once).
+fn redraw_every_frame() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FIO_SHADOW_REDRAW").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// A box in the world: its low and high corner.
 type Bounds = ([f32; 3], [f32; 3]);
 
@@ -861,6 +879,7 @@ impl Shadows {
         let mut block = initial_block();
         block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
         block[EDGES_AT + 4..EDGES_AT + 8].copy_from_slice(&every_tap().to_le_bytes());
+        block[EDGES_AT + 8..EDGES_AT + 12].copy_from_slice(&unlit_too().to_le_bytes());
         if !self.enabled {
             self.send_block(block);
             return;
@@ -913,7 +932,7 @@ impl Shadows {
             .max()
             .unwrap_or(1);
         let count = slots.iter().map(|&(_, s)| s as u32 + 1).max().unwrap_or(1);
-        if self.ensure_array(size, count) {
+        if self.ensure_array(size, count) || redraw_every_frame() {
             self.drawn = Default::default();
         }
         // (No wider than the maps came out: `fitting` makes them smaller where

@@ -635,7 +635,9 @@ fn shade_classic(i: VO) -> vec4<f32> {
             // source at its true distance: fioShadowVector).
             var lit = 1.0;
             let si = shadow_slot(k);
-            if (si >= 0 && diff > 0.0) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - i.wp, b.w, diff)); }
+            // (A lamp that sends this place no light, as beside a spot's cone, adds
+            // nothing whatever its shadow says: the shadow is not looked up.)
+            if (si >= 0 && diff > 0.0 && (shadow.edges.z > 0.5 || any(colour != vec3<f32>(0.0)))) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - i.wp, b.w, diff)); }
             r += lit * diff * colour * a.w * att * base;
         }
       }
@@ -964,6 +966,9 @@ fn shade_hd(i: VO) -> vec4<f32> {
             radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
+        // A lamp that sends this place no light, as beside a spot's cone,
+        // adds nothing: neither its shadow nor its shine is worked out.
+        if (shadow.edges.z < 0.5 && all(radiance == vec3<f32>(0.0))) { continue; }
         // The shadow lookup's slope bias goes by the face, not the
         // material's mapped normal.
         var lit = 1.0;

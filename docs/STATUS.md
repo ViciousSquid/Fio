@@ -3668,6 +3668,19 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   pictures three are the same to the byte and one differs in 18 pixels of 1,024,000, by 16 of 255 at most. On the Mac, median of
   60 frames, three turns: 37.0, 38.1, 36.6 ms with all twenty and 28.7, 29.2, 28.1 with this; with the grid as it was too, 46.9,
   45.6, 47.9. `FIO_SHADOW_TAPS=all` reads all twenty everywhere.
+* **A lamp's shadow is not looked up where the lamp sends no light** (`shade_classic`, `shade_hd`, the models' and the terrain's):
+  beside a spot's cone a lamp adds exactly nothing, and its shadow was read all the same, 8 to 20 taps. All eight shadowed lamps at
+  the office's start are spots, three of them reaching 5,200 to 5,700 units. The picture is the same to the byte (Classic, three
+  views; Advanced, one). On the Mac, median of 60 frames, three turns: Classic 25.1, 25.0, 26.3 ms with the lookups and 20.0,
+  21.5, 20.7 without; Advanced 37.0, 37.6, 39.5 and 35.0, 32.1, 33.1. `FIO_SHADOW_UNLIT=1` looks them up as before.
+* **What the lamps' shadows cost after these three** (`--bench 40 --bench-rows shadow_edges,shadows_enabled,shadow_lamps,
+  shadow_map_size` on the Mac): Classic 14.5 ms a frame, 13.4 with shadows off, 13.9 with one tap, 13.6 with one shadowed lamp;
+  Advanced 26.5, and 23.9 with shadows off. A lamp's map size makes no difference to a frame (15.1 at Low and at Very High). So a
+  shadow baked into the surfaces, which would stand in for those taps, has 8 % of a Classic frame to win here and 10 % of an
+  Advanced one. Making a lamp's map afresh, which a bake of it would cost once: all eight lamps' six faces every frame are 109
+  ms a frame against 22 (`FIO_SHADOW_WHOLE=1 FIO_SHADOW_REDRAW=1`), some 11 ms a lamp.
+* **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
+  A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
   against 48.0 with it in Classic, which is nothing that can be told from the spread.
 

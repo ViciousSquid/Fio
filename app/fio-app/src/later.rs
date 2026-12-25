@@ -358,6 +358,22 @@ impl Deref for Device {
     }
 }
 
+/// `FIO_NO_DISCARD=1`, a measurement and not a way to draw: the shaders of
+/// the 3D view leave no pixel out (a hole in a picture is drawn black, and so
+/// is what lies past the view distance). On a graphics chip that sorts out
+/// what is hidden before it shades (Apple's), a shader that may leave a pixel
+/// out loses that; this says how much of a frame it is.
+fn without_discards(source: wgpu::ShaderSource<'static>) -> wgpu::ShaderSource<'static> {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let off = OFF.get_or_init(|| std::env::var("FIO_NO_DISCARD").is_ok_and(|v| v.trim() == "1"));
+    match source {
+        wgpu::ShaderSource::Wgsl(text) if *off && text.contains("fn shade_classic(") => {
+            wgpu::ShaderSource::Wgsl(text.replace("discard;", "").into())
+        }
+        other => other,
+    }
+}
+
 impl Device {
     /// (One nobody calls [`make`](Device::make) on: its pipelines are made
     /// when drawn with, and only then.)
@@ -393,7 +409,7 @@ impl Device {
         ShaderModule(Arc::new(Slot::new(Source {
             device: self.device.clone(),
             label: d.label.map(str::to_owned),
-            source: d.source,
+            source: without_discards(d.source),
         })))
     }
 
