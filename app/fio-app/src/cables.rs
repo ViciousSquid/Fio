@@ -30,9 +30,9 @@ pub const TEXTURE: &str = "cable_texture";
 /// [`BUNTING`] ([`banner`]).
 pub const LOOK: &str = "cable_look";
 pub const BUNTING: &str = "bunting";
-/// Which flags: [`Flags::OrangeGreen`] (the default) or [`MULTICOLOURED`].
+/// Which flags: [`Flags::OrangeGreen`] (the default) or [`VINTAGE`].
 pub const FLAGS: &str = "cable_bunting";
-pub const MULTICOLOURED: &str = "multicoloured";
+pub const VINTAGE: &str = "vintage";
 
 pub const LOOSEST: f64 = 0.1;
 pub const DEFAULT_TENSION: f64 = 0.8;
@@ -48,7 +48,7 @@ const MOST: usize = 32;
 pub enum Flags {
     OrangeGreen,
     /// Burnt orange, mint, cream and brown.
-    Multicoloured,
+    Vintage,
 }
 
 impl Flags {
@@ -56,7 +56,7 @@ impl Flags {
     pub fn picture(self) -> &'static str {
         match self {
             Flags::OrangeGreen => "bunting_orange_green.png",
-            Flags::Multicoloured => "bunting_multicoloured.png",
+            Flags::Vintage => "bunting_vintage.png",
         }
     }
 }
@@ -104,8 +104,8 @@ impl Cable {
             colour: colour.map(|c| c.clamp(0.0, 1.0) as f32),
             texture: texture.into(),
             flags: text(p, LOOK).eq_ignore_ascii_case(BUNTING).then(|| {
-                match text(p, FLAGS).eq_ignore_ascii_case(MULTICOLOURED) {
-                    true => Flags::Multicoloured,
+                match text(p, FLAGS).eq_ignore_ascii_case(VINTAGE) {
+                    true => Flags::Vintage,
                     false => Flags::OrangeGreen,
                 }
             }),
@@ -632,10 +632,10 @@ mod tests {
         assert_eq!(plain.flags, None);
         assert_eq!(look(r#""cable_look":"bunting""#), Some(Flags::OrangeGreen));
         assert_eq!(
-            look(r#""cable_look":"Bunting","cable_bunting":"Multicoloured""#),
-            Some(Flags::Multicoloured)
+            look(r#""cable_look":"Bunting","cable_bunting":"Vintage""#),
+            Some(Flags::Vintage)
         );
-        assert_eq!(look(r#""cable_bunting":"multicoloured""#), None);
+        assert_eq!(look(r#""cable_bunting":"vintage""#), None);
         let odd = of(r#"{"next_node":"b","link":"Cable","cable_tension":-4,"cable_thickness":"x","cable_colour":[2,"a"],"cable_texture":"rope.png"}"#).unwrap();
         assert_eq!(
             (odd.tension, odd.thickness, odd.colour),

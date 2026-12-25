@@ -273,11 +273,11 @@ fn the_flags_of_a_bunting_follow_its_sag() {
         as_afresh(&s, &mut ed);
     }
     let made = s.cables_made;
-    set(&mut ed, "p0", cables::FLAGS, text(cables::MULTICOLOURED));
+    set(&mut ed, "p0", cables::FLAGS, text(cables::VINTAGE));
     s.sync(&mut ed.world, &[]);
     assert_eq!(s.cables_made, made + 1);
     let (_, hung, _) = s.cables_drawn().next().unwrap();
-    assert_eq!(hung.cable.flags, Some(Flags::Multicoloured));
+    assert_eq!(hung.cable.flags, Some(Flags::Vintage));
 }
 
 /// Both pictures of flags are Fio's own, there without any pack.
@@ -285,7 +285,7 @@ fn the_flags_of_a_bunting_follow_its_sag() {
 fn the_flags_pictures_ship() {
     use fio_app::cables::Flags;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for f in [Flags::OrangeGreen, Flags::Multicoloured] {
+    for f in [Flags::OrangeGreen, Flags::Vintage] {
         let file = root.join("assets/textures").join(f.picture());
         let size = image::image_dimensions(&file);
         assert_eq!(size.ok(), Some((2048, 512)), "{file:?}");

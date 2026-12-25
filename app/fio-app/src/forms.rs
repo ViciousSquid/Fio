@@ -2155,7 +2155,7 @@ const CABLE: &[Field] = &[
             label: "Style",
             items: FLAGS,
             default: "orange_green",
-            tip: "Multicoloured: burnt orange, mint, cream and brown.",
+            tip: "Vintage: burnt orange, mint, cream and brown.",
         }],
     },
     Field::When {
@@ -2206,7 +2206,7 @@ const CABLE: &[Field] = &[
 const LOOKS: &[(&str, &str)] = &[("Cable", cables::CABLE), ("Bunting", cables::BUNTING)];
 const FLAGS: &[(&str, &str)] = &[
     ("Orange/Green", "orange_green"),
-    ("Multicoloured", cables::MULTICOLOURED),
+    ("Vintage", cables::VINTAGE),
 ];
 
 const LINKS: &[(&str, &str)] = &[("Path", "path"), ("Cable", cables::CABLE)];

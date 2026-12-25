@@ -1194,8 +1194,8 @@ f095f543 assets/textures/books/cover_09.png
 4166a0dc assets/textures/books/cover_10.png
 a4c3795a assets/textures/books/cover_11.png
 ce1c5b47 assets/textures/books/cover_12.png
-3b19a39c assets/textures/bunting_multicoloured.png
 b2275ac9 assets/textures/bunting_orange_green.png
+3b19a39c assets/textures/bunting_vintage.png
 f8d1b486 assets/textures/ceiling_tile.mat.json
 f224d9e7 assets/textures/ceiling_tile.png
 2cb20209 assets/textures/ceiling_tile_m.webp
