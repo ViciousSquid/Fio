@@ -3,7 +3,7 @@
 A game's own code is one file, `game/game.wasm`, in the project's folder. It goes into the `.fiopak` with the rest, and
 runs in a sandbox: it can do what is listed here, and nothing else on the player's computer. `fio-game-sdk` is the Rust
 side of it; `examples/hello` is a small game to start from, `examples/deathmatch` a whole one, with its map, and
-`examples/arenas` a larger one, with a menu, several maps and Capture the Flag.
+`examples/multiplayer` a larger one, with a menu, several maps and Capture the Flag.
 
 ## Once
 

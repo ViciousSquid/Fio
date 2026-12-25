@@ -84,7 +84,7 @@ mod editor_cost_tests;
 #[cfg(test)]
 mod example_game_tests;
 #[cfg(test)]
-mod arenas_tests;
+mod multiplayer_tests;
 #[cfg(test)]
 mod figures_tests;
 mod file_dialog;

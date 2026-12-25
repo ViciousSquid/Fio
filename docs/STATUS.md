@@ -3893,9 +3893,9 @@ Play; parked; visgroups).
 - What the hands can take is sought among the physics brushes within `carry_reach` (`Props::brush_rows`), not by a
   search of every body for each of them on every tick.
 
-## Arenas, the Deathmatch plugin's modes as a package (2026-12-25)
+## Multiplayer, the Deathmatch plugin's modes as a package (2026-12-25)
 
-- `sdk/examples/arenas`: Deathmatch, Team Deathmatch and Capture the Flag in Courtyard, Crossfire and Fortress, all of it a map,
+- `sdk/examples/multiplayer`: Deathmatch, Team Deathmatch and Capture the Flag in Courtyard, Crossfire and Fortress, all of it a map,
   navigation, tables and game code. The maps are 3.6's, converted; their navigation is new (`fio-nav`), and Fortress has shallower stairs and
   shorter upper floors than it had, so that bots get up and down. Flags, spawning and the bots' brain are written anew from
   what the README and the wiki say they do: the plugin's files marked GPL-2.0-or-later were not read for them.
@@ -3905,6 +3905,6 @@ Play; parked; visgroups).
   monster to fight still fight it (in Python they stop as well).
 - Not in it: play over a network (3.6 had a LAN).
 
-Tests: `fio-app/src/arenas_tests.rs` (every arena and mode played by bots; flags taken, dropped, returned and captured; the menu
+Tests: `fio-app/src/multiplayer_tests.rs` (every arena and mode played by bots; flags taken, dropped, returned and captured; the menu
 by its buttons; from arena to arena; two players; watching; a saved match goes on the same on 1 and 8 workers; every
 place can be reached by the navigation), `fio-sim/tests/players.rs`, and `cargo test` in the example.

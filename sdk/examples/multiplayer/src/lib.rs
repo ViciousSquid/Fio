@@ -1,4 +1,4 @@
-//! Arenas: Deathmatch, Team Deathmatch and Capture the Flag, against bots and
+//! Multiplayer: Deathmatch, Team Deathmatch and Capture the Flag, against bots and
 //! beside a second player, in any of the package's maps. `README.md` says how
 //! to build and play it, and how to add an arena.
 //!
@@ -102,7 +102,7 @@ impl Fighter {
 }
 
 #[derive(Default)]
-struct Arenas {
+struct Multiplayer {
     settings: Settings,
     /// As the menu has them: they count from the next match on.
     chosen: Settings,
@@ -165,7 +165,7 @@ fn apart(a: [f64; 3], b: [f64; 3]) -> f32 {
     d.sqrt() as f32
 }
 
-impl Arenas {
+impl Multiplayer {
     /// What a new game, a loaded one and one gone on to another arena need.
     fn begin(&mut self, fio: &Fio) {
         let (settings, mut wrong) =
@@ -181,6 +181,8 @@ impl Arenas {
             "OnPickup",
             "OnCollected",
             "OnGuiPress",
+            "OnGuiShown",
+            "OnGuiHidden",
         ] {
             fio.listen(Object::NONE, output);
         }
@@ -992,7 +994,7 @@ impl Arenas {
 // same goes along to the next arena, which takes no more of it than the
 // settings.
 
-impl Arenas {
+impl Multiplayer {
     fn kept(&self) -> String {
         let phase = self.phase as u8;
         let mut text = format!("world\t{}\n", self.world);
@@ -1126,7 +1128,7 @@ impl Arenas {
     }
 }
 
-impl Game for Arenas {
+impl Game for Multiplayer {
     fn start(&mut self, fio: &Fio) {
         self.begin(fio);
         self.begin_world(fio);
@@ -1214,6 +1216,10 @@ impl Game for Arenas {
                 fio.input(source, "Respawn", "");
             }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
+            // The menu lies over the line that says how things are.
+            "OnGuiShown" | "OnGuiHidden" if source == self.screens[MENU] => {
+                self.show(fio, STATUS, output == "OnGuiHidden");
+            }
             _ => {}
         }
     }
@@ -1260,7 +1266,7 @@ impl Game for Arenas {
 
     fn load(&mut self, fio: &Fio, state: &[u8]) {
         // (Gone on from another arena, it has started in this one.)
-        let mut game = Arenas::default();
+        let mut game = Multiplayer::default();
         game.begin(fio);
         let text = std::str::from_utf8(state).unwrap_or_default();
         match game.give_back(fio, text) {
@@ -1283,7 +1289,7 @@ impl Game for Arenas {
     }
 }
 
-impl Arenas {
+impl Multiplayer {
     /// Before the first match there is nobody but the players.
     fn line_up_none(&mut self, fio: &Fio) {
         for f in self.fighters.iter().filter(|f| f.bot) {
@@ -1296,4 +1302,4 @@ impl Arenas {
     }
 }
 
-game!(Arenas, before_hit);
+game!(Multiplayer, before_hit);

@@ -7717,7 +7717,7 @@
         720,
         56
        ],
-       "text": "ARENAS",
+       "text": "MULTIPLAYER",
        "font": "Fio UI Bold",
        "size": 46,
        "colour": [
@@ -8504,7 +8504,7 @@
         380,
         62
        ],
-       "text": "PLAY",
+       "text": "NEW GAME",
        "font": "Fio UI Bold",
        "size": 32,
        "colour": [
@@ -9279,7 +9279,7 @@
     "id": "f36abab2-44b1-50c4-a86f-e68733051279",
     "io_enabled": true,
     "collect_enabled": false,
-    "sprite_path": "assets/sprites/arenas/red_flag.png",
+    "sprite_path": "assets/sprites/multiplayer/red_flag.png",
     "model_path": "",
     "render_mode": "billboard",
     "sprite_size": [
@@ -9331,7 +9331,7 @@
     "id": "9d44e8f2-ba08-5fdc-8dd7-6606b531ad2e",
     "io_enabled": true,
     "collect_enabled": false,
-    "sprite_path": "assets/sprites/arenas/blue_flag.png",
+    "sprite_path": "assets/sprites/multiplayer/blue_flag.png",
     "model_path": "",
     "render_mode": "billboard",
     "sprite_size": [

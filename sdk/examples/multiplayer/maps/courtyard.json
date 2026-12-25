@@ -1093,7 +1093,7 @@
         720,
         56
        ],
-       "text": "ARENAS",
+       "text": "MULTIPLAYER",
        "font": "Fio UI Bold",
        "size": 46,
        "colour": [
@@ -1880,7 +1880,7 @@
         380,
         62
        ],
-       "text": "PLAY",
+       "text": "NEW GAME",
        "font": "Fio UI Bold",
        "size": 32,
        "colour": [

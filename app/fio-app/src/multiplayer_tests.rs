@@ -1,4 +1,4 @@
-//! The package `sdk/examples/arenas`, played as `example_game_tests.rs` plays
+//! The package `sdk/examples/multiplayer`, played as `example_game_tests.rs` plays
 //! the smaller example: its three arenas, its three modes, its menu, and the
 //! way from one arena to another.
 
@@ -54,25 +54,25 @@ fn row(a: &mut App, name: &str) -> Row {
     rows(a).into_iter().find(|r| r.name == name).unwrap()
 }
 
-/// The arenas, exported from `map` in a Fio that has their pictures, with these rules, and in Play.
-fn arenas(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
+/// The game, exported from `map` in a Fio that has their pictures, with these rules, and in Play.
+fn package(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
     let file = whole(dir, map, rules);
     play(dir, &file)
 }
 
 fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
     let (from, to) = (
-        "assets/sprites/arenas",
-        dir.join("Fio/assets/sprites/arenas"),
+        "assets/sprites/multiplayer",
+        dir.join("Fio/assets/sprites/multiplayer"),
     );
     std::fs::create_dir_all(&to).unwrap();
-    for f in std::fs::read_dir(example("arenas").join(from))
+    for f in std::fs::read_dir(example("multiplayer").join(from))
         .unwrap()
         .flatten()
     {
         std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
     }
-    package_of(dir, "arenas", map, rules)
+    package_of(dir, "multiplayer", map, rules)
 }
 
 /// The match straight away, with nobody else in it and no end to it.
@@ -174,7 +174,7 @@ fn go(a: &mut App, who: &str, [x, y, z]: [f64; 3]) {
 #[test]
 fn the_package_has_every_arena_and_what_it_needs() {
     let _one = one_package();
-    let dir = folder("arenas-whole");
+    let dir = folder("multiplayer-whole");
     for map in ["courtyard", "fortress"] {
         let names = PackageSession::open(&whole(&dir, map, &[])).unwrap().names;
         for arena in ["courtyard", "crossfire", "fortress"] {
@@ -193,7 +193,7 @@ fn the_package_has_every_arena_and_what_it_needs() {
         }
         for team in ["red", "blue"] {
             assert!(
-                names.contains(&*format!("assets/sprites/arenas/{team}_flag.png")),
+                names.contains(&*format!("assets/sprites/multiplayer/{team}_flag.png")),
                 "{names:?}"
             );
         }
@@ -213,11 +213,12 @@ fn the_package_has_every_arena_and_what_it_needs() {
 fn bots_can_get_everywhere_in_every_arena() {
     use fio_nav::distance;
     for map in ["courtyard", "crossfire", "fortress"] {
-        let file = example("arenas").join(format!("maps/{map}.json"));
+        let file = example("multiplayer").join(format!("maps/{map}.json"));
         let doc = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
         let w = fio_world::World::from_level(&doc).unwrap();
         let nav =
-            fio_nav::load_file(&example("arenas").join(format!("navigation/{map}.json"))).unwrap();
+            fio_nav::load_file(&example("multiplayer").join(format!("navigation/{map}.json")))
+                .unwrap();
         let scene = fio_nav::Scene::of(&w, None);
         let found = fio_nav::suggest(&nav, &scene, &[], &[]);
         assert!(
@@ -286,13 +287,19 @@ fn bots_can_get_everywhere_in_every_arena() {
 #[test]
 fn a_match_is_set_up_in_the_menu() {
     let _one = one_package();
-    let dir = folder("arenas-menu");
-    let mut a = arenas(&dir, "courtyard", &[]);
+    let dir = folder("multiplayer-menu");
+    let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, SECOND);
     assert!(
         rows(&mut a).iter().all(|r| !r.bot || r.out),
         "nobody fights before the match"
     );
+    assert_eq!(
+        on_screen(&mut a, "Menu", "Play").as_deref(),
+        Some("NEW GAME")
+    );
+    // The line that says how things are does not show behind it.
+    assert_eq!(on_screen(&mut a, "Status", "status"), None);
     assert_eq!(
         on_screen(&mut a, "Menu", "Mode").as_deref(),
         Some("Deathmatch")
@@ -349,8 +356,8 @@ fn a_match_is_set_up_in_the_menu() {
 #[test]
 fn another_arena_goes_on_with_what_was_chosen() {
     let _one = one_package();
-    let dir = folder("arenas-on");
-    let mut a = arenas(&dir, "courtyard", &[]);
+    let dir = folder("multiplayer-on");
+    let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, 10);
     press(&mut a, "SkillMore");
     press(&mut a, "ArenaLess");
@@ -400,14 +407,14 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     const RED: [f64; 3] = [-900.0, 50.0, 0.0];
     const BLUE: [f64; 3] = [900.0, 50.0, 0.0];
     let _one = one_package();
-    let dir = folder("arenas-flags");
+    let dir = folder("multiplayer-flags");
     let mut rules = alone("flags");
     rules.extend([
         ("respawn", "1"),
         ("flag_return", "5"),
         ("intermission", "1"),
     ]);
-    let mut a = arenas(&dir, "crossfire", &rules);
+    let mut a = package(&dir, "crossfire", &rules);
     run(&mut a, 5);
     let blue = |a: &App| thing(a, "Blue flag");
     assert_eq!(blue(&a), ([900.0, 64.0, 0.0], true));
@@ -453,14 +460,14 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
 #[test]
 fn bots_play_every_arena_as_it_is_meant() {
     let _one = one_package();
-    let dir = folder("arenas-bots");
+    let dir = folder("multiplayer-bots");
     for (map, bots, seconds, frags, captures) in [
         ("courtyard", "4", 120, 10, 0),
         ("crossfire", "6", 150, 10, 1),
         ("fortress", "8", 200, 8, 1),
     ] {
         let mode = if captures > 0 { "flags" } else { "free" };
-        let mut a = arenas(
+        let mut a = package(
             &dir,
             map,
             &[
@@ -497,9 +504,9 @@ fn bots_play_every_arena_as_it_is_meant() {
 #[test]
 fn two_players_fight_each_other_or_side_by_side() {
     let _one = one_package();
-    let dir = folder("arenas-two");
+    let dir = folder("multiplayer-two");
     for (mode, hurt) in [("free", true), ("teams", false)] {
-        let mut a = arenas(&dir, "courtyard", &alone(mode));
+        let mut a = package(&dir, "courtyard", &alone(mode));
         run(&mut a, 5);
         command(&mut a, "ss");
         run(&mut a, 4 * SECOND);
@@ -540,8 +547,8 @@ fn two_players_fight_each_other_or_side_by_side() {
 #[test]
 fn who_watches_flies_about_unseen_and_comes_back() {
     let _one = one_package();
-    let dir = folder("arenas-watch");
-    let mut a = arenas(
+    let dir = folder("multiplayer-watch");
+    let mut a = package(
         &dir,
         "courtyard",
         &[
@@ -587,10 +594,10 @@ fn who_watches_flies_about_unseen_and_comes_back() {
 #[test]
 fn a_saved_match_for_the_flags_goes_on_the_same_with_one_worker_and_eight() {
     let _one = one_package();
-    let dir = folder("arenas-same");
+    let dir = folder("multiplayer-same");
     let file = package_of(
         &dir,
-        "arenas",
+        "multiplayer",
         "crossfire",
         &[("menu", "no"), ("mode", "flags"), ("bots", "6")],
     );
@@ -628,11 +635,11 @@ fn a_long_play_in_an_arena() {
     let _one = one_package();
     let var = |name, or: &str| std::env::var(name).unwrap_or(or.into());
     let map = var("FIO_LONG_MAP", "courtyard");
-    let dir = folder(&format!("arenas-long-{map}"));
+    let dir = folder(&format!("multiplayer-long-{map}"));
     let rules = var("FIO_LONG_RULES", "");
     let mut all = vec![("menu", "no")];
     all.extend(rules.split(',').filter_map(|r| r.trim().split_once(' ')));
-    let file = package_of(&dir, "arenas", &map, &all);
+    let file = package_of(&dir, "multiplayer", &map, &all);
     let mut a = play(&dir, &file);
     for second in 1..=var("FIO_LONG_SECONDS", "120").parse().unwrap() {
         run(&mut a, SECOND);

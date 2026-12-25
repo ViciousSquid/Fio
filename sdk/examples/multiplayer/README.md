@@ -1,4 +1,4 @@
-# Arenas
+# Multiplayer
 
 Deathmatch, Team Deathmatch and Capture the Flag in three arenas, against bots, against a friend at the same computer, or
 both. Everything in it is a map, its navigation, a table or code: nothing of it is in Fio.
@@ -11,7 +11,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
-| `assets/sprites/arenas` | The flags |
+| `assets/sprites/multiplayer` | The flags |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
 | `src/spots.rs` | Where somebody comes back |
@@ -25,7 +25,7 @@ the scores, **R** begins again and **V** leaves the match to watch it, and comes
 ## To play it
 
 Export it (**Tools > Export Game Package**) or play it in Fio: copy this folder to a place outside Fio's own, and
-`assets/sprites/arenas` into the same place in Fio's `assets`; then open `maps/courtyard.json` and press F5. The package
+`assets/sprites/multiplayer` into the same place in Fio's `assets`; then open `maps/courtyard.json` and press F5. The package
 has all three arenas, whichever it is made from.
 
 ## Rules worth knowing
@@ -48,8 +48,8 @@ that says `map <name>`.
 
     cargo test
     cargo build --release --target wasm32-unknown-unknown
-    cp target/wasm32-unknown-unknown/release/arenas.wasm game/game.wasm
+    cp target/wasm32-unknown-unknown/release/multiplayer.wasm game/game.wasm
 
 `game/game.wasm` is kept in Git, so that Fio's tests can play this without the WebAssembly target: build it again when
-`src` or the SDK changes. (`cargo test -p fio-app arenas` plays it.) To leave the names of your own folders out of what
+`src` or the SDK changes. (`cargo test -p fio-app multiplayer` plays it.) To leave the names of your own folders out of what
 you give away, build with `RUSTFLAGS="--remap-path-prefix=$(cd ../..; pwd)=sdk"`.

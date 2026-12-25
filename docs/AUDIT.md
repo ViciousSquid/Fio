@@ -66,7 +66,7 @@ has not been tested. `git log db17571f..` has every commit. How things work: `PA
 | **Navigation**: meshes, patrols and mover paths in one tab; recorded by walking; suggestions; shown in Play (N, [ and ]); monsters go round walls, through doors and portals, and in lifts | `fio-nav`, `fio-ai/src/nav.rs`, `fio-sim/src/nav.rs`, `fio-app/src/nav_*.rs`, wiki `Navigation` |
 | **A game's own code** from its `.fiopak`, in a sandbox: data files, `near` and `sees` for crowds, helpers on other cores, up to 16 MB saved | `fio-game`, `sdk/`, wiki `Game-Code` |
 | **An example Deathmatch**, whole: map, bots, scoreboard, matches | `sdk/examples/deathmatch` |
-| **Arenas**, a larger one: Deathmatch, teams and Capture the Flag in three arenas, set up in a menu | `sdk/examples/arenas` |
+| **Multiplayer**, a larger one: Deathmatch, teams and Capture the Flag in three arenas, set up in a menu | `sdk/examples/multiplayer` |
 | A GUI on the player's screen; keys passed to the game; the game asked before a hit lands; OnDeath, OnDamaged and OnPlayerDeath say who | wiki `GUI-Editor`, `Player-Start`, `Monster` |
 | Monsters stand on terrain; water's caustics fall on bodies; the cutscene camera has the view | |
 | Editor: the Hammer-inspired layout; a monster's AI tab; the Curves tab with Pipe Bender; the shape buttons in the 3D view; Snap to Grid; Settings without a restart; SysMon 180 wide | |
