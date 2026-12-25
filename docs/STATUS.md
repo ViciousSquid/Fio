@@ -3728,16 +3728,30 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   kept while none of those eyes goes far. A reflection probe's picture, made once, still picks its own; with fewer than eight
   shadowed lights set, the player's alone as before. Standing at the start, the last six of nine frames: 3 to 4 whole faces
   drawn each frame before, none now (`FIO_SHADOW_TELL=1`, which says what touched each lamp's map); on the software renderer
-  here a frame's median 2,675 ms before and 1,809 now. Not yet timed on the Mac. A lamp near a portal's far side can now take a
+  here a frame's median 2,675 ms before and 1,809 now. A lamp near a portal's far side can now take a
   slot from the eighth nearest the player while that portal is on the screen. `FIO_SHADOW_LAMPS=own` picks as before.
   Test: `one_set_of_lamps_for_all_the_eyes_of_a_picture`.
-* **What moving about draws again is not yet known:** a walk of 14 seconds here made 7 frames, too few to tell by. In them every
-  lamp's map was touched each frame by models that moved (`models-moved`) and some by brushes (`brushes-moved`).
+* **On the Mac** (run `51850738211`, 60 frames, three turns, each pair one after the other; the Mac was in use, and a turn's
+  numbers drift, so only neighbours compare). One set of lamps against each view's own, standing at the start: Classic 12.3 and
+  16.3 ms, 12.9 and 17.6, 19.6 and 24.1; Advanced 39.2 and 43.3, 39.0 and 37.7, 29.2 and 34.4. No portal views
+  (`FIO_PORTAL_VIEWS=0`): Classic the same (12.1, 13.0, 19.2); Advanced 35.3, 31.3, 27.8. View distance 1,536 and 1,024
+  (`--console "r_viewdistance N"`): Classic 11.8 and 10.9, 15.3 and 18.7, 16.5 and 17.1 (not told apart); Advanced 36.0 and
+  33.0, 31.2 and 26.1, 27.7 and 26.3.
+* **What a walk draws again** (`--play-audit 15` with `FIO_SHADOW_TELL=1` on the Mac, tallied by `bench-tools/tally.py` on the
+  bench's branch; 803 views in 15 seconds, something of a map drawn again in 719 of them):
+  * Three lamps doing a sun's work, each with a 3,072 map and 5,200 to 5,700 units of reach (`Rooms/Garden_Sun`,
+    `Long_E_Sun_0`, `Long_W_Sun_0`), had a part of a face drawn again in some 700 views each, because one model moved in their
+    light that frame (`models-moved(2)`, 1,999 times). The lamps of 520 to 1,200 units were touched 8 to 23 times each.
+  * `Rooms/Garden_Sun` follows the sky's sun (`follows_sun`), which moves it a step of 0.2 degrees 3.5 times a second here:
+    each step is another light to its map, and four whole faces of 3,072 were drawn 53 times.
+  * Lamps newly picked as the player went: 12 times, 63 whole faces. Brushes that moved: 46 times.
+  * The walk's own times do not say what this costs: a paint's median was 13.1 ms with the telling on and 33.6 without, in runs
+    minutes apart with the same settings, and 11.3 to 15.4 with shadows off. A paint waits for the screen, so 17 ms shows as 33.
 * **The view distance does cull** (`FIO_CULL_TELL=1`, which says what a view's culling leaves): in Play the office's is 2,226
   (fog whole at 2,048, the streaming radius), nothing is loaded further than 3,072 from the player, and of 162,594 loaded
   triangles the player's view draws 40,716; at 1,536 it would draw 37,029, at 1,024 28,368, at 512 16,131. A portal's view is
   a view of its own from an eye elsewhere (2,650 and 5,860 units off at the start), each some 300 triangles there. What a
-  shorter distance or no portal views (`FIO_PORTAL_VIEWS=0`) save of a frame is not timed.
+  shorter distance or no portal views (`FIO_PORTAL_VIEWS=0`) save of a frame: above.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
