@@ -77,6 +77,7 @@ most of the drawing steps.
 - `gfx.rs`: the renderer: it holds the scene on the graphics card and draws each view again only when something in it
   changed.
 - `gfx_app.rs`: the renderer as the window has it, and what happens when the graphics card gives up.
+- `cables.rs`: the cables that hang between path nodes: their shape, and which of them a changed node touches.
 - `card.rs`: what Classic and Advanced need of a graphics card.
 - `advanced.rs`: makes the Advanced renderer when it is picked, where the card can run it.
 - `later.rs`: makes the ways of drawing (pipelines) when first needed or just before, so that Fio starts sooner.

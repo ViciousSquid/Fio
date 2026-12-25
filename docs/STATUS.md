@@ -3732,3 +3732,26 @@ past the end. Test: `a_prop_shown_at_the_start_of_a_big_world_leaves_every_body_
 
 **A relief as fine as its sidecar asks (2026-12-25, Rust only):** `parallax_steps` in a `.mat.json`. `astroturf`, a texture of Fio's
 own and the first in the asset browser, asks for 96 so that its blades stand up close to; Advanced only, as every relief.
+
+## Cables between path nodes (2026-12-25, Rust only, the owner's)
+
+A PathNode with a Next Node has a **Link**: Path, or Cable, which hangs one between the two (Half-Life's `env_rope` without an entity
+of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`, `cable_colour`, `cable_texture`. What follows
+`next_node` is not changed by it.
+
+* **How it hangs** (`fio-app::cables`): a parabola whose middle is `0.5 ((1 - tension) / 0.9)^2` of the ground between the nodes below
+  the straight line; 1 to 32 pieces, as many as it takes for no piece to turn by more than about eight degrees or lie a third of a
+  unit off; three sides up to 2.5 units thick, five up to 8, then eight. A telephone wire of 800 units is 56 triangles.
+* **What draws it**: the scene's own tables, as a brush's triangles (`Scene::string`), so its light, fog, texture, reflections,
+  portals and mirrors are a brush's in both renderers with no pass of its own, and its shadow the lamps' and the sun's
+  (`scene::CABLE_CASTER`). It keeps no sky out (`gfx::sync_env`).
+* **When it is made**: `cables::Cables` files each by its node, by the name it wants and by the node that has it; an entity the journal
+  names is looked up in those three, and nothing is walked. One whose nodes are where they were is not made again. Big World hides it
+  when both its nodes are parked.
+* Not done: it does not move in the wind, nor is it drawn between two ticks when a node moves in Play (it steps with the tick). One
+  far off is thinner than a pixel and breaks into dashes: 2 units do from some 600 units away at 900 pixels across. Make it thicker,
+  or put antialiasing on.
+
+Tests: `cables::tests` (its ends are the nodes to the bit, it hangs as deep as said, the tube is closed and faces out),
+`fio-app/tests/cables.rs` (made again only when a node changed, counted; renamed, removed, undone, saved and read; `Hide` and `Show` in
+Play; parked; visgroups).

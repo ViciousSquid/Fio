@@ -32,7 +32,32 @@ Grouped as the editor groups them.
 | [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal) | `portal` | Environment | Walk-through window to another place. |
 | [Decal](https://github.com/ViciousSquid/Fio/wiki/Decals) | `decal` | Environment | An image, words or a wet patch painted onto surfaces. |
 | [Shaker](https://github.com/ViciousSquid/Fio/wiki/Effects-Explosions-and-Shaker#shaker) | `shake` | Environment | Shakes the screen on its `Shake` input. Purely visual. |
-| [PathNode](https://github.com/ViciousSquid/Fio/wiki/PathNodes) | `path_node` | AI | A point on a path for monsters, cameras, lights, movers, teleports and spawners. |
+| [PathNode](https://github.com/ViciousSquid/Fio/wiki/PathNodes) | `path_node` | AI | A point on a path for monsters, cameras, lights, movers, teleports and spawners. Two of them can also hang a [cable](#cables). |
+
+## Cables
+
+*New in 4.0.* A cable, a telephone wire or a rope hangs between two PathNodes. There is no entity for it:
+
+1. Place a **PathNode** where the cable starts and one where it ends.
+2. In the first node's properties choose the second as its **Next Node**.
+3. Set **Link**, below it, from **Path** to **Cable**.
+
+The cable is there at once, in the editor and in Play. These appear while Link is Cable:
+
+| Property | Key | Default | What it does |
+| --- | --- | --- | --- |
+| Tension | `cable_tension` | 0.8 | `1.0` is a straight line between the two nodes. `0.1`, the lowest, is fully loose: the middle hangs half as deep as the ground between the nodes is long. At 0.8 it hangs like a telephone wire (a fortieth), at 0.5 a sixth. |
+| Thickness | `cable_thickness` | 2 | In units. |
+| Colour | `cable_colour` | black | With a texture this is **Tint**, and white by default. |
+| Texture | `cable_texture` | none | Wrapped once round the cable and repeated along it. |
+
+(The link itself is kept as `link`: `cable`.)
+
+* Several nodes may lead to the same Next Node, so that a bundle of wires ends in one place. A node has one Next Node, so wires that spread from one place want a node each.
+* A cable goes with its nodes: move one, in the editor or in Play, and the cable follows.
+* The inputs `Hide`, `Show` and `ToggleVisibility` on either node hide or show the cable.
+* It is lit and throws shadows as a brush does. Nothing collides with it.
+* The path stays a path: a mover or a camera told to follow the nodes goes from one to the other in a straight line, so on a cable of tension 1.0 it is a cable car.
 
 ## Logic entities
 

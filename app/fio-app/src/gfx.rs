@@ -9,7 +9,7 @@ use crate::tex_arrays::{Array, Arrays, Fit};
 use fio_app::brush_shapes::Display;
 use fio_app::drawn::{self, Begin as _, Draw as _};
 use fio_app::graphics::{Graphics, Knob};
-use fio_app::scene::{Pool, Scene, Uploads};
+use fio_app::scene::{Pool, Scene, Uploads, CABLE_CASTER};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -3613,7 +3613,8 @@ impl Gfx {
             .and_then(|v| casters.since(v))
         {
             Some(slots) => {
-                for &slot in slots {
+                // (A cable is too thin to keep any sky out.)
+                for &slot in slots.iter().filter(|s| **s & CABLE_CASTER == 0) {
                     let i = slot as usize;
                     self.caster_boxes
                         .resize(self.caster_boxes.len().max(i + 1), None);
@@ -3622,7 +3623,8 @@ impl Gfx {
             }
             None => {
                 self.caster_boxes.clear();
-                for (slot, _) in scene.shadow_casters() {
+                let casters = scene.shadow_casters();
+                for (slot, _) in casters.filter(|(s, _)| s & CABLE_CASTER == 0) {
                     self.caster_boxes.resize(slot as usize, None);
                     self.caster_boxes.push(slot_box(slot));
                 }

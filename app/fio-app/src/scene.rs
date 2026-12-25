@@ -236,6 +236,14 @@ pub fn tag_of(rec: &Map, key: &str) -> Option<[u8; 3]> {
         .and_then(crate::hierarchy_menu::tag_colour)
 }
 
+/// Set in the slot by which a cable's shadow caster goes among the brushes'
+/// ([`Scene::shadow_casters`]); the rest is the slot of the node it starts
+/// from.
+pub const CABLE_CASTER: u32 = 1 << 31;
+
+/// A cable's line in the 2D views.
+const CABLE_2D: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
+
 const VIEWS: usize = 3;
 const SPANS: usize = 1 + 3 * VIEWS;
 
@@ -779,6 +787,12 @@ pub struct Scene {
     thing_cursor: Option<Cursor>,
     brushes: Vec<Option<Item>>,
     things: Vec<Option<Item>>,
+    /// The cables between path nodes (`cables`), by the slot of the node
+    /// each starts from: how it hangs, and what is drawn of it.
+    strung: BTreeMap<u32, (crate::cables::Hung, Item)>,
+    cables: crate::cables::Cables,
+    /// How many have been made so far (tests).
+    pub cables_made: usize,
     selected: HashSet<ObjectRef>,
     selected_version: u64,
     pub pools: Pools,
@@ -1006,6 +1020,9 @@ impl Scene {
             thing_cursor: None,
             brushes: Vec::new(),
             things: Vec::new(),
+            strung: BTreeMap::new(),
+            cables: Default::default(),
+            cables_made: 0,
             selected: HashSet::new(),
             selected_version: 0,
             pools: Pools::new(),
@@ -1295,6 +1312,14 @@ impl Scene {
                 flipped = true;
             }
         }
+        for (hung, it) in self.strung.values_mut() {
+            let f = hidden_by(mask, ids, cordon, it) || ids.contains(&*hung.ids[1]);
+            if f != it.filtered {
+                it.filtered = f;
+                self.pools.write(it);
+                flipped = true;
+            }
+        }
         if flipped {
             self.caster_changes.all();
             self.standing_version += 1;
@@ -1451,6 +1476,18 @@ impl Scene {
         }
         if touched.is_empty() {
             return false;
+        }
+        let things = touched.iter().filter_map(|&(k, geometry)| match k {
+            Key::Thing(s) => Some((s, geometry)),
+            Key::Brush(_) => None,
+        });
+        let (changed, tinted): (Vec<_>, Vec<_>) = things.partition(|t| t.1);
+        let changed = changed.into_iter().map(|t| t.0);
+        for slot in self.cables.touched(world, changed) {
+            self.string(world, slot);
+        }
+        for (slot, _) in tinted {
+            self.tint_cable(slot);
         }
         // Curves that touch a changed one join it along other edges now, and
         // smooth brushes that do are lit differently.
@@ -1662,6 +1699,8 @@ impl Scene {
         self.tag_slots.iter_mut().for_each(|t| t.clear());
         self.brushes.clear();
         self.things.clear();
+        self.strung.clear();
+        self.cables.clear();
         self.pools.clear();
         self.selected = selection.iter().copied().collect();
         self.selected_version += 1;
@@ -1716,11 +1755,128 @@ impl Scene {
         for row in 0..world.things.len() {
             self.update(world, Key::Thing(world.things.handle(row).slot), true);
         }
+        let nodes = world.things.of_kind(fio_world::Kind::PathNode);
+        let nodes = nodes.map(|r| world.things.handle(r).slot);
+        for slot in self.cables.touched(world, nodes) {
+            self.string(world, slot);
+        }
         self.rebuilt_total += self.rebuilt_last;
         self.caster_changes.all();
         // (They may be another project's pictures.)
         self.holes_seen = 0;
         self.standing_version += 1;
+    }
+
+    /// The cable from the path node in `slot`, or a node it hangs from, may
+    /// be another now, or be gone: made again if it is.
+    fn string(&mut self, world: &World, slot: u32) {
+        let now = self.cables.hung(world, slot);
+        // While editing one that is parked is in the 2D views alone.
+        let now = now.filter(|h| !h.parked || self.editing);
+        let was = self.strung.remove(&slot);
+        let Some(hung) = now else {
+            if let Some((_, it)) = was {
+                self.pools.drop_item(&it);
+                self.caster_changes.note(slot | CABLE_CASTER);
+            }
+            return;
+        };
+        if let Some((had, it)) = was {
+            if had == hung {
+                self.strung.insert(slot, (had, it));
+                self.tint_cable(slot);
+                return;
+            }
+            // Where it was in the tables, as far as there is room.
+            let mut fresh = self.derive_cable(&hung);
+            let mut old = it;
+            fresh.spans[1..].copy_from_slice(&old.spans[1..]);
+            let room = |s: Option<Span>, n: usize| s.is_some_and(|s| n <= s.cap as usize);
+            if fresh.mesh.as_ref().is_some_and(|m| {
+                room(old.spans[0], m.corners.len()) && room(old.faces, m.faces.len())
+            }) {
+                fresh.spans[0] = old.spans[0].take();
+                (fresh.faces, fresh.object) = (old.faces.take(), old.object.take());
+            }
+            self.pools.drop_3d(&old);
+            self.strung.insert(slot, (hung, fresh));
+        } else {
+            let fresh = self.derive_cable(&hung);
+            self.strung.insert(slot, (hung, fresh));
+        }
+        self.caster_changes.note(slot | CABLE_CASTER);
+        let selected = self.cable_selected(slot);
+        if let Some((_, it)) = self.strung.get_mut(&slot) {
+            it.selected = selected;
+            self.pools.write(it);
+        }
+    }
+
+    /// What is drawn of a cable that hangs so. Its place in the tables is the
+    /// caller's to give.
+    fn derive_cable(&mut self, hung: &crate::cables::Hung) -> Item {
+        use crate::cables;
+        self.cables_made += 1;
+        let c = &hung.cable;
+        let line = cables::line(hung.from, hung.to, c.tension);
+        let bare = self.display == crate::brush_shapes::Display::SolidLit;
+        let layer = match self
+            .textures
+            .as_mut()
+            .filter(|_| !bare && !c.texture.is_empty())
+        {
+            Some(t) => t.resolve(&c.texture).0,
+            None => 0,
+        };
+        let (mut verts, mut indices) = (Vec::new(), Vec::new());
+        cables::mesh(&line, c, layer, &mut verts, &mut indices);
+        let mut it = empty_item();
+        it.mesh = Some(Mesh::new(&verts, &indices));
+        let caster = cables::shadow(&verts, &indices);
+        (it.lo, it.hi) = (caster.lo.map(f64::from), caster.hi.map(f64::from));
+        it.caster = Some(std::sync::Arc::new(caster));
+        // Scenery, as a Prop is: the filter of the path nodes leaves it.
+        it.group = crate::filters::group::PROPS;
+        it.id = hung.ids[0].clone();
+        it.parked = hung.parked;
+        let [r, g, b, a] = CABLE_2D;
+        for (v, kind) in ViewKind::ALL.into_iter().enumerate() {
+            let (a1, a2) = kind.axes();
+            let at = |p: &fio_math::DVec3| [p[a1] as f32, p[a2] as f32];
+            for w in line.windows(2) {
+                let (p, q) = (at(&w[0]), at(&w[1]));
+                if p != q {
+                    it.segs[v].push(([p[0], p[1], q[0], q[1], r, g, b, a, 1.0], Role::Outline));
+                }
+            }
+        }
+        it.filtered = hidden_by(self.filter_mask, &self.filter_ids, self.filter_cordon, &it)
+            || self.filter_ids.contains(&*hung.ids[1]);
+        it
+    }
+
+    /// Whether the node the cable of `slot` starts from is selected.
+    fn cable_selected(&self, slot: u32) -> bool {
+        let at = self.things.get(slot as usize).and_then(Option::as_ref);
+        at.is_some_and(|it| {
+            let h = fio_world::Handle { slot, gen: it.gen };
+            self.selected.contains(&ObjectRef::Thing(h))
+        })
+    }
+
+    fn tint_cable(&mut self, slot: u32) {
+        let selected = self.cable_selected(slot);
+        if let Some((_, it)) = self.strung.get_mut(&slot) {
+            it.selected = selected;
+            self.pools.write(it);
+        }
+    }
+
+    /// The cables drawn now, by the slot of the node each starts from: each
+    /// as it hangs, and its triangles (for tests).
+    pub fn cables_drawn(&self) -> impl Iterator<Item = (u32, &crate::cables::Hung, usize)> + '_ {
+        let drawn = self.strung.iter().filter(|(_, (_, it))| Pools::on_3d(it));
+        drawn.map(|(s, (h, it))| (*s, h, it.corners as usize / 3))
     }
 
     /// The items of the brushes in `rows`, each derived from its own record,
@@ -2929,7 +3085,8 @@ impl Scene {
                 p.note_laid(kept, false);
             }
         }
-        for it in self.things.iter_mut().flatten() {
+        let cables = self.strung.values_mut().map(|(_, it)| it);
+        for it in self.things.iter_mut().flatten().chain(cables) {
             p.lift(old, it);
             p.write_3d(it);
         }
@@ -2939,19 +3096,24 @@ impl Scene {
     fn compact_2d(&mut self) {
         self.pools.clear_2d();
         let items = self.brushes.iter_mut().chain(self.things.iter_mut());
-        for it in items.flatten() {
+        let cables = self.strung.values_mut().map(|(_, it)| it);
+        for it in items.flatten().chain(cables) {
             it.spans[1..].fill(None);
             self.pools.write_2d(it);
         }
     }
 
     /// The drawn brushes that cast shadows (`CLASS_SHADOW_CASTER`, the
-    /// filters' hidden left out), by brush slot. A caster's `Arc` is
-    /// replaced only when its brush is derived again.
+    /// filters' hidden left out), by brush slot, then the cables, by
+    /// [`CABLE_CASTER`] and their node's. A caster's `Arc` is replaced only
+    /// when its brush is derived again.
     pub fn shadow_casters(
         &self,
     ) -> impl Iterator<Item = (u32, &std::sync::Arc<crate::shadow_maps::Caster>)> + '_ {
-        (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
+        let brushes = 0..self.brushes.len() as u32;
+        let cables = self.strung.keys().map(|slot| slot | CABLE_CASTER);
+        let all = brushes.chain(cables);
+        all.filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
     }
 
     /// Pictures have come since the last call: the brushes drawn with one
@@ -2991,9 +3153,13 @@ impl Scene {
         self.caster_changes.trim(0);
     }
 
-    /// The one of the brush in `slot`, if it casts.
+    /// The one of the brush in `slot`, or of a cable ([`CABLE_CASTER`]), if
+    /// it casts.
     pub fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
-        let it = self.brushes.get(slot as usize)?.as_ref()?;
+        let it = match slot & CABLE_CASTER {
+            0 => self.brushes.get(slot as usize)?.as_ref()?,
+            _ => &self.strung.get(&(slot & !CABLE_CASTER))?.1,
+        };
         let c = it.posed_caster.as_ref().or(it.caster.as_ref())?;
         Pools::on_3d(it).then_some(c)
     }
