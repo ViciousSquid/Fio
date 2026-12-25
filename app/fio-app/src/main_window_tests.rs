@@ -275,7 +275,7 @@ fn the_pinned_panel_shows_a_logicstates_live_values() {
     assert_eq!(w.app.ed.world.to_level(), before);
 }
 
-/// Visgroups & Cordon > Sections: made from the selected brush, hidden with
+/// Visibility > Sections: made from the selected brush, hidden with
 /// its tick, ticked and made plain again.
 #[test]
 fn the_sections_tab_lists_hides_and_makes_them() {

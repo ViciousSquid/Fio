@@ -752,10 +752,10 @@ without embedding a developer machine's absolute checkout path.
   Tests: `every_button_of_gui_control_test_works` (aims at and presses
   each button of the shipped map, then checks the panel's readouts, the
   world and the restore at Stop) and three in `io_world_inputs`.
-* Visgroups & Cordon (`visgroups_ui.rs`, `fio_app::filters`,
+* Visibility (`visgroups_ui.rs`, `fio_app::filters`,
   `fio_app::brush_groups`; after `editor/visgroups_window.py` and
   `engine/view_filters.py`), opened by the toolbar's eye and View >
-  Visgroups / Cordon (both ticked while open). Four tabs:
+  Visibility (both ticked while open). Four tabs:
   - **User**: visgroups by member UUID, with a visibility box, a name
     (double-click to rename; blank keeps the old), live member count and the
     group id as tooltip; New from Selection ("Visgroup N"), Add / Remove
@@ -831,10 +831,10 @@ without embedding a developer machine's absolute checkout path.
   **Right**, the current one marked; a choice moves the strip there at once.
   GUI-checked: Right to Top and back.
 * Owner request: every dialog (each `egui::Window` and `egui::Modal`: Settings,
-  Visgroups & Cordon, Delete all, Unsaved Changes, the I/O dialogs, Keys,
+  Visibility, Delete all, Unsaved Changes, the I/O dialogs, Keys,
   About...) has a thin orange strip (3 px, the 2D menu's `MENU_STRIP`) along
   the top of its title bar, through one `qt::ShowDialog::show_dialog`.
-  GUI-checked on Visgroups & Cordon and Delete all. Visgroups & Cordon now
+  GUI-checked on Visibility and Delete all. Visibility now
   opens centred instead of over the menu bar. Owner request: a child window
   of a stripped dialog (one it opens over itself) has a green strip instead
   (`show_child_dialog`, the submenu's `SUBMENU_STRIP`): the Settings
@@ -2649,7 +2649,7 @@ waits for those handles. After the rounding change, `cargo test --release -p fio
 drawn and run by `hierarchy_ui`. Right-click selects the row if it is not
 selected (Python selects it in the tree only, with signals blocked). Working:
 Select Group (visgroups by id, then brush groups), the Visgroup submenu (New
-from Selection opens Visgroups & Cordon renaming it; Add to / Remove from;
+from Selection opens Visibility renaming it; Add to / Remove from;
 Manage), Add to Group... / Edit Group... (the group dialog), Ungroup, Show/Hide
 Group, Lock All / Unlock All / Hide All / Show All, Lock / Hide, Tag (checkable,
 `color`), Properties. Shown disabled: the curve actions (one curve), Focus on,

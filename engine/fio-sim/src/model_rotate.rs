@@ -15,7 +15,9 @@
 //! The Prop inputs `StartRotate`, `StopRotate`, `ToggleRotate`,
 //! `ReverseRotate` and `SetRotateSpeed` ([`input`]) act on it in their chain
 //! and fire `OnRotateStarted` / `OnRotateStopped`; a motion that comes to
-//! rest by itself fires `OnRotateStopped` from [`update`]. A solid model's
+//! rest by itself fires `OnRotateStopped` from [`update`]. Beats per turn
+//! (`rotate_beats`, Rust's own) fires `OnRotateBeat` as the angle passes each
+//! of that many even marks round the turn. A solid model's
 //! collision turns with it (`crate::groups::CarriedModels`), and a saved
 //! game carries every motion's progress.
 //!
@@ -38,6 +40,7 @@ use crate::io_host::Host;
 const MAX_ROTATE_SPEED: f64 = 36000.0;
 const MAX_ROTATE_ANGLE: f64 = 3600.0;
 const MAX_ROTATE_EASE: f64 = 60.0;
+const MAX_ROTATE_BEATS: f64 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -131,6 +134,16 @@ fn rotate_ease(props: &Map) -> f64 {
     clamp(finite(props.get("rotate_ease"), 0.6), 0.0, MAX_ROTATE_EASE)
 }
 
+/// Beats per turn: whole, none unless asked for.
+fn rotate_beats(props: &Map) -> f64 {
+    clamp(
+        finite(props.get("rotate_beats"), 0.0),
+        0.0,
+        MAX_ROTATE_BEATS,
+    )
+    .round()
+}
+
 /// `axis_index(axis, bounds)`: the model axis named, `auto` (or anything
 /// else) the thinnest extent of `bounds` — ties to Z, then Y — and Z when
 /// the bounds are unknown.
@@ -188,6 +201,7 @@ struct Settings {
     mode: Mode,
     ease: f64,
     angle: f64,
+    beats: f64,
 }
 
 impl Settings {
@@ -196,6 +210,7 @@ impl Settings {
             mode: rotate_mode(props),
             ease: rotate_ease(props),
             angle: rotate_angle(props),
+            beats: rotate_beats(props),
         }
     }
 }
@@ -338,10 +353,29 @@ impl RotateMotion {
         }
     }
 
+    /// Whether the step of `delta` seconds just taken from the angle `was`
+    /// passed one of the marks its beats stand at: every `360 / beats`
+    /// degrees from the angle it was placed at. One beat a step at most.
+    pub fn beat(&self, was: f64, delta: f64) -> bool {
+        let Settings { mode, beats, .. } = self.settings;
+        if beats <= 0.0 {
+            return false;
+        }
+        // (A Continuous angle wraps at a full turn.)
+        let now = match mode {
+            Mode::Continuous => was + self.velocity * delta,
+            _ => self.angle,
+        };
+        let mark = |angle: f64| (angle * beats / 360.0).floor();
+        mark(was) != mark(now)
+    }
+
     /// `step(delta)`; returns whether it came to rest (`'stopped'`).
     pub fn step(&mut self, delta: f64) -> bool {
         let delta = at_least_zero(delta);
-        let Settings { mode, ease, angle } = self.settings;
+        let Settings {
+            mode, ease, angle, ..
+        } = self.settings;
         let mut stopped = false;
         match mode {
             Mode::Continuous => {
@@ -580,7 +614,8 @@ fn fire(io: &mut IoManager, host: &mut Host<'_>, prop: Handle, output: &str) {
 }
 
 /// `PropSession.update_rotations(delta)`: every Rotate a tick further;
-/// `OnRotateStopped` of one that comes to rest.
+/// `OnRotateBeat` of one that passes a beat, `OnRotateStopped` of one that
+/// comes to rest.
 pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
     host.state.rotations.pickup_clock += delta;
     if host.state.rotations.items.is_empty() {
@@ -604,6 +639,7 @@ pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
         item.was = item.motion.angle;
         let before = item.motion.stands();
         let stopped = item.motion.step(delta);
+        let beat = item.motion.beat(item.was, delta);
         let prop = item.handle;
         if item.motion.angle.to_bits() != before[2] {
             r.turned.push(prop);
@@ -614,8 +650,13 @@ pub fn update(io: &mut IoManager, host: &mut Host<'_>, delta: f64) {
                 r.moving.remove(at);
             }
         }
+        if beat {
+            fire(io, host, prop, "OnRotateBeat");
+        }
         if stopped {
             fire(io, host, prop, "OnRotateStopped");
+        }
+        if beat || stopped {
             host.state.watch.sync(host.world);
             read_written(host);
         }
@@ -719,6 +760,44 @@ mod tests {
         assert!(!m.step(0.5));
         assert!(m.step(1.0), "reports 'stopped' when it comes to rest");
         assert_eq!(m.velocity, 0.0);
+    }
+
+    /// Six beats a turn: six and no more, either way round, evenly spaced;
+    /// none unless asked for.
+    #[test]
+    fn beats_come_evenly_round_the_turn() {
+        for speed in [60.0, -48.0, 61.7] {
+            let beats = |n: f64| {
+                let mut m = RotateMotion::new(&props(&[
+                    ("rotate_autostart", Value::Bool(true)),
+                    ("rotate_speed", Value::Float(speed)),
+                    ("rotate_beats", Value::Float(n)),
+                ]));
+                let mut at = Vec::new();
+                for tick in 0..60 * 60 {
+                    let was = m.angle;
+                    m.step(1.0 / 60.0);
+                    if m.beat(was, 1.0 / 60.0) {
+                        at.push(tick);
+                    }
+                }
+                at
+            };
+            assert!(beats(0.0).is_empty());
+            let at = beats(6.0);
+            // A minute of it: a beat each 60 degrees.
+            let whole = f64::abs(speed);
+            assert!(
+                (at.len() as f64 - whole).abs() <= 1.0,
+                "{speed}: {}",
+                at.len()
+            );
+            let every = 60.0 / whole * 60.0;
+            for pair in at.windows(2) {
+                let apart = f64::from(pair[1] - pair[0]);
+                assert!((apart - every).abs() <= 1.0, "{speed}: {apart} ticks");
+            }
+        }
     }
 
     #[test]

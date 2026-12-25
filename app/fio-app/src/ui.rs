@@ -130,7 +130,7 @@ pub(crate) struct UiState {
     pub(crate) tables: crate::debug_tables_ui::DebugTablesUi,
     /// Debug > Profiler.
     pub profiler: crate::profiler::Profiler,
-    /// View > Visgroups / Cordon (the toolbar's eye).
+    /// View > Visibility (the toolbar's eye).
     pub visgroups: crate::visgroups_ui::VisgroupsWin,
     /// Its Sections tab: which are hidden in the views.
     pub sections: fio_app::sections::EditorSections,

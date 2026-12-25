@@ -48,6 +48,9 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("monster", "OnItemTaken"),
     ("monster", "OnHasItem"),
     ("monster", "OnItemMissing"),
+    ("prop", "OnRotateBeat"),
+    ("prop_physics", "OnRotateBeat"),
+    ("propphysics", "OnRotateBeat"),
     ("playerstart", "OnKeyDown"),
     ("playerstart", "OnKeyUp"),
     ("section", "TurnOff"),
@@ -56,7 +59,9 @@ const RUST_ONLY: &[(&str, &str)] = &[
 ];
 
 fn rust_only(kind: &str, name: &str) -> bool {
-    RUST_ONLY.iter().any(|(k, n)| *k == kind && n.eq_ignore_ascii_case(name))
+    RUST_ONLY
+        .iter()
+        .any(|(k, n)| *k == kind && n.eq_ignore_ascii_case(name))
 }
 
 #[test]
@@ -74,6 +79,11 @@ fn every_types_inputs_and_outputs_are_pythons() {
                 .map(|d| IoDef { description: d.description.replace("color", "colour").replace("level change", "world change"), ..d })
                 // What a Spawner does more here, its tooltips say.
                 .map(|d| match (name, d.name.as_str()) {
+                    // (With heat haze and dust, Rust's own: PARITY.md.)
+                    ("effect", "SetEmitter") => IoDef {
+                        description: d.description.replace("SPLASH, or MIST", "SPLASH, MIST, or DUST"),
+                        ..d
+                    },
                     ("logic_spawner", "SetTargetNode") => IoDef {
                         description: "Change spawn location: a PathNode, any other object by name or UUID, or !activator".into(),
                         ..d
@@ -88,8 +98,16 @@ fn every_types_inputs_and_outputs_are_pythons() {
                 .collect()
         };
         for (what, mut ours, theirs) in [
-            ("inputs", reg.get_inputs(name).to_vec(), british(defs(&t[1]))),
-            ("outputs", reg.get_outputs(name).to_vec(), british(defs(&t[2]))),
+            (
+                "inputs",
+                reg.get_inputs(name).to_vec(),
+                british(defs(&t[1])),
+            ),
+            (
+                "outputs",
+                reg.get_outputs(name).to_vec(),
+                british(defs(&t[2])),
+            ),
         ] {
             ours.retain(|d| !rust_only(name, &d.name));
             if ours != theirs {
@@ -146,7 +164,10 @@ fn the_same_inputs_have_code_behind_them() {
         .map(|k| (text(&list(k)[0]), text(&list(k)[1])))
         .collect();
     let missing: Vec<_> = theirs.difference(&ours).collect();
-    let extra: Vec<_> = ours.difference(&theirs).filter(|(kind, name)| !rust_only(kind, name)).collect();
+    let extra: Vec<_> = ours
+        .difference(&theirs)
+        .filter(|(kind, name)| !rust_only(kind, name))
+        .collect();
     assert!(
         missing.is_empty() && extra.is_empty(),
         "missing {missing:?}\nextra {extra:?}"

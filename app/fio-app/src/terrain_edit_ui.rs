@@ -1,5 +1,5 @@
 //! The Terrain Editor (`editor/terrain_editor.py`), as a window like
-//! Visgroups & Cordon: the terrain it edits, a menu of what is used rarely,
+//! Visibility: the terrain it edits, a menu of what is used rarely,
 //! and four tabs (Shape, Look, Grass, Place) where Python has seven (owner).
 //! Their sections fold, and a setting shows only while it does something.
 //! Sculpting and stamping are the 3D view's

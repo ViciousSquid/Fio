@@ -1,6 +1,6 @@
-//! Visgroups & Cordon (`editor/visgroups_window.py`): Hammer's Visgroups and
+//! Visibility (`editor/visgroups_window.py`): Hammer's Visgroups and
 //! Cordon tool in one window, opened from the toolbar's eye and View >
-//! Visgroups / Cordon. Five tabs: User (named visgroups), Groups (brush
+//! Visibility. Five tabs: User (named visgroups), Groups (brush
 //! groups), Auto (the Filter menu's kinds), Sections (`sections.rs`, which
 //! no file remembers) and Cordon. The rest is
 //! `ViewFilters` state: it hides objects from the editor's views, never from
@@ -74,7 +74,7 @@ impl App {
         w.open = open;
     }
 
-    /// `show_visgroup(group, rename)`: Visgroups & Cordon open on its User
+    /// `show_visgroup(group, rename)`: Visibility open on its User
     /// tab with visgroup `i` chosen, its name ready to edit if `rename`.
     pub(crate) fn show_visgroup(&mut self, i: Option<usize>, rename: bool) {
         self.set_visgroups_open(true);
@@ -148,7 +148,7 @@ impl App {
             egui::Order::Middle
         };
         let at = self.beside_3d(ctx, vec2(W, 600.0));
-        egui::Window::new("Visgroups & Cordon")
+        egui::Window::new("Visibility")
             .open(&mut open)
             .order(order)
             .default_pos(at)

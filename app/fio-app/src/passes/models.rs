@@ -923,7 +923,11 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) 
             let diff = max(dot(norm, to / max(d, 1e-6)), 0.0);
             var att = 1.0 - d / b.w;
             att = att * att;
-            r += diff * colour * a.w * att;
+            // Its shadow, as on the brushes (`shade_classic`).
+            var lit = 1.0;
+            let si = shadow_slot(k);
+            if (si >= 0 && diff > 0.0) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - wp, b.w, diff)); }
+            r += lit * diff * colour * a.w * att;
         }
       }
     }
@@ -1074,7 +1078,11 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
             radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
-        result += fio_light(sf, l, radiance);
+        // Its shadow, as on the brushes (`shade_hd`).
+        var lit = 1.0;
+        let si = shadow_slot(k);
+        if (si >= 0) { lit = cookie_lit(k, 1.0 - point_shadow_hd(si, to, lights.l[6 * k + 1].w, max(dot(ng, l), 0.0))); }
+        result += lit * fio_light(sf, l, radiance);
       }
     }
     // Reflections: only an opaque surface's own pass (uSurfaceMode 1)

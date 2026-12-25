@@ -325,7 +325,7 @@ const VIEW: &[Item] = &[
         A::SurfaceInspector,
         "Show or hide the Surface Inspector (T)",
     ),
-    check("Visgroups / Cordon", "", A::Visgroups, ""),
+    check("Visibility", "", A::Visgroups, ""),
     check(
         "Connection Links",
         "",

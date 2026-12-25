@@ -562,6 +562,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("OnExplode", "Fired when this Explosive prop explodes", ""),
         ("OnRotateStarted", "Fired when this model starts rotating", ""),
         ("OnRotateStopped", "Fired when this model comes to rest (a Turn model: at either end)", ""),
+        ("OnRotateBeat", "Fired at each of its Beats per turn (a fan's blades passing, a wheel's joints), in step with the model", ""),
      ]),
     ("logic_relay",
      &[
