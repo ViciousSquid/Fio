@@ -577,6 +577,32 @@ fn cull_dist_and_the_console_set_the_same_view_distance() {
     assert_eq!(a.ui.view_distance.limit(), None);
 }
 
+/// While Play's ticks run on their own thread the view still ends where the
+/// loaded world does (it opened to the view distance, 3768 of 4096, with
+/// nothing loaded past 2048).
+#[test]
+fn the_view_ends_with_the_loaded_world_while_the_ticks_run() {
+    let mut a = app_with(
+        "horizon",
+        r#",
+    {"type": "bigworld", "pos": [0, 0, 0], "properties": {"id": "bw", "activation_radius": 2048.0, "show_cell_debug": true}}"#,
+    );
+    a.toggle_play();
+    a.grabbed = true;
+    for frame in 0..3 {
+        a.play_frame(1.0 / 60.0);
+        assert!(a.playing() && a.session.is_none(), "the ticks are away");
+        a.sync_view_limit();
+        assert_eq!(a.ui.view_distance.limit(), Some(2048.0), "frame {frame}");
+        let shown = &a.big_world.as_ref().expect("the overlay").lines;
+        assert!(shown.contains(&("Visual Horizon", "2048".to_string())));
+    }
+    a.sim_home();
+    a.toggle_play();
+    a.sync_view_limit();
+    assert_eq!(a.ui.view_distance.limit(), None);
+}
+
 /// Big World's overlay has Python's rows, and the view ends where the world
 /// round each player does: from overhead, fitted to their screen.
 #[test]

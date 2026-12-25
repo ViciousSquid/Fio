@@ -814,6 +814,7 @@ impl App {
         let mut over = Vec::new();
         self.sync_ai_debug(&mut over);
         self.sync_inspectors();
+        self.sync_view_limit();
         self.sync_big_world();
         self.count_for_sysmon();
         let t = &mut self.tools;

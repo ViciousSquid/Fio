@@ -31,8 +31,13 @@ impl App {
     /// `bound_view_horizon`: while a Big World map is streamed, in Play or
     /// round the editor's camera, nothing past its live cells is there to
     /// see, so the view ends with them (from overhead, as far as its fit
-    /// says); any other time the view distance alone rules.
+    /// says); any other time the view distance alone rules. Asked while
+    /// Play's ticks run on their own thread, what was last heard of the
+    /// session holds: it is asked again once a frame, where it is home.
     pub(crate) fn sync_view_limit(&mut self) {
+        if self.playing() && self.session.is_none() {
+            return;
+        }
         let play = self.session.as_ref().filter(|_| self.playing());
         let [mut limit, mut second] = [0, 1].map(|place| play.and_then(|s| s.view_limit(place)));
         if !self.playing() {
