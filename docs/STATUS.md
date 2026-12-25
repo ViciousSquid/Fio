@@ -3691,10 +3691,17 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
 * **What the lights cost after that** (`FIO_LIGHT_GRID=none`: no cell lists a light, so no light is walked and no shadow read):
   Classic 12.2, 12.4, 12.5 ms against 16.5, 17.1, 17.3, so the lamps and their shadows are 28 % of a Classic frame (39 % by
   balls); Advanced 45.0, 45.5, 45.8 against 69.3, 69.9, 70.9, 35 %. The rest is what a pixel costs with no lamp on it.
-* **Not explained:** Advanced measured twice what it had an hour before in the same view (35.9 ms a frame at `18ed9e99`, 83 at
-  `0f48a0a5` with the grid as it was), also with no light walked; Classic did not. Between the two are the cables, the bunting, the
-  finer relief (`parallax_steps`, which only astroturf asks for and this map has none of) and how the light table ranks lights,
-  and whatever the Mac was doing. Not bisected.
+* **Advanced was made three times as slow by `46dff9da`** (found by building eight commits on the Mac and timing a frame of each
+  in turn, three turns, the office's start): its parent `b6b5578f` 41.7, 43.5, 39.7 ms and `46dff9da` 127.1, 124.7, 119.5;
+  `18ed9e99`, which has not got it, 37.4, 36.0, 37.0 and the merge that brings it in, `385dfb8a`, 94.9, 94.7, 92.2. Classic is
+  the same on both sides (27.2 and 26.8). Of that commit only the relief's finer following (`fio_parallax`, `hd_surface`) and
+  the light table's ranking touch a frame, and this map has no astroturf, so no surface asks for more than 20 steps. Which line
+  is not found: with the loop's bound put back from 130 to 20 the software renderer here draws a frame in the same time, so it
+  is not surfaces running the loop out. Not fixed.
+* **The head is uneven after `0f48a0a5`** (same run): Classic's quickest frame is 12.8 ms but its median 36.2 at `fc16057c`
+  against 14.3 and 22.3 at `0f48a0a5` (one turn); Advanced 65.7 and 104.5 against 71.5 and 92.9 (three turns). Between them
+  are the cable's dragging and far suns, frosted glass twice, and the Spotlights' cones, which on `0f48a0a5` alone measured
+  16.5 with a 95th of 18.1. Not told apart.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
