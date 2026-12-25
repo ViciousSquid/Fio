@@ -3691,13 +3691,14 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
 * **What the lights cost after that** (`FIO_LIGHT_GRID=none`: no cell lists a light, so no light is walked and no shadow read):
   Classic 12.2, 12.4, 12.5 ms against 16.5, 17.1, 17.3, so the lamps and their shadows are 28 % of a Classic frame (39 % by
   balls); Advanced 45.0, 45.5, 45.8 against 69.3, 69.9, 70.9, 35 %. The rest is what a pixel costs with no lamp on it.
-* **Two changes of 2026-12-25 cost more than the audit won, and neither is undone** (found on the Mac: eight commits built and a
+* **Two changes of 2026-12-25 cost more than the audit won; the first is undone, the second is not** (found on the Mac: eight commits built and a
   frame of each timed, then the head `609c057b` built with each suspect undone; median of 60 frames, three turns, the office's
   start; `bench-patches/` on the branch `agent/bench-m5` has what was undone):
   * *The relief's finer following* (`46dff9da`, `fio_parallax` and its call in `hd_surface`): Advanced 106.8, 106.2, 106.3 ms a
     frame at the head and 50.6, 50.6, 50.7 with that shader text as it was before. It is not the loop's bound: with 130 put back to
-    20 and nothing else, 107.5, 105.2, 104.5. This map has no astroturf, so no surface asks for more than 20 steps; which of the
-    other lines it is (`close`, `flattest`, `shift`, the `fine` halving) is not found. Classic has no relief and is the same.
+    20 and nothing else, 107.5, 105.2, 104.5. This map has no astroturf, so no surface asked for more than 20 steps; which of the
+    other lines it was (`close`, `flattest`, `shift`, the `fine` halving) was not found. Classic has no relief and is the same.
+    **Taken out** at the owner's word the same day (below, "A relief as fine as its sidecar asks").
   * *Which lamps get a shadow map* (`cfa35f58`, `shadow_maps.rs` `ShadowLight::apart`: by how far the camera is outside the
     lamp's light, where it was by how far off the lamp is): Classic 37.1, 37.0, 37.1 ms at the head and 18.6, 18.8, 18.6 with the
     choice as it was; Advanced 106 and 82.0, 81.0, 80.1. The office has lamps of 2,000 to 9,000 units of reach, which now go
@@ -3785,8 +3786,11 @@ box's diagonal). Test: `what_lights_a_tall_front_goes_before_small_lamps_as_far`
 tree) in a Big World brought every parked body back (`PropPhysics::bring_all`) without `renumbered()`, and the next look for one read
 past the end. Test: `a_prop_shown_at_the_start_of_a_big_world_leaves_every_body_found`.
 
-**A relief as fine as its sidecar asks (2026-12-25, Rust only):** `parallax_steps` in a `.mat.json`. `astroturf`, a texture of Fio's
-own and the first in the asset browser, asks for 96 so that its blades stand up close to; Advanced only, as every relief.
+**A relief as fine as its sidecar asks: taken out again (owner, 2026-12-25).** `parallax_steps` in a `.mat.json` had a relief
+followed in up to 128 steps close to, for `astroturf` (a texture of Fio's own, still the first in the asset browser, with its relief
+at the 20 steps every relief has). The shader that did it cost every relief on the owner's Mac, asked for or not: the unfinished
+office, which has no astroturf, 106 ms a frame in Advanced against 51 without ("What a pixel pays for"). `fio_parallax`,
+`hd_surface` and the materials' row are as they were before `46dff9da`; a `parallax_steps` in a sidecar is read by nothing.
 
 ## Cables between path nodes (2026-12-25, Rust only, the owner's)
 
