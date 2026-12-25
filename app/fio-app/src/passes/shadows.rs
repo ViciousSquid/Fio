@@ -960,6 +960,7 @@ const DEPTH_SHADER: &str = r#"
 // comes out of.)
 struct Face { m: mat4x4<f32>, light: vec4<f32>, plane: vec4<f32> };
 @group(0) @binding(0) var<uniform> face: Face;
+fn behind(p: vec3<f32>) -> bool { return dot(face.plane.xyz, p) + face.plane.w < 0.0; }
 struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
 @vertex fn depth_vs(@location(0) p: vec3<f32>) -> VO {
     var o: VO;
@@ -977,7 +978,7 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     return o;
 }
 @fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {
-    if (dot(face.plane.xyz, i.wp) + face.plane.w < 0.0) { discard; }
+    if (behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;
@@ -1024,7 +1025,7 @@ const DEPTH_PICTURE_SHADER: &str = r#"
     return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
 }
 @fragment fn depth_picture_fs(i: Picture) -> @builtin(frag_depth) f32 {
-    if (is_hole(i.uv, i.tex_id)) { discard; }
+    if (is_hole(i.uv, i.tex_id) || behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;

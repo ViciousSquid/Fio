@@ -2986,20 +2986,40 @@ pub const PORTAL_LOOK: &[Field] = &[
     Field::Shimmer,
     Field::Check {
         key: "rim_light",
-        label: "Rim Light",
+        label: "Rim gives light",
         default: false,
         invert: false,
-        tip: "In Play, the rim lights what is about it in the Rim Colour\nwhile the portal is open and in view.",
+        tip: "The rim lights what is around it in the Rim Colour.\nOnly in Play, and only while the portal is open and in view.",
     },
-    strength("rim_light_strength", "Rim Light Strength"),
+    Field::When {
+        cond: Cond::On("rim_light", false),
+        fields: &[
+            strength("rim_light_strength", "Rim Strength"),
+            reach(
+                "rim_light_reach",
+                "Rim Reach",
+                "How far the rim's light goes.\n0: by the portal's size.",
+            ),
+        ],
+    },
     Field::Check {
         key: "light_through",
-        label: "Light Through",
+        label: "Light comes through",
         default: false,
         invert: false,
-        tip: "In Play, the lamps on the other side shine out of the open\nportal, in its shape. What stands in it casts a shadow, and\nit shows in volumetric fog.",
+        tip: "The light of the other side falls into this room, in the shape of\nthe portal: what stands in it casts a shadow.\nOnly in Play, and only while the portal is open.",
     },
-    strength("light_through_strength", "Light Through Strength"),
+    Field::When {
+        cond: Cond::On("light_through", false),
+        fields: &[
+            strength("light_through_strength", "Light Strength"),
+            reach(
+                "light_through_reach",
+                "Light Reach",
+                "How far into the room the light goes.\n0: by the portal's size.",
+            ),
+        ],
+    },
 ];
 
 const fn strength(key: &'static str, label: &'static str) -> Field {
@@ -3013,7 +3033,22 @@ const fn strength(key: &'static str, label: &'static str) -> Field {
         suffix: "",
         default: 1.0,
         store: Store::Float,
-        tip: "1: as strong as it is by itself.",
+        tip: "How bright it is. 1: as bright as it is by itself.",
+    }
+}
+
+const fn reach(key: &'static str, label: &'static str, tip: &'static str) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 8192.0,
+        step: 32.0,
+        decimals: 0,
+        suffix: "",
+        default: 0.0,
+        store: Store::Float,
+        tip,
     }
 }
 
@@ -4813,6 +4848,25 @@ mod tests {
         // D about to target A joins the group; A dropping B leaves it.
         assert_eq!(portal_group_with(&world, 3, "A"), [0, 1, 2, 3]);
         assert_eq!(portal_group_with(&world, 0, ""), [0]);
+    }
+
+    #[test]
+    fn a_portals_lights_are_off_and_show_their_rows_when_on() {
+        let mut p = Map::new();
+        let rows = |p: &Map| shown(row_fields("portal", "shimmer").unwrap(), p);
+        let own = ["rim_light", "light_through"];
+        assert!(own.iter().all(|k| rows(&p).contains(k)));
+        assert!(!rows(&p).iter().any(|k| k.ends_with("_reach")));
+        p.insert("rim_light", Value::Bool(true));
+        assert!(rows(&p).contains(&"rim_light_strength") && rows(&p).contains(&"rim_light_reach"));
+        assert!(!rows(&p).contains(&"light_through_strength"));
+        p.insert("light_through", Value::Bool(true));
+        assert!(rows(&p).contains(&"light_through_reach"));
+        // Each has its place in the form, and no second row of its own.
+        for k in rows(&p) {
+            let class = crate::props::class_of("portal");
+            assert!(k == "shimmer" || crate::props::skipped(class, k), "{k}");
+        }
     }
 
     #[test]

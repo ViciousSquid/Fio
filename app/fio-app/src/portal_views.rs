@@ -69,6 +69,9 @@ pub struct PortalRow {
     /// place it shows shines out of it (`portal_lights`); 0: not at all.
     pub rim_light: f64,
     pub light_through: f64,
+    /// How far each goes; 0: by the portal's size.
+    pub rim_reach: f64,
+    pub through_reach: f64,
 }
 
 /// What a portal's row has of its thing's properties, and the thing (with its
@@ -85,6 +88,8 @@ pub struct Look {
     glasses: bool,
     rim_light: f64,
     light_through: f64,
+    rim_reach: f64,
+    through_reach: f64,
 }
 
 impl Look {
@@ -100,6 +105,12 @@ impl Look {
             glasses: bool_property(p.get("glasses"), false),
             rim_light: strength_of(p, "rim_light", "rim_light_strength"),
             light_through: strength_of(p, "light_through", "light_through_strength"),
+            rim_reach: at_most(float_property(p.get("rim_light_reach"), 0.0), 8192.0, 0.0),
+            through_reach: at_most(
+                float_property(p.get("light_through_reach"), 0.0),
+                8192.0,
+                0.0,
+            ),
         }
     }
 }
@@ -151,11 +162,15 @@ fn strength_of(p: &fio_json::Map, on: &str, key: &str) -> f64 {
     if !bool_property(p.get(on), false) {
         return 0.0;
     }
-    let v = float_property(p.get(key), 1.0);
+    at_most(float_property(p.get(key), 1.0), 8.0, 1.0)
+}
+
+/// `v` from 0 to `most`, or `otherwise` when it is no number.
+fn at_most(v: f64, most: f64, otherwise: f64) -> f64 {
     if v.is_finite() {
-        v.clamp(0.0, 8.0)
+        v.clamp(0.0, most)
     } else {
-        1.0
+        otherwise
     }
 }
 
@@ -280,6 +295,8 @@ pub fn rows_of(
             glasses: look.glasses,
             rim_light: look.rim_light,
             light_through: look.light_through,
+            rim_reach: look.rim_reach,
+            through_reach: look.through_reach,
         });
     }
 }
@@ -584,6 +601,8 @@ mod tests {
             glasses: false,
             rim_light: 0.0,
             light_through: 0.0,
+            rim_reach: 0.0,
+            through_reach: 0.0,
         }
     }
 

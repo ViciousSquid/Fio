@@ -2124,8 +2124,9 @@ fn row(
                 };
                 row(ui, &pulse, enabled, b, st, refused);
             }
-            // The outline is drawn in the Rim Colour too.
-            if name == "rim" || forms::flag(b, "show_rim", false) {
+            // The outline is drawn in the Rim Colour too, and the rim's light.
+            let lit = forms::flag(b, "rim_light", false);
+            if name == "rim" || lit || forms::flag(b, "show_rim", false) {
                 ui.end_row();
                 let colour = Field::Rgb255 {
                     key: "color",

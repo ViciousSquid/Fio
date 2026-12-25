@@ -178,13 +178,17 @@ struct Shine {
 /// What lamp `row` brings to the middle of portal `r`, if it stands before it.
 fn brings(r: &PortalRow, row: &LightRow) -> Option<f64> {
     let at = [row[0], row[1], row[2]].map(f64::from);
-    if row[11] < 0.0 || dot(sub(at, r.pos), r.basis[2]) <= 1.0 {
+    let volume = row[15] > 0.0;
+    // (A caustic, and another portal's light, are no lamps.)
+    if (!volume && row[11] < 0.0) || dot(sub(at, r.pos), r.basis[2]) <= 1.0 {
         return None;
     }
-    let level = if row[15] > 0.0 {
-        let inside = |k: usize| {
-            (r.pos[k] - f64::from(row[8 + k])).abs() < f64::from(row[12 + k]).max(1.0) + 16.0
-        };
+    let level = if volume {
+        // A light volume shines inside its box, which may be turned.
+        let [c, s] = crate::lightgrid::turn_of(row).map(f64::from);
+        let d = sub(r.pos, [row[8], row[9], row[10]].map(f64::from));
+        let d = [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c];
+        let inside = |k: usize| d[k].abs() < f64::from(row[12 + k]).max(1.0) + 16.0;
         f64::from(u8::from((0..3).all(inside)))
     } else {
         let d = dot(sub(at, r.pos), sub(at, r.pos)).sqrt();
@@ -224,14 +228,11 @@ fn shine(r: &PortalRow, lights: &LightTable, others: &[LightRow]) -> Option<Shin
 fn rim_row(r: &PortalRow) -> LightRow {
     let [right, _, n] = r.basis;
     let at = along(r.pos, n, STANDOFF);
-    row_of(
-        r,
-        RIM,
-        at,
-        (2.4 * r.rim_light, r.width.max(r.height) * 1.4 + 64.0),
-        r.color,
-        right,
-    )
+    let far = match r.rim_reach > 0.0 {
+        true => r.rim_reach + STANDOFF,
+        false => r.width.max(r.height) * 1.4 + 64.0,
+    };
+    row_of(r, RIM, at, (2.4 * r.rim_light, far), r.color, right)
 }
 
 /// The row of what shines out of portal `a` when `s` shines on `b`.
@@ -247,7 +248,11 @@ fn beam_row(a: &PortalRow, b: &PortalRow, s: &Shine) -> LightRow {
     let less = if lean > LEAN { LEAN / lean } else { 1.0 };
     let deep = deep.clamp(DEPTH.0 * size, DEPTH.1 * size);
     let at = along(along(a.pos, n, -deep), aside, less * deep);
-    let far = deep + (size * 10.0).clamp(512.0, 4096.0);
+    let far = deep
+        + match a.through_reach > 0.0 {
+            true => a.through_reach,
+            false => (size * 10.0).clamp(512.0, 4096.0),
+        };
     // As strong at the aperture as the lamps are at the partner's.
     let left = (1.0 - deep * (1.0 + (less * lean).powi(2)).sqrt() / far).powi(2);
     let level = 3.0 * a.light_through * s.level / left.max(0.1);
@@ -458,6 +463,8 @@ mod tests {
             glasses: false,
             rim_light: 1.0,
             light_through: 1.0,
+            rim_reach: 0.0,
+            through_reach: 0.0,
         }
     }
 
@@ -534,6 +541,39 @@ mod tests {
         let mut p = PortalLights::default();
         assert!(!p.sync(&frame(&rows, 1, &[0], &[(0, 1)], 1.0), &mut table));
         assert!(p.with.is_empty() && p.rims.is_empty() && table.len() == 1);
+    }
+
+    #[test]
+    fn strength_and_reach_are_as_they_are_set() {
+        let (mut rows, mut table) = pair();
+        let at = |rows: &[PortalRow], table: &mut LightTable| {
+            let mut p = PortalLights::default();
+            p.sync(&frame(rows, 1, &[0], &[(0, 1)], 1.0), table);
+            (p.rims[0], table.get(3).unwrap().row)
+        };
+        let (rim, beam) = at(&rows, &mut table);
+        (rows[0].rim_light, rows[0].light_through) = (0.5, 2.0);
+        (rows[0].rim_reach, rows[0].through_reach) = (100.0, 700.0);
+        let (rim2, beam2) = at(&rows, &mut table);
+        assert!((rim2[3] / rim[3] - 0.5).abs() < 1e-5);
+        assert_eq!(rim2[7], 124.0);
+        // The beam's lamp stands behind the aperture: it reaches 700 before it.
+        assert!((beam2[7] + beam2[2] - 700.0).abs() < 1e-2, "{beam2:?}");
+        assert!(beam2[3] > beam[3]);
+    }
+
+    #[test]
+    fn a_turned_light_volume_shines_through_where_its_box_is() {
+        let r = portal(4, [0.0, 100.0, 0.0], 0.0, 0);
+        let mut v = [0.0; 16];
+        v[..8].copy_from_slice(&[0.0, 100.0, 100.0, 1.0, 1.0, 1.0, 1.0, 500.0]);
+        v[8..11].copy_from_slice(&[150.0, 100.0, 150.0]);
+        v[12..].copy_from_slice(&[250.0, 100.0, 10.0, 1.0]);
+        assert!(brings(&r, &v).is_none(), "it lies beside the portal");
+        for (yaw, there) in [(-45.0f32, true), (45.0, false)] {
+            v[11] = (yaw.to_radians() / 2.0).tan();
+            assert_eq!(brings(&r, &v).is_some(), there, "{yaw}");
+        }
     }
 
     #[test]

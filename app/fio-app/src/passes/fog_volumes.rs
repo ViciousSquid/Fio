@@ -824,6 +824,7 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
     let cell = vec3<f32>(floor(v.pos.xy), f32(v.at.y)) + 0.5;
     let p = fog_row(v.at.x, 4u).xyz + cell / FOG_N * fog_row(v.at.x, 5u).xyz;
     var light = vec3<f32>(0.0);
+    var portals = vec3<f32>(0.0);
     var dir = vec3<f32>(0.0);
     var weight = 0.0;
     let bits = cell_bits(p);
@@ -858,11 +859,14 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
         }}
         let l = r.rgb * (a.w * att * 1.5 * shaft);
         let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
-        light += l;
+        if (portal_light(k)) {{ portals += l; }} else {{ light += l; }}
         dir += lum * even * (to / max(d, 1e-3));
         weight += lum;
       }}
     }}
+    // Held under what the fog can show, all three colours alike: clipped one
+    // by one they are another colour.
+    light += portals / (1.0 + 2.0 * max(portals.r, max(portals.g, portals.b)));
     return BakeOut(vec4<f32>(light, 1.0), vec4<f32>(dir, weight));
 }}
 "#
