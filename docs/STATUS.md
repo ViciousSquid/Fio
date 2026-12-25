@@ -3718,6 +3718,26 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   off; Advanced 91.9, 84.1, 63.0, 49.3, 42.1 and 28.1. So at the office's start the fifth and sixth nearest lamps are the dear ones
   to draw (some 10 ms each) and the last two cost 1 ms each. Walking, which lies between the two ends, was not timed. The default
   stays 8.
+* **One set of shadowed lamps for a whole picture** (`shadow_maps.rs` `pick_by`, `Picked::update_by`; `passes/shadows.rs`
+  `draw_maps`; owner 2026-12-25: "stop shadow maps being redrawn"). Each view of a picture picked the eight lamps nearest its own
+  camera, so with more than eight lamps that cast (the office: 78) a portal's view took the slots of lamps near where the player
+  stands to it, had their maps drawn, and the player's own view took them back and drew its own again: every frame a portal was
+  on the screen, standing still. At the office's start two stair portals are, and one slot went to and fro between a lamp of
+  5,700 units' reach (a 3,072 map, four faces) and one of 3,000 (six faces). Now the picture has one set: the eight nearest the
+  player's eye or where the player stands to what each portal on the screen shows (as the light table ranks them, `through`),
+  kept while none of those eyes goes far. A reflection probe's picture, made once, still picks its own; with fewer than eight
+  shadowed lights set, the player's alone as before. Standing at the start, the last six of nine frames: 3 to 4 whole faces
+  drawn each frame before, none now (`FIO_SHADOW_TELL=1`, which says what touched each lamp's map); on the software renderer
+  here a frame's median 2,675 ms before and 1,809 now. Not yet timed on the Mac. A lamp near a portal's far side can now take a
+  slot from the eighth nearest the player while that portal is on the screen. `FIO_SHADOW_LAMPS=own` picks as before.
+  Test: `one_set_of_lamps_for_all_the_eyes_of_a_picture`.
+* **What moving about draws again is not yet known:** a walk of 14 seconds here made 7 frames, too few to tell by. In them every
+  lamp's map was touched each frame by models that moved (`models-moved`) and some by brushes (`brushes-moved`).
+* **The view distance does cull** (`FIO_CULL_TELL=1`, which says what a view's culling leaves): in Play the office's is 2,226
+  (fog whole at 2,048, the streaming radius), nothing is loaded further than 3,072 from the player, and of 162,594 loaded
+  triangles the player's view draws 40,716; at 1,536 it would draw 37,029, at 1,024 28,368, at 512 16,131. A portal's view is
+  a view of its own from an eye elsewhere (2,650 and 5,860 units off at the start), each some 300 triangles there. What a
+  shorter distance or no portal views (`FIO_PORTAL_VIEWS=0`) save of a frame is not timed.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second

@@ -114,6 +114,9 @@ pub struct Shadows {
     args_buf: wgpu::Buffer,
     /// The eye of the 3D view being made ready (set by the renderer).
     pub eye: [f64; 3],
+    /// Where the player stands to what each portal of this picture shows
+    /// (`portal_views::plan`), set with `eye`.
+    pub through: Vec<[f64; 3]>,
     /// Bumped when the array is made again: the light group must be too.
     pub bind_version: u64,
     /// Faces drawn by the last `prepare` (Debug, tests).
@@ -440,6 +443,7 @@ impl Shadows {
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
             bind_version: 0,
             eye: [0.0; 3],
+            through: Vec::new(),
             faces_drawn_last: 0,
             sun: None,
             most,
@@ -713,6 +717,20 @@ fn whole_maps() -> bool {
     *ON.get_or_init(|| std::env::var("FIO_SHADOW_WHOLE").is_ok_and(|v| v.trim() == "1"))
 }
 
+/// `FIO_SHADOW_LAMPS=own`: each view of a picture picks the lamps nearest its
+/// own camera, as it was, to hold a frame's time against.
+fn own_lamps() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FIO_SHADOW_LAMPS").is_ok_and(|v| v.trim() == "own"))
+}
+
+/// `FIO_SHADOW_TELL=1`: says, for each lamp whose map something touched this
+/// frame, what it was and how much of the map is drawn again.
+fn tell() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FIO_SHADOW_TELL").is_some())
+}
+
 /// `FIO_SHADOW_REDRAW=1`, a measurement: every lamp's map is taken for
 /// undrawn at every frame. With `FIO_SHADOW_WHOLE=1` every face of every
 /// shadowed lamp is then drawn whole each frame, which is what making a
@@ -872,6 +890,12 @@ impl Shadows {
         passes: &[Box<dyn ScenePass>],
     ) {
         self.faces_drawn_last = 0;
+        if tell() {
+            eprintln!(
+                "shadow tell: frame cam {:?} probe {} eye {:?}",
+                view.cam.pos, view.probe, self.eye
+            );
+        }
         self.sun_redrawn = self.sun.as_mut().is_some_and(|sun| {
             let bufs = [&self.pool_buf, &self.picture_buf];
             sun.prepare(enc, &self.pool, bufs, view.groups[1], self.sun_models_moved)
@@ -890,14 +914,25 @@ impl Shadows {
             self.send_block(block);
             return;
         }
-        // With fewer lamps than there could be, a mirror's or a portal's view
-        // takes those nearest the player: each its own would have the maps
-        // drawn again and again within one picture.
-        let cam = match self.picked.held_back() {
-            true => self.eye,
-            false => view.cam.pos.map(f64::from),
+        // One set of lamps for the whole picture, whichever of its views this
+        // is: each its own would take the others' maps and have them drawn
+        // again, and the others take them back, every frame. The nearest to
+        // the player, or to where the player stands to what a portal shows;
+        // with fewer lamps than there could be, to the player alone. (A
+        // reflection probe's picture is made once and kept: its own.)
+        let cam = match view.probe {
+            true => view.cam.pos.map(f64::from),
+            false => self.eye,
         };
-        self.picked.update(&self.lights, self.lights_version, cam);
+        let mut seen_by = vec![cam];
+        if !view.probe && !self.picked.held_back() {
+            seen_by.extend(&self.through);
+        }
+        if own_lamps() && !self.picked.held_back() {
+            seen_by = vec![view.cam.pos.map(f64::from)];
+        }
+        self.picked
+            .update_by(&self.lights, self.lights_version, &seen_by);
         let picked = self.picked.lights.clone();
         let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
         let (slots, fresh) = self.owners.assign(&keys);
@@ -981,23 +1016,43 @@ impl Shadows {
                 false => 2.0 / size as f32,
             };
             let stale = &mut self.stale[s];
+            let mut why = String::new();
+            if tell()
+                && self.drawn[s]
+                    .as_ref()
+                    .is_some_and(|(d, _)| !d.is_of(&l, size))
+            {
+                why += " light-or-size-changed";
+            }
             match self.drawn[s].as_mut().filter(|(d, _)| d.is_of(&l, size)) {
                 Some((d, seen)) => {
                     if *seen != version {
                         match self.pool.changes.since(*seen) {
-                            Some(moved) => stale.add(d.follow_boxes(&self.pool, moved, &l), &l),
+                            Some(moved) => {
+                                let boxes = d.follow_boxes(&self.pool, moved, &l);
+                                if tell() && !boxes.is_empty() {
+                                    why += &format!(" brushes-moved({})", moved.len());
+                                }
+                                stale.add(boxes, &l)
+                            }
                             None => {
                                 let next = Drawn::now(&self.pool, &l, size);
                                 let faces = d.faces_to(&next, &l);
                                 (0..6).filter(|&f| faces[f]).for_each(|f| stale.all_of(f));
                                 *d = next;
+                                why += " brushes-lost-count";
                             }
                         }
                         *seen = version;
                     }
-                    stale.add(self.shapes[s].follow(passes, &l, texel), &l);
+                    let boxes = self.shapes[s].follow(passes, &l, texel);
+                    if tell() && !boxes.is_empty() {
+                        why += &format!(" models-moved({})", boxes.len());
+                    }
+                    stale.add(boxes, &l);
                 }
                 None => {
+                    why += " new";
                     self.drawn[s] = Some((Drawn::now(&self.pool, &l, size), version));
                     self.shapes[s] = Shapes::default();
                     self.shapes[s].follow(passes, &l, texel);
@@ -1029,6 +1084,15 @@ impl Shadows {
                 }
                 (stale.unmade[face], stale.whole[face]) = (false, false);
                 stale.boxes[face].clear();
+            }
+            if tell() && !(why.is_empty() && due.is_empty()) {
+                let whole = due.iter().filter(|d| d.1.is_none()).count();
+                eprintln!(
+                    "shadow tell: lamp {} slot {s} size {size} reach {:.0}:{why}; drawn now: {whole} whole faces, {} parts",
+                    l.key,
+                    l.far(),
+                    due.len() - whole
+                );
             }
             if due.is_empty() {
                 continue;

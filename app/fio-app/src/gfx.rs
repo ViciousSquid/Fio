@@ -1944,6 +1944,47 @@ impl Cull {
         u.extend([f32::from_bits(n), 0.0, 0.0, 0.0]);
         u.extend(eye);
         queue.write_buffer(&self.planes, 0, bytes(&u));
+        // `FIO_CULL_TELL=1`: what this view's culling leaves of the brushes
+        // that are loaded, and how far off those are (worked out here as
+        // the shader does it).
+        if std::env::var_os("FIO_CULL_TELL").is_some() {
+            let planes = fio_app::cull::planes_of(vp);
+            let (mut all, mut left, mut bands) = (0u64, 0u64, [0u64; 5]);
+            for row in &self.cpu.rows {
+                let tris = row[3].max(0.0) as u64 / 3;
+                all += tris;
+                if fio_app::cull::visible(row, &planes, eye) {
+                    left += tris;
+                }
+                let d2: f32 = (0..3)
+                    .map(|k| (row[k] - eye[k]).max(eye[k] - row[4 + k]).max(0.0).powi(2))
+                    .sum();
+                bands[((d2.sqrt() / 1024.0) as usize).min(4)] += tris;
+            }
+            // (And what a shorter view distance would leave of this view.)
+            let at_most = |far: f32| -> u64 {
+                let eye = [eye[0], eye[1], eye[2], far];
+                let seen = |r: &&[f32; 8]| fio_app::cull::visible(r, &planes, eye);
+                let rows = self.cpu.rows.iter().filter(seen);
+                rows.map(|r| r[3].max(0.0) as u64 / 3).sum()
+            };
+            let shorter = [512.0, 1024.0, 1536.0].map(at_most);
+            eprintln!("cull tell: at 512, 1,024 and 1,536 units this view would draw {shorter:?}");
+            let mut wide: Vec<f32> = (self.cpu.rows.iter().filter(|r| r[3] > 0.0))
+                .map(|r| (0..3).map(|k| r[4 + k] - r[k]).fold(0.0, f32::max))
+                .collect();
+            wide.sort_by(f32::total_cmp);
+            let at = |q: usize| wide.get(wide.len() * q / 100).copied().unwrap_or(0.0);
+            eprintln!(
+                "cull tell: eye {:.0?} view distance {:.0}: {left} of {all} loaded triangles drawn; loaded by distance, each 1,024 units and beyond 4,096: {bands:?}; {} chunks, their longest side: a tenth under {:.0}, half under {:.0}, nine tenths under {:.0}",
+                &eye[..3],
+                eye[3],
+                wide.len(),
+                at(10),
+                at(50),
+                at(90)
+            );
+        }
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cull"),
             timestamp_writes: None,
@@ -4276,6 +4317,7 @@ impl Gfx {
                 // Play's portal views and the mirrors', each into its own
                 // target, before the view that shows them.
                 self.shadows.eye = cam.pos.map(f64::from);
+                self.shadows.through.clear();
                 self.draw_portal_views(enc, slot, cam, size, clear);
                 self.draw_mirror_views(enc, slot, cam, size, clear);
             }
@@ -4378,7 +4420,10 @@ impl Gfx {
         self.portal.clear();
         let shown = usize::from(shown_in == SECOND_SLOT);
         self.portals_shown[shown].clear();
-        if !self.playing || self.portal_rows.is_empty() {
+        // (`FIO_PORTAL_VIEWS=0`, a measurement: no portal is given its view,
+        // so that what is left of a frame is what they do not cost.)
+        let none = std::env::var("FIO_PORTAL_VIEWS").is_ok_and(|v| v.trim() == "0");
+        if !self.playing || self.portal_rows.is_empty() || none {
             return;
         }
         fio_prof::scope!("portal views");
@@ -4405,6 +4450,8 @@ impl Gfx {
         if views.is_empty() {
             return;
         }
+        // (The lamps that cast shadows are picked once for them all.)
+        self.shadows.through.extend(views.iter().map(|v| v.eye));
         let hd = self.shows_hd();
         let f32v = |v: [f64; 3]| v.map(|x| x as f32);
         for (i, v) in views.iter().enumerate() {

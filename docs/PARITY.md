@@ -1507,6 +1507,9 @@ plays as before.
   (STATUS.md, "What a pixel pays for").
 * Glass with a Roughness is frosted (STATUS.md, "Frosted glass"). Python's was blurred by at most 4 pixels and showed the sharp
   picture through it. Roughness 0 is as Python's.
+* The lamps that get a shadow map are picked once for a picture, the eight nearest the player or where the player stands to what a
+  portal on the screen shows (Python's: each view the eight nearest its own camera, so their maps were drawn again for every view
+  of every frame; STATUS.md, "What a pixel pays for").
 * A Spotlight is listed in the light grid's cells by its cone (Python's, and Rust's before: by the box round its radius); no
   pixel differs, since beside its cone it adds nothing.
 * A curve may be shader Glass, and is drawn as curved glass, both sides of its one sheet (STATUS.md, "Curved glass"). Python's

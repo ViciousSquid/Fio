@@ -321,15 +321,33 @@ pub fn packed_place(before: usize, effects: &[usize], slot: usize) -> usize {
 /// The lights that get a map: all of them up to the budget, else the
 /// budget's nearest the camera (a stable sort, as `np.argsort(kind='stable')`).
 pub fn pick(lights: &[ShadowLight], camera: [f64; 3], budget: usize) -> Vec<ShadowLight> {
+    pick_by(lights, &[camera], budget)
+}
+
+/// How far `l` is from the nearest of `eyes`, squared.
+fn nearest2(l: &ShadowLight, eyes: &[[f64; 3]]) -> f64 {
+    let d2 = |eye: &[f64; 3]| {
+        let d = [0, 1, 2].map(|a| l.pos[a] as f64 - eye[a]);
+        d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+    };
+    eyes.iter().map(d2).fold(f64::INFINITY, f64::min)
+}
+
+/// [`pick`] for a picture seen by more eyes than one (the player's, and
+/// where the player stands to what each portal shows): the budget's nearest
+/// any of them. One set for the whole picture: were each view to pick its
+/// own, a view would take the maps of another's lamps and have them drawn
+/// again, and the other take them back, every frame (Rust only).
+pub fn pick_by(lights: &[ShadowLight], eyes: &[[f64; 3]], budget: usize) -> Vec<ShadowLight> {
     fio_prof::tally::rows(lights.len());
     if lights.len() <= budget {
         return lights.to_vec();
     }
-    let d2 = |l: &ShadowLight| {
-        let d = [0, 1, 2].map(|a| l.pos[a] as f64 - camera[a]);
-        d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
-    };
-    let mut order: Vec<(f64, usize)> = lights.iter().enumerate().map(|(i, l)| (d2(l), i)).collect();
+    let mut order: Vec<(f64, usize)> = lights
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (nearest2(l, eyes), i))
+        .collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     order
         .into_iter()
@@ -345,8 +363,8 @@ pub struct Picked {
     pub lights: Vec<ShadowLight>,
     /// How many at most ([`Picked::set_budget`]).
     budget: usize,
-    /// The lights' version, where the camera was and how far it may go.
-    from: Option<(u64, [f64; 3], f64)>,
+    /// The lights' version, where the eyes were and how far each may go.
+    from: Option<(u64, Vec<[f64; 3]>, f64)>,
     /// Lights measured by the last call (tests).
     pub looked: usize,
 }
@@ -376,22 +394,29 @@ impl Picked {
 
     /// Bring them up to date with `lights` (of `version`) seen from `camera`.
     pub fn update(&mut self, lights: &[ShadowLight], version: u64, camera: [f64; 3]) {
+        self.update_by(lights, version, &[camera]);
+    }
+
+    /// [`Self::update`] for a picture seen by `eyes` ([`pick_by`]).
+    pub fn update_by(&mut self, lights: &[ShadowLight], version: u64, eyes: &[[f64; 3]]) {
         self.looked = 0;
-        let gone = |at: [f64; 3]| {
-            let d = [0, 1, 2].map(|a| camera[a] - at[a]);
+        let gone = |a: &[f64; 3], b: &[f64; 3]| {
+            let d = [0, 1, 2].map(|k| a[k] - b[k]);
             (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
         };
-        if let Some((v, at, room)) = self.from {
-            if v == version && (gone(at) < room || at == camera) {
+        if let Some((v, at, room)) = &self.from {
+            // (As many eyes as there were, none of them gone far.)
+            let near = |(a, b): (&[f64; 3], &[f64; 3])| gone(a, b) < *room || a == b;
+            if *v == version && at.len() == eyes.len() && at.iter().zip(eyes).all(near) {
                 return;
             }
         }
         self.looked = lights.len();
-        self.lights = pick(lights, camera, self.budget);
-        // No light comes nearer, or goes farther, by more than the camera
-        // went: the set stands for half the way between its last and the
-        // next. (A little less, for the rounding.)
-        let far = |l: &ShadowLight| gone(l.pos.map(f64::from));
+        self.lights = pick_by(lights, eyes, self.budget);
+        // No light comes nearer, or goes farther, by more than an eye went:
+        // the set stands for half the way between its last and the next. (A
+        // little less, for the rounding.)
+        let far = |l: &ShadowLight| nearest2(l, eyes).sqrt();
         let room = if lights.len() <= self.budget {
             f64::INFINITY
         } else {
@@ -404,7 +429,7 @@ impl Picked {
                 .fold(f64::INFINITY, f64::min);
             (next - last) * 0.499
         };
-        self.from = Some((version, camera, room));
+        self.from = Some((version, eyes.to_vec(), room));
     }
 }
 
@@ -1313,6 +1338,52 @@ mod tests {
 
     /// One whose picture is found to have holes goes over to those that throw
     /// their picture's shadow, and only its lights' faces are drawn again.
+    /// A picture seen by more eyes than one has one set of lamps, the nearest
+    /// to any of them, and keeps it while no eye goes far: no view of it
+    /// takes another's maps.
+    #[test]
+    fn one_set_of_lamps_for_all_the_eyes_of_a_picture() {
+        // Twenty lamps in a row, 100 apart, and twenty more far off.
+        let near = (0..20).map(|k| light(k, 100.0 * k as f32));
+        let far = (20..40).map(|k| light(k, 5000.0 + 100.0 * (k - 20) as f32));
+        let lights: Vec<_> = near.chain(far).collect();
+        let keys = |l: &[ShadowLight]| {
+            let mut k: Vec<u32> = l.iter().map(|l| l.key).collect();
+            k.sort_unstable();
+            k
+        };
+        let (player, portal) = ([0.0; 3], [5440.0, 0.0, 0.0]);
+        // Each alone: its own eight.
+        assert_eq!(
+            keys(&pick_by(&lights, &[player], 8)),
+            (0..8).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            keys(&pick_by(&lights, &[portal], 8)),
+            (21..29).collect::<Vec<_>>()
+        );
+        // Together: the nearest to either, and the same whichever is named first.
+        let both = keys(&pick_by(&lights, &[player, portal], 8));
+        assert_eq!(both, [0, 1, 2, 22, 23, 24, 25, 26]);
+        assert_eq!(both, keys(&pick_by(&lights, &[portal, player], 8)));
+        assert_eq!(
+            keys(&pick(&lights, player, 8)),
+            keys(&pick_by(&lights, &[player], 8))
+        );
+        // Kept while the eyes stand or go a little; looked for again when one
+        // has gone far, or when there are more or fewer of them.
+        let mut held = Picked::default();
+        held.update_by(&lights, 1, &[player, portal]);
+        assert_eq!((keys(&held.lights), held.looked), (both.clone(), 40));
+        held.update_by(&lights, 1, &[[3.0, 0.0, 0.0], [5442.0, 1.0, 0.0]]);
+        assert_eq!((keys(&held.lights), held.looked), (both.clone(), 0));
+        held.update_by(&lights, 1, &[[3.0, 0.0, 0.0], [5700.0, 0.0, 0.0]]);
+        assert_eq!(held.looked, 40);
+        assert_eq!(keys(&held.lights), [0, 1, 2, 25, 26, 27, 28, 29]);
+        held.update_by(&lights, 1, &[[3.0, 0.0, 0.0]]);
+        assert_eq!((keys(&held.lights), held.looked), ((0..8).collect(), 40));
+    }
+
     #[test]
     fn a_caster_with_holes_is_kept_apart() {
         let (a, b) = (boxed([50.0, 0.0, 0.0], 5.0), boxed([0.0, -50.0, 0.0], 5.0));
