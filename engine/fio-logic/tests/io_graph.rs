@@ -324,7 +324,7 @@ fn io_definitions() {
     );
     // prop_physics shares prop's I/O
     assert_eq!(d.get_input_names("prop_physics"), d.get_input_names("prop"));
-    assert_eq!(d.get_inputs("logic_state").len(), 23);
+    assert_eq!(d.get_inputs("logic_state").len(), 24);
     assert_eq!(d.get_outputs("logic_state").len(), 11);
     // test_the_io_lists_reset_for_triggers; test_path_node_declares_camera_arrival_output
     assert!(d.get_input_names("trigger").contains(&"Reset".to_string()));
