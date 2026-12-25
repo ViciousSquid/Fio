@@ -3710,6 +3710,14 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   * No difference: the light table's ranking by how far a light shines (`46dff9da`: 105.9, 109.2, 104.4) and frosted glass
     (`39d7916d`, `34cf9abd`: 107.1, 105.2, 105.2; Classic 36.7, 36.9, 36.9).
   * Spotlights by their balls at that head (`FIO_LIGHT_GRID=round`): Advanced 117.8, 118.6, 117.7; Classic 40.7, 40.4, 40.6.
+* **Fewer shadowed lights** (`--bench-rows shadow_lamps,shadows_enabled` on the Mac at `10c6eb19`, with a choice of 6 added on
+  the bench's branch only; best of three medians). Nothing moving, so no map drawn again: Classic 12.5 ms with 8, 13.9 with 6,
+  12.7 with 4, 12.6 with 1, 12.4 with shadows off (a second go: 12.9, 14.2, 13.2, 12.6, 12.7; a value's goes are up to 16 % apart,
+  so these are one number); Advanced 28.3, 28.0, 26.6, 26.7 and 25.4. Every lamp's whole map drawn again every frame, the other
+  end (`FIO_SHADOW_WHOLE=1 FIO_SHADOW_REDRAW=1`): Classic 70.8 with 8, 68.8 with 6, 47.7 with 4, 36.3 with 2, 26.9 with 1, 14.3
+  off; Advanced 91.9, 84.1, 63.0, 49.3, 42.1 and 28.1. So at the office's start the fifth and sixth nearest lamps are the dear ones
+  to draw (some 10 ms each) and the last two cost 1 ms each. Walking, which lies between the two ends, was not timed. The default
+  stays 8.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
