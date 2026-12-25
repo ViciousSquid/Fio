@@ -3563,3 +3563,24 @@ members; the World has a second reason to be parked beside the streaming's, in f
 thing's tier is the streaming's again when it is back. Play and the editor use the same type. A switch looks at that section's members
 and at nothing else, a tick at the boxes of the automatic ones only, and a map without sections at none of it
 (`fio-sim/tests/no_reaching_back.rs`, `fio-sim/tests/sections.rs`, `fio-world/tests/park_reasons.rs`).
+
+## Portals nobody notices (owner, 2026-12-25)
+
+A pair of portals without a rim joins two places that are far from each other, or on top of one another, as if they
+were one (the 1970s office: the hall's stairs and the basement).
+
+* What is live in a Big World is live round where the player would stand on the far side too, of the four nearest open
+  portals: the floor is there when they arrive (`portals.rs` `far_sides`, `streaming/play.rs`). A map's own sections
+  are the map's: whoever comes through needs a trigger that turns the far side's on.
+* The eye is drawn between where it was before the pair and where it is behind it, in the tick that passes through it.
+* The lamps seen through a portal are among those a view draws (`light_table.rs`).
+* `--path "x,z;x,z,r;..."` with `--path-log FILE`: a player who walks by itself, for proofs like
+  `the_drawn_eye_goes_through_a_portal_without_a_jump`.
+
+## A brush that is only seen (2026-12-25)
+
+"Collision" beside "Lock" on a brush's General tab (`no_collision`, as models have it). Off: the player, monsters,
+bots, physics objects and shots go through it, and it is not filed for any of them. A mover, a door and a physics brush
+have settings of their own. No shipped map had the key on a brush; Python ignored it there.
+
+What the performance audit has to know of 25 December: [ENGINE_CHANGES_2026-12-25.md](ENGINE_CHANGES_2026-12-25.md).

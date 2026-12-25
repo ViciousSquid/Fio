@@ -1420,3 +1420,8 @@ plays as before.
 
 * A physics object dropped, thrown or struck at more than 450 units a second is damaged, and at 950 goes off at once.
   Impact damage, unticked, stops it.
+
+## Brushes that are only seen (Rust only)
+
+* `no_collision` counts on a brush too: nothing collides with it, shots included (`classify.rs` `is_only_seen`).
+* What is seen through an open portal is live in a Big World, and its lamps count among a view's nearest.

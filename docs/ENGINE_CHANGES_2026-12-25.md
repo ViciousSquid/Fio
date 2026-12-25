@@ -1,0 +1,27 @@
+# Engine changes on 2026-12-25, for the performance audit
+
+What changed in the engine after `fc1c30a5` (the state `agent/audit-everything` was handed over in). All of it is on
+`4.0-RUST-REWRITE` and on `agent/audit-everything`. No timing was taken of any of it: figures measured at `fc1c30a5` or
+earlier are to be taken again where the table says so.
+
+| Change | Where | What it does to a measurement |
+|---|---|---|
+| `no_collision` counts on a brush | `fio-physics/src/classify.rs` (`is_only_seen`), `grid.rs` | Such a brush is not filed in the spatial grid, for the player, monsters, bots, bodies or shots. The office has 5,417 of them (leaves, signs, trim), which were solid until now. **Grid, player, Soma and Play start figures for the office are to be taken again.** Every other shipped map: no change, none uses the key |
+| What an open portal shows is live | `fio-sim/src/portals.rs` (`far_sides`), `streaming/play.rs` | A Big World is live round up to 5 places for each player, where it was 1: where they are, and where they would stand behind each of the 4 nearest open portals within the activation radius. Each tick goes over the open pairs (not the brushes) to find the nearest; what is live changes when one of the places changes cell. **More is live near a portal; streaming figures are to be taken again.** The office has 3 pairs |
+| A view's lamps, seen through portals | `fio-app/src/light_table.rs`, `scene.rs` | The choice of the nearest lamps looks at the far side's too; the number chosen is the same. It chooses again when one of these places crosses a step |
+| The eye between ticks, through a pair | `fio-sim/src/session.rs`, `players.rs` | A few sums in the tick that passes through a portal, nothing otherwise |
+| Portals that give light ("Rim gives light", "Light comes through") | `fio-app/src/portal_lights.rs`, `portal_views.rs` | Off unless a portal says so. On: a lamp for each |
+| A sun that moves | `fio-sim/src/sky_cycle.rs`, `streaming/paging.rs` | Off unless the sky cycle has a sun's path. On: the sun's shadow map is drawn anew as it goes, in steps of at most 0.1 degrees (`SUN_STEP`). The office has it on, a 5-minute cycle: **shadow pass figures for the office are to be taken again** |
+| Lamp shadow maps fit in one texture | `fio-app/src/passes/shadows.rs` (`fitting`, `MOST`) | At most 2 GB for all of a view's lamp shadow maps. The office's asked for more, and a view with them came out black. Maps below that: no change |
+
+## The map the audit measures
+
+`maps/Office_1970s_unfinished.json` on `agent/audit-everything` was replaced on the same day: 24,702 brushes, 5,233
+things. **Figures of the earlier file are not comparable with it.** Its sections switch the basement and the upstairs
+off for whoever is on the other; on either flight of the hall's stairs both are on.
+
+## Tools
+
+`--path "x,z;x,z,r;..."` with `--play --ticks N` (900 for the route below) walks a player from place to place without a window, the same way each
+time; `--path-log FILE` writes where they are each tick. A route for timing: down the hall's east stairs, through the
+hidden portal and along the basement, `--path "48,1187;105,1129;203,1042;165,935;223,857;447,1177;661,1034;882,879;1640,5880;1300,5870"`.

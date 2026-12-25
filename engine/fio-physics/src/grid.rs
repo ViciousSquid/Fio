@@ -2697,7 +2697,7 @@ pub(crate) fn angled_brush_is_solid(rec: &Map) -> bool {
     {
         return false;
     }
-    !classify::is_curve(rec)
+    !classify::is_curve(rec) && !classify::is_only_seen(rec)
 }
 
 pub(crate) fn water_tint(rec: &Map) -> Option<Vec<f64>> {

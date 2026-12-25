@@ -32,12 +32,18 @@ pub fn has_mover_key(rec: &Map) -> bool {
     rec.contains_key("is_mover") || rec.contains_key("is_door")
 }
 
+/// A brush that is only seen (`no_collision`; Python had it for models
+/// alone). What moves, and a physics body, have settings of their own.
+pub fn is_only_seen(rec: &Map) -> bool {
+    t(rec, "no_collision") && !is_mover_or_door(rec) && !t(rec, kinds::PHYSICS_FLAG)
+}
+
 /// `is_solid_world_brush(brush)`.
 pub fn is_solid_world_brush(rec: &Map) -> bool {
     if t(rec, "hidden") || t(rec, "is_fog") || t(rec, "_passes_through") {
         return false;
     }
-    if is_curve(rec) {
+    if is_curve(rec) || is_only_seen(rec) {
         return false;
     }
     if t(rec, "is_gravity_volume") || kinds::is_section(rec) {
@@ -71,6 +77,7 @@ pub fn blocks_hitscan(rec: &Map) -> bool {
         || t(rec, "is_gravity_volume")
         || kinds::is_section(rec)
         || is_curve(rec)
+        || is_only_seen(rec)
         || kinds::is_water_brush(rec)
         || t(rec, "is_fog")
         || t(rec, "_passes_through")
@@ -114,7 +121,7 @@ pub fn record_passes(rec: &Map) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filing {
     /// Not part of the grid (authored-hidden, fog, a physics body, a plain
-    /// trigger, a section, a curve's own brush, an unplayable gravity volume).
+    /// trigger, a section, a curve's own brush, one that is only seen, an unplayable gravity volume).
     Skip,
     /// Not solid: a gravity volume, filed in its own index.
     Gravity,
@@ -153,7 +160,7 @@ pub fn filing(rec: &Map, physics_bodies: bool) -> Filing {
     if t(rec, "is_trigger") && !dynamic {
         return Filing::Skip;
     }
-    if is_curve(rec) {
+    if is_curve(rec) || is_only_seen(rec) {
         return Filing::Skip;
     }
     if dynamic {
@@ -176,6 +183,7 @@ pub fn add_static_refuses(rec: &Map) -> bool {
         || is_mover_or_door(rec)
         || t(rec, "is_trigger")
         || is_curve(rec)
+        || is_only_seen(rec)
 }
 
 #[cfg(test)]

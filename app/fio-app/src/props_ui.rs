@@ -861,6 +861,22 @@ impl App {
                 {
                     edits.push(Edit::Prop("lock".into(), Value::Bool(!locked)));
                 }
+                // (What moves, and a physics body, have settings of their own.)
+                let own = fio_physics::classify::is_mover_or_door(&b)
+                    || b.get("is_physics").is_some_and(Value::truthy);
+                if !own {
+                    ui.add_space(12.0);
+                    let only_seen = b.get("no_collision").is_some_and(Value::truthy);
+                    if check(ui, "Collision", !only_seen, true)
+                        .on_hover_text(
+                            "Whether the player, monsters, physics objects and shots collide with the brush. Off: it \
+                             is only seen (leaves, signs, trim).",
+                        )
+                        .clicked()
+                    {
+                        edits.push(Edit::Prop("no_collision".into(), Value::Bool(!only_seen)));
+                    }
+                }
             });
             section(ui, "Behaviours");
             egui::Grid::new("behaviours")

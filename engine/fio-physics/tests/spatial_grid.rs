@@ -62,6 +62,27 @@ fn hidden_and_fog_are_not_solid() {
     assert_eq!(filed_names(&w, &g), BTreeSet::from(["solid".to_string()]));
 }
 
+/// `no_collision`: only seen, until it is solid again. A mover's own path
+/// and a prop's are as they were.
+#[test]
+fn a_brush_that_is_only_seen_is_not_solid() {
+    let mut w = world_of(vec![
+        box_brush("leaf", [0.0; 3], [64.0; 3], &[("no_collision", t())]),
+        box_brush(
+            "lift",
+            [100.0, 0.0, 0.0],
+            [64.0; 3],
+            &[("no_collision", t()), ("is_mover", t())],
+        ),
+    ]);
+    let g = grid_of(&mut w);
+    assert_eq!(filed_names(&w, &g), BTreeSet::from(["lift".to_string()]));
+    let leaf = handle(&w, "leaf");
+    w.set_brush_field(leaf, "no_collision", Value::Bool(false));
+    let g = grid_of(&mut w);
+    assert_eq!(filed_names(&w, &g).len(), 2);
+}
+
 // test_a_plain_trigger_is_not_solid_but_a_moving_one_is
 #[test]
 fn plain_trigger_not_solid_moving_one_is() {
@@ -188,6 +209,7 @@ fn a_solid_whose_kind_changes_in_play_is_filed_again() {
     for (key, value) in [
         ("is_trigger", t()),
         ("is_fog", t()),
+        ("no_collision", t()),
         ("is_water", t()),
         ("textures", clip),
     ] {
