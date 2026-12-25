@@ -10,6 +10,7 @@
 //! name, turning a mover's rotation on zeroes its direction ...). What
 //! changed is then sent as editor commands, so it is undoable.
 
+use crate::cables;
 use fio_geometry::kinds::{self, Kind};
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
@@ -2126,6 +2127,62 @@ const COLLECTED_BY: &[(&str, &str)] = &[
 
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
 
+/// What a path node's cable is like, while it has one.
+const CABLE: &[Field] = &[
+    Field::Spin {
+        key: cables::TENSION,
+        label: "Tension",
+        min: cables::LOOSEST,
+        max: 1.0,
+        step: 0.05,
+        decimals: 2,
+        suffix: "",
+        default: cables::DEFAULT_TENSION,
+        store: Store::Float,
+        tip: "1.0: a straight line between the two nodes.\n0.1: fully loose, it hangs half as deep as it is long.",
+    },
+    Field::Spin {
+        key: cables::THICKNESS,
+        label: "Thickness",
+        min: 0.1,
+        max: 256.0,
+        step: 0.5,
+        decimals: 1,
+        suffix: " u",
+        default: cables::DEFAULT_THICKNESS,
+        store: Store::Float,
+        tip: "",
+    },
+    Field::When {
+        cond: Cond::Is(cables::TEXTURE, "", ""),
+        fields: &[Field::Colour {
+            key: cables::COLOUR,
+            label: "Colour",
+            default: cables::DEFAULT_COLOUR,
+        }],
+    },
+    Field::When {
+        cond: Cond::Isnt(cables::TEXTURE, "", ""),
+        fields: &[Field::Colour {
+            key: cables::COLOUR,
+            label: "Tint",
+            default: [1.0; 3],
+        }],
+    },
+    Field::Asset {
+        key: cables::TEXTURE,
+        label: "Texture",
+        dir: "assets/textures",
+        fallback: "assets/textures",
+        exts: &["gif", "png", "jpg", "jpeg", "bmp", "tga", "webp"],
+        strip: "assets/textures/",
+        placeholder: "Its colour alone",
+        tip: "Wrapped once round the cable, and repeated along it.",
+    },
+];
+
+const LINKS: &[(&str, &str)] = &[("Path", "path"), ("Cable", cables::CABLE)];
+
 /// `_build_pathnode_group`.
 pub const PATH_NODE: &[Field] = &[Field::Group {
     title: "Path Node",
@@ -2158,6 +2215,24 @@ pub const PATH_NODE: &[Field] = &[Field::Group {
             tip: "Which monster types may use this node",
         },
         Field::NextNode,
+        // Rust Fio's own (`cables`): Python leaves the keys alone.
+        Field::When {
+            cond: Cond::Isnt("next_node", "", ""),
+            fields: &[
+                Field::Choice {
+                    key: cables::LINK,
+                    label: "Link",
+                    items: LINKS,
+                    default: "path",
+                    tip: "What joins this node to the next one: only the path, or a cable\n\
+                          that hangs between them, in the editor and in Play.",
+                },
+                Field::When {
+                    cond: Cond::Is(cables::LINK, cables::CABLE, "path"),
+                    fields: CABLE,
+                },
+            ],
+        },
         Field::Spin {
             key: "wait_time",
             label: "Wait Time",
@@ -5530,6 +5605,35 @@ mod tests {
             }
         }
         out
+    }
+
+    /// The link is offered to a node that leads somewhere, and what the
+    /// cable is like only while there is one.
+    #[test]
+    fn a_path_nodes_cable_rows_show_only_for_a_cable() {
+        let s = |t: &str| Value::Str(t.into());
+        let of = |b: &Map| {
+            let mut rows = shown(PATH_NODE, b);
+            rows.retain(|k| *k == cables::LINK || k.starts_with("cable"));
+            rows
+        };
+        let mut b = Map::new();
+        assert!(of(&b).is_empty());
+        b.insert("next_node", s("roof"));
+        assert_eq!(of(&b), [cables::LINK]);
+        set(&mut b, cables::LINK, s(cables::CABLE)).unwrap();
+        let all = [
+            cables::LINK,
+            cables::TENSION,
+            cables::THICKNESS,
+            cables::COLOUR,
+            cables::TEXTURE,
+        ];
+        assert_eq!(of(&b), all);
+        b.insert(cables::TEXTURE, s("rope.png"));
+        assert_eq!(of(&b), all);
+        set(&mut b, cables::LINK, s("path")).unwrap();
+        assert_eq!(of(&b), [cables::LINK]);
     }
 
     #[test]

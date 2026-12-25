@@ -33,8 +33,8 @@ pub const ASSET_KEYS: [&str; 21] = [
     "sky_image",
     "cookie_texture",
 ];
-/// The one of them added last (`colour_from_texture`).
-const COLOUR_FROM_TEXTURE: &str = "colour_from_texture";
+/// Those added since (a light's colour, a path node's cable).
+const SINCE: [&str; 2] = ["colour_from_texture", "cable_texture"];
 /// `COMPANION_SUFFIXES`: the files that name other files.
 pub const COMPANION_SUFFIXES: [&str; 4] = [".obj", ".mtl", ".glb", ".gltf"];
 const MTL_MAP_KEYWORDS: [&str; 4] = ["bump", "disp", "decal", "norm"];
@@ -60,7 +60,7 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                 }
             }
             Value::Array(a) => a.iter().for_each(|v| visit(v, key, fonts, out)),
-            Value::Str(s) if !s.is_empty() && (ASSET_KEYS.contains(&key) || key == COLOUR_FROM_TEXTURE) && !s.starts_with("data:") => {
+            Value::Str(s) if !s.is_empty() && (ASSET_KEYS.contains(&key) || SINCE.contains(&key)) && !s.starts_with("data:") => {
                 out.insert(s.to_string());
             }
             _ => {}
