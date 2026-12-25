@@ -1,0 +1,26 @@
+fio-app: ignoring unknown argument --camera=1098,92,1772,88,-7
+fio-app: map /Users/rufus/actions-runner/_work/Fio/Fio/work/maps/sun1.json: 7369 brushes (7076 drawn), 3718 things, 87018 triangles
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Audio] output open at 44100 Hz
+fio-app: player spawn: tick 0 pos (-153.87, 96.00, 1804.82) feet 46.00 vel (0.00, 0.00, 0.00) on_ground false ducked false in_water false penetration 0.0000
+fio-app: Apple silicon, 10 cores, Apple M5: not low power (Apple silicon, high-performance processor). Textures may take 8 GB (automatic): integrated graphics, 24 GB memory
+fio-app: readback 2560x1600: 174707 unique colours, 96.2% pixels differ from corner pixel
+fio-app: player final: tick 62 pos (-153.87, 66.00, 1804.82) feet 16.00 vel (0.00, 0.00, 0.00) on_ground true ducked false in_water false penetration 0.0000
+fio-app: disk streaming: 0 records away now, 0 out and 0 back so far, 0 waited for, file 0 bytes
+fio-app: 60 ticks ran on the simulation thread
+fio-app: 3D view written to /Users/rufus/actions-runner/_work/_temp/out/sun_mb.ppm
+fio-app: last 3D view: 25 render passes, 489 draws, 1 colour copies, 0 depth copies, 1 hooks
+fio-app: buffer uploads a frame, 57 frames (median / mean / most), writes 14 / 10.3 / 17, bytes 12336 / 13419.4 / 55368, copies 14 / 10.4 / 17, batches 1 / 0.8 / 1, on their own 0 / 0.0 / 0
+fio-app: textures: 532.8 MB used, 628.3 allocated, 0 of 389 shrunk, 532.8 at their own sizes; material maps: 624.1 used, 707.5 allocated, 0 shrunk
+fio-app: rendered 62 frames, exiting
