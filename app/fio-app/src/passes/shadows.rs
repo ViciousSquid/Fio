@@ -73,6 +73,11 @@ pub struct Shadows {
     drawn: [Option<(Drawn, u64)>; MAX_SHADOW_LIGHTS],
     /// The same of the models ([`Shapes`]).
     shapes: [Shapes; MAX_SHADOW_LIGHTS],
+    /// What of each slot's map is still to be drawn again ([`Stale`]).
+    stale: [Stale; MAX_SHADOW_LIGHTS],
+    /// How much smaller than it asks a lamp's map is, by its key, for how
+    /// far off the lamp's light ends ([`smaller`]).
+    smaller: fio_world::fasthash::FastMap<u32, u8>,
     array: wgpu::Texture,
     array_size: u32,
     array_slots: u32,
@@ -84,6 +89,8 @@ pub struct Shadows {
     pipeline: crate::later::RenderPipeline,
     picture_pipeline: crate::later::RenderPipeline,
     mesh_pipeline: crate::later::RenderPipeline,
+    /// Puts a part of a face back to nothing ([`Part::rect`]).
+    wipe_pipeline: crate::later::RenderPipeline,
     face_buf: wgpu::Buffer,
     face_bind: wgpu::BindGroup,
     args_buf: wgpu::Buffer,
@@ -305,6 +312,34 @@ impl Shadows {
                 }),
             ],
         );
+        let wipe_pipeline =
+            device.create_render_pipeline(&crate::later::RenderPipelineDescriptor {
+                label: Some("depth_cube wipe"),
+                layout: Some(&layout),
+                vertex: crate::later::VertexState {
+                    module: &module,
+                    entry_point: Some("depth_wipe_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(crate::later::FragmentState {
+                    module: &module,
+                    entry_point: Some("depth_wipe_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
         let face_buf = buffer(
             device,
             "shadow faces",
@@ -368,6 +403,8 @@ impl Shadows {
             owners: SlotOwners::default(),
             drawn: Default::default(),
             shapes: Default::default(),
+            stale: Default::default(),
+            smaller: Default::default(),
             array,
             array_size: 1,
             array_slots: 1,
@@ -379,6 +416,7 @@ impl Shadows {
             pipeline,
             picture_pipeline,
             mesh_pipeline,
+            wipe_pipeline,
             face_buf,
             face_bind,
             args_buf: buffer(device, "shadow draws", 256, wgpu::BufferUsages::INDIRECT),
@@ -604,17 +642,22 @@ struct Shapes {
 }
 
 impl Shapes {
-    /// Hold what is in the reach of `l` now. Returns the faces that what
-    /// came, went, moved or turned reaches.
-    fn follow(&mut self, passes: &[Box<dyn ScenePass>], l: &ShadowLight) -> [bool; 6] {
+    /// Hold what is in the reach of `l` now. Returns the bounds of what
+    /// came, went, moved or turned: where it was and where it is.
+    fn follow(
+        &mut self,
+        passes: &[Box<dyn ScenePass>],
+        l: &ShadowLight,
+        texel: f32,
+    ) -> Vec<([f32; 3], [f32; 3])> {
         let key = passes.iter().map(|p| p.lamp_casters_key()).sum();
         if let Some(seen) = self.seen.replace(key) {
             let moved = |p: &Box<dyn ScenePass>| p.lamp_casters_moved(seen, l.pos, l.far());
             if seen == key || !passes.iter().any(moved) {
-                return [false; 6];
+                return Vec::new();
             }
         }
-        let mut now = casters_of(passes, l);
+        let mut now = casters_of(passes, l, texel);
         now.sort_unstable();
         let was = std::mem::replace(&mut self.held, now);
         let (mut a, mut b) = (was.iter().peekable(), self.held.iter().peekable());
@@ -632,24 +675,147 @@ impl Shapes {
                 _ => boxes.extend(b.next().map(LampCaster::bounds)),
             }
         }
-        sm::faces_touched(&boxes, l.pos.map(f64::from), l.far() as f64)
+        boxes
     }
 }
 
-fn casters_of(passes: &[Box<dyn ScenePass>], l: &ShadowLight) -> Vec<LampCaster> {
+fn casters_of(passes: &[Box<dyn ScenePass>], l: &ShadowLight, texel: f32) -> Vec<LampCaster> {
     let mut out = Vec::new();
     for p in passes {
-        p.lamp_casters(l.pos, l.far(), &mut out);
+        p.lamp_casters(l.pos, l.far(), texel, &mut out);
     }
     out
 }
 
-/// One map to draw this frame.
-struct Job {
-    slot: usize,
-    light: ShadowLight,
-    size: u32,
-    faces: [bool; 6],
+/// `FIO_SHADOW_WHOLE=1` draws a lamp's map as it was drawn before any of
+/// this: every face a change reaches, whole, at once, at the size it asks,
+/// seen or not. To hold a picture or a frame's time against.
+fn whole_maps() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FIO_SHADOW_WHOLE").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// A box in the world: its low and high corner.
+type Bounds = ([f32; 3], [f32; 3]);
+
+/// A part of a face, in texels: `[x0, y0, x1, y1]`.
+type Rect = [u32; 4];
+
+/// The parts of one face that are drawn apart, at most; more are the face.
+const MOST_PARTS: usize = 8;
+
+/// Whole faces drawn again in one go, of maps that have been drawn before:
+/// the others wait their turn, a frame or two behind what moved.
+const WHOLE_FACES_A_FRAME: usize = 2;
+
+/// What of a slot's map is still to be drawn again, face by face. A caster
+/// that came, went or moved has its part of the face wiped and drawn again
+/// with what else shows there, and the rest of the face stays as it is: a
+/// beacon that turns costs its own triangles, where it cost every model in
+/// the lamp's reach. What no eye is near enough to see waits here.
+#[derive(Default)]
+struct Stale {
+    /// Never drawn for the light the slot has now: it cannot wait.
+    unmade: [bool; 6],
+    /// All of the face.
+    whole: [bool; 6],
+    /// Else what shows where these are and were.
+    boxes: [Vec<Bounds>; 6],
+}
+
+impl Stale {
+    /// Of a map that is new: every face.
+    fn all() -> Stale {
+        Stale {
+            unmade: [true; 6],
+            whole: [true; 6],
+            boxes: Default::default(),
+        }
+    }
+
+    /// These changed.
+    fn add(&mut self, boxes: Vec<Bounds>, l: &ShadowLight) {
+        let (at, far) = (l.pos.map(f64::from), l.far() as f64);
+        for b in boxes {
+            let faces = sm::faces_touched(&[b], at, far);
+            for face in 0..6 {
+                if !faces[face] || self.whole[face] {
+                    continue;
+                }
+                self.boxes[face].push(b);
+                if self.boxes[face].len() > 4 * MOST_PARTS || whole_maps() {
+                    self.all_of(face);
+                }
+            }
+        }
+    }
+
+    fn all_of(&mut self, face: usize) {
+        self.whole[face] = true;
+        self.boxes[face].clear();
+    }
+
+    fn is_stale(&self, face: usize) -> bool {
+        self.whole[face] || !self.boxes[face].is_empty()
+    }
+
+    /// The parts of `face` to draw for its boxes, joined where they meet;
+    /// `None`: all of it (they come to more than half of it, or too many).
+    fn parts(&self, face: usize, l: &ShadowLight, size: u32) -> Option<Vec<Rect>> {
+        if self.whole[face] {
+            return None;
+        }
+        let mut rects: Vec<Rect> = Vec::new();
+        for b in &self.boxes[face] {
+            let Some(mut r) = sm::face_rect(b, l.pos, l.far(), face, size) else {
+                continue;
+            };
+            while let Some(i) = rects.iter().position(|o| meet(o, &r)) {
+                let o = rects.swap_remove(i);
+                r = [
+                    r[0].min(o[0]),
+                    r[1].min(o[1]),
+                    r[2].max(o[2]),
+                    r[3].max(o[3]),
+                ];
+            }
+            rects.push(r);
+        }
+        let area = |r: &Rect| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]);
+        let all: u64 = rects.iter().map(area).sum();
+        (rects.len() <= MOST_PARTS && all * 2 <= u64::from(size) * u64::from(size)).then_some(rects)
+    }
+}
+
+fn meet(a: &Rect, b: &Rect) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// How many times a lamp's map is halved for how far from the eye its light
+/// ends (`out`, in world units; none while the eye is in its reach), given
+/// what it was: it changes only a little way past a step, so that an eye
+/// that stands at one does not have the map drawn again and again.
+fn smaller(out: f64, was: Option<u8>) -> u8 {
+    const STEPS: [f64; 2] = [512.0, 1536.0];
+    const PAST: f64 = 96.0;
+    let now = STEPS.iter().filter(|s| out > **s).count() as u8;
+    match was {
+        Some(was) if was != now => {
+            let step = STEPS[usize::from(was.min(now))];
+            match (out - step).abs() > PAST {
+                true => now,
+                false => was,
+            }
+        }
+        _ => now,
+    }
+}
+
+/// One part of a map to draw this frame.
+struct Part {
+    face: usize,
+    /// The part of the face (wiped first); `None`: all of it, cleared.
+    rect: Option<Rect>,
     /// The brushes' draws in the frame's indirect buffer: first and count,
     /// and their triangles.
     draws: (u32, u32, u64),
@@ -657,6 +823,14 @@ struct Job {
     pictures: (u32, u32, u64),
     /// The models drawn over them, in the order the model pass has them.
     models: Vec<LampCaster>,
+}
+
+/// One map to draw this frame.
+struct Job {
+    slot: usize,
+    light: ShadowLight,
+    size: u32,
+    parts: Vec<Part>,
 }
 
 impl Shadows {
@@ -702,9 +876,25 @@ impl Shadows {
             self.drawn[s] = None;
         }
         let (default_size, limit) = (self.default_size, self.size_limit.min(self.widest));
+        // A lamp whose light ends far from the player has a smaller map: by
+        // the player's eye, whoever's view this is.
+        let eye = self.eye;
+        let was = std::mem::take(&mut self.smaller);
+        for l in &picked {
+            let away = (0..3).map(|k| (eye[k] - f64::from(l.pos[k])).powi(2));
+            let out = (away.sum::<f64>().sqrt() - f64::from(l.far())).max(0.0);
+            let by = match whole_maps() {
+                true => 0,
+                false => smaller(out, was.get(&l.key).copied()),
+            };
+            self.smaller.insert(l.key, by);
+        }
+        let halved = self.smaller.clone();
         let size_of = |l: &ShadowLight| {
             let [softness, bias, own] = l.filter;
-            sm::slot_size([softness, bias, own.min(limit as f32)], default_size).min(limit)
+            let size = sm::slot_size([softness, bias, own.min(limit as f32)], default_size);
+            let by = halved.get(&l.key).copied().unwrap_or(0);
+            (size.min(limit) >> by).max(256.min(size))
         };
         let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
         let size = slots
@@ -735,64 +925,131 @@ impl Shadows {
         }
         self.send_block(block);
 
-        // The maps to draw: of a slot whose light and size stand, the faces
-        // the casters that changed since reach; else its casters are found
-        // afresh and all are drawn.
+        // The maps to draw. A slot whose light and size stand is told what
+        // changed, and has those parts of its faces drawn again; one that is
+        // new has its casters found afresh and all of it drawn. Of both,
+        // only the faces an eye is near enough to see anything by: the
+        // others wait ([`Stale`]).
         let mut jobs = Vec::new();
         let mut args: Vec<u32> = Vec::new();
         let version = self.pool.changes.version();
+        let eyes = [cam, view.cam.pos.map(f64::from)];
+        let reach = f64::from(view.far);
+        let mut whole_left = match whole_maps() {
+            true => usize::MAX,
+            false => WHOLE_FACES_A_FRAME,
+        };
         for &(k, s) in &slots {
             let l = light_of(k);
             let size = size_of(&l);
-            let of_brushes = match self.drawn[s].as_mut().filter(|(d, _)| d.is_of(&l, size)) {
-                Some((_, seen)) if *seen == version => [false; 6],
-                Some((d, seen)) => match self.pool.changes.since(*seen) {
-                    Some(moved) => {
+            // (A texel's width a unit from the lamp.)
+            let texel = match whole_maps() {
+                true => 0.0,
+                false => 2.0 / size as f32,
+            };
+            let stale = &mut self.stale[s];
+            match self.drawn[s].as_mut().filter(|(d, _)| d.is_of(&l, size)) {
+                Some((d, seen)) => {
+                    if *seen != version {
+                        match self.pool.changes.since(*seen) {
+                            Some(moved) => stale.add(d.follow_boxes(&self.pool, moved, &l), &l),
+                            None => {
+                                let next = Drawn::now(&self.pool, &l, size);
+                                let faces = d.faces_to(&next, &l);
+                                (0..6).filter(|&f| faces[f]).for_each(|f| stale.all_of(f));
+                                *d = next;
+                            }
+                        }
                         *seen = version;
-                        d.follow(&self.pool, moved, &l)
                     }
-                    None => {
-                        let next = Drawn::now(&self.pool, &l, size);
-                        let faces = d.faces_to(&next, &l);
-                        (*d, *seen) = (next, version);
-                        faces
-                    }
-                },
+                    stale.add(self.shapes[s].follow(passes, &l, texel), &l);
+                }
                 None => {
                     self.drawn[s] = Some((Drawn::now(&self.pool, &l, size), version));
                     self.shapes[s] = Shapes::default();
-                    [true; 6]
+                    self.shapes[s].follow(passes, &l, texel);
+                    *stale = Stale::all();
                 }
-            };
-            let of_models = self.shapes[s].follow(passes, &l);
-            let faces: [bool; 6] = std::array::from_fn(|f| of_brushes[f] || of_models[f]);
-            if !faces.contains(&true) {
+            }
+            // What is drawn of it now: (face, its part or all of it).
+            let mut due: Vec<(usize, Option<Rect>)> = Vec::new();
+            for face in 0..6 {
+                if !stale.is_stale(face) {
+                    continue;
+                }
+                let near = |e: &[f64; 3]| sm::face_near(l.pos, l.far(), face, *e, reach);
+                if !eyes.iter().any(near) && !whole_maps() {
+                    continue;
+                }
+                match stale.parts(face, &l, size) {
+                    Some(rects) => due.extend(rects.into_iter().map(|r| (face, Some(r)))),
+                    // (One never drawn would be read as it is.)
+                    None if stale.unmade[face] => due.push((face, None)),
+                    None if whole_left > 0 => {
+                        whole_left -= 1;
+                        due.push((face, None));
+                    }
+                    None => {
+                        stale.all_of(face);
+                        continue;
+                    }
+                }
+                (stale.unmade[face], stale.whole[face]) = (false, false);
+                stale.boxes[face].clear();
+            }
+            if due.is_empty() {
                 continue;
             }
             let held = &self.drawn[s].as_ref().expect("drawn").0.casters;
-            let keys: Vec<_> = held.iter().map(|c| c.0).collect();
-            let mut draws = |pictured: bool| {
-                let first = (args.len() / 4) as u32;
-                let mut tris = 0;
-                for r in self.pool.runs(&keys, pictured) {
-                    tris += u64::from(r.end - r.start) / 3;
-                    args.extend([r.end - r.start, 1, r.start, 0]);
-                }
-                (first, (args.len() / 4) as u32 - first, tris)
-            };
-            let solids = draws(false);
-            let pictures = match self.pool.pictures.data.is_empty() {
-                true => (0, 0, 0),
-                false => draws(true),
-            };
+            let models = casters_of(passes, &l, texel);
+            let (at, far) = (l.pos.map(f64::from), l.far() as f64);
+            let mut parts = Vec::with_capacity(due.len());
+            for (face, rect) in due {
+                // What shows in the part: all that the slot holds, for a face.
+                let shows = |b: &Bounds| match rect {
+                    None => true,
+                    Some(r) => {
+                        sm::faces_touched(&[*b], at, far)[face]
+                            && sm::face_rect(b, l.pos, l.far(), face, size)
+                                .is_some_and(|c| meet(&c, &r))
+                    }
+                };
+                let keys: Vec<_> = held
+                    .iter()
+                    .filter(|c| shows(&(c.2, c.3)))
+                    .map(|c| c.0)
+                    .collect();
+                let mut draws = |pictured: bool| {
+                    let first = (args.len() / 4) as u32;
+                    let mut tris = 0;
+                    for r in self.pool.runs(&keys, pictured) {
+                        tris += u64::from(r.end - r.start) / 3;
+                        args.extend([r.end - r.start, 1, r.start, 0]);
+                    }
+                    (first, (args.len() / 4) as u32 - first, tris)
+                };
+                let solids = draws(false);
+                let pictures = match self.pool.pictures.data.is_empty() {
+                    true => (0, 0, 0),
+                    false => draws(true),
+                };
+                let mut models = models.clone();
+                models.retain(|c| {
+                    sm::faces_touched(&[c.bounds()], at, far)[face] && shows(&c.bounds())
+                });
+                parts.push(Part {
+                    face,
+                    rect,
+                    draws: solids,
+                    pictures,
+                    models,
+                });
+            }
             jobs.push(Job {
                 slot: s,
                 light: l,
                 size,
-                faces,
-                draws: solids,
-                pictures,
-                models: casters_of(passes, &l),
+                parts,
             });
         }
         if jobs.is_empty() {
@@ -827,52 +1084,57 @@ impl Shadows {
                 .write_buffer(&self.face_buf, at, bytemuck::cast_slice(&rows));
         }
         for job in &jobs {
-            for face in 0..6 {
-                if !job.faces[face] {
-                    continue;
-                }
-                self.faces_drawn_last += 1;
+            let mut last = None;
+            for part in &job.parts {
+                let face = part.face;
+                // (A face counts once, in however many parts.)
+                self.faces_drawn_last += usize::from(last.replace(face) != Some(face));
+                let load = match part.rect {
+                    None => wgpu::LoadOp::Clear(1.0),
+                    Some(_) => wgpu::LoadOp::Load,
+                };
                 let mut pass = enc.begin_counted(&wgpu::RenderPassDescriptor {
                     label: Some("shadow face"),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: &self.layers[job.slot * 6 + face],
                         depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
+                            load,
                             store: wgpu::StoreOp::Store,
                         }),
                         stencil_ops: None,
                     }),
                     ..Default::default()
                 });
+                let group = [(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32];
                 pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
-                pass.set_scissor_rect(0, 0, job.size, job.size);
+                match part.rect {
+                    None => pass.set_scissor_rect(0, 0, job.size, job.size),
+                    Some([x0, y0, x1, y1]) => {
+                        pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+                        pass.set_pipeline(&self.wipe_pipeline);
+                        pass.set_bind_group(0, &self.face_bind, &group);
+                        pass.draw_list(0..3, 0..1);
+                    }
+                }
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(
-                    0,
-                    &self.face_bind,
-                    &[(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32],
-                );
-                let (first, count, tris) = job.draws;
+                pass.set_bind_group(0, &self.face_bind, &group);
+                let (first, count, tris) = part.draws;
                 if count > 0 {
                     pass.set_vertex_buffer(0, self.pool_buf.slice(..));
                     pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
                 }
-                let (first, count, tris) = job.pictures;
+                let (first, count, tris) = part.pictures;
                 if count > 0 {
                     pass.set_pipeline(&self.picture_pipeline);
                     pass.set_bind_group(1, view.groups[1], &[]);
                     pass.set_vertex_buffer(0, self.picture_buf.slice(..));
                     pass.draw_written(&self.args_buf, first as u64 * 16, count, tris);
                 }
-                let at = job.light.pos.map(f64::from);
-                let far = job.light.far() as f64;
-                let mut models = job.models.clone();
-                models.retain(|c| sm::faces_touched(&[c.bounds()], at, far)[face]);
-                if !models.is_empty() {
+                if !part.models.is_empty() {
                     pass.set_pipeline(&self.mesh_pipeline);
                     for p in passes {
-                        p.draw_lamp_casters(&mut pass, &models, job.light.pos);
+                        p.draw_lamp_casters(&mut pass, &part.models, job.light.pos);
                     }
                 }
             }
@@ -1002,6 +1264,15 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     if (behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
+// A part of a face put back to nothing, as a cleared map has it: one
+// triangle over the scissor's rectangle.
+@vertex fn depth_wipe_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    return vec4<f32>(p, 1.0, 1.0);
+}
+@fragment fn depth_wipe_fs() -> @builtin(frag_depth) f32 {
+    return 1.0;
+}
 "#;
 
 /// [`PictureCorner`] as a vertex.
@@ -1053,6 +1324,53 @@ const DEPTH_PICTURE_SHADER: &str = r#"
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_is_smaller_a_little_way_past_each_step() {
+        // In the lamp's reach, and past the first and the second step.
+        assert_eq!(
+            [
+                smaller(0.0, None),
+                smaller(600.0, None),
+                smaller(2000.0, None)
+            ],
+            [0, 1, 2]
+        );
+        // At a step it stays as it was, either way...
+        assert_eq!((smaller(600.0, Some(0)), smaller(450.0, Some(1))), (0, 1));
+        // ... and changes a little way past it.
+        assert_eq!((smaller(620.0, Some(0)), smaller(400.0, Some(1))), (1, 0));
+        assert_eq!(smaller(2000.0, Some(0)), 2);
+    }
+
+    #[test]
+    fn parts_that_meet_are_one_and_many_are_the_face() {
+        let l = ShadowLight {
+            key: 1,
+            packed: Some(0),
+            pos: [0.0; 3],
+            radius: 1000.0,
+            filter: [0.0; 3],
+            plane: sm::ALL_OF_IT,
+        };
+        let at = |y: f32, z: f32| ([95.0, y - 5.0, z - 5.0], [105.0, y + 5.0, z + 5.0]);
+        let mut stale = Stale::default();
+        // Two that overlap as the lamp sees them and one apart, on +X.
+        stale.add(vec![at(0.0, 0.0), at(4.0, 0.0), at(0.0, 60.0)], &l);
+        assert!(stale.is_stale(0) && !(1..6).any(|f| stale.is_stale(f)));
+        let parts = stale.parts(0, &l, 1024).expect("in parts");
+        assert_eq!(parts.len(), 2);
+        // One that fills most of the face is the face.
+        stale.add(vec![([95.0, -90.0, -90.0], [105.0, 90.0, 90.0])], &l);
+        assert_eq!(stale.parts(0, &l, 1024), None);
+        // And so are more than can be told apart.
+        let mut stale = Stale::default();
+        let many = (0..40).map(|i| at(-80.0 + 4.0 * i as f32, -80.0 + 4.0 * i as f32));
+        stale.add(many.collect(), &l);
+        assert!(stale.whole[0]);
+    }
+
     /// One lamp of 4096 among eight has the maps drawn narrower, not at all
     /// beyond what a driver makes in one texture; fewer keep their size.
     #[test]

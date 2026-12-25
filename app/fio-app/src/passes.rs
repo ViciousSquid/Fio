@@ -695,8 +695,10 @@ pub trait ScenePass: Send {
         false
     }
 
-    /// The models that cast in the light of a lamp at `at` reaching `far`.
-    fn lamp_casters(&self, _at: [f32; 3], _far: f32, _out: &mut Vec<LampCaster>) {}
+    /// The models that cast in the light of a lamp at `at` reaching `far`,
+    /// in a map where a texel is `texel` wide a unit away: one that is
+    /// smaller than a texel there is left out.
+    fn lamp_casters(&self, _at: [f32; 3], _far: f32, _texel: f32, _out: &mut Vec<LampCaster>) {}
 
     /// Draw those of `lamp_casters`, the vertex buffers as for the sun's map;
     /// the pipeline and group 0 are bound.

@@ -1195,6 +1195,16 @@ lines say it; `FIO_FAR_MODELS=0` is before). Nearly all of them are models drawn
 
 The picture of that frame differs in 0.15 % of its pixels, in 0.07 % by more than 24 of 255.
 
+**With the lamps' maps drawn in parts** (STATUS.md; `FIO_SHADOW_WHOLE=1` is before, far models on in both), at `b250865` and the
+same file, triangles and draws of a frame:
+
+| | Before | Now |
+|---|---|---|
+| Standing at the PlayerStart, frame 40 | 13.2 million, 1,716 draws | 1.76 million, 696 draws |
+| Walking forward, frame 90 | 9.53 million, 1,290 draws | 0.72 million, 495 draws |
+
+Both pictures are the same to the byte either way. So a frame that was 54 million triangles is under 2 million.
+
 **The scene following the streaming** (`scene_cost play_frames`, 1,200 frames, a jump across the map every 80 ticks), old and new
 turn about, two runs each, ms:
 

@@ -3601,14 +3601,37 @@ PARITY.md, "Streaming and far models".
   a row solve it once; a cache finds a shape by the planes where they lie (`Solver::solve_stored`) and keeps one copy of them.
 * **Play's sections ask the session's solver**, which has every brush solved by then, where they solved each again at F5.
 * **A light volume is filed by its box**, as a light by its radius (`streaming::light_radius`). What Python recorded of its editor
-  (`resident_rows`) keeps Python's filing. `tests/diff/portable_digests.json` has Office_1970s anew: with Python's filing the old
-  digest holds, so nothing else here moves the simulation.
+  (`resident_rows`) keeps Python's filing, and so does a Play held against Python's recordings (`World::light_volumes_as_python`,
+  set by `fio_diff::replay`): the traces' ratchet and the portable digests stand as they were, so nothing else here moves the
+  simulation.
 * The four files of `fio-geometry` that were changed are rustfmt's now, whole: the workflow asks it of every changed file.
 
 Found, not mended (counted on the earlier file): the shader takes 128 lights (96 beside glowing brushes and screens) where 267 to 294
-are live round the player, so in the worst direction 9 to 38 lights within the view are dark from 1,300 to 1,900 units out; a lamp's map is still
-drawn again whole when one caster in it moves. The whole suite at `e700460` in this container (2 cores, Linux), with and without
+are live round the player, so in the worst direction 9 to 38 lights within the view are dark from 1,300 to 1,900 units out. (A lamp's map drawn
+again whole when one caster in it moves: mended, below.) The whole suite at `e700460` in this container (2 cores, Linux), with and without
 this work: 11 tests fail either way (`fio-app` `sections::tests::a_frame_looks_at_what_was_edited_alone`, `asset_browser`
 `tabs_list_as_python`, `aux_lights` `shipped_maps_are_lit_as_pythons`; `fio-diff` `approach` and two of `disk_streaming`;
 `fio-format` `shipped`; `fio-logic` `io_graph`; `fio-math` `powi_is_square_and_multiply` and `portable_calls`; `fio-prof`'s
 doc test), and none fails with it that passed without.
+
+## Lamps' shadow maps, drawn in parts (2026-12-25)
+
+What had every map drawn again each frame in the unfinished office, traced: two models of some 2,700 in reach. A physics prop at
+rest whose place moved by 0.003 units a tick, and a beacon that turns. Four lamps took them for changes, three of them reaching
+5,200 to 5,700 units with maps 3,072 wide. `passes/shadows.rs`, `shadow_maps.rs` (`face_rect`, `face_near`), `passes/models.rs`:
+
+* **A part of a face is drawn again, not the face** (`Stale`, `Part`): where a caster that came, went or moved shows in the map is
+  wiped and drawn with what else shows there. More than 8 parts of a face, or more than half of it, are the face.
+* **The lamps hear of a model when it has gone further than 0.05 units** (`STILL`), or turned.
+* **A face no eye is near enough to see anything by waits** (`face_near`: its pyramid against the view distance round the player's
+  eye and the view's own), and is drawn when one is. One never drawn for its light does not wait once it is near.
+* **Two whole faces a frame** (`WHOLE_FACES_A_FRAME`) of maps that have been drawn before; the rest the frame after.
+* **A model under a texel across in a lamp's map is not drawn into it** (`speck`).
+* **A lamp whose light ends more than 512 units from the player has a map half as wide, more than 1,536 a quarter** (`smaller`),
+  changing 96 units past a step.
+
+`FIO_SHADOW_WHOLE=1` draws the maps as before (but for `STILL`), to compare. At the office's start and after 90 frames walked the
+picture is the same to the byte either way.
+
+Found, not mended: that body is never still (Soma); `Garden_Sun` and its like are point lamps of 5,200 to 5,700 units doing a sun's
+work, six faces each; shadows of what stands could be worked out when a map is saved.
