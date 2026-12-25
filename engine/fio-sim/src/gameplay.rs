@@ -669,6 +669,59 @@ mod tests {
         assert_eq!(code(&s), OPEN);
     }
 
+    fn turned(brush: &str, pivot: [f64; 3]) -> String {
+        let mut rec = fio_json::parse(brush).unwrap().as_object().unwrap().clone();
+        let (up, pivot) = (fio_math::DVec3::Y, fio_math::DVec3::from_array(pivot));
+        assert!(fio_geometry::brush::rotate_brush(
+            &mut rec,
+            35.0,
+            up,
+            Some(pivot)
+        ));
+        fio_json::dumps_compact(&fio_json::Value::Object(rec))
+    }
+
+    #[test]
+    fn a_door_that_slides_at_an_angle_waits_only_for_who_is_in_its_way() {
+        let (sn, cs) = fio_math::det::sin_cos(35f64.to_radians());
+        let way = format!(r#","door_direction":[{cs},0,{}],"door_distance":120"#, -sn);
+        let leaf = turned(&leaf(&way), [-64.0, 88.0, 208.0]);
+        // Beside its way, in the box round it; then in it. (Along it, off it.)
+        for (along, off, stops) in [(60.0, 34.0, false), (110.0, 0.0, true)] {
+            let mut w = world(&[&leaf], &[]);
+            let mut s = PlaySession::start(&mut w).unwrap();
+            let x = -64.0 + along * cs + off * sn;
+            let z = 208.0 - along * sn + off * cs;
+            place(&mut s, &mut w, x as f32, z as f32, 20);
+            s.fire_input(&mut w, "leaf", "Open", "");
+            for _ in 0..120 {
+                step(&mut s, &mut w, false);
+            }
+            let d = &s.gameplay.state.movers.doors[0];
+            if stops {
+                assert_eq!(d.code, crate::movers::STOPPED);
+                continue;
+            }
+            assert_eq!(d.code, OPEN);
+            assert!((d.pos[0] - (-64.0 + 120.0 * cs)).abs() < 1e-6);
+            assert!((d.pos[2] - (208.0 - 120.0 * sn)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_trigger_at_an_angle_is_its_own_shape() {
+        let far = r#"{"name":"gate","pos":[600,88,0],"size":[128,176,8],"is_door":true}"#;
+        let pad = r#"{"name":"pad","pos":[0,64,0],"size":[300,128,40],"is_trigger":true,"trigger_type":"Once","trigger_poll_interval":0.25,"io_connections":[{"output":"OnTrigger","target":"gate","input":"Open","parameter":"","delay":0.0,"fire_once":false}]}"#;
+        let pad = turned(pad, [0.0; 3]);
+        let mut w = world(&[far, &pad], &[]);
+        let mut s = PlaySession::start(&mut w).unwrap();
+        // In the box round it, not in it; then in it, by its end.
+        place(&mut s, &mut w, 100.0, 60.0, 40);
+        assert_eq!(code(&s), CLOSED);
+        place(&mut s, &mut w, 110.0, -77.0, 40);
+        assert_ne!(code(&s), CLOSED);
+    }
+
     #[test]
     fn a_swinging_door_turns_about_its_hinge_away_from_the_player() {
         for (stand_z, want_z) in [(300.0f32, 204.0 - 64.0), (120.0, 212.0 + 64.0)] {

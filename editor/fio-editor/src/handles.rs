@@ -17,7 +17,7 @@ use fio_world::{Handle, ObjectRef};
 
 use crate::component::{self, ComponentDrag, ComponentMode, ComponentRef};
 use crate::gesture::{Mods, Tool};
-use crate::pick::{light_volume_box, light_volume_source};
+use crate::pick::{light_volume_box, light_volume_source, VolumeRect};
 use crate::pynum::float;
 use crate::{Editor, Outcome, ViewKind};
 
@@ -735,7 +735,7 @@ impl Editor {
                 view,
                 sides,
             } => {
-                let rec = drag_volume(before, *sides, p, view.axes(), self.snap_step());
+                let rec = drag_volume(before, *sides, p, *view, self.snap_step());
                 self.edit_thing(*thing, |r| *r = rec);
             }
             Held::Wire {
@@ -924,10 +924,10 @@ impl Editor {
         let sides = if (src[i1] - p[0]).abs().max((src[i2] - p[1]).abs()) <= 9.0 * px {
             None
         } else {
-            let (lo, hi) = light_volume_box(pos.into(), props);
-            let (lo, hi) = ([lo[i1], lo[i2]], [hi[i1], hi[i2]]);
+            let rect = VolumeRect::new(pos.into(), props, view);
+            let (lo, hi, p) = (rect.lo, rect.hi, rect.within(p));
             let mut best: Option<(f64, (i8, i8))> = None;
-            for key in VOLUME_HANDLES {
+            for key in VOLUME_HANDLES.into_iter().filter(|k| rect.own || k.0 == 0) {
                 let q = handle_point(key, lo, hi);
                 let d = (p[0] - q[0]).abs().max((p[1] - q[1]).abs());
                 if d <= 10.0 * px && best.is_none_or(|b| d < b.0) {
@@ -1079,9 +1079,10 @@ fn drag_volume(
     before: &Map,
     sides: Option<(i8, i8)>,
     p: [f64; 2],
-    (i1, i2): (usize, usize),
+    view: ViewKind,
     grid: f64,
 ) -> Map {
+    let (i1, i2) = view.axes();
     let mut rec = before.clone();
     let empty = Map::new();
     let props = before
@@ -1106,12 +1107,21 @@ fn drag_volume(
     match sides {
         None => (offset[i1], offset[i2]) = (snap(p[0]) - centre[i1], snap(p[1]) - centre[i2]),
         Some(s) => {
-            for (k, side, to) in [(i1, s.0, p[0]), (i2, s.1, p[1])] {
+            // One that is turned: along its own sides, by steps of the grid
+            // from its middle.
+            let rect = VolumeRect::new(centre, props, view);
+            let (p, from) = match rect.turned() {
+                true => (rect.within(p), [centre[i1], centre[i2]]),
+                false => (p, [0.0; 2]),
+            };
+            for (k, side, to, from) in [(i1, s.0, p[0], from[0]), (i2, s.1, p[1], from[1])] {
                 if side != 0 {
-                    slide(&mut lo[k], &mut hi[k], side, snap(to), VOLUME_MIN);
+                    let to = from + snap(to - from);
+                    slide(&mut lo[k], &mut hi[k], side, to, VOLUME_MIN);
                 }
             }
             pos = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
+            [pos[i1], pos[i2]] = rect.in_view([pos[i1], pos[i2]]);
             size = std::array::from_fn(|k| hi[k] - lo[k]);
             offset = std::array::from_fn(|k| source[k] - pos[k]);
         }

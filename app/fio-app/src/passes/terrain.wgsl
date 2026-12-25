@@ -339,7 +339,7 @@ fn terrain_lamps(steps: f32, cell: vec4<u32>, wp: vec3<f32>, n: vec3<f32>, cooki
         var to = light_from(k, wp);
         var colour = b.rgb * cookie_tint(k, wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
-            let off = abs(wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fall = inside.x * inside.y * inside.z;
@@ -558,7 +558,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
         var radiance: vec3<f32>;
         var dir: vec3<f32>;
         if (shape.w > 0.0) {
-            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, i.wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fade = inside.x * inside.y * inside.z;

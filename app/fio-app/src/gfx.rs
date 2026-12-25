@@ -84,7 +84,8 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 // Six rows a light (`gpu_light_row`): the four of `scene::LightRow`, then
 // derived once when the lights change: the box's half size floored at 1
 // and the radius squared; Advanced's radiance factor and whether it is
-// constant (a volume's level is: it is lit from a point 0.001 away).
+// constant (a volume's level is: it is lit from a point 0.001 away). A
+// volume's fourth row starts with the cosine and sine its box is turned by.
 struct Lights { l: array<vec4<f32>, 768> };
 @group(2) @binding(0) var<uniform> lights: Lights;
 // The light grid (`fio_app::lightgrid`): world-space cells, four words
@@ -260,6 +261,13 @@ fn caustic_tint(k: i32, wp: vec3<f32>) -> vec3<f32> {
 fn light_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
     if (lights.l[6 * k + 2].w < 0.0) { return caustic_from(k, wp); }
     return lights.l[6 * k].xyz - wp;
+}
+// How far `wp` is from the middle of volume `k`'s box along each of its own
+// sides (x across, y up, z deep): the box may be turned (`gpu_light_row`).
+fn volume_off(k: i32, wp: vec3<f32>) -> vec3<f32> {
+    let d = wp - lights.l[6 * k + 2].xyz;
+    let turn = lights.l[6 * k + 3].xy;
+    return abs(vec3<f32>(d.x * turn.x - d.z * turn.y, d.y, d.x * turn.y + d.z * turn.x));
 }
 // How much of light `k` a Spotlight's cone lets through to `wp` (all of it for
 // any other light): `scene::spot_of` holds its way and its edge.
@@ -533,7 +541,7 @@ fn shade_classic(i: VO) -> vec4<f32> {
             // source with no fall-off, as bright as the fragment's place
             // in its box makes it (VOLUME_EDGE 16 past its faces). Its
             // place first: where it is dark the light adds nothing.
-            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, i.wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fall = inside.x * inside.y * inside.z;
@@ -859,7 +867,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
             // is constant, in `lin`), its fade taken to 1 / 2.2 first so
             // the decoded fade is the box fade itself
             // (shaders.VOLUME_LINEAR_GLSL).
-            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, i.wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fade = inside.x * inside.y * inside.z;
@@ -966,6 +974,8 @@ fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool) -> String {
 /// the radius squared (as the shader would round them); Advanced's decoded
 /// colour times POINT_LIGHT_GAIN, and for a volume also its constant level
 /// `(intensity * (1 - 0.001 / radius)^2)^2.2` (it is lit from 0.001 away).
+/// A volume's box is turned by the cosine and sine that take the place of its
+/// half size (1 and 0: as the world stands, and then nothing is rounded).
 ///
 /// `size`: how big its source is (0: a point).
 pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
@@ -979,6 +989,8 @@ pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
     if r[15] > 0.0 {
         let att = 1.0 - 0.001 / r[7];
         gain *= (r[3] * att * att).max(0.0).powf(2.2);
+        [o[12], o[13]] = fio_app::lightgrid::turn_of(r);
+        o[11] = 0.0;
     }
     for a in 0..3 {
         o[20 + a] = r[4 + a].max(0.0).powf(2.2) * gain;
@@ -5332,7 +5344,49 @@ mod mesh_table_test;
 
 #[cfg(test)]
 mod tests {
-    use super::Camera;
+    use super::{gpu_light_row, Camera};
+
+    /// A light volume's GPU row says how its box is turned, and no more of
+    /// one that is not: the shaders then find the same place to the bit.
+    #[test]
+    fn a_volumes_row_turns_its_box() {
+        let mut row = [
+            0.0, 90.0, 0.0, 1.0, 1.0, 1.0, 1.0, 400.0, 10.0, 20.0, 30.0, 0.0, 300.0, 100.0, 40.0,
+            2.0,
+        ];
+        // `volume_off`, as the shaders have it.
+        let off = |o: &[f32; 24], p: [f32; 3]| {
+            let d = [0, 1, 2].map(|k| p[k] - o[8 + k]);
+            let (c, s) = (o[12], o[13]);
+            [d[0] * c - d[2] * s, d[1], d[0] * s + d[2] * c].map(f32::abs)
+        };
+        let straight = gpu_light_row(&row, 0.0);
+        assert_eq!(straight[11..14], [0.0, 1.0, 0.0]);
+        let p = [-123.456, 77.7, 0.1];
+        assert_eq!(
+            off(&straight, p),
+            [0, 1, 2].map(|k| (p[k] - row[8 + k]).abs())
+        );
+        row[11] = (35f32.to_radians() / 2.0).tan();
+        let turned = gpu_light_row(&row, 0.0);
+        assert_eq!(turned[11], 0.0, "no cookie");
+        assert_eq!(turned[16..20], straight[16..20]);
+        let (s, c) = 35f32.to_radians().sin_cos();
+        // 200 along it and 30 across.
+        let p = [
+            10.0 + 200.0 * c + 30.0 * s,
+            25.0,
+            30.0 - 200.0 * s + 30.0 * c,
+        ];
+        let at = off(&turned, p);
+        assert!(
+            (0..3).all(|k| (at[k] - [200.0, 5.0, 30.0][k]).abs() < 1e-3),
+            "{at:?}"
+        );
+        // A lamp keeps its cookie and its way.
+        (row[15], row[11], row[12]) = (0.0, 2.25, 0.5);
+        assert_eq!(gpu_light_row(&row, 0.0)[..16], row);
+    }
 
     /// A cut view's depth gives back the distance it was drawn at, all over
     /// the view (blood, scorches and explosions in a mirror or a portal).

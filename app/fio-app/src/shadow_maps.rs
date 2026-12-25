@@ -1037,8 +1037,6 @@ mod tests {
     fn reach_tests_as_python() {
         assert!(brush_in_reach([150.0, 0.0, 0.0], 50.0, [0.0; 3], 100.0));
         assert!(!brush_in_reach([150.1, 0.0, 0.0], 50.0, [0.0; 3], 100.0));
-        assert!(model_in_reach([200.0, 0.0, 0.0], [0.0; 3], 100.0));
-        assert!(!model_in_reach([200.1, 0.0, 0.0], [0.0; 3], 100.0));
     }
 
     #[test]

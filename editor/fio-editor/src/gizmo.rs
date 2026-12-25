@@ -8,7 +8,7 @@
 //! but for the trackball, whose turns follow one another.
 
 use fio_entities::prop::{is_physics_prop, scaled_mass, STANDARD_MASS};
-use fio_geometry::brush::{fit_brush_to_bounds, rotate_brush, translate_brush, brush_has_geometry};
+use fio_geometry::brush::{brush_has_geometry, fit_brush_to_bounds, rotate_brush, translate_brush};
 use fio_geometry::kernel::rotation_matrix_rows;
 use fio_json::{Map, Value};
 use fio_math::{det, DVec3};
@@ -16,7 +16,7 @@ use fio_world::ObjectRef;
 
 use crate::component::{self, ComponentDrag, ComponentMode};
 use crate::handles::Held;
-use crate::pick::light_volume_box;
+use crate::pick::{light_volume_bounds, light_volume_box};
 use crate::pynum::{self, float};
 use crate::rotate::rotate_step_for_grid;
 use crate::Editor;
@@ -35,7 +35,11 @@ const PLANE_FAR: f64 = 0.48;
 const FADE_START: f64 = 0.12;
 const FADE_FULL: f64 = 0.32;
 
-pub const AXES: [DVec3; 3] = [DVec3::from_array([1.0, 0.0, 0.0]), DVec3::from_array([0.0, 1.0, 0.0]), DVec3::from_array([0.0, 0.0, 1.0])];
+pub const AXES: [DVec3; 3] = [
+    DVec3::from_array([1.0, 0.0, 0.0]),
+    DVec3::from_array([0.0, 1.0, 0.0]),
+    DVec3::from_array([0.0, 0.0, 1.0]),
+];
 const AXIS_NAMES: [&str; 3] = ["X", "Y", "Z"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -175,10 +179,14 @@ pub fn layout(mode: GizmoMode, centre: DVec3, cam: &Camera) -> Option<Layout> {
         rings: Default::default(),
     };
     for (i, axis) in AXES.into_iter().enumerate() {
-        let (Some(tip), Some(start)) = (cam.project(centre + axis * radius), cam.project(centre + axis * radius * SHAFT_START)) else {
+        let (Some(tip), Some(start)) = (
+            cam.project(centre + axis * radius),
+            cam.project(centre + axis * radius * SHAFT_START),
+        ) else {
             continue;
         };
-        let alpha = ((dist(tip, centre_px) / RADIUS_PX - FADE_START) / (FADE_FULL - FADE_START)).clamp(0.0, 1.0);
+        let alpha = ((dist(tip, centre_px) / RADIUS_PX - FADE_START) / (FADE_FULL - FADE_START))
+            .clamp(0.0, 1.0);
         out.axes[i] = Some(AxisPx { start, tip, alpha });
     }
     for normal in 0..3 {
@@ -194,13 +202,22 @@ pub fn layout(mode: GizmoMode, centre: DVec3, cam: &Camera) -> Option<Layout> {
             continue;
         }
         let at = |s: f64, t: f64| cam.project(centre + (AXES[a] * s + AXES[b] * t) * radius);
-        let (Some(p), Some(q), Some(r), Some(s)) =
-            (at(PLANE_NEAR, PLANE_NEAR), at(PLANE_FAR, PLANE_NEAR), at(PLANE_FAR, PLANE_FAR), at(PLANE_NEAR, PLANE_FAR))
-        else {
+        let (Some(p), Some(q), Some(r), Some(s)) = (
+            at(PLANE_NEAR, PLANE_NEAR),
+            at(PLANE_FAR, PLANE_NEAR),
+            at(PLANE_FAR, PLANE_FAR),
+            at(PLANE_NEAR, PLANE_FAR),
+        ) else {
             continue;
         };
         let corners = [p, q, r, s];
-        let area = (0..4).map(|i| corners[i][0] * corners[(i + 1) % 4][1] - corners[(i + 1) % 4][0] * corners[i][1]).sum::<f64>().abs() * 0.5;
+        let area = (0..4)
+            .map(|i| {
+                corners[i][0] * corners[(i + 1) % 4][1] - corners[(i + 1) % 4][0] * corners[i][1]
+            })
+            .sum::<f64>()
+            .abs()
+            * 0.5;
         // Seen edge-on a square is a sliver: not drawn, not grabbed.
         let side = (PLANE_FAR - PLANE_NEAR) * RADIUS_PX;
         if area > 0.2 * side * side {
@@ -251,7 +268,10 @@ pub fn hit_test(lay: &Layout, p: [f64; 2]) -> Option<GizmoHandle> {
             offer(H::ScaleUniform, (r - VIEW_RING * RADIUS_PX).abs());
             for i in 0..3 {
                 if let Some(a) = shown(i) {
-                    offer(H::ScaleAxis(i), seg(p, a.start, a.tip).min((dist(p, a.tip) - 6.0).max(0.0)));
+                    offer(
+                        H::ScaleAxis(i),
+                        seg(p, a.start, a.tip).min((dist(p, a.tip) - 6.0).max(0.0)),
+                    );
                 }
             }
             for n in 0..3 {
@@ -263,7 +283,11 @@ pub fn hit_test(lay: &Layout, p: [f64; 2]) -> Option<GizmoHandle> {
         GizmoMode::Rotate => {
             offer(H::RotateView, (r - VIEW_RING * RADIUS_PX).abs());
             for (i, ring) in lay.rings.iter().enumerate() {
-                let d = ring.windows(2).filter(|w| w[0].1 && w[1].1).map(|w| seg(p, w[0].0, w[1].0)).fold(f64::INFINITY, f64::min);
+                let d = ring
+                    .windows(2)
+                    .filter(|w| w[0].1 && w[1].1)
+                    .map(|w| seg(p, w[0].0, w[1].0))
+                    .fold(f64::INFINITY, f64::min);
                 offer(H::RotateAxis(i), d);
             }
             if best.is_none() && r < RADIUS_PX {
@@ -347,7 +371,10 @@ fn tidy(v: f64) -> f64 {
 /// `turn_model(rotation, axis, angle)`: a model's angles after a turn about
 /// a world axis.
 pub fn turn_model(rotation: [f64; 3], axis: DVec3, angle: f64) -> [f64; 3] {
-    let m = mul(&rotation_matrix_rows(axis.normalize_or_zero(), angle.to_radians()), &model_matrix(rotation));
+    let m = mul(
+        &rotation_matrix_rows(axis.normalize_or_zero(), angle.to_radians()),
+        &model_matrix(rotation),
+    );
     let sp = (-m[1][2]).clamp(-1.0, 1.0);
     let (yaw, roll) = if sp.abs() < 1.0 - 1e-9 {
         (det::atan2(m[0][2], m[2][2]), det::atan2(m[1][0], m[1][1]))
@@ -375,12 +402,28 @@ pub fn local_scale_factors(rotation: [f64; 3], f: [f64; 3]) -> [f64; 3] {
 
 #[derive(Clone, Debug)]
 enum Way {
-    Axis { t0: f64 },
-    Plane { p0: DVec3, normal: DVec3 },
+    Axis {
+        t0: f64,
+    },
+    Plane {
+        p0: DVec3,
+        normal: DVec3,
+    },
     /// Rotate about `axis`; `raw` degrees unsnapped.
-    Turn { axis: DVec3, raw: f64, by: TurnBy },
-    Ball { total: f64 },
-    Scale { d0: f64, along: Option<[f64; 2]>, extent: [f64; 3], on_grid: bool },
+    Turn {
+        axis: DVec3,
+        raw: f64,
+        by: TurnBy,
+    },
+    Ball {
+        total: f64,
+    },
+    Scale {
+        d0: f64,
+        along: Option<[f64; 2]>,
+        extent: [f64; 3],
+        on_grid: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -432,7 +475,9 @@ fn arr3(v: Option<&Value>) -> Option<[f64; 3]> {
 
 /// `%g` of a value already rounded.
 fn g(v: f64) -> String {
-    fio_geometry::py::py_str(&Value::Float(v)).trim_end_matches(".0").to_string()
+    fio_geometry::py::py_str(&Value::Float(v))
+        .trim_end_matches(".0")
+        .to_string()
 }
 
 fn props(rec: &Map) -> Option<&Map> {
@@ -455,7 +500,10 @@ fn moved(rec: &mut Map, d: DVec3, brush: bool) {
     }
     if let Some(Value::Array(p)) = rec.get_mut("pos") {
         for k in 0..3.min(p.len()) {
-            p[k] = pynum::add(&Value::Float(float(&p[k]).unwrap_or(0.0)), &Value::Float(d[k]));
+            p[k] = pynum::add(
+                &Value::Float(float(&p[k]).unwrap_or(0.0)),
+                &Value::Float(d[k]),
+            );
         }
     }
 }
@@ -471,21 +519,55 @@ pub(crate) fn turned(rec: &mut Map, angle: f64, axis: DVec3, pivot: DVec3, brush
         let q = fio_geometry::rotate_point(DVec3::from_array(p), angle, axis, pivot);
         rec.insert("pos", Value::vec3(q.to_array()));
     }
+    let volume = is_volume(rec);
     let Some(p) = props_mut(rec) else { return };
-    if text(p, "model_path").is_some() && p.contains_key("rotation") {
+    if volume {
+        // Its box, by the yaw alone, and where its light comes from.
+        if axis.y.abs() > 0.999 {
+            let r = arr3(p.get("rotation")).unwrap_or([0.0; 3]);
+            let yaw = r[1] + if axis.y > 0.0 { angle } else { -angle };
+            p.insert(
+                "rotation",
+                Value::vec3([
+                    r[0],
+                    fio_geometry::py::py_round(yaw.rem_euclid(360.0), 6),
+                    r[2],
+                ]),
+            );
+            if let Some(from) = arr3(p.get("source_offset")).filter(|v| *v != [0.0; 3]) {
+                let to =
+                    fio_geometry::rotate_point(DVec3::from_array(from), angle, axis, DVec3::ZERO);
+                p.insert("source_offset", Value::vec3(to.to_array()));
+            }
+        }
+    } else if text(p, "model_path").is_some() && p.contains_key("rotation") {
         let r = turn_model(arr3(p.get("rotation")).unwrap_or([0.0; 3]), axis, angle);
         p.insert("rotation", Value::vec3(r));
     } else if text(p, "type") != Some("portal") && p.contains_key("angle") && axis.y.abs() > 0.999 {
         let h = p.get("angle").and_then(float).unwrap_or(0.0);
         let a = if axis.y > 0.0 { angle } else { -angle };
-        p.insert("angle", Value::Float(fio_geometry::py::py_round((h + a).rem_euclid(360.0), 6)));
+        p.insert(
+            "angle",
+            Value::Float(fio_geometry::py::py_round((h + a).rem_euclid(360.0), 6)),
+        );
     }
+}
+
+fn is_volume(rec: &Map) -> bool {
+    rec.get("type").and_then(Value::as_str) == Some("light_volume")
+        || props(rec)
+            .and_then(|p| text(p, "type"))
+            .is_some_and(|t| t.replace('_', "").eq_ignore_ascii_case("lightvolume"))
 }
 
 /// `_apply_scale` on a record.
 fn scaled(rec: &mut Map, before: &Map, f: [f64; 3], pivot: DVec3, brush: bool) {
-    let Some(pos) = arr3(before.get("pos")) else { return };
-    let about = |v: [f64; 3]| DVec3::from_array(std::array::from_fn(|k| pivot[k] + (v[k] - pivot[k]) * f[k]));
+    let Some(pos) = arr3(before.get("pos")) else {
+        return;
+    };
+    let about = |v: [f64; 3]| {
+        DVec3::from_array(std::array::from_fn(|k| pivot[k] + (v[k] - pivot[k]) * f[k]))
+    };
     if brush {
         let size = arr3(before.get("size")).unwrap_or([64.0; 3]);
         let lo = std::array::from_fn(|k| pos[k] - size[k] / 2.0);
@@ -501,15 +583,22 @@ fn scaled(rec: &mut Map, before: &Map, f: [f64; 3], pivot: DVec3, brush: bool) {
         return;
     }
     rec.insert("pos", Value::vec3(about(pos).to_array()));
-    let volume = before.get("type").and_then(Value::as_str) == Some("light_volume")
-        || props(before).and_then(|p| text(p, "type")).is_some_and(|t| t.replace('_', "").eq_ignore_ascii_case("lightvolume"));
+    let volume = is_volume(before);
     let Some(p) = props_mut(rec) else { return };
     if volume {
         let (lo, hi) = light_volume_box(pos, p);
-        p.insert("volume_size", Value::vec3(std::array::from_fn(|k| (hi[k] - lo[k]).mul_add(f[k], 0.0).max(8.0))));
+        let f = local_scale_factors([0.0, arr3(p.get("rotation")).map_or(0.0, |r| r[1]), 0.0], f);
+        p.insert(
+            "volume_size",
+            Value::vec3(std::array::from_fn(|k| {
+                (hi[k] - lo[k]).mul_add(f[k], 0.0).max(8.0)
+            })),
+        );
         return;
     }
-    let Some(was) = p.get("scale").cloned().filter(|v| !v.is_null()) else { return };
+    let Some(was) = p.get("scale").cloned().filter(|v| !v.is_null()) else {
+        return;
+    };
     if text(p, "model_path").is_none() {
         return;
     }
@@ -529,7 +618,10 @@ fn scaled(rec: &mut Map, before: &Map, f: [f64; 3], pivot: DVec3, brush: bool) {
         }
     };
     if is_physics_prop(p) {
-        let mass = p.get("mass").cloned().unwrap_or(Value::Float(STANDARD_MASS));
+        let mass = p
+            .get("mass")
+            .cloned()
+            .unwrap_or(Value::Float(STANDARD_MASS));
         p.insert("mass", scaled_mass(&mass, Some(&was), Some(&to)));
     }
     p.insert("scale", to);
@@ -574,28 +666,56 @@ impl Editor {
 
     /// The left button went down at `at`: whether the gizmo took it.
     pub fn press_gizmo(&mut self, cam: &Camera, at: [f64; 2]) -> bool {
-        let Some(centre) = self.gizmo_centre() else { return false };
-        let Some(lay) = layout(self.gizmo_mode(), centre, cam) else { return false };
-        let Some(handle) = hit_test(&lay, at) else { return false };
-        let Some(drag) = self.start_gizmo(handle, &lay, cam, at) else { return false };
+        let Some(centre) = self.gizmo_centre() else {
+            return false;
+        };
+        let Some(lay) = layout(self.gizmo_mode(), centre, cam) else {
+            return false;
+        };
+        let Some(handle) = hit_test(&lay, at) else {
+            return false;
+        };
+        let Some(drag) = self.start_gizmo(handle, &lay, cam, at) else {
+            return false;
+        };
         self.begin(match handle {
             GizmoHandle::MoveAxis(_) | GizmoHandle::MovePlane(_) | GizmoHandle::MoveView => "Move",
-            GizmoHandle::RotateAxis(_) | GizmoHandle::RotateView | GizmoHandle::Trackball => "Rotate",
+            GizmoHandle::RotateAxis(_) | GizmoHandle::RotateView | GizmoHandle::Trackball => {
+                "Rotate"
+            }
             _ => "Scale",
         });
         self.manip.held = Some(Held::Gizmo(Box::new(drag)));
         true
     }
 
-    fn start_gizmo(&self, handle: GizmoHandle, lay: &Layout, cam: &Camera, at: [f64; 2]) -> Option<GizmoDrag> {
+    fn start_gizmo(
+        &self,
+        handle: GizmoHandle,
+        lay: &Layout,
+        cam: &Camera,
+        at: [f64; 2],
+    ) -> Option<GizmoDrag> {
         use GizmoHandle as H;
         let (o, d) = cam.ray(at);
         let centre = lay.centre;
         let (component, group) = if self.manip.mode != ComponentMode::Object {
-            (Some(self.component_drag(&self.manip.components, false)?), Vec::new())
+            (
+                Some(self.component_drag(&self.manip.components, false)?),
+                Vec::new(),
+            )
         } else {
-            let chosen: Vec<ObjectRef> = self.selection.iter().copied().filter(|o| !self.is_locked(*o)).collect();
-            let group: Vec<_> = self.movable(&chosen).into_iter().filter_map(|o| Some((o, self.record_of(o)?))).collect();
+            let chosen: Vec<ObjectRef> = self
+                .selection
+                .iter()
+                .copied()
+                .filter(|o| !self.is_locked(*o))
+                .collect();
+            let group: Vec<_> = self
+                .movable(&chosen)
+                .into_iter()
+                .filter_map(|o| Some((o, self.record_of(o)?)))
+                .collect();
             if group.is_empty() {
                 return None;
             }
@@ -605,9 +725,17 @@ impl Editor {
         let mut axis = DVec3::ZERO;
         let mut start_vec = DVec3::ZERO;
         let way = match handle {
-            H::MoveAxis(i) => Way::Axis { t0: ray_axis_param(o, d, centre, AXES[i])? },
-            H::MovePlane(i) => Way::Plane { p0: ray_plane(o, d, centre, AXES[i])?, normal: AXES[i] },
-            H::MoveView => Way::Plane { p0: ray_plane(o, d, centre, lay.to_camera)?, normal: lay.to_camera },
+            H::MoveAxis(i) => Way::Axis {
+                t0: ray_axis_param(o, d, centre, AXES[i])?,
+            },
+            H::MovePlane(i) => Way::Plane {
+                p0: ray_plane(o, d, centre, AXES[i])?,
+                normal: AXES[i],
+            },
+            H::MoveView => Way::Plane {
+                p0: ray_plane(o, d, centre, lay.to_camera)?,
+                normal: lay.to_camera,
+            },
             H::RotateAxis(i) => {
                 axis = AXES[i];
                 let by = if lay.to_camera.dot(axis).abs() > 0.3 {
@@ -623,26 +751,39 @@ impl Editor {
                     };
                     let mut near = f64::INFINITY;
                     for r in (0..96).map(ring) {
-                        let Some(px) = cam.project(centre + r) else { continue };
+                        let Some(px) = cam.project(centre + r) else {
+                            continue;
+                        };
                         if dist(px, at) < near {
                             near = dist(px, at);
                             start_vec = r;
                         }
                     }
                     let along = axis.cross(start_vec).normalize_or_zero() * lay.radius * 0.1;
-                    let (p, q) = (cam.project(centre + start_vec)?, cam.project(centre + start_vec + along)?);
+                    let (p, q) = (
+                        cam.project(centre + start_vec)?,
+                        cam.project(centre + start_vec + along)?,
+                    );
                     let n = dist(p, q);
                     if n < 1e-6 {
                         return None;
                     }
-                    TurnBy::Tangent { px: [(q[0] - p[0]) / n, (q[1] - p[1]) / n] }
+                    TurnBy::Tangent {
+                        px: [(q[0] - p[0]) / n, (q[1] - p[1]) / n],
+                    }
                 };
                 Way::Turn { axis, raw: 0.0, by }
             }
             H::RotateView => {
                 axis = lay.to_camera;
                 let [x, y] = from(at);
-                Way::Turn { axis, raw: 0.0, by: TurnBy::Screen { prev: det::atan2(-y, x) } }
+                Way::Turn {
+                    axis,
+                    raw: 0.0,
+                    by: TurnBy::Screen {
+                        prev: det::atan2(-y, x),
+                    },
+                }
             }
             H::Trackball => Way::Ball { total: 0.0 },
             H::ScaleAxis(_) | H::ScalePlane(_) | H::ScaleUniform => {
@@ -655,12 +796,18 @@ impl Editor {
                     }
                     _ => None,
                 };
-                let d0 = along.map_or_else(|| det::hypot(p[0], p[1]), |a| p[0] * a[0] + p[1] * a[1]);
+                let d0 =
+                    along.map_or_else(|| det::hypot(p[0], p[1]), |a| p[0] * a[0] + p[1] * a[1]);
                 if d0.abs() < 4.0 {
                     return None;
                 }
                 let (extent, on_grid) = extent_of(&group);
-                Way::Scale { d0, along, extent, on_grid }
+                Way::Scale {
+                    d0,
+                    along,
+                    extent,
+                    on_grid,
+                }
             }
         };
         Some(GizmoDrag {
@@ -683,7 +830,9 @@ impl Editor {
 
     /// The cursor is at `at`; `ctrl` turns grid snap the other way.
     pub fn drag_gizmo(&mut self, cam: &Camera, at: [f64; 2], ctrl: bool) {
-        let Some(Held::Gizmo(mut held)) = self.manip.held.take() else { return };
+        let Some(Held::Gizmo(mut held)) = self.manip.held.take() else {
+            return;
+        };
         self.gizmo_to(&mut held, cam, at, self.grid.snap != ctrl);
         held.last = at;
         self.manip.held = Some(Held::Gizmo(held));
@@ -714,11 +863,15 @@ impl Editor {
             Way::Axis { .. } | Way::Plane { .. } => {
                 let delta = match (&g.way, g.handle) {
                     (Way::Axis { t0 }, H::MoveAxis(i)) => {
-                        let Some(t) = ray_axis_param(o, d, centre, AXES[i]) else { return };
+                        let Some(t) = ray_axis_param(o, d, centre, AXES[i]) else {
+                            return;
+                        };
                         AXES[i] * snap(t - t0, step)
                     }
                     (Way::Plane { p0, normal }, h) => {
-                        let Some(p) = ray_plane(o, d, centre, *normal) else { return };
+                        let Some(p) = ray_plane(o, d, centre, *normal) else {
+                            return;
+                        };
                         let mut v = (p - *p0).to_array();
                         if let H::MovePlane(i) = h {
                             v[i] = 0.0;
@@ -740,9 +893,22 @@ impl Editor {
                 }
                 let parts: Vec<String> = (0..3)
                     .filter(|&k| g.moved[k].abs() > 1e-9)
-                    .map(|k| format!("{} {}", AXIS_NAMES[k], crate::gizmo::g(fio_geometry::py::py_round(g.moved[k], 3))))
+                    .map(|k| {
+                        format!(
+                            "{} {}",
+                            AXIS_NAMES[k],
+                            crate::gizmo::g(fio_geometry::py::py_round(g.moved[k], 3))
+                        )
+                    })
                     .collect();
-                g.readout = format!("Move   {}", if parts.is_empty() { "0".into() } else { parts.join("   ") });
+                g.readout = format!(
+                    "Move   {}",
+                    if parts.is_empty() {
+                        "0".into()
+                    } else {
+                        parts.join("   ")
+                    }
+                );
             }
             Way::Ball { total } => {
                 let (dx, dy) = (at[0] - g.last[0], at[1] - g.last[1]);
@@ -756,8 +922,12 @@ impl Editor {
                 g.readout = format!("Rotate   trackball  {total:.0}°");
                 for (o, _) in &g.group {
                     match *o {
-                        ObjectRef::Brush(h) => self.edit_brush(h, |r| turned(r, angle, axis, centre, true)),
-                        ObjectRef::Thing(h) => self.edit_thing(h, |r| turned(r, angle, axis, centre, false)),
+                        ObjectRef::Brush(h) => {
+                            self.edit_brush(h, |r| turned(r, angle, axis, centre, true))
+                        }
+                        ObjectRef::Thing(h) => {
+                            self.edit_thing(h, |r| turned(r, angle, axis, centre, false))
+                        }
                     };
                 }
             }
@@ -783,7 +953,14 @@ impl Editor {
                         *prev = a;
                     }
                 }
-                let total = snap(*raw, if snap_on { rotate_step_for_grid(self.grid.size) } else { 0.0 });
+                let total = snap(
+                    *raw,
+                    if snap_on {
+                        rotate_step_for_grid(self.grid.size)
+                    } else {
+                        0.0
+                    },
+                );
                 if (total - g.turned).abs() > 1e-9 {
                     g.turned = total;
                     if total == 0.0 {
@@ -792,12 +969,25 @@ impl Editor {
                         self.regroup(g, |r, _, b| turned(r, total, axis, centre, b));
                     }
                 }
-                let about = if let H::RotateAxis(i) = g.handle { AXIS_NAMES[i] } else { "view" };
-                g.readout = format!("Rotate   {}°   about {about}", crate::gizmo::g(fio_geometry::py::py_round(g.turned, 2)));
+                let about = if let H::RotateAxis(i) = g.handle {
+                    AXIS_NAMES[i]
+                } else {
+                    "view"
+                };
+                g.readout = format!(
+                    "Rotate   {}°   about {about}",
+                    crate::gizmo::g(fio_geometry::py::py_round(g.turned, 2))
+                );
             }
-            Way::Scale { d0, along, extent, on_grid } => {
+            Way::Scale {
+                d0,
+                along,
+                extent,
+                on_grid,
+            } => {
                 let p = [at[0] - g.centre_px[0], at[1] - g.centre_px[1]];
-                let to = along.map_or_else(|| det::hypot(p[0], p[1]), |a| p[0] * a[0] + p[1] * a[1]);
+                let to =
+                    along.map_or_else(|| det::hypot(p[0], p[1]), |a| p[0] * a[0] + p[1] * a[1]);
                 let f = (to / *d0).max(0.01);
                 let axes: Vec<usize> = match g.handle {
                     H::ScaleAxis(i) => vec![i],
@@ -827,7 +1017,10 @@ impl Editor {
                 g.readout = if g.handle == H::ScaleUniform && same {
                     format!("Scale   ×{:.2}", factors[0])
                 } else {
-                    let parts: Vec<String> = axes.iter().map(|&k| format!("{} ×{:.2}", AXIS_NAMES[k], factors[k])).collect();
+                    let parts: Vec<String> = axes
+                        .iter()
+                        .map(|&k| format!("{} ×{:.2}", AXIS_NAMES[k], factors[k]))
+                        .collect();
                     format!("Scale   {}", parts.join("   "))
                 };
             }
@@ -848,15 +1041,22 @@ fn extent_of(group: &[(ObjectRef, Map)]) -> ([f64; 3], bool) {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut on_grid = false;
     for (o, rec) in group {
-        let Some(pos) = arr3(rec.get("pos")) else { continue };
-        let volume = props(rec).filter(|p| text(p, "type").is_some_and(|t| t.replace('_', "").eq_ignore_ascii_case("lightvolume")));
+        let Some(pos) = arr3(rec.get("pos")) else {
+            continue;
+        };
+        let volume = props(rec).filter(|p| {
+            text(p, "type").is_some_and(|t| t.replace('_', "").eq_ignore_ascii_case("lightvolume"))
+        });
         let (a, b) = if let ObjectRef::Brush(_) = o {
             let s = arr3(rec.get("size")).unwrap_or([64.0; 3]);
             on_grid = true;
-            (std::array::from_fn(|k| pos[k] - s[k] / 2.0), std::array::from_fn(|k| pos[k] + s[k] / 2.0))
+            (
+                std::array::from_fn(|k| pos[k] - s[k] / 2.0),
+                std::array::from_fn(|k| pos[k] + s[k] / 2.0),
+            )
         } else if let Some(p) = volume {
             on_grid = true;
-            light_volume_box(pos, p)
+            light_volume_bounds(pos, p)
         } else {
             (pos, pos)
         };

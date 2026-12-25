@@ -2020,11 +2020,20 @@ pub const FOG: &[Field] = &[Field::Group {
 }];
 
 /// `_create_appearance_tab`.
-pub const APPEARANCE: &[Field] = &[Field::BrushColour {
-    label: "Brush Colour",
-    reset: true,
-    tip: "",
-}];
+pub const APPEARANCE: &[Field] = &[
+    Field::BrushColour {
+        label: "Brush Colour",
+        reset: true,
+        tip: "",
+    },
+    Field::Check {
+        key: crate::smooth_brushes::KEY,
+        label: "Smooth Shading",
+        default: false,
+        invert: false,
+        tip: "Light its flat faces as one rounded surface, together with the\nsmooth brushes it touches. Its shape stays as it is.",
+    },
+];
 
 // ---------------------------------------------------------------------------
 // Entities' groups (`_build_*_group`), under their Properties rows
@@ -3810,6 +3819,16 @@ pub const EFFECT: &[Field] = &[
             default: true,
             invert: false,
             tip: "The air over and around the fireball shimmers, bending what is seen through it, and settles as the fireball burns out.",
+        }],
+    },
+    Field::When {
+        cond: kind("particles"),
+        fields: &[Field::Check {
+            key: "heat_haze",
+            label: "Heat haze",
+            default: false,
+            invert: false,
+            tip: "Hot air rises from here and shimmers, bending what is seen through it: Width across, a little over one and a half times Height tall. With the Emitter at NONE there is only the hot air.",
         }],
     },
     Field::When {

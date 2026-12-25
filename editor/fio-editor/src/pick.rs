@@ -463,6 +463,94 @@ pub fn light_volume_box(pos: [f64; 3], props: &fio_json::Map) -> ([f64; 3], [f64
     )
 }
 
+/// The cosine and sine a LightVolume's box is turned by about the vertical
+/// (its `rotation`'s yaw; Rust only).
+fn light_volume_turn(props: &fio_json::Map) -> [f64; 2] {
+    match vec3_prop(props, "rotation", [0.0; 3])[1] % 360.0 {
+        0.0 => [1.0, 0.0],
+        yaw => {
+            let (s, c) = fio_math::det::sin_cos(yaw.to_radians());
+            [c, s]
+        }
+    }
+}
+
+/// A place about a LightVolume's middle, given along its box's own sides, in
+/// the world.
+pub fn light_volume_place(p: [f64; 3], props: &fio_json::Map) -> [f64; 3] {
+    let [c, s] = light_volume_turn(props);
+    [p[0] * c + p[2] * s, p[1], p[2] * c - p[0] * s]
+}
+
+/// The world box round a LightVolume: its own, unless that is turned.
+pub fn light_volume_bounds(pos: [f64; 3], props: &fio_json::Map) -> ([f64; 3], [f64; 3]) {
+    let [c, s] = light_volume_turn(props).map(f64::abs);
+    let (lo, hi) = light_volume_box(pos, props);
+    if s == 0.0 {
+        return (lo, hi);
+    }
+    let h: [f64; 3] = std::array::from_fn(|k| (hi[k] - lo[k]) / 2.0);
+    let h = [h[0] * c + h[2] * s, h[1], h[0] * s + h[2] * c];
+    (
+        std::array::from_fn(|k| pos[k] - h[k]),
+        std::array::from_fn(|k| pos[k] + h[k]),
+    )
+}
+
+/// A LightVolume's box as a 2D view has it: from above along its own sides,
+/// from the front or the side the world box round it.
+#[derive(Clone, Copy, Debug)]
+pub struct VolumeRect {
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+    about: [f64; 2],
+    turn: [f64; 2],
+    /// Its left and right can be moved: they are its own sides.
+    pub own: bool,
+}
+
+impl VolumeRect {
+    pub fn new(pos: [f64; 3], props: &fio_json::Map, view: ViewKind) -> VolumeRect {
+        let (i1, i2) = view.axes();
+        let turn = light_volume_turn(props);
+        let above = view == ViewKind::Top;
+        let (lo, hi) = match above {
+            true => light_volume_box(pos, props),
+            false => light_volume_bounds(pos, props),
+        };
+        VolumeRect {
+            lo: [lo[i1], lo[i2]],
+            hi: [hi[i1], hi[i2]],
+            about: [pos[i1], pos[i2]],
+            turn: if above { turn } else { [1.0, 0.0] },
+            own: above || turn[1] == 0.0,
+        }
+    }
+
+    pub fn turned(&self) -> bool {
+        self.turn[1] != 0.0
+    }
+
+    /// A point of the view, as the box has it, and one of the box, in the
+    /// view: the same unless it is turned.
+    pub fn within(&self, p: [f64; 2]) -> [f64; 2] {
+        self.spun(p, -self.turn[1])
+    }
+
+    pub fn in_view(&self, p: [f64; 2]) -> [f64; 2] {
+        self.spun(p, self.turn[1])
+    }
+
+    fn spun(&self, p: [f64; 2], s: f64) -> [f64; 2] {
+        if s == 0.0 {
+            return p;
+        }
+        let (c, a) = (self.turn[0], self.about);
+        let (x, z) = (p[0] - a[0], p[1] - a[1]);
+        [a[0] + x * c + z * s, a[1] + z * c - x * s]
+    }
+}
+
 /// `LightVolume.get_source_position()`.
 pub fn light_volume_source(pos: [f64; 3], props: &fio_json::Map) -> [f64; 3] {
     let off = vec3_prop(props, "source_offset", [0.0; 3]);
@@ -494,8 +582,8 @@ fn thing_hit_2d(
     if (src[0] - p[0]).abs() <= marker && (src[1] - p[1]).abs() <= marker {
         return true;
     }
-    let (lo, hi) = light_volume_box(q.into(), props);
-    let (u0, u1, v0, v1) = (lo[i1], hi[i1], lo[i2], hi[i2]);
+    let rect = VolumeRect::new(q.into(), props, view);
+    let ([u0, v0], [u1, v1], p) = (rect.lo, rect.hi, rect.within(p));
     let pad = LIGHT_VOLUME_PICK_PX * px;
     let within = |lo: f64, hi: f64, x: f64| lo <= x && x <= hi;
     let outer = within(u0 - pad, u1 + pad, p[0]) && within(v0 - pad, v1 + pad, p[1]);

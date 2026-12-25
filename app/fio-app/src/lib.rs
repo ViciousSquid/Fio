@@ -106,6 +106,7 @@ pub mod settings;
 pub mod shadow_maps;
 pub mod sky;
 pub mod skylight;
+pub mod smooth_brushes;
 pub mod sound;
 pub mod sprites;
 pub mod sysmon;

@@ -3,7 +3,7 @@
 //! frame. (The culling's test, `cull.rs`, may keep what is just outside a
 //! corner; a figure may not count it.) Walls are not asked about.
 
-use crate::lightgrid::{reach_of, Reach};
+use crate::lightgrid::{reach_of, Plan, Reach};
 
 type V = [f64; 3];
 
@@ -77,10 +77,30 @@ impl Seen {
             Reach::Box(lo, hi) if row[15] > 0.0 => {
                 self.meets_box(lo.map(f64::from), hi.map(f64::from))
             }
+            Reach::Turned(lo, hi, plan) => {
+                let (dy, half) = ((hi[1] - lo[1]) * 0.5, plan.half);
+                let half = [half[0], dy, half[1]].map(f64::from);
+                self.beside(&plan, lo[1] + dy)
+                    .meets_box(half.map(|h| -h), half)
+            }
             Reach::Box(..) => {
                 let at = [row[0], row[1], row[2]].map(f64::from);
                 self.meets_ball(at, f64::from(row[7].abs()))
             }
+        }
+    }
+
+    /// The same as a box at an angle has it: from its middle, along its sides.
+    fn beside(&self, plan: &Plan, y: f32) -> Seen {
+        let [c, s] = plan.turn.map(f64::from);
+        let at = [plan.at[0], y, plan.at[1]].map(f64::from);
+        let way = |v: V| [v[0] * c - v[2] * s, v[1], v[0] * s + v[2] * c];
+        let place = |p: V| way(sub(p, at));
+        Seen {
+            planes: self.planes.map(|(n, d)| (way(n), d + dot(n, at))),
+            sides: self.sides.map(|side| side.map(place)),
+            eye: place(self.eye),
+            far: self.far,
         }
     }
 
@@ -214,6 +234,18 @@ mod tests {
             ([0.0, 0.0, -500.0], [3000.0, 17.0, 17.0], true),
         ] {
             assert_eq!(s.lit_by(&volume(at, half)), lit, "{at:?} {half:?}");
+        }
+        // Turned by 45 degrees, flat along the left side or square on to it.
+        for (half, turn, lit) in [
+            ([69.0, 20.0, 20.0], 1.0, false),
+            ([72.0, 20.0, 20.0], 1.0, true),
+            ([20.0, 20.0, 69.0], -1.0, false),
+            ([20.0, 20.0, 72.0], -1.0, true),
+            ([20.0, 20.0, 300.0], 1.0, false),
+        ] {
+            let mut row = volume([-300.0, 0.0, -200.0], half);
+            row[11] = turn * (std::f32::consts::PI / 8.0).tan();
+            assert_eq!(s.lit_by(&row), lit, "{half:?} {turn}");
         }
     }
 }

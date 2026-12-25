@@ -892,6 +892,8 @@ pub struct Scene {
     pub sky: crate::sky::SkyView,
     /// Where the map's curves touch each other.
     pub seams: crate::curve_mesh::Seams,
+    /// Which corners of the brushes with Smooth Shading meet.
+    pub smooth: crate::smooth_brushes::Smooth,
     /// The glass and water brushes their own passes draw.
     pub see_through: crate::see_through::SeeThrough,
     /// The light the water casts ([`Scene::sync_caustics`]).
@@ -1012,6 +1014,7 @@ impl Scene {
             paged_seen: 0,
             collision: Default::default(),
             seams: Default::default(),
+            smooth: Default::default(),
             marks: Default::default(),
             aids: Default::default(),
             debug: Default::default(),
@@ -1403,12 +1406,14 @@ impl Scene {
         if touched.is_empty() {
             return false;
         }
-        // Curves that touch a changed one join it along other edges now.
+        // Curves that touch a changed one join it along other edges now, and
+        // smooth brushes that do are lit differently.
         let brushes = touched.iter().filter_map(|&(k, geometry)| match k {
             Key::Brush(s) if geometry => Some(s),
             _ => None,
         });
-        let joined = self.seams.update(world, brushes);
+        let mut joined = self.seams.update(world, brushes.clone());
+        joined.extend(self.smooth.update(world, brushes));
         for &s in &joined {
             if let Some(Some(it)) = self.brushes.get_mut(s as usize) {
                 it.made_of = None;
@@ -1627,11 +1632,11 @@ impl Scene {
         // from its own record (textures are looked up: all loaded above),
         // then written to the pools in row order, as the serial loop wrote
         // them: the same bytes whatever the number of cores.
+        let slots = (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot);
         self.seams.clear();
-        self.seams.update(
-            world,
-            (0..world.brushes.len()).map(|r| world.brushes.handle(r).slot),
-        );
+        self.seams.update(world, slots.clone());
+        self.smooth.clear();
+        self.smooth.update(world, slots);
         let rows: Vec<usize> = (0..world.brushes.len()).collect();
         let derived = self.derive(world, &rows);
         // Held as long as they are: no more room than there are slots.
@@ -1674,7 +1679,7 @@ impl Scene {
     /// on every core. `None`: it names a texture that is not loaded yet,
     /// which only [`Scene::update_with`] can load.
     fn derive(&self, world: &World, rows: &[usize]) -> Vec<Option<Derived>> {
-        let seams = &self.seams;
+        let (seams, smooth) = (&self.seams, &self.smooth);
         let tex = self.textures.as_ref();
         let solid = self.display == crate::brush_shapes::Display::SolidLit;
         let editing = self.editing;
@@ -1690,13 +1695,13 @@ impl Scene {
                 }
             };
             let texf = tex.map(|_| &mut look as crate::mapview::TextureOf);
-            let seam = seams.get(world.brushes.handle(row).slot);
+            let slot = world.brushes.handle(row).slot;
             let mut it = derive_brush(
                 rec,
                 drawn_flags(world, row, editing),
                 &mut bounds,
                 texf,
-                seam,
+                (slot, seams.get(slot), smooth),
                 solid,
                 editing && world.brushes.is_parked(row),
             );
@@ -1912,13 +1917,13 @@ impl Scene {
                     let rec = &world.brushes.records[row];
                     let mut resolve = self.textures.as_mut().map(|t| move |n: &str| t.resolve(n));
                     let tex = resolve.as_mut().map(|f| f as crate::mapview::TextureOf);
-                    let seam = self.seams.get(h.slot);
+                    let meets = (h.slot, self.seams.get(h.slot), &self.smooth);
                     let mut it = derive_brush(
                         rec,
                         flags,
                         &mut self.bounds,
                         tex,
-                        seam,
+                        meets,
                         self.display == crate::brush_shapes::Display::SolidLit,
                         parked,
                     );
@@ -3153,8 +3158,10 @@ pub fn brush_style_2d(rec: &Map) -> ([f32; 4], [f32; 4]) {
 }
 
 /// A light row of the renderer's light list: `[source xyz, intensity]`,
-/// `[colour rgb, radius]`, `[box centre xyz, 0]`, `[box half xyz,
+/// `[colour rgb, radius]`, `[box centre xyz, turn]`, `[box half xyz,
 /// falloff]` (falloff 0: a point light; 1 round, 2 flat: a light volume).
+/// `turn`: a volume's box at an angle ([`crate::lightgrid::turn_of`]), 0 for
+/// one along the world's axes; a lamp's cookie, spotlight or caustics.
 pub type LightRow = [f32; 16];
 
 /// The cell the brush in `row` stands in.
@@ -3189,8 +3196,10 @@ fn hidden_light(world: &World, row: usize) -> bool {
 /// (colour 0-255 clamped, intensity 1 and radius 512 by default); a
 /// LightVolume by `light_volumes.volume_light` (source at `pos +
 /// source_offset`, box `volume_size` (each at least 8, 256 by default),
-/// radius its reach: source to farthest corner, + 1). None when off
-/// (`state`) or neither. In the editor a hidden light still lights, as in
+/// radius its reach: source to farthest corner, + 1; Rust only: its box is
+/// turned about the vertical by the yaw of its `rotation`, `[0, yaw, 0]`, as
+/// a Prop is, and `source_offset` stays along the world's axes). None when
+/// off (`state`) or neither. In the editor a hidden light still lights, as in
 /// Python. (An emissive decal's is `PlacedDecals::light_of`, an Effect's
 /// `effects`.)
 fn light_of(world: &World, row: usize) -> Option<LightRow> {
@@ -3245,11 +3254,26 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
     let p = world.things.pos[row];
     let pos = [p.x, p.y, p.z];
     let intensity = num("intensity", 1.0);
+    let mut turn = 0.0;
     let (source, radius, half, falloff) = if volume {
         let size = vec3("volume_size", [256.0; 3]).map(|v| v.abs().max(8.0));
-        let half = size.map(|v| v / 2.0);
+        let mut half = size.map(|v| v / 2.0);
         let off = vec3("source_offset", [0.0; 3]);
-        let far: f64 = (0..3).map(|k| (half[k] + off[k].abs()).powi(2)).sum();
+        let mut to = off;
+        let yaw = vec3("rotation", [0.0; 3])[1] % 360.0;
+        if yaw != 0.0 {
+            // Its box at an angle: whole quarters change its sides over, and
+            // what is left turns it. (Its source stands where it is.)
+            let quarters = (yaw / 90.0).round();
+            if quarters % 2.0 != 0.0 {
+                half.swap(0, 2);
+            }
+            let left = (yaw - quarters * 90.0).to_radians();
+            let (s, c) = left.sin_cos();
+            to = [off[0] * c - off[2] * s, off[1], off[0] * s + off[2] * c];
+            turn = (left / 2.0).tan();
+        }
+        let far: f64 = (0..3).map(|k| (half[k] + to[k].abs()).powi(2)).sum();
         let falloff = match props
             .get("falloff")
             .and_then(Value::as_str)
@@ -3286,7 +3310,7 @@ fn light_of(world: &World, row: usize) -> Option<LightRow> {
         f(pos[0]),
         f(pos[1]),
         f(pos[2]),
-        0.0,
+        f(turn),
         f(half[0]),
         f(half[1]),
         f(half[2]),
@@ -3445,7 +3469,12 @@ fn derive_brush(
     flags: u16,
     bounds: &mut ([f64; 3], [f64; 3]),
     tex: Option<crate::mapview::TextureOf>,
-    seam: Option<&fio_geometry::patch_mesh::Seam>,
+    // Its slot, and what it has in common with its neighbours.
+    (slot, seam, smooth): (
+        u32,
+        Option<&fio_geometry::patch_mesh::Seam>,
+        &crate::smooth_brushes::Smooth,
+    ),
     solid: bool,
     parked: bool,
 ) -> Item {
@@ -3475,6 +3504,7 @@ fn derive_brush(
         None => brush_mesh(rec, flags, &mut local, &mut idx, tex),
     };
     if drawn {
+        smooth.light(slot, &mut local);
         it.mesh = Some(Mesh::new(&local, &idx));
         let bits = |v: &Vertex, b: f32| v[crate::mapview::V_BITS] == b;
         it.mirror = local
@@ -3696,6 +3726,50 @@ fn push_box(
             } else {
                 indices.extend([base, base + 2, base + 1, base, base + 3, base + 2]);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{light_of, World};
+
+    #[test]
+    fn a_light_volume_is_turned_by_its_yaw() {
+        let row = |more: &str| {
+            let text = format!(
+                r#"{{"version":5,"brushes":[],"things":[{{"type":"light_volume","pos":[10,20,30],"properties":{{"volume_size":[600,200,80],"source_offset":[0,90,30],"falloff":"flat"{more}}}}}]}}"#
+            );
+            let world = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+            light_of(&world, 0).unwrap()
+        };
+        let straight = row("");
+        assert_eq!(
+            straight[8..],
+            [10.0, 20.0, 30.0, 0.0, 300.0, 100.0, 40.0, 2.0]
+        );
+        // No turn, whole turns and half turns: nothing is.
+        for same in ["[0,0,0]", "[0,360,0]", "[0,-180,0]", "[0,\"x\",0]"] {
+            assert_eq!(row(&format!(r#","rotation":{same}"#)), straight, "{same}");
+        }
+        // Across: its sides change over, exactly.
+        let across = row(r#","rotation":[0,90,0]"#);
+        assert_eq!(across[11..], [0.0, 40.0, 100.0, 300.0, 2.0]);
+        // At an angle, whichever way it is said: the same box; its source and
+        // how far that reaches stay.
+        for (yaw, sides, turn) in [
+            (35.0, [300.0, 40.0], 35.0f32),
+            (125.0, [40.0, 300.0], 35.0),
+            (-55.0, [40.0, 300.0], 35.0),
+            (215.0, [300.0, 40.0], 35.0),
+            (-20.0, [300.0, 40.0], -20.0),
+        ] {
+            let r = row(&format!(r#","rotation":[0,{yaw},0]"#));
+            assert_eq!((r[12], r[14]), (sides[0], sides[1]), "{yaw}");
+            let [c, s] = crate::lightgrid::turn_of(&r);
+            assert!((c - turn.to_radians().cos()).abs() < 1e-6, "{yaw}");
+            assert!((s - turn.to_radians().sin()).abs() < 1e-6, "{yaw}");
+            assert_eq!(r[..3], straight[..3]);
         }
     }
 }

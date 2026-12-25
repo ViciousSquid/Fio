@@ -903,7 +903,7 @@ fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) 
         var to = light_from(k, wp);
         var colour = b.rgb * cookie_tint(k, wp, cookie_px) * source_fade(k, to);
         if (shape.w > 0.0) {
-            let off = abs(wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fall = inside.x * inside.y * inside.z;
@@ -1051,7 +1051,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
         var radiance: vec3<f32>;
         var l: vec3<f32>;
         if (shape.w > 0.0) {
-            let off = abs(i.wp - lights.l[6 * k + 2].xyz);
+            let off = volume_off(k, i.wp);
             let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
             let inside = 1.0 - past * past * (3.0 - 2.0 * past);
             var fade = inside.x * inside.y * inside.z;

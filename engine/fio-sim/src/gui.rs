@@ -2372,6 +2372,34 @@ mod tests {
         assert!(f
             .ray_uv([0.0, 60.0, 400.0], [0.0, 0.0, -1.0], Some(USE_REACH))
             .is_none());
+        // The brush turned: "north" is the same face still, upright, and is
+        // pressed at the same place.
+        let mut turned = b.clone();
+        let pivot = fio_math::DVec3::new(300.0, 0.0, 20.0);
+        assert!(fio_geometry::brush::rotate_brush(
+            &mut turned,
+            35.0,
+            fio_math::DVec3::Y,
+            Some(pivot)
+        ));
+        let g = brush_face_frame(&turned, "north", None, &fio_geometry::Solve, None).unwrap();
+        let (s, c) = fio_math::det::sin_cos(35f64.to_radians());
+        let way = |p: [f64; 3]| [p[0] * c + p[2] * s, p[1], p[2] * c - p[0] * s];
+        let at = |p: [f64; 3]| {
+            let q = way([p[0] - pivot.x, p[1], p[2] - pivot.z]);
+            [q[0] + pivot.x, q[1], q[2] + pivot.z]
+        };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+        assert!(near(g.origin, at(f.origin)), "{:?}", g.origin);
+        assert!(near(g.right, way(f.right)) && near(g.down, f.down));
+        assert!(near(g.normal, way(f.normal)));
+        let hit = g.ray_uv(
+            at([30.0, 60.0, 200.0]),
+            way([0.0, 0.0, -1.0]),
+            Some(USE_REACH),
+        );
+        let (t, u, v) = hit.unwrap();
+        assert!(near([t, u, v], [53.0, 0.6875, 1.0 / 3.0]), "{t} {u} {v}");
         // Rotated a quarter turn (Python: origin [80, 100, 147], right
         // [0, -120, 0], down [-160, 0, 0]).
         let l = obj(r#"{"rotation":90}"#);

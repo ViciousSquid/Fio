@@ -10,6 +10,11 @@
 //! the dolly zoom, the HUD and the plugin bus. The overlap test itself is
 //! here, in `f32` with inclusive bounds exactly as the NumPy pass has it.
 //!
+//! **A trigger that is not a box** (Rust only; Python takes the box round
+//! it): one with planes of its own is entered through them
+//! ([`TriggerHost::trigger_planes`]), so that one at an angle does not go off
+//! beside it. They are looked at only for who is in its box.
+//!
 //! What a poll asks of the triggers is kept in rows
 //! (`trigger_table.rs`), so that a tick reads no record but that of a
 //! trigger somebody sets off.
@@ -303,6 +308,13 @@ fn inside(b: &[f32; 6], p: [f32; 3]) -> bool {
     (0..3).all(|i| p[i] >= b[i] && p[i] <= b[i + 3])
 }
 
+/// Whether `p` is within `planes` (or on one, as near as `f32` tells).
+pub fn within(planes: &[[f32; 4]], p: [f32; 3]) -> bool {
+    planes
+        .iter()
+        .all(|[x, y, z, d]| x * p[0] + y * p[1] + z * p[2] <= d + 1e-3)
+}
+
 /// What a trigger needs from the world.
 pub trait TriggerHost: IoHost {
     /// The player who acts: the first, unless [`IoHost::act_as_player`] says
@@ -331,6 +343,9 @@ pub trait TriggerHost: IoHost {
     }
     /// `brush_aabb_bounds(brush)`: `(lo_x, lo_y, lo_z, hi_x, hi_y, hi_z)`.
     fn trigger_bounds(&self, e: EntityRef) -> [f64; 6];
+    /// The planes of a trigger that has some, where it is now, into `planes`:
+    /// `n.p <= d` in it, `[n, d]`. None: it is its box.
+    fn trigger_planes(&self, _e: EntityRef, _planes: &mut Vec<[f32; 4]>) {}
     /// `_use_centre(brush)`.
     fn use_centre(&self, e: EntityRef) -> [f64; 3];
     /// `_going_its_way(brush)` (a dolly trigger with a set direction).
@@ -690,6 +705,7 @@ fn has_player(who: &[Contact]) -> bool {
 
 /// A trigger polled now, where it is now.
 struct Entry {
+    row: u32,
     slot: u32,
     brush: EntityRef,
     rule: Rule,
@@ -842,13 +858,14 @@ impl IoManager {
         let mut polled: Vec<u32> = Vec::new();
         let mut entries: Vec<Entry> = Vec::new();
         let table = &mut self.triggers.table;
-        for row in &table.rows {
+        for (r, row) in table.rows.iter().enumerate() {
             if !table.slots[row.slot as usize].due {
                 continue;
             }
             polled.push(row.slot);
             if row.rule.on {
                 entries.push(Entry {
+                    row: r as u32,
                     slot: row.slot,
                     brush: row.brush,
                     rule: row.rule.placed(host, row.brush),
@@ -989,7 +1006,20 @@ impl IoManager {
                 order.unwrap_or(std::cmp::Ordering::Equal)
             });
             for e in theirs() {
-                let of = rows.iter().filter(|(_, p)| inside(&e.rule.bounds, *p));
+                let mut of = rows
+                    .iter()
+                    .filter(|(_, p)| inside(&e.rule.bounds, *p))
+                    .peekable();
+                if of.peek().is_none() {
+                    continue;
+                }
+                let mut planes = &self.triggers.table.rows[e.row as usize].planes;
+                let mut now = Vec::new();
+                if e.rule.moves && !planes.is_empty() {
+                    host.trigger_planes(e.brush, &mut now);
+                    planes = &now;
+                }
+                let of = of.filter(|(_, p)| within(planes, *p));
                 hits.extend(of.map(|(contact, _)| (e.slot, *contact)));
             }
         }

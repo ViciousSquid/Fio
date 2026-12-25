@@ -114,6 +114,9 @@ pub(crate) struct Row {
     pub slot: u32,
     pub brush: EntityRef,
     pub rule: Rule,
+    /// The sides of one that is not a box ([`TriggerHost::trigger_planes`]);
+    /// of one that moves, where they were.
+    pub planes: Vec<[f32; 4]>,
     /// The "[E] ..." line of one that waits for the use key.
     pub prompt: String,
 }
@@ -122,8 +125,11 @@ impl Row {
     fn read<H: TriggerHost>(&mut self, host: &H) {
         self.rule = Rule::read(host, self.brush);
         self.prompt.clear();
+        self.planes.clear();
         if self.rule.uses {
             self.prompt = use_prompt(host.props(self.brush));
+        } else {
+            host.trigger_planes(self.brush, &mut self.planes);
         }
     }
 }
@@ -205,6 +211,7 @@ impl Table {
                 slot,
                 brush,
                 rule: Rule::NONE,
+                planes: Vec::new(),
                 prompt: String::new(),
             });
         }
@@ -310,6 +317,11 @@ impl Table {
                 let now = Rule::read(host, row.brush);
                 let kept = row.rule.placed(host, row.brush);
                 debug_assert_eq!(kept.bits(), now.bits(), "{:?} changed untold", row.brush);
+                let mut planes = Vec::new();
+                if !now.uses && !now.moves {
+                    host.trigger_planes(row.brush, &mut planes);
+                    debug_assert_eq!(row.planes, planes);
+                }
                 if now.uses {
                     debug_assert_eq!(row.prompt, use_prompt(host.props(row.brush)));
                 }

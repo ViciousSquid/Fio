@@ -224,7 +224,7 @@ pub(crate) fn reach(kind: &str, props: &Map, shapes: &Shapes) -> f64 {
             w.max(h) / 2.0
         }
         "lightvolume" => {
-            let (lo, hi) = crate::pick::light_volume_box([0.0; 3], props);
+            let (lo, hi) = crate::pick::light_volume_bounds([0.0; 3], props);
             let source = crate::pick::light_volume_source([0.0; 3], props);
             far(lo).max(far(hi)).max(far(source))
         }

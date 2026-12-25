@@ -52,6 +52,15 @@
 //! ([`MoverTable::take_recoded`]), and the use key's doors are found by cell
 //! ([`MoverTable::doors_near`]).
 //!
+//! # Rust only: doors at an angle
+//!
+//! * `door_direction` may be a way of its own, `[x, y, z]`, as well as a name.
+//! * A door whose brush has planes that stand at an angle is measured by its
+//!   own sides, not by the world box round it ([`hang_of`]): a swinging one
+//!   hangs on its true edge (`door_hinge` `min` is the end of its length with
+//!   the lower x, or the lower z where it runs more along z), and either kind
+//!   waits only for a player who is in the way of the leaf itself.
+//!
 //! # Not ported
 //!
 //! * Parked rows (`PARKED_HIDDEN_KEY`; the BigWorld streaming plugin's
@@ -65,7 +74,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use fio_geometry::brush::Solver;
-use fio_geometry::placement::{authored_box, turned_half_now, world_bounds, Runtime};
+use fio_geometry::placement::{authored_box, shape_convex, turned_half_now, world_bounds, Runtime};
 use fio_geometry::py::{py_float, py_str};
 use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
@@ -108,18 +117,6 @@ pub fn door_state_name(code: u8) -> &'static str {
         CLOSING => "closing",
         STOPPED => "stopped",
         _ => "other",
-    }
-}
-
-/// `DOOR_DIRECTION_MAP.get(name, [0, 1, 0])`.
-pub fn door_direction(name: &str) -> [f64; 3] {
-    match name {
-        "down" => [0.0, -1.0, 0.0],
-        "north" => [0.0, 0.0, 1.0],
-        "south" => [0.0, 0.0, -1.0],
-        "east" => [1.0, 0.0, 0.0],
-        "west" => [-1.0, 0.0, 0.0],
-        _ => [0.0, 1.0, 0.0],
     }
 }
 
@@ -234,6 +231,130 @@ pub fn swing_settings(rec: &Map) -> Option<(f64, f64, i8)> {
     Some((angle, hinge, side))
 }
 
+/// How a door's leaf stands, and where it hangs ([`hang_of`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hang {
+    /// From its centre to its hinge's end, along it.
+    pub long: [f64; 3],
+    /// The level way through it, and half of what it measures that way.
+    pub thin: [f64; 3],
+    pub half_thin: f64,
+    /// Its half extents, and what those are turned by, degrees about +Y: 0
+    /// for one that stands along the world's axes.
+    pub half: [f64; 3],
+    pub yaw: f64,
+}
+
+/// `_swing_setup`: the leaf of door `rec`, whose shape covers `half` of the
+/// world each way, with its hinge at the lower (-1) or the higher (1) `end`.
+/// One with a slab's own sides at an angle is measured along those (Rust
+/// only); its length runs to the higher x, or the higher z if more that way.
+pub fn hang_of(rec: &Map, half: [f64; 3], end: f64, solver: &dyn Solver) -> Hang {
+    if let Some(hang) = angled_hang(rec, half, end, solver) {
+        return hang;
+    }
+    let [hx, _, hz] = half;
+    let (long_axis, thin_axis) = if hx >= hz { (0, 2) } else { (2, 0) };
+    let mut hang = Hang {
+        half,
+        ..Hang::default()
+    };
+    hang.long[long_axis] = end * if long_axis == 0 { hx } else { hz };
+    hang.thin[thin_axis] = 1.0;
+    hang.half_thin = if thin_axis == 2 { hz } else { hx };
+    hang
+}
+
+fn angled_hang(rec: &Map, half: [f64; 3], end: f64, solver: &dyn Solver) -> Option<Hang> {
+    if !fio_geometry::brush::brush_has_geometry(rec) {
+        return None;
+    }
+    let shape = shape_convex(rec, solver)?;
+    let [cx, _, cz, ..] = shape.shape_box();
+    let reach = |x: f64, z: f64| {
+        let along = shape
+            .mesh
+            .verts
+            .iter()
+            .map(|v| (v.x - cx) * x + (v.z - cz) * z);
+        along.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v), hi.max(v))
+        })
+    };
+    // The upright side it is thinnest across.
+    let mut thinnest: Option<([f64; 2], (f64, f64))> = None;
+    for n in &shape.normals {
+        let long = det::hypot(n.x, n.z);
+        if long < 1e-9 || n.y.abs() > 1e-4 * long {
+            continue;
+        }
+        let across = reach(n.x / long, n.z / long);
+        if thinnest.is_none_or(|(_, t)| across.1 - across.0 < t.1 - t.0 - 1e-6) {
+            thinnest = Some(([n.x / long, n.z / long], across));
+        }
+    }
+    let ([x, z], _) = thinnest?;
+    if x.abs().min(z.abs()) < 1e-6 {
+        return None; // along the world's axes
+    }
+    // Both ways as the world's axes go: a leaf turned a little from one keeps
+    // its ends and its sides.
+    let onward = |x: f64, z: f64| {
+        let ahead = if x.abs() >= z.abs() { x } else { z };
+        if ahead > 0.0 {
+            (x, z)
+        } else {
+            (-x, -z)
+        }
+    };
+    let ((tx, tz), (lx, lz)) = (onward(x, z), onward(z, -x));
+    let (thin, long) = (reach(tx, tz), reach(lx, lz));
+    let (at, off) = (
+        if end < 0.0 { long.0 } else { long.1 },
+        (thin.0 + thin.1) / 2.0,
+    );
+    let most = |(lo, hi): (f64, f64)| f64::max(-lo, hi);
+    Some(Hang {
+        long: [lx * at + tx * off, 0.0, lz * at + tz * off],
+        thin: [tx, 0.0, tz],
+        half_thin: (thin.1 - thin.0) / 2.0,
+        half: [most(long), half[1], most(thin)],
+        yaw: det::atan2(-lz, lx).to_degrees(),
+    })
+}
+
+impl Hang {
+    /// How long it is, from its hinge to its free edge.
+    pub fn width(&self) -> f64 {
+        2.0 * f64::max(self.half[0], self.half[2])
+    }
+
+    /// `Doors._swing_pose`: `(centre, angle°)` of the leaf that stands round
+    /// `original`, opened to `side` as far as `angle`.
+    pub fn pose(&self, original: [f64; 3], side: f64, angle: f64) -> ([f64; 3], f64) {
+        let reach = self.half_thin * side;
+        let mut hinge = [0.0; 3];
+        let mut v = [0.0; 3];
+        for k in 0..3 {
+            hinge[k] = original[k] + self.long[k] + self.thin[k] * reach;
+            v[k] = original[k] - hinge[k];
+        }
+        let push = (v[2] * self.thin[0] - v[0] * self.thin[2]) * side;
+        let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * angle;
+        let r = theta.to_radians();
+        let (c, sn) = (det::cos(r), det::sin(r));
+        let turned = [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
+        (
+            [
+                hinge[0] + turned[0],
+                hinge[1] + turned[1],
+                hinge[2] + turned[2],
+            ],
+            theta,
+        )
+    }
+}
+
 /// One linear mover (`LinearMovers`' columns for a row).
 #[derive(Clone, Debug)]
 pub struct MoverRow {
@@ -285,9 +406,7 @@ pub struct DoorRow {
     pub swing_cfg: i8,
     /// The way this opening goes (+1 / -1); 0: not chosen (closed).
     pub swing_side: f64,
-    pub hinge_long: [f64; 3],
-    pub thin: [f64; 3],
-    pub half_thin: f64,
+    pub hang: Hang,
     /// How far it has turned now, degrees about +Y.
     pub swing_now: f64,
     pub twin: Option<u32>,
@@ -606,9 +725,7 @@ impl MoverTable {
             swing_max: 0.0,
             swing_cfg: 0,
             swing_side: 0.0,
-            hinge_long: [0.0; 3],
-            thin: [0.0; 3],
-            half_thin: 0.0,
+            hang: Hang::default(),
             swing_now: 0.0,
             twin: None,
             waiting: false,
@@ -636,15 +753,14 @@ impl MoverTable {
             .or_else(|| rec.get("distance"))
             .and_then(py_float)
             .unwrap_or(128.0);
-        let direction = door_direction(&rec.get("door_direction").map(py_str).unwrap_or_default());
+        let direction = fio_physics::travel::door_way(rec);
         if let Some(lip) = rec.get("door_lip") {
             let lip = py_float(lip).unwrap_or(0.0);
             distance = f64::max(1.0, distance - lip);
         }
         if let Some((angle, _, _)) = swing_settings(rec) {
             // The arc its free edge travels.
-            let width = 2.0 * f64::max(d.half[0], d.half[2]);
-            distance = f64::max(1.0, width * angle.to_radians());
+            distance = f64::max(1.0, d.hang.width() * angle.to_radians());
         }
         d.speed = speed;
         d.distance = distance;
@@ -1046,7 +1162,7 @@ impl MoverTable {
         // sum(...) over the three axes, starting from int 0.
         let mut offset = 0.0;
         for k in 0..3 {
-            offset += (d.original[k] - at[k]) * d.thin[k];
+            offset += (d.original[k] - at[k]) * d.hang.thin[k];
         }
         d.swing_side = if offset >= 0.0 { 1.0 } else { -1.0 };
     }
@@ -1061,26 +1177,7 @@ impl MoverTable {
         } else {
             1.0
         };
-        let reach = d.half_thin * side;
-        let mut hinge = [0.0; 3];
-        let mut v = [0.0; 3];
-        for k in 0..3 {
-            hinge[k] = d.original[k] + d.hinge_long[k] + d.thin[k] * reach;
-            v[k] = d.original[k] - hinge[k];
-        }
-        let push = (v[2] * d.thin[0] - v[0] * d.thin[2]) * side;
-        let theta = (if push >= 0.0 { 1.0 } else { -1.0 }) * d.swing_max * progress;
-        let r = theta.to_radians();
-        let (c, sn) = (det::cos(r), det::sin(r));
-        let turned = [v[0] * c + v[2] * sn, v[1], -v[0] * sn + v[2] * c];
-        (
-            [
-                hinge[0] + turned[0],
-                hinge[1] + turned[1],
-                hinge[2] + turned[2],
-            ],
-            theta,
-        )
+        d.hang.pose(d.original, side, d.swing_max * progress)
     }
 
     /// `Doors._swing_store(row, theta, progress)`.
@@ -1535,19 +1632,12 @@ fn resync_door(d: &mut DoorRow, rec: &Map, solver: &dyn Solver) {
         Some(v) if v.truthy() => py_str(v).trim().into(),
         _ => "".into(),
     };
-    match swing_settings(rec) {
-        None => d.swing_max = 0.0,
-        Some((angle, hinge_end, side)) => {
-            let [hx, _, hz] = d.half;
-            let (long_axis, thin_axis) = if hx >= hz { (0, 2) } else { (2, 0) };
-            d.hinge_long = [0.0; 3];
-            d.hinge_long[long_axis] = hinge_end * if long_axis == 0 { hx } else { hz };
-            d.thin = [0.0; 3];
-            d.thin[thin_axis] = 1.0;
-            d.half_thin = if thin_axis == 2 { hz } else { hx };
-            d.swing_max = angle;
-            d.swing_cfg = side;
-        }
+    let swing = swing_settings(rec);
+    d.hang = hang_of(rec, d.half, swing.map_or(1.0, |s| s.1), solver);
+    d.swing_max = 0.0;
+    if let Some((angle, _, side)) = swing {
+        d.swing_max = angle;
+        d.swing_cfg = side;
     }
 }
 
@@ -2069,14 +2159,23 @@ fn in_the_way<C: MoverCtx>(
     if after == progress {
         return false;
     }
+    let hang = d.hang;
+    if !t.leaves_are_boxes && !t.is_swing(row) && hang.yaw != 0.0 {
+        // A leaf at an angle, slid: against itself, as below.
+        let (at, mv) = (d.pos, distance * (after - progress));
+        let next = std::array::from_fn(|k| at[k] + d.direction[k] * mv);
+        return players.iter().any(|(p_lo, p_hi, ground)| {
+            let into = |at| leaf_into((at, 0.0), &hang, p_lo, p_hi);
+            *ground != Some(brush) && into(next) > TOUCH.max(into(at))
+        });
+    }
     if t.is_swing(row) && after > 0.0 && !t.leaves_are_boxes {
         // The leaf as it is turned, against the round the player is to what
         // is turned: one that swings away from them is not stopped, however
         // near they are, and neither is one that takes itself off them.
-        let half = t.doors[row].half;
         let (now, next) = (t.swing_pose(row, progress), t.swing_pose(row, after));
         return players.iter().any(|(p_lo, p_hi, ground)| {
-            let into = |pose| leaf_into(pose, half, p_lo, p_hi);
+            let into = |pose| leaf_into(pose, &hang, p_lo, p_hi);
             *ground != Some(brush) && into(next) > TOUCH.max(into(now))
         });
     }
@@ -2108,12 +2207,13 @@ fn in_the_way<C: MoverCtx>(
     false
 }
 
-/// How far a leaf at `(centre, angle°)` is into a player: as round as they
+/// How far a leaf turned to `(centre, angle°)` is into a player: as round as they
 /// are wide, to what is turned. Below 0: apart.
-fn leaf_into((c, angle): ([f64; 3], f64), half: [f64; 3], p_lo: &[f64; 3], p_hi: &[f64; 3]) -> f64 {
+fn leaf_into((c, angle): ([f64; 3], f64), hang: &Hang, p_lo: &[f64; 3], p_hi: &[f64; 3]) -> f64 {
+    let half = hang.half;
     let up = f64::min(p_hi[1] - (c[1] - half[1]), c[1] + half[1] - p_lo[1]);
     let radius = f64::min(p_hi[0] - p_lo[0], p_hi[2] - p_lo[2]) / 2.0;
-    let r = angle.to_radians();
+    let r = (angle + hang.yaw).to_radians();
     let (cs, sn) = (det::cos(r), det::sin(r));
     let (dx, dz) = (
         (p_lo[0] + p_hi[0]) / 2.0 - c[0],
@@ -2266,7 +2366,72 @@ mod tests {
         assert_eq!(d.distance, 120.0);
         assert_eq!(d.raw_direction, Some([1.0, 0.0, 0.0]));
         assert_eq!(t.doors[1].raw_direction, Some([0.0, 1.0, 0.0]));
-        assert_eq!(door_direction("down"), [0.0, -1.0, 0.0]);
+    }
+
+    /// `brush` turned about the middle of the world, as the editor turns it.
+    fn turned(brush: &str, angle: f64) -> String {
+        let mut r = rec(brush);
+        let (up, middle) = (fio_math::DVec3::Y, fio_math::DVec3::ZERO);
+        assert!(fio_geometry::brush::rotate_brush(
+            &mut r,
+            angle,
+            up,
+            Some(middle)
+        ));
+        fio_json::dumps_compact(&Value::Object(r))
+    }
+
+    fn near(a: [f64; 3], b: [f64; 3]) -> bool {
+        (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6)
+    }
+
+    #[test]
+    fn a_door_slides_a_way_of_its_own() {
+        let (_, t) = table(
+            r#"{"is_door":true,"pos":[0,0,0],"size":[8,8,8],"door_direction":[3,0,-4],"door_distance":50}"#,
+        );
+        let d = &t.doors[0];
+        assert_eq!((d.direction, d.distance), ([0.6, 0.0, -0.8], 50.0));
+        assert_eq!(d.raw_direction, Some([0.6, 0.0, -0.8]));
+    }
+
+    /// A leaf at an angle does what the straight one does, turned: its hinge
+    /// is at the same edge, it opens the same way, and what is in its way is.
+    #[test]
+    fn a_leaf_at_an_angle_hangs_on_its_own_edge() {
+        let (sn, cs) = det::sin_cos(35f64.to_radians());
+        let turn = |p: [f64; 3]| [p[0] * cs + p[2] * sn, p[1], p[2] * cs - p[0] * sn];
+        for size in ["[110,208,6]", "[6,208,110]"] {
+            for hinge in ["min", "max"] {
+                for side in ["positive", "negative"] {
+                    let leaf = format!(
+                        r#"{{"is_door":true,"door_mode":"swing","door_swing_angle":95,"door_hinge":"{hinge}","door_swing_side":"{side}","pos":[100,104,-40],"size":{size}}}"#
+                    );
+                    let (_, was) = table(&leaf);
+                    let (_, now) = table(&turned(&leaf, 35.0));
+                    assert_eq!(was.doors[0].hang.yaw, 0.0);
+                    assert!((now.doors[0].distance - was.doors[0].distance).abs() < 1e-6);
+                    for progress in [0.0, 0.3, 1.0] {
+                        let ((a, spun), (b, spins)) =
+                            (was.swing_pose(0, progress), now.swing_pose(0, progress));
+                        assert_eq!(spun, spins, "{size} {hinge} {side}");
+                        assert!(near(turn(a), b), "{size} {hinge} {side}: {a:?} {b:?}");
+                        for x in [0.0, 60.0, 100.0, 140.0, 200.0] {
+                            for z in [-140.0, -70.0, -40.0, 10.0, 60.0] {
+                                let into = |t: &MoverTable, pose, p: [f64; 3]| {
+                                    let (lo, hi) = (p.map(|v| v - 16.0), p.map(|v| v + 16.0));
+                                    leaf_into(pose, &t.doors[0].hang, &lo, &hi)
+                                };
+                                let p = [x, 80.0, z];
+                                let (a, b) =
+                                    (into(&was, (a, spun), p), into(&now, (b, spins), turn(p)));
+                                assert!((a - b).abs() < 1e-6, "{size} {p:?}: {a} {b}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

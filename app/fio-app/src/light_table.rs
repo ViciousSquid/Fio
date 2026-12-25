@@ -160,7 +160,7 @@ impl LightTable {
 /// the sight of who looks along `level` (the sine and cosine, z and x).
 fn away(row: &LightRow, eyes: &[[f64; 3]; 2], level: Option<(f64, f64)>) -> f64 {
     let (lo, hi) = match reach_of(row) {
-        Reach::Box(lo, hi) => (lo.map(f64::from), hi.map(f64::from)),
+        Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) => (lo.map(f64::from), hi.map(f64::from)),
         Reach::Everywhere => return 0.0,
         Reach::Nowhere => return f64::INFINITY,
     };

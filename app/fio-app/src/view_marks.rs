@@ -1341,16 +1341,34 @@ impl Drawing<'_> {
         let a = |v: f32| [c[0], c[1], c[2], v];
         let sel = self.selected;
         let yellow = c8(255, 220, 0, 255);
-        let (width, pen) = if sel { (1.5, 0) } else { (1.0, DASH) };
-        self.frame(
-            OVER,
-            [0.0; 3],
-            half,
-            0.0,
-            a(if sel { 1.0 } else { 0.7 }),
-            width,
-            pen,
-        );
+        let (width, mut pen) = if sel { (1.5, 0) } else { (1.0, DASH) };
+        let edge = a(if sel { 1.0 } else { 0.7 });
+        let turned = vec3(p.get("rotation"), [0.0; 3])[1] % 360.0 != 0.0;
+        let mut round = half;
+        if turned {
+            // Its own four sides from above; else the box round it.
+            let at = |x: f32, z: f32| {
+                let to = fio_editor::pick::light_volume_place([x, 0.0, z].map(f64::from), p);
+                std::array::from_fn(|i| self.a[i] + to[i] as f32)
+            };
+            let [x, _, z] = half;
+            let corners: [[f32; 3]; 4] = [at(-x, -z), at(x, -z), at(x, z), at(-x, z)];
+            for i in 0..4 {
+                self.d.marks[OVER].push(Mark {
+                    a: corners[i],
+                    b: corners[(i + 1) % 4],
+                    size: width,
+                    colour: edge,
+                    kind: shape::LINE | pen | TOP,
+                    ..Mark::default()
+                });
+            }
+            round = fio_editor::pick::light_volume_bounds([0.0; 3], p)
+                .1
+                .map(|v| v as f32);
+            pen |= VIEWS[1] | VIEWS[2];
+        }
+        self.frame(OVER, [0.0; 3], round, 0.0, edge, width, pen);
         let source: [f32; 3] = std::array::from_fn(|i| self.a[i] + off[i]);
         if sel {
             self.d.marks[OVER].push(Mark {

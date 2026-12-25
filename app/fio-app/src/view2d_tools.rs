@@ -235,16 +235,14 @@ impl App {
                 .and_then(|h| self.ed.world.things.row(h))
             {
                 let t = &self.ed.world.things;
-                let (lo, hi) = pick::light_volume_box(t.pos[r].into(), &t.props[r]);
-                resize_handles(
-                    &mut s,
-                    [lo[a1], lo[a2]],
-                    [hi[a1], hi[a2]],
-                    8.0,
-                    Color32::WHITE,
-                    Color32::WHITE,
-                    false,
-                );
+                let rect = pick::VolumeRect::new(t.pos[r].into(), &t.props[r], kind);
+                for key in fio_editor::handles::VOLUME_HANDLES {
+                    if rect.own || key.0 == 0 {
+                        let at = fio_editor::handles::handle_point(key, rect.lo, rect.hi);
+                        let at = s.at(rect.in_view(at));
+                        s.square(at, 8.0, Color32::WHITE, Stroke::new(1.0, Color32::WHITE));
+                    }
+                }
             }
             self.wire_2d(&mut s);
             self.terrain_handles_2d(&mut s);

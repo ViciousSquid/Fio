@@ -234,6 +234,54 @@ fn on_a_door_that_swings() {
     assert!(half(&p).1.abs() > 80.0, "it swung");
 }
 
+/// `brush` turned by 35 degrees about the middle of the lift.
+fn turned(brush: &str) -> String {
+    let mut rec = fio_json::parse(brush).unwrap().as_object().unwrap().clone();
+    let (up, middle) = (fio_math::DVec3::Y, fio_math::DVec3::ZERO);
+    assert!(fio_geometry::brush::rotate_brush(
+        &mut rec,
+        35.0,
+        up,
+        Some(middle)
+    ));
+    fio_json::dumps_compact(&fio_json::Value::Object(rec))
+}
+
+/// A lift car at an angle: its floor, the walls in its group, a crate in its
+/// corner and the player all go up with it.
+#[test]
+fn in_a_car_at_an_angle() {
+    let group = r#","brush_group":"g""#;
+    let lead = lift([0.0; 3], [0, 1, 0], 400.0, 100.0, group);
+    let wall = brush("wall", [0.0, 60.0, 52.0], [96.0, 120.0, 8.0], group);
+    let side = brush("side", [52.0, 60.0, 0.0], [8.0, 120.0, 96.0], group);
+    // (By the car's corner, where the box round it is past its sides.)
+    let (s, c) = (35f64.to_radians().sin(), 35f64.to_radians().cos());
+    let corner = [38.0 * c + 38.0 * s, 8.0, 38.0 * c - 38.0 * s];
+    let mut p = play(
+        &[turned(&lead), turned(&wall), turned(&side)],
+        &[a_crate("crate", corner)],
+    );
+    p.put([-20.0, 50.0, 10.0]);
+    p.run(90);
+    let stood = p.s.players.body.pos;
+    let was = ["wall", "side"].map(|id| p.mover(id));
+    p.tell("lift", "Open");
+    p.rides(&["crate"], 200, 100.0);
+    let up = p.mover("lift")[1] + 8.0;
+    assert!(up > 200.0, "{up}");
+    for (id, [x, y, z]) in ["wall", "side"].into_iter().zip(was) {
+        let to = p.mover(id);
+        assert!((to[1] - y - up).abs() < 1e-6 && (to[0], to[2]) == (x, z));
+    }
+    let now = p.s.players.body.pos;
+    assert!((now.x - stood.x).abs() < 0.1 && (now.z - stood.z).abs() < 0.1);
+    assert!(
+        (f64::from(now.y - stood.y) - up).abs() < 5.0,
+        "{now:?} {up}"
+    );
+}
+
 /// A crate over the joint of two brushes that go as one; and a third part of
 /// the group, a rail, against it.
 #[test]

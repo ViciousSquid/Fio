@@ -29,7 +29,9 @@
 use fio_math::det;
 use std::path::Path;
 
-use fio_geometry::placement::{authored_box, is_dynamic, world_bounds, world_box};
+use fio_geometry::placement::{
+    authored_box, collision_shape_at, is_dynamic, world_bounds, world_box,
+};
 use fio_geometry::py::{py_float, py_str};
 use fio_geometry::GeoCache;
 
@@ -815,7 +817,11 @@ impl<'a> IoHost for Host<'a> {
         let b = self.brush_world_bounds(h);
         Some(self.players.iter().any(|p| {
             let [x, y, z] = p.pos();
-            b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5]
+            let mut planes = Vec::new();
+            (b[0] <= x && x <= b[3] && b[1] <= y && y <= b[4] && b[2] <= z && z <= b[5]) && {
+                self.trigger_planes(e, &mut planes);
+                fio_logic::triggers::within(&planes, [x, y, z].map(|v| v as f32))
+            }
         }))
     }
     fn live_value(&self, who: &str, key: &str) -> Option<fio_logic::values::StateValue> {
@@ -1436,6 +1442,29 @@ impl<'a> TriggerHost for Host<'a> {
         };
         let rt = self.state.movers.runtime(h);
         fio_physics::grid::aabb_of(&world_box(rec, self.solver, rt.as_ref()))
+    }
+    fn trigger_planes(&self, e: EntityRef, planes: &mut Vec<[f32; 4]>) {
+        let h = self.index.brush_handle(e);
+        let Some((h, rec)) = h.and_then(|h| Some((h, self.brush_rec(h)?))) else {
+            return;
+        };
+        if !fio_geometry::brush::brush_has_geometry(rec) {
+            return;
+        }
+        let rt = self.state.movers.runtime(h);
+        let solid = collision_shape_at(rec, self.solver, rt.as_ref());
+        let Some((shape, frame)) = solid
+            .as_ref()
+            .and_then(|s| Some((s.convex_shape()?, s.frame())))
+        else {
+            return;
+        };
+        planes.extend(shape.planes.iter().map(|&[x, y, z, d]| {
+            let n = frame.to_world_dir(x, y, z);
+            let to = |n: [f64; 3], p: [f64; 3]| n[0] * p[0] + n[1] * p[1] + n[2] * p[2];
+            let d = d - to([x, y, z], frame.a) + to(n, frame.p);
+            [n[0], n[1], n[2], d].map(|v| v as f32)
+        }));
     }
     fn use_centre(&self, e: EntityRef) -> [f64; 3] {
         let Some(h) = self.index.brush_handle(e) else {

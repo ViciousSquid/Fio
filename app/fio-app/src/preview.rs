@@ -10,7 +10,7 @@ use fio_json::{Map, Value};
 use fio_physics::MoverRuntime;
 use fio_sim::entity_rows::ModelTurn;
 use fio_sim::model_rotate::{self, RotateMotion};
-use fio_sim::movers::swing_settings;
+use fio_sim::movers::{hang_of, swing_settings, Hang};
 use fio_world::{Handle, Kind, World};
 
 /// One step, seconds (`dt = 0.016`): the mover previews run in whole steps.
@@ -44,7 +44,8 @@ enum Motion {
         distance: f64,
         speed: f64,
         time: f64,
-        swing: Option<(f64, f64, i8)>,
+        /// How it hangs, the way it opens and how far, degrees.
+        swing: Option<(Hang, f64, f64)>,
     },
 }
 
@@ -56,7 +57,6 @@ static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 pub struct BrushPreview {
     pub brush: Handle,
     centre: [f64; 3],
-    half: [f64; 3],
     motion: Motion,
     now: Option<Runtime>,
     generation: u64,
@@ -118,32 +118,6 @@ fn lerp(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t)
 }
 
-/// `swing_pose(brush, progress)`.
-fn swing_pose(
-    c: [f64; 3],
-    half: [f64; 3],
-    (angle, end, fixed): (f64, f64, i8),
-    progress: f64,
-) -> ([f64; 3], f64) {
-    let side = if fixed != 0 { f64::from(fixed) } else { 1.0 };
-    let (long, thin) = if half[0] >= half[2] { (0, 2) } else { (2, 0) };
-    let mut hinge = c;
-    hinge[long] += end * half[long];
-    hinge[thin] += side * half[thin];
-    let (vx, vz) = (c[0] - hinge[0], c[2] - hinge[2]);
-    let push = if thin == 0 { vz } else { -vx } * side;
-    let theta = if push >= 0.0 { angle } else { -angle } * progress;
-    let (s, cos) = theta.to_radians().sin_cos();
-    (
-        [
-            hinge[0] + vx * cos + vz * s,
-            c[1],
-            hinge[2] - vx * s + vz * cos,
-        ],
-        theta,
-    )
-}
-
 impl BrushPreview {
     /// `start_mover_preview(brush)`; `None` for a brush that does not move.
     pub fn start(world: &World, brush: Handle) -> Option<BrushPreview> {
@@ -179,12 +153,15 @@ impl BrushPreview {
             let distance = num(rec, "door_distance")
                 .or(num(rec, "distance"))
                 .unwrap_or(128.0);
-            let swing = swing_settings(rec);
+            let swing = swing_settings(rec).map(|(angle, end, fixed)| {
+                let side = if fixed != 0 { f64::from(fixed) } else { 1.0 };
+                (hang_of(rec, half, end, &Solve), side, angle)
+            });
             Motion::Slide {
                 way: way(rec.get("door_direction").or(rec.get("direction"))),
                 distance: match swing {
                     // The sine runs over the arc the leaf's free edge travels.
-                    Some((angle, ..)) => (2.0 * half[0].max(half[2]) * angle.to_radians()).max(1.0),
+                    Some((hang, _, angle)) => (hang.width() * angle.to_radians()).max(1.0),
                     None => (distance - num(rec, "door_lip").unwrap_or(0.0)).max(1.0),
                 },
                 speed: num(rec, "door_speed").or(speed).unwrap_or(64.0),
@@ -204,7 +181,6 @@ impl BrushPreview {
         Some(BrushPreview {
             brush,
             centre,
-            half,
             motion,
             now: None,
             generation,
@@ -246,8 +222,8 @@ impl BrushPreview {
                 *time += STEP;
                 let progress = ((*time * (*speed / *distance) * PI - PI / 2.0).sin() + 1.0) / 2.0;
                 match swing {
-                    Some(cfg) => {
-                        let (centre, angle) = swing_pose(self.centre, self.half, *cfg, progress);
+                    Some((hang, side, most)) => {
+                        let (centre, angle) = hang.pose(self.centre, *side, *most * progress);
                         Runtime::spun(centre, [0.0, 1.0, 0.0], angle)
                     }
                     None => Runtime::moved(

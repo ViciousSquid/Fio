@@ -44,10 +44,20 @@ pub fn gravity_label(rec: &Map) -> String {
         Some(v) => py_float(v).filter(|s| s.is_finite()).unwrap_or(1.0),
     };
     let name = fio_geometry::gravity::direction_name(down);
-    let text = format!("GRAVITY {}", if strength < 1e-3 { "ZERO-G".to_string() } else { name.to_uppercase() });
+    let text = format!(
+        "GRAVITY {}",
+        if strength < 1e-3 {
+            "ZERO-G".to_string()
+        } else {
+            name.to_uppercase()
+        }
+    );
     let enabled = match rec.get("gravity_enabled") {
         None => true,
-        Some(Value::Str(s)) => !matches!(s.trim().to_lowercase().as_str(), "false" | "0" | "no" | "off" | ""),
+        Some(Value::Str(s)) => !matches!(
+            s.trim().to_lowercase().as_str(),
+            "false" | "0" | "no" | "off" | ""
+        ),
         Some(v) => v.truthy(),
     };
     if enabled {
@@ -59,7 +69,11 @@ pub fn gravity_label(rec: &Map) -> String {
 
 /// SECTION and its name, " (OFF)" when Play starts with it off.
 pub fn section_label(rec: &Map) -> String {
-    let name = rec.get("name").filter(|v| v.truthy()).map(fio_logic::pystr::py_str).unwrap_or_default();
+    let name = rec
+        .get("name")
+        .filter(|v| v.truthy())
+        .map(fio_logic::pystr::py_str)
+        .unwrap_or_default();
     let off = rec.get("section_on").is_some_and(|v| !v.truthy());
     format!("SECTION {name}").trim_end().to_string() + if off { " (OFF)" } else { "" }
 }
@@ -87,7 +101,11 @@ pub fn label_text(rec: &Map) -> Option<String> {
         parts.push("PHYSICS".into());
     }
     if let Some(tool) = fio_geometry::faces::solid_tool_kind(rec) {
-        parts.push(if flag(rec, "collision_of") { "COLLISION".into() } else { tool.to_uppercase() });
+        parts.push(if flag(rec, "collision_of") {
+            "COLLISION".into()
+        } else {
+            tool.to_uppercase()
+        });
     }
     (!parts.is_empty()).then(|| parts.join(" / "))
 }
@@ -134,17 +152,38 @@ pub fn seen_as(v: [f64; 3], kind: ViewKind) -> SeenAs {
 pub fn direction_marks(rec: &Map) -> Vec<DirectionMark> {
     use fio_geometry::gravity;
     let mut out = Vec::new();
-    let mut push = |v: [f64; 3], colour: [u8; 4]| out.push(DirectionMark { colour, seen: ViewKind::ALL.map(|k| seen_as(v, k)) });
+    let mut push = |v: [f64; 3], colour: [u8; 4]| {
+        out.push(DirectionMark {
+            colour,
+            seen: ViewKind::ALL.map(|k| seen_as(v, k)),
+        })
+    };
     if flag(rec, "is_gravity_volume") {
-        let strength = rec.get("gravity_strength").map_or(Some(1.0), py_float).filter(|s| s.is_finite()).unwrap_or(1.0);
+        let strength = rec
+            .get("gravity_strength")
+            .map_or(Some(1.0), py_float)
+            .filter(|s| s.is_finite())
+            .unwrap_or(1.0);
         if strength >= 1e-3 {
-            let down = rec.get("gravity_direction").and_then(|v| parse_direction(Some(v))).unwrap_or([0.0, -1.0, 0.0]);
-            let alpha = if gravity::flag(rec.get("gravity_enabled"), true) { 210 } else { 90 };
+            let down = rec
+                .get("gravity_direction")
+                .and_then(|v| parse_direction(Some(v)))
+                .unwrap_or([0.0, -1.0, 0.0]);
+            let alpha = if gravity::flag(rec.get("gravity_enabled"), true) {
+                210
+            } else {
+                90
+            };
             push(down, [200, 160, 255, alpha]);
         }
     }
     if flag(rec, "is_trigger") && flag(rec, "dolly_zoom") {
-        let word = rec.get("dolly_direction").map(fio_logic::pystr::py_str).unwrap_or_default().trim().to_lowercase();
+        let word = rec
+            .get("dolly_direction")
+            .map(fio_logic::pystr::py_str)
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
         let walk = match word.as_str() {
             "east" => Some([1.0, 0.0, 0.0]),
             "west" => Some([-1.0, 0.0, 0.0]),
@@ -176,7 +215,10 @@ pub fn is_mover_door(rec: &Map) -> bool {
 /// Whether the outline is dashed while unselected (a trigger, fog,
 /// gravity volume or section).
 pub fn dashed(rec: &Map) -> bool {
-    flag(rec, "is_trigger") || flag(rec, "is_fog") || flag(rec, "is_gravity_volume") || flag(rec, "is_section")
+    flag(rec, "is_trigger")
+        || flag(rec, "is_fog")
+        || flag(rec, "is_gravity_volume")
+        || flag(rec, "is_section")
 }
 
 /// -1 where the view's screen y runs against its second world axis
@@ -198,12 +240,13 @@ pub fn motion_on_screen(rec: &Map, kind: ViewKind) -> Option<f64> {
     let d: [f64; 3] = if flag(rec, "is_mover") {
         match rec.get("direction") {
             None => [0.0, 1.0, 0.0],
-            Some(Value::Array(a)) if a.len() >= 3 => [py_float(&a[0])?, py_float(&a[1])?, py_float(&a[2])?],
+            Some(Value::Array(a)) if a.len() >= 3 => {
+                [py_float(&a[0])?, py_float(&a[1])?, py_float(&a[2])?]
+            }
             Some(_) => return None,
         }
     } else {
-        let name = rec.get("door_direction").and_then(Value::as_str).unwrap_or("");
-        fio_physics::travel::door_direction(name).unwrap_or([0.0, 1.0, 0.0])
+        fio_physics::travel::door_way(rec)
     };
     let norm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if norm == 0.0 || !norm.is_finite() {
@@ -241,15 +284,29 @@ pub fn label_angle(outline: &[[f64; 2]]) -> f64 {
 pub fn brush_frame(outline: &[[f64; 2]]) -> ([f64; 2], f64, f64, f64) {
     let angle = label_angle(outline);
     let n = outline.len() as f64;
-    let c = [outline.iter().map(|p| p[0]).sum::<f64>() / n, outline.iter().map(|p| p[1]).sum::<f64>() / n];
+    let c = [
+        outline.iter().map(|p| p[0]).sum::<f64>() / n,
+        outline.iter().map(|p| p[1]).sum::<f64>() / n,
+    ];
     let (ux, uy) = (angle.to_radians().cos(), angle.to_radians().sin());
-    let along = outline.iter().map(|p| (p[0] - c[0]) * ux + (p[1] - c[1]) * uy);
-    let across = outline.iter().map(|p| -(p[0] - c[0]) * uy + (p[1] - c[1]) * ux);
+    let along = outline
+        .iter()
+        .map(|p| (p[0] - c[0]) * ux + (p[1] - c[1]) * uy);
+    let across = outline
+        .iter()
+        .map(|p| -(p[0] - c[0]) * uy + (p[1] - c[1]) * ux);
     let span = |it: &mut dyn Iterator<Item = f64>| {
-        let (lo, hi) = it.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let (lo, hi) = it.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v), hi.max(v))
+        });
         hi - lo
     };
-    (c, angle, span(&mut along.into_iter()), span(&mut across.into_iter()))
+    (
+        c,
+        angle,
+        span(&mut along.into_iter()),
+        span(&mut across.into_iter()),
+    )
 }
 
 /// `_draw_mover_door_half`: a convex outline (screen-oriented points; any
@@ -307,13 +364,23 @@ pub fn fit_label(
         return None;
     }
     let (c, angle, length, thickness) = brush_frame(outline);
-    let mark = if with_arrow { MOTION_ARROW + MOTION_GAP } else { 0.0 };
+    let mark = if with_arrow {
+        MOTION_ARROW + MOTION_GAP
+    } else {
+        0.0
+    };
     let rooms: &[f64] = if with_arrow { &[mark, 0.0] } else { &[0.0] };
     for &room in rooms {
         for points in (LABEL_POINTS.1..=LABEL_POINTS.0).rev() {
             let (w, h) = measure(points);
             if w + room <= length - 6.0 && h <= thickness {
-                return Some(LabelFit { centre: c, angle, points, width: w, arrow: room > 0.0 });
+                return Some(LabelFit {
+                    centre: c,
+                    angle,
+                    points,
+                    width: w,
+                    arrow: room > 0.0,
+                });
             }
         }
     }
@@ -334,9 +401,16 @@ impl LabelFit {
     /// The text's centre: shifted back by half the arrow's room so the
     /// text and arrow are centred as one.
     pub fn text_centre(&self) -> [f64; 2] {
-        let shift = if self.arrow { -(MOTION_ARROW + MOTION_GAP) / 2.0 } else { 0.0 };
+        let shift = if self.arrow {
+            -(MOTION_ARROW + MOTION_GAP) / 2.0
+        } else {
+            0.0
+        };
         let r = self.angle.to_radians();
-        [self.centre[0] + r.cos() * shift, self.centre[1] + r.sin() * shift]
+        [
+            self.centre[0] + r.cos() * shift,
+            self.centre[1] + r.sin() * shift,
+        ]
     }
 
     /// The arrow's centre, just past the text's end.
@@ -344,7 +418,10 @@ impl LabelFit {
         let shift = -(MOTION_ARROW + MOTION_GAP) / 2.0;
         let along = shift + self.width / 2.0 + MOTION_GAP + MOTION_ARROW / 2.0;
         let r = self.angle.to_radians();
-        [self.centre[0] + r.cos() * along, self.centre[1] + r.sin() * along]
+        [
+            self.centre[0] + r.cos() * along,
+            self.centre[1] + r.sin() * along,
+        ]
     }
 }
 
@@ -374,7 +451,15 @@ mod tests {
     #[test]
     fn the_label_runs_along_the_long_side_kept_upright() {
         // test_view2d_type_labels.py's table.
-        for (deg, want) in [(0.0, 0.0), (45.0, 45.0), (-45.0, -45.0), (90.0, -90.0), (180.0, 0.0), (135.0, -45.0), (225.0, 45.0)] {
+        for (deg, want) in [
+            (0.0, 0.0),
+            (45.0, 45.0),
+            (-45.0, -45.0),
+            (90.0, -90.0),
+            (180.0, 0.0),
+            (135.0, -45.0),
+            (225.0, 45.0),
+        ] {
             let a = label_angle(&rect(100.0, 100.0, 220.0, 40.0, deg));
             assert!((a - want).abs() < 1e-6, "{deg}: {a}");
             assert!((-90.0..90.0).contains(&a));
@@ -397,17 +482,46 @@ mod tests {
     fn the_movement_mark_shows_the_way_the_brush_travels() {
         use ViewKind::{Front, Side, Top};
         let cases = [
-            (Top, r#"{"is_door": true, "door_direction": "east"}"#, Some(0.0)),
-            (Top, r#"{"is_door": true, "door_direction": "north"}"#, Some(90.0)),
-            (Top, r#"{"is_door": true, "door_direction": "west"}"#, Some(180.0)),
+            (
+                Top,
+                r#"{"is_door": true, "door_direction": "east"}"#,
+                Some(0.0),
+            ),
+            (
+                Top,
+                r#"{"is_door": true, "door_direction": "north"}"#,
+                Some(90.0),
+            ),
+            (
+                Top,
+                r#"{"is_door": true, "door_direction": "west"}"#,
+                Some(180.0),
+            ),
+            (
+                Top,
+                r#"{"is_door": true, "door_direction": [2, 0, 2]}"#,
+                Some(45.0),
+            ),
             (Top, r#"{"is_door": true, "door_direction": "up"}"#, None),
             (Top, r#"{"is_door": true, "door_direction": "down"}"#, None),
             (Top, r#"{"is_door": true}"#, None),
-            (Front, r#"{"is_mover": true, "direction": [0, 1, 0]}"#, Some(-90.0)),
+            (
+                Front,
+                r#"{"is_mover": true, "direction": [0, 1, 0]}"#,
+                Some(-90.0),
+            ),
             (Front, r#"{"is_mover": true, "direction": [0, 0, 1]}"#, None),
-            (Side, r#"{"is_mover": true, "direction": [0, 0, 1]}"#, Some(0.0)),
+            (
+                Side,
+                r#"{"is_mover": true, "direction": [0, 0, 1]}"#,
+                Some(0.0),
+            ),
             (Side, r#"{"is_mover": true, "direction": [1, 0, 0]}"#, None),
-            (Top, r#"{"is_mover": true, "is_door": true, "direction": [-1, 0, 0], "door_direction": "east"}"#, Some(180.0)),
+            (
+                Top,
+                r#"{"is_mover": true, "is_door": true, "direction": [-1, 0, 0], "door_direction": "east"}"#,
+                Some(180.0),
+            ),
             (Top, r#"{"is_mover": true, "direction": [0, 0, 0]}"#, None),
             (Top, r#"{"is_mover": true, "direction": "up"}"#, None),
         ];
@@ -423,25 +537,63 @@ mod tests {
 
     #[test]
     fn labels_join_the_kinds_a_brush_is() {
-        assert_eq!(label_text(&rec(r#"{"is_door": true}"#)).as_deref(), Some("DOOR"));
-        assert_eq!(label_text(&rec(r#"{"is_mover": true, "is_door": true}"#)).as_deref(), Some("MOVER / DOOR"));
-        assert_eq!(label_text(&rec(r#"{"is_trigger": true, "is_physics": true}"#)).as_deref(), Some("TRIGGER / PHYSICS"));
+        assert_eq!(
+            label_text(&rec(r#"{"is_door": true}"#)).as_deref(),
+            Some("DOOR")
+        );
+        assert_eq!(
+            label_text(&rec(r#"{"is_mover": true, "is_door": true}"#)).as_deref(),
+            Some("MOVER / DOOR")
+        );
+        assert_eq!(
+            label_text(&rec(r#"{"is_trigger": true, "is_physics": true}"#)).as_deref(),
+            Some("TRIGGER / PHYSICS")
+        );
         assert_eq!(label_text(&rec(r#"{"name": "wall"}"#)), None);
-        assert_eq!(gravity_label(&rec(r#"{"is_gravity_volume": true}"#)), "GRAVITY DOWN");
-        assert_eq!(gravity_label(&rec(r#"{"gravity_direction": "+x"}"#)), "GRAVITY EAST");
-        assert_eq!(gravity_label(&rec(r#"{"gravity_direction": "0 0 -3"}"#)), "GRAVITY SOUTH");
-        assert_eq!(gravity_label(&rec(r#"{"gravity_strength": 0}"#)), "GRAVITY ZERO-G");
-        assert_eq!(gravity_label(&rec(r#"{"gravity_enabled": "off", "gravity_direction": "up"}"#)), "GRAVITY UP (OFF)");
-        assert_eq!(gravity_label(&rec(r#"{"gravity_direction": "sideways"}"#)), "GRAVITY DOWN");
-        assert_eq!(label_text(&rec(r#"{"is_section": true, "name": "Basement"}"#)).as_deref(), Some("SECTION Basement"));
-        assert_eq!(section_label(&rec(r#"{"section_on": false}"#)), "SECTION (OFF)");
+        assert_eq!(
+            gravity_label(&rec(r#"{"is_gravity_volume": true}"#)),
+            "GRAVITY DOWN"
+        );
+        assert_eq!(
+            gravity_label(&rec(r#"{"gravity_direction": "+x"}"#)),
+            "GRAVITY EAST"
+        );
+        assert_eq!(
+            gravity_label(&rec(r#"{"gravity_direction": "0 0 -3"}"#)),
+            "GRAVITY SOUTH"
+        );
+        assert_eq!(
+            gravity_label(&rec(r#"{"gravity_strength": 0}"#)),
+            "GRAVITY ZERO-G"
+        );
+        assert_eq!(
+            gravity_label(&rec(
+                r#"{"gravity_enabled": "off", "gravity_direction": "up"}"#
+            )),
+            "GRAVITY UP (OFF)"
+        );
+        assert_eq!(
+            gravity_label(&rec(r#"{"gravity_direction": "sideways"}"#)),
+            "GRAVITY DOWN"
+        );
+        assert_eq!(
+            label_text(&rec(r#"{"is_section": true, "name": "Basement"}"#)).as_deref(),
+            Some("SECTION Basement")
+        );
+        assert_eq!(
+            section_label(&rec(r#"{"section_on": false}"#)),
+            "SECTION (OFF)"
+        );
     }
 
     #[test]
     fn a_mover_door_is_half_blue_half_orange_split_through_its_centre() {
         // Python's 224 x 40 mover door at 0 and 90 degrees: along the long
         // side, one end is blue and the other orange (screen points).
-        for (deg, ends) in [(0.0, [[-80.0, 0.0], [80.0, 0.0]]), (90.0, [[0.0, 80.0], [0.0, -80.0]])] {
+        for (deg, ends) in [
+            (0.0, [[-80.0, 0.0], [80.0, 0.0]]),
+            (90.0, [[0.0, 80.0], [0.0, -80.0]]),
+        ] {
             let (blue, orange) = mover_door_halves(&rect(0.0, 0.0, 224.0, 40.0, deg));
             let inside = |poly: &[[f64; 2]], p: [f64; 2]| {
                 (0..poly.len()).all(|i| {
@@ -452,8 +604,14 @@ mod tests {
                     (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) <= 0.0
                 })
             };
-            assert!(inside(&blue, ends[0]) && !inside(&orange, ends[0]), "{deg}: blue end");
-            assert!(inside(&orange, ends[1]) && !inside(&blue, ends[1]), "{deg}: orange end");
+            assert!(
+                inside(&blue, ends[0]) && !inside(&orange, ends[0]),
+                "{deg}: blue end"
+            );
+            assert!(
+                inside(&orange, ends[1]) && !inside(&blue, ends[1]),
+                "{deg}: orange end"
+            );
         }
     }
 }

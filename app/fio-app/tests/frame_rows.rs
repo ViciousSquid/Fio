@@ -118,10 +118,10 @@ fn playrooms(n: usize) -> Editor {
 struct Frame {
     ed: Editor,
     scene: Scene,
-    pools: [CasterPool; 2],
-    seen: Option<(u64, u64)>,
+    pool: CasterPool,
+    seen: Option<u64>,
     /// One shadow light's map.
-    map: Option<(Drawn, [u64; 2])>,
+    map: Option<(Drawn, u64)>,
     /// Play, drawn between its ticks.
     session: Option<PlaySession>,
 }
@@ -155,7 +155,7 @@ impl Frame {
         let mut f = Frame {
             ed: rooms(n),
             scene,
-            pools: Default::default(),
+            pool: Default::default(),
             seen: None,
             map: None,
             session: None,
@@ -171,7 +171,7 @@ impl Frame {
         f.seen = None;
         f.map = None;
         f.scene = Scene::new();
-        f.pools = Default::default();
+        f.pool = Default::default();
         let (textures, models) = assets();
         (f.scene.textures, f.scene.models) = (Some(textures), Some(models));
         // (As the app has it.)
@@ -231,33 +231,17 @@ impl Frame {
         s.sync_entities(world, session, [300.0, 50.0, 400.0]);
         s.sync_effects(world, session, [300.0, 50.0, 400.0]);
         s.aux_lights.sync(&root(), world, runtime, &[], 0, 0.0);
-        let [brushes, models] = &mut self.pools;
-        for p in [&*brushes, &*models] {
-            p.looked.set(0);
-        }
         let t = &s.entities;
-        let caster = |row: u32| {
-            let r = row as usize;
-            fio_app::shadow_maps::is_model_caster(t.class_bits(r), t.hidden(r))
-                .then(|| (t.pos(r), [8.0; 3]))
-        };
-        let changes = self
-            .seen
-            .and_then(|(a, b)| Some((s.caster_changes.since(a)?, t.changes_since(b)?)));
-        match changes {
-            Some((slots, rows)) => {
-                slots
-                    .iter()
-                    .for_each(|&slot| brushes.sync_brush(slot, s.shadow_caster(slot)));
-                rows.iter()
-                    .for_each(|&row| models.sync_model(row, caster(row)));
-            }
-            None => {
-                brushes.sync_brushes(s.shadow_casters());
-                models.sync_models((0..t.count() as u32).filter_map(|r| Some((r, caster(r)?))));
-            }
+        // (The models' shadows go by the models' own rows, `models` below.)
+        let pool = &mut self.pool;
+        pool.looked.set(0);
+        match self.seen.and_then(|v| s.caster_changes.since(v)) {
+            Some(slots) => slots
+                .iter()
+                .for_each(|&slot| pool.sync_brush(slot, s.shadow_caster(slot))),
+            None => pool.sync_brushes(s.shadow_casters()),
         }
-        self.seen = Some((s.caster_changes.version(), t.version()));
+        self.seen = Some(s.caster_changes.version());
         let l = s.lights.iter().find(|l| l.shadow.is_some()).unwrap();
         let light = ShadowLight {
             key: l.slot,
@@ -266,25 +250,21 @@ impl Frame {
             radius: l.row[7],
             filter: [0.0; 3],
         };
-        let pools = [&*brushes, &*models];
-        let versions = pools.map(|p| p.changes.version());
+        let pool = &*pool;
+        let version = pool.changes.version();
         let faces = match self.map.as_mut().filter(|m| m.0.is_of(&light, 256)) {
             Some((d, seen)) => {
-                let mut n = [false; 6];
-                for (p, v) in pools.into_iter().zip(*seen) {
-                    let some = d.follow(p, p.changes.since(v).unwrap(), &light);
-                    n = std::array::from_fn(|f| n[f] || some[f]);
-                }
-                *seen = versions;
+                let n = d.follow(pool, pool.changes.since(*seen).unwrap(), &light);
+                *seen = version;
                 n.iter().filter(|f| **f).count()
             }
             None => {
-                self.map = Some((Drawn::now(pools, &light, 256), versions));
+                self.map = Some((Drawn::now(pool, &light, 256), version));
                 6
             }
         };
-        let casters = pools.iter().map(|p| p.looked.get()).sum();
-        assert_eq!(self.map.as_ref().unwrap().0, Drawn::now(pools, &light, 256));
+        let casters = pool.looked.get();
+        assert_eq!(self.map.as_ref().unwrap().0, Drawn::now(pool, &light, 256));
         Looked {
             // (Not even called where nothing changed.)
             table: if t.version() == before {
@@ -535,32 +515,35 @@ fn what_moves_is_looked_at_until_it_rests_and_nothing_else_is() {
     println!("{} frames; the first: {:?}", small.len(), &small[..4]);
 }
 
-/// A shadow map is drawn again, and only the faces reached, when a caster in
-/// its light's reach changed.
+/// A shadow map is drawn again, and only the faces reached, when a brush in
+/// its light's reach changed. (A model's shadow goes by the model pass's own
+/// rows: `passes/models.rs`, `lamp_casters_moved`.)
 #[test]
 fn a_shadow_map_is_drawn_again_for_what_is_in_its_reach() {
     let mut f = Frame::new(3);
-    // The first room's drum, the last room's, the first room's wall.
-    let (near, far) = (f.thing(2), f.thing(8 * 8 + 2));
-    let wall = f.ed.world.brushes.handle(0);
-    let nudge = |f: &mut Frame, h| {
-        let row = f.ed.world.things.row(h).unwrap();
-        let p = f.ed.world.things.pos[row];
-        f.ed.world
-            .set_thing_pos(h, p + DVec3::from_array([0.0, 0.0, 1.0]));
+    // The first room's drum, its wall, the last room's.
+    let drum = f.thing(2);
+    let count = f.ed.world.brushes.len();
+    let near = f.ed.world.brushes.handle(0);
+    let far = f.ed.world.brushes.handle(count - 1);
+    let row = f.ed.world.things.row(drum).unwrap();
+    let p = f.ed.world.things.pos[row];
+    let to = p + DVec3::from_array([0.0, 0.0, 1.0]);
+    f.ed.world.set_thing_pos(drum, to);
+    let looked = f.frame();
+    assert_eq!((looked.models, looked.faces), (1, 0));
+    let hide = |f: &mut Frame, b| {
+        f.ed.world.set_brush_field(b, "hidden", Value::Bool(true));
         f.frame().faces
     };
-    assert!((1..6).contains(&nudge(&mut f, near)));
-    assert_eq!(nudge(&mut f, far), 0);
-    f.ed.world
-        .set_brush_field(wall, "hidden", Value::Bool(true));
-    assert!(f.frame().faces > 0);
+    assert_eq!(hide(&mut f, far), 0);
+    assert!(hide(&mut f, near) > 0);
     assert_eq!(f.frame().faces, 0);
 }
 
-/// A model that turns casts the box it did: its lamp's map stands.
+/// A model that turns is one row read again, and no brush's shadow with it.
 #[test]
-fn a_model_turning_in_place_draws_no_shadow_map_again() {
+fn a_model_turning_in_place_reads_its_row_only() {
     let mut f = Frame::new(3);
     let drum = f.thing(2);
     let turned = Value::Array([0, 45, 0].map(Value::Int).to_vec());
@@ -637,7 +620,7 @@ fn what_is_kept_is_what_is_made_afresh() {
             )
             .unwrap(),
             scene: Scene::new(),
-            pools: Default::default(),
+            pool: Default::default(),
             seen: None,
             map: None,
             session: None,

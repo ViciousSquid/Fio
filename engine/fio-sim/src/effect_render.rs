@@ -516,8 +516,11 @@ impl EffectLook {
             ],
             emitter_tint: effect_colour(props, "emitter_tint", [255, 255, 255]),
             skip: py_max(0.0, py_min(0.9, effect_float(props, "explosion_skip", 0.0))) as f32,
-            haze: matches!(effect_type.as_str(), "FIRE" | "EXPLOSION")
-                && effect_bool(props, "heat_haze", true),
+            haze: match effect_type.as_str() {
+                "FIRE" | "EXPLOSION" => effect_bool(props, "heat_haze", true),
+                "PARTICLES" => effect_bool(props, "heat_haze", false),
+                _ => false,
+            },
             colour: effect_colour(props, "colour", [255, 110, 25]),
             light_colour,
             light_enabled: effect_bool(props, "light_enabled", true),
@@ -1070,13 +1073,15 @@ impl EffectTable {
             .collect()
     }
 
-    /// `haze_rows(table, slots, camera_xz)`: the live FIREs with heat haze
+    /// `haze_rows(table, slots, camera_xz)`: the live FIREs and (Rust only)
+    /// PARTICLES with heat haze
     /// nearer than `HAZE_DISTANCE` across the floor, in row order.
     pub fn haze_rows(&self, camera_xz: Option<(f64, f64)>) -> Vec<[f32; HAZE_FLOATS]> {
         let reach = (HAZE_DISTANCE * HAZE_DISTANCE) as f32;
         self.rows
             .iter()
-            .filter(|r| r.family == FAMILY_FIRE && r.alive && r.look.haze && !r.hidden)
+            .filter(|r| matches!(r.family, FAMILY_FIRE | FAMILY_PARTICLES))
+            .filter(|r| r.alive && r.look.haze && !r.hidden)
             .filter(|r| match camera_xz {
                 None => true,
                 Some((cx, cz)) => {
@@ -1154,5 +1159,17 @@ mod tests {
         assert_eq!(l.size, [32.0, 46.0]);
         assert!(l.haze);
         assert_eq!(l.colour, [1.0, 110.0 / 255.0, 25.0 / 255.0]);
+    }
+
+    /// Hot air alone: an emitter shimmers when it is ticked, never by itself.
+    #[test]
+    fn an_emitter_has_heat_haze_when_asked() {
+        let mut p = Map::new();
+        p.insert("effect_type", Value::Str("PARTICLES".into()));
+        assert!(!EffectLook::of(&p).haze);
+        p.insert("heat_haze", Value::Bool(true));
+        assert!(EffectLook::of(&p).haze);
+        p.insert("effect_type", Value::Str("ORB".into()));
+        assert!(!EffectLook::of(&p).haze);
     }
 }

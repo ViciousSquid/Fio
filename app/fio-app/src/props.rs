@@ -180,6 +180,7 @@ pub fn primary_properties(kind: &str) -> &'static [&'static str] {
         ],
         "lightvolume" => &[
             "volume_size",
+            "rotation",
             "source_offset",
             "falloff",
             "intensity",
@@ -583,6 +584,7 @@ pub fn thing_rows(kind: &str, props: &Map, keys: Option<&[&str]>) -> Vec<Row> {
                 Some(v) => Some((*k, v)),
                 // Rust-only, and only in a map whose author has set it.
                 None if *k == "keep_in_memory" => Some((*k, &Value::Bool(false))),
+                None if *k == "rotation" => Some((*k, &Value::Null)),
                 None => None,
             })
             .collect(),

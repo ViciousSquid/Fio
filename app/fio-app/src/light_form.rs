@@ -8,7 +8,15 @@ use crate::props::Class;
 pub const LOGIC_TYPE: &[Field] = &[Field::Choice {
     key: "logic_type",
     label: "Logic Type",
-    items: &[("AND", "AND"), ("OR", "OR"), ("NOT", "NOT"), ("NAND", "NAND"), ("NOR", "NOR"), ("XOR", "XOR"), ("XNOR", "XNOR")],
+    items: &[
+        ("AND", "AND"),
+        ("OR", "OR"),
+        ("NOT", "NOT"),
+        ("NAND", "NAND"),
+        ("NOR", "NOR"),
+        ("XOR", "XOR"),
+        ("XNOR", "XNOR"),
+    ],
     default: "AND",
     tip: "What its inputs must be for it to be true",
 }];
@@ -24,6 +32,12 @@ const SOURCE_OFFSET: &[Field] = &[Field::Vec3Tip {
     label: "Light Source",
     default: [0.0; 3],
     tip: "Where the light (and its shadows) come from, relative to the\nbox's centre. It may be outside the box.",
+}];
+const TURN: &[Field] = &[Field::Vec3Tip {
+    key: "rotation",
+    label: "Rotation",
+    default: [0.0; 3],
+    tip: "The box turned, in degrees: the middle number, about the\nvertical. A light volume does not tilt: the others do nothing.",
 }];
 const FALLOFF: &[Field] = &[Field::Choice {
     key: "falloff",
@@ -99,6 +113,7 @@ pub fn light_row(class: Class, key: &str) -> Option<&'static [Field]> {
         "cookie_shadow_floor" if !volume => COOKIE_FLOOR,
         "volume_size" if volume => VOLUME_SIZE,
         "source_offset" if volume => SOURCE_OFFSET,
+        "rotation" if volume => TURN,
         "falloff" if volume => FALLOFF,
         _ => return None,
     })
