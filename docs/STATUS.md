@@ -3759,6 +3759,11 @@ of its own). `cable_tension` from 0.1 to 1, 1 a straight line; `cable_thickness`
 * **What draws it**: the scene's own tables, as a brush's triangles (`Scene::string`), so its light, fog, texture, reflections,
   portals and mirrors are a brush's in both renderers with no pass of its own, and its shadow the lamps' and the sun's
   (`scene::CABLE_CASTER`). It keeps no sky out (`gfx::sync_env`).
+* **Bunting** (`cable_look`: `bunting`; `cable_bunting`: `orange_green`, the default, or `multicoloured`): `cables::banner` hangs one
+  banner along the string with the picture of its flags on it (`assets/textures/bunting_*.png`, a brush texture with holes, so its
+  shadow is the flags'), cut where a flag ends. The sag that the picture has is taken out in the UVs, so the flags follow the string
+  at any tension; one flag to about 39 units of ground, four triangles each, both sides together. It has no cable colour, thickness or
+  texture: the cord is in the picture.
 * **When it is made**: `cables::Cables` files each by its node, by the name it wants and by the node that has it; an entity the journal
   names is looked up in those three, and nothing is walked. One whose nodes are where they were is not made again. Big World hides it
   when both its nodes are parked.

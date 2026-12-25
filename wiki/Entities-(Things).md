@@ -47,6 +47,8 @@ The cable is there at once, in the editor and in Play. These appear while Link i
 | Property | Key | Default | What it does |
 | --- | --- | --- | --- |
 | Tension | `cable_tension` | 0.8 | `1.0` is a straight line between the two nodes. `0.1`, the lowest, is fully loose: the middle hangs half as deep as the ground between the nodes is long. At 0.8 it hangs like a telephone wire (a fortieth), at 0.5 a sixth. |
+| Appearance | `cable_look` | Cable | **Bunting** hangs a line of flags from it. They follow the sag, whatever the tension is. Thickness, Colour and Texture are a cable's alone. |
+| Style | `cable_bunting` | Orange/Green | With Bunting: **Orange/Green**, or **Multicoloured** (burnt orange, mint, cream and brown). |
 | Thickness | `cable_thickness` | 2 | In units. |
 | Colour | `cable_colour` | black | With a texture this is **Tint**, and white by default. |
 | Texture | `cable_texture` | none | Wrapped once round the cable and repeated along it. |

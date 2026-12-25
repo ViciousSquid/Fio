@@ -1820,21 +1820,30 @@ impl Scene {
         let c = &hung.cable;
         let line = cables::line(hung.from, hung.to, c.tension);
         let bare = self.display == crate::brush_shapes::Display::SolidLit;
-        let layer = match self
-            .textures
-            .as_mut()
-            .filter(|_| !bare && !c.texture.is_empty())
-        {
-            Some(t) => t.resolve(&c.texture).0,
+        let texture = c.flags.map_or(&*c.texture, |f| f.picture());
+        // (A banner without its picture is no banner.)
+        let look = |_: &&mut _| c.flags.is_some() || !bare && !texture.is_empty();
+        let layer = match self.textures.as_mut().filter(look) {
+            Some(t) => t.resolve(texture).0,
             None => 0,
         };
         let (mut verts, mut indices) = (Vec::new(), Vec::new());
-        cables::mesh(&line, c, layer, &mut verts, &mut indices);
+        match c.flags {
+            Some(_) => cables::banner(
+                (hung.from, hung.to),
+                c.tension,
+                layer,
+                &mut verts,
+                &mut indices,
+            ),
+            None => cables::mesh(&line, c, layer, &mut verts, &mut indices),
+        }
         let mut it = empty_item();
         it.mesh = Some(Mesh::new(&verts, &indices));
         let caster = cables::shadow(&verts, &indices);
         (it.lo, it.hi) = (caster.lo.map(f64::from), caster.hi.map(f64::from));
         it.caster = Some(std::sync::Arc::new(caster));
+        it.cut_out(None, self.textures.as_ref());
         // Scenery, as a Prop is: the filter of the path nodes leaves it.
         it.group = crate::filters::group::PROPS;
         it.id = hung.ids[0].clone();
@@ -3148,6 +3157,11 @@ impl Scene {
                     self.caster_changes.note(slot as u32);
                 }
                 next = it.shown.as_deref_mut();
+            }
+        }
+        for (slot, (_, it)) in &mut self.strung {
+            if holed(it) && it.cut_out(it.written(tables).as_ref(), Some(t)) {
+                self.caster_changes.note(slot | CABLE_CASTER);
             }
         }
         self.caster_changes.trim(0);

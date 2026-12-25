@@ -2141,44 +2141,72 @@ const CABLE: &[Field] = &[
         store: Store::Float,
         tip: "1.0: a straight line between the two nodes.\n0.1: fully loose, it hangs half as deep as it is long.",
     },
-    Field::Spin {
-        key: cables::THICKNESS,
-        label: "Thickness",
-        min: 0.1,
-        max: 256.0,
-        step: 0.5,
-        decimals: 1,
-        suffix: " u",
-        default: cables::DEFAULT_THICKNESS,
-        store: Store::Float,
-        tip: "",
+    Field::Choice {
+        key: cables::LOOK,
+        label: "Appearance",
+        items: LOOKS,
+        default: cables::CABLE,
+        tip: "A cable, or flags that hang from it and follow it however it sags.",
     },
     Field::When {
-        cond: Cond::Is(cables::TEXTURE, "", ""),
-        fields: &[Field::Colour {
-            key: cables::COLOUR,
-            label: "Colour",
-            default: cables::DEFAULT_COLOUR,
+        cond: Cond::Is(cables::LOOK, cables::BUNTING, cables::CABLE),
+        fields: &[Field::Choice {
+            key: cables::FLAGS,
+            label: "Style",
+            items: FLAGS,
+            default: "orange_green",
+            tip: "Multicoloured: burnt orange, mint, cream and brown.",
         }],
     },
     Field::When {
-        cond: Cond::Isnt(cables::TEXTURE, "", ""),
-        fields: &[Field::Colour {
-            key: cables::COLOUR,
-            label: "Tint",
-            default: [1.0; 3],
-        }],
+        cond: Cond::Isnt(cables::LOOK, cables::BUNTING, cables::CABLE),
+        fields: &[
+            Field::Spin {
+                key: cables::THICKNESS,
+                label: "Thickness",
+                min: 0.1,
+                max: 256.0,
+                step: 0.5,
+                decimals: 1,
+                suffix: " u",
+                default: cables::DEFAULT_THICKNESS,
+                store: Store::Float,
+                tip: "",
+            },
+            Field::When {
+                cond: Cond::Is(cables::TEXTURE, "", ""),
+                fields: &[Field::Colour {
+                    key: cables::COLOUR,
+                    label: "Colour",
+                    default: cables::DEFAULT_COLOUR,
+                }],
+            },
+            Field::When {
+                cond: Cond::Isnt(cables::TEXTURE, "", ""),
+                fields: &[Field::Colour {
+                    key: cables::COLOUR,
+                    label: "Tint",
+                    default: [1.0; 3],
+                }],
+            },
+            Field::Asset {
+                key: cables::TEXTURE,
+                label: "Texture",
+                dir: "assets/textures",
+                fallback: "assets/textures",
+                exts: &["gif", "png", "jpg", "jpeg", "bmp", "tga", "webp"],
+                strip: "assets/textures/",
+                placeholder: "Its colour alone",
+                tip: "Wrapped once round the cable, and repeated along it.",
+            },
+        ],
     },
-    Field::Asset {
-        key: cables::TEXTURE,
-        label: "Texture",
-        dir: "assets/textures",
-        fallback: "assets/textures",
-        exts: &["gif", "png", "jpg", "jpeg", "bmp", "tga", "webp"],
-        strip: "assets/textures/",
-        placeholder: "Its colour alone",
-        tip: "Wrapped once round the cable, and repeated along it.",
-    },
+];
+
+const LOOKS: &[(&str, &str)] = &[("Cable", cables::CABLE), ("Bunting", cables::BUNTING)];
+const FLAGS: &[(&str, &str)] = &[
+    ("Orange/Green", "orange_green"),
+    ("Multicoloured", cables::MULTICOLOURED),
 ];
 
 const LINKS: &[(&str, &str)] = &[("Path", "path"), ("Cable", cables::CABLE)];
@@ -5625,6 +5653,7 @@ mod tests {
         let all = [
             cables::LINK,
             cables::TENSION,
+            cables::LOOK,
             cables::THICKNESS,
             cables::COLOUR,
             cables::TEXTURE,
@@ -5632,6 +5661,10 @@ mod tests {
         assert_eq!(of(&b), all);
         b.insert(cables::TEXTURE, s("rope.png"));
         assert_eq!(of(&b), all);
+        // Bunting has flags to choose, and nothing of a cable but its tension.
+        set(&mut b, cables::LOOK, s(cables::BUNTING)).unwrap();
+        let flags = [cables::LINK, cables::TENSION, cables::LOOK, cables::FLAGS];
+        assert_eq!(of(&b), flags);
         set(&mut b, cables::LINK, s("path")).unwrap();
         assert_eq!(of(&b), [cables::LINK]);
     }

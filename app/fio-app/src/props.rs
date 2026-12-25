@@ -386,6 +386,8 @@ pub fn skipped(class: Class, key: &str) -> bool {
             crate::cables::THICKNESS,
             crate::cables::COLOUR,
             crate::cables::TEXTURE,
+            crate::cables::LOOK,
+            crate::cables::FLAGS,
             "wait_time",
             "speed",
             "patrol_speed",

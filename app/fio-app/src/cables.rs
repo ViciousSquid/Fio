@@ -26,6 +26,14 @@ pub const COLOUR: &str = "cable_colour";
 /// A brush texture's name; without one it is its colour alone.
 pub const TEXTURE: &str = "cable_texture";
 
+/// What it looks like: a cable (the default, the key left out), or
+/// [`BUNTING`] ([`banner`]).
+pub const LOOK: &str = "cable_look";
+pub const BUNTING: &str = "bunting";
+/// Which flags: [`Flags::OrangeGreen`] (the default) or [`MULTICOLOURED`].
+pub const FLAGS: &str = "cable_bunting";
+pub const MULTICOLOURED: &str = "multicoloured";
+
 pub const LOOSEST: f64 = 0.1;
 pub const DEFAULT_TENSION: f64 = 0.8;
 pub const DEFAULT_THICKNESS: f64 = 2.0;
@@ -35,6 +43,24 @@ pub const DEFAULT_COLOUR: [f64; 3] = [0.05, 0.05, 0.055];
 /// The most pieces a cable is made of.
 const MOST: usize = 32;
 
+/// The flags of a string of bunting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flags {
+    OrangeGreen,
+    /// Burnt orange, mint, cream and brown.
+    Multicoloured,
+}
+
+impl Flags {
+    /// The picture of a whole string of them: a brush texture of Fio's own.
+    pub fn picture(self) -> &'static str {
+        match self {
+            Flags::OrangeGreen => "bunting_orange_green.png",
+            Flags::Multicoloured => "bunting_multicoloured.png",
+        }
+    }
+}
+
 /// What a PathNode says of its cable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cable {
@@ -43,6 +69,8 @@ pub struct Cable {
     pub colour: [f32; 3],
     /// Empty: none.
     pub texture: Box<str>,
+    /// It is a string of these, and has nothing of the three above.
+    pub flags: Option<Flags>,
 }
 
 fn text<'a>(p: &'a Map, key: &str) -> &'a str {
@@ -75,6 +103,12 @@ impl Cable {
             thickness: number(THICKNESS, DEFAULT_THICKNESS).clamp(0.1, 256.0),
             colour: colour.map(|c| c.clamp(0.0, 1.0) as f32),
             texture: texture.into(),
+            flags: text(p, LOOK).eq_ignore_ascii_case(BUNTING).then(|| {
+                match text(p, FLAGS).eq_ignore_ascii_case(MULTICOLOURED) {
+                    true => Flags::Multicoloured,
+                    false => Flags::OrangeGreen,
+                }
+            }),
         })
     }
 }
@@ -222,6 +256,83 @@ pub fn mesh(
         for k in 1..n - 1 {
             let (b, c) = if turned { (k, k + 1) } else { (k + 1, k) };
             indices.extend([cap[0], cap[b], cap[c]]);
+        }
+    }
+}
+
+/// The pictures of [`Flags`], in units: how long the string in them is, how
+/// far it sags, how tall they are, and how far down them it starts.
+const PICTURE: [f64; 4] = [545.0, 40.0, 86.0, 3.0];
+/// From one flag to the next, there and as they hang.
+const PITCH: f64 = 39.0;
+/// The flags of a picture that are used: as many as the colours go round in,
+/// so that the first goes on from the last. The picture has thirteen.
+const ROUND: usize = 12;
+/// How far the banner goes above the string and below it: a flag and its
+/// point's hem.
+const ABOVE: f64 = 2.0;
+const BELOW: f64 = 42.5;
+
+/// Append the bunting that hangs from `a` to `b` to `verts` and `indices`:
+/// one banner with the picture `layer` of its flags on it, cut where a flag
+/// ends, its upper edge along the string ([`line`]'s curve) and all of it
+/// hanging straight down. The sag that the picture has is taken out again,
+/// so the flags follow the string however tight it is. Seen from both sides,
+/// four triangles a flag.
+pub fn banner(
+    (a, b): (DVec3, DVec3),
+    tension: f64,
+    layer: u32,
+    verts: &mut Vec<Vertex>,
+    indices: &mut Vec<u32>,
+) {
+    let span = (b.x - a.x).hypot(b.z - a.z);
+    let deep = sag(tension) * span;
+    let flags = (span / PITCH).round().clamp(1.0, 512.0) as usize;
+    // A flag bends in as many places as its string does, if that is more.
+    let pieces = line(a, b, tension).len() - 1;
+    let per = pieces.div_ceil(flags);
+    let [long, sagged, tall, top] = PICTURE;
+    let lead = (long - 13.0 * PITCH) / 2.0;
+    let w = sideways(&[a, b]);
+    let axes = crate::hd_material::pack_axes(None);
+    let string = |t: f64| a + (b - a) * t - DVec3::new(0.0, 4.0 * deep * t * (1.0 - t), 0.0);
+    let steps = flags * per;
+    for side in [1.0, -1.0] {
+        let out = w * side;
+        for i in 0..steps {
+            let first = verts.len() as u32;
+            for end in 0..2 {
+                let at = string((i + end) as f64 / steps as f64) + out * 0.15;
+                let within = (i % per + end) as f64 / per as f64;
+                let x = lead + ((i / per % ROUND) as f64 + within) * PITCH;
+                let cord = top + 4.0 * sagged * (x / long) * (1.0 - x / long);
+                for down in [-ABOVE, BELOW] {
+                    verts.push([
+                        at.x as f32,
+                        (at.y - down) as f32,
+                        at.z as f32,
+                        out.x as f32,
+                        out.y as f32,
+                        out.z as f32,
+                        1.0,
+                        1.0,
+                        1.0,
+                        0.0,
+                        (x / long) as f32,
+                        ((cord + down) / tall) as f32,
+                        layer as f32,
+                        axes[0],
+                        axes[1],
+                        axes[2],
+                    ]);
+                }
+            }
+            let quad = match side > 0.0 {
+                true => [0, 3, 1, 0, 2, 3],
+                false => [0, 1, 3, 0, 3, 2],
+            };
+            indices.extend(quad.map(|k| first + k));
         }
     }
 }
@@ -423,6 +534,7 @@ mod tests {
                 thickness,
                 colour: [0.1; 3],
                 texture: "".into(),
+                flags: None,
             };
             let l = line(A, b, tension);
             let (mut v, mut i) = (Vec::new(), Vec::new());
@@ -464,6 +576,44 @@ mod tests {
     }
 
     #[test]
+    fn a_banner_follows_its_string_and_shows_whole_flags() {
+        for (tension, b) in [
+            (1.0, B),
+            (0.8, B),
+            (0.1, B),
+            (0.6, A + DVec3::new(20.0, 90.0, 0.0)),
+        ] {
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            banner((A, b), tension, 7, &mut v, &mut i);
+            let level = (b.x - A.x).hypot(b.z - A.z);
+            let flags = (level / PITCH).round().max(1.0);
+            assert_eq!(i.len() % (12 * flags as usize), 0, "a flag cut short");
+            let [long, sagged, tall, top] = PICTURE;
+            for c in &v {
+                let p = DVec3::new(c[0].into(), c[1].into(), c[2].into());
+                let t = (p - A).dot(DVec3::new(b.x - A.x, 0.0, b.z - A.z)) / (level * level);
+                let string = (A + (b - A) * t).y - 4.0 * sag(tension) * level * t * (1.0 - t);
+                // As far below the string as the picture has it below its own.
+                let (x, y) = (f64::from(c[10]) * long, f64::from(c[11]) * tall);
+                let own = top + 4.0 * sagged * (x / long) * (1.0 - x / long);
+                assert!(((string - p.y) - (y - own)).abs() < 0.01, "{tension}: {t}");
+                assert!((0.0..=1.0).contains(&c[10]) && (0.0..=1.0).contains(&c[11]));
+                assert_eq!(c[12], 7.0);
+            }
+            // Each triangle faces the way its normal says, half of them each way.
+            let mut each = [0, 0];
+            for t in i.chunks(3) {
+                let c = |k: usize| &v[t[k] as usize];
+                let p = |k: usize| DVec3::new(c(k)[0].into(), c(k)[1].into(), c(k)[2].into());
+                let n = DVec3::new(c(0)[3].into(), c(0)[4].into(), c(0)[5].into());
+                assert!((p(1) - p(0)).cross(p(2) - p(0)).dot(n) > 0.0);
+                each[usize::from(n.dot(sideways(&[A, b])) > 0.0)] += 1;
+            }
+            assert_eq!(each[0], each[1]);
+        }
+    }
+
+    #[test]
     fn what_a_node_says_is_kept_within_bounds() {
         let of = |t: &str| Cable::of(fio_json::parse(t).unwrap().as_object().unwrap());
         assert_eq!(of(r#"{"next_node":"b"}"#), None);
@@ -474,6 +624,18 @@ mod tests {
             (plain.tension, plain.thickness),
             (DEFAULT_TENSION, DEFAULT_THICKNESS)
         );
+        let look = |t: &str| {
+            of(&format!(r#"{{"next_node":"b","link":"cable",{t}}}"#))
+                .unwrap()
+                .flags
+        };
+        assert_eq!(plain.flags, None);
+        assert_eq!(look(r#""cable_look":"bunting""#), Some(Flags::OrangeGreen));
+        assert_eq!(
+            look(r#""cable_look":"Bunting","cable_bunting":"Multicoloured""#),
+            Some(Flags::Multicoloured)
+        );
+        assert_eq!(look(r#""cable_bunting":"multicoloured""#), None);
         let odd = of(r#"{"next_node":"b","link":"Cable","cable_tension":-4,"cable_thickness":"x","cable_colour":[2,"a"],"cable_texture":"rope.png"}"#).unwrap();
         assert_eq!(
             (odd.tension, odd.thickness, odd.colour),

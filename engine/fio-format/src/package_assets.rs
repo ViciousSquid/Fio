@@ -50,6 +50,12 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                         out.insert(format!("fonts/{}", fonts(m.get("font"))));
                     }
                 }
+                // The flags of a cable that is bunting (`fio-app::cables`).
+                let says = |k: &str, v: &str| matches!(m.get(k), Some(Value::Str(s)) if py_strip(s).eq_ignore_ascii_case(v));
+                if says("link", "cable") && says("cable_look", "bunting") {
+                    let of = if says("cable_bunting", "multicoloured") { "multicoloured" } else { "orange_green" };
+                    out.insert(format!("bunting_{of}.png"));
+                }
                 for (k, v) in m {
                     if &**k == "textures" {
                         if let Value::Object(faces) = v {
@@ -351,5 +357,19 @@ impl Raw {
             Raw::Bytes(b) => Ok(b),
             Raw::Member(m) => m.finish().map_err(|e| e.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cable that is bunting takes the picture of its flags along.
+    #[test]
+    fn buntings_pictures_are_named() {
+        let of = |t: &str| map_assets(&fio_json::parse(t).unwrap(), &|_| String::new()).into_iter().collect::<Vec<_>>();
+        assert_eq!(of(r#"{"link":"cable","cable_look":"bunting"}"#), ["bunting_orange_green.png"]);
+        assert_eq!(of(r#"{"link":"cable","cable_look":"bunting","cable_bunting":"multicoloured"}"#), ["bunting_multicoloured.png"]);
+        assert!(of(r#"{"link":"path","cable_look":"bunting"}"#).is_empty() && of(r#"{"link":"cable"}"#).is_empty());
     }
 }

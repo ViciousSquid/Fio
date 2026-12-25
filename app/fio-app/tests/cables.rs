@@ -238,6 +238,60 @@ fn a_hidden_visgroup_of_either_node_hides_it_and_the_nodes_filter_does_not() {
     assert_eq!(names(&s, &ed.world), ["p0", "p1", "p2"]);
 }
 
+/// The flags of one that is bunting hang along it as it hangs now: looser,
+/// further apart or in other colours, they are laid out again with it.
+#[test]
+fn the_flags_of_a_bunting_follow_its_sag() {
+    use fio_app::cables::{self, Flags};
+    let mut ed = editor(MAP);
+    let mut s = Scene::new();
+    s.sync(&mut ed.world, &[]);
+    let lowest = |s: &Scene| {
+        let of = s.shadow_casters().filter(|c| c.0 & CABLE_CASTER != 0);
+        of.map(|c| c.1.lo[1]).fold(f32::MAX, f32::min)
+    };
+    for id in ["p1", "p2"] {
+        set(&mut ed, id, cables::LINK, text("path"));
+    }
+    set(&mut ed, "p0", cables::LOOK, text(cables::BUNTING));
+    for (tension, z) in [(1.0, 0.0), (0.8, 0.0), (0.4, 0.0), (0.45, 300.0)] {
+        set(&mut ed, "p0", cables::TENSION, Value::Float(tension));
+        let h = handle(&ed.world, "p0");
+        ed.world.set_thing_pos(h, DVec3::new(0.0, 300.0, z));
+        s.sync(&mut ed.world, &[]);
+        let (_, hung, n) = s.cables_drawn().next().unwrap();
+        assert_eq!(hung.cable.flags, Some(Flags::OrangeGreen));
+        let level = 800f64.hypot(z);
+        // A whole number of flags, each some 39 units, seen from both sides.
+        assert_eq!(n % (4 * (level / 39.0).round() as usize), 0);
+        let string = cables::line(hung.from, hung.to, tension);
+        let low = string.iter().map(|p| p.y).fold(f64::MAX, f64::min);
+        assert!(
+            (f64::from(lowest(&s)) - (low - 42.5)).abs() < 1.0,
+            "{tension}"
+        );
+        as_afresh(&s, &mut ed);
+    }
+    let made = s.cables_made;
+    set(&mut ed, "p0", cables::FLAGS, text(cables::MULTICOLOURED));
+    s.sync(&mut ed.world, &[]);
+    assert_eq!(s.cables_made, made + 1);
+    let (_, hung, _) = s.cables_drawn().next().unwrap();
+    assert_eq!(hung.cable.flags, Some(Flags::Multicoloured));
+}
+
+/// Both pictures of flags are Fio's own, there without any pack.
+#[test]
+fn the_flags_pictures_ship() {
+    use fio_app::cables::Flags;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for f in [Flags::OrangeGreen, Flags::Multicoloured] {
+        let file = root.join("assets/textures").join(f.picture());
+        let size = image::image_dimensions(&file);
+        assert_eq!(size.ok(), Some((2048, 512)), "{file:?}");
+    }
+}
+
 /// Laid out again and again, longer and shorter: the tables are swept, and
 /// what they hold is what a fresh build draws.
 #[test]
