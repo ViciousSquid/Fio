@@ -300,8 +300,8 @@ mod tests {
     #[test]
     fn what_lights_a_tall_front_goes_before_small_lamps_as_far() {
         let mut t = LightTable::default();
-        let mut front = lamp(300.0, 500.0);
-        front[3] = 700.0;
+        let mut front = lamp(300.0, 1100.0);
+        front[7] = 700.0;
         t.set(0, Some((front, None, true)));
         for i in 1..40u32 {
             t.set(i, Some((lamp(1500.0 + i as f32, 0.0), None, true)));
