@@ -1486,6 +1486,8 @@ plays as before.
   simulation. The same recording takes in what "Relays, logic gates and timers are never drawn in Play" (`35013b37`) changed of
   `class_bits` on five maps, and with it the digest of Lift_1970s_Test, which were not recorded when it went in. The trace's
   fixtures are still Python's own: where a component now reads 0 or 1, the ratchet no longer watches it on that map.
+* A curve may be shader Glass, and is drawn as curved glass, both sides of its one sheet (STATUS.md, "Curved glass"). Python's
+  curves could have no shader: its loader took one off, and so did Rust's until 2026-12-25.
 * The shaders take 512 lights where Python's took 128, or 256 or 128 on a card that binds no more (STATUS.md, "512 lights at
   once"). Settings > Advanced has a line that tells how many, which Python's had not.
 * A model far off is drawn with fewer triangles (`passes/models.rs`, `FAR`): its corners moved to the first met in a cell of a 64th

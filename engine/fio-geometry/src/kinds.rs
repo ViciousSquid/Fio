@@ -78,7 +78,10 @@ pub const NOT_SECTION: &str =
     "A trigger, mover, door, prop_physics, water, fog or gravity volume brush cannot be a section";
 pub const NOT_IN_SECTION: &str =
     "A section is only a box round a part of the map: no other behaviour, shader or colour";
-pub const NOT_CURVE: &str = "A curve is a surface: it cannot have a behaviour or a shader";
+pub const NOT_CURVE: &str =
+    "A curve is a surface: it cannot have a behaviour, or a shader other than Glass";
+/// The one shader a curve may have (Rust only: curved glass).
+pub const CURVE_SHADER: &str = "Glass";
 
 pub const BEHAVIOUR_FLAGS: [&str; 6] = [
     "is_trigger",
@@ -352,7 +355,7 @@ pub fn refusal(brush: &Map, kind: Kind<'_>) -> Option<&'static str> {
     if is_curve(brush) {
         return match kind {
             Kind::Colour => None,
-            Kind::Shader(s) if no_shader(s) => None,
+            Kind::Shader(s) if no_shader(s) || s == Some(CURVE_SHADER) => None,
             _ => Some(NOT_CURVE),
         };
     }
@@ -499,6 +502,11 @@ fn clip_conflicts(brush: &Map) -> Vec<String> {
 fn curve_conflicts(brush: &Map) -> Vec<String> {
     let mut found = behaviour_words(brush);
     look_words(brush, &mut found);
+    // (Glass alone is a curve's to have: Python's curves had no shader.)
+    if shader_is(brush, CURVE_SHADER) {
+        let glass = shader_word(brush);
+        found.retain(|w| *w != glass);
+    }
     if brush.get("operation").and_then(Value::as_str) == Some("subtract") {
         found.push("subtract".into());
     }
@@ -549,7 +557,9 @@ pub fn strip_from_curve(brush: &mut Map) -> Vec<String> {
         return found;
     }
     strip_kinds(brush);
-    clear_shader(brush);
+    if !shader_is(brush, CURVE_SHADER) {
+        clear_shader(brush);
+    }
     subtract_to_add(brush);
     found
 }
