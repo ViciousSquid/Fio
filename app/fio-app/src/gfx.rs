@@ -415,7 +415,19 @@ fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
         }
         return hits / f32(taps);
     }
-    for (var k = 0; k < 20; k++) {
+    // The eight furthest of the twenty first: the corners of the disk's cube,
+    // which every other tap lies between. Where they agree, all in the light
+    // or all in the shadow, the other twelve are not read: nearly every
+    // pixel (Rust only; `edges.y`, `FIO_SHADOW_TAPS=all`: all twenty always).
+    // Where they do not agree, all twenty, and the same sum.
+    for (var k = 0; k < 8; k++) {
+        let c = shadow_cube(look + SHADOW_DIRS[k] * spread.x);
+        let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
+        let closest = textureLoad(shadow_maps, p, s * 6 + i32(c.z), 0) * far;
+        if (current - spread.y > closest) { hits += 1.0; }
+    }
+    if (shadow.edges.y < 0.5 && (hits == 0.0 || hits == 8.0)) { return hits * 0.125; }
+    for (var k = 8; k < 20; k++) {
         let c = shadow_cube(look + SHADOW_DIRS[k] * spread.x);
         let p = clamp(vec2<i32>(floor(c.xy * width)), vec2<i32>(0), vec2<i32>(last));
         let closest = textureLoad(shadow_maps, p, s * 6 + i32(c.z), 0) * far;

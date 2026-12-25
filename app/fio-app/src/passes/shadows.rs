@@ -40,6 +40,15 @@ const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16 + 16;
 /// Where the last is.
 const EDGES_AT: usize = BLOCK_BYTES - 16;
 
+/// `FIO_SHADOW_TAPS=all`: Classic's soft edge reads all twenty of its taps at
+/// every pixel, as it did, to hold a picture or a frame's time against (1.0;
+/// else 0.0: the last twelve are read only where the first eight do not agree).
+fn every_tap() -> f32 {
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| std::env::var("FIO_SHADOW_TAPS").is_ok_and(|v| v.trim() == "all"));
+    f32::from(u8::from(*all))
+}
+
 pub struct Shadows {
     device: wgpu::Device,
     queue: crate::uploads::Queue,
@@ -851,6 +860,7 @@ impl Shadows {
         });
         let mut block = initial_block();
         block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
+        block[EDGES_AT + 4..EDGES_AT + 8].copy_from_slice(&every_tap().to_le_bytes());
         if !self.enabled {
             self.send_block(block);
             return;
