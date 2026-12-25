@@ -299,7 +299,8 @@ fn the_drawn_eye_goes_through_a_portal_without_a_jump() {
             forward: true,
             ..Held::default()
         };
-        for _ in 0..400 {
+        // (Not as far as the floor's edge.)
+        for _ in 0..340 {
             s.advance(&mut w, TICK_DT / 4.0, held);
             let e = s.render_eye();
             path.push([e.pos[0], e.pos[1], e.pos[2], e.angle]);
