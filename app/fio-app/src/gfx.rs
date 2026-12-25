@@ -3380,8 +3380,10 @@ impl Gfx {
             fio_prof::scope!("shadow maps");
             let _stage = fio_prof::tally::within("shadow maps");
             // Advanced's sun casts its shadow map (`_env_sun_shadows`).
-            let sun = self.look.sun.filter(|_| {
-                self.renderer == fio_app::renderers::Renderer::Advanced
+            // (Not one that has gone out: its night costs no map.)
+            let sun = self.look.sun.filter(|s| {
+                s.rgb.iter().any(|v| *v > 0.0)
+                    && self.renderer == fio_app::renderers::Renderer::Advanced
                     && self.look.shadow_strength > 0.0
                     && self.hd_preset.shadow_size > 0
             });
