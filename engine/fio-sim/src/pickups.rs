@@ -617,8 +617,9 @@ pub struct Pickups {
     wide: Vec<(Handle, f64)>,
     /// `frozen`: the Props the console's `pick` holds where they are.
     pub frozen: crate::pick::Frozen,
-    /// Tidy's receptacles and goals, while it is on (`crate::tidy`).
-    pub tidy: crate::tidy::Tidy,
+    /// What takes Props that have a category, and what counts them.
+    pub receptacles: crate::receptacles::Receptacles,
+    pub goals: crate::goals::Goals,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
@@ -707,6 +708,8 @@ impl Pickups {
     /// (Each found within the reach is asked its own: one that reaches less
     /// changes nothing.)
     pub(crate) fn written(&mut self, world: &World, h: Handle) {
+        self.receptacles.written(world, h);
+        self.goals.written(world, h);
         if let Some(r) = world.things.row(h).filter(|_| self.cells.holds(h)) {
             self.wide.retain(|w| w.0 != h);
             self.reach_of(h, &world.things.props[r]);
@@ -1292,10 +1295,16 @@ impl Pickups {
     /// only; owner, 2026-12-22). One that rides a mover stays with it.
     fn back_to_place(&mut self, cx: &mut Cx<'_>, h: Handle) {
         self.falling.retain(|f| f.0 != h);
+        if cx.props(h).is_some_and(|p| !truthy(p, "parent_mover")) {
+            self.back_home(cx, h);
+        }
+    }
+
+    /// `h` where it was placed, as it stood there, and still.
+    pub(crate) fn back_home(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        self.falling.retain(|f| f.0 != h);
         let world = &*cx.parts.world;
-        let Some(p) = cx.props(h).filter(|p| !truthy(p, "parent_mover")) else {
-            return;
-        };
+        let Some(p) = cx.props(h) else { return };
         let (Some(home), Some(at)) = (cx.parts.writes.authored_pos(world, h), cx.pos(h)) else {
             return;
         };

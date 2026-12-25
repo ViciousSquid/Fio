@@ -760,6 +760,7 @@ pub(crate) struct PlayHud {
     timer: TimerFade,
     pictures: Pictures,
     pub(crate) messages: Messages,
+    pub(crate) cards: crate::achievements::Cards,
     pub(crate) images: crate::cutscene_images_ui::CutsceneImages,
     /// Name and UUID selected by the Play console's `pick` command.
     pick_label: Option<ConsolePickLabel>,
@@ -791,6 +792,7 @@ impl Default for PlayHud {
             timer: TimerFade::default(),
             pictures: Pictures::default(),
             messages: Messages::default(),
+            cards: Default::default(),
             images: Default::default(),
             pick_label: None,
             fps: None,
@@ -899,6 +901,7 @@ impl PlayHud {
             || self.flash_frames > 0
             || !self.marks.is_empty()
             || self.messages.busy()
+            || self.cards.busy()
             || self.state.timer.is_some()
             || self.look.show_fps
     }
@@ -939,7 +942,7 @@ impl PlayHud {
     /// The overlays over the Play view `rect`, in `qt_game_view`'s order:
     /// FPS, the HUD (with the key prompts of `key_hud`), damage
     /// indicators, the death screen, the level-complete screen, a cutscene's
-    /// images, messages. What is Player 1's own goes in `one` (split screen:
+    /// images, messages, achievements. What is Player 1's own goes in `one` (split screen:
     /// the left half).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
@@ -967,6 +970,7 @@ impl PlayHud {
         }
         self.images.draw(painter, rect);
         self.messages.draw(painter, rect, now);
+        self.cards.draw(painter, rect, now);
     }
 
     /// What is one player's own, over their view `one`: the HUD, the damage

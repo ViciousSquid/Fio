@@ -182,7 +182,7 @@ impl App {
             ObjectRef::Thing(h) => {
                 let row = w.things.row(h)?;
                 let body = || self.session.as_ref().is_some_and(|s| s.props.row_of(h).is_some());
-                if !matches!(fio_app::props::token(&w.things.kind[row]).as_str(), "monster" | "deathmatchbot") && !body() {
+                if w.things.kinds[row] != fio_world::Kind::Monster && !body() {
                     return None;
                 }
                 let name = if w.things.names[row].is_empty() { &w.things.kind[row] } else { &w.things.names[row] };

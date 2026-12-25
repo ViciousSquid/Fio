@@ -1,6 +1,5 @@
 //! Ported assertions from the Python test suite (each test cites its source).
 
-use fio_entities::plugins::register_shipped_plugins;
 use fio_entities::prop::{
     legacy_record_in_kg, migrate_legacy_mass, LEGACY_MASS_TO_KG, MASS_UNIT_KEY, MASS_UNIT_KG,
 };
@@ -367,7 +366,7 @@ fn prop_render_mode_rules() {
     );
     assert_eq!(p.properties.get("model_path"), Some(&Value::from("")));
     // test_a_prop_with_a_model_defaults_to_model_mode
-    let p = mk(&mut c, r#"{"model_path": "plugins/tidy/assets/book.obj"}"#);
+    let p = mk(&mut c, r#"{"model_path": "assets/models/book.obj"}"#);
     assert_eq!(p.properties.get("render_mode"), Some(&Value::from("model")));
     // test_an_authored_render_mode_is_never_second_guessed
     let p = mk(
@@ -844,58 +843,85 @@ fn counters_follow_loaded_names() {
     assert_eq!(c.namer.next_name("Prop"), "Prop_5");
 }
 
-// plugins/api.py register_entity: plugin classes resolve once registered.
+// A class a game declares while Fio runs, with an inherited map_type,
+// resolves by it.
 #[test]
-fn plugin_classes_register_and_resolve() {
+fn a_declared_class_resolves() {
     let mut r = reg();
-    let mut c = cx();
-    let rec = j(r#"{"type": "deathmatchbot", "pos": [0, 0, 0], "properties": {"name": "bot"}}"#);
-    assert_eq!(
-        r.from_dict(&rec, &mut c).unwrap().unwrap().class_name(),
-        "UnresolvedThing"
-    );
-    register_shipped_plugins(&mut r).unwrap();
-    let bot = r.from_dict(&rec, &mut c).unwrap().unwrap();
-    assert_eq!(bot.class_name(), "DeathmatchBot");
-    assert!(bot.is_a("Monster"));
-    assert_eq!(bot.type_token(), Some("deathmatchbot"));
-    assert_eq!(bot.properties.get("sprite_width"), Some(&Value::Int(128))); // Monster's setdefault came first
-    assert_eq!(bot.properties.get("disabled"), Some(&Value::Bool(true)));
-    let flag = r.construct("DeathmatchFlag", None, None, &mut c).unwrap();
-    assert!(flag.is_a("Prop"));
-    assert_eq!(flag.type_token(), Some("deathmatchflag"));
-    assert_eq!(
-        flag.properties.get("sprite_path"),
-        Some(&Value::from("plugins/deathmatch/sprites/red_flag.png"))
-    );
-    assert_eq!(
-        flag.properties.get("carry_enabled"),
-        Some(&Value::Bool(false))
-    );
-    let s = r
-        .construct(
-            "DeathmatchSettings",
-            None,
-            j(r#"{"game_type": "fctf"}"#).as_object().cloned(),
-            &mut c,
-        )
-        .unwrap();
-    assert_eq!(s.properties.get("game_type"), Some(&Value::from("ctf")));
-    let bw = r.construct("BigWorld", None, None, &mut c).unwrap();
-    assert_eq!(bw.type_token(), Some("bigworld"));
-    assert_eq!(
-        bw.properties.get("deactivation_radius"),
-        Some(&Value::Float(2304.0))
-    );
-    assert!(r
-        .categories()
-        .iter()
-        .any(|(cat, n)| cat == "Deathmatch" && n.len() == 5));
-    assert!(r.entity_types().iter().any(|n| n == "TidyGoal"));
-    // A runtime-declared class with an inherited map_type resolves by it.
     let mut d = Map::new();
     d.insert("glow", 1.into());
     r.register(EntityClass::declarative("Glowing", "LogicState", None, d))
         .unwrap();
     assert_eq!(r.resolve_token("logicstate").unwrap().name(), "LogicState");
+}
+
+/// Goal and Receptacle are Fio's own, in the menu under "Gameplay", and
+/// count what their inputs say until a map says otherwise.
+#[test]
+fn goals_and_receptacles_are_core_entities() {
+    let (r, mut c) = (reg(), cx());
+    let goal = r.construct("Goal", None, None, &mut c).unwrap();
+    assert_eq!(goal.type_token(), Some("goal"));
+    for (key, value) in [("counts", "inputs"), ("target", "10"), ("achievement", "")] {
+        assert_eq!(goal.properties.get(key), Some(&Value::from(value)), "{key}");
+    }
+    let receptacle = r.construct("Receptacle", None, None, &mut c).unwrap();
+    assert_eq!(receptacle.type_token(), Some("receptacle"));
+    assert_eq!(receptacle.properties.get("reach"), Some(&Value::Float(140.0)));
+    let placed = r.categories();
+    let gameplay = placed.iter().find(|(name, _)| name == "Gameplay").unwrap();
+    assert!(["Goal", "Receptacle"].iter().all(|n| gameplay.1.iter().any(|g| g == n)), "{gameplay:?}");
+    let bw = r.construct("BigWorld", None, None, &mut c).unwrap();
+    let sprite = bw.properties.get("sprite_path").and_then(Value::as_str).unwrap();
+    for file in [sprite, goals::GOAL_SPRITE, goals::RECEPTACLE_SPRITE] {
+        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file).is_file(), "{file}");
+    }
+}
+
+/// A map of Python Fio's Tidy plugin: its goals count what is put away, its
+/// Props have a category, and its files are where they lie now. Once it is
+/// converted it stays as it is.
+#[test]
+fn a_tidy_map_is_converted() {
+    let (r, mut c) = (reg(), cx());
+    let mut load = |text: &str| r.from_dict(&j(text), &mut c).unwrap().unwrap().to_dict();
+    let word = |v: &Value, key: &str| v.get("properties").unwrap().get(key).and_then(Value::as_str).map(str::to_string);
+    let goal = load(r#"{"type": "tidygoal", "pos": [0, 0, 0], "properties": {"type": "tidygoal", "name": "g", "id": "a", "category": "book"}}"#);
+    assert_eq!(goal.get("type"), Some(&Value::from("goal")));
+    for (key, value) in [("type", "goal"), ("counts", "put_away"), ("target", "all"), ("category", "book"), ("label", "Tidied")] {
+        assert_eq!(word(&goal, key).as_deref(), Some(value), "{key}");
+    }
+    assert_eq!(load(&fio_json::dumps_compact(&goal)), goal);
+    let shelf = load(r#"{"type": "tidyreceptacle", "pos": [0, 0, 0], "properties": {"type": "tidyreceptacle", "name": "s", "id": "b", "capacity": 3}}"#);
+    assert_eq!(shelf.get("type"), Some(&Value::from("receptacle")));
+    assert_eq!(shelf.get("properties").unwrap().get("capacity"), Some(&Value::Int(3)));
+    let book = load(
+        r#"{"type": "prop_physics", "pos": [0, 0, 0], "properties": {"type": "prop_physics", "name": "k", "id": "c",
+            "tidy_category": "book", "model_path": "plugins/tidy/assets/book.obj",
+            "texture": "C:\\Fio\\plugins\\tidy\\assets\\covers\\cover_12 - Copy.png"},
+            "io_connections": [{"output": "OnTidied", "target": "x", "target_id": "", "input": "Toggle", "parameter": "", "delay": 0.0, "fire_once": false}]}"#,
+    );
+    let props = book.get("properties").unwrap();
+    assert!(props.get("tidy_category").is_none());
+    assert_eq!(word(&book, "category").as_deref(), Some("book"));
+    assert_eq!(word(&book, "model_path").as_deref(), Some("assets/models/book.obj"));
+    assert_eq!(word(&book, "texture").as_deref(), Some("assets/textures/books/cover_12.png"));
+    let wire = &book.get("io_connections").unwrap().as_array().unwrap()[0];
+    assert_eq!(wire.get("output"), Some(&Value::from("OnPutAway")));
+}
+
+/// Deathmatch is no part of Fio 4: what it left in a map is of a type nobody
+/// knows, and is saved as it was.
+#[test]
+fn a_deathmatch_record_is_kept_as_it_was() {
+    let (r, mut c) = (reg(), cx());
+    for kind in ["deathmatchbot", "deathmatchflag", "deathmatchnode"] {
+        let rec = j(&format!(
+            r#"{{"type": "{kind}", "pos": [1.0, 2.0, 3.0], "properties": {{"name": "x", "id": "i", "links": "a, b",
+                "sprite_path": "plugins/deathmatch/sprites/red_flag.png"}}, "io_connections": []}}"#
+        ));
+        let thing = r.from_dict(&rec, &mut c).unwrap().unwrap();
+        assert_eq!(thing.class_name(), "UnresolvedThing");
+        assert_eq!(thing.to_dict(), rec, "{kind}");
+    }
 }

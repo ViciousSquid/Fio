@@ -203,6 +203,14 @@ fn arr3(v: &Value) -> Option<&Vec<Value>> {
     v.as_array().filter(|a| a.len() >= 3)
 }
 
+/// The entity of a type a map has one of at most, when `ty` is such a type
+/// and the map has it (`singleton_instance`): its Big World Settings.
+fn singleton(w: &World, ty: &str) -> Option<ObjectRef> {
+    let is = |t: &str| matches!(fio_world::store::type_token(t).as_str(), "bigworld" | "bigworldsettings");
+    let row = Some(ty).filter(|t| is(t)).and_then(|_| w.things.kind.iter().position(|k| is(k)))?;
+    Some(ObjectRef::Thing(w.things.handle(row)))
+}
+
 impl Editor {
     /// An editor over a world that went through the load pipeline
     /// (`fio_world::load::load_map`). Runs the rest of Python's
@@ -1646,7 +1654,7 @@ impl Editor {
     /// Whether a copy of an entity of type `ty` is to be left out: the map
     /// has its only one. Counted in [`Editor::copies_refused`].
     fn copy_refused(&mut self, ty: &str) -> bool {
-        let refused = crate::bot_links::singleton(&self.world, ty).is_some();
+        let refused = singleton(&self.world, ty).is_some();
         self.copies_refused += usize::from(refused);
         refused
     }
@@ -1943,7 +1951,7 @@ impl Editor {
         view: ViewKind,
         at: [f64; 2],
     ) -> Result<Handle, EditorError> {
-        if let Some(only) = crate::bot_links::singleton(&self.world, class) {
+        if let Some(only) = singleton(&self.world, class) {
             self.set_selection([only]);
             return Err(EditorError::OnlyOne);
         }
@@ -2033,23 +2041,14 @@ impl Editor {
         self.begin(&format!("Add {class}"));
         let row = self.world.things.len();
         let h = self.insert_thing(row, rec);
-        if class == "DeathmatchNode" {
-            if let Some(links) = crate::bot_links::links_of_new_node(&self.world, row) {
-                self.edit_thing(h, |rec| {
-                    if let Some(Value::Object(p)) = rec.get_mut("properties") {
-                        p.insert("links", Value::Str(links));
-                    }
-                });
-            }
-        }
         self.set_selection([ObjectRef::Thing(h)]);
         self.commit();
         Ok(h)
     }
 
     // ------------------------------------------------------------------
-    // Plugin primitives: each joins the open operation (or is one step of
-    // its own), so a plugin action wrapped in `begin`/`commit` undoes as one.
+    // Primitives: each joins the open operation (or is one step of its
+    // own), so what is wrapped in `begin`/`commit` undoes as one.
     // ------------------------------------------------------------------
 
     /// Append a brush record; an `id` is assigned when it has none.

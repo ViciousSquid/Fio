@@ -2135,8 +2135,8 @@ mod tests {
             "assets/sprites/monsters/human/idle_3.png"
         );
         assert_eq!(
-            sprite_path("flag.png", "plugins/deathmatch/sprites").unwrap(),
-            "plugins/deathmatch/sprites/flag.png"
+            sprite_path("flag.png", "plugins/mine/sprites").unwrap(),
+            "plugins/mine/sprites/flag.png"
         );
         assert!(sprite_path("", "sprites").is_none());
     }

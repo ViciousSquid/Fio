@@ -254,7 +254,7 @@ pub fn pickup_is_lit(props: &Map) -> bool {
     }
 }
 
-/// `Prop.__init__` (public: plugin props such as DeathmatchFlag subclass it).
+/// `Prop.__init__` (public: a game's own props subclass it).
 pub fn prop_init(c: &mut Ctor<'_>) {
     c.super_init();
     c.set("type", s(PROP_TYPE));

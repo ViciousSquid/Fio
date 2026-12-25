@@ -153,16 +153,8 @@ impl ClassFacts {
             }
         }
         // `editor_sprite_path` class attributes: ReflectionProbe
-        // (editor/things.py) and the deathmatch NavigationNode
-        // (plugins/deathmatch/entities.py; an absolute path in Python, of
-        // which only the identity is published).
-        let editor_sprite_path = if info.is_a("ReflectionProbe") {
-            Some("assets/sprites/reflection_probe.png".into())
-        } else if info.is_a("NavigationNode") {
-            Some("plugins/deathmatch/sprites/navigation_node.png".into())
-        } else {
-            None
-        };
+        // (editor/things.py).
+        let editor_sprite_path = info.is_a("ReflectionProbe").then(|| "assets/sprites/reflection_probe.png".into());
         ClassFacts {
             name: info.name().into(),
             isa: bits,
@@ -1096,8 +1088,7 @@ mod tests {
     /// whatever picture or model it is given; the editor shows it always.
     #[test]
     fn a_relay_a_gate_and_a_timer_are_never_seen_in_play() {
-        let mut registry = Registry::core(fio_entities::EntityEnv::default());
-        fio_entities::plugins::register_shipped_plugins(&mut registry).unwrap();
+        let registry = Registry::core(fio_entities::EntityEnv::default());
         for kind in ["logicrelay", "logicgate", "logictimer"] {
             for props in [
                 obj(&[]),

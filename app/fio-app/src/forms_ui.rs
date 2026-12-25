@@ -920,10 +920,6 @@ fn row(
         } => {
             label_cell(ui, label, enabled);
             let current = forms::text_of(b, key, default);
-            let items: Vec<&(&str, &str)> = items
-                .iter()
-                .filter(|(s, _)| key != "spawn_type" || st.lists.tidy || !s.starts_with("Tidy"))
-                .collect();
             let known = items
                 .iter()
                 .position(|(s, shown)| s.eq_ignore_ascii_case(current.trim()) || *shown == current);

@@ -48,9 +48,6 @@ pub struct World {
     /// The Play that starts next keeps its I/O lines for the Debug Console,
     /// from its first output on (a Play nobody reads makes none).
     pub log_io: bool,
-    /// Big World is switched off (Plugins menu), for the Play that starts
-    /// next: the whole map is active.
-    pub streaming_off: bool,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Bumped whenever a thing is added or removed. A count of things cannot

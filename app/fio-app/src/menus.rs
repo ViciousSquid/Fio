@@ -1,6 +1,6 @@
 //! The menu bar as the Python editor builds it (`editor/ui.py`
-//! `create_menu_bar`, `_build_filter_menu`, `_build_curve_menu`,
-//! `_build_plugins_menu`): the same menus, items, order, shortcuts and
+//! `create_menu_bar`, `_build_filter_menu`, `_build_curve_menu`; it has no
+//! Plugins menu): the same menus, items, order, shortcuts and
 //! tooltips, as one table. Items whose feature the native editor does not
 //! have yet are shown disabled, saying so; the shortcuts of the working
 //! ones are bound from the same table, so menu and keys cannot disagree.
@@ -124,10 +124,6 @@ pub(super) enum Item {
     Recent,
     /// View: a check per dock.
     Docks,
-    /// A submenu for each plugin (`windows_ui`). In no menu (owner): the
-    /// plugins work, and are not shown.
-    #[allow(dead_code)]
-    Plugins,
 }
 
 const fn act(label: &'static str, key: &'static str, act: A, tip: &'static str) -> Item {
@@ -592,7 +588,7 @@ const HELP: &[Item] = &[
     act("About", "", A::About, ""),
 ];
 
-/// The menu bar, left to right (Python has Plugins just before Help).
+/// The menu bar, left to right (Python has Plugins just before Help, which are no part of Fio 4).
 pub(super) const MENUS: &[(&str, &[Item])] = &[
     ("File", FILE),
     ("Edit", EDIT),
@@ -759,7 +755,6 @@ impl App {
                     ui.menu_button(*title, |ui| self.menu_items(ui, sub));
                 }
                 Item::Docks => self.dock_toggles(ui),
-                Item::Plugins => self.plugins_menu(ui),
                 Item::Recent => {
                     ui.menu_button("Recent", |ui| self.recent_menu(ui));
                 }
@@ -1154,10 +1149,6 @@ enum Line {
     Run(A),
     Recent(String),
     Dock(fio_app::docks::DockId),
-    Demo(usize, usize),
-    Switch(usize),
-    Place(&'static str),
-    AboutPlugin(usize),
     /// A heading.
     Nothing,
 }
@@ -1227,13 +1218,6 @@ impl App {
                 let on = self.ui.docks.get(id).is_some_and(|d| d.visible);
                 self.ui.docks.set_visible(id, !on);
             }
-            Line::Demo(p, d) => {
-                let p = &fio_app::plugins::PLUGINS[p];
-                self.open_demo(p, &p.demos[d]);
-            }
-            Line::Switch(i) => self.switch_plugin(i, !self.ui.settings.plugins.on(i)),
-            Line::Place(class) => self.place_at_origin(class),
-            Line::AboutPlugin(i) => self.ui.windows.plugin = Some(&fio_app::plugins::PLUGINS[i]),
             Line::Nothing => {}
         }
     }
@@ -1349,62 +1333,6 @@ impl App {
                             true,
                             Some(d.visible),
                         ));
-                    }
-                }
-                Item::Plugins => {
-                    for (i, p) in fio_app::plugins::PLUGINS.iter().enumerate() {
-                        let on = self.ui.settings.plugins.on(i);
-                        let mut sub = Vec::new();
-                        if on {
-                            for (k, d) in p.demos.iter().enumerate() {
-                                sub.push(native_line(
-                                    lines,
-                                    Line::Demo(i, k),
-                                    d.label,
-                                    d.tip,
-                                    true,
-                                    None,
-                                ));
-                            }
-                        }
-                        sub.push(Node::Sep);
-                        sub.push(native_line(
-                            lines,
-                            Line::Switch(i),
-                            "Enabled",
-                            "",
-                            true,
-                            Some(on),
-                        ));
-                        sub.push(Node::Sep);
-                        sub.push(native_line(
-                            lines,
-                            Line::Nothing,
-                            "Add entity (at origin):",
-                            "",
-                            false,
-                            None,
-                        ));
-                        for (label, class) in p.entities {
-                            sub.push(native_line(
-                                lines,
-                                Line::Place(class),
-                                format!("   {label}"),
-                                "",
-                                on && !self.playing(),
-                                None,
-                            ));
-                        }
-                        sub.push(Node::Sep);
-                        sub.push(native_line(
-                            lines,
-                            Line::AboutPlugin(i),
-                            "About…",
-                            "",
-                            true,
-                            None,
-                        ));
-                        out.push(Node::Sub(p.name.into(), tidy(sub)));
                     }
                 }
             }
@@ -1562,7 +1490,7 @@ mod tests {
         assert_eq!(choose("View", "Advanced"), (true, Some(true)));
         assert_eq!(choose("View", "Classic"), (true, Some(false)));
         assert_eq!(choose("Edit", "Undo"), (false, None));
-        // The plugins are not shown (owner).
+        // Fio has no plugins (owner).
         assert!(!MENUS.iter().any(|(t, _)| *t == "Plugins"));
         assert_eq!(choose("Curve", "Cone"), (true, None));
         assert_eq!(choose("Edit", "Undo"), (true, None));

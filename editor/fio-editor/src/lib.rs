@@ -12,7 +12,6 @@
 
 pub mod area;
 pub mod arrange;
-pub mod bot_links;
 pub mod bounds;
 pub mod clip;
 pub mod collision_edit;
@@ -58,14 +57,11 @@ pub use editor::{
 pub use gesture::{Gesture2D, Mods, Pressed, Tool};
 pub use grid::{Grid, ViewKind};
 
-/// The registry every editor uses: core classes plus the shipped plugins'
-/// (the Python editor always has the plugins loaded).
+/// The registry every editor uses.
 pub fn default_registry(project_root: Option<&std::path::Path>) -> fio_entities::Registry {
     let env = match project_root {
         Some(root) => fio_entities::EntityEnv::from_project_root(root),
         None => fio_entities::EntityEnv::default(),
     };
-    let mut reg = fio_entities::Registry::core(env);
-    fio_entities::plugins::register_shipped_plugins(&mut reg).expect("shipped plugins register");
-    reg
+    fio_entities::Registry::core(env)
 }

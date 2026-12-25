@@ -11,5 +11,8 @@ logs/
 # What a crash writes (fio-app/src/crash_log.rs).
 fio_crash.log*
 
+# The achievements of who plays here (fio-app/src/achievements.rs).
+/achievements.json
+
 # Built by cargo.
 target/

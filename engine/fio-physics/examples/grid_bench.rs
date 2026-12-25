@@ -21,8 +21,7 @@ fn main() {
         .nth(1)
         .unwrap_or_else(|| "maps/Office_1970s.json".into());
     let path = root.join(&rel);
-    let mut reg = Registry::core(EntityEnv::default());
-    fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
+    let reg = Registry::core(EntityEnv::default());
     let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(&path).expect("map")).unwrap();
     let t0 = Instant::now();
     let mut cx = EntityContext::deterministic();

@@ -201,9 +201,11 @@ pub enum Asked {
     /// here because it too fires outputs inside the chain that asked.
     CollectProp(Handle),
     RespawnProp(Handle),
-    /// Tidy's `Reset` of a Prop, and of a receptacle (`crate::tidy`).
-    TidyReset(Handle),
-    TidyEmpty(Handle),
+    /// The `Reset` of a Prop, and of a receptacle (`crate::receptacles`).
+    ResetProp(Handle),
+    EmptyReceptacle(Handle),
+    /// A goal's input (`crate::goals`).
+    Goal(Handle, crate::goals::GoalAsk),
 }
 
 /// What explosions touch, for one call.

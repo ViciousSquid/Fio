@@ -30,8 +30,6 @@ pub enum Kind {
     Io,
     /// A PathNode and the next one.
     Next,
-    /// Two deathmatch navigation nodes (both ways).
-    Nav,
     /// A patrolling Monster and the node it starts for.
     Patrol,
     /// A mover or a Light and the first node of its path.
@@ -56,7 +54,6 @@ enum Want {
     /// `(target id, target name)`.
     Io(Box<str>, Box<str>, Kind),
     Node(Box<str>, Kind),
-    Nav(Box<str>),
     Portal(Box<str>),
 }
 
@@ -68,7 +65,6 @@ struct Entry {
     id: Box<str>,
     group: Box<str>,
     node: bool,
-    nav: bool,
     portal: bool,
     wants: Vec<Want>,
 }
@@ -189,15 +185,6 @@ fn thing_entry(kind: &str, p: &Map, io: &[Value], gen: u32) -> Entry {
         // A Light parented to a mover ignores its path (`follows_a_path`).
         "light" if !flag(p, "parent_mover") => node("path_target", Kind::Path),
         "logiccamera" if stripped(p, "cutscene_file").is_empty() => node("path_target", Kind::Path),
-        "deathmatchnode" => {
-            e.nav = true;
-            for n in stripped(p, "links")
-                .split([',', ' '])
-                .filter(|n| !n.is_empty())
-            {
-                e.wants.push(Want::Nav(n.into()));
-            }
-        }
         "portal" => {
             e.portal = true;
             let n = text(p, "portal_target");
@@ -360,11 +347,10 @@ impl Links {
             .map(fio_logic::groups::visgroups_from_json)
             .unwrap_or_default();
         let f = self.finder(world, &groups);
-        let (mut nodes, mut navs, mut portals) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let (mut nodes, mut portals) = (HashMap::new(), HashMap::new());
         for &(o, e) in f.objects.iter().filter(|(_, e)| !e.name.is_empty()) {
             for (is, of) in [
                 (e.node, &mut nodes),
-                (e.nav, &mut navs),
                 (e.portal, &mut portals),
             ] {
                 if is {
@@ -379,7 +365,7 @@ impl Links {
                 return;
             };
             // A pair is one line, whichever end names the other.
-            let both = matches!(kind, Kind::Nav | Kind::Pair);
+            let both = kind == Kind::Pair;
             if !(both && seen.contains(&(to, from, kind))) && seen.insert((from, to, kind)) {
                 links.push(Link { from, to, kind });
             }
@@ -393,7 +379,6 @@ impl Links {
                         }
                     }
                     Want::Node(n, kind) => add(o, nodes.get(&**n).copied(), *kind),
-                    Want::Nav(n) => add(o, navs.get(&**n).copied(), Kind::Nav),
                     Want::Portal(n) => add(o, portals.get(&**n).copied(), Kind::Pair),
                 }
             }
@@ -406,7 +391,7 @@ impl Links {
                 Want::Io(id, name, _) => {
                     sought.extend([id.clone(), name.clone(), py_strip(name).into()])
                 }
-                Want::Node(n, _) | Want::Nav(n) | Want::Portal(n) => {
+                Want::Node(n, _) | Want::Portal(n) => {
                     sought.insert(n.clone());
                 }
             }
@@ -620,7 +605,7 @@ fn put(
     let old = hold(table, slot, now);
     match (&old, &table[slot as usize]) {
         (Some(a), Some(b)) if a.gen == b.gen => {
-            let is = |e: &Entry| (e.node, e.nav, e.portal);
+            let is = |e: &Entry| (e.node, e.portal);
             let called = |a: &str, b: &str| a != b && (sought.contains(a) || sought.contains(b));
             a.wants != b.wants
                 || (is(a) != is(b) && sought.contains(&b.name))

@@ -173,8 +173,7 @@ pub(crate) struct UiState {
     pub(crate) terrain_range: std::cell::RefCell<Option<(usize, usize, [f64; 2])>>,
     /// The Curves panel and what of curves the views hold.
     pub curves: crate::curves_ui::CurvesWin,
-    /// Tools > Custom Items..., and the reports, Colours and About a
-    /// plugin (`windows_ui`).
+    /// Tools > Custom Items..., and the reports and Colours (`windows_ui`).
     pub items: Option<crate::items_ui::ItemsWin>,
     pub windows: crate::windows_ui::Windows,
     /// The 3D view's ground grid is drawn (G), this far each way
@@ -918,7 +917,6 @@ impl App {
         self.ui.view_filters.isolate(None);
         self.autosave.map_changed();
         fio_format::user_files::forget_refused(&self.root);
-        self.plugins_for_map();
         // `reset_camera_mode`: a map that wants another switches to it.
         self.ui.camera_mode = Default::default();
         self.load_view_filters();
@@ -1765,7 +1763,7 @@ impl App {
         // Fio's orange strip along its top and green along every submenu's
         // (`CONTEXT_MENU_STYLE`). (label, class.)
         const PORTAL_PAIR: &str = "portal pair";
-        const THINGS: [(&str, Option<&str>); 11] = [
+        const THINGS: [(&str, Option<&str>); 14] = [
             ("Light", Some("Light")),
             ("Effect", Some("Effect")),
             ("PlayerStart", Some("PlayerStart")),
@@ -1777,6 +1775,10 @@ impl App {
             ("WorldChanger", Some("LevelChanger")),
             ("Reflection Probe", Some("ReflectionProbe")),
             ("Shaker", Some("Shake")),
+            // (Python has these three under its plugins' names.)
+            ("Goal", Some("Goal")),
+            ("Receptacle", Some("Receptacle")),
+            ("Big World Settings", Some("BigWorld")),
         ];
         const SUBMENUS: [(&str, &[(&str, Option<&str>)]); 3] = [
             (
@@ -1957,17 +1959,6 @@ impl App {
                         crate::qt::menu(ui);
                         for (label, class) in rows.iter().copied() {
                             item(ui, label, class, &mut place);
-                        }
-                        crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
-                    });
-                }
-                // What the plugins that are on place, each under its own name
-                // (Python: Big World and Tidy under Plugins).
-                for (_, p) in fio_app::plugins::PLUGINS.iter().enumerate().filter(|(i, _)| self.ui.settings.plugins.on(*i)) {
-                    ui.menu_button(p.name, |ui| {
-                        crate::qt::menu(ui);
-                        for (label, class) in p.entities {
-                            item(ui, label, Some(class), &mut place);
                         }
                         crate::qt::menu_strip(ui, crate::qt::SUBMENU_STRIP);
                     });

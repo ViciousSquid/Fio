@@ -37,27 +37,31 @@ fn every_class_has_pythons_icon() {
             .iter()
             .map(|f| f.as_str().unwrap())
             .collect();
-        let got = icon_path(class, props);
-        if class == "DeathmatchFlag" {
-            // Python refuses its own flag's path and draws nothing.
-            assert!(files.is_empty());
-            assert_eq!(
-                got.as_deref(),
-                Some("plugins/deathmatch/sprites/red_flag.png")
-            );
-        } else if files.is_empty() {
+        // (Python's shipped plugins: Deathmatch is no part of Fio 4, the
+        // others' classes and files have other names.)
+        let class = match class {
+            _ if class.starts_with("Deathmatch") => continue,
+            "TidyGoal" => "Goal",
+            "TidyReceptacle" => "Receptacle",
+            "BigWorldSettings" => "BigWorld",
+            c => c,
+        };
+        let now = |f: &str| fio_entities::goals::moved_file(f).unwrap_or_else(|| f.to_string());
+        let files: Vec<String> = files.into_iter().map(now).collect();
+        let got = icon_path(class, props).map(|f| now(&f));
+        if files.is_empty() {
             assert!(SHAPES.contains(&class), "{class}");
             assert_eq!(got, None, "{class}");
         } else {
             let got = got.unwrap_or_else(|| panic!("{class} has no icon"));
             assert!(
-                files.contains(&got.as_str()),
+                files.contains(&got),
                 "{class}: {got}, not {files:?}"
             );
         }
         seen += 1;
     }
-    assert!(seen >= 38, "{seen}");
+    assert!(seen >= 33, "{seen}");
 }
 
 /// Whom the runtime's own index would send an input to
@@ -207,7 +211,6 @@ fn links_kept_are_those_read_anew() {
         "light",
         "pathnode",
         "portal",
-        "deathmatchnode",
         "monster",
         "logicgate",
     ];
@@ -270,10 +273,9 @@ fn links_kept_are_those_read_anew() {
                 let key = [
                     "next_node",
                     "portal_target",
-                    "links",
                     "patrol_target",
                     "path_target",
-                ][below(5)];
+                ][below(4)];
                 w.set_thing_property(h, key, a);
             }
             (11, ..) if below(4) == 0 => {

@@ -217,9 +217,7 @@ mod tests {
     use fio_format::ids::SeqUuids;
 
     fn registry() -> Registry {
-        let mut r = Registry::core(EntityEnv::default());
-        fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-        r
+        Registry::core(EntityEnv::default())
     }
 
     fn load(doc: &Value) -> (World, LoadReport) {
@@ -282,7 +280,7 @@ mod tests {
             assert_eq!(saved1, saved2, "not a fixed point: {}", p.display());
             n += 1;
         }
-        assert_eq!(n, 38);
+        assert_eq!(n, 39);
     }
 
     #[test]

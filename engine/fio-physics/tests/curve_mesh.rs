@@ -34,8 +34,7 @@ fn curve_collision_triangles_match_python() {
     for (map, want) in fx.as_object().unwrap().iter() {
         let bytes = fio_format::pack_maps::read(&root().join(map.as_str())).unwrap();
         let doc = fio_json::parse_bytes(&bytes).unwrap();
-        let mut reg = Registry::core(EntityEnv::default());
-        fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
+        let reg = Registry::core(EntityEnv::default());
         let mut cx = EntityContext::deterministic();
         let mut ids = OsUuids;
         let (world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || {

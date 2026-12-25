@@ -103,10 +103,10 @@ fn sid(salt: &str) -> Id {
     Id::NULL.with(egui::IdSalt::new(salt))
 }
 
-/// Python's `IO_REGISTRY` (the shipped plugins' types too), built once.
+/// Python's `IO_REGISTRY` built once.
 fn registry() -> &'static IoRegistry {
     static REG: std::sync::OnceLock<IoRegistry> = std::sync::OnceLock::new();
-    REG.get_or_init(IoRegistry::with_shipped_plugins)
+    REG.get_or_init(IoRegistry::with_defaults)
 }
 
 // ---------------------------------------------------------------------------

@@ -71,7 +71,6 @@ impl Gameplay {
     pub fn start(world: &mut World, index: &EntityIndex, solver: &GeoCache) -> Gameplay {
         let mut io = IoManager::new();
         fio_logic::register_all_input_handlers(&mut io);
-        fio_logic::register_plugin_input_handlers(&mut io);
         // The log lines cost a format per output: only for who reads them.
         io.debug_enabled = world.log_io;
         io.explain = world.log_io;

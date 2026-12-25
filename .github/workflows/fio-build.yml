@@ -5,8 +5,7 @@ name: Fio binaries
 # Linux x64.
 #
 # Each package is the executable with the project data it reads beside it
-# (assets, maps, plugins' bundled files, cutscenes, the default
-# settings.ini); on macOS that data is in Fio.app/Contents/Resources. A
+# (assets, maps, cutscenes, the default settings.ini); on macOS that data is in Fio.app/Contents/Resources. A
 # built Fio (`--features fio-app/packaged`) keeps the user's settings in
 # their own data folder, never in the install (fio-app/src/user_paths.rs).
 #
@@ -102,12 +101,6 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/fio-app.exe" "$out/Fio.exe"
           foreach ($item in $env:FIO_DATA.Split(' ')) { Copy-Item -Recurse $item "$out/$item" }
-          # The plugins' bundled files (maps, textures).
-          robocopy plugins "$out/plugins" /E /NFL /NDL /NJH /NJS | Out-Null
-          if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
-          # Below 8 robocopy succeeded (1: files copied); the step would
-          # otherwise end with that code and fail.
-          $global:LASTEXITCODE = 0
           Compress-Archive -Path $out -DestinationPath "dist/$name.zip"
           "PACKAGE=$name" | Out-File -Append $env:GITHUB_ENV
 
@@ -196,7 +189,6 @@ jobs:
             target/aarch64-apple-darwin/release/fio-app \
             target/x86_64-apple-darwin/release/fio-app
           for item in $FIO_DATA; do cp -R "$item" "$app/Resources/"; done
-          rsync -a plugins/ "$app/Resources/plugins/"
           cp assets/icon.icns "$app/Resources/icon.icns"
           cat > "$app/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -313,7 +305,6 @@ jobs:
           mkdir -p dist/Fio
           cp target/release/fio-app dist/Fio/fio
           for item in $FIO_DATA; do cp -R "$item" dist/Fio/; done
-          rsync -a plugins/ dist/Fio/plugins/
           tar -C dist -czf "dist/$name.tar.gz" Fio
           echo "PACKAGE=$name" >> "$GITHUB_ENV"
 

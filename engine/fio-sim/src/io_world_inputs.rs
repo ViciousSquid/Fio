@@ -43,10 +43,7 @@ impl fmt::Debug for SpawnFactory {
 
 impl SpawnFactory {
     pub(crate) fn new(root: &std::path::Path) -> Self {
-        let mut registry = Registry::core(EntityEnv::from_project_root(root));
-        // A plugin's class can be spawned too; one that fails to register
-        // is left out, as the editor's registry would report it.
-        let _ = fio_entities::plugins::register_shipped_plugins(&mut registry);
+        let registry = Registry::core(EntityEnv::from_project_root(root));
         SpawnFactory {
             registry,
             cx: EntityContext::new(Box::new(RandomIds::new())),
@@ -530,7 +527,7 @@ impl Host<'_> {
                     });
                 }
             }
-            "reset" => self.ask_explosions(io, Asked::TidyReset(h)),
+            "reset" => self.ask_explosions(io, Asked::ResetProp(h)),
             "wake" => self.state.bodies_woken.push(h),
             "drop" => self.state.drop_requested.push(h),
             "startrotate" | "stoprotate" | "togglerotate" | "reverserotate" | "setrotatespeed" => {

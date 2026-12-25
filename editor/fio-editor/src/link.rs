@@ -55,7 +55,6 @@ fn words(s: &str) -> Vec<String> {
 fn link_field(kind: &str, to: &str, src: &Map) -> Option<&'static str> {
     Some(match (kind, to) {
         ("path_node", "path_node") => "next_node",
-        ("deathmatchnode", "deathmatchnode") => "links",
         ("monster", "path_node") => "patrol_target",
         ("logic_camera", "path_node") => "path_target",
         ("logic_spawner", "path_node") => "target_node",

@@ -41,6 +41,7 @@
 // testing, then goes nowhere unless redirected).
 #![cfg_attr(all(windows, feature = "packaged"), windows_subsystem = "windows")]
 
+mod achievements;
 mod ai_debug_ui;
 #[cfg(test)]
 mod antialias_tests;
@@ -267,6 +268,7 @@ pub(crate) struct Opts {
 
 pub(crate) struct App {
     pub(crate) ed: Editor,
+    pub(crate) achievements: achievements::Achievements,
     pub(crate) root: PathBuf,
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
@@ -1010,7 +1012,6 @@ impl App {
             );
             self.nav_to_play();
             self.stream_play();
-            self.plugins_to_play();
             if let Some(s) = self.session.as_mut() {
                 s.set_camera_mode(self.ui.camera_mode);
                 s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
@@ -2393,9 +2394,9 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     let tools = console_tools::Tools::new(&settings);
     let gui_screens = fio_app::gui_screens::GuiScreens::new(&root);
     let audio = fio_app::sound::GameAudio::new(&root, false);
-    settings.plugins.map_opened(&ed.world);
     App {
         ed,
+        achievements: Default::default(),
         root,
         next_spawn: None,
         next_stores: None,
@@ -3021,9 +3022,9 @@ fn main() {
         settings.audio_volume("sound_volume"),
         settings.audio_volume("music_volume"),
     );
-    settings.plugins.map_opened(&ed.world);
     let mut app = App {
         ed,
+        achievements: Default::default(),
         root,
         next_spawn: None,
         next_stores: None,

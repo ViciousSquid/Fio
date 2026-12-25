@@ -23,8 +23,7 @@ pub fn load_world(path: &str) -> Result<World, String> {
 
 /// Load a map document (already parsed) through the full pipeline.
 pub fn load_doc(doc: &fio_json::Value) -> Result<World, String> {
-    let mut reg = Registry::core(EntityEnv::default());
-    fio_entities::plugins::register_shipped_plugins(&mut reg).map_err(|e| format!("{e:?}"))?;
+    let reg = Registry::core(EntityEnv::default());
     let mut cx = EntityContext::deterministic();
     let mut ids = OsUuids;
     let (world, report) = fio_world::load::load_map(doc, &reg, &mut cx, &mut ids, || {

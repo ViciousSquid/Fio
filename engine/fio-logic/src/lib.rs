@@ -39,7 +39,7 @@ pub use connection::{
 };
 pub use connection::{player_word, ACTIVATOR_TOKEN, PLAYER_TOKEN};
 pub use handlers::{
-    register_all_input_handlers, register_plugin_input_handlers, report_state_write,
+    register_all_input_handlers, report_state_write,
 };
 pub use manager::{
     authored_flag, entity_type_for_io, io_enabled, manager_entity_type, set_authored_flag,

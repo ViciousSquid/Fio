@@ -240,12 +240,12 @@ impl App {
                     props::class_of(&self.page.kind),
                     props::Class::Prop | props::Class::PropPhysics
                 );
-                if tab == "General" && prop && self.ui.settings.plugins.on(fio_app::plugins::TIDY) {
+                if tab == "General" && prop {
                     if let Some(p) = self.page.brush.as_mut() {
                         crate::forms_ui::draw(
                             ui,
-                            "tidy",
-                            fio_app::plugins::TIDY_PROP,
+                            "category",
+                            fio_app::setting_rows::PROP_CATEGORY,
                             p,
                             &mut self.page.form,
                         );
@@ -542,7 +542,6 @@ impl App {
                     }
                     if class == props::Class::LogicSpawner {
                         page.form.lists.places = fio_app::forms::Lists::places(w);
-                        page.form.lists.tidy = self.ui.settings.plugins.on(fio_app::plugins::TIDY);
                     }
                 }
                 page.form.flames = self
@@ -1368,10 +1367,10 @@ fn changes(base: &Map, w: &Map) -> Edit {
     }
 }
 
-/// Python's `IO_REGISTRY` (the shipped plugins' types too), built once.
+/// Python's `IO_REGISTRY` built once.
 pub(crate) fn io_registry() -> &'static fio_logic::registry::IoRegistry {
     static REG: std::sync::OnceLock<fio_logic::registry::IoRegistry> = std::sync::OnceLock::new();
-    REG.get_or_init(fio_logic::registry::IoRegistry::with_shipped_plugins)
+    REG.get_or_init(fio_logic::registry::IoRegistry::with_defaults)
 }
 
 /// "name (label), ..." as the green label shows it.

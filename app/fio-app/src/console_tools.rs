@@ -886,7 +886,7 @@ impl App {
             let w = &self.ed.world;
             fio_prof::tally::rows(w.things.len());
             for r in (0..w.things.len())
-                .filter(|&r| matches!(&*w.things.kind[r], "monster" | "deathmatchbot"))
+                .filter(|&r| w.things.kinds[r] == fio_world::Kind::Monster)
             {
                 let p = &w.things.props[r];
                 if w.things.hidden(r) || p.get("dead").is_some_and(Value::truthy) {

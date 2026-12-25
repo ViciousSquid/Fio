@@ -43,8 +43,7 @@ fn root() -> std::path::PathBuf {
 }
 
 pub(crate) fn load(doc: &Value) -> World {
-    let mut reg = fio_entities::Registry::core(fio_entities::EntityEnv::default());
-    fio_entities::plugins::register_shipped_plugins(&mut reg).unwrap();
+    let reg = fio_entities::Registry::core(fio_entities::EntityEnv::default());
     let mut cx = fio_entities::EntityContext::deterministic();
     let mut ids = fio_format::ids::OsUuids;
     let now = || "1970-01-01T00:00:00".into();

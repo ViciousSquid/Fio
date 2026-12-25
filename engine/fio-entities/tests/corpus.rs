@@ -31,8 +31,7 @@ fn maps() -> Vec<(String, Value)> {
 #[test]
 fn shipped_maps_with_plugins_resolve_everything() {
     let maps = maps();
-    let mut registry = Registry::core(EntityEnv::from_project_root(&root()));
-    fio_entities::plugins::register_shipped_plugins(&mut registry).unwrap();
+    let registry = Registry::core(EntityEnv::from_project_root(&root()));
     let mut plugin_things = 0;
     for (name, map) in &maps {
         let mut cx = EntityContext::deterministic();

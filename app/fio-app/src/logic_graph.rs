@@ -60,10 +60,10 @@ pub enum Face {
 /// A text's width in a face, at the graph's own scale.
 pub type Measure<'a> = dyn Fn(Face, &str) -> f64 + 'a;
 
-/// Python's `IO_REGISTRY` (the shipped plugins' types too), built once.
+/// Python's `IO_REGISTRY` built once.
 pub fn registry() -> &'static IoRegistry {
     static REG: std::sync::OnceLock<IoRegistry> = std::sync::OnceLock::new();
-    REG.get_or_init(IoRegistry::with_shipped_plugins)
+    REG.get_or_init(IoRegistry::with_defaults)
 }
 
 #[derive(Clone, Debug)]

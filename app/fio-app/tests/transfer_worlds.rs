@@ -393,7 +393,7 @@ fn world(r: &mut Rng, l: &Library, parts: &Parts, maps: &[String], ed: &mut Edit
         things.extend(take(rec, r));
     }
     // Wires between any of them.
-    let io = fio_logic::registry::IoRegistry::with_shipped_plugins();
+    let io = fio_logic::registry::IoRegistry::with_defaults();
     let ends: Vec<(String, String, String)> = brushes
         .iter()
         .chain(&things)
@@ -504,7 +504,7 @@ fn state(ed: &Editor, s: &PlaySession, placed: &HashSet<String>) -> Value {
 /// The world played by hands of chance `r`: how it stands every so often.
 fn run(ed: &mut Editor, root: &Path, mut r: Rng) -> Result<Vec<Value>, String> {
     let mut s = PlaySession::start_in(&mut ed.world, root).ok_or("Play did not start")?;
-    let io = fio_logic::registry::IoRegistry::with_shipped_plugins();
+    let io = fio_logic::registry::IoRegistry::with_defaults();
     let things = &ed.world.things;
     let name = |i: usize| things.props[i].get("name").and_then(Value::as_str).unwrap_or("").to_string();
     let names: Vec<(String, String)> = (0..things.len()).map(|i| (things.kind[i].to_string(), name(i))).collect();

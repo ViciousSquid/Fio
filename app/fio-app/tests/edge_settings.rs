@@ -21,7 +21,7 @@ fn settings_python_wrote_on_windows_are_read() {
 #[test]
 fn settings_that_cannot_be_read_are_not_wiped() {
     let (s, path) = settings_from_windows("wipe");
-    // As `switch_plugin`, `set_binding`, the Colours window and
+    // As `set_binding`, the Colours window and
     // `toggle_connection_links` save: the text read, changed, written.
     let text = fio_app::settings::set_ini(&s.read_text(), "Display", "show_connections", "True");
     s.write_text(&text).unwrap();

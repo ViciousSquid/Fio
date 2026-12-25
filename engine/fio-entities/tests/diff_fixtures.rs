@@ -13,48 +13,20 @@ fn fixtures() -> PathBuf {
     repo().join("tests/diff/fixtures/entities")
 }
 
-/// The registry the Python fixtures were emitted under. The repository's
-/// root `conftest.py` (`_plugins_loaded_before_isolation`, session-scoped and
-/// autouse) calls `plugins.manager.load_plugins()` before any test runs, so
-/// every shipped plugin's entity classes are registered when
-/// `test_emit_entity_fixtures.py` runs. Comparing against `Registry::core`
-/// alone would make plugin records `UnresolvedThing`s — verbatim record,
-/// float `pos`, no seeded defaults — which is not what Python produced.
+/// The registry with Python's shipped plugins' classes that are core ones
+/// here (the fixtures were emitted with them all loaded).
 fn python_registry() -> Registry {
-    let mut r = Registry::core(EntityEnv::from_project_root(&repo()));
-    fio_entities::plugins::register_shipped_plugins(&mut r).unwrap();
-    r
+    Registry::core(EntityEnv::from_project_root(&repo()))
 }
 
-/// Python's plugin classes serialize some defaults from absolute
-/// `Path(__file__)` values. Those prefixes necessarily differ between the
-/// developer checkout that emitted the fixture and this test checkout. Keep
-/// the meaningful project-relative path exact while replacing only that
-/// machine-specific prefix.
-fn normalize_project_paths(value: &mut Value) {
-    match value {
-        Value::Object(map) => {
-            for (key, child) in map.iter_mut() {
-                if key == "sprite_path" {
-                    if let Value::Str(path) = child {
-                        let normalized = path.replace('\\', "/");
-                        if let Some(index) = normalized.find("/plugins/") {
-                            *path = format!("$PROJECT_ROOT{}", &normalized[index..]);
-                        } else if normalized.starts_with("plugins/") {
-                            *path = format!("$PROJECT_ROOT/{normalized}");
-                        }
-                    }
-                } else {
-                    normalize_project_paths(child);
-                }
-            }
+/// The one plugin's file a record of the fixtures names has moved
+/// (`fio_entities::goals::moved_file`).
+fn move_files(value: &mut Value) {
+    let path = value.get_mut("properties").and_then(|p| p.get_mut("sprite_path"));
+    if let Some(Value::Str(path)) = path {
+        if path.replace('\\', "/").ends_with("plugins/bigworld/assets/bigworldsettings.png") {
+            *path = "assets/sprites/bigworldsettings.png".into();
         }
-        Value::Array(items) => {
-            for item in items {
-                normalize_project_paths(item);
-            }
-        }
-        _ => {}
     }
 }
 
@@ -132,8 +104,7 @@ fn map_round_trips_match_python() {
                 p.remove("radiosity");
             }
             rename_streaming_switch(&mut want, false);
-            normalize_project_paths(&mut want);
-            normalize_project_paths(&mut got);
+            move_files(&mut want);
             compared += 1;
             if dumps_compact(&got) != dumps_compact(&want) {
                 failures.push(format!(
@@ -164,6 +135,11 @@ fn fresh_defaults_match_python() {
     let registry = python_registry();
     let mut failures = Vec::new();
     for (class, want) in fixture.as_object().unwrap().iter() {
+        // (Deathmatch is no part of Fio 4; Tidy's two are Goal and Receptacle,
+        // with more to them: `things.rs`.)
+        if class.starts_with("Deathmatch") || class.starts_with("Tidy") {
+            continue;
+        }
         let mut cx = EntityContext::deterministic();
         let mut want = want.clone();
         rename_streaming_switch(&mut want, true);
@@ -172,12 +148,11 @@ fn fresh_defaults_match_python() {
         } else {
             class.as_str()
         };
-        let mut got = registry
+        let got = registry
             .construct(class, None, None, &mut cx)
             .unwrap()
             .to_dict();
-        normalize_project_paths(&mut want);
-        normalize_project_paths(&mut got);
+        move_files(&mut want);
         if dumps_compact(&got) != dumps_compact(&want) {
             failures.push(format!(
                 "{class}:\n  python {}\n  rust   {}",

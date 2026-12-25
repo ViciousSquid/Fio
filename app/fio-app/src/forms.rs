@@ -922,8 +922,6 @@ pub struct Lists {
     pub fonts: Vec<String>,
     /// The map's item definitions (a prop_physics's Item row).
     pub items: Items,
-    /// Tidy is on: a Spawner may make its entities.
-    pub tidy: bool,
 }
 
 impl Lists {
@@ -975,7 +973,6 @@ impl Lists {
             items,
             places: Vec::new(),
             meshes: Vec::new(),
-            tidy: false,
         }
     }
 
@@ -2275,12 +2272,12 @@ pub const SHAKE: &[Field] = &[Field::Group {
     ],
 }];
 
-/// `sorted(ENTITY_TYPES)`: what a spawner may make, by class name (Tidy's
-/// two are listed only while it is on).
+/// `sorted(ENTITY_TYPES)`: what a spawner may make, by class name.
 const SPAWN_TYPES: &[(&str, &str)] = &[
     ("BigWorld", "BigWorldSettings"),
     ("Decal", "Decal"),
     ("Effect", "Effect"),
+    ("Goal", "Goal"),
     ("LevelChanger", "WorldChanger"),
     ("Light", "Light"),
     ("LightVolume", "LightVolume"),
@@ -2296,11 +2293,10 @@ const SPAWN_TYPES: &[(&str, &str)] = &[
     ("PlayerStart", "PlayerStart"),
     ("Portal", "Portal"),
     ("Prop", "Prop"),
+    ("Receptacle", "Receptacle"),
     ("ReflectionProbe", "ReflectionProbe"),
     ("Shake", "Shake"),
     ("Speaker", "Speaker"),
-    ("TidyGoal", "TidyGoal"),
-    ("TidyReceptacle", "TidyReceptacle"),
     ("prop_physics", "prop_physics"),
 ];
 
@@ -3589,10 +3585,10 @@ pub fn keep_float(old: Option<&Value>, value: Value) -> Value {
     }
 }
 
-/// A Prop's type (`isinstance(obj, Prop)`: a DeathmatchFlag is one).
+/// A Prop's type (`isinstance(obj, Prop)`).
 fn is_prop_type(ty: &str) -> bool {
     use fio_entities::prop::{PROP_PHYSICS_TYPE, PROP_TYPE};
-    ty == PROP_TYPE || ty == PROP_PHYSICS_TYPE || ty == "deathmatchflag"
+    ty == PROP_TYPE || ty == PROP_PHYSICS_TYPE
 }
 
 /// `update_object_prop`'s edit of `key` = `value` reaching another
@@ -4431,9 +4427,9 @@ pub fn thing_tabs(kind: &str, p: &Map) -> Vec<(&'static str, &'static [Field])> 
 }
 
 pub fn thing_before(kind: &str) -> &'static [Field] {
-    let plugin = crate::plugins::rows(kind);
-    if !plugin.is_empty() {
-        return plugin;
+    let own = crate::setting_rows::rows(kind);
+    if !own.is_empty() {
+        return own;
     }
     use crate::props::{class_of, token, Class};
     match class_of(kind) {
@@ -4524,8 +4520,7 @@ mod tests {
     use super::*;
 
     /// No class Python has a panel for shows its bare keys: it has its own
-    /// fields here, or the rows its class lists. The rest are plugins'
-    /// classes, whose keys Python lists bare too.
+    /// fields here, or the rows its class lists.
     /// The pictures offered as a sky: none is called as the Clouds setting
     /// is, a map keeps the path it has, and each comes with Fio.
     #[test]
@@ -4673,7 +4668,7 @@ mod tests {
         let missing: Vec<_> = reg
             .entity_types()
             .iter()
-            .filter(|t| !t.starts_with("Deathmatch") && !SPAWN_TYPES.iter().any(|(s, _)| s == t))
+            .filter(|t| !SPAWN_TYPES.iter().any(|(s, _)| s == t))
             .collect();
         assert!(missing.is_empty(), "{missing:?}");
     }

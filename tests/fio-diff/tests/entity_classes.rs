@@ -10,8 +10,7 @@ use fio_sim::entity_rows::class_of;
 
 #[test]
 fn classes_match_the_oracle_for_every_trace_map() {
-    let mut registry = Registry::core(EntityEnv::default());
-    fio_entities::plugins::register_shipped_plugins(&mut registry).unwrap();
+    let registry = Registry::core(EntityEnv::default());
     let mut checked = 0;
     for path in fio_diff::fixtures() {
         let fixture = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();

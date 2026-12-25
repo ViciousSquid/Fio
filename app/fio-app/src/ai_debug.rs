@@ -2,8 +2,7 @@
 //! (`editor/bot_debug.py`) show: every monster's AI state as text, sampled
 //! a few times a second where the World is home, so nothing waits for it.
 //!
-//! The deathmatch plugin's bots are out of scope (PARITY), so Bot Debug's
-//! rows are the Monster AI's.
+//! Bot Debug's rows are the Monster AI's (Fio 4 has no deathmatch bots).
 
 use fio_ai::alert::{awareness_of, icon_of};
 use fio_ai::constants::{
@@ -392,7 +391,7 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
 /// `collect_monsters(owner)`, `collect_bots(owner)`.
 pub fn sample(world: &World, session: Option<&PlaySession>, paused: bool) -> Sample {
     let monsters = (0..world.things.len())
-        .filter(|&r| matches!(&*world.things.kind[r], "monster" | "deathmatchbot"));
+        .filter(|&r| world.things.kinds[r] == fio_world::Kind::Monster);
     Sample {
         playing: session.is_some(),
         paused: paused && session.is_some(),

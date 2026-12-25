@@ -13,7 +13,6 @@ on:
       - "version.txt"
       - "maps/**"
       - "assets/**"
-      - "plugins/**"
       - "cutscenes/**"
       - ".github/workflows/rust-workspace.yml"
   pull_request:
@@ -28,7 +27,6 @@ on:
       - "version.txt"
       - "maps/**"
       - "assets/**"
-      - "plugins/**"
       - "cutscenes/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
@@ -75,7 +73,6 @@ jobs:
             sdk
             maps
             assets
-            plugins
             cutscenes
           sparse-checkout-cone-mode: true
 
@@ -186,7 +183,6 @@ jobs:
             sdk
             maps
             assets
-            plugins
             cutscenes
           sparse-checkout-cone-mode: true
 
@@ -273,7 +269,6 @@ jobs:
             sdk
             maps
             assets
-            plugins
             cutscenes
           sparse-checkout-cone-mode: true
 

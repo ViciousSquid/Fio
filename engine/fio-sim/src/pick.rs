@@ -141,7 +141,7 @@ pub fn target_at(
     let mut actor: Option<(ObjectRef, f64)> = None;
     for r in 0..things.len() {
         let p = &things.props[r];
-        if !matches!(things.kinds[r], Kind::Monster | Kind::DeathmatchBot) || things.hidden(r) {
+        if things.kinds[r] != Kind::Monster || things.hidden(r) {
             continue;
         }
         let side = |k: &str| crate::entity_rows::float_property(p, k, 128.0);
