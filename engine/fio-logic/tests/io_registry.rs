@@ -36,6 +36,7 @@ fn defs(v: &Value) -> Vec<IoDef> {
 /// weapons", "Light from portals"); everything else
 /// is Python's to the letter.
 const RUST_ONLY: &[(&str, &str)] = &[
+    ("logic_state", "Random"),
     ("monster", "GiveHealth"),
     ("monster", "GiveAmmo"),
     ("monster", "OnPickup"),

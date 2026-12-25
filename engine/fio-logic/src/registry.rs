@@ -809,6 +809,7 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("Min", "Keep the smaller of the value and the operand (param: \"key,value\")", "string"),
         ("Max", "Keep the larger of the value and the operand (param: \"key,value\")", "string"),
         ("Clamp", "Confine a value to a range (param: \"key,low,high\")", "string"),
+        ("Random", "Set a whole number picked at random (param: \"key,low,high\", or \"key,high\" from 1)", "string"),
         ("Toggle", "Invert a value as a boolean (param: key name)", "string"),
         ("Compare", "Test a key and fire OnTrue/OnFalse (param: \"key>=value\"; also == != > < <=)", "string"),
         ("Exists", "Fire OnTrue if a key is present, OnFalse if not (param: key name)", "string"),

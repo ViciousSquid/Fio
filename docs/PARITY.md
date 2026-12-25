@@ -1368,6 +1368,8 @@ plays as before.
   `!player`; a PathNode of the name comes first, as before.
 * **LogicState** holds 100 keys unless its Capacity says (owner, 23 Dec; Python
   25). A map that gives a Capacity keeps it.
+* **LogicState** picks a whole number at random: `Random` (`key,low,high`, or `key,high` from 1), written and told of as any other
+  write is. Each session draws its own (`IoManager::seed_chance` makes one repeatable). Python had nothing that picked at random.
 * **LogicState**: live keys (`fio-sim::live_values`): `sees:`, `distance:`,
   `ground`, `fits:`, `nearest:`, `prop:`, for `Compare`, `TestValue` and
   `GetValue`, only when no such key is stored.

@@ -1511,6 +1511,29 @@ fn state_clamp(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str)
     report_state_write(io, host, e, &parts[0], &w);
     Ok(())
 }
+/// `Random` (Rust only): "key,low,high", or "key,high" from 1. An end that is
+/// not a number is none: the value stays, and the console says so.
+fn state_random(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
+    let parts: Vec<&str> = p.split(',').map(py_strip).collect();
+    let end = |s: &str| s.parse::<i64>().ok();
+    let (key, ends) = match parts[..] {
+        [key, high] => (key, Some(1).zip(end(high))),
+        [key, low, high] => (key, end(low).zip(end(high))),
+        _ => ("", None),
+    };
+    let Some((low, high)) = ends.filter(|_| !key.is_empty()) else {
+        host.log("Error", &format!("LogicState.Random: '{p}' is not \"key,low,high\""));
+        return Ok(());
+    };
+    let n = StateValue::Str(io.pick(low, high).to_string());
+    let w = host
+        .logic_state(e)
+        .ok_or_else(no_store)?
+        .apply_value(key, &n, None)
+        .checked()?;
+    report_state_write(io, host, e, key, &w);
+    Ok(())
+}
 fn state_toggle(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, p: &str) -> R {
     if p.is_empty() {
         return Ok(());
@@ -1620,6 +1643,7 @@ const STATE_INPUTS: &[(&str, NativeHandler)] = &[
     ("min", state_min),
     ("max", state_max),
     ("clamp", state_clamp),
+    ("random", state_random),
     ("toggle", state_toggle),
     ("setobjectvalue", state_set_object_value),
     ("getobjectvalue", state_get_object_value),

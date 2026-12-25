@@ -18,7 +18,9 @@
 //!   by those deliveries if they are already due. (A queue position, not
 //!   the due time, orders events that fall due in the same update.)
 
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::hash::BuildHasher;
 use std::sync::Arc;
 
 use fio_json::{Map, Value};
@@ -588,6 +590,8 @@ pub struct IoManager {
     pub registry: IoRegistry,
     /// `logic.timing_runtime`.
     pub timing: LogicTiming,
+    /// What a LogicState's `Random` draws from (Rust only).
+    chance: u64,
     /// `logic.trigger_runtime`'s state machine.
     pub triggers: TriggerRuntime,
     /// `IO_DEBUG_ENABLED`.
@@ -631,10 +635,29 @@ impl IoManager {
             deferred: Vec::new(),
             registry: IoRegistry::with_defaults(),
             timing: LogicTiming::default(),
+            chance: RandomState::new().hash_one(0u8),
             triggers: TriggerRuntime::default(),
             debug_enabled: true,
             explain: false,
         }
+    }
+
+    /// `Random` draws the same numbers again after the same `seed`: a session
+    /// begins at one of its own.
+    pub fn seed_chance(&mut self, seed: u64) {
+        self.chance = seed;
+    }
+
+    /// A whole number from `low` to `high`, both among them (SplitMix64).
+    pub(crate) fn pick(&mut self, low: i64, high: i64) -> i64 {
+        let (low, high) = (low.min(high), low.max(high));
+        self.chance = self.chance.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.chance;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let how_many = high.abs_diff(low) as u128 + 1;
+        low.wrapping_add(((z as u128 * how_many) >> 64) as u64 as i64)
     }
 
     // -- the pending queue -----------------------------------------------------
