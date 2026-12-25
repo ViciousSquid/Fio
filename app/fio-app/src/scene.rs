@@ -2346,6 +2346,8 @@ impl Scene {
             self.sprites.portal_second = through.len();
             through.extend(self.eye2.into_iter().flat_map(|eye| pairs(1, eye)));
         }
+        self.lights.through.clear();
+        (self.lights.through).extend(through.iter().map(|(_, _, from)| *from));
         let mut views: Vec<_> = self
             .mirrors
             .nodes

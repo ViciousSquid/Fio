@@ -148,6 +148,8 @@ pub struct PlayerSlot {
     kept: fio_math::Vec3,
     /// Eye before the latest tick, for render interpolation.
     pub(crate) prev_eye_pos: [f64; 3],
+    /// The portals gone through since then.
+    pub(crate) passage: Option<crate::portals::Passage>,
     /// The latest tick's input, as consumed (nothing, once dead).
     pub last: PlayerInput,
     /// The keys the game was told are down.
@@ -184,6 +186,7 @@ impl PlayerSlot {
         PlayerSlot {
             id: 0,
             prev_eye_pos: crate::session::eye_of(&body).pos,
+            passage: None,
             kept: body.pos,
             body,
             start,
@@ -231,6 +234,7 @@ impl PlayerSlot {
         self.body.pos = self.kept;
         self.body.velocity = fio_math::Vec3::ZERO;
         self.prev_eye_pos = crate::session::eye_of(&self.body).pos;
+        self.passage = None;
     }
 
     /// The brush the player stands on, if it is one.
@@ -268,6 +272,7 @@ impl PlayerSlot {
     pub(crate) fn put_there(&mut self) {
         self.portal_pos = None;
         self.prev_eye_pos = crate::session::eye_of(&self.body).pos;
+        self.passage = None;
     }
 }
 
@@ -411,7 +416,10 @@ impl Players {
         }
         self.next_id = self.next_id.max(ids.iter().max().map_or(0, |id| id + 1));
         for (place, p) in self.list.iter_mut().enumerate() {
-            let id = ids.get(place).copied().filter(|&id| id != 0 && !ids[..place].contains(&id));
+            let id = ids
+                .get(place)
+                .copied()
+                .filter(|&id| id != 0 && !ids[..place].contains(&id));
             p.id = id.unwrap_or_else(|| {
                 self.next_id += 1;
                 self.next_id - 1

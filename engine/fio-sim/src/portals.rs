@@ -95,7 +95,41 @@ pub const DEFAULT_HEIGHT: f64 = 256.0;
 /// `Portal.EXIT_CLEARANCE` (projectiles).
 pub const EXIT_CLEARANCE: f64 = 8.0;
 
+/// The portals whose far side is live for one who stands near them: as many
+/// as are drawn at once (`portal_views::MAX_PORTALS`).
+pub(crate) const MOST_FAR_SIDES: usize = 4;
+
 type P3 = [f64; 3];
+
+/// The pair a player went through in the latest tick: the eye is drawn
+/// between where it was, on the one side, and where it is, on the other.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Passage {
+    from: (P3, Basis),
+    to: (P3, Basis),
+}
+
+impl Passage {
+    /// A place before the pair as one behind it.
+    pub(crate) fn on(&self, p: P3) -> P3 {
+        map_point(self.from.0, &self.from.1, self.to.0, &self.to.1, p)
+    }
+
+    /// Whether `p`, a place as behind the pair, is still before it.
+    pub(crate) fn before(&self, p: P3) -> bool {
+        to_local(self.to.0, &self.to.1, p)[2] < 0.0
+    }
+
+    /// [`Passage::on`] undone.
+    pub(crate) fn back(&self, p: P3) -> P3 {
+        map_point(self.to.0, &self.to.1, self.from.0, &self.from.1, p)
+    }
+
+    /// A direction, undone likewise.
+    pub(crate) fn direction_back(&self, d: P3) -> P3 {
+        map_direction(&self.to.1, &self.from.1, d)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // engine/portal_transform.py
@@ -1057,6 +1091,32 @@ impl Portals {
         self.rows.iter().filter_map(move |r| Some((r.pos, to(r)?)))
     }
 
+    /// Where who stands at `at` stands to what is on the far side of the
+    /// open portals nearest to them, of those `near` (by where it stands):
+    /// as far from it as it is to the portal and on from its partner. Into
+    /// `out`; how many.
+    pub(crate) fn far_sides(
+        &self,
+        at: P3,
+        near: impl Fn(P3) -> bool,
+        out: &mut [P3; MOST_FAR_SIDES],
+    ) -> usize {
+        let (mut n, mut away) = (0, [0.0; MOST_FAR_SIDES]);
+        for (a, b) in self.open_pairs().filter(|(a, _)| near(a.pos)) {
+            let d = (0..3).map(|k| (a.pos[k] - at[k]).powi(2)).sum::<f64>();
+            let place = away[..n].partition_point(|&v| v <= d);
+            if place == MOST_FAR_SIDES {
+                continue;
+            }
+            n = (n + 1).min(MOST_FAR_SIDES);
+            away[place..n].rotate_right(1);
+            out[place..n].rotate_right(1);
+            away[place] = d;
+            out[place] = map_point(a.pos, &a.basis, b.pos, &b.basis, at);
+        }
+        n
+    }
+
     /// `update(delta)`'s sight table: the open pairs as monsters see, shoot
     /// and walk through them, made again only when which pairs are open
     /// changes, or a carried portal among them may have moved.
@@ -1583,6 +1643,10 @@ impl Portals {
 
         let (pa, pb) = (&self.rows[a], &self.rows[b]);
         let (from, to) = (pa.handle, pb.handle);
+        slot.passage = Some(Passage {
+            from: (pa.pos, pa.basis),
+            to: (pb.pos, pb.basis),
+        });
         self.events.push(PortalEvent::Transit { from, to });
         // _push_from_exit: the hull as it stands now (its frame may have
         // turned at the exit).

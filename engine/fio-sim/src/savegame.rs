@@ -1572,6 +1572,7 @@ impl PlaySession {
         self.motion.reset();
         for p in self.players.iter_mut() {
             p.prev_eye_pos = crate::session::eye_of(&p.body).pos;
+            p.passage = None;
             p.last = Default::default();
         }
     }

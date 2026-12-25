@@ -29,7 +29,9 @@ pub struct LightTable {
     chosen: Option<Vec<u32>>,
     /// What `chosen` was worked out for: where the eyes were and which way
     /// they looked, how many fit and the table's version.
-    chosen_for: Option<([[i32; 3]; 2], Option<i32>, usize, u64)>,
+    chosen_for: Option<(Vec<[i32; 3]>, Option<i32>, usize, u64)>,
+    /// Where the eyes are to what is seen through portals: they count too.
+    pub through: Vec<[f64; 3]>,
     /// The slots whose light changed.
     pub changes: ChangeLog<u32>,
 }
@@ -84,7 +86,8 @@ impl LightTable {
             self.chosen_for = None;
             return self.chosen.take().is_some();
         }
-        let cells = eyes.map(|e| e.map(|v| (v / Self::STEP).floor() as i32));
+        let cell = |e: &[f64; 3]| e.map(|v| (v / Self::STEP).floor() as i32);
+        let cells: Vec<_> = eyes.iter().chain(&self.through).map(cell).collect();
         // Level, in steps; who looks steeply up or down sees all round.
         let turn = look.filter(|l| l[1].abs() < 0.7).map(|l| {
             let turn = l[2].atan2(l[0]) / std::f64::consts::TAU * Self::TURNS;
@@ -92,13 +95,13 @@ impl LightTable {
         });
         let level = turn.map(|t| (f64::from(t) / Self::TURNS * std::f64::consts::TAU).sin_cos());
         let now = (cells, turn, room, self.changes.version());
-        if self.chosen_for == Some(now) {
+        if self.chosen_for.as_ref() == Some(&now) {
             return false;
         }
         self.chosen_for = Some(now);
         fio_prof::tally::rows(self.lights.len());
         let mut by: Vec<(f64, u32)> = (self.lights.iter().zip(0..))
-            .map(|(l, i)| (away(&l.row, &eyes, level), i))
+            .map(|(l, i)| (away(&l.row, &eyes, &self.through, level), i))
             .collect();
         if room > 0 {
             by.select_nth_unstable_by(room - 1, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -158,13 +161,19 @@ impl LightTable {
 /// How far it is (squared) from the nearer of `eyes` to where a light shines:
 /// upwards and downwards four times as far, and all of it when that is out of
 /// the sight of who looks along `level` (the sine and cosine, z and x).
-fn away(row: &LightRow, eyes: &[[f64; 3]; 2], level: Option<(f64, f64)>) -> f64 {
+/// `through`: the eyes as they are to what portals show, which look any way.
+fn away(
+    row: &LightRow,
+    eyes: &[[f64; 3]; 2],
+    through: &[[f64; 3]],
+    level: Option<(f64, f64)>,
+) -> f64 {
     let (lo, hi) = match reach_of(row) {
         Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) => (lo.map(f64::from), hi.map(f64::from)),
         Reach::Everywhere => return 0.0,
         Reach::Nowhere => return f64::INFINITY,
     };
-    let of = |eye: &[f64; 3]| {
+    let of = |eye: &[f64; 3], level: Option<(f64, f64)>| {
         let gap = |k: usize| (lo[k] - eye[k]).max(eye[k] - hi[k]).max(0.0);
         let d = gap(0).powi(2) + (4.0 * gap(1)).powi(2) + gap(2).powi(2);
         // The circle round its floor plan against 65 degrees each way: more
@@ -176,7 +185,8 @@ fn away(row: &LightRow, eyes: &[[f64; 3]; 2], level: Option<(f64, f64)>) -> f64 
         });
         d * if seen { 1.0 } else { 16.0 }
     };
-    of(&eyes[0]).min(of(&eyes[1]))
+    let own = of(&eyes[0], level).min(of(&eyes[1], level));
+    through.iter().fold(own, |d, eye| d.min(of(eye, None)))
 }
 
 /// When a debug build compares a table kept by its changes with one made
@@ -256,6 +266,22 @@ mod tests {
         // All fit again.
         assert!(t.choose([[0.0; 3]; 2], None, 200));
         assert_eq!(slots(&t).len(), 199);
+    }
+
+    #[test]
+    fn the_lights_a_portal_shows_are_among_the_nearest() {
+        let mut t = LightTable::default();
+        for i in 0..200u32 {
+            t.set(i, Some((lamp(i as f32 * 50.0, 0.0), None, true)));
+        }
+        let slots = |t: &LightTable| t.packed().map(|l| l.slot).collect::<Vec<_>>();
+        t.through.push([9900.0, 0.0, 0.0]);
+        assert!(t.choose([[0.0; 3]; 2], None, 20));
+        assert!(slots(&t).contains(&0) && slots(&t).contains(&199));
+        // The portal is out of sight: the player's own alone.
+        t.through.clear();
+        assert!(t.choose([[0.0; 3]; 2], None, 20));
+        assert_eq!(slots(&t), (0..20).collect::<Vec<_>>());
     }
 
     #[test]

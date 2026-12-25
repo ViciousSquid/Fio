@@ -20,6 +20,9 @@ use crate::session::{parts, PlaySession};
 /// The number a cutscene's camera goes by among the players.
 const CAMERA: u32 = u32::MAX;
 
+/// A portal's `fade_distance`, unless it says: it shows nothing farther off.
+const FADE_DISTANCE: f64 = 4096.0;
+
 impl PlaySession {
     /// The map's sections, and which of them are on. `None`: it has none.
     pub fn sections(&self) -> Option<&Sections> {
@@ -36,10 +39,11 @@ impl PlaySession {
     /// Play starts: what is off is parked, and nothing is told of it.
     pub(crate) fn start_sections(&mut self, world: &mut World) {
         let (at, n) = self.section_viewers();
+        let seen = self.seen_through_portals(&at[..n]);
         let Some(sections) = self.gameplay.state.sections.as_mut() else {
             return;
         };
-        for (h, on) in sections.wanted(&at[..n]) {
+        for (h, on) in sections.wanted(&at[..n], &seen) {
             sections.set(world, h, on);
         }
         sections.apply(world);
@@ -53,6 +57,7 @@ impl PlaySession {
             return;
         }
         let (at, n) = self.section_viewers();
+        let seen = self.seen_through_portals(&at[..n]);
         let sections = &mut self.gameplay.state.sections;
         if sections.is_none() {
             // The first was drawn while Play ran.
@@ -62,7 +67,7 @@ impl PlaySession {
             return;
         };
         sections.sync(world);
-        let due = sections.wanted(&at[..n]);
+        let due = sections.wanted(&at[..n], &seen);
         if due.is_empty() {
             self.sections_switched(world);
             return;
@@ -151,6 +156,27 @@ impl PlaySession {
         (out, n)
     }
 
+    /// Where the open portals near the `viewers` lead: who looks through one
+    /// sees the sections there before being in them.
+    fn seen_through_portals(&self, viewers: &[(u32, Bounds)]) -> Vec<[f64; 3]> {
+        let Some(sections) = self.sections() else {
+            return Vec::new();
+        };
+        let away = |p: [f64; 3], b: &Bounds| {
+            let gap = |k: usize| (b[k] - p[k]).max(p[k] - b[k + 3]).max(0.0);
+            (0..3).map(|k| gap(k).powi(2)).sum::<f64>()
+        };
+        // As far as a Big World is live, else as portals are drawn at all.
+        let cells = self.streaming.as_ref().map(|s| &s.cells);
+        let reach = cells.map_or(FADE_DISTANCE, |c| c.activation_radius);
+        let near = |a: [f64; 3], b| {
+            let shows = |(_, v): &(u32, Bounds)| sections.shows(b, away(a, v), reach);
+            viewers.iter().any(shows)
+        };
+        let pairs = self.portals.open_pairs().map(|(a, b)| (a.pos, b.pos));
+        pairs.filter(|&(a, b)| near(a, b)).map(|p| p.1).collect()
+    }
+
     /// Which are on, by the UUID of their brushes, for a saved game.
     pub(crate) fn capture_sections(&self, world: &World) -> Option<Value> {
         let ids = &world.brushes.ids;
@@ -168,6 +194,7 @@ impl PlaySession {
     /// told of it. The players and things are where they were saved.
     pub(crate) fn restore_sections(&mut self, world: &mut World, saved: Option<&Map>) {
         let (at, n) = self.section_viewers();
+        let seen = self.seen_through_portals(&at[..n]);
         let Some(sections) = self.gameplay.state.sections.as_mut() else {
             return;
         };
@@ -185,7 +212,7 @@ impl PlaySession {
             };
             sections.set(world, h, on);
         }
-        for (h, on) in sections.wanted(&at[..n]) {
+        for (h, on) in sections.wanted(&at[..n], &seen) {
             sections.set(world, h, on);
         }
     }

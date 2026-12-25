@@ -32,7 +32,8 @@
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
 //! (the editor's 3D camera only), `--film FILE` (every second frame of the
 //! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`), `--turn N`
-//! (mouse travel per frame in Play).
+//! (mouse travel per frame in Play), `--path "x,z;x,z,r;..."` with `--path-log
+//! FILE` (the player walks from place to place: walk_path.rs).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -192,6 +193,7 @@ mod view_overlay_ui;
 mod view_strip;
 mod view_tip;
 mod visgroups_ui;
+mod walk_path;
 mod windows_ui;
 
 use fio_app::console::ToastLevel;
@@ -237,6 +239,8 @@ pub(crate) struct Opts {
     /// `--turn N`: mouse travel per frame in Play (right is positive).
     turn: f64,
     walk: bool,
+    /// `--path`: the player walks by itself.
+    path: Option<walk_path::WalkPath>,
     /// `--bench N [--bench-size WxH]`: render the 3D view N times along
     /// a camera path, report the frame times and exit.
     bench: Option<(u32, u32, u32)>,
@@ -689,7 +693,10 @@ impl App {
         let Some(mut s) = self.session.take() else {
             return self.nothing_played();
         };
-        let held = self.held();
+        let mut held = self.held();
+        if let Some(k) = self.opts.path.as_mut().and_then(|w| w.step(&mut s)) {
+            held = k;
+        }
         // --frames runs advance one tick per frame so the scripted
         // result does not depend on the GPU's pace.
         let dt = if self.opts.max_frames.is_some() {
@@ -744,6 +751,9 @@ impl App {
             s.place_camera_of(place, &self.ed.world);
         }
         drop(stage);
+        if let Some(w) = &mut self.opts.path {
+            w.note(&s);
+        }
         self.session = Some(s);
         // Publish while the World is here: journals, entity table, sprites.
         self.sync_scene();
@@ -2422,6 +2432,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
             demo_shots: false,
             turn: 0.0,
             walk: false,
+            path: None,
             bench: None,
             bench_rows: None,
             renderer: None,
@@ -2491,6 +2502,7 @@ fn main() {
     let mut max_frames = None;
     let mut ticks = None;
     let mut walk = false;
+    let mut path: Option<walk_path::WalkPath> = None;
     let mut play = false;
     let mut kiosk = false;
     let mut blood_demo: Option<usize> = None;
@@ -2672,6 +2684,15 @@ fn main() {
             }
             "--play-ticks" => play_ticks = num(args.next(), "--play-ticks"),
             "--walk" => walk = true,
+            "--path" => {
+                let v = args.next().expect("--path needs places");
+                path = Some(walk_path::WalkPath::read(&v));
+            }
+            "--path-log" => {
+                let to = args.next().expect("--path-log needs a file");
+                let w = path.as_mut().expect("--path-log comes after --path");
+                w.log = Some(std::fs::File::create(&to).expect("--path-log"));
+            }
             "--play" => play = true,
             // Straight into kiosk mode, as a shipped game starts.
             "--kiosk" => kiosk = true,
@@ -2863,7 +2884,11 @@ fn main() {
         };
         let mut worst = 0.0f64;
         for i in 0..n {
-            s.tick(&mut ed.world, held);
+            let own = path.as_mut().and_then(|w| w.step(&mut s));
+            s.tick(&mut ed.world, own.unwrap_or(held));
+            if let Some(w) = &mut path {
+                w.note(&s);
+            }
             worst = worst.max(s.penetration());
             if (i + 1) % 60 == 0 || i + 1 == n {
                 report(&s, "tick");
@@ -3005,6 +3030,7 @@ fn main() {
             film,
             turn,
             walk,
+            path,
             bench: bench.map(|n| (n, bench_size.0, bench_size.1)),
             bench_rows,
             renderer,

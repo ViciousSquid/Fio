@@ -198,6 +198,28 @@ pub fn spawn(start: &Start) -> Player {
     p
 }
 
+/// `eye`, drawn as behind the portals of `w` though it is not through them
+/// yet, where it is.
+fn eye_before(eye: &Eye, w: &crate::portals::Passage) -> Eye {
+    let (sa, ca) = eye.angle.sin_cos();
+    let (sp, cp) = eye.pitch.sin_cos();
+    let ahead = w.direction_back([sa * cp, sp, ca * cp]);
+    // (A pair that turns the view over: its up too.)
+    let up = match eye.basis {
+        Some([_, up]) => up,
+        None => [-sa * sp, cp, -ca * sp],
+    };
+    let ahead = eye.basis.map_or(ahead, |[f, _]| w.direction_back(f));
+    let up = w.direction_back(up);
+    let level = eye.basis.is_none() && w.direction_back([0.0, 1.0, 0.0])[1] > 0.9999;
+    Eye {
+        pos: w.back(eye.pos),
+        angle: ahead[0].atan2(ahead[2]),
+        pitch: ahead[1].clamp(-1.0, 1.0).asin(),
+        basis: (!level).then_some([ahead, up]),
+    }
+}
+
 /// Where `p` looks from, and which way.
 pub fn eye_of(p: &Player) -> Eye {
     if gravity_frame::has_view_basis(p) {
@@ -1663,6 +1685,7 @@ impl PlaySession {
         p.body.kill_height = self.kill_height;
         p.body.respawn_point = Some(p.start);
         p.prev_eye_pos = eye_of(&p.body).pos;
+        p.passage = None;
         let held_body = match self.players.hands.held {
             Some(o) if !self.portals.rows.is_empty() => {
                 use crate::portals::BodyWorld;
@@ -2625,6 +2648,7 @@ impl PlaySession {
             (p.body.angle, p.body.pitch) = (angle, 0.0);
         }
         p.prev_eye_pos = eye_of(&p.body).pos;
+        p.passage = None;
         p.teleported = true;
         true
     }
@@ -3235,6 +3259,7 @@ impl PlaySession {
         // (Between the drawn lift's two places, on a lift.)
         let drawn = self.motion.eye_was(place);
         let (was, owed, spun) = drawn.unwrap_or((p.prev_eye_pos, [0.0; 3], 0.0));
+        let was = p.passage.map_or(was, |w| w.on(was));
         for (at, owed) in pos.iter_mut().zip(owed) {
             *at -= owed;
         }
@@ -3255,11 +3280,17 @@ impl PlaySession {
                 [u.x as f64, u.y as f64, u.z as f64],
             ]
         });
-        Eye {
+        let eye = Eye {
             pos,
             angle,
             pitch,
             basis,
+        };
+        // (Before the portals gone through in this tick, it is still seen
+        // from there.)
+        match p.passage.filter(|w| w.before(pos)) {
+            Some(w) => eye_before(&eye, &w),
+            None => eye,
         }
     }
 

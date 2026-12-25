@@ -10,7 +10,7 @@
 use fio_geometry::{placement, Solver};
 use fio_json::Value;
 use fio_world::journal::{Drained, MOVED, SHAPE, WHILE_PARKED};
-use fio_world::spatial::cell_range;
+use fio_world::spatial::{cell_distance_sq, cell_of_point, cell_range};
 use fio_world::{Handle, ObjectRef, World};
 
 use super::paging::Way;
@@ -18,11 +18,13 @@ use super::{Delta, Players, Refiled, Streaming};
 use crate::brush_bodies::BrushPoses;
 use crate::movers::MoverTable;
 use crate::players::MAX_PLAYERS;
+use crate::portals::MOST_FAR_SIDES;
 use crate::session::PlaySession;
 use crate::writes::WriteLog;
 
-/// The players and a cutscene's camera.
-pub(super) const MOST_PLACES: usize = MAX_PLAYERS + 1;
+/// The players and a cutscene's camera, and where each of them stands to the
+/// far side of the portals about.
+pub(super) const MOST_PLACES: usize = (MAX_PLAYERS + 1) * (1 + MOST_FAR_SIDES);
 
 impl Streaming {
     /// Follow what Play does to `world` from now on.
@@ -130,7 +132,9 @@ fn bounds_of_body(
 impl PlaySession {
     /// Where the world is live round: each player, and the camera of the
     /// cutscene that plays. (Python has the players alone: a camera far from
-    /// them films an empty place.)
+    /// them films an empty place.) What is seen through an open portal is as
+    /// far away as the portal is and on from its partner: it is live round
+    /// where they stand to it, which is where they are once through.
     pub(crate) fn streamed_places(&self) -> ([[f64; 3]; MOST_PLACES], usize) {
         let (at, mut n) = self.players.positions();
         let mut places = [[0.0; 3]; MOST_PLACES];
@@ -139,6 +143,25 @@ impl PlaySession {
         if let Some(camera) = camera.filter(|c| fio_world::reach::in_world(*c)) {
             places[n] = camera;
             n += 1;
+        }
+        let Some(cells) = self.streaming.as_ref().map(|s| &s.cells) else {
+            return (places, n);
+        };
+        let radius = cells.activation_radius;
+        for i in 0..n {
+            // (By the cell they are in: it takes a new one to change this.)
+            let (cs, at) = (cells.cell_size, places[i]);
+            let cell = cell_of_point(at[0], at[2], cs);
+            let near =
+                |p: [f64; 3]| cell_distance_sq(cell.0, cell.1, p[0], p[2], cs) <= radius * radius;
+            let mut far = [[0.0; 3]; MOST_FAR_SIDES];
+            let found = self.portals.far_sides(at, near, &mut far);
+            for p in &far[..found] {
+                if fio_world::reach::in_world(*p) {
+                    places[n] = *p;
+                    n += 1;
+                }
+            }
         }
         (places, n)
     }

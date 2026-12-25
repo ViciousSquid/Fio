@@ -103,6 +103,8 @@ pub struct Sections {
     /// The triggers in a section, wired to one or not.
     triggers: BTreeSet<ObjectRef>,
     viewers: Vec<Viewer>,
+    /// Where the portals near them lead.
+    seen: Vec<[f64; 3]>,
     cursors: Option<(Cursor, Cursor)>,
     /// Play's: each begins as its brush says, and the wires are those there
     /// were at the start.
@@ -283,12 +285,14 @@ impl Sections {
     /// The players (each a number of its own, and its box) and where they
     /// are: an automatic section one of them is inside is to be on, and one
     /// nobody is in is not. Who is in none leaves those they were last in.
+    /// Those of the places `seen` through a portal are on as well.
     /// The sections to be switched, those to come on first; looks at the
     /// automatic sections alone, and only when a player has moved.
-    pub fn wanted(&mut self, players: &[(u32, Bounds)]) -> Vec<(Handle, bool)> {
+    pub fn wanted(&mut self, players: &[(u32, Bounds)], seen: &[[f64; 3]]) -> Vec<(Handle, bool)> {
         let same = |(v, p): (&Viewer, &(u32, Bounds))| (v.id, v.at) == *p;
         let settled = !self.list.iter().any(|s| s.auto && s.wanted.is_none());
         if settled
+            && self.seen == seen
             && self.viewers.len() == players.len()
             && self.viewers.iter().zip(players).all(same)
         {
@@ -315,22 +319,36 @@ impl Sections {
                 Viewer { id, at, inside }
             })
             .collect();
+        let through = |s: &Section| {
+            let at = |p: &[f64; 3]| [p[0], p[1], p[2], p[0], p[1], p[2]];
+            seen.iter().any(|p| meets(&s.bounds, &at(p), 0.0))
+        };
         let mut out = Vec::new();
         for (i, s) in (0u32..).zip(&mut self.list).filter(|(_, s)| s.auto) {
-            let wanted = viewers.iter().any(|v| v.inside.contains(&i));
+            let wanted = viewers.iter().any(|v| v.inside.contains(&i)) || through(s);
             if s.wanted.replace(wanted) != Some(wanted) && s.on != wanted {
                 out.push((s.brush, wanted));
             }
         }
         self.viewers = viewers;
+        self.seen.clear();
+        self.seen.extend_from_slice(seen);
         out.sort_by_key(|&(_, on)| !on);
         out
+    }
+
+    /// Whether a portal so far away (squared) that leads to `there` shows it
+    /// to who sees `reach` far: one that did goes on until it is a little
+    /// farther.
+    pub(crate) fn shows(&self, there: [f64; 3], away: f64, reach: f64) -> bool {
+        away <= reach * reach || (away <= (reach * 1.125).powi(2) && self.seen.contains(&there))
     }
 
     /// The players are somewhere else than they walked to (a saved game):
     /// where each was last is forgotten.
     pub fn forget_players(&mut self) {
         self.viewers.clear();
+        self.seen.clear();
         for s in &mut self.list {
             s.wanted = None;
         }

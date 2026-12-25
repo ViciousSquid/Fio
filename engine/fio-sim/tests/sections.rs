@@ -728,3 +728,35 @@ fn a_floor_is_there_for_whichever_player_is_on_it() {
     }
     s.stop(&mut w);
 }
+
+/// The floor a portal leads to is there while the portal may be looked
+/// through, not only once a player is on it; and goes when it closes.
+#[test]
+fn a_floor_seen_through_a_portal_is_there() {
+    let gate = |id: &str, at: [i32; 3], to: &str| {
+        let more = format!(
+            r#","portal_target":"{to}","width":100,"height":100,"rotation":[0,0,0],"active":true,"portal_direction":"both""#
+        );
+        thing("portal", id, at, &more)
+    };
+    let gates = gate("In", [0, 50, -400], "Out") + &gate("Out", [300, 200, 600], "In");
+    let mut w = floors(true, "", &gates);
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.tick_on(&mut w);
+    assert_eq!(floors_there(&w), [true, true], "as Play starts");
+    s.fire_input(&mut w, "In", "Disable", "");
+    for _ in 0..3 {
+        s.tick_on(&mut w);
+    }
+    assert_eq!(floors_there(&w), [true, false], "closed");
+    s.fire_input(&mut w, "In", "Enable", "");
+    for _ in 0..3 {
+        s.tick_on(&mut w);
+    }
+    assert_eq!(floors_there(&w), [true, true], "open again");
+    // Too far away to look through.
+    s.players.body.pos = fio_math::Vec3::new(0.0, 52.0, -6000.0);
+    s.tick_on(&mut w);
+    assert_eq!(floors_there(&w), [true, false], "far from it");
+    s.stop(&mut w);
+}

@@ -3,7 +3,8 @@
 //! camera that is suddenly somewhere else.
 
 use fio_json::Value;
-use fio_sim::session::PlaySession;
+use fio_sim::session::{Held, PlaySession};
+use fio_sim::TICK_DT;
 use fio_world::{ObjectRef, World};
 use std::path::{Path, PathBuf};
 
@@ -246,6 +247,94 @@ fn the_other_side_of_a_portal_is_there_as_the_player_arrives() {
         }
     }
     assert!(arrived, "{:?}", s.players.body.pos);
+}
+
+/// What an open portal shows is live before anyone is through it, the way
+/// back is once they are, and what is behind a closed or a far one is not.
+#[test]
+fn what_a_portal_shows_is_live_before_the_player_is_through() {
+    let floor = brush("there", [FAR, -8.0, -100.0], [1000.0, 16.0, 1000.0], "");
+    let (mut w, mut s) = play(
+        &[floor],
+        &[portal("In", 0.0, "Out", 0), portal("Out", FAR, "In", 0)],
+    );
+    run(&mut s, &mut w, 20);
+    assert!(live(&w, "there") && live(&w, "floor"), "seen through it");
+    s.fire_input(&mut w, "In", "Disable", "");
+    run(&mut s, &mut w, 3);
+    put(&mut s, [-300.0, 48.0, 0.0]);
+    run(&mut s, &mut w, 3);
+    assert!(!live(&w, "there"), "closed");
+    s.fire_input(&mut w, "In", "Enable", "");
+    run(&mut s, &mut w, 3);
+    assert!(live(&w, "there"), "open again");
+    // As far away as it is to the portal and on from its partner.
+    put(&mut s, [-6000.0, 48.0, 0.0]);
+    run(&mut s, &mut w, 3);
+    assert!(!live(&w, "there"), "far from it");
+    put(&mut s, [FAR, 48.0, 0.0]);
+    run(&mut s, &mut w, 3);
+    assert!(live(&w, "there") && live(&w, "floor"), "the way back");
+}
+
+/// Through a pair of portals the drawn eye goes on at the pace it had: from
+/// tick to tick and between them, before the pair until it is through.
+#[test]
+fn the_drawn_eye_goes_through_a_portal_without_a_jump() {
+    // (In faces the player, who walks to -z; Out leads on to +x.)
+    let there = brush("there", [FAR, -8.0, 0.0], [1000.0, 16.0, 1000.0], "");
+    let gates = |on: bool| {
+        let to = |n: &str| if on { n.to_string() } else { String::new() };
+        [
+            portal("In", 0.0, &to("Out"), 0),
+            portal("Out", FAR, &to("In"), 90),
+        ]
+    };
+    let mut path: [Vec<[f64; 4]>; 2] = Default::default();
+    for (on, path) in [false, true].into_iter().zip(&mut path) {
+        let (mut w, mut s) = play(std::slice::from_ref(&there), &gates(on));
+        run(&mut s, &mut w, 20);
+        s.players.body.angle = (170.0f64).to_radians();
+        let held = Held {
+            forward: true,
+            ..Held::default()
+        };
+        for _ in 0..400 {
+            s.advance(&mut w, TICK_DT / 4.0, held);
+            let e = s.render_eye();
+            path.push([e.pos[0], e.pos[1], e.pos[2], e.angle]);
+        }
+        assert_eq!(on, s.players.body.pos.x > 10_000.0);
+    }
+    // Where the plain walk is, by the pair: the eye at (x, y, z) before In is
+    // at (z', y, x') behind Out.
+    let mut through = 0;
+    for (plain, seen) in path[0].iter().zip(&path[1]) {
+        let far = seen[0] > 10_000.0;
+        through += usize::from(far);
+        assert_eq!(far, plain[2] < -100.0, "{plain:?} {seen:?}");
+        let want = if far { behind(*plain) } else { *plain };
+        for k in 0..4 {
+            let mut d = (want[k] - seen[k]).abs();
+            if k == 3 {
+                d = d.rem_euclid(std::f64::consts::TAU);
+                d = d.min(std::f64::consts::TAU - d);
+            }
+            assert!(d < 0.1, "{want:?} {seen:?}");
+        }
+    }
+    assert!(through > 20);
+}
+
+/// A place and a heading before In as they are behind Out: a quarter turn.
+fn behind([x, y, z, angle]: [f64; 4]) -> [f64; 4] {
+    let (right, on) = (x, -100.0 - z);
+    [
+        FAR + on,
+        y,
+        -100.0 + right,
+        angle - 0.5 * std::f64::consts::PI,
+    ]
 }
 
 #[test]
