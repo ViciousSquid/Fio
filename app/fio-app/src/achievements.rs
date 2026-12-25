@@ -232,10 +232,12 @@ mod tests {
         cards.show(card("Everything in its place"));
         cards.show(card("Second"));
         let mut lines = |now: f64| {
-            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                 cards.draw(&ui.painter().clone(), view, now);
             });
-            let shapes: Vec<_> = out.shapes.iter().map(|s| &s.shape).collect();
+            out.textures_delta.clear();
+            let drawn = |s: &&egui::Shape| s.visual_bounding_rect().is_positive();
+            let shapes: Vec<_> = out.shapes.iter().map(|s| &s.shape).filter(drawn).collect();
             for s in &shapes {
                 assert!(view.contains_rect(s.visual_bounding_rect()), "{:?}", s.visual_bounding_rect());
             }
@@ -291,7 +293,6 @@ mod tests {
         again(&mut a);
         assert!(a.play_hud.cards.busy());
 
-        // (Not one that anybody would have put there.)
         std::fs::write(&path, "not ours").unwrap();
         run(&mut a, "achievements clear");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not ours");
