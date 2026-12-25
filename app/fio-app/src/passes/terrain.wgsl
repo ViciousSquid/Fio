@@ -584,6 +584,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
             radiance = lin.rgb * pow(max(la.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, dir) <= 0.0) { continue; }
+        if (shadow.edges.z < 0.5 && all(radiance == vec3<f32>(0.0))) { continue; }
         var lit = 1.0;
         let si = shadow_slot(k);
         if (si >= 0) {

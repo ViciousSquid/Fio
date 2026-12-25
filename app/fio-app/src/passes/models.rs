@@ -1107,7 +1107,7 @@ fn model_lamps(cell_in: Cell, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) ->
             // Its shadow, as on the brushes (`shade_classic`).
             var lit = 1.0;
             let si = shadow_slot(k);
-            if (si >= 0 && diff > 0.0) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - wp, b.w, diff)); }
+            if (si >= 0 && diff > 0.0 && (shadow.edges.z > 0.5 || any(colour != vec3<f32>(0.0)))) { lit = cookie_lit(k, 1.0 - point_shadow(si, a.xyz - wp, b.w, diff)); }
             r += lit * diff * colour * a.w * att;
         }
       }
@@ -1261,6 +1261,7 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
             radiance = lin.rgb * pow(max(a.w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, cookie_px));
         }
         if (dot(n, l) <= 0.0) { continue; }
+        if (shadow.edges.z < 0.5 && all(radiance == vec3<f32>(0.0))) { continue; }
         // Its shadow, as on the brushes (`shade_hd`).
         var lit = 1.0;
         let si = shadow_slot(k);
