@@ -68,9 +68,17 @@ fn setup() -> Option<Setup> {
     );
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
     let later = crate::later::Device::new(&device);
-    let mut shadows =
-        crate::passes::shadows::Shadows::new(&later, &queue, fio_app::card::Classic::ALL);
-    shadows.sun_map(Some(crate::passes::sun_map::SunMap::new(&later, &queue)));
+    let mut shadows = crate::passes::shadows::Shadows::new(
+        &later,
+        &queue,
+        fio_app::card::Classic::ALL,
+        &tex_layout,
+    );
+    shadows.sun_map(Some(crate::passes::sun_map::SunMap::new(
+        &later,
+        &queue,
+        &tex_layout,
+    )));
     let stand_in = |format| make_tex(&device, 1, 1, format, wgpu::TextureUsages::TEXTURE_BINDING);
     let (frame_colour, frame_depth) = (stand_in(SCENE_FORMAT), stand_in(DEPTH_FORMAT));
     let frame_samp = device.create_sampler(&wgpu::SamplerDescriptor::default());

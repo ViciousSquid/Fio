@@ -170,7 +170,7 @@ fn play_frames() {
     let (mut scene, mut casters) = (Scene::new(), CasterPool::default());
     scene.sync(&mut ed.world, &[]);
     casters.sync_brushes(scene.shadow_casters());
-    let _ = (uploads(&mut scene), casters.take_uploads());
+    let _ = (uploads(&mut scene), casters.solids.take_uploads());
     let mut session =
         PlaySession::start_prepared(&mut ed.world, &root(), &mut ed.grid_prep).expect("Play");
     if std::env::var_os("FIO_DISK").is_some() {
@@ -264,7 +264,7 @@ fn play_frames() {
         let made = scene.rebuilt_last;
         let up = uploads(&mut scene);
         let (n, bytes) = up.all();
-        let caster_writes = casters.take_uploads().map_or(0, |r| r.len());
+        let caster_writes = casters.solids.take_uploads().map_or(0, |r| r.len());
         if t == 0 {
             println!(
                 "the first frame: scene sync {sync:.2} ms, {made} brushes made, {} KB written",

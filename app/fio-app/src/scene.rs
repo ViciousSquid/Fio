@@ -225,6 +225,10 @@ pub struct Tag2D {
     pub thing: bool,
 }
 
+fn caster_bytes(c: &crate::shadow_maps::Caster) -> usize {
+    c.tris.capacity() * 12 + c.picture.capacity() * 24
+}
+
 /// The colour of the tag a record keeps under `key`.
 pub fn tag_of(rec: &Map, key: &str) -> Option<[u8; 3]> {
     rec.get(key)
@@ -357,6 +361,37 @@ impl Item {
         if let (None, true, Some(m)) = (&self.skin, self.caster.is_some(), mesh) {
             self.skin = crate::radiosity::skin_of(&m.authored()).map(std::sync::Arc::new);
         }
+    }
+
+    /// Have its caster throw the shadow of the pictures it is drawn with
+    /// (`Caster::picture`), if one of them has holes and all are known: by
+    /// its triangles as derived, `mesh` or those it still has. Whether it
+    /// does from now on.
+    fn cut_out(&mut self, mesh: Option<&Mesh>, t: Option<&crate::textures::Textures>) -> bool {
+        let (Some(caster), Some(m), Some(t)) = (&mut self.caster, mesh.or(self.mesh.as_ref()), t)
+        else {
+            return false;
+        };
+        let mut holes = false;
+        for f in m.faces.iter().filter(|f| !f.is_nodraw()) {
+            match t.holes(f.texture()) {
+                Some(some) => holes |= some,
+                None => return false,
+            }
+        }
+        if holes {
+            let corner = |c: &Corner| {
+                let f = &m.faces[c.face as usize];
+                (!f.is_nodraw()).then(|| crate::shadow_maps::PictureCorner {
+                    pos: c.pos,
+                    uv: c.uv,
+                    tex: f.texture(),
+                })
+            };
+            let picture = m.corners.iter().filter_map(corner).collect();
+            std::sync::Arc::make_mut(caster).picture = picture;
+        }
+        holes
     }
 }
 
@@ -792,6 +827,8 @@ pub struct Scene {
     /// and a version that moves when one that stands still did
     /// ([`Scene::standing_shadow_casters`]).
     pub caster_changes: ChangeLog<u32>,
+    /// `Textures::holes_version` at the last [`Scene::cut_out`].
+    holes_seen: u64,
     pub standing_version: u64,
     /// The emissive brushes' and screens' lights, after all the others.
     pub aux_lights: crate::aux_lights::AuxLights,
@@ -989,6 +1026,7 @@ impl Scene {
             lights_placed: BTreeMap::new(),
             lights_version: 0,
             caster_changes: ChangeLog::default(),
+            holes_seen: 0,
             standing_version: 0,
             aux_lights: Default::default(),
             cookies: Vec::new(),
@@ -1672,6 +1710,8 @@ impl Scene {
         }
         self.rebuilt_total += self.rebuilt_last;
         self.caster_changes.all();
+        // (They may be another project's pictures.)
+        self.holes_seen = 0;
         self.standing_version += 1;
     }
 
@@ -1707,6 +1747,7 @@ impl Scene {
             );
             // A name the preload did not load: derived again here, loading it.
             (!missed).then(|| {
+                it.cut_out(None, tex);
                 it.group = crate::filters::brush_group(rec);
                 (it, bounds)
             })
@@ -1927,6 +1968,7 @@ impl Scene {
                         self.display == crate::brush_shapes::Display::SolidLit,
                         parked,
                     );
+                    it.cut_out(None, self.textures.as_ref());
                     it.group = crate::filters::brush_group(rec);
                     it
                 }
@@ -2873,6 +2915,43 @@ impl Scene {
         (0..self.brushes.len() as u32).filter_map(|slot| Some((slot, self.shadow_caster(slot)?)))
     }
 
+    /// Pictures have come since the last call: the brushes drawn with one
+    /// that has holes throw its shadow from now on. (One derived later knows
+    /// from the start.)
+    pub fn cut_out(&mut self) {
+        let Some(t) = &self.textures else { return };
+        if std::mem::replace(&mut self.holes_seen, t.holes_version) == t.holes_version
+            || !t.brush_holes()
+        {
+            return;
+        }
+        let tables = self.pools.tables();
+        let holed = |it: &Item| {
+            let whole = it.caster.as_ref().is_some_and(|c| c.picture.is_empty());
+            let faces = it
+                .faces
+                .filter(|_| whole)
+                .map_or(0..0, |f| f.start as usize..(f.start + f.cap) as usize);
+            let mut faces = tables.faces[faces].iter();
+            faces.any(|f| t.holes(f.texture()) == Some(true))
+        };
+        for (slot, it) in self.brushes.iter_mut().enumerate() {
+            // (A hidden one keeps what it was while it showed.)
+            let mut next = it.as_mut();
+            while let Some(it) = next {
+                if holed(it) && it.cut_out(it.written(tables).as_ref(), Some(t)) {
+                    if let (Some(home), Some(rt), Some(c)) = (it.home, it.posed_at, &it.caster) {
+                        let pose = crate::see_through::Pose::new(home, &rt);
+                        it.posed_caster = Some(std::sync::Arc::new(c.posed(&pose)));
+                    }
+                    self.caster_changes.note(slot as u32);
+                }
+                next = it.shown.as_deref_mut();
+            }
+        }
+        self.caster_changes.trim(0);
+    }
+
     /// The one of the brush in `slot`, if it casts.
     pub fn shadow_caster(&self, slot: u32) -> Option<&std::sync::Arc<crate::shadow_maps::Caster>> {
         let it = self.brushes.get(slot as usize)?.as_ref()?;
@@ -2988,7 +3067,7 @@ impl Scene {
                         .iter()
                         .map(|f| f.capacity() * std::mem::size_of::<Seg>())
                         .sum::<usize>()
-                    + i.caster.as_ref().map_or(0, |c| c.tris.capacity() * 12)
+                    + i.caster.as_ref().map_or(0, |c| caster_bytes(c))
             };
             row("kept while hidden", kept().count(), kept().map(bytes).sum());
             row(
@@ -3002,11 +3081,9 @@ impl Scene {
             row("segments", n, vec(n, std::mem::size_of::<(Seg, Role)>()));
             let casters = || items().flat_map(|i| [&i.caster, &i.posed_caster]).flatten();
             let n = casters().map(|c| c.tris.capacity()).sum();
-            row(
-                "casters",
-                n,
-                vec(n, 12) + casters().count() * std::mem::size_of::<crate::shadow_maps::Caster>(),
-            );
+            let own = casters().count() * std::mem::size_of::<crate::shadow_maps::Caster>();
+            let held = casters().map(|c| caster_bytes(c)).sum::<usize>();
+            row("casters", n, held + own);
         }
         out
     }

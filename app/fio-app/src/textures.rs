@@ -75,6 +75,10 @@ pub struct Textures {
     sizes: Vec<(u32, u32)>,
     /// Texture id -> its pixels' mean colour, 0..1, once decoded.
     means: Vec<Option<[f64; 3]>>,
+    /// Texture id -> whether its picture has holes ([`HOLE`]), once decoded.
+    holes: Vec<Option<bool>>,
+    /// Moves with every picture that comes ([`Textures::brush_holes`]).
+    pub holes_version: u64,
     /// Texture id -> the layer drawn for it (`texture_id(bucket, layer)`):
     /// the question mark until its pixels are on the GPU. Meshes and sprites
     /// carry texture ids, so a texture arriving later changes one entry
@@ -145,6 +149,10 @@ pub const LOADING: u32 = 1;
 /// The icon of [`LOADING`]: `ui/controls/question.svg`, whose 64 pixel file
 /// lacks the dot. (Nothing is drawn should it be missing.)
 const QUESTION: &str = "assets/sprites/pickup.png";
+
+/// The alpha under which a texel is a hole: the lit pass discards what is
+/// under 0.1 (gfx.rs), of 255.
+const HOLE: u8 = 26;
 
 /// A picture's file, or the two that one is put together from
 /// (`monster_looks`), read but not decoded.
@@ -220,6 +228,8 @@ struct Decoded {
     mips: Vec<Vec<u8>>,
     size: (u32, u32),
     mean: [f64; 3],
+    /// Whether some of it is not there ([`HOLE`]).
+    holes: bool,
 }
 
 /// Decodes running on the worker pool, reporting `(layer, id, pixels)`.
@@ -253,6 +263,8 @@ impl Textures {
             by_path: HashMap::new(),
             sizes: Vec::new(),
             means: Vec::new(),
+            holes: Vec::new(),
+            holes_version: 0,
             map: Vec::new(),
             map_version: 0,
             places: Places::new(1, MAX_LAYERS),
@@ -280,6 +292,7 @@ impl Textures {
             bucket: 0,
             mips: mip_chain(vec![255; (side * side * 4) as usize], side),
             mean: [1.0; 3],
+            holes: false,
             size: crate::mapview::UNLOADED_SIZE,
         };
         let id = t.add_decoded(white, MISSING);
@@ -293,6 +306,7 @@ impl Textures {
             bucket: 0,
             mips: mip_chain(vec![0; (side * side * 4) as usize], side),
             mean: [0.0; 3],
+            holes: true,
             size: crate::mapview::UNLOADED_SIZE,
         });
         let id = t.add_decoded(icon, MISSING);
@@ -785,9 +799,30 @@ impl Textures {
         };
         // (It may have been given a smaller place meanwhile.)
         trim(&mut d.mips, bucket);
-        self.means[id as usize] = Some(d.mean);
+        self.told(id, d.mean, d.holes);
         self.layers[layer].mips = d.mips;
         self.ready.push((layer, id));
+    }
+
+    /// What the pixels of texture `id` say of it.
+    fn told(&mut self, id: u32, mean: [f64; 3], holes: bool) {
+        self.means[id as usize] = Some(mean);
+        self.holes[id as usize] = Some(holes);
+        self.holes_version += 1;
+    }
+
+    /// Whether the picture of texture `id` has holes, which a brush is not
+    /// drawn in; None while it decodes, or when it does not.
+    pub fn holes(&self, id: u32) -> Option<bool> {
+        self.holes.get(id as usize).copied().flatten()
+    }
+
+    /// Whether any texture of the brushes' has: another answer only when
+    /// `holes_version` has moved.
+    pub fn brush_holes(&self) -> bool {
+        self.named
+            .iter()
+            .any(|(id, _)| self.holes(*id) == Some(true))
     }
 
     /// The source pixel size of texture `id`'s image.
@@ -905,6 +940,7 @@ impl Textures {
             .unwrap_or(texture_id(0, 0));
         self.map.push(shown);
         self.means.push(None);
+        self.holes.push(None);
         self.sizes.push(size);
         self.map_version += 1;
         (self.layers.len() - 1, id)
@@ -913,7 +949,7 @@ impl Textures {
     /// A texture id for pixels decoded already (ready to upload).
     fn add_decoded(&mut self, d: Decoded, until: u32) -> u32 {
         let (layer, id) = self.allocate(d.bucket, d.size, until);
-        self.means[id as usize] = Some(d.mean);
+        self.told(id, d.mean, d.holes);
         self.layers[layer].mips = d.mips;
         self.settle();
         trim(&mut self.layers[layer].mips, self.places.at(layer).bucket);
@@ -992,12 +1028,14 @@ fn decode(file: &File, own: usize, kept: usize) -> Option<Decoded> {
     } else {
         crate::resample::resize(&img, side, side, crate::resample::Kernel::Triangle)
     };
+    let holes = img.pixels().any(|p| p.0[3] < HOLE);
     let mut mips = mip_chain(img.into_raw(), side);
     unstretch(&mut mips, side, size);
     trim(&mut mips, kept);
     Some(Decoded {
         bucket: own.min(kept),
         mean: mean_of(&mips),
+        holes,
         mips,
         size,
     })
