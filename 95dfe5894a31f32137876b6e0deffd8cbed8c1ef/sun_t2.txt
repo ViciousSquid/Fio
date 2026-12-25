@@ -1,0 +1,75 @@
+[1m[92m   Compiling[0m fio-entities v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-entities)
+[1m[92m   Compiling[0m fio-world v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-world)
+[1m[92m   Compiling[0m fio-physics v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-physics)
+[1m[92m   Compiling[0m fio-nav v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-nav)
+[1m[92m   Compiling[0m fio-ai v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-ai)
+[1m[92m   Compiling[0m fio-editor v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/editor/fio-editor)
+[1m[92m   Compiling[0m fio-sim v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-sim)
+[1m[92m   Compiling[0m fio-diff v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/tests/fio-diff)
+[1m[92m   Compiling[0m fio-app v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/app/fio-app)
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+   [1m[94m--> [0mapp/fio-app/src/advanced_tests.rs:599:13
+    [1m[94m|[0m
+[1m[94m599[0m [1m[94m|[0m         let mut to = |a: &mut crate::App, z: f64| {
+    [1m[94m|[0m             [1m[94m----[0m[1m[33m^^[0m
+    [1m[94m|[0m             [1m[94m|[0m
+    [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `fio-app` (bin "fio-app" test) generated 1 warning (run `cargo fix --bin "fio-app" -p fio-app --tests` to apply 1 suggestion)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 18.21s
+[1m[92m     Running[0m unittests src/main.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_app-8d983a38d275b0bb)
+
+running 1 test
+test gfx::advanced::tests::the_shadows_go_with_the_sun ... FAILED
+
+failures:
+
+---- gfx::advanced::tests::the_shadows_go_with_the_sun stdout ----
+
+thread 'gfx::advanced::tests::the_shadows_go_with_the_sun' (2412643) panicked at app/fio-app/src/advanced_tests.rs:529:38:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    gfx::advanced::tests::the_shadows_go_with_the_sun
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 363 filtered out; finished in 0.18s
+
+[1m[91merror[0m: test failed, to rerun pass `-p fio-app --bin fio-app`
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+   [1m[94m--> [0mapp/fio-app/src/advanced_tests.rs:599:13
+    [1m[94m|[0m
+[1m[94m599[0m [1m[94m|[0m         let mut to = |a: &mut crate::App, z: f64| {
+    [1m[94m|[0m             [1m[94m----[0m[1m[33m^^[0m
+    [1m[94m|[0m             [1m[94m|[0m
+    [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `fio-app` (bin "fio-app" test) generated 1 warning (run `cargo fix --bin "fio-app" -p fio-app --tests` to apply 1 suggestion)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 0.09s
+[1m[92m     Running[0m unittests src/main.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_app-8d983a38d275b0bb)
+
+running 6 tests
+test hd_env::radiosity_tests::volume_cost ... ignored
+test hd_env::radiosity_tests::off_the_texels_are_the_lights ... ok
+test console_tests::a_map_is_loaded_with_its_radiosity ... ok
+test settings_ui_tests::radiosity_follows_until_it_is_set_by_hand ... ok
+test hd_env::radiosity_tests::off_there_is_nothing_of_it_and_on_it_is_made_once ... ok
+test hd_env::radiosity_tests::a_sky_cycle_does_not_remake_it ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 358 filtered out; finished in 2.16s
+
+[1m[92m   Compiling[0m fio-app v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/app/fio-app)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 5.81s
+[1m[92m     Running[0m tests/scene.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/scene-b6fbd9c7799af56f)
+
+running 1 test
+test the_sky_cycle_reaches_the_look_and_the_lights_only_on_a_change ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.41s
+
+exit 0
