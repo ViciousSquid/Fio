@@ -247,9 +247,12 @@ mod tests {
             });
             text.collect::<Vec<_>>()
         };
-        assert_eq!(lines(1.0)[1], "Everything in its place");
+        // (Each comes in from nothing, and stands for seven seconds.)
+        assert!(lines(1.0).is_empty());
+        assert_eq!(lines(2.0)[1], "Everything in its place");
         assert_eq!(lines(7.9)[1], "Everything in its place");
-        assert_eq!(lines(8.1)[1], "Second");
+        assert!(lines(8.1).is_empty());
+        assert_eq!(lines(9.0)[1], "Second");
         assert!(lines(16.0).is_empty());
         assert!(!cards.busy());
     }
