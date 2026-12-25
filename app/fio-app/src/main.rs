@@ -159,6 +159,8 @@ mod nav_ui;
 mod nav_ui_tests;
 mod no_window;
 #[cfg(test)]
+mod frosted_glass_tests;
+#[cfg(test)]
 mod no_window_tests;
 mod owner;
 mod packages_ui;

@@ -3686,6 +3686,19 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
 
 The bench is a workflow on the branch `agent/bench-m5` (never to be merged: it has no other workflow), which runs on a push there.
 
+## Frosted glass (owner, 2026-12-25)
+
+Glass's Roughness (`glass_roughness`, 0 clear to 1 frosted) makes frosted glass. Python's, and Rust's until now, took four samples
+at most 4 pixels away and let the sharp picture show through the pane as well, so that no setting looked frosted.
+
+* `passes/glass.rs` `glass_colour`: what is behind the pane is spread over a disc of 20 samples, up to 4.5% of the picture's height
+  wide, and the pane turns milky by its colour. From Roughness 0.3 up the pane covers what is behind it wholly. At Roughness 0 none
+  of it runs and the pixels are those of before.
+* The blur is over the picture, so it does not know how far behind the pane a thing stands, and a thing standing before the pane can
+  tint its edge a little.
+* `frosted_glass_tests.rs`: bars behind a pane, Classic and Advanced: sharp through clear glass, gone through frosted, and the same
+  beside it.
+
 ## Curved glass (owner, 2026-12-25)
 
 A curve may be shader Glass, and then it is drawn as glass: the winter garden of the unfinished office has its east wall and the

@@ -280,15 +280,27 @@ fn glass_colour(i: GlassO, hd: bool) -> vec4<f32> {
     let screen_uv = i.pos.xy / size;
     let offset = (refraction_warp + normal_warp) * distortion;
     let refract_uv = clamp(screen_uv + vec2<f32>(offset.x, -offset.y), vec2<f32>(0.001), vec2<f32>(0.999));
-    let blur = roughness * 4.0 / size;
     var transmitted = glass_scene(refract_uv, hd);
+    // Frosted: what is behind is spread over a disc, wider the rougher the
+    // pane (a spiral of samples, turned from pixel to pixel so that it shows
+    // no copies), and the pane itself scatters light: it turns milky, as
+    // bright as what stands behind and before it. (Python's is four samples
+    // `4 * roughness` pixels away, which does not read as frosted.)
     if (roughness > 0.001) {
-        transmitted += glass_scene(clamp(refract_uv + vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
-        transmitted += glass_scene(clamp(refract_uv - vec2<f32>(blur.x, 0.0), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
-        transmitted += glass_scene(clamp(refract_uv - vec2<f32>(0.0, blur.y), vec2<f32>(0.001), vec2<f32>(0.999)), hd);
-        transmitted = transmitted / 4.0;
+        let reach = roughness * vec2<f32>(size.y / size.x, 1.0) * 0.045;
+        let turn = fract(52.9829189 * fract(dot(i.pos.xy, vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
+        var sum = transmitted;
+        for (var k = 0; k < 20; k++) {
+            let r = sqrt((f32(k) + 0.5) / 20.0);
+            let a = turn + f32(k) * 2.3999632;
+            let at = refract_uv + vec2<f32>(cos(a), sin(a)) * r * reach;
+            sum += glass_scene(clamp(at, vec2<f32>(0.001), vec2<f32>(0.999)), hd);
+        }
+        transmitted = sum / 21.0;
     }
-    let filtered = transmitted * mix(vec3<f32>(1.0), i.colour, 0.35);
+    var filtered = transmitted * mix(vec3<f32>(1.0), i.colour, 0.35);
+    let bright = dot(transmitted, vec3<f32>(0.2126, 0.7152, 0.0722));
+    filtered = mix(filtered, i.colour * (0.22 + 0.78 * sqrt(max(bright, 0.0))), roughness * 0.55);
     let cos_theta = clamp(dot(view_dir, base_n), 0.0, 1.0);
     let r0 = (ior - 1.0) / (ior + 1.0);
     let f0 = r0 * r0;
@@ -301,7 +313,9 @@ fn glass_colour(i: GlassO, hd: bool) -> vec4<f32> {
     rgb += vec3<f32>(specular * (0.15 + 0.55 * fresnel));
     let edge_alpha = fresnel * 0.65 + roughness * 0.20;
     if (beyond(i.wp)) { return vec4<f32>(0.0); }
-    let alpha = clamp(opacity + edge_alpha * (1.0 - opacity), 0.05, 1.0);
+    var alpha = clamp(opacity + edge_alpha * (1.0 - opacity), 0.05, 1.0);
+    // (A frosted pane's own picture holds what is behind it: no sharp one through it.)
+    alpha = mix(alpha, 1.0, smoothstep(0.0, 0.3, roughness));
     return vec4<f32>(mix(rgb, u.fog_col.rgb, fog_amount(i.wp)), alpha);
 }
 @fragment fn glass_fs(i: GlassO) -> @location(0) vec4<f32> {
