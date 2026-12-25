@@ -80,7 +80,9 @@ fn every_start_shows_one_style_and_all_of_them_come() {
     assert_eq!(shown(&w, &groups), []);
     let mut times = [0; 3];
     for _ in 0..starts {
-        let s = PlaySession::start(&mut w).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        // What the start's outputs wrote is in the world from the first tick.
+        s.tick_on(&mut w);
         let met = shown(&w, &groups);
         assert_eq!(met.len(), 1, "{met:?}");
         times[met[0]] += 1;
