@@ -30,7 +30,7 @@ pub struct SunWant {
 pub struct SunMap {
     device: wgpu::Device,
     queue: crate::uploads::Queue,
-    pub want: Option<SunWant>,
+    want: Option<SunWant>,
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
     size: u32,
@@ -86,6 +86,16 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// `new`, or `old` while the sun has hardly moved from it.
+fn held(old: Option<SunWant>, new: Option<SunWant>) -> Option<SunWant> {
+    let (Some(o), Some(n)) = (old, new) else {
+        return new;
+    };
+    let gone: f64 = (0..3).map(|i| (o.dir[i] - n.dir[i]).powi(2)).sum();
+    let near = gone.sqrt() < SUN_STEP.to_radians();
+    Some(if near && o.size == n.size { o } else { n })
+}
+
 /// Whether a box about `centre` may show in the map drawn with `frame`: it
 /// lies over the frame's square, seen from the sun.
 pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
@@ -97,7 +107,20 @@ pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
     })
 }
 
+/// How far the sun goes before its map is drawn again, in degrees: a little
+/// under the steps a sky cycle has it go (`fio_sim::sky_cycle::SUN_STEP`), so
+/// that one whose colours change more often than that has no more maps drawn.
+/// (The shadow of a thing 1,000 units away moves by a unit or two: under half
+/// a texel of a map over the 1970s office.)
+pub const SUN_STEP: f64 = 0.07;
+
 impl SunMap {
+    /// The sun that casts from now on. One that has moved less than
+    /// [`SUN_STEP`] since its map was drawn keeps that map.
+    pub fn set_want(&mut self, want: Option<SunWant>) {
+        self.want = held(self.want, want);
+    }
+
     /// No sun casts a shadow: its map's memory is given back.
     pub fn let_go(&mut self) {
         if self.size > 1 {
@@ -236,6 +259,10 @@ impl SunMap {
             bind_version: 0,
             version: 0,
         }
+    }
+
+    pub fn want(&self) -> Option<SunWant> {
+        self.want
     }
 
     /// The frame for this sun over the standing casters' box, around

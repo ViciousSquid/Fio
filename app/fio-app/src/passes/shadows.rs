@@ -406,7 +406,7 @@ impl Shadows {
         self.bind_version += 1;
         if !self.enabled {
             if let Some(sun) = &mut self.sun {
-                sun.want = None;
+                sun.set_want(None);
                 sun.let_go();
             }
         }
@@ -424,13 +424,14 @@ impl Shadows {
     /// and the sun has a strength (framed per view: `SunMap::update_frame`).
     pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
         let Some(sun) = &mut self.sun else { return };
-        sun.want = want
+        let want = want
             .filter(|_| self.enabled)
             .map(|w| super::sun_map::SunWant {
                 size: w.size.clamp(512, 8192).min(self.widest),
                 ..w
             });
-        if let Some(sun) = self.sun.as_mut().filter(|s| s.want.is_none()) {
+        sun.set_want(want);
+        if let Some(sun) = self.sun.as_mut().filter(|s| s.want().is_none()) {
             sun.let_go();
         }
     }
@@ -479,7 +480,7 @@ impl Shadows {
         let sun = self.sun.as_ref();
         if let (Some(models), Some(_), Some(_)) = (
             sun_models,
-            sun.and_then(|s| s.want),
+            sun.and_then(|s| s.want()),
             sun.and_then(|s| s.frame),
         ) {
             n += (self.pool.entries.len() + models) as u32;
@@ -839,7 +840,7 @@ impl ScenePass for Shadows {
             self.lights_version += 1;
             self.version += 1;
         }
-        let wants_sun = self.sun.as_mut().filter(|s| s.want.is_some());
+        let wants_sun = self.sun.as_mut().filter(|s| s.want().is_some());
         let sun = wants_sun.is_some();
         let stale = self.sun_box_seen != Some(scene.standing_version);
         if let Some(map) = wants_sun.filter(|_| stale) {
