@@ -82,6 +82,10 @@ pub fn turn_of(row: &[f32; 16]) -> [f32; 2] {
 
 /// The reach of one packed light row (`scene::LightRow`).
 pub fn reach_of(row: &[f32; 16]) -> Reach {
+    if crate::portal_lights::is_portal(row) {
+        let (lo, hi) = crate::portal_lights::reach(row);
+        return Reach::Box(lo, hi);
+    }
     let volume = row[15] > 0.0;
     let (c, h) = if volume {
         // fioVolumeFalloff: zero once 16 past every face of the box.

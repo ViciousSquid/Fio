@@ -332,6 +332,10 @@ pub fn skipped(class: Class, key: &str) -> bool {
                 // Drawn with Shimmer.
                 "color",
                 "shimmer_pulse",
+                "rim_light",
+                "rim_light_strength",
+                "light_through",
+                "light_through_strength",
             ]) =>
         {
             return true

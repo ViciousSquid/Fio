@@ -296,7 +296,13 @@ pub struct ShadowLight {
     pub radius: f32,
     /// `light_shadow`.
     pub filter: [f32; 3],
+    /// Only what stands before this plane casts a shadow in it
+    /// (`portal_lights::plane`); none ([`ALL_OF_IT`]): all does.
+    pub plane: [f32; 4],
 }
+
+/// The plane everything stands before.
+pub const ALL_OF_IT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 impl ShadowLight {
     /// `max(radius, 1)`: the map's far plane and the reach of its casters.
@@ -879,12 +885,18 @@ impl CasterPool {
 /// change reaches).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
-    pub light: [u32; 4],
+    pub light: [u32; 8],
     pub size: u32,
     pub casters: Vec<(CasterKey, u64, [f32; 3], [f32; 3])>,
     /// How many of them are in the light's reach, and so cast a shadow in it:
     /// kept as they come and go, for the System Monitor.
     pub shadows: u32,
+}
+
+/// The light's place, reach and plane, as a map is known by.
+fn light_key(l: &ShadowLight) -> [u32; 8] {
+    let ([x, y, z], [a, b, c, d]) = (l.pos, l.plane);
+    [x, y, z, l.radius, a, b, c, d].map(f32::to_bits)
 }
 
 impl Drawn {
@@ -896,8 +908,7 @@ impl Drawn {
 
     /// Whether it is still of this light, at this size.
     pub fn is_of(&self, l: &ShadowLight, size: u32) -> bool {
-        let light = [l.pos[0], l.pos[1], l.pos[2], l.radius].map(f32::to_bits);
-        self.light == light && self.size == size
+        self.light == light_key(l) && self.size == size
     }
 
     /// Take what `pool` changed: the casters of `moved` that came in reach
@@ -942,12 +953,7 @@ impl Drawn {
             .collect();
         let shadows = casters.iter().filter(|c| casts(c.2, c.3, l)).count() as u32;
         Drawn {
-            light: [
-                l.pos[0].to_bits(),
-                l.pos[1].to_bits(),
-                l.pos[2].to_bits(),
-                l.radius.to_bits(),
-            ],
+            light: light_key(l),
             size,
             casters,
             shadows,
@@ -1073,6 +1079,7 @@ mod tests {
             pos: [x, 0.0, 0.0],
             radius: 100.0,
             filter: [0.0; 3],
+            plane: ALL_OF_IT,
         }
     }
 
@@ -1366,6 +1373,7 @@ mod tests {
             pos: [100.0 * key as f32, 0.0, 0.0],
             radius: 256.0,
             filter: [0.0; 3],
+            plane: ALL_OF_IT,
         };
         let lamps: Vec<_> = (0..12).map(lamp).collect();
         let mut p = Picked::default();

@@ -257,9 +257,51 @@ fn caustic_tint(k: i32, wp: vec3<f32>) -> vec3<f32> {
     }
     return vec3<f32>(light * 2.5);
 }
+// ---- What a portal gives (fio_app::portal_lights) ----
+// Its row: where it shines from; the aperture's centre and code (-10 on: the
+// light that comes through it, -12 on: its rim's); its right half, minus its
+// half height; its normal (`gpu_light_row`).
+fn portal_light(k: i32) -> bool { return lights.l[6 * k + 2].w < -5.0; }
+// Where `p` is over the aperture, from its middle, right and up.
+fn portal_across(k: i32, p: vec3<f32>) -> vec2<f32> {
+    let half = lights.l[6 * k + 3].xyz;
+    let right = half / length(half);
+    let q = p - lights.l[6 * k + 2].xyz;
+    return vec2<f32>(dot(q, right), dot(q, cross(lights.l[6 * k + 4].xyz, right)));
+}
+// From `wp` to where it sees the light: the rim's glow comes from the part of
+// the aperture nearest, a little before it.
+fn portal_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
+    let at = lights.l[6 * k].xyz;
+    if (lights.l[6 * k + 2].w > -12.0) { return at - wp; }
+    let half = lights.l[6 * k + 3];
+    let wide = length(half.xyz);
+    let most = vec2<f32>(wide, -half.w) * 0.6;
+    let q = clamp(portal_across(k, wp), -most, most);
+    let right = half.xyz / wide;
+    return at + right * q.x + cross(lights.l[6 * k + 4].xyz, right) * q.y - wp;
+}
+// How much of it reaches `wp`: before the portal alone, and what comes
+// through it as wide as the aperture lets it.
+fn portal_lit(k: i32, wp: vec3<f32>) -> f32 {
+    let c = lights.l[6 * k + 2];
+    let n = lights.l[6 * k + 4].xyz;
+    let before = dot(wp - c.xyz, n);
+    if (c.w <= -12.0) { return smoothstep(-20.0, -4.0, before); }
+    if (before <= 0.0) { return 0.0; }
+    let at = lights.l[6 * k].xyz;
+    let deep = dot(c.xyz - at, n);
+    let q = abs(portal_across(k, at + (wp - at) * (deep / (deep + before))));
+    let half = lights.l[6 * k + 3];
+    let edge = min(length(half.xyz) - q.x, -half.w - q.y);
+    return smoothstep(0.0, 3.0, edge);
+}
 // fioToLight: from `wp` to where it sees light `k`.
 fn light_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
-    if (lights.l[6 * k + 2].w < 0.0) { return caustic_from(k, wp); }
+    if (lights.l[6 * k + 2].w < 0.0) {
+        if (portal_light(k)) { return portal_from(k, wp); }
+        return caustic_from(k, wp);
+    }
     return lights.l[6 * k].xyz - wp;
 }
 // How far `wp` is from the middle of volume `k`'s box along each of its own
@@ -269,11 +311,14 @@ fn volume_off(k: i32, wp: vec3<f32>) -> vec3<f32> {
     let turn = lights.l[6 * k + 3].xy;
     return abs(vec3<f32>(d.x * turn.x - d.z * turn.y, d.y, d.x * turn.y + d.z * turn.x));
 }
-// How much of light `k` a Spotlight's cone lets through to `wp` (all of it for
-// any other light): `scene::spot_of` holds its way and its edge.
+// How much of light `k` a Spotlight's cone, or a portal, lets through to `wp`
+// (all of it for any other light): `scene::spot_of` holds its way and its edge.
 fn spot_lit(k: i32, wp: vec3<f32>) -> f32 {
     let code = lights.l[6 * k + 2].w;
-    if (code <= 0.0 || code >= 1.0) { return 1.0; }
+    if (code <= 0.0 || code >= 1.0) {
+        if (code < -5.0) { return portal_lit(k, wp); }
+        return 1.0;
+    }
     let edge = code * 4.0 - 2.0;
     let from_light = wp - lights.l[6 * k].xyz;
     let c = dot(from_light, lights.l[6 * k + 3].xyz) / max(length(from_light), 0.001);
@@ -285,7 +330,7 @@ fn spot_lit(k: i32, wp: vec3<f32>) -> f32 {
 fn cookie_tint(k: i32, wp: vec3<f32>, px: f32) -> vec3<f32> {
     let code = lights.l[6 * k + 2].w;
     if (code < 1.0) {
-        if (code < 0.0) { return caustic_tint(k, wp); }
+        if (code < 0.0 && code > -5.0) { return caustic_tint(k, wp); }
         return vec3<f32>(spot_lit(k, wp));
     }
     let from_light = wp - lights.l[6 * k].xyz;
@@ -984,6 +1029,9 @@ pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
     for a in 0..3 {
         o[16 + a] = r[12 + a].max(1.0);
     }
+    if fio_app::portal_lights::is_portal(r) {
+        o[16..19].copy_from_slice(&fio_app::portal_lights::normal(r));
+    }
     o[19] = r[7] * r[7];
     let mut gain = fio_app::hd::POINT_LIGHT_GAIN as f32;
     if r[15] > 0.0 {
@@ -1563,6 +1611,9 @@ pub struct Gfx {
     portal: crate::portal_gfx::PortalPass,
     portal_rows: Vec<fio_app::portal_views::PortalRow>,
     portal_rows_seen: Option<u64>,
+    /// The apertures the last frame drew, for each player's view: those in
+    /// view (`Scene::sync_portal_lights`).
+    portals_shown: [Vec<usize>; 2],
     /// The sprites' lists for portal views (`Sprites::portal_views`), and
     /// each portal slot's this frame.
     portal_views: Vec<(usize, usize)>,
@@ -1602,7 +1653,7 @@ pub struct Gfx {
     /// fire changes its intensity alone).
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
-    fx_lights_seen: Option<(u64, (u64, u64), (u64, u64, u64), usize)>,
+    fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), usize)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     light_count: usize,
     /// The water's clock, seconds: its waves' and its caustics'.
@@ -2935,6 +2986,7 @@ impl Gfx {
             portal,
             portal_rows: Vec::new(),
             portal_rows_seen: None,
+            portals_shown: Default::default(),
             portal_views: Vec::new(),
             portal_second: 0,
             mirror_second: 0,
@@ -3146,6 +3198,12 @@ impl Gfx {
         }
         self.portal_views.clone_from(&scene.sprites.portal_views);
         self.portal_second = scene.sprites.portal_second;
+        // Those the last frame drew, for the light their rims give.
+        if scene.eye2.is_none() {
+            self.portals_shown[1].clear();
+        }
+        scene.portals_in_view.clear();
+        (scene.portals_in_view).extend(self.portals_shown.iter().flatten());
         // The mirrors in reach (copied when one changed).
         if self.mirrors_seen != Some(scene.mirrors.version) {
             self.mirrors_seen = Some(scene.mirrors.version);
@@ -3219,7 +3277,8 @@ impl Gfx {
         let others = scene.effects.lights.len()
             + scene.sprites.rocket_lights.len()
             + scene.caustics.lights.len()
-            + scene.aux_lights.rows.len();
+            + scene.aux_lights.rows.len()
+            + scene.portal_lights.rims.len();
         let eyes = [self.last_cam, scene.eye2.unwrap_or(self.last_cam)];
         let look = self.last_look.filter(|_| scene.eye2.is_none());
         if (scene.lights).choose(eyes, look, MAX_LIGHTS - others.min(MAX_LIGHTS / 4)) {
@@ -3236,7 +3295,11 @@ impl Gfx {
         let aux = &scene.aux_lights;
         let fx_seen = (
             scene.effects.lights_version,
-            (scene.effects.lamps_version, aux.lamps_version),
+            (
+                scene.effects.lamps_version,
+                aux.lamps_version,
+                scene.portal_lights.version,
+            ),
             (
                 scene.sprites.rocket_lights_version,
                 aux.version,
@@ -3248,8 +3311,8 @@ impl Gfx {
             // A rocket's light is a lamp while it flies (Python's session
             // Light thing is a row of `light_slots`).
             let lamps_moved = self.lights_seen != Some(scene.lights_version)
-                || self.fx_lights_seen.map(|f| (f.1, f.2 .2, f.3))
-                    != Some((fx_seen.1, fx_seen.2 .2, fx_seen.3));
+                || self.fx_lights_seen.map(|f| (f.1 .0, f.1 .1, f.2 .2, f.3))
+                    != Some((fx_seen.1 .0, fx_seen.1 .1, fx_seen.2 .2, fx_seen.3));
             self.lights_seen = Some(scene.lights_version);
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
@@ -3275,6 +3338,9 @@ impl Gfx {
             sizes.resize(rows.len(), 0.0);
             rows.extend(screens);
             sizes.extend(screen_sizes);
+            // And the portals' rims (portal_lights.rs).
+            rows.extend(&scene.portal_lights.rims);
+            sizes.resize(rows.len(), 0.0);
             let packed: Vec<f32> = rows
                 .iter()
                 .take(MAX_LIGHTS)
@@ -3286,8 +3352,10 @@ impl Gfx {
             if lamps_moved {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
-                // while their number and reach stand) and its ambient.
-                let lamps = scene.lights.iter().map(|l| &l.row).map(|r| {
+                // while their number and reach stand) and its ambient. (Not
+                // by a portal's light, which comes and goes with the view.)
+                let own = |r: &&[f32; 16]| !fio_app::portal_lights::is_portal(r);
+                let lamps = scene.lights.iter().map(|l| &l.row).filter(own).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
@@ -4172,6 +4240,8 @@ impl Gfx {
         clear: wgpu::Color,
     ) {
         self.portal.clear();
+        let shown = usize::from(shown_in == SECOND_SLOT);
+        self.portals_shown[shown].clear();
         if !self.playing || self.portal_rows.is_empty() {
             return;
         }
@@ -4195,6 +4265,7 @@ impl Gfx {
                 r[2] > 0 && r[3] > 0
             },
         );
+        self.portals_shown[shown].extend(views.iter().map(|v| v.aperture));
         if views.is_empty() {
             return;
         }

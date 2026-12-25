@@ -39,7 +39,7 @@ const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// What a volume's lamps were baked from: the scene's light versions, the
 /// baked window of the volume (its bits).
-type LitKey = ((u64, u64, u64), [u32; 6]);
+type LitKey = ((u64, u64, u64, [u64; 2]), [u32; 6]);
 
 /// A volumetric volume's baked lamps.
 struct Lit {
@@ -81,7 +81,7 @@ pub struct FogVolumes {
     /// All of them together (low corner, high corner).
     bounds: ([f32; 3], [f32; 3]),
     lit: BTreeMap<u32, Lit>,
-    lights_seen: (u64, u64, u64),
+    lights_seen: (u64, u64, u64, [u64; 2]),
     /// The fog's version and `filtered_version` taken.
     seen: Option<(u64, u64, u32)>,
     started: std::time::Instant,
@@ -327,7 +327,7 @@ impl FogVolumes {
             volumes: Vec::new(),
             bounds: ([0.0; 3], [0.0; 3]),
             lit: BTreeMap::new(),
-            lights_seen: (0, 0, 0),
+            lights_seen: (0, 0, 0, [0; 2]),
             seen: None,
             started: std::time::Instant::now(),
             version: 0,
@@ -463,6 +463,14 @@ impl ScenePass for FogVolumes {
             s.scene.lights_version,
             s.scene.effects.lights_version,
             s.scene.effects.lamps_version,
+            [
+                s.scene.portal_lights.version,
+                // (The shadows in what shines out of a portal.)
+                match s.scene.portal_lights.beams() {
+                    true => s.scene.caster_changes.version(),
+                    false => 0,
+                },
+            ],
         );
         let detail = s.scene.graphics.get(Knob::FogVolumes);
         let key = (
@@ -828,19 +836,30 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
         let r = lights.l[6 * k + 1];
         // Light volumes light surfaces, not the fog.
         if (lights.l[6 * k + 3].w > 0.0) {{ continue; }}
-        let to = a.xyz - p;
+        // (A portal's rim glows from its nearest side.)
+        let to = select(a.xyz - p, light_from(k, p), portal_light(k));
         let d2 = dot(to, to);
         if (d2 >= lights.l[6 * k + 4].w) {{ continue; }}
         let d = sqrt(d2);
         var att = 1.0 - d / r.w;
         att = att * att;
         // (A Spotlight's beam is a shaft in the fog.)
-        let shaft = spot_lit(k, p);
+        var shaft = spot_lit(k, p);
         if (shaft <= 0.0) {{ continue; }}
+        // What shines out of a portal has the shadows of what stands in it.
+        // (It is looked straight into, as a lamp seldom is: less of it, and
+        // scattered more evenly.)
+        var even = 1.0;
+        if (portal_light(k)) {{
+            shaft *= 0.25;
+            even = 0.4;
+            let si = shadow_slot(k);
+            if (si >= 0) {{ shaft *= 1.0 - point_shadow(si, to, r.w, 1.0); }}
+        }}
         let l = r.rgb * (a.w * att * 1.5 * shaft);
         let lum = dot(l, vec3<f32>(0.2126, 0.7152, 0.0722));
         light += l;
-        dir += lum * (to / max(d, 1e-3));
+        dir += lum * even * (to / max(d, 1e-3));
         weight += lum;
       }}
     }}

@@ -2981,6 +2981,42 @@ pub const PORTAL: &[Field] = &[Field::AttachMover, Field::Note(""), Field::Porta
 pub const SHIMMERS: [&str; 3] = ["off", "feather", "rim"];
 pub const SHIMMERS_SHOWN: [&str; 3] = ["Off", "Feather", "Rim"];
 
+/// A Portal's Shimmer, and the light it gives (`portal_lights`).
+pub const PORTAL_LOOK: &[Field] = &[
+    Field::Shimmer,
+    Field::Check {
+        key: "rim_light",
+        label: "Rim Light",
+        default: false,
+        invert: false,
+        tip: "In Play, the rim lights what is about it in the Rim Colour\nwhile the portal is open and in view.",
+    },
+    strength("rim_light_strength", "Rim Light Strength"),
+    Field::Check {
+        key: "light_through",
+        label: "Light Through",
+        default: false,
+        invert: false,
+        tip: "In Play, the lamps on the other side shine out of the open\nportal, in its shape. What stands in it casts a shadow, and\nit shows in volumetric fog.",
+    },
+    strength("light_through_strength", "Light Through Strength"),
+];
+
+const fn strength(key: &'static str, label: &'static str) -> Field {
+    Field::Spin {
+        key,
+        label,
+        min: 0.0,
+        max: 8.0,
+        step: 0.1,
+        decimals: 2,
+        suffix: "",
+        default: 1.0,
+        store: Store::Float,
+        tip: "1: as strong as it is by itself.",
+    }
+}
+
 /// `shimmer_of`: the index in [`SHIMMERS`] of a portal's shimmer (Feather
 /// unless set; a map from when it was a checkbox reads true as Feather).
 pub fn shimmer_of(p: &Map) -> usize {
@@ -4379,7 +4415,7 @@ pub fn row_fields(kind: &str, key: &str) -> Option<&'static [Field]> {
     use crate::props::{class_of, token, Class};
     match (class_of(kind), key) {
         (Class::Light, "cookie_texture") => Some(COOKIE),
-        (Class::Portal, "shimmer") => Some(&[Field::Shimmer]),
+        (Class::Portal, "shimmer") => Some(PORTAL_LOOK),
         (Class::Other, key) if token(kind) == "decal" => decal_row(key),
         (Class::Light | Class::LightVolume, key) => {
             crate::light_form::light_row(class_of(kind), key)
