@@ -114,6 +114,9 @@ pub struct Shadows {
     args_buf: wgpu::Buffer,
     /// The eye of the 3D view being made ready (set by the renderer).
     pub eye: [f64; 3],
+    /// What of each slot's map its lamp's cone falls on, for the lamp and
+    /// the size it was worked out for (`ShadowLight::lit_rects`).
+    lit: [Option<(ShadowLight, u32, Option<[Option<Rect>; 6]>)>; MAX_SHADOW_LIGHTS],
     /// Where the player stands to what each portal of this picture shows
     /// (`portal_views::plan`), set with `eye`.
     pub through: Vec<[f64; 3]>,
@@ -444,6 +447,7 @@ impl Shadows {
             bind_version: 0,
             eye: [0.0; 3],
             through: Vec::new(),
+            lit: [None; MAX_SHADOW_LIGHTS],
             faces_drawn_last: 0,
             sun: None,
             most,
@@ -671,6 +675,7 @@ impl Shapes {
         passes: &[Box<dyn ScenePass>],
         l: &ShadowLight,
         texel: f32,
+        size: u32,
     ) -> Vec<([f32; 3], [f32; 3])> {
         let key = passes.iter().map(|p| p.lamp_casters_key()).sum();
         if let Some(seen) = self.seen.replace(key) {
@@ -679,7 +684,7 @@ impl Shapes {
                 return Vec::new();
             }
         }
-        let mut now = casters_of(passes, l, texel);
+        let mut now = casters_of(passes, l, texel, size);
         now.sort_unstable();
         let was = std::mem::replace(&mut self.held, now);
         let (mut a, mut b) = (was.iter().peekable(), self.held.iter().peekable());
@@ -701,11 +706,22 @@ impl Shapes {
     }
 }
 
-fn casters_of(passes: &[Box<dyn ScenePass>], l: &ShadowLight, texel: f32) -> Vec<LampCaster> {
+/// The models in the reach of `l` that its map, `size` wide, holds: of a
+/// Spotlight's, those in its cone.
+fn casters_of(
+    passes: &[Box<dyn ScenePass>],
+    l: &ShadowLight,
+    texel: f32,
+    size: u32,
+) -> Vec<LampCaster> {
     let mut out = Vec::new();
     for p in passes {
         p.lamp_casters(l.pos, l.far(), texel, &mut out);
     }
+    out.retain(|c| {
+        let (lo, hi) = c.bounds();
+        l.lights(lo, hi, size)
+    });
     out
 }
 
@@ -1045,7 +1061,7 @@ impl Shadows {
                         }
                         *seen = version;
                     }
-                    let boxes = self.shapes[s].follow(passes, &l, texel);
+                    let boxes = self.shapes[s].follow(passes, &l, texel, size);
                     if tell() && !boxes.is_empty() {
                         why += &format!(" models-moved({})", boxes.len());
                     }
@@ -1055,27 +1071,67 @@ impl Shadows {
                     why += " new";
                     self.drawn[s] = Some((Drawn::now(&self.pool, &l, size), version));
                     self.shapes[s] = Shapes::default();
-                    self.shapes[s].follow(passes, &l, texel);
+                    self.shapes[s].follow(passes, &l, texel, size);
                     *stale = Stale::all();
                 }
             }
-            // What is drawn of it now: (face, its part or all of it).
+            // What is drawn of it now: (face, its part or all of it). Of a
+            // Spotlight's map, never more of a face than its cone falls on:
+            // the rest is not read by anything.
+            let lit = match self.lit[s].filter(|(of, wide, _)| (*of, *wide) == (l, size)) {
+                Some((_, _, rects)) => rects,
+                None => {
+                    let rects = l.lit_rects(size);
+                    self.lit[s] = Some((l, size, rects));
+                    rects
+                }
+            };
             let mut due: Vec<(usize, Option<Rect>)> = Vec::new();
             for face in 0..6 {
                 if !stale.is_stale(face) {
                     continue;
                 }
+                let all = match lit.as_ref().map(|r| r[face]) {
+                    // (No part of this face is ever read.)
+                    Some(None) => {
+                        (stale.unmade[face], stale.whole[face]) = (false, false);
+                        stale.boxes[face].clear();
+                        continue;
+                    }
+                    Some(Some(r)) if r != [0, 0, size, size] => Some(r),
+                    _ => None,
+                };
                 let near = |e: &[f64; 3]| sm::face_near(l.pos, l.far(), face, *e, reach);
                 if !eyes.iter().any(near) && !whole_maps() {
                     continue;
                 }
+                // (A part's worth of a face does not wait its turn.)
+                let area = |r: &Rect| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]);
+                let little = all.is_some_and(|r| area(&r) * 4 <= u64::from(size) * u64::from(size));
+                let within = |r: Rect| match all {
+                    None => Some(r),
+                    Some(a) => {
+                        let r = [
+                            r[0].max(a[0]),
+                            r[1].max(a[1]),
+                            r[2].min(a[2]),
+                            r[3].min(a[3]),
+                        ];
+                        (r[0] < r[2] && r[1] < r[3]).then_some(r)
+                    }
+                };
                 match stale.parts(face, &l, size) {
-                    Some(rects) => due.extend(rects.into_iter().map(|r| (face, Some(r)))),
+                    Some(rects) => due.extend(
+                        rects
+                            .into_iter()
+                            .filter_map(within)
+                            .map(|r| (face, Some(r))),
+                    ),
                     // (One never drawn would be read as it is.)
-                    None if stale.unmade[face] => due.push((face, None)),
+                    None if stale.unmade[face] || little => due.push((face, all)),
                     None if whole_left > 0 => {
                         whole_left -= 1;
-                        due.push((face, None));
+                        due.push((face, all));
                     }
                     None => {
                         stale.all_of(face);
@@ -1098,7 +1154,7 @@ impl Shadows {
                 continue;
             }
             let held = &self.drawn[s].as_ref().expect("drawn").0.casters;
-            let models = casters_of(passes, &l, texel);
+            let models = casters_of(passes, &l, texel, size);
             let (at, far) = (l.pos.map(f64::from), l.far() as f64);
             let mut parts = Vec::with_capacity(due.len());
             for (face, rect) in due {
@@ -1151,6 +1207,23 @@ impl Shadows {
         }
         if jobs.is_empty() {
             return;
+        }
+        if tell() {
+            let parts = || {
+                jobs.iter()
+                    .flat_map(|j| j.parts.iter().map(move |p| (j.size, p)))
+            };
+            let tris: u64 = parts().map(|(_, p)| p.draws.2 + p.pictures.2).sum();
+            let models: usize = parts().map(|(_, p)| p.models.len()).sum();
+            let texels: u64 = parts()
+                .map(|(size, p)| match p.rect {
+                    None => u64::from(size) * u64::from(size),
+                    Some(r) => u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]),
+                })
+                .sum();
+            eprintln!(
+                "shadow tell: drawn {tris} triangles and {models} models into {texels} texels"
+            );
         }
         if !args.is_empty() {
             let need = (args.len() * 4) as u64;
@@ -1274,6 +1347,7 @@ impl ScenePass for Shadows {
                     radius: l.row[7],
                     filter,
                     plane: fio_app::portal_lights::plane(&l.row).unwrap_or(sm::ALL_OF_IT),
+                    cone: fio_app::lightgrid::spot_cone(&l.row),
                 });
             }
             self.lights_version += 1;
@@ -1450,6 +1524,7 @@ mod tests {
             radius: 1000.0,
             filter: [0.0; 3],
             plane: sm::ALL_OF_IT,
+            cone: None,
         };
         let at = |y: f32, z: f32| ([95.0, y - 5.0, z - 5.0], [105.0, y + 5.0, z + 5.0]);
         let mut stale = Stale::default();

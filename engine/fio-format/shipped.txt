@@ -1177,7 +1177,7 @@ f2abb381 assets/textures/acoustic_black_m.webp
 faf8a2ea assets/textures/anodised_black.png
 40c3d88e assets/textures/anodised_black_m.webp
 7375cc2e assets/textures/anodised_black_n.webp
-285960b6 assets/textures/astroturf.mat.json
+55f903c3 assets/textures/astroturf.mat.json
 62df18e0 assets/textures/astroturf.png
 b42b32a8 assets/textures/astroturf_m.webp
 09bc6b6a assets/textures/astroturf_n.webp
