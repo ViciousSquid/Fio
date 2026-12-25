@@ -1009,6 +1009,21 @@ pub(crate) fn shader_3d(subgroups: bool, advanced: bool, rows: u32) -> String {
     whole_shader(SHADER, subgroups, advanced, rows)
 }
 
+/// The wgpu instance Fio draws with. A release build of wgpu checks every
+/// indirect draw's arguments in a compute pass of its own before it is drawn
+/// (`InstanceFlags::VALIDATION_INDIRECT_CALL`); `FIO_INDIRECT_VALIDATION=0`
+/// leaves that out, to measure what it costs. (Not for Windows as it stands:
+/// without it wgpu's DX12 does not add an indirect draw's first vertex to
+/// `vertex_index`.)
+pub(crate) fn instance() -> wgpu::Instance {
+    let mut d = wgpu::InstanceDescriptor::new_without_display_handle();
+    if std::env::var("FIO_INDIRECT_VALIDATION").is_ok_and(|v| v.trim() == "0") {
+        d.flags
+            .remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+    }
+    wgpu::Instance::new(d)
+}
+
 /// The most rows of 128 lights a shader takes ([`MAX_LIGHTS`]).
 pub(crate) const LIGHT_ROWS: u32 = (MAX_LIGHTS / 128) as u32;
 
@@ -2673,7 +2688,7 @@ impl Card {
 impl Gfx {
     /// The card, and all that is drawn with, for `window`.
     pub fn new(window: Arc<Window>) -> Result<Self, String> {
-        let instance = wgpu::Instance::default();
+        let instance = instance();
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| no_driver(&e))?;
@@ -2687,7 +2702,7 @@ impl Gfx {
     /// The first card, with no window: its views are drawn, its frames refused.
     #[cfg(test)]
     pub fn windowless(width: u32, height: u32) -> Option<Self> {
-        let mut g = Self::make(Card::open(wgpu::Instance::default(), None).ok()?);
+        let mut g = Self::make(Card::open(instance(), None).ok()?);
         (g.config.width, g.config.height) = (width, height);
         g.later.make_all(4, |_| true);
         Some(g)

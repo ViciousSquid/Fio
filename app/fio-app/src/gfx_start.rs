@@ -117,7 +117,7 @@ impl Start {
             .name("fio-gfx-start".into())
             .spawn(move || {
                 let began = Instant::now();
-                let card = Card::open(wgpu::Instance::default(), None).ok()?;
+                let card = Card::open(crate::gfx::instance(), None).ok()?;
                 load_time("the graphics card opened", began);
                 to_main.send(card.clone()).ok()?;
                 let began = Instant::now();
@@ -165,7 +165,7 @@ pub fn finish_unseen(start: Option<Start>) -> Result<Gfx, String> {
     });
     match begun {
         Some(gfx) => Ok(gfx),
-        None => Card::open(wgpu::Instance::default(), None).map(Gfx::make),
+        None => Card::open(crate::gfx::instance(), None).map(Gfx::make),
     }
 }
 
@@ -177,7 +177,7 @@ mod tests {
     /// be made.
     #[test]
     fn every_pipeline_is_made_and_the_first_are_among_them() {
-        let Ok(card) = Card::open(wgpu::Instance::default(), None) else {
+        let Ok(card) = Card::open(crate::gfx::instance(), None) else {
             eprintln!("no adapter: skipped");
             return;
         };
