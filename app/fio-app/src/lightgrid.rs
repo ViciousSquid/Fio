@@ -8,7 +8,7 @@
 //! table when the lights change (`scene.lights_version`) and never when
 //! the camera moves. Nothing here runs on a frame whose lights stand.
 //!
-//! A cell's list is a 128-bit mask (one bit per packed light), walked
+//! A cell's list is a 512-bit mask (one bit per packed light), walked
 //! lowest bit first, so lights are added in the full loop's order; a light
 //! a cell does not list adds exactly zero to any fragment in it (a point
 //! light past its radius, a light volume past its box and its 16-unit
@@ -22,7 +22,9 @@ pub const CELLS: u32 = 32;
 /// Layers of height, as Python's `LIGHT_GRID_LAYERS`.
 pub const LAYERS: u32 = 4;
 /// Lights a mask holds (the shader's `MAX_LIGHTS`).
-pub const MASK_LIGHTS: usize = 128;
+pub const MASK_LIGHTS: usize = 512;
+/// The words of a mask, 32 lights each.
+pub const WORDS: usize = MASK_LIGHTS / 32;
 
 /// Where a light can contribute: a world-space box, everywhere (a
 /// non-finite bound) or nowhere (a NaN radius: `d^2 < NaN` never holds).
@@ -136,8 +138,8 @@ pub struct LightGrid {
     pub inv_height: f32,
     pub cells: u32,
     pub layers: u32,
-    /// `[layer][z][x]`, four words of light bits each.
-    pub masks: Vec<[u32; 4]>,
+    /// `[layer][z][x]`, [`WORDS`] words of light bits each.
+    pub masks: Vec<[u32; WORDS]>,
 }
 
 impl Default for LightGrid {
@@ -148,7 +150,7 @@ impl Default for LightGrid {
             inv_height: 0.0,
             cells: 1,
             layers: 1,
-            masks: vec![[0; 4]],
+            masks: vec![[0; WORDS]],
         }
     }
 }
@@ -178,7 +180,7 @@ impl LightGrid {
                 inv_height: 1.0 / height,
                 cells: CELLS,
                 layers: LAYERS,
-                masks: vec![[0; 4]; (CELLS * CELLS * LAYERS) as usize],
+                masks: vec![[0; WORDS]; (CELLS * CELLS * LAYERS) as usize],
             };
         }
         let (n, l) = (g.cells, g.layers);

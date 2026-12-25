@@ -86,7 +86,7 @@ struct U { vp: mat4x4<f32>, cam: vec4<f32>, fog: vec4<f32>, fog_col: vec4<f32>, 
 // and the radius squared; Advanced's radiance factor and whether it is
 // constant (a volume's level is: it is lit from a point 0.001 away). A
 // volume's fourth row starts with the cosine and sine its box is turned by.
-struct Lights { l: array<vec4<f32>, 768> };
+struct Lights { l: array<vec4<f32>, LIGHT_ROWS_768> };
 @group(2) @binding(0) var<uniform> lights: Lights;
 // The light grid (`fio_app::lightgrid`): world-space cells, four words
 // of light bits each, `[layer][z][x]`. `u.grid0` is its low corner and one
@@ -99,7 +99,7 @@ struct Lights { l: array<vec4<f32>, 768> };
 // none; `shadow.face[s]`: the face's width in texels, that over a layer's,
 // the light's softness and bias (0: the default).
 // `shadow.edges.x`: 2 soft, 1 less soft, 0 hard (Settings > Advanced).
-struct Shadow { slot_of: array<vec4<i32>, 32>, face: array<vec4<f32>, 8>, edges: vec4<f32> };
+struct Shadow { slot_of: array<vec4<i32>, 128>, face: array<vec4<f32>, 8>, edges: vec4<f32> };
 @group(2) @binding(2) var<uniform> shadow: Shadow;
 @group(2) @binding(3) var shadow_maps: texture_depth_2d_array;
 @group(2) @binding(4) var shadow_cmp: sampler_comparison;
@@ -511,14 +511,23 @@ fn vs_common(at: Placed, uv: vec2<f32>) -> VO {
     }
     return o;
 }
+// A grid cell's lights: a bit for each the shader takes, 128 to a row of
+// `cells`. Four rows a cell (512 lights) where the card binds as many in one
+// uniform buffer, else one (`gfx::light_rows`).
+alias Cell = array<vec4<u32>, LIGHT_ROWS_N>;
+const LIGHT_ROWS: u32 = LIGHT_ROWS_N;
+const LIGHT_WORDS: u32 = 4u * LIGHT_ROWS;
 // The light bits of the grid cell holding `wp`.
-fn cell_bits(wp: vec3<f32>) -> vec4<u32> {
+fn cell_bits(wp: vec3<f32>) -> Cell {
     let n = i32(u.grid1.y);
     let g = floor((wp - u.grid0.xyz) * vec3<f32>(u.grid0.w, u.grid1.x, u.grid0.w));
     let gx = clamp(i32(g.x), 0, n - 1);
     let gy = clamp(i32(g.y), 0, i32(u.grid1.z) - 1);
     let gz = clamp(i32(g.z), 0, n - 1);
-    return cells[(gy * n + gz) * n + gx];
+    let at = LIGHT_ROWS_N * ((gy * n + gz) * n + gx);
+    var c: Cell;
+    for (var k = 0; k < LIGHT_ROWS_N; k++) { c[k] = cells[at + k]; }
+    return c;
 }
 @fragment fn fs(i: VO) -> @location(0) vec4<f32> { return shade_classic(i); }
 // The Overlay display's lines over the brushes' own triangles.
@@ -552,7 +561,9 @@ fn shade_classic(i: VO) -> vec4<f32> {
     // never diverges. A light outside a fragment's own cell adds exactly
     // nothing to it (lightgrid.rs), and the order stays lowest first, so
     // the sum is the same either way.
-    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
+    if (i.unlit == 2u) { cell = Cell(); }
     let cookie_px = light_pixel(i.wp, false);
     let l = i32(i.tex_id & 0xffffu);
     var t: vec4<f32>;
@@ -572,8 +583,8 @@ fn shade_classic(i: VO) -> vec4<f32> {
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
     // This fragment's cell (above): only its lights are walked, lowest
     // first, so the sum is the full loop's with its zero terms left out.
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
@@ -854,7 +865,9 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // the diffuse and its maps alike.
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
-    let cell = select(CELLS_OF(cell_bits(i.wp)), vec4<u32>(0u), i.unlit == 2u);
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
+    if (i.unlit == 2u) { cell = Cell(); }
     let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
@@ -895,8 +908,8 @@ fn shade_hd(i: VO) -> vec4<f32> {
     // merged across the subgroup as in `fs`.
     let sf = surf(n, v, diffuse, f0, rough);
     result += sun_light(sf, i.wp, ng, occlusion);
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
@@ -992,23 +1005,59 @@ const TINT_SHADER: &str = r#"
 /// without, its own cell's.
 /// Advanced's has its own part, and its material maps and clouds; Classic's
 /// binds nothing it does not use (`passes::wgsl_for`).
-pub(crate) fn shader_3d(subgroups: bool, advanced: bool) -> String {
-    whole_shader(SHADER, subgroups, advanced)
+pub(crate) fn shader_3d(subgroups: bool, advanced: bool, rows: u32) -> String {
+    whole_shader(SHADER, subgroups, advanced, rows)
+}
+
+/// The most rows of 128 lights a shader takes ([`MAX_LIGHTS`]).
+pub(crate) const LIGHT_ROWS: u32 = (MAX_LIGHTS / 128) as u32;
+
+/// How many rows of 128 lights the shaders of `device` take: the most of
+/// four, two and one (512, 256 and 128 lights) whose uniform buffer it binds
+/// whole. (A card of the least kind binds 16 KB, and 128 lights are 12.)
+pub(crate) fn light_rows(device: &wgpu::Device) -> u32 {
+    let rows = light_rows_in(device.limits().max_uniform_buffer_binding_size);
+    rows.min(light_rows_asked())
+}
+
+/// `FIO_LIGHTS=256` or `128`: no more lights than that on any card, to
+/// compare by.
+fn light_rows_asked() -> u32 {
+    static ASKED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let asked = std::env::var("FIO_LIGHTS").ok();
+        match asked.and_then(|v| v.trim().parse::<u64>().ok()) {
+            Some(n) => light_rows_in(n * 96),
+            None => LIGHT_ROWS,
+        }
+    })
+}
+
+/// [`light_rows`] of a card that binds `bytes` of a uniform buffer at once.
+pub(crate) fn light_rows_in(bytes: u64) -> u32 {
+    let fits = |rows: &u32| u64::from(*rows) * 128 * 96 <= bytes;
+    [LIGHT_ROWS, LIGHT_ROWS / 2, 1]
+        .into_iter()
+        .find(fits)
+        .unwrap_or(1)
 }
 
 /// [`shader_3d`] with the world's surfaces at `samples` a pixel.
-pub(crate) fn shader_3d_many(subgroups: bool, advanced: bool, samples: u32) -> String {
+pub(crate) fn shader_3d_many(subgroups: bool, advanced: bool, samples: u32, rows: u32) -> String {
     let surfaces = crate::multisample::cut_out_shader(SHADER, samples);
-    whole_shader(&surfaces, subgroups, advanced)
+    whole_shader(&surfaces, subgroups, advanced, rows)
 }
 
-fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool) -> String {
+fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool, rows: u32) -> String {
     let mut all = crate::passes::wgsl_for(advanced, surfaces) + &fio_app::mesh_table::wgsl();
     if advanced {
         all += crate::hd_material_gpu::WGSL;
         all += crate::passes::atmosphere::CLOUD_WGSL;
         all += crate::passes::atmosphere::CLOUD_SHADE_WGSL;
     }
+    let all = all
+        .replace("LIGHT_ROWS_768", &(768 * rows).to_string())
+        .replace("LIGHT_ROWS_N", &rows.to_string());
     if subgroups {
         all.replace("CELLS_OF(", "subgroupOr(")
     } else {
@@ -1050,7 +1099,7 @@ pub fn gpu_light_row(r: &[f32; 16], size: f32) -> [f32; 24] {
 }
 
 /// Lights the shader takes (`MAX_LIGHTS`).
-pub const MAX_LIGHTS: usize = 128;
+pub const MAX_LIGHTS: usize = 512;
 
 // The view distance and its fog: `fio_app::view_distance` (defaults: fog on,
 // [0.10, 0.10, 0.15], also the 3D view's clear colour, from 0.60 to 0.92 of
@@ -1692,7 +1741,9 @@ pub struct Gfx {
     /// The lights as they were packed last, 16 floats each, and which of
     /// them are Lights' and LightVolumes' (a bit each).
     light_rows: Vec<f32>,
-    lamps: u128,
+    lamps: Vec<bool>,
+    /// Rows of 128 lights the shaders take on this card ([`light_rows`]).
+    lights_taken: u32,
     /// How much graphics memory is in use.
     pub memory: fio_app::gpu_memory::Meter,
     /// What each view's picture and the frame took (frame_figures.rs).
@@ -2265,10 +2316,10 @@ fn world_pipe(
     };
     // At more samples a pixel, by a shader of its own (multisample.rs).
     let (device, hd) = (wgpu::Device::clone(b.device), b.hd);
-    let subgroups = b.subgroups();
+    let (subgroups, rows) = (b.subgroups(), light_rows(&device));
     let many = move |samples| {
         let label = Some("map, multisampled");
-        let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, hd, samples).into());
+        let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, hd, samples, rows).into());
         crate::later::Device::new(&device)
             .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
     };
@@ -2726,15 +2777,16 @@ impl Gfx {
         // The 3D view also binds the brush textures (group 1).
         let tex_layout = TexArray::layout(&device);
         let textures = TexArray::new(&device, &tex_layout);
-        // ... and the point lights (group 2).
+        // ... and the point lights (group 2), as many as the card binds.
+        let lights_taken = light_rows(&device);
         let light_buf = buffer(
             &device,
-            (MAX_LIGHTS * 96) as u64,
+            (lights_taken as usize * 128 * 96) as u64,
             wgpu::BufferUsages::UNIFORM,
         );
         let card = fio_app::card::Classic::on(&device.limits());
         let light_layout = light_layout(&device, false);
-        let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
+        let cluster_buf = buffer(&device, 64, wgpu::BufferUsages::STORAGE);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
         let shadows = crate::passes::shadows::Shadows::new(&later, &queue, card, &tex_layout);
@@ -2763,7 +2815,11 @@ impl Gfx {
             None,
             &cookies,
         );
-        let prelude = shader_3d(device.features().contains(wgpu::Features::SUBGROUP), false);
+        let prelude = shader_3d(
+            device.features().contains(wgpu::Features::SUBGROUP),
+            false,
+            lights_taken,
+        );
         let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("map"),
             source: wgpu::ShaderSource::Wgsl((prelude.clone() + crate::gui_gfx::GUI_WGSL).into()),
@@ -3033,7 +3089,8 @@ impl Gfx {
             views_drawn_last: 0,
             view_work: ViewWork::default(),
             light_rows: Vec::new(),
-            lamps: 0,
+            lamps: Vec::new(),
+            lights_taken,
             memory,
             figures: Default::default(),
         };
@@ -3283,7 +3340,8 @@ impl Gfx {
             + scene.portal_lights.rims.len();
         let eyes = [self.last_cam, scene.eye2.unwrap_or(self.last_cam)];
         let look = self.last_look.filter(|_| scene.eye2.is_none());
-        if (scene.lights).choose(eyes, look, MAX_LIGHTS - others.min(MAX_LIGHTS / 4)) {
+        let most = self.lights_taken as usize * 128;
+        if (scene.lights).choose(eyes, look, most - others.min(most / 4)) {
             scene.lights_version += 1;
         }
         if !scene.see_through.water.is_empty() {
@@ -3323,7 +3381,7 @@ impl Gfx {
             let own: Vec<_> = scene
                 .lights
                 .with(&scene.effects.lights)
-                .take(MAX_LIGHTS)
+                .take(most)
                 .collect();
             let mut rows: Vec<&[f32; 16]> = own.iter().map(|l| &l.row).collect();
             // The armed projectiles' lights: session things, after the map's.
@@ -3345,12 +3403,12 @@ impl Gfx {
             sizes.resize(rows.len(), 0.0);
             let packed: Vec<f32> = rows
                 .iter()
-                .take(MAX_LIGHTS)
+                .take(most)
                 .flat_map(|r| r.iter())
                 .copied()
                 .collect();
             self.light_count = packed.len() / 16;
-            self.lamps = (own.iter().enumerate()).fold(0, |m, (k, l)| m | u128::from(l.lamp) << k);
+            self.lamps = own.iter().map(|l| l.lamp).collect();
             if lamps_moved {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
@@ -3385,7 +3443,12 @@ impl Gfx {
                 let grid = fio_app::lightgrid::LightGrid::build(&reach);
                 self.reach_seen = Some(reach);
                 self.grid_params = grid.params();
-                let data: &[u8] = bytemuck::cast_slice(&grid.masks);
+                // (A card that takes one row of lights has that row of each cell.)
+                let rows = self.lights_taken as usize * 4;
+                let words: Vec<u32> = (grid.masks.iter())
+                    .flat_map(|m| m[..rows].iter().copied())
+                    .collect();
+                let data: &[u8] = bytemuck::cast_slice(&words);
                 if data.len() as u64 > self.cluster_buf.size() {
                     self.cluster_buf = buffer(
                         d,
@@ -3921,20 +3984,32 @@ impl Gfx {
         t0.elapsed().as_secs_f64() * 1000.0
     }
 
+    /// How many lights the shaders take at once on this card: 512, or 256 or
+    /// 128 where it binds no more ([`light_rows`]).
+    pub(crate) fn lights_taken(&self) -> usize {
+        self.lights_taken as usize * 128
+    }
+
     /// The lights and the shadows in the 3D view just drawn, from the packed
     /// lights and what the shadow pass holds.
     fn count_lit(&mut self, cam: &Camera, size: [u32; 2], hd: bool) {
         let vp = cam.view_proj(size[0] as f32 / size[1] as f32, self.fog.far);
         let seen = fio_app::in_view::Seen::new(&vp, cam.pos, self.fog.far);
-        let rows = self.light_rows.as_chunks::<16>().0.iter().enumerate();
-        let lit = rows.fold(0u128, |m, (k, r)| m | u128::from(seen.lit_by(r)) << k);
+        let rows = self.light_rows.as_chunks::<16>().0.iter();
+        let lit: Vec<bool> = rows.map(|r| seen.lit_by(r)).collect();
+        let is_lit = |k: usize| lit.get(k).copied().unwrap_or(false);
         let models = hd.then(|| self.passes.iter().map(|p| p.sun_casters()).sum());
         let shadows = match self.display {
             // Nothing is lit in it.
             Display::Wireframe => 0,
-            _ => self.shadows.shown(|k| lit >> k & 1 == 1, models),
+            _ => self.shadows.shown(is_lit, models),
         };
-        self.figures.lit((lit & self.lamps).count_ones(), shadows);
+        let lamps = self
+            .lamps
+            .iter()
+            .zip(&lit)
+            .filter(|(lamp, lit)| **lamp && **lit);
+        self.figures.lit(lamps.count() as u32, shadows);
     }
 
     /// The figures of `views` drawn now into their targets, and waited for
@@ -5430,6 +5505,24 @@ mod mesh_table_test;
 #[cfg(test)]
 mod tests {
     use super::{gpu_light_row, Camera};
+
+    /// A card takes the most lights whose buffer it binds whole: 512 on one
+    /// of wgpu's defaults, 256 where 512 are too many, and 128 on the least.
+    #[test]
+    fn a_card_takes_the_lights_it_can_bind() {
+        use super::{light_rows_in, LIGHT_ROWS, MAX_LIGHTS};
+        let of = |l: wgpu::Limits| light_rows_in(l.max_uniform_buffer_binding_size) * 128;
+        assert_eq!(LIGHT_ROWS as usize * 128, MAX_LIGHTS);
+        assert_eq!(of(wgpu::Limits::default()), 512);
+        assert_eq!(of(wgpu::Limits::downlevel_defaults()), 128);
+        assert_eq!(of(wgpu::Limits::downlevel_webgl2_defaults()), 128);
+        // Each step, to the byte.
+        assert_eq!(light_rows_in(512 * 96), 4);
+        assert_eq!(light_rows_in(512 * 96 - 1), 2);
+        assert_eq!(light_rows_in(256 * 96), 2);
+        assert_eq!(light_rows_in(256 * 96 - 1), 1);
+        assert_eq!(light_rows_in(0), 1);
+    }
 
     /// A light volume's GPU row says how its box is turned, and no more of
     /// one that is not: the shaders then find the same place to the bit.

@@ -33,8 +33,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// One cube face's uniform (matrix, light), at the dynamic offset alignment.
 const FACE_STRIDE: u64 = 256;
 /// The shader's light count (`gfx::MAX_LIGHTS`): the slot of each.
-const PACKED: usize = 128;
-/// `Shadow` in the shader: 32 `vec4<i32>` of slots, 8 `vec4<f32>` of faces,
+const PACKED: usize = 512;
+/// `Shadow` in the shader: 128 `vec4<i32>` of slots, 8 `vec4<f32>` of faces,
 /// one `vec4<f32>` of how the edges are read.
 const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16 + 16;
 /// Where the last is.

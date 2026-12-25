@@ -17,7 +17,7 @@ use fio_entities::core_types::{helmets_of, HELMETS};
 
 #[path = "settings_advanced.rs"]
 mod advanced;
-use advanced::{advanced_tab, TextureUse};
+use advanced::{advanced_tab, LightUse, TextureUse};
 
 /// The Python window's size (618 x 553), plus the Layout group.
 const W: f32 = 618.0;
@@ -283,7 +283,12 @@ impl App {
                     _ => {
                         let textures = self.scene.textures.as_ref().map(TextureUse::of);
                         let radiosity = self.scene.radiosity_followed();
-                        advanced_tab(ui, pane, page, &mut win, textures.as_ref(), radiosity);
+                        let lights = self.gfx.as_ref().map(|g| LightUse {
+                            taken: g.lights_taken(),
+                            there: self.scene.lights.len(),
+                        });
+                        let (textures, lights) = (textures.as_ref(), lights.as_ref());
+                        advanced_tab(ui, pane, page, &mut win, textures, lights, radiosity);
                     }
                 }
                 let cancel = Rect::from_min_size(

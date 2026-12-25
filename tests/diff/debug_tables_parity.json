@@ -51,7 +51,6 @@
   "agree": [
    "EntityTable#rows",
    "EntityTable/all_slots",
-   "EntityTable/class_bits",
    "EntityTable/hidden",
    "EntityTable/model_base_matrix",
    "EntityTable/model_recipe_id",
@@ -93,7 +92,9 @@
    "RenderTable/hidden",
    "RenderTable/rot"
   ],
-  "differ": []
+  "differ": [
+   "EntityTable/class_bits"
+  ]
  },
  "gravity_test_t120": {
   "agree": [
@@ -104,7 +105,9 @@
    "EntityTable/model_base_matrix",
    "EntityTable/model_recipe_id",
    "EntityTable/monster_angle",
+   "EntityTable/pos",
    "EntityTable/render_alpha",
+   "EntityTable/sprite_fixed_yaw",
    "EntityTable/sprite_key_id",
    "EntityTable/sprite_size",
    "GravityVolumes#rows",
@@ -122,6 +125,7 @@
    "GravityVolumes/target_down",
    "MonsterTable#rows",
    "MonsterTable/anim_timer",
+   "MonsterTable/awake",
    "MonsterTable/can_hear",
    "MonsterTable/dead",
    "MonsterTable/disabled",
@@ -132,7 +136,9 @@
    "MonsterTable/hidden",
    "MonsterTable/in_sight",
    "MonsterTable/mass",
+   "MonsterTable/mode",
    "MonsterTable/portal_via",
+   "MonsterTable/pos",
    "MonsterTable/ray_cast",
    "MonsterTable/shoot_timer",
    "MonsterTable/sprite_height",
@@ -201,11 +207,6 @@
    "SomaRows/velocity"
   ],
   "differ": [
-   "EntityTable/pos",
-   "EntityTable/sprite_fixed_yaw",
-   "MonsterTable/pos",
-   "MonsterTable/awake",
-   "MonsterTable/mode",
    "SomaRows/_hold_at",
    "SomaRows/_hold_turn",
    "SomaRows/_hold_q"

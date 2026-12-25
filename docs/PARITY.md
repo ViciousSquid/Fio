@@ -1430,8 +1430,15 @@ plays as before.
 
 * A LightVolume is filed in every cell its box reaches (the circle round it, and the 16 units it fades over), parked hidden and not
   disabled, and has no tier, as a Light. Python files it in the one cell of its middle, so a hall it lights went dark while the hall
-  was live and in view. `resident_rows`, which is what Python recorded of its editor, files it as Python does, and so does a
-  Play held against Python's recordings (`World::light_volumes_as_python`).
+  was live and in view. `resident_rows`, which is what Python recorded of its editor's lists, files it as Python does
+  (`Cells::volumes_as_points`); Play does not, anywhere. Python is gone, so what was recorded of its Play on such a map is
+  recorded again as Rust's: `tests/diff/trace_parity.json` and `tests/diff/portable_digests.json` (2026-12-25), by their own
+  `FIO_DIFF_BLESS=1`. With Python's filing the old digest of Office_1970s held at `9b5ab32`, so nothing else of that work moved the
+  simulation. The same recording takes in what "Relays, logic gates and timers are never drawn in Play" (`35013b37`) changed of
+  `class_bits` on five maps, and with it the digest of Lift_1970s_Test, which were not recorded when it went in. The trace's
+  fixtures are still Python's own: where a component now reads 0 or 1, the ratchet no longer watches it on that map.
+* The shaders take 512 lights where Python's took 128, or 256 or 128 on a card that binds no more (STATUS.md, "512 lights at
+  once"). Settings > Advanced has a line that tells how many, which Python's had not.
 * A model far off is drawn with fewer triangles (`passes/models.rs`, `FAR`): its corners moved to the first met in a cell of a 64th
   of its radius from 7 radii of its sphere away, of a 24th from 18.5, where that leaves less than half. In a lamp's shadow map by its
   distance from the lamp. Rows that fade are drawn whole. Of a 1,230 x 714 picture at the office's start 0.1 % of the pixels differ.

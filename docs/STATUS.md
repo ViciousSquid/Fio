@@ -47,7 +47,8 @@ basement, 2,008 through any open door (before: 2,971 places that saw past 2,048)
 kept in `tests/diff/fixtures/assets/recorded_maps.fiopak` (`fio_diff::map_file`). A door's `door_speed` is the way its free edge
 goes in a second, not degrees. In a map of version 5 a brush's `geometry.planes` are measured from its own `pos`.
 
-**The lights drawn are the nearest, not the first (2026-12-24).** The shader takes 128 (`MAX_LIGHTS`), and got the first 128 in
+**The lights drawn are the nearest, not the first (2026-12-24).** (The shader takes 512 since 2026-12-25, or 256 or 128 on a card
+that binds no more: "512 lights at once" below. What follows is as true of those.) The shader takes 128 (`MAX_LIGHTS`), and got the first 128 in
 the map's order: with more than that live, as in most of Office_1970s (up to 284), some corridors by the player were dark while
 lights far off were on the card. Now, when they do not all fit, the nearest are packed: by the way to where they shine, one on another
 floor or out of sight counting four times as far (`LightTable::choose`, `fio-app::light_table`). A map with fewer lights than
@@ -3635,3 +3636,34 @@ picture is the same to the byte either way.
 
 Found, not mended: that body is never still (Soma); `Garden_Sun` and its like are point lamps of 5,200 to 5,700 units doing a sun's
 work, six faces each; shadows of what stands could be worked out when a map is saved.
+
+## 512 lights at once (2026-12-25)
+
+The unfinished office has 267 to 294 lights live round the player and the shaders took 128: in the worst direction 9 to 38 lights in
+view and within the streaming's 2,048 units were dark, from 1,300 to 1,900 units off. Both renderers now take 512 (`gfx::MAX_LIGHTS`).
+On the file as it is now (24,702 brushes, 550 lights) the Big World panel says 498 live at the PlayerStart, so 512 is not room to
+grow by: the nearest are still chosen (`LightTable::choose`), and past 512 the table no longer fits one uniform buffer of wgpu's
+default 65,536 bytes, at 96 a light. More than that is a storage buffer, or a smaller row.
+
+* **A card takes what it binds** (`gfx::light_rows`): 512 lights are one uniform buffer of 49,152 bytes, and a card of the least kind
+  binds 16,384. So 512 are tried, then 256 (24,576 bytes), then 128 (12,288), by `max_uniform_buffer_binding_size`; the shader text
+  is made for that count (`LIGHT_ROWS_N` in `whole_shader`), the buffer is that long and `LightTable::choose` packs the nearest that
+  many. A card of wgpu's defaults (65,536) takes 512. Classic and Advanced alike: a fragment walks the lights of its own cell of the
+  grid and no others, so the count that may be packed costs a fragment nothing where they are not, and Classic is the renderer the
+  office is mostly seen in.
+* **The grid's cell is a row of `cells` for each 128 lights** (`lightgrid::WORDS`, `Cell` in the shader): four rows on a card that
+  takes 512, and a card that takes fewer is sent the first of each cell's.
+* **Settings > Advanced tells it**, under Quality: "Lights at once: 512. In the scene now: 294.", and on a card that takes fewer
+  that it binds no more (`settings_advanced.rs` `LightUse`). `--bench` counts by the same number.
+* The shadow block's slot table is 512 long (`passes/shadows.rs` `PACKED`).
+
+Tests: `gfx::tests::a_card_takes_the_lights_it_can_bind`, the three shader validations at 128, 256 and 512,
+`settings_advanced the_lights_a_card_takes_are_told`, and `gfx::advanced::tests` on cards of the least kind (which is where the
+16 KB was met: all three failed while the buffer was 512 lights whatever the card).
+
+`FIO_LIGHTS=256` or `128` takes no more than that on any card, to compare by. At the office's start in Classic (frame 40, 1,280 x
+800) the picture with 512 is the picture with 256 to the byte, and 1.46 % of its pixels differ from the one with 128 (0.26 % by more
+than 24 of 255): two lit surfaces that were dark. Passes, draws and triangles are the same at all three. Advanced draws at 512 and
+256 here with no error.
+
+Not measured: what 512 cost on a graphics card. The software one here says nothing of it.

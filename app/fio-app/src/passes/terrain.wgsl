@@ -325,10 +325,11 @@ fn stepped(steps: f32, v: f32) -> f32 {
 // The map's lamps and light volumes on a surface of colour 1
 // (terrain.frag's loop; the volumes as `fs`). `fixed_light`: they fall off
 // more softly; else their level goes in `steps` (0: smoothly). `shadows`: 0 none (grass), 1 Classic's, 2 Advanced's.
-fn terrain_lamps(steps: f32, cell: vec4<u32>, wp: vec3<f32>, n: vec3<f32>, cookie_px: f32, fixed_light: bool, shadows: i32) -> vec3<f32> {
+fn terrain_lamps(steps: f32, cell_in: Cell, wp: vec3<f32>, n: vec3<f32>, cookie_px: f32, fixed_light: bool, shadows: i32) -> vec3<f32> {
+    var cell = cell_in;
     var r = vec3<f32>(0.0);
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
@@ -379,7 +380,7 @@ fn terrain_lamps(steps: f32, cell: vec4<u32>, wp: vec3<f32>, n: vec3<f32>, cooki
 fn warmer(c: vec3<f32>) -> vec3<f32> { return mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, 1.15); }
 // terrain.frag's lighting: as brushes are lit, or by the terrain's own sky
 // and sun (Fixed Lighting); fog; the dither.
-fn terrain_classic(l: u32, base: vec3<f32>, wp: vec3<f32>, n: vec3<f32>, cell: vec4<u32>, cookie_px: f32, at: vec2<f32>, shadows: i32) -> vec3<f32> {
+fn terrain_classic(l: u32, base: vec3<f32>, wp: vec3<f32>, n: vec3<f32>, cell: Cell, cookie_px: f32, at: vec2<f32>, shadows: i32) -> vec3<f32> {
     let fixed_light = tlooks[l].flags2.z != 0u;
     let steps = f32(tlooks[l].flags2.x);
     var r: vec3<f32>;
@@ -442,7 +443,8 @@ fn ground_classic(i: TV, shadows: i32) -> vec4<f32> {
     let dy = dpdy(i.uv);
     let px = dpdx(i.pc);
     let py = dpdy(i.pc);
-    let cell = CELLS_OF(cell_bits(i.wp));
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     if (in_hole(i.id.x, i.wp.xz) || beyond(i.wp)) { discard; }
     var a = 1.0;
     if (i.id.w > 0u) {
@@ -481,7 +483,8 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
     let dy = dpdy(i.uv);
     let px = dpdx(i.pc);
     let py = dpdy(i.pc);
-    let cell = CELLS_OF(cell_bits(i.wp));
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     let cookie_px = light_pixel_of(i.wp, dp1, dp2, true);
     let l = i.id.y;
     let g = ground_material(l, i.wp, i.uv, i.pc, i.sn, i.n, i.c, i.id.z, dp1, dp2, dx, dy, px, py);
@@ -545,8 +548,8 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
         let dir = normalize(vec3<f32>(0.4, 0.7, 0.3));
         r += fio_light(sf, dir, vec3<f32>(3.6, 3.15, 2.45)) * smoothstep(0.0, 0.08, dot(g.face, dir));
     }
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
@@ -973,7 +976,8 @@ fn skirt_colour(i: SV, shadows: i32) -> vec3<f32> {
     let py = dpdy(i.pc);
     let dp1 = dpdx(i.wall);
     let dp2 = dpdy(i.wall);
-    let cell = CELLS_OF(cell_bits(i.wall));
+    var cell = cell_bits(i.wall);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     let l = i.id.x;
     // In blocks the rock is laid by the block, and painted an eighth of one
     // at a time.
@@ -1137,7 +1141,8 @@ fn centre_offset(b: Bend, h: f32) -> vec2<f32> {
     return o;
 }
 fn grass_colour(i: GV) -> vec3<f32> {
-    let cell = CELLS_OF(cell_bits(i.wp));
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     let cookie_px = light_pixel(i.wp, false);
     let l = i.look;
     // Shaded roots rising through the blade's colour to the tip's.

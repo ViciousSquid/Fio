@@ -827,9 +827,9 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
     var portals = vec3<f32>(0.0);
     var dir = vec3<f32>(0.0);
     var weight = 0.0;
-    let bits = cell_bits(p);
-    for (var word = 0u; word < 4u; word++) {{
-      var b = bits[word];
+    var bits = cell_bits(p);
+    for (var word = 0u; word < LIGHT_WORDS; word++) {{
+      var b = bits[word >> 2u][word & 3u];
       while (b != 0u) {{
         let k = i32(word * 32u + firstTrailingBit(b));
         b = b & (b - 1u);

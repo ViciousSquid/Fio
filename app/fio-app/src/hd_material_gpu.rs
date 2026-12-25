@@ -535,9 +535,10 @@ mod tests {
     #[test]
     fn the_3d_shader_validates() {
         use wgpu::naga;
-        for subgroups in [false, true] {
+        // (At each count of lights a card may take: 128, 256 and 512.)
+        for (subgroups, rows) in [false, true].map(|s| [1, 2, 4].map(|r| (s, r))).concat() {
             for advanced in [false, true] {
-                let src = crate::gfx::shader_3d(subgroups, advanced)
+                let src = crate::gfx::shader_3d(subgroups, advanced, rows)
                     + &crate::passes::wgsl_for(advanced, crate::gui_gfx::GUI_WGSL);
                 let module = naga::front::wgsl::parse_str(&src)
                     .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));

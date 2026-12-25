@@ -1408,13 +1408,14 @@ impl App {
         // One warm-up frame (pipeline and texture residency).
         g.bench_3d(&cams[..1], w, h, false);
         let (mut times, shot) = g.bench_3d(&cams, w, h, self.opts.screenshot.is_some());
+        let taken = g.lights_taken();
         let mean = times.iter().sum::<f64>() / times.len() as f64;
         times.sort_by(|a, b| a.total_cmp(b));
         let pick = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
         println!(
             "fio-app: bench {n} frames at {w}x{h}, {} triangles, {} lights: min {:.2} ms, median {:.2} ms, p95 {:.2} ms, mean {:.2} ms, p99 {:.2} ms, worst {:.2} ms",
             self.scene.triangle_count(),
-            self.scene.lights.len().min(gfx::MAX_LIGHTS),
+            self.scene.lights.len().min(taken),
             pick(0.0),
             pick(0.5),
             pick(0.95),

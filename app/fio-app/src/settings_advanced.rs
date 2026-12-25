@@ -19,6 +19,26 @@ const BANNER_H: f32 = 9.0 + COMBO_H + 9.0;
 const BUTTON_H: f32 = 29.0;
 const WARNING: Color32 = Color32::from_rgb(0xFF, 0xA5, 0x00);
 
+/// What the Advanced tab tells of the lights: how many this graphics card
+/// takes at once (512, or 256 or 128 where it binds no more: `gfx::light_rows`),
+/// and how many the scene has now (in a Big World, the live ones).
+pub(super) struct LightUse {
+    pub(super) taken: usize,
+    pub(super) there: usize,
+}
+
+impl LightUse {
+    fn line(&self) -> String {
+        let (taken, there) = (self.taken, self.there);
+        let most = fio_app::lightgrid::MASK_LIGHTS;
+        let mut line = format!("Lights at once: {taken}");
+        if taken < most {
+            line += &format!(" (this graphics card binds no more; {most} elsewhere)");
+        }
+        line + &format!(". In the scene now: {there}.")
+    }
+}
+
 /// What the Advanced tab tells of the textures' memory.
 pub(super) struct TextureUse {
     budget: Budget,
@@ -106,6 +126,7 @@ pub(super) fn advanced_tab(
     page: Rect,
     win: &mut SettingsWin,
     textures: Option<&TextureUse>,
+    lights: Option<&LightUse>,
     radiosity: bool,
 ) {
     let top = banner(ui, pane, page, win);
@@ -116,7 +137,7 @@ pub(super) fn advanced_tab(
     let quality: Vec<&Row> = shown(Place::Quality, renderer).collect();
     let features: Vec<&Row> = shown(Place::Feature, renderer).collect();
     let gone = textures.is_some_and(|t| t.wants_back(&win.form));
-    let notes = usize::from(textures.is_some()) + usize::from(gone);
+    let notes = usize::from(textures.is_some()) + usize::from(gone) + usize::from(lights.is_some());
     // (The texture memory's box is the first of Quality's.)
     let quality_h =
         rows_h((1 + quality.len()).div_ceil(2), COMBO_H) + (NOTE_H + ROW_GAP) * notes as f32;
@@ -144,7 +165,7 @@ pub(super) fn advanced_tab(
             as_before(ui, &mut rows, win, windowed, textures);
             let g = rows.row(group_h(quality_h));
             group_frame(ui, g, "Quality", qt::p().border);
-            quality_rows(ui, inner(g), win, &quality, textures, gone);
+            quality_rows(ui, inner(g), win, &quality, textures, gone, lights);
             let g = rows.row(group_h(features_h));
             group_frame(ui, g, "Features", qt::p().border);
             feature_rows(ui, inner(g), win, &features, radiosity);
@@ -221,6 +242,7 @@ fn quality_rows(
     rows: &[&Row],
     textures: Option<&TextureUse>,
     gone: bool,
+    lights: Option<&LightUse>,
 ) {
     const MEMORY: &str = "Texture memory:";
     let renderer = drawing(win);
@@ -275,6 +297,9 @@ fn quality_rows(
     if gone {
         let note = "What is shrunk now gets its detail back when Fio is started again.";
         qt::label(ui, lines.row(NOTE_H), note, WARNING);
+    }
+    if let Some(l) = lights {
+        qt::label(ui, lines.row(NOTE_H), &l.line(), qt::p().text);
     }
 }
 
@@ -529,6 +554,18 @@ mod tests {
         assert!(out.starts_with(ini), "{out}");
         assert_eq!(Form::load("").get("Renderer", "texture_memory"), "auto");
         assert_eq!(Form::load("").get("Renderer", "texture_smallest"), AUTO);
+    }
+
+    #[test]
+    fn the_lights_a_card_takes_are_told() {
+        let line = |taken| LightUse { taken, there: 294 }.line();
+        assert_eq!(line(512), "Lights at once: 512. In the scene now: 294.");
+        assert_eq!(
+            line(256),
+            "Lights at once: 256 (this graphics card binds no more; 512 elsewhere). \
+             In the scene now: 294."
+        );
+        assert!(line(128).starts_with("Lights at once: 128 (this"));
     }
 
     #[test]

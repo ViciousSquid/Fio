@@ -254,8 +254,6 @@ pub fn replay(fixture: &Value) -> Result<Report, String> {
     for frame in frames {
         let t = num(frame.get("t").ok_or("frame has no t")?) as u64;
         if t == 1 {
-            // (A light volume is parked by its middle in what Python recorded.)
-            world.light_volumes_as_python = true;
             session = PlaySession::start(&mut world);
             if let Some(s) = session.as_mut() {
                 rules_of_python(s);

@@ -386,9 +386,9 @@ fn a_bright_edge_is_resolved_as_it_will_be_seen() {
 fn the_shader_for_samples_validates() {
     use wgpu::naga;
     for (subgroups, advanced) in [(false, false), (true, false), (false, true), (true, true)] {
-        let one = crate::gfx::shader_3d(subgroups, advanced);
+        let one = crate::gfx::shader_3d(subgroups, advanced, crate::gfx::LIGHT_ROWS);
         assert!(!one.contains("sample_mask"));
-        let src = crate::gfx::shader_3d_many(subgroups, advanced, 4);
+        let src = crate::gfx::shader_3d_many(subgroups, advanced, 4, crate::gfx::LIGHT_ROWS);
         // (Classic's has its own edge alone.)
         let edges = 1 + usize::from(advanced);
         assert_eq!(src.matches("cover = clamp").count(), edges);

@@ -456,8 +456,9 @@ impl Build<'_> {
     ) -> impl Fn(u32) -> crate::later::ShaderModule {
         let device = wgpu::Device::clone(self.device);
         let (subgroups, hd) = (self.subgroups(), self.hd);
+        let rows = crate::gfx::light_rows(&device);
         move |_| {
-            let prelude = crate::gfx::shader_3d(subgroups, hd);
+            let prelude = crate::gfx::shader_3d(subgroups, hd, rows);
             let wgsl = format!("{prelude}\n{}", wgsl_for(hd, &wgsl()));
             crate::later::Device::new(&device).create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),

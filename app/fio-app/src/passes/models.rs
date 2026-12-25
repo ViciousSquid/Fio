@@ -1069,10 +1069,11 @@ struct MO {
 }
 // The lamps and light volumes of `fs` (lit.frag / textured.frag's loop)
 // on a surface of colour 1: the caller multiplies by its base.
-fn model_lamps(cell: vec4<u32>, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) -> vec3<f32> {
+fn model_lamps(cell_in: Cell, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) -> vec3<f32> {
+    var cell = cell_in;
     var r = vec3<f32>(0.0);
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
@@ -1129,7 +1130,8 @@ fn model_base(i: MO, m: ModelMat, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -
 fn model_classic(i: MO) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
-    let cell = CELLS_OF(cell_bits(i.wp));
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     let cookie_px = light_pixel(i.wp, false);
     let m = model_mats[i.mat];
     let s = model_base(i, m, i.uv, dx, dy);
@@ -1157,7 +1159,8 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     // (the texture LOD bias as a scale on the gradients, as in shade_hd)
     let dx = dpdx(i.uv) * mat_params.p.y;
     let dy = dpdy(i.uv) * mat_params.p.y;
-    let cell = CELLS_OF(cell_bits(i.wp));
+    var cell = cell_bits(i.wp);
+    for (var k = 0u; k < LIGHT_ROWS; k++) { cell[k] = CELLS_OF(cell[k]); }
     let cookie_px = light_pixel(i.wp, true);
     let to_eye = u.cam.xyz - i.wp;
     var ng = normalize(i.n);
@@ -1222,8 +1225,8 @@ fn model_hd(i: MO, blended: bool) -> vec4<f32> {
     var result = diffuse * (sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz)) * occlusion;
     let sf = surf(n, v, diffuse, f0, rough);
     result += sun_light(sf, i.wp, ng, occlusion);
-    for (var word = 0u; word < 4u; word++) {
-      var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+      var bits = cell[word >> 2u][word & 3u];
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);

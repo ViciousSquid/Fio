@@ -381,6 +381,7 @@ impl Gfx {
         let prelude = shader_3d(
             self.device.features().contains(wgpu::Features::SUBGROUP),
             true,
+            crate::gfx::light_rows(&self.device),
         );
         let light_layout = light_layout(&self.device, true);
         let (view_layout, tex_layout) = (self.view_layout.clone(), self.tex_layout.clone());

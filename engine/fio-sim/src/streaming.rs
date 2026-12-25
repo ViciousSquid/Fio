@@ -1532,8 +1532,7 @@ impl Streaming {
         } else {
             0.0
         };
-        let mut cells = Cells::new(authored, config.deactivation_radius);
-        cells.volumes_as_points = world.light_volumes_as_python;
+        let cells = Cells::new(authored, config.deactivation_radius);
         let tiers = Tiers::new(config.sim_near_radius, cells.activation_radius);
         let mut s = Streaming {
             config,

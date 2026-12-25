@@ -460,10 +460,10 @@ fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
     light_fine = fine;
     // Finer than on a wall, so that a body shows more than one line of it.
     light_across = vec3<f32>(across * 2.2, 1.0);
-    let cell = cell_bits(wp);
+    var cell = cell_bits(wp);
     var sum = vec3<f32>(0.0);
-    for (var word = 0u; word < 4u; word++) {
-        var bits = cell[word];
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
         while (bits != 0u) {
             let k = i32(word * 32u + firstTrailingBit(bits));
             bits = bits & (bits - 1u);

@@ -63,7 +63,7 @@ fn setup() -> Option<Setup> {
     let textures = TexArray::new(&device, &tex_layout);
     let light_buf = buffer(
         &device,
-        (MAX_LIGHTS * 96) as u64,
+        (crate::gfx::light_rows(&device) as usize * 128 * 96) as u64,
         wgpu::BufferUsages::UNIFORM,
     );
     let cluster_buf = buffer(&device, 16, wgpu::BufferUsages::STORAGE);
@@ -100,7 +100,8 @@ fn setup() -> Option<Setup> {
             &cookies,
         )
     });
-    let preludes = [false, true].map(|hd| shader_3d(false, hd));
+    let rows = crate::gfx::light_rows(&device);
+    let preludes = [false, true].map(|hd| shader_3d(false, hd, rows));
     let [classic, advanced] = [false, true].map(|hd| crate::passes::Build {
         device: &later,
         queue: &queue,
