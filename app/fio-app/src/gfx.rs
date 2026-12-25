@@ -1738,6 +1738,8 @@ pub struct Gfx {
     /// how many) last packed.
     fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), usize)>,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
+    /// The Spotlights' cells, kept from one light grid to the next.
+    grid_memory: fio_app::lightgrid::Memory,
     light_count: usize,
     /// The water's clock, seconds: its waves' and its caustics'.
     water_time: f32,
@@ -3102,6 +3104,7 @@ impl Gfx {
             lights_seen: None,
             fx_lights_seen: None,
             reach_seen: None,
+            grid_memory: Default::default(),
             light_count: 0,
             water_time: 0.0,
             sky_time: 0.0,
@@ -3472,7 +3475,19 @@ impl Gfx {
                 .map(|r| fio_app::lightgrid::reach_of(r.try_into().expect("16 floats")))
                 .collect();
             if self.reach_seen.as_ref() != Some(&reach) {
-                let grid = fio_app::lightgrid::LightGrid::build(&reach);
+                let began = std::time::Instant::now();
+                let grid =
+                    fio_app::lightgrid::LightGrid::build_again(&reach, &mut self.grid_memory);
+                // `FIO_LIGHT_GRID_TELL=1`: what a fragment has to walk.
+                if std::env::var_os("FIO_LIGHT_GRID_TELL").is_some() {
+                    let (cells, listed) = (grid.masks.len(), grid.listed());
+                    eprintln!(
+                        "light grid: {} lights listed {listed} times in {cells} cells ({:.2} a cell), made in {:.2} ms",
+                        reach.len(),
+                        listed as f64 / cells as f64,
+                        began.elapsed().as_secs_f64() * 1e3,
+                    );
+                }
                 self.reach_seen = Some(reach);
                 self.grid_params = grid.params();
                 // (A card that takes one row of lights has that row of each cell.)

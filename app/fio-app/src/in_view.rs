@@ -83,7 +83,7 @@ impl Seen {
                 self.beside(&plan, lo[1] + dy)
                     .meets_box(half.map(|h| -h), half)
             }
-            Reach::Box(..) => {
+            Reach::Box(..) | Reach::Cone(..) => {
                 let at = [row[0], row[1], row[2]].map(f64::from);
                 self.meets_ball(at, f64::from(row[7].abs()))
             }
