@@ -155,7 +155,10 @@ fn every_types_inputs_and_outputs_are_pythons() {
         }
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
-    let theirs: BTreeSet<&str> = types.iter().filter_map(|t| ours(text(&list(t)[0]))).collect();
+    let theirs: BTreeSet<&str> = types
+        .iter()
+        .filter_map(|t| ours(text(&list(t)[0])))
+        .collect();
     let ours: BTreeSet<&str> = reg.types().filter(|t| *t != "section").collect();
     assert_eq!(ours, theirs, "but for the sections, which Rust alone has");
     for (from, to) in f.get("aliases").unwrap().as_object().unwrap().iter() {
@@ -204,7 +207,12 @@ fn the_same_inputs_have_code_behind_them() {
         .difference(&theirs)
         .filter(|(kind, name)| !rust_only(kind, name))
         // (Tidy registers its own as it is switched on.)
-        .filter(|(kind, name)| !matches!((*kind, *name), ("goal" | "receptacle", _) | ("prop", "reset")))
+        .filter(|(kind, name)| {
+            !matches!(
+                (*kind, *name),
+                ("goal" | "receptacle", _) | ("prop", "reset")
+            )
+        })
         .collect();
     assert!(
         missing.is_empty() && extra.is_empty(),

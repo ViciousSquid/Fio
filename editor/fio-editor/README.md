@@ -8,7 +8,6 @@ can be undone.
 
 - `area.rs`: selects what a brush touches or holds.
 - `arrange.rs`: Rotate 90°, Drop to Floor and Merge.
-- `bot_links.rs`: joins a new Deathmatch bot node to the nodes near it.
 - `bounds.rs`: every brush's bounds, kept up to date for drawing and picking.
 - `clip.rs`: the clip tool, which cuts brushes along a line.
 - `collision_edit.rs`: edits a model's collision as brushes.

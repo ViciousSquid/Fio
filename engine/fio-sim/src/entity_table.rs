@@ -348,7 +348,9 @@ impl Classes {
         if let Some(i) = known {
             return i;
         }
-        let registry = self.registry.get_or_insert_with(|| Arc::new(Registry::core(EntityEnv::default())));
+        let registry = self
+            .registry
+            .get_or_insert_with(|| Arc::new(Registry::core(EntityEnv::default())));
         let facts = rows::class_of(registry, token, props);
         let i = match self.facts.iter().position(|f| **f == facts) {
             Some(i) => i as u32,

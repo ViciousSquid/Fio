@@ -867,14 +867,32 @@ fn goals_and_receptacles_are_core_entities() {
     }
     let receptacle = r.construct("Receptacle", None, None, &mut c).unwrap();
     assert_eq!(receptacle.type_token(), Some("receptacle"));
-    assert_eq!(receptacle.properties.get("reach"), Some(&Value::Float(140.0)));
+    assert_eq!(
+        receptacle.properties.get("reach"),
+        Some(&Value::Float(140.0))
+    );
     let placed = r.categories();
     let gameplay = placed.iter().find(|(name, _)| name == "Gameplay").unwrap();
-    assert!(["Goal", "Receptacle"].iter().all(|n| gameplay.1.iter().any(|g| g == n)), "{gameplay:?}");
+    assert!(
+        ["Goal", "Receptacle"]
+            .iter()
+            .all(|n| gameplay.1.iter().any(|g| g == n)),
+        "{gameplay:?}"
+    );
     let bw = r.construct("BigWorld", None, None, &mut c).unwrap();
-    let sprite = bw.properties.get("sprite_path").and_then(Value::as_str).unwrap();
+    let sprite = bw
+        .properties
+        .get("sprite_path")
+        .and_then(Value::as_str)
+        .unwrap();
     for file in [sprite, goals::GOAL_SPRITE, goals::RECEPTACLE_SPRITE] {
-        assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file).is_file(), "{file}");
+        assert!(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(file)
+                .is_file(),
+            "{file}"
+        );
     }
 }
 
@@ -885,16 +903,35 @@ fn goals_and_receptacles_are_core_entities() {
 fn a_tidy_map_is_converted() {
     let (r, mut c) = (reg(), cx());
     let mut load = |text: &str| r.from_dict(&j(text), &mut c).unwrap().unwrap().to_dict();
-    let word = |v: &Value, key: &str| v.get("properties").unwrap().get(key).and_then(Value::as_str).map(str::to_string);
-    let goal = load(r#"{"type": "tidygoal", "pos": [0, 0, 0], "properties": {"type": "tidygoal", "name": "g", "id": "a", "category": "book"}}"#);
+    let word = |v: &Value, key: &str| {
+        v.get("properties")
+            .unwrap()
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    let goal = load(
+        r#"{"type": "tidygoal", "pos": [0, 0, 0], "properties": {"type": "tidygoal", "name": "g", "id": "a", "category": "book"}}"#,
+    );
     assert_eq!(goal.get("type"), Some(&Value::from("goal")));
-    for (key, value) in [("type", "goal"), ("counts", "put_away"), ("target", "all"), ("category", "book"), ("label", "Tidied")] {
+    for (key, value) in [
+        ("type", "goal"),
+        ("counts", "put_away"),
+        ("target", "all"),
+        ("category", "book"),
+        ("label", "Tidied"),
+    ] {
         assert_eq!(word(&goal, key).as_deref(), Some(value), "{key}");
     }
     assert_eq!(load(&fio_json::dumps_compact(&goal)), goal);
-    let shelf = load(r#"{"type": "tidyreceptacle", "pos": [0, 0, 0], "properties": {"type": "tidyreceptacle", "name": "s", "id": "b", "capacity": 3}}"#);
+    let shelf = load(
+        r#"{"type": "tidyreceptacle", "pos": [0, 0, 0], "properties": {"type": "tidyreceptacle", "name": "s", "id": "b", "capacity": 3}}"#,
+    );
     assert_eq!(shelf.get("type"), Some(&Value::from("receptacle")));
-    assert_eq!(shelf.get("properties").unwrap().get("capacity"), Some(&Value::Int(3)));
+    assert_eq!(
+        shelf.get("properties").unwrap().get("capacity"),
+        Some(&Value::Int(3))
+    );
     let book = load(
         r#"{"type": "prop_physics", "pos": [0, 0, 0], "properties": {"type": "prop_physics", "name": "k", "id": "c",
             "tidy_category": "book", "model_path": "plugins/tidy/assets/book.obj",
@@ -904,8 +941,14 @@ fn a_tidy_map_is_converted() {
     let props = book.get("properties").unwrap();
     assert!(props.get("tidy_category").is_none());
     assert_eq!(word(&book, "category").as_deref(), Some("book"));
-    assert_eq!(word(&book, "model_path").as_deref(), Some("assets/models/book.obj"));
-    assert_eq!(word(&book, "texture").as_deref(), Some("assets/textures/books/cover_12.png"));
+    assert_eq!(
+        word(&book, "model_path").as_deref(),
+        Some("assets/models/book.obj")
+    );
+    assert_eq!(
+        word(&book, "texture").as_deref(),
+        Some("assets/textures/books/cover_12.png")
+    );
     let wire = &book.get("io_connections").unwrap().as_array().unwrap()[0];
     assert_eq!(wire.get("output"), Some(&Value::from("OnPutAway")));
 }

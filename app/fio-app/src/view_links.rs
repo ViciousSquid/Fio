@@ -349,10 +349,7 @@ impl Links {
         let f = self.finder(world, &groups);
         let (mut nodes, mut portals) = (HashMap::new(), HashMap::new());
         for &(o, e) in f.objects.iter().filter(|(_, e)| !e.name.is_empty()) {
-            for (is, of) in [
-                (e.node, &mut nodes),
-                (e.portal, &mut portals),
-            ] {
+            for (is, of) in [(e.node, &mut nodes), (e.portal, &mut portals)] {
                 if is {
                     of.insert(&*e.name, o);
                 }

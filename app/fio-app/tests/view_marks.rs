@@ -54,10 +54,7 @@ fn every_class_has_pythons_icon() {
             assert_eq!(got, None, "{class}");
         } else {
             let got = got.unwrap_or_else(|| panic!("{class} has no icon"));
-            assert!(
-                files.contains(&got),
-                "{class}: {got}, not {files:?}"
-            );
+            assert!(files.contains(&got), "{class}: {got}, not {files:?}");
         }
         seen += 1;
     }
@@ -207,13 +204,7 @@ fn links_kept_are_those_read_anew() {
         (seed >> 11) as usize % n
     };
     let obj = |text: &str| fio_json::parse(text).unwrap().as_object().unwrap().clone();
-    let kinds = [
-        "light",
-        "pathnode",
-        "portal",
-        "monster",
-        "logicgate",
-    ];
+    let kinds = ["light", "pathnode", "portal", "monster", "logicgate"];
     let mut w = World::new();
     let mut kept = Links::default();
     let (mut groups, mut seen, mut spared) = (0, 0, 0);
@@ -270,12 +261,7 @@ fn links_kept_are_those_read_anew() {
                 let _ = w.set_thing_io(h, wire.as_array().unwrap().clone());
             }
             (9 | 10, _, Some(h)) => {
-                let key = [
-                    "next_node",
-                    "portal_target",
-                    "patrol_target",
-                    "path_target",
-                ][below(4)];
+                let key = ["next_node", "portal_target", "patrol_target", "path_target"][below(4)];
                 w.set_thing_property(h, key, a);
             }
             (11, ..) if below(4) == 0 => {

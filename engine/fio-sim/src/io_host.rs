@@ -1086,7 +1086,12 @@ impl<'a> IoHost for Host<'a> {
                 use crate::goals::GoalAsk;
                 let ask = match input {
                     "enable" | "disable" => {
-                        fio_logic::manager::set_authored_flag(self, target, "disabled", input == "disable");
+                        fio_logic::manager::set_authored_flag(
+                            self,
+                            target,
+                            "disabled",
+                            input == "disable",
+                        );
                         Some(GoalAsk::Look)
                     }
                     _ => GoalAsk::of(input, call.parameter),

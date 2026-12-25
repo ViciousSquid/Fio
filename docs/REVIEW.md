@@ -246,8 +246,8 @@ H. **Dependencies.** 412 external packages across all platforms (265 on
    beside 0.264 (asked for, deliberately). The rest (`bitflags` 1 and 2,
    `hashbrown` three times, `windows-sys` three times, `thiserror` 1 and 2,
    the `objc2` family) come from other people's crates.
-   Two crates of the workspace are used by no other: `fio-plugin` (588
-   lines) and `fio-render` (529 lines). Dead, or waiting?
+   Two crates of the workspace were used by no other: `fio-plugin` (588
+   lines; gone since, 2026-12-25) and `fio-render` (529 lines). Dead, or waiting?
 
 ### Left alone, and why
 

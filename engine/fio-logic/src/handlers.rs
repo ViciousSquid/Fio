@@ -200,7 +200,15 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
     ("receptacle", &["enable", "disable", "reset"]),
     (
         "goal",
-        &["add", "subtract", "setcount", "settarget", "reset", "enable", "disable"],
+        &[
+            "add",
+            "subtract",
+            "setcount",
+            "settarget",
+            "reset",
+            "enable",
+            "disable",
+        ],
     ),
 ];
 

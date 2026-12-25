@@ -52,9 +52,9 @@ and Play reach the world, and `gfx.rs` with `scene.rs` for the drawing.
 - `key_bindings.rs`: the user's own keys.
 - `map_reports.rs`: what a map holds, and what is wrong with it.
 - `menus.rs`: the menu bar and its keys.
-- `plugins.rs`: what the Tidy, Deathmatch and Big World plugins add to menus and property pages.
 - `prefs.rs`: settings that the editor and Play read all the time.
 - `qt.rs`: the look and layout of buttons, boxes and other controls.
+- `setting_rows.rs`: the property rows of a Goal, a Receptacle and Big World Settings.
 - `settings.rs`: reads and writes `settings.ini`.
 - `settings_ui.rs`: the Settings window.
 - `settings_advanced.rs`: its Advanced tab.
@@ -63,7 +63,7 @@ and Play reach the world, and `gfx.rs` with `scene.rs` for the drawing.
 - `tool_icons.rs`: toolbar icons drawn by code.
 - `toolbar.rs`: the tool strip.
 - `ui.rs`: the editor's layout: menu, panels, views and status bar.
-- `windows_ui.rs`: small windows: the reports, the colours and the plugins' pages.
+- `windows_ui.rs`: small windows: the reports and the colours.
 
 ### 3D view: both renderers
 
@@ -288,6 +288,7 @@ most of the drawing steps.
 - `savegame_ui.rs`: saves and loads games from the console and the pause menu.
 - `sound.rs`: plays the simulation's sounds.
 - `view_hold.rs`: puts back view settings that a map changed in Play.
+- `achievements.rs`: what goals give: the card in Play, and the file they are kept in.
 - `view_messages.rs`: the three lines of messages in Play.
 
 ### Console

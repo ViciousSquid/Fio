@@ -23,9 +23,14 @@ fn python_registry() -> Registry {
 /// (`fio_entities::goals::moved_file`).
 fn move_files(value: &mut Value) {
     let props = value.as_object_mut().and_then(|r| r.get_mut("properties"));
-    let path = props.and_then(Value::as_object_mut).and_then(|p| p.get_mut("sprite_path"));
+    let path = props
+        .and_then(Value::as_object_mut)
+        .and_then(|p| p.get_mut("sprite_path"));
     if let Some(Value::Str(path)) = path {
-        if path.replace('\\', "/").ends_with("plugins/bigworld/assets/bigworldsettings.png") {
+        if path
+            .replace('\\', "/")
+            .ends_with("plugins/bigworld/assets/bigworldsettings.png")
+        {
             *path = "assets/sprites/bigworldsettings.png".into();
         }
     }

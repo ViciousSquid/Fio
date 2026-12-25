@@ -62,7 +62,7 @@ test and say so here.
 |---|---|---|---|---|
 | JSON | stdlib | `fio-json` | done | 37 maps byte-identical round trip |
 | Map documents, `.fiopak`, migrations | `engine/level*`, `asset_archives.py`, `savegame.py` (1.6k) | `fio-format` | done | every compression Python's zipfile writes is read (stored, deflate, bzip2, LZMA), checked with `packages.json`; archives are read through one set of rules and limits (`asset_archive.rs`): nothing is extracted, a name that climbs out is refused; packages have their own row |
-| Entity classes | `editor/things.py` (2.6k), plugin classes | `fio-entities` | done | 39 tests + diff fixtures over 14k entities. **Deviation (owner, 2026-12-25):** a relay, gate or timer is never drawn in Play, whatever picture or model it is given (Python shows their editor pictures there; `class_bits`) |
+| Entity classes | `editor/things.py` (2.6k) | `fio-entities` | done | 39 tests + diff fixtures over 14k entities. **Deviation (owner, 2026-12-25):** a relay, gate or timer is never drawn in Play, whatever picture or model it is given (Python shows their editor pictures there; `class_bits`) |
 | Brush geometry, placement, kinds, faces | `brush_geometry.py`, `brush_placement.py`, `brush_kinds.py`, `brush_faces.py` (4.7k) | `fio-geometry` | done | 184 tests; curves: see the Curves row and "Curves in detail" |
 | World store, journals | `entity_table.py`, `render_table.py`, `mover_table.py` (7.5k) | `fio-world` | done | entity table published to the renderer from the things journal (only named rows read; Play's Rotate animations and Prop fades/carry while running); brush render table (`fio-sim::brush_table`, incremental) |
 | Terrain | `terrain.py`, `terrain_table.py`, `terrain_style.py`, `terrain_set.py` (6.5k) | `fio-sim::terrain` (`style`, `heightmap`, `sculpt`, `set`, `weld`; drawing: `look`, `mesh`, `grass`, `paint`, `frame`, `table`), `fio-app::terrain`, `passes/terrain` | done | collision complete for Play: height function (scalar f64 and NumPy-f32 batch), terraces (smooth/sharp/blocks), heightmap blobs (every NumPy numeric type, additive/replace, NumPy-scalar f32 arithmetic), sculpt tiles, several terrains (`additional_terrains`: first-wins, welds with PCG64/SeedSequence jitter, Big World fill holes), kill height from `_layer_height_range`. Diff fixture `terrain/features.json` (6 shipped maps + 29 feature cases, ~21k points, scalar + batch + kill low) bit-exact under platform-libm; trace parity now `same` on Terrain_Test_medium/medium2/small2. Deviations: collision is always the height function (Python's GUI switches to the built chunk grid, interpolated at the chunk's LOD, once a renderer has built it: camera- and frame-budget-dependent; gap up to 14 units on sharp-terrace risers, ~0.1 elsewhere); a record without a usable or unique id gets a fixed id (Python: random uuid4, so its weld jitter changes per run); a truncated sculpt-tile zlib stream is dropped (Python keeps the partial cells). Big-endian and Fortran-order heightmaps are read; a `float16` one as `float32` (deviation: Python's scalar height is then `float16` whole, steps of 1/16 and more). Not loaded: a `long double` one. A map from before the paint resolution or tiled stamps has its stamps baked again when its terrain is next painted, not as it loads (no map here has any). **Drawn** (2026-12-21) in Classic and Advanced, in the editor and Play: height-grid chunks at Python's four details with its schedule, Blocks meshes, every style's colours, layers, details and dither, ground textures, painted tiles, grass, strata walls, welds between looks, holes, Big World's fill and streaming. Oracle fixture `terrain/mesh.json` (31 cases: grids and Blocks within 1e-3, blades within 2e-3, walls / pins / holes / gradients equal, builds asked for equal frame by frame on 4 camera paths) and picture comparisons (STATUS, 2026-12-21). Built in the background on every core, the same on any number; an edit rebuilds the chunks it touches; F5, Stop and an unchanged terrain rebuild nothing. Rust-only: terrain is lit by the shared light grid (Python: the 8 nearest lamps); it is drawn in the views through portals (Python leaves it out); Advanced's walls have the brightness Classic's have (Python's `HDTerrainGL` does not convert the wall program: about 30% darker); a filled world's height range is the authored ground's in Play too (Python: only in the editor); one build serves the editor and Play; grass is grown within 3328 units (it is drawn to 3072) and waits for the textures' mean colours instead of growing twice; blades stand on the scalar f64 height; paint saved at another resolution is resampled without fading its tile's outer texels; the strata's filter width has no jump at a bed's boundary; ground shows its vertex colours until its textures are read. Limits: 16 holes a terrain (Python: the 16 nearest); the ground's normal maps must share one size class. Edited in the Terrain Editor (its row). Water's caustics fall on the ground too (the one light loop, `light_from` / `cookie_tint`). Terrain casts no shadow, as in Python **Rust-only, by the owner's word: no seams between chunks.** A biome's colours (and untextured grass) go by the whole terrain's range of heights, where Python stretches them over each chunk's own; Python's darkening of a chunk's triangles by row is an even tone; two chunks at different details draw their shared side through the same points. **Rust-only (owner, 2026-12-23):** strata walls for Blocks terrains (`strata_blocks`, off by default; Python ignores it): upright, the rock laid by the block. The top layer of every strata wall is the ground's own, fading into the rock over the next (Python: a thin lip over brown earth). The ground, blocks and their sides are not drawn seen from beneath or within (Python shows them). `stacked` (no key unless on; Python ignores it): a terrain on top of others, the highest ground wins, no weld, its walls down to the foot of what it covers (`terrain::stack`). A solid terrain's drawn walls stop players, props, monsters and shots (Python: anything under the ground is lifted to its top). The walls' foot goes by the ground before Subtract's cuts (Python: with them) |
@@ -135,7 +135,7 @@ test and say so here.
 | Scene hierarchy | `scene_hierarchy.py` (1.9k) | `hierarchy` (names, order, search: fixture against Python), `hierarchy_tree`, `hierarchy_tree_ui`, `hierarchy_menu`, `hierarchy_ui` | done | a compact tree of sections, types and groups; search, sort, hidden / lock marks; the right-click menu, with Focus on (`focus_on_bounds`) and Inspect (`fio-app::inspect`: a live list of the entity's properties; Python asks its plugins for more, there are none here). Rust-only (owner approved): the tree itself, a tag (colour and symbol) set on several rows at once, tags drawn over brushes and entities in the 2D views, an entity's tag stored as `tag_colour` (Python would read `color` on a light as its light) |
 | Asset browser | `asset_browser.py`, `asset_thumbnails.py`, `model_thumbnails.py`, `asset_dialog.py`, `audio_list.py` (4.4k) | `asset_browser.rs` (listing, layout, actions), `asset_index.rs` (loose + `.fiopak`), `asset_thumbs.rs` (decode, model rasteriser, disk cache), `asset_loader.rs` (background), `asset_browser_ui.rs` (dock), `fio-editor::pick` (face pick) | done | **owner priority (2026-12-16)**. Done: bottom dock under the 3D view (View > Asset Browser, Thumbnail Size); Textures / Models / Maps / Audio tabs; folder tree (collapsed, home, `.fiopak` packs); tile packing, spans, labels, model borders, wet-decal marks, animated GIF badge and preview; thumbnails decoded off the UI thread, only visible tiles, LRU of uploads; model thumbnails by a port of `model_thumbnails.py`'s rasteriser (OBJ and GLB with embedded, `data:` and companion textures; sidecar PNG, wireframe fallback, `GLB`/`OBJ` label); FACE mode (F, Esc, orange outline), middle-click face pick, apply texture (undoable), FIT, brush Tint, DECAL folder; Models `+` adds a Prop as `add_model_to_scene` (defaults, small-OBJ scale, name, placement ahead); Maps tab opens a map (unsaved check), Maps/Packages link; Audio tab with lengths, Sounds/Music link, play preview through `GameAudio`'s `AudioView` preview, Give to Speaker. Evidence: `tests/asset_browser.rs` against fixtures from `diff/python/emit_asset_browser_fixtures.py` (32 tile packings, every tab's listing with sizes, spans, info and thumbnail sizes, audio lengths, maps/packages; 22 model thumbnails: 19 pixel-identical, 3 differ on under 0.5% edge pixels where faces tie in depth; the 5 shipped GLBs' thumbnails pixel-identical in `tests/glb_models.rs`); screenshots vs Python (`diff/python/capture_asset_browser.py`); xdotool: pick face + click texture applies, Ctrl+Z undoes, `+` adds `ball`. Deviations: (owner-requested look) the toolbar is a narrow one-column strip on the left edge (scrolls with the wheel when the dock is short), drawn like the Properties dock's side tabs; the folder-panel hamburger sits in the tab row left of Textures on every tab (off on Maps); the Surface Inspector's magnifier is the strip's first button; FACE (a wire cube, front face Fio orange) and FIT (a ring with four outward arrowheads) are square icons like the rest, names in tooltips; Give to Speaker is the Speaker sprite with an orange arrow pointing at it; the Audio and Maps tabs' "Showing:" links are strip toggles. Rust-only addition: the Audio tab's `+` adds a Speaker with the selected sound 64 units ahead of the 3D view's eye where it looks, stopped short of brushes and nudged out of any (`fio_editor::placement::placement_along_view`, unit-tested), selected, one undo step; its plus is green when pointed at, grey otherwise. model thumbnails rendered in parallel and wireframes off the UI thread; own cache file names; the listing refreshes when the window regains focus (no file watcher); double-click on a model adds it (Python's tooltip says so, its code does nothing); drag and drop of a texture onto a 3D face or a model into a view; image thumbnails scaled bicubic (Qt smooth scaling differs slightly). Gaps: JPEG draft scaling of model textures, face drag, packages play (out of scope); the Browse dialogs are `asset_pick.rs` (row Property editor) |
 | Debug console, console commands | `debug_console.py`, `console_commands.py`, `missing_files.py`, `sound_debug.py`, `view_debug_draw.py`, `PresentationStats` (5.8k) | `fio-app::{console, console_text, missing, key_bindings, debug_draw, present_stats, view_distance}`, `console_cmds.rs`, `console_io.rs`, `console_view.rs`, `console_tools.rs`, `console_ui.rs`, `passes/debug_draw.rs` | done | Properties / Console tabs (vertical, by decision), category filter, Clear, history, the key below Esc, Play overlay, map logic's queued commands (user-only refused) and log lines. Toasts: cards in `TOAST_STYLES`' colours under All / Toasts / their category, ×N within `TOAST_REPEAT_SECONDS`, the fade and its rise under the pointer, close button, an error's copy button. Wired entities' names and web addresses are links (a click filters by the entity, again undoes it). The filter column (Movers, Triggers, Doors, Monsters, Pathfinding, Cutscenes, Plugins) and Filter Empty; `[Category]` prefixes, category and I/O cards, group boxes. **All 141 of Python's 141 command names** (and 5 of Rust Fio's own); the 2026-12-21 ones: `missing`, `bind`, `pos`, `r_presentation`, `r_vsync`/`vsync`, `r_waterquality`/`waterquality`, `reflections`, `sg`, `hitboxes`, `debugsounds`, and `pick`'s words kill, unkill, open, close, fire, freeze, unfreeze. **Rust-only:** the toolbar wraps to a second row where Python's scrolls; the filter column has a fixed width; the log draws only what is in sight; markup in a message shows as typed (no Rust message has any); the start-up banner names the GPU and its driver and has no handler count; Play's overlay shows its last 8 messages as the same cards, without buttons; `r_vsync` and the Settings box act at once (Python's only save), and the box is ticked when nothing is saved, as `r_vsync` reads it; `r_presentation` has one path, `window` (Python: `widget`, `native`); `reflections` also covers Advanced's surfaces; the scan for missing files (`missing_scan.py`: at start-up, a map change and Play start; fixture `missing_scan`) runs on a thread, and looks for a plugin's sprite in the plugin's own folder too (Python calls it missing); what the console changes of the map in Play (`spawn`, `pick clone`, `delete`, `connect`, `disconnect`, `portal_create`, `portal_delete`: `fio-sim::map_edits`) goes back at Stop with "Restore the world when leaving Play" on, UUIDs, wires and order as they were, and with it off stays as undoable steps (Python: always as the latter); `bind` refuses `Num+` keys, saves names in lower case as configparser does and reads them back as Qt spells them; the "Soma: Object X has no mass (defaulting to 20KG)" toast. Python's font controls are left out (owner). Tests: `console_tests.rs`, `console_ui_tests.rs` (the drawn panel, clicked), the modules' own, `pickups::a_frozen_body_stays_and_cannot_be_carried` |
-| I/O editor | `io_editor_widget.py` | `io_ui.rs`, `fio-editor::io_edit` | done | table, dialog, UUID targets, undo, GUI elements' outputs and the GUI inputs; Debug > Validate All Connections (Python's report word for word on every shipped map); the shipped plugins' types. See "The I/O system, proved against Python" |
+| I/O editor | `io_editor_widget.py` | `io_ui.rs`, `fio-editor::io_edit` | done | table, dialog, UUID targets, undo, GUI elements' outputs and the GUI inputs; Debug > Validate All Connections (Python's report word for word on every shipped map). See "The I/O system, proved against Python" |
 | Logic graph, logic wizard | `logic_graph_widget.py`, `logic_wizard.py` | `fio-app::{logic_graph, logic_wizard}`, `logic_graph_ui.rs`, `logic_wizard_ui.rs` | done | Fixtures from the real Python classes: `logic_graph` (15 steps of a session: nodes, places, pins, wires, words, saved connections) and `logic_wizard` (all 26 scenarios: every entity and connection key for key). A GUI screen's own inputs, and its buttons' and rows' outputs, are pins (and are in the Properties I/O tab, which lacked them). Office_1970s: the same 98 connections without a wire; built in 0.27 s (debug) against 60 s. Graph deviations: it follows any change to the map while it has no edits of its own (Python: undo, redo and load), and is hidden during Play; a dragged node's place is kept at once, without Apply; an Apply that changes nothing makes no undo step; the edit dialog leaves a delay finer than its box alone if untouched; Discard discards (Python's hidden window kept the edits); another map drops unapplied edits; Select in editor works (Python never connected it); fitting zooms in at most 2x; no scroll bars or button icons. A Prop's stored GUI layouts all count as its screens, without looking whether its model still has each. Wizard deviations: what it makes is one undo step and Cancel leaves nothing (Python added at once, outside undo); its connections reach the map with the graph closed (Python wrote them to objects it had replaced); a role holds the entity chosen, not the first of its name; no scenario icons (Fio UI has none of them) |
 | Terrain editor | `terrain_editor.py`, `terrain_brush_*.py`, `terrain_selection.py` (3k) | `fio-app::{terrain_edit_ui, terrain_brush}`, `fio-sim::terrain::{edit, sculpt, stamps}`, `fio-editor::level_delta` | done | everything in its seven tabs, lock, several terrains, brush bar (raise, lower, smooth, flatten, texture stamps), choosing, moving and nudging stamps, stamp import/export, rows and menu in the hierarchy, Convert To > Terrain, Add Terrain Beside; in the 2D views its outline, Shift+click, edge handles (whole chunks) and height handles. Saved records, dabs and baked stamps equal Python's bit for bit (`fio-diff` `terrain_edit`). **Deviations:** the window looks and behaves as Visibility (owner's decision), its tabs down the left edge as the Properties and Console tabs (owner's decision), four of them (Shape, Look, Grass, Place) with sections that fold, and a setting shown only while it does something (owner, 2026-12-23); Vertices per Chunk is gone, which changed nothing (a map keeps its `base_resolution`), and Close, as the title bar has one; Regenerate is Redraw, W/F Wireframe, Flat Plain grey, in its menu; a held drag sculpts, as a ridge no higher than a click (Python sculpts on the press only); a paint drag lays stamps a radius apart; sculpting and every panel edit can be undone, one gesture one step; chosen stamps are ringed, not tinted; file paths are typed in a dialog; rebuilding is in the background, without a progress dialog; heightmap strength and blend show once an image is loaded (they are only saved with one); a resize in the 2D views is worked out from its start, so ground dragged over and back keeps its sculpt (Python crops it away), an edge stops exactly at a neighbour's, Esc cancels it. Wireframe draws one terrain as lines (never saved); Subtract cuts the terrain under a brush (`csg_ui.rs`). Rust-only: the Vertex, Edge and Face tools move the sculpt up and down (`terrain_parts.rs`, `fio-sim::terrain::parts`); Export… writes the ground as a 16-bit greyscale heightmap (`terrain::export`), and a 16-bit image keeps its shades when loaded (Python reads 8 bits) |
 | Cutscene wizard | `cutscene_wizard.py` (2k) | `fio-app::cutscene_wizard`, `cutscene_wizard_ui.rs`, `fio-editor::temporary` | done | A session played through both editors gives the same lists, messages, preview poses, cutscene file (to the letter) and LogicCamera: `tests/diff/fixtures/cutscene_wizard`. **Rust-only:** a smaller window that stays beside the 3D view; files are chosen from a filtered list; the made actors leave no trace in the undo history when the wizard closes, and Apply is one undo step; they stay after Apply until it closes (Python takes them out at Apply); an edit, a menu command or closing ends the preview and puts everything back; an I/O event edited to name another entity gets that one's `target_id` (Python keeps the old one, which Play goes by); a new actor's and a camera key's position is rounded to 0.001; the lists are always up to date (Python's summary waits after a camera capture, its exact list after an actor is removed). The trigger settings are saved, and neither engine starts a cutscene by them: the window says so |
@@ -145,9 +145,9 @@ test and say so here.
 | Visibility window (Python: Visgroups & Cordon) | `visgroups_window.py` | `visgroups_ui.rs` | done | User, Groups, Auto and Cordon tabs, padlock; Group Selection... / Edit... wait for the group dialog |
 | Brush groups | `brush_groups.py`, `brush_group_dialog.py`, `logic_groups.py` | `Editor::regroup_copies`, `Editor::with_mates`/`movable`, `fio_app::brush_groups` (`GroupDialog`), `fio-sim::groups` | done | copies leave their groups; listed, renamed, ungrouped and selected in Visgroups; the group dialog (Group Selection..., Edit...: name, join, rename, untick members, one mover, Ungroup; one undo step); a drag or nudge carries the mates (unlocked), one undo step. **Play** (`logic_groups`): followers ride their mover or door (moved, turned, colliding, carrying a standing player, drawn there with glass and shadows), grouped entities follow, `CarriedModels` (a grouped or Rotate solid model's collision proxy, aabb or Mesh, follows it and carries a rider), `_group_home` written and read at attach, Stop restores; a rider of a turning follower or model also turns their view (owner deviation, see Movers): `fio-diff/tests/groups.rs` bit-exact 600 ticks on a test map (mover, spinner, swing and sliding doors, grouped and turning models, a player riding a turning desk) and the lifts of Elevator_Test and Lift_1970s_Test (fixture `tests/diff/fixtures/groups`, emitter `emit_group_fixtures.py`). Rotating: the Shift+R free-rotate tool carries the mates, one undo step; Esc restores the selection exactly (Rust choice: Python rotates back with rounding), plane turns NumPy-exact. The Scene Hierarchy's right-click Add to Group... / Edit Group... opens the dialog; Ungroup there also ungroups a group left with one member, and Show/Hide Group covers the whole group. Not ported (no host yet): `_group_home` in a saved game's capture (no savegame runtime) |
 | Packages, export | `package_*.py`, `export_job.py`, `sky_assets.py`, `asset_dialog.py` (Other File...), `loading_overlay.py` | `fio-format::{package, package_assets, package_export, package_session}`, `fio-app::{packages_ui, file_dialog, files_ui, asset_import, loading}` | done | Tools > Export and Play Game Package; members, texts, manifest and warnings equal Python's exporter on a project with each kind of reference (`fio-diff/tests/packages.rs`); see "Files: maps, packages, loading" |
-| Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | `fio-plugin` (scaffolding) | out of scope | owner, 2026-12-16 |
-| Shipped plugins | `plugins/deathmatch`, `tidy`, `bigworld` | `fio-app::plugins`, `windows_ui.rs`, `bigworld_ui.rs`, `fio-sim::tidy`, `fio-editor::bot_links` | done | the Plugins menu, the plugins' entities and their property rows, Tidy in Play, Big World's debug overlay: see "The shipped plugins". Deathmatch in Play is the Multiplayer row's |
-| Multiplayer (Deathmatch's runtime, LAN, lobby) | `plugins/deathmatch` | — | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode, not a plugin; ignored for now, not part of the deletion gate |
+| Plugin host | `plugins/api.py`, `manager.py`, `host.py` (3.7k) | — | removed | owner, 2026-12-16 and 2026-12-25: Fio 4 has no plugins; a game is a project or a package with code of its own (`fio-game`) |
+| Shipped plugins | `plugins/tidy`, `bigworld` | `fio-sim::{goals, receptacles, streaming}`, `bigworld_ui.rs`, `fio-app::setting_rows` | done | Fio's own entities now: see "Goals and receptacles" and "The shipped plugins" |
+| Multiplayer, Deathmatch | `plugins/deathmatch` | `sdk/examples/deathmatch` | out of scope | owner, 2026-12-15: multiplayer will be a whole new mode. The plugin's entities are gone too (owner, 2026-12-25); the example game has a Deathmatch of its own |
 | Procedural map generator | `procedural_map_gen.py`, `procedural_generator.py` | `fio_app::procedural`, `procedural_ui`, `level_change` | done | the generator to the last value for a seed (`tests/procedural.rs`), with `Rules::Fixed` for the maps the app makes; its window beside the 3D view (Tools menu, toolbar). Rust-only (owner, 2026-12-22): the player starts facing the longest open view, never a wall (Python: always angle 0) |
 | Procedural buildings/foliage (owner request) | — (new) | — | not started (no Python original) | |
 | macOS native menu bar | Qt | `fio-app::native_menu`, `menus.rs` | done | the one platform difference allowed; its menus show their shortcuts and the window answers them |
@@ -202,7 +202,7 @@ Played in both versions and compared after every input (2026-12-22):
 | Ids and connections through load, clone, copy, paste, delete, rename, hide, undo, redo and save, with duplicate, empty and missing ids, old records and unknown types | `io_copies`, `io_edits` in `fio-editor --test editor_fixtures` | the same |
 
 **Not covered by the table:** the plugins' inputs and outputs. Tidy's have
-their own fixture ("The shipped plugins").
+their own fixture ("Goals and receptacles").
 
 Deviations (better):
 
@@ -1057,39 +1057,83 @@ Save, Play and quit: no file in it changed.
 
 ## The shipped plugins
 
-The Plugins menu's workings (Load Demo map, Enabled, Add entity at origin,
-About) are kept but in no menu (owner, 2026-12-22). Their entities are also in the 2D views' right-click menu. Their property rows
-have Python's labels, ranges and help (`fio-app::plugins`).
+Python had three. Fio 4 has none, and nothing that hosts one (owner,
+2026-12-25): no Plugins menu, no `plugins` folder, no `fio-plugin`.
 
-* **Tidy** (`fio-sim::tidy`): a Prop with a `tidy_category`, dropped while
-  the player looks at a receptacle that takes it, goes into its next slot;
-  goals count; the inputs `Reset`, `Enable`, `Disable`. The same as Python
-  tick for tick (prompt, hands, places, outputs with values) on
-  `diff/python/emit_tidy_fixtures.py`, `fio-diff --test tidy`.
-* **Deathmatch**: its entities; a placed Navigation Node is linked to its
-  neighbours in the same undo step (`fio-editor::bot_links`, 300 cases
-  against Python). Bots, matches and LAN are the Multiplayer row's.
-* **Big World**: Enabled off makes the whole map active; the debug overlay
-  (counts, cells round the player) when the map's settings ask for it.
+* **Tidy** became two entities of Fio's own: "Goals and receptacles".
+* **Big World** is the entity Big World Settings: `enabled` off makes the
+  whole map active; the debug overlay (counts, cells round the player) shows
+  when the map's settings ask for it. One a map: a second is refused, from
+  the console and by pasting too, and the one there is selected. Its globe is
+  not drawn in Play (Python hangs it in the played map); the overlay has no
+  Visual Horizon and Terrain Chunks rows and has On Disk.
+* **Deathmatch** is gone: its bots, spawns, flags, nodes, settings, maps and
+  pictures. A map that has them loads; they are of a type nobody knows, do
+  nothing, and are saved as they were.
+
+A file of theirs that a map names is found where it lies now
+(`fio_entities::goals::moved_file`). Their property rows have Python's
+labels, ranges and help (`fio-app::setting_rows`); a slot's spacing and offset
+are three numbers, not a typed text.
+
 * **A cutscene has the 3D view** (`CutsceneState::eye`, `place_camera_of`;
   until 2026-12-23 Play stayed at the player's eye). Its camera moves on
   between ticks, and a cut goes there at once. **Deviation:** a camera on a
   path, or with a "look at", looks where it is meant to; Python draws that
   angle with X and Z changed over.
-* One Big World Settings and one Deathmatch Settings a map: a second is
-  refused, and the one there is selected.
 
-Deviations: a goal's category matches whatever the case (Python never counts
-a category with a capital); what is put away stays so in a saved game; the
-Tidy category row is there while Tidy is on, for physics Props too; a
-refusal to place a second settings entity also holds for the console and
-paste; which plugins are on is remembered (`[Plugins] disabled`); a slot's
-spacing and offset are three numbers, not a typed text; Big World's globe is
-not drawn in Play (Python hangs it in the played map); the overlay has no
-Visual Horizon and Terrain Chunks rows and has On Disk.
+## Goals and receptacles
 
-Missing: "LAN Multiplayer..." and the plugins' console commands (Multiplayer
-row).
+A **Goal** is how much of something a player is to do (`fio-sim::goals`). It
+counts one of two things (`counts`): what its inputs say, so whatever a map's
+wires or a game's code can tell of (lamps lit, foes gone, laps run); or the
+Props of its `category` that have been put into **Receptacles**
+(`fio-sim::receptacles`). Python's Tidy plugin had the second alone, and
+these are what became of it (owner, 2026-12-25).
+
+* Goal: `counts` (`inputs` or `put_away`), `target` (a number, or `all` of the
+  Props there are), `category`, `label` and `show_hud` for the line on the
+  screen, `achievement` and `achievement_text`, `disabled`. Inputs `Add`,
+  `Subtract` (1 if nothing is said), `SetCount`, `SetTarget`, `Reset`,
+  `Enable`, `Disable`; outputs `OnProgress` (`3/10`) and `OnComplete`, once
+  until its `Reset`.
+* Receptacle: `accepts`, `capacity`, `slot_cols`, `slot_spacing`,
+  `slot_offset`, `reach`, `rotation`, `disabled`; inputs `Reset`, `Enable`,
+  `Disable`; outputs `OnObjectPlaced` (how many) and `OnFull`.
+* Prop: `category`; the input `Reset` puts any Prop back where Play began, as
+  it stood; the output `OnPutAway`.
+* An achievement is given as its goal is reached: a card at the top of the
+  view, and a line in `achievements.json` beside `settings.ini`, so that it is
+  given once in a game, or in a map that is of none. The console's
+  `achievements` lists them; `achievements clear` forgets this game's. A map
+  cannot run it. Names are cut to 60 characters and texts to 160, and no more
+  than 200 of a game and 2000 in all are kept: maps are anybody's.
+* What a goal has counted and that it is done are in a saved game, and never in
+  the map.
+* Nothing is counted each tick: a goal hears of what is put away and of its
+  inputs, and the line is made as one changes (`fio-diff --test tidy`,
+  `goals_cost_nothing_while_nothing_changes`).
+
+**A map of Python's Tidy** is converted as it loads
+(`fio_entities::goals::from_tidy`): `tidygoal` and `tidyreceptacle` are `goal`
+(counting what is put away, labelled "Tidied") and `receptacle`, a Prop's
+`tidy_category` is its `category`, its `OnTidied` is `OnPutAway`. Prompt,
+hands, places and outputs with their values are Python's tick for tick on
+`fixtures/tidy.json`, but for these **deviations**:
+
+* An emptied slot is filled before a new one is begun. (Python counts what is
+  in and takes that slot: after one Prop's `Reset`, two lie in one place.)
+* The line shows every goal that says so and is on, side by side; Python shows
+  the first. One that is done shows for six seconds more and leaves; Python's
+  stays, and counts on. With no goal there is no line; Python then counts
+  whatever is put away.
+* `OnProgress` is fired by the goals whose count changed; Python fires it for
+  all.
+* What is put away is turned as the receptacle is, and so are the slots;
+  Python has no turned receptacle.
+* A category matches whatever the case (Python never counts one with a
+  capital).
+* What is put away stays so in a saved game.
 
 ## The picked object
 
@@ -1148,9 +1192,7 @@ follows its entity by UUID through Stop.
   (`fio_format::shipped`, `shipped.txt`), listed in the manifest's
   `fio_assets`; of the user's own only what is used goes in (Python packs every
   sprite and sound). Full paths in what is packed become the project's own
-  (`fio_format::own_paths`), and a DeathmatchFlag's `sprite_path` is
-  `plugins/deathmatch/sprites/...` in every map (Python: its owner's absolute
-  path). The export window has no Close button, only its X (owner).
+  (`fio_format::own_paths`). The export window has no Close button, only its X (owner).
   Everything in the played package comes before this Fio's own
   files (`asset_archive::is_own`). Worlds are packed exactly as saved, not
   turned into map version 4 (that lost brush planes); the new file is read back
@@ -1173,9 +1215,9 @@ follows its entity by UUID through Stop.
   when a map or game is asked for on the command line, nor in scripted runs.
 * **Rust only** (owner): Big World is always on: a Big World Settings entity is its
   only switch, and it is always in the 2D view's menu. A map with none pays nothing.
-* **Rust only** (owner): there is no Plugins menu. The code stays (`Item::Plugins`,
-  `plugins_menu`); a map that uses a plugin switches it on, and settings.ini can.
-  In the 2D view's menu each that is on is under its own name.
+* **Rust only** (owner): there is no Plugins menu, and there are no plugins
+  ("The shipped plugins"). In the 2D view's menu Goal, Receptacle and Big
+  World Settings are with the other Things.
 * **Rust only** (owner): a dark strip along the top of the 3D view
   (`view_strip.rs`) has the buttons for the tool or selection: move, rotate,
   scale, vertex, edge, face, Room and Hollow for a brush; which side to keep,

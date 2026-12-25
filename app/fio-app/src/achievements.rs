@@ -220,6 +220,38 @@ impl App {
 mod tests {
     use crate::console_tests::{app_with, run};
 
+    /// Two cards come one after the other, inside a view as small as may be.
+    #[test]
+    fn cards_wait_for_each_other() {
+        let root = fio_sim::assets::default_project_root();
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &root, 9.0);
+        let view = egui::Rect::from_min_size(egui::pos2(40.0, 30.0), egui::vec2(300.0, 200.0));
+        let card = |name: &str| super::Achievement { name: name.into(), text: "Every book is back on the shelf. ".repeat(4) };
+        let mut cards = super::Cards::default();
+        cards.show(card("Everything in its place"));
+        cards.show(card("Second"));
+        let mut lines = |now: f64| {
+            let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                cards.draw(&ui.painter().clone(), view, now);
+            });
+            let shapes: Vec<_> = out.shapes.iter().map(|s| &s.shape).collect();
+            for s in &shapes {
+                assert!(view.contains_rect(s.visual_bounding_rect()), "{:?}", s.visual_bounding_rect());
+            }
+            let text = shapes.iter().filter_map(|s| match s {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            });
+            text.collect::<Vec<_>>()
+        };
+        assert_eq!(lines(1.0)[1], "Everything in its place");
+        assert_eq!(lines(7.9)[1], "Everything in its place");
+        assert_eq!(lines(8.1)[1], "Second");
+        assert!(lines(16.0).is_empty());
+        assert!(!cards.busy());
+    }
+
     const GOAL: &str = r#",{"type":"goal","pos":[0,0,0],"properties":{"name":"all_lit","id":"5f0c9b1e-0d0e-4a53-9d0e-0f4f7f2f7a10","target":"2","achievement":"Lamplighter","achievement_text":"Lit both."}}"#;
 
     fn step(a: &mut crate::App) {
@@ -259,6 +291,7 @@ mod tests {
         again(&mut a);
         assert!(a.play_hud.cards.busy());
 
+        // (Not one that anybody would have put there.)
         std::fs::write(&path, "not ours").unwrap();
         run(&mut a, "achievements clear");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not ours");

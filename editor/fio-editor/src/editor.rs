@@ -206,8 +206,15 @@ fn arr3(v: &Value) -> Option<&Vec<Value>> {
 /// The entity of a type a map has one of at most, when `ty` is such a type
 /// and the map has it (`singleton_instance`): its Big World Settings.
 fn singleton(w: &World, ty: &str) -> Option<ObjectRef> {
-    let is = |t: &str| matches!(fio_world::store::type_token(t).as_str(), "bigworld" | "bigworldsettings");
-    let row = Some(ty).filter(|t| is(t)).and_then(|_| w.things.kind.iter().position(|k| is(k)))?;
+    let is = |t: &str| {
+        matches!(
+            fio_world::store::type_token(t).as_str(),
+            "bigworld" | "bigworldsettings"
+        )
+    };
+    let row = Some(ty)
+        .filter(|t| is(t))
+        .and_then(|_| w.things.kind.iter().position(|k| is(k)))?;
     Some(ObjectRef::Thing(w.things.handle(row)))
 }
 

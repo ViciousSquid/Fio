@@ -390,8 +390,8 @@ fn row(world: &World, r: usize, session: Option<&PlaySession>) -> Row {
 
 /// `collect_monsters(owner)`, `collect_bots(owner)`.
 pub fn sample(world: &World, session: Option<&PlaySession>, paused: bool) -> Sample {
-    let monsters = (0..world.things.len())
-        .filter(|&r| world.things.kinds[r] == fio_world::Kind::Monster);
+    let monsters =
+        (0..world.things.len()).filter(|&r| world.things.kinds[r] == fio_world::Kind::Monster);
     Sample {
         playing: session.is_some(),
         paused: paused && session.is_some(),

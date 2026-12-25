@@ -15,9 +15,9 @@ same `World`; the renderer reads tables published from it. There is no export
 or bake step, and no separate "game" representation.
 
 ```
-          fio-format (load/save/.fiopak)          fio-plugin
-                     │                                 │
-                     ▼                                 ▼
+          fio-format (load/save/.fiopak)
+                     │
+                     ▼
 fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (UI, undo)
                      │  ▲
            publish   │  │ simulate (fixed tick)
@@ -40,7 +40,6 @@ fio-geometry ──► fio-world  ◄──── edit ──── fio-editor (
 | `fio-world` | The live world: brush store + entity store as SoA tables, stable ids, change journal, spatial grid, render/entity table publication | `engine/render_table.py`, `engine/entity_table.py`, `engine/change_journal.py`, `engine/spatial*.py`, `editor/things.py` |
 | `fio-physics` | Player movement (Quake-2 rules), brush collision, rigid bodies | `engine/player.py`, `engine/physics/*` |
 | `fio-sim` | Fixed-timestep logic thread: movers, doors, monsters, triggers, portals, session | `engine/logic_*.py`, `engine/mover_table.py`, `engine/monster_*.py` |
-| `fio-plugin` | Plugin host and API (scaffolding; world streaming is not a plugin, see below) | `plugins/api.py`, `plugins/manager.py` |
 | `fio-render` | Renderer contract + Classic and Advanced (Python's HD_High) | `engine/renderer/**` |
 | `fio-editor` | Editor model, GPU/UI-free: selection, undo/redo, grid, gestures, placement, clipboard, save — all through the one `World` | `editor/editor_state.py`, `editor/main_window.py`, `editor/view_2d.py`, `editor/placement.py`, `editor/component_edit.py` |
 | `fio-app` | Desktop editor (egui UI, wgpu views, Play in place) and player; Android planned | `main.py`, `editor/`, `player/` |
@@ -339,7 +338,7 @@ nothing in Classic shows them.
 ## World streaming is core; BigWorld is the switch
 
 In Python, world streaming is the shipped `bigworld` plugin. In Rust it is
-part of the engine: there is no plugin host for it and no `fio-plugin` seam.
+part of the engine: Fio 4 has no plugins (owner, 2026-12-25).
 
 * **The switch.** A map streams when it contains a `BigWorld` entity
   (type `bigworld`) whose `enabled` field is set; its fields

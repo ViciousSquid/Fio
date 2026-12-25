@@ -30,13 +30,20 @@ fn s(v: &Value) -> &str {
 }
 /// What came to the assets after the recording.
 fn newer(path: &str) -> bool {
-    let folders = ["assets/textures/1970s", "assets/textures/books", "assets/models/1970s"];
+    let folders = [
+        "assets/textures/1970s",
+        "assets/textures/books",
+        "assets/models/1970s",
+    ];
     let files = ["assets/models/book.obj", "assets/models/tidy_object.obj"];
     files.contains(&path)
-        || folders.iter().any(|f| path == *f || path.starts_with(&format!("{f}/")))
+        || folders
+            .iter()
+            .any(|f| path == *f || path.starts_with(&format!("{f}/")))
 }
 fn arr_has(want: &[Value], path: &str) -> bool {
-    want.iter().any(|w| w.get("path").and_then(Value::as_str) == Some(path))
+    want.iter()
+        .any(|w| w.get("path").and_then(Value::as_str) == Some(path))
 }
 fn u(v: &Value) -> u32 {
     v.as_i64().unwrap() as u32

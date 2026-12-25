@@ -154,7 +154,9 @@ impl ClassFacts {
         }
         // `editor_sprite_path` class attributes: ReflectionProbe
         // (editor/things.py).
-        let editor_sprite_path = info.is_a("ReflectionProbe").then(|| "assets/sprites/reflection_probe.png".into());
+        let editor_sprite_path = info
+            .is_a("ReflectionProbe")
+            .then(|| "assets/sprites/reflection_probe.png".into());
         ClassFacts {
             name: info.name().into(),
             isa: bits,
