@@ -171,7 +171,9 @@ fn away(
     level: Option<(f64, f64)>,
 ) -> f64 {
     let (lo, hi) = match reach_of(row) {
-        Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) => (lo.map(f64::from), hi.map(f64::from)),
+        Reach::Box(lo, hi) | Reach::Turned(lo, hi, _) | Reach::Cone(lo, hi, _) => {
+            (lo.map(f64::from), hi.map(f64::from))
+        }
         Reach::Everywhere => return 0.0,
         Reach::Nowhere => return f64::INFINITY,
     };

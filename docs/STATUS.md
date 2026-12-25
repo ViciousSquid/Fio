@@ -3679,6 +3679,29 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   shadow baked into the surfaces, which would stand in for those taps, has 8 % of a Classic frame to win here and 10 % of an
   Advanced one. Making a lamp's map afresh, which a bake of it would cost once: all eight lamps' six faces every frame are 109
   ms a frame against 22 (`FIO_SHADOW_WHOLE=1 FIO_SHADOW_REDRAW=1`), some 11 ms a lamp.
+* **A Spotlight is listed in the grid's cells by its cone** (`lightgrid.rs`, `Reach::Cone`, `Shape::cone`), not by the ball round
+  it: beside its cone `spot_lit` is exactly zero, and every cell within its radius listed it, so a fragment read its row and worked
+  its cone out to add nothing. The cells are found by halving blocks of them until a block is clear of the cone or wholly in it; a
+  cell at the grid's edge is also all that lies beyond it, as far as the lamp reaches. The office's 26 Spotlights: 116,443 listings
+  in 18,432 cells by their balls, 39,256 by their cones (in Play on the Mac). The picture is the same to the byte (Classic, three
+  views; Advanced, one). On the Mac, median of 60 frames, three turns: Classic 19.7, 20.1, 20.3 ms by balls and 16.5, 17.1, 17.3
+  by cones; Advanced 82.6, 83.2, 84.3 and 69.3, 69.9, 70.9. A grid costs more to make (1.0 ms against 0.15 on the Mac), so each
+  Spotlight's cells are remembered from one grid to the next (`Memory`) while it and the grid's cells stand: a lamp that moves has
+  the grid made again in 0.09 ms. `FIO_LIGHT_GRID=round` bins them as before; `FIO_LIGHT_GRID_TELL=1` says what a grid lists.
+* **What the lights cost after that** (`FIO_LIGHT_GRID=none`: no cell lists a light, so no light is walked and no shadow read):
+  Classic 12.2, 12.4, 12.5 ms against 16.5, 17.1, 17.3, so the lamps and their shadows are 28 % of a Classic frame (39 % by
+  balls); Advanced 45.0, 45.5, 45.8 against 69.3, 69.9, 70.9, 35 %. The rest is what a pixel costs with no lamp on it.
+* **Advanced was made three times as slow by `46dff9da`** (found by building eight commits on the Mac and timing a frame of each
+  in turn, three turns, the office's start): its parent `b6b5578f` 41.7, 43.5, 39.7 ms and `46dff9da` 127.1, 124.7, 119.5;
+  `18ed9e99`, which has not got it, 37.4, 36.0, 37.0 and the merge that brings it in, `385dfb8a`, 94.9, 94.7, 92.2. Classic is
+  the same on both sides (27.2 and 26.8). Of that commit only the relief's finer following (`fio_parallax`, `hd_surface`) and
+  the light table's ranking touch a frame, and this map has no astroturf, so no surface asks for more than 20 steps. Which line
+  is not found: with the loop's bound put back from 130 to 20 the software renderer here draws a frame in the same time, so it
+  is not surfaces running the loop out. Not fixed.
+* **The head is uneven after `0f48a0a5`** (same run): Classic's quickest frame is 12.8 ms but its median 36.2 at `fc16057c`
+  against 14.3 and 22.3 at `0f48a0a5` (one turn); Advanced 65.7 and 104.5 against 71.5 and 92.9 (three turns). Between them
+  are the cable's dragging and far suns, frosted glass twice, and the Spotlights' cones, which on `0f48a0a5` alone measured
+  16.5 with a 95th of 18.1. Not told apart.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
