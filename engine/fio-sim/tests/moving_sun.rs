@@ -1,6 +1,6 @@
 //! A sky cycle that moves the sun (`hd_sun_azimuth`, `hd_sun_elevation` in
 //! its keyframes): evenly, the short way round, in steps too small to see,
-//! and with it the lamps that stand in for it (`sun_aim`).
+//! and with it the lamps that stand in for it (`follows_sun`).
 
 use fio_json::{Map, Value};
 use fio_sim::sky_cycle::{self as sc, SkyCycleRuntime};
@@ -86,14 +86,14 @@ fn it_goes_the_short_way_past_north() {
     assert_eq!(over(90.0, 270.0), [135.0, 180.0, 225.0]);
 }
 
-/// Classic's sun is a lamp far off: with `sun_aim` it goes round what it
+/// Classic's sun is a lamp far off: with `follows_sun` it goes round what it
 /// shines at as the sun does, seldom, and Stop has it back.
 #[test]
 fn a_lamp_goes_with_the_sun() {
     let lamp = r#"{"type": "light", "pos": [-3863, 2891, 789], "properties": {"name": "Sun",
         "intensity": 9, "spot_enabled": true, "spot_yaw": 345.28, "spot_pitch": -42.62,
-        "sun_aim": [-824, 0, 1587]}}"#;
-    let still = lamp.replace(r#""sun_aim": [-824, 0, 1587]"#, r#""x": 0"#);
+        "follows_sun": true, "sun_aim": [-824, 0, 1587]}}"#;
+    let still = lamp.replace(r#""follows_sun": true"#, r#""follows_sun": false"#);
     let mut w = world(ACROSS, &[lamp, &still]);
     let (was, props) = (w.things.pos[1], w.things.props[1].clone());
     let aim = fio_math::DVec3::new(-824.0, 0.0, 1587.0);
@@ -129,7 +129,7 @@ fn a_lamp_goes_with_the_sun() {
         assert!(way.dot((aim - at).normalize_or_zero()) > 1.0 - 1e-9);
     }
     assert!((300..=600).contains(&puts), "{puts} times in a minute");
-    assert_eq!(w.things.pos[2], was, "one without `sun_aim` stays");
+    assert_eq!(w.things.pos[2], was, "one that does not follow it stays");
     log.restore(&mut w, fio_sim::writes::StopPolicy::RestoreAuthored);
     assert_eq!((w.things.pos[1], &w.things.props[1]), (was, &props));
 }

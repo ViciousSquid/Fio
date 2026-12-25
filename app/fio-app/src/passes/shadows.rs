@@ -141,6 +141,22 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
+/// The most memory the lamps' maps may take. Every slot is as wide as the
+/// widest lamp asks for, so that one of 4096 makes each of its neighbours
+/// 400 MB; many drivers make no texture over 2 GB.
+const MOST: u64 = 2 << 30;
+
+/// The width of `slots` maps where `size` is asked for: the same, or by
+/// quarters less until they fit in [`MOST`]. Shadows get softer, never fewer.
+fn fitting(size: u32, slots: u32) -> u32 {
+    let bytes = |s: u32| u64::from(s) * u64::from(s) * 4 * 6 * u64::from(slots);
+    let mut s = size;
+    while bytes(s) > MOST && s > 256 {
+        s = s / 4 * 3;
+    }
+    s
+}
+
 fn depth_array(
     device: &wgpu::Device,
     size: u32,
@@ -476,7 +492,11 @@ impl Shadows {
         if size <= self.array_size && slots <= self.array_slots {
             return false;
         }
-        let (size, slots) = (size.max(self.array_size), slots.max(self.array_slots));
+        let slots = slots.max(self.array_slots);
+        let size = fitting(size.max(self.array_size), slots);
+        if (size, slots) == (self.array_size, self.array_slots) {
+            return false;
+        }
         let (array, layers, sample_view) = depth_array(&self.device, size, slots);
         (self.array, self.layers, self.sample_view) = (array, layers, sample_view);
         (self.array_size, self.array_slots) = (size, slots);
@@ -1030,3 +1050,20 @@ const DEPTH_PICTURE_SHADER: &str = r#"
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    /// One lamp of 4096 among eight has the maps drawn narrower, not at all
+    /// beyond what a driver makes in one texture; fewer keep their size.
+    #[test]
+    fn the_maps_fit_in_one_texture() {
+        use super::{fitting, MOST};
+        assert_eq!(fitting(4096, 5), 4096);
+        assert_eq!(fitting(4096, 6), 3072);
+        assert_eq!(fitting(2048, 8), 2048);
+        for slots in 1..=64 {
+            let s = u64::from(fitting(8192, slots));
+            assert!(s * s * 24 * u64::from(slots) <= MOST);
+        }
+    }
+}

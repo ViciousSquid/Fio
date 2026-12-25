@@ -46,8 +46,10 @@ pub const SUN_STEP: f64 = 0.1;
 /// How far the sun goes before the lamps that stand in for it follow
 /// ([`SUN_AIM`]), in degrees: each step has their shadows drawn again.
 pub const LAMP_STEP: f64 = 0.2;
-/// A Light's `[x, y, z]` that a sky cycle's sun shines it at: it stands as
-/// far from there as it was placed, on the sun's side, and faces it.
+/// Whether a Light stands in for a sky cycle's sun.
+pub const FOLLOWS_SUN: &str = "follows_sun";
+/// The `[x, y, z]` such a Light shines at: it stands as far from there as it
+/// was placed, on the sun's side, and faces it.
 pub const SUN_AIM: &str = "sun_aim";
 
 /// `EASES`.
@@ -854,7 +856,7 @@ struct DrivenLight {
     intensity: f64,
 }
 
-/// A lamp that stands in for the sun ([`SUN_AIM`]): Classic has no other.
+/// A lamp that stands in for the sun ([`FOLLOWS_SUN`]): Classic has no other.
 #[derive(Clone, Debug)]
 struct SunLamp {
     thing: Handle,
@@ -1023,7 +1025,11 @@ impl SkyCycleRuntime {
             if !matches!(&*t.kind[r], "light" | "lightvolume") {
                 continue;
             }
-            let aim = t.props[r].get(SUN_AIM).and_then(hd_sky::first_three);
+            let follows = t.props[r].get(FOLLOWS_SUN).is_some_and(Value::truthy);
+            let aim = follows.then(|| {
+                let aim = t.props[r].get(SUN_AIM).and_then(hd_sky::first_three);
+                aim.unwrap_or_default()
+            });
             if let Some(aim) = aim.filter(|a| a.iter().all(|v| v.is_finite())) {
                 self.sun_lamps.push(SunLamp {
                     thing: t.handle(r),

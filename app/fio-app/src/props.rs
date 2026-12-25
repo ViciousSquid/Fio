@@ -300,6 +300,8 @@ pub fn skipped(class: Class, key: &str) -> bool {
                 "spot_yaw",
                 "spot_pitch",
                 "spot_angle",
+                "follows_sun",
+                "sun_aim",
             ]) =>
         {
             return true

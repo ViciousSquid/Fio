@@ -316,7 +316,7 @@ const PLAIN_BRUSH_KEYS: [&str; 31] = [
 
 /// Keys that keep a light or a monster here when they say anything: what
 /// moves it, groups it or makes it more than one of its kind.
-const THING_STAYS: [&str; 12] = [
+const THING_STAYS: [&str; 13] = [
     "model_path",
     "parent",
     "parent_mover",
@@ -327,6 +327,7 @@ const THING_STAYS: [&str; 12] = [
     "bw_persistent",
     "cookie_enabled",
     "spot_enabled",
+    "follows_sun",
     "_cutscene_temporary",
     "io_connections",
 ];

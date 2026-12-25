@@ -2529,6 +2529,22 @@ pub const LIGHT: &[Field] = &[
         45.0,
         "How wide the cone is, from edge to edge.",
     ),
+    Field::Check {
+        key: "follows_sun",
+        label: "Follows the sun",
+        default: false,
+        invert: false,
+        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it.",
+    },
+    Field::When {
+        cond: Cond::On("follows_sun", false),
+        fields: &[Field::Vec3Tip {
+            key: "sun_aim",
+            label: "Shines at",
+            default: [0.0, 0.0, 0.0],
+            tip: "The point the light goes round and shines at, in the world.",
+        }],
+    },
     Field::AttachMover,
     Field::FollowPath,
     Field::Rows(TEXTURE_ROWS),

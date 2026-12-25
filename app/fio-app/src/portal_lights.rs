@@ -401,7 +401,10 @@ impl PortalLights {
         }
         // Those whose portal is gone, or gives none any more.
         for l in was {
-            changed |= table.set(l.slot, None);
+            // (Its slot may be another thing's by now, and that a lamp.)
+            if table.get(l.slot).is_some_and(|l| is_portal(&l.row)) {
+                changed |= table.set(l.slot, None);
+            }
         }
         if rims != self.rims {
             self.rims = rims;
@@ -530,6 +533,24 @@ mod tests {
         p.sync(&frame(&rows, 2, &[], &[], 2.0), &mut table);
         assert!(p.lit.is_empty());
         assert_eq!(table.len(), 1, "the lamp alone");
+    }
+
+    /// A thing made in the slot of a portal that is gone keeps its light.
+    #[test]
+    fn the_slot_of_a_portal_that_is_gone_may_be_a_lamps() {
+        let (rows, mut table) = pair();
+        let mut p = PortalLights::default();
+        p.sync(&frame(&rows, 1, &[0], &[(0, 1)], 1.0), &mut table);
+        assert!(is_portal(&table.get(3).unwrap().row));
+        let lamp = table.get(9).unwrap().row;
+        table.set(3, Some((lamp, None, true)));
+        p.sync(&frame(&[], 2, &[], &[], 1.1), &mut table);
+        assert_eq!(table.get(3).map(|l| l.row), Some(lamp));
+        assert!(p.lit.is_empty() && p.rims.is_empty());
+        // And one whose slot nobody has taken is dark.
+        p.sync(&frame(&rows, 3, &[0], &[(0, 1)], 2.0), &mut table);
+        p.sync(&frame(&[], 4, &[], &[], 2.1), &mut table);
+        assert!(table.get(3).is_none());
     }
 
     #[test]

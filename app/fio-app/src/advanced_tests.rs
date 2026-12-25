@@ -525,13 +525,17 @@ fn the_shadows_go_with_the_sun() {
     g.hd_set.wait = true;
     g.set_renderer(Renderer::Advanced);
     g.finish_advanced(true);
-    assert_eq!(g.renderer(), Renderer::Advanced);
+    a.renderer = Renderer::Advanced;
+    // (Advanced's own settings are read with its first picture.)
+    picture(&mut a);
     let at = |a: &mut crate::App, azimuth: f64| {
         let still = |scene: &fio_app::scene::Scene| crate::frame_camera(scene).0;
         a.sync_scene();
         sun_from(a, azimuth);
         let p = picture_from(a, still);
-        let sun = a.gfx.as_ref().unwrap().shadows.sun.as_ref().unwrap();
+        let g = a.gfx.as_ref().unwrap();
+        assert_eq!(g.renderer(), Renderer::Advanced);
+        let sun = g.shadows.sun.as_ref().unwrap();
         let (lo, hi) = sun.frame_box.unwrap();
         let (low, high) = (lo.map(|v| v - 64.0), hi.map(|v| v + 64.0));
         let size = sun.want().unwrap().size;
