@@ -1,0 +1,43 @@
+[1m[92m   Compiling[0m fio-logic v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-logic)
+[1m[92m   Compiling[0m fio-entities v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-entities)
+[1m[92m   Compiling[0m fio-world v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-world)
+[1m[92m   Compiling[0m fio-physics v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-physics)
+[1m[92m   Compiling[0m fio-nav v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-nav)
+[1m[92m   Compiling[0m fio-ai v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-ai)
+[1m[92m   Compiling[0m fio-editor v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/editor/fio-editor)
+[1m[92m   Compiling[0m fio-sim v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/engine/fio-sim)
+[1m[92m   Compiling[0m fio-app v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/app/fio-app)
+[1m[92m   Compiling[0m fio-diff v0.1.0 (/Users/rufus/actions-runner/_work/Fio/Fio/tests/fio-diff)
+[1m[92m    Finished[0m `test` profile [unoptimized] target(s) in 19.17s
+[1m[92m     Running[0m unittests src/main.rs (/Users/rufus/actions-runner/_work/Fio/rust/pictures/debug/deps/fio_app-8d983a38d275b0bb)
+
+running 25 tests
+test figures_tests::a_closed_monitor_asks_for_nothing ... ok
+test figures_tests::a_mirrors_picture_counts_but_its_brushes_do_not ... ok
+test figures_tests::lights_shadows_and_things_are_those_counted_by_hand ... ok
+test figures_tests::the_card_is_asked_and_not_waited_for ... ok
+test figures_tests::the_figures_are_those_counted_by_hand ... ok
+test figures_tests::the_suns_shadows_are_counted_where_they_show ... ok
+test gfx::advanced::picture_shadow_tests::a_grating_lets_the_light_through_its_holes ... ok
+test gfx::advanced::tests::a_card_without_its_needs_is_not_given_advanced ... ok
+test gfx::advanced::tests::a_device_is_asked_for_no_more_than_there_is ... ok
+test gfx::advanced::tests::a_switch_draws_what_a_start_does ... ok
+test gfx::advanced::tests::advanced_draws_on_a_card_that_just_meets_its_needs ... ok
+test gfx::advanced::tests::classic_draws_on_small_cards ... ok
+test gfx::advanced::tests::classic_goes_on_on_a_card_that_was_lost ... ok
+test gfx::advanced::tests::classic_goes_on_without_a_feature ... ok
+test gfx::advanced::tests::classic_goes_on_without_a_limit ... ok
+test gfx::advanced::tests::classic_goes_on_without_a_pipeline ... ok
+test gfx::advanced::tests::classic_goes_on_without_a_shader ... ok
+test gfx::advanced::tests::classic_goes_on_without_memory ... ok
+test gfx::advanced::tests::nothing_of_advanced_is_made_before_it_is_picked ... ok
+test gfx::advanced::tests::the_first_switch_to_advanced_timed ... ignored, a measurement
+test gfx::gui_gfx_test::the_gui_pass_draws_a_screen_with_its_hover_and_cursor ... ok
+test hd_env::radiosity_tests::a_sky_cycle_does_not_remake_it ... ok
+test hd_env::radiosity_tests::off_the_texels_are_the_lights ... ok
+test hd_env::radiosity_tests::off_there_is_nothing_of_it_and_on_it_is_made_once ... ok
+test hd_env::radiosity_tests::volume_cost ... ignored
+
+test result: ok. 23 passed; 0 failed; 2 ignored; 0 measured; 338 filtered out; finished in 31.69s
+
+exit 0

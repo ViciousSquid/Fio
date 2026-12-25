@@ -1,0 +1,24 @@
+fio-app: map /Users/rufus/actions-runner/_work/Fio/Fio/work/maps/Simple_Map_Test_Extended.json: 82 brushes (77 drawn), 14 things, 924 triangles
+fio-app: player spawn: tick 0 pos (-256.00, 142.00, 784.00) feet 92.00 vel (0.00, 0.00, 0.00) on_ground false ducked false in_water false penetration 0.0000
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack editor_tools.fiopak: 6 assets
+[Assets] User pack models_catwalks.fiopak: 6 assets
+[Assets] User pack models_office.fiopak: 27 assets
+[Assets] User pack models_plants.fiopak: 25 assets
+[Assets] User pack models_railings.fiopak: 4 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Assets] User pack theme_1970s.fiopak: 1119 assets
+[Audio] output open at 44100 Hz
+fio-app: Apple silicon, 10 cores, Apple M5: not low power (Apple silicon, high-performance processor). Textures may take 8 GB (automatic): integrated graphics, 24 GB memory
+fio-app: readback 2560x1600: 8087 unique colours, 96.2% pixels differ from corner pixel
+fio-app: player final: tick 8 pos (-256.00, 134.00, 784.00) feet 84.00 vel (0.00, -106.67, 0.00) on_ground false ducked false in_water false penetration 0.0000
+fio-app: 6 ticks ran on the simulation thread
+fio-app: 3D view written to /Users/rufus/actions-runner/_work/_temp/out/cutsame_after_Simple_Map_Test_Extended_classic.ppm
+fio-app: last 3D view: 1 render passes, 5 draws, 0 colour copies, 0 depth copies, 0 hooks
+fio-app: buffer uploads a frame, 3 frames (median / mean / most), writes 8 / 8.0 / 8, bytes 1136 / 1136.0 / 1136, copies 8 / 8.0 / 8, batches 1 / 1.0 / 1, on their own 0 / 0.0 / 0
+fio-app: textures: 274.0 MB used, 310.8 allocated, 0 of 282 shrunk, 274.0 at their own sizes; material maps: 0.0 used, 0.0 allocated, 0 shrunk
+fio-app: rendered 8 frames, exiting
