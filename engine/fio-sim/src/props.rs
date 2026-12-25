@@ -310,6 +310,8 @@ pub struct PropPhysics {
     pub things: Vec<Handle>,
     /// Row -> brush, for the brushes made `prop_physics` (`body._brush`).
     pub brushes: Vec<Option<Handle>>,
+    /// The rows of those, in order: what looks for one goes over no others.
+    pub brush_rows: Vec<u32>,
     /// Their poses as published (`Soma.runtime_entries` for brushes).
     pub brush_poses: crate::brush_bodies::BrushPoses,
     /// Scratch for [`Soma::take_brush_poses`].
@@ -475,6 +477,7 @@ impl PropPhysics {
                 );
                 let row = p.soma.register(&desc);
                 p.soma.mark_brush(row);
+                p.brush_rows.push(p.things.len() as u32);
                 p.things.push(NO_THING);
                 p.brushes.push(Some(h));
                 p.written.push((None, None));
@@ -1151,6 +1154,9 @@ impl PropPhysics {
                 self.put(self.things[row], Place::Row(row as u32));
             }
         }
+        let rows = (0..self.brushes.len()).filter(|&r| self.brushes[r].is_some());
+        self.brush_rows.clear();
+        self.brush_rows.extend(rows.map(|r| r as u32));
     }
 
     /// Rows went from Soma: the columns beside its own follow. Then the
@@ -1169,11 +1175,13 @@ impl PropPhysics {
         self.things.iter().enumerate().all(row)
             && self.stowed.iter().enumerate().all(stowed)
             && filed <= self.things.len() + self.stowed.len()
+            && self.brush_rows.len() == self.brushes.iter().flatten().count()
     }
 
     /// The row of a brush made `prop_physics` (`body._brush == brush`).
     pub fn row_of_brush(&self, h: Handle) -> Option<usize> {
-        self.brushes.iter().position(|b| *b == Some(h))
+        let mut rows = self.brush_rows.iter().map(|&r| r as usize);
+        rows.find(|&r| self.brushes[r] == Some(h))
     }
 
     /// Whose doing it is what the body in `row` strikes: the player's who set
@@ -1537,6 +1545,7 @@ impl PropPhysics {
     fn clear_rows(&mut self) {
         self.things.clear();
         self.brushes.clear();
+        self.brush_rows.clear();
         self.written.clear();
         self.stowed.clear();
         self.place.clear();

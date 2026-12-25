@@ -164,7 +164,7 @@ impl PlaySession {
         };
         let away = |p: [f64; 3], b: &Bounds| {
             let gap = |k: usize| (b[k] - p[k]).max(p[k] - b[k + 3]).max(0.0);
-            (0..3).map(|k| gap(k).powi(2)).sum::<f64>()
+            (0..3).map(|k| fio_math::det::powi(gap(k), 2)).sum::<f64>()
         };
         // As far as a Big World is live, else as portals are drawn at all.
         let cells = self.streaming.as_ref().map(|s| &s.cells);

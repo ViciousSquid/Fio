@@ -490,16 +490,18 @@ fn sun_steps(cycle: &Cycle, a: usize, b: usize, t: f64, base: &Map) -> f64 {
     let along = at(a, az).zip(at(b, az)).map_or(0.0, |(a, b)| turn(a, b));
     let (e, f) = at(a, el).zip(at(b, el)).unwrap_or_default();
     // (A bearing is less of a way the higher the sun.)
-    let along = along * e.min(f).to_radians().cos();
-    let finer = (along.hypot(f - e) * BLEND_STEP / SUN_STEP).ceil().max(1.0);
+    let along = along * fio_math::det::cos(e.min(f).to_radians());
+    let finer = (fio_math::det::hypot(along, f - e) * BLEND_STEP / SUN_STEP)
+        .ceil()
+        .max(1.0);
     (t / BLEND_STEP * finer).round_ties_even() * BLEND_STEP / finer
 }
 
 /// The way toward the sun (0 is +Z, 90 is +X).
 fn toward(azimuth: f64, elevation: f64) -> [f64; 3] {
     let ((s, c), (up, level)) = (
-        azimuth.to_radians().sin_cos(),
-        elevation.clamp(1.0, 89.5).to_radians().sin_cos(),
+        fio_math::det::sin_cos(azimuth.to_radians()),
+        fio_math::det::sin_cos(elevation.clamp(1.0, 89.5).to_radians()),
     );
     [s * level, up, c * level]
 }
@@ -932,7 +934,7 @@ impl Default for SkyCycleRuntime {
 fn put_sun_lamp(lamp: &mut SunLamp, sun: [f64; 3], world: &mut World, writes: &mut WriteLog) {
     let near = |at: [f64; 3]| {
         let cos: f64 = (0..3).map(|i| at[i] * sun[i]).sum();
-        cos > LAMP_STEP.to_radians().cos()
+        cos > fio_math::det::cos(LAMP_STEP.to_radians())
     };
     if lamp.at.is_some_and(near) {
         return;
@@ -948,8 +950,8 @@ fn put_sun_lamp(lamp: &mut SunLamp, sun: [f64; 3], world: &mut World, writes: &m
     let at = std::array::from_fn(|i| lamp.aim[i] + sun[i] * lamp.away);
     writes.set_thing_pos(world, lamp.thing, DVec3::from_array(at), true);
     // (`spot_yaw`: 0 shines along +X, 90 along -Z.)
-    let yaw = sun[2].atan2(-sun[0]).to_degrees();
-    let pitch = -sun[1].clamp(-1.0, 1.0).asin().to_degrees();
+    let yaw = fio_math::det::atan2(sun[2], -sun[0]).to_degrees();
+    let pitch = -fio_math::det::asin(sun[1].clamp(-1.0, 1.0)).to_degrees();
     let keys = &["spot_yaw", "spot_pitch"];
     writes.write_keys(world, ObjectRef::Thing(lamp.thing), keys, true, |m| {
         m.insert("spot_yaw", Value::Float(yaw));

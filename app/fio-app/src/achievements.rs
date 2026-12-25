@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use egui::text::LayoutJob;
 use egui::{pos2, vec2, Align2, Color32, Painter, Rect, Stroke};
 use fio_json::{Map, Value};
 use fio_sim::goals::Achievement;
@@ -129,13 +130,27 @@ impl Cards {
             ),
             line(&a.name, Face::UiBold, 17.0, Color32::WHITE),
         ];
-        if !a.text.is_empty() {
-            lines.push(line(&a.text, Face::Ui, 11.0, Color32::from_gray(205)));
-        }
         let gap = 6.0;
+        let top = rect.top() + (rect.height() * 0.06).floor();
+        if !a.text.is_empty() {
+            let (font, grey) = (Font::pt(Face::Ui, 11.0).id(), Color32::from_gray(205));
+            let mut job = LayoutJob::simple(a.text.clone(), font, grey, most - 48.0);
+            let mut text = painter.layout_job(job.clone());
+            // (In a small view, as many of its rows as there is room for.)
+            let taken: f32 = lines.iter().map(|g| g.size().y + gap).sum::<f32>() + 28.0;
+            let room = rect.bottom() - 4.0 - top - taken;
+            if text.size().y > room {
+                let row = text.size().y / text.rows.len().max(1) as f32;
+                job.wrap.max_rows = (room / row).floor().max(0.0) as usize;
+                text = painter.layout_job(job);
+            }
+            if text.size().y <= room {
+                lines.push(text);
+            }
+        }
         let wide = lines.iter().map(|g| g.size().x).fold(200.0, f32::max) + 48.0;
         let high = lines.iter().map(|g| g.size().y + gap).sum::<f32>() - gap + 28.0;
-        let at = pos2(rect.center().x, rect.top() + (rect.height() * 0.06).floor());
+        let at = pos2(rect.center().x, top);
         let card = Align2::CENTER_TOP.anchor_size(at, vec2(wide, high));
         p.rect(
             card,

@@ -299,7 +299,7 @@ impl Sheet {
         let mut assets = fio_sim::assets::Assets::new(root);
         let mut out = Picture::new(ACROSS, DOWN, [255, 255, 255, 0]);
         for (i, name) in PICTURES.iter().enumerate() {
-            let read = assets.bytes(&format!("assets/ui/dice/{name}.png"));
+            let read = assets.bytes(&format!("assets/sprites/dice/{name}.png"));
             let Some(p) = read.and_then(|b| fio_sim::pictures::load(&b).ok()) else {
                 continue;
             };

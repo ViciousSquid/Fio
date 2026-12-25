@@ -1103,7 +1103,9 @@ impl Portals {
     ) -> usize {
         let (mut n, mut away) = (0, [0.0; MOST_FAR_SIDES]);
         for (a, b) in self.open_pairs().filter(|(a, _)| near(a.pos)) {
-            let d = (0..3).map(|k| (a.pos[k] - at[k]).powi(2)).sum::<f64>();
+            let d = (0..3)
+                .map(|k| fio_math::det::powi(a.pos[k] - at[k], 2))
+                .sum::<f64>();
             let place = away[..n].partition_point(|&v| v <= d);
             if place == MOST_FAR_SIDES {
                 continue;

@@ -9,7 +9,7 @@
 <img width="45" height="45" alt="LogicCamera" title="LogicCamera" src="https://github.com/user-attachments/assets/c1462757-f244-4df0-a6ab-fe2e1abf2b9b" />
 <img width="45" height="45" alt="Camera" title="Spawner" src="https://github.com/user-attachments/assets/ba2fec59-e3cb-421e-9632-9fa09e568323" />
 <img width="45" height="45" alt="LogicState" title="LogicState" src="https://github.com/user-attachments/assets/fec15fb9-afa8-4b7b-8bd2-b3bf3e7e723f" />
-<img width="45" height="45" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/assets/sprites/logic_dice.png" />
+<img width="45" height="45" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_dice.png" />
 
 **Logic entities** are Things with no presence in the game world. They exist only as nodes in the [I/O system](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System): they receive inputs, hold a little state, and fire outputs. None of them is evaluated per frame except the timer's countdown; everything else happens because a connection delivered an input.
 
@@ -172,7 +172,7 @@ Typed key/value state shared by `store_name` across worlds, with arithmetic, com
 
 ------------------------------------------------
 
-## <img width="45" height="45" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/assets/sprites/logic_dice.png" /> LogicDice
+## <img width="45" height="45" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_dice.png" /> LogicDice
 
 *New in 4.0.* Rolls dice (`2d6+3`), gives random numbers and works out odds; its outputs answer with the result, and the dice can be seen falling. Full reference: **[LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice)**.
 

@@ -201,8 +201,8 @@ pub fn spawn(start: &Start) -> Player {
 /// `eye`, drawn as behind the portals of `w` though it is not through them
 /// yet, where it is.
 fn eye_before(eye: &Eye, w: &crate::portals::Passage) -> Eye {
-    let (sa, ca) = eye.angle.sin_cos();
-    let (sp, cp) = eye.pitch.sin_cos();
+    let (sa, ca) = fio_math::det::sin_cos(eye.angle);
+    let (sp, cp) = fio_math::det::sin_cos(eye.pitch);
     let ahead = w.direction_back([sa * cp, sp, ca * cp]);
     // (A pair that turns the view over: its up too.)
     let up = match eye.basis {
@@ -214,8 +214,8 @@ fn eye_before(eye: &Eye, w: &crate::portals::Passage) -> Eye {
     let level = eye.basis.is_none() && w.direction_back([0.0, 1.0, 0.0])[1] > 0.9999;
     Eye {
         pos: w.back(eye.pos),
-        angle: ahead[0].atan2(ahead[2]),
-        pitch: ahead[1].clamp(-1.0, 1.0).asin(),
+        angle: fio_math::det::atan2(ahead[0], ahead[2]),
+        pitch: fio_math::det::asin(ahead[1].clamp(-1.0, 1.0)),
         basis: (!level).then_some([ahead, up]),
     }
 }

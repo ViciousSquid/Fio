@@ -1,6 +1,6 @@
 > Applies to Fio 4.0.
 
-<img width="50" height="50" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/assets/sprites/logic_dice.png" />
+<img width="50" height="50" alt="LogicDice" title="LogicDice" src="https://raw.githubusercontent.com/ViciousSquid/Fio/4.0-RUST-REWRITE/wiki/images/logic_dice.png" />
 
 # LogicDice
 
@@ -11,7 +11,7 @@ The dice themselves are part of the engine, so the same rolls can be made from t
 | | |
 | :--- | :--- |
 | `type` in the map | `logic_dice` |
-| Editor icon | `assets/sprites/logic_dice.png` |
+| Editor icon | `assets/sprites/logic_dice.png`, in `assets/DiceRoll.fiopak` |
 | Place it | 2D view right-click → Logic Entities → **LogicDice** |
 
 ![Every kind of die, as Fio draws them](images/dice.png)

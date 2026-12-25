@@ -1499,11 +1499,7 @@ impl Pickups {
         let q = cx.carry_pos(o)?;
         let d = [q[0] - eye[0], q[1] - eye[1], q[2] - eye[2]];
         let distance = length(d);
-        let reach = match p.get("carry_reach") {
-            None => DEFAULT_CARRY_REACH,
-            Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
-        };
-        if distance < 0.001 || distance > reach {
+        if distance < 0.001 || distance > carry_reach(p) {
             return None;
         }
         if dot(forward, [d[0] / distance, d[1] / distance, d[2] / distance]) < 0.86 {
@@ -1524,11 +1520,14 @@ impl Pickups {
         self.cells
             .within(eye[0], eye[2], self.max_reach, &mut found);
         let mut best: Option<(ObjectRef, f64)> = None;
-        let brushes = cx
-            .physics
-            .brushes
-            .iter()
-            .filter_map(|b| b.map(ObjectRef::Brush));
+        // (Those within reach: the rest are not looked at further.)
+        let brushes = cx.physics.brush_rows.iter().filter_map(|&row| {
+            let row = row as usize;
+            let o = ObjectRef::Brush(cx.physics.brushes[row]?);
+            let at = cx.physics.soma.origin[row];
+            let way = length([at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]]);
+            (way <= carry_reach(cx.settings(o)?)).then_some(o)
+        });
         for o in found.iter().map(|&h| ObjectRef::Thing(h)).chain(brushes) {
             // A frozen body is never carried (`prop_runtime.frozen`).
             if matches!(o, ObjectRef::Thing(h) if self.frozen.things.contains(&h)) {
@@ -2284,6 +2283,14 @@ fn activation_by_use(p: &Map, arms: &Arms) -> bool {
             .is_some_and(|pickup| pickup.by_use);
     }
     p.get("collect_activation").and_then(Value::as_str) == Some("use")
+}
+
+/// `carry_reach` of a Prop's or a physics brush's own.
+fn carry_reach(p: &Map) -> f64 {
+    match p.get("carry_reach") {
+        None => DEFAULT_CARRY_REACH,
+        Some(v) => py_float(v).unwrap_or(DEFAULT_CARRY_REACH),
+    }
 }
 
 /// `_too_heavy(properties)`, given `properties.get('mass')`.

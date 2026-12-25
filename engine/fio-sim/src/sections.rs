@@ -346,7 +346,8 @@ impl Sections {
     /// to who sees `reach` far: one that did goes on until it is a little
     /// farther.
     pub(crate) fn shows(&self, there: [f64; 3], away: f64, reach: f64) -> bool {
-        away <= reach * reach || (away <= (reach * 1.125).powi(2) && self.seen.contains(&there))
+        away <= reach * reach
+            || (away <= fio_math::det::powi(reach * 1.125, 2) && self.seen.contains(&there))
     }
 
     /// The players are somewhere else than they walked to (a saved game):

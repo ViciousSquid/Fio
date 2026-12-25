@@ -246,6 +246,17 @@ ccf4c8cf assets/sprites/bluekey.png
 298cc1b8 assets/sprites/custom2.png
 d968901a assets/sprites/custom2HUD.png
 5d8cee0e assets/sprites/custom2_neon.png
+1d81f894 assets/sprites/dice/blank_d10.png
+673e5d36 assets/sprites/dice/blank_d12.png
+3621cb8d assets/sprites/dice/blank_d20.png
+7e72aa00 assets/sprites/dice/blank_d4.png
+c0d4f163 assets/sprites/dice/blank_d8.png
+f291c4c1 assets/sprites/dice/d6_1.png
+a64fa258 assets/sprites/dice/d6_2.png
+98d31867 assets/sprites/dice/d6_3.png
+3eebdf69 assets/sprites/dice/d6_4.png
+477d84ca assets/sprites/dice/d6_5.png
+521f01b4 assets/sprites/dice/d6_6.png
 7bd2a8ef assets/sprites/explode.png
 3c869ddc assets/sprites/fire.png
 f8ffcaac assets/sprites/glasses/cateye_pink.png
@@ -274,6 +285,7 @@ ed7571ef assets/sprites/light.png
 a5b84a11 assets/sprites/logic_and.png
 58236575 assets/sprites/logic_camera.png
 e7a5dc24 assets/sprites/logic_command.png
+8ae4f9ab assets/sprites/logic_dice.png
 b9fb8c1a assets/sprites/logic_nand.png
 ac58c0bc assets/sprites/logic_nor.png
 e2e0375e assets/sprites/logic_not.png
@@ -1165,6 +1177,10 @@ f2abb381 assets/textures/acoustic_black_m.webp
 faf8a2ea assets/textures/anodised_black.png
 40c3d88e assets/textures/anodised_black_m.webp
 7375cc2e assets/textures/anodised_black_n.webp
+285960b6 assets/textures/astroturf.mat.json
+62df18e0 assets/textures/astroturf.png
+b42b32a8 assets/textures/astroturf_m.webp
+09bc6b6a assets/textures/astroturf_n.webp
 df04ef47 assets/textures/black.jpeg
 d5630d88 assets/textures/books/cover_01.png
 12cdcc68 assets/textures/books/cover_02.png
