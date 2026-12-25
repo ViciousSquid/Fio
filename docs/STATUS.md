@@ -3752,6 +3752,20 @@ screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new tur
   triangles the player's view draws 40,716; at 1,536 it would draw 37,029, at 1,024 28,368, at 512 16,131. A portal's view is
   a view of its own from an eye elsewhere (2,650 and 5,860 units off at the start), each some 300 triangles there. What a
   shorter distance or no portal views (`FIO_PORTAL_VIEWS=0`) save of a frame: above.
+* **A Spotlight's shadow map holds only what its cone reads** (`shadow_maps.rs` `ShadowLight::lit`, `lights`, `lit_rects`;
+  `passes/shadows.rs` `draw_maps`; owner 2026-12-25: "cone confined shadow maps"). Beside its cone a Spotlight sends no light,
+  and since `858eae2b` its shadow is not looked up there, so that part of its map is read by nothing; yet every face was drawn
+  with every caster within its radius. Now:
+  * of a face, only the part the cone falls on is drawn (found by looking at the face as 48 squares a side), and a face it
+    does not fall on never is;
+  * only the brushes and models in the cone are held, so one that moves beside it draws nothing again;
+  * the cone is taken wider than the lamp lights by what the widest filter's taps reach (8 softness texels) and a degree.
+  A lamp that is no Spotlight (or one over 166 degrees across, a cookie's, a portal's, a light volume's) is as before.
+  All eight shadowed lamps at the office's start are Spotlights, two of 14 degrees. Making their eight maps: 3,105,688
+  triangles, 8,857 models and 191 million texels before; 207,506, 2,336 and 10.2 million now. The picture is the same to the
+  byte (Classic, three views; Advanced, one). Every map drawn again every frame in Play (`FIO_SHADOW_REDRAW=1`) on the
+  software renderer here: a frame's median 11,159 ms before, 3,965 now. Not yet timed on the Mac. `FIO_SHADOW_CONES=0` draws
+  them all round as before. Test: `a_spotlights_map_is_kept_where_its_cone_reads_it`.
 * **Leaving no pixel out** (`FIO_NO_DISCARD=1`, a measurement: holes are drawn black): Classic 24.4 ms against 22.0, three turns.
   A pass of depth alone before the picture has at most that tenth to win on this chip.
 * `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second

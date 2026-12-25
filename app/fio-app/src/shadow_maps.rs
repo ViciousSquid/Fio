@@ -43,6 +43,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::cells::Cells;
+use crate::lightgrid::Cone;
 use fio_world::change_log::ChangeLog;
 
 /// `shaders.MAX_SHADOW_LIGHTS`.
@@ -299,12 +300,119 @@ pub struct ShadowLight {
     /// Only what stands before this plane casts a shadow in it
     /// (`portal_lights::plane`); none ([`ALL_OF_IT`]): all does.
     pub plane: [f32; 4],
+    /// A Spotlight's cone (`lightgrid::spot_cone`): beside it the lamp sends
+    /// no light, so its shadow is not looked up there and its map need hold
+    /// nothing there ([`ShadowLight::lit`]).
+    pub cone: Option<Cone>,
 }
 
 /// The plane everything stands before.
 pub const ALL_OF_IT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
+/// The squares a side a face is looked at as, to find what of it a
+/// Spotlight's cone falls on ([`ShadowLight::lit_rects`]).
+pub const LIT_CELLS: usize = 48;
+
+/// The matrix that undoes `m` (rows), if any does.
+fn inverse(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let c = |a: usize, b: usize| {
+        let (r0, r1) = ((a + 1) % 3, (a + 2) % 3);
+        let (c0, c1) = ((b + 1) % 3, (b + 2) % 3);
+        m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
+    };
+    let det = m[0][0] * c(0, 0) + m[0][1] * c(0, 1) + m[0][2] * c(0, 2);
+    (det.abs() > 1e-12).then(|| std::array::from_fn(|i| std::array::from_fn(|j| c(j, i) / det)))
+}
+
+/// `FIO_SHADOW_CONES=0`: a Spotlight's map is drawn all round it, as it
+/// was, to hold a picture or a frame's time against (and with
+/// `FIO_SHADOW_WHOLE=1`, which is the maps as they first were).
+fn cones() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let is = |name: &str, v: &str| std::env::var(name).is_ok_and(|x| x.trim() == v);
+    *ON.get_or_init(|| !is("FIO_SHADOW_CONES", "0") && !is("FIO_SHADOW_WHOLE", "1"))
+}
+
 impl ShadowLight {
+    /// Where the map of a Spotlight is ever read, `size` texels wide: its
+    /// cone, and as far beside it as the widest filter's taps go (Classic's
+    /// are the root of three times `softness` texels off, twice over for the
+    /// rounding) and a degree more. None: all round it (no Spotlight, or one
+    /// too wide to gain by it).
+    pub fn lit(&self, size: u32) -> Option<Cone> {
+        let softness = match self.filter[0] > 0.0 {
+            true => self.filter[0],
+            false => SOFTNESS_DEFAULT,
+        };
+        let more = 8.0 * softness.max(1.0) / size.max(1) as f32 + 0.02;
+        self.cone.filter(|_| cones())?.wider(more)
+    }
+
+    /// Whether what is in `lo..hi` can throw a shadow that is ever seen:
+    /// some of the ball about it is in [`Self::lit`]. (What a lamp lights is
+    /// seen from the lamp past what shadows it, so that is in the cone too.)
+    pub fn lights(&self, lo: [f32; 3], hi: [f32; 3], size: u32) -> bool {
+        let Some(cone) = self.lit(size) else {
+            return true;
+        };
+        let half = [0, 1, 2].map(|k| (hi[k] - lo[k]) * 0.5);
+        let mid = [0, 1, 2].map(|k| lo[k] + half[k]);
+        let r = half.iter().map(|h| h * h).sum::<f32>().sqrt();
+        cone.out(mid) <= f64::from(r)
+    }
+
+    /// The part of each face of its map that is ever read, `[x0, y0, x1, y1]`
+    /// in texels of a map `size` wide (as [`face_rect`]): none of a face the
+    /// cone does not fall in. `None`: all of every face ([`Self::lit`]).
+    ///
+    /// Each face is looked at as [`LIT_CELLS`] squares a side: a square is
+    /// read if the way to its middle is in the cone, taken wider by what a
+    /// square is across.
+    pub fn lit_rects(&self, size: u32) -> Option<[Option<[u32; 4]>; 6]> {
+        let cone = self.lit(size)?;
+        const N: usize = LIT_CELLS;
+        let way = cone.way.map(f64::from);
+        // (A square's half diagonal on the face, which is no less than the
+        // angle it is seen under from the lamp.)
+        let angle =
+            f64::from(cone.sin).atan2(f64::from(cone.cos)) + std::f64::consts::SQRT_2 / N as f64;
+        let cos = angle.min(std::f64::consts::PI).cos();
+        let n = f64::from(size);
+        Some(std::array::from_fn(|face| {
+            // The face's matrix takes a way from the lamp to (x, y, w), and
+            // (x / w, y / w) is where on the face: undone, a place on the
+            // face is a way from the lamp.
+            let m = face_view_proj(self.pos, self.far(), face);
+            let row = |r: usize| [m[r], m[4 + r], m[8 + r]].map(f64::from);
+            let back = inverse([row(0), row(1), row(3)])?;
+            let (mut low, mut high) = ([N; 2], [0; 2]);
+            for j in 0..N {
+                for i in 0..N {
+                    let at = |k: usize| (k as f64 + 0.5) / N as f64 * 2.0 - 1.0;
+                    let (u, v) = (at(i), at(j));
+                    let d = [0, 1, 2].map(|a| back[a][0] * u + back[a][1] * v + back[a][2]);
+                    let long = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    let along = d[0] * way[0] + d[1] * way[1] + d[2] * way[2];
+                    if along >= cos * long {
+                        (low[0], high[0]) = (low[0].min(i), high[0].max(i + 1));
+                        (low[1], high[1]) = (low[1].min(j), high[1].max(j + 1));
+                    }
+                }
+            }
+            if low[0] >= high[0] {
+                return None;
+            }
+            // Clip space runs up, a map's rows down; two texels wider.
+            let edge = |k: usize, pad: f64| ((k as f64 / N as f64) * n + pad).clamp(0.0, n);
+            let (x0, x1) = (edge(low[0], -2.0).floor(), edge(high[0], 2.0).ceil());
+            let (y0, y1) = (
+                edge(N - high[1], -2.0).floor(),
+                edge(N - low[1], 2.0).ceil(),
+            );
+            Some([x0 as u32, y0 as u32, x1 as u32, y1 as u32])
+        }))
+    }
+
     /// `max(radius, 1)`: the map's far plane and the reach of its casters.
     pub fn far(&self) -> f32 {
         self.radius.max(1.0)
@@ -982,7 +1090,7 @@ impl CasterPool {
 /// change reaches).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
-    pub light: [u32; 8],
+    pub light: [u32; 12],
     pub size: u32,
     pub casters: Vec<(CasterKey, u64, [f32; 3], [f32; 3])>,
     /// How many of them are in the light's reach, and so cast a shadow in it:
@@ -990,16 +1098,21 @@ pub struct Drawn {
     pub shadows: u32,
 }
 
-/// The light's place, reach and plane, as a map is known by.
-fn light_key(l: &ShadowLight) -> [u32; 8] {
+/// The light's place, reach, plane and cone, as a map is known by.
+fn light_key(l: &ShadowLight) -> [u32; 12] {
     let ([x, y, z], [a, b, c, d]) = (l.pos, l.plane);
-    [x, y, z, l.radius, a, b, c, d].map(f32::to_bits)
+    let cone = l.cone.filter(|_| cones());
+    let [wx, wy, wz] = cone.map_or([0.0; 3], |c| c.way);
+    let cos = cone.map_or(-1.0, |c| c.cos);
+    [x, y, z, l.radius, a, b, c, d, wx, wy, wz, cos].map(f32::to_bits)
 }
 
 impl Drawn {
     /// What the map of `l` would be drawn from now.
     pub fn now(pool: &CasterPool, l: &ShadowLight, size: u32) -> Drawn {
-        let keys = pool.in_reach(l.pos.map(f64::from), l.far() as f64);
+        let mut keys = pool.in_reach(l.pos.map(f64::from), l.far() as f64);
+        // (Of a Spotlight's reach, what is in its cone.)
+        keys.retain(|k| (pool.entries.get(k)).is_some_and(|e| l.lights(e.lo, e.hi, size)));
         Drawn::of(pool, l, size, &keys)
     }
 
@@ -1030,7 +1143,8 @@ impl Drawn {
         for m in moved {
             let held = self.casters.binary_search_by_key(&m.key, |c| c.0);
             let now = pool.entries.get(&m.key);
-            let now = now.filter(|e| e.in_reach(at, l.far() as f64));
+            let size = self.size;
+            let now = now.filter(|e| e.in_reach(at, l.far() as f64) && l.lights(e.lo, e.hi, size));
             if let Ok(i) = held {
                 self.shadows -= u32::from(casts(self.casters[i].2, self.casters[i].3, l));
             }
@@ -1189,6 +1303,7 @@ mod tests {
             radius: 100.0,
             filter: [0.0; 3],
             plane: ALL_OF_IT,
+            cone: None,
         }
     }
 
@@ -1338,6 +1453,128 @@ mod tests {
 
     /// One whose picture is found to have holes goes over to those that throw
     /// their picture's shadow, and only its lights' faces are drawn again.
+    /// A Spotlight at `at` shining along `way`, `angle` degrees across.
+    fn spot(at: [f32; 3], radius: f32, way: [f32; 3], angle: f32) -> ShadowLight {
+        let long = way.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let mut row = [0.0f32; 16];
+        row[..3].copy_from_slice(&at);
+        row[3] = 1.0;
+        row[7] = radius;
+        row[11] = ((angle / 2.0).to_radians().cos() + 2.0) / 4.0;
+        for k in 0..3 {
+            row[12 + k] = way[k] / long;
+        }
+        let cone = crate::lightgrid::spot_cone(&row);
+        assert!(cone.is_some());
+        ShadowLight {
+            pos: at,
+            radius,
+            cone,
+            ..light(7, 0.0)
+        }
+    }
+
+    /// Whatever a Spotlight lights looks its shadow up within the part of
+    /// its map that is kept, its filter's taps too; what is beside its cone
+    /// is not held, and a narrow one keeps little of a face.
+    #[test]
+    fn a_spotlights_map_is_kept_where_its_cone_reads_it() {
+        let mut seed = 5u32;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let ways = [
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.3, -0.6, 0.7],
+            [-1.0, -1.0, -1.0],
+            [0.02, 0.01, -1.0],
+            [1.0, 1.0, 0.0],
+        ];
+        for way in ways {
+            for (angle, size) in [(14.0, 3072), (46.0, 1024), (90.0, 512), (150.0, 256)] {
+                let l = spot([40.0, 300.0, -70.0], 2000.0, way, angle);
+                let rects = l.lit_rects(size).expect("a cone");
+                let long = way.iter().map(|v| v * v).sum::<f32>().sqrt();
+                let edge = (angle / 2.0).to_radians().cos();
+                let mut read = [0; 6];
+                for _ in 0..4000 {
+                    // A point the lamp lights (`spot_lit` above zero) ...
+                    let wide = (angle / 2.0).to_radians().tan().min(4.0) * 1.1;
+                    let d = [0, 1, 2].map(|k| way[k] / long + (rnd() * 2.0 - 1.0) * wide);
+                    let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    let cos = (0..3).map(|k| d[k] * way[k] / long).sum::<f32>() / far;
+                    if cos <= edge || far < 1e-3 {
+                        continue;
+                    }
+                    // ... and where a tap of its filter may fall: beside it by
+                    // as much as Classic's furthest, a texel's width at one
+                    // unit times the softness, on the corners of a cube.
+                    let off = 2.0 / size as f32 * SOFTNESS_DEFAULT * far;
+                    let tap = [0, 1, 2].map(|k| d[k] + off * (rnd() * 2.0 - 1.0));
+                    let p = [0, 1, 2].map(|k| l.pos[k] + tap[k] * (800.0 / far));
+                    assert!(l.lights(p, p, size), "{way:?} {angle}: {p:?} not held");
+                    // The face it is read from, and where on it.
+                    let on = (0..6).find_map(|face| {
+                        let m = face_view_proj(l.pos, l.far(), face);
+                        let clip =
+                            |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+                        let w = clip(3);
+                        let (u, v) = (clip(0) / w, clip(1) / w);
+                        (w > 0.0 && u.abs() <= 1.0 && v.abs() <= 1.0).then_some((face, u, v))
+                    });
+                    let (face, u, v) = on.expect("a face");
+                    let n = size as f32;
+                    let (x, y) = ((u * 0.5 + 0.5) * n, (0.5 - v * 0.5) * n);
+                    let r = rects[face]
+                        .unwrap_or_else(|| panic!("{way:?} {angle}: face {face} not kept"));
+                    let kept = x >= r[0] as f32
+                        && x <= r[2] as f32
+                        && y >= r[1] as f32
+                        && y <= r[3] as f32;
+                    assert!(
+                        kept,
+                        "{way:?} {angle}: ({x}, {y}) of face {face} outside {r:?}"
+                    );
+                    read[face] += 1;
+                }
+                // A face kept is one that is read, or beside one that is.
+                let kept = rects.iter().filter(|r| r.is_some()).count();
+                assert!(read.iter().sum::<i32>() > 300, "{way:?} {angle}");
+                let area: u64 = rects
+                    .iter()
+                    .flatten()
+                    .map(|r| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1]))
+                    .sum();
+                let face = u64::from(size) * u64::from(size);
+                if angle == 14.0 {
+                    assert!(
+                        kept <= 3 && area * 8 < face,
+                        "{way:?}: {kept} faces, {area} of {face}"
+                    );
+                }
+                if angle == 46.0 {
+                    assert!(area < face * 2, "{way:?}: {area} of {face}");
+                }
+            }
+        }
+        // What is beside the cone is not held; a lamp that is no Spotlight
+        // holds all in its reach, and keeps every face whole.
+        let down = spot([0.0, 500.0, 0.0], 2000.0, [0.0, -1.0, 0.0], 30.0);
+        assert!(down.lights([-20.0, 0.0, -20.0], [20.0, 40.0, 20.0], 1024));
+        assert!(!down.lights([600.0, 0.0, 0.0], [640.0, 40.0, 40.0], 1024));
+        assert!(!down.lights([-20.0, 700.0, -20.0], [20.0, 740.0, 20.0], 1024));
+        let rects = down.lit_rects(1024).unwrap();
+        assert!(rects[3].is_some() && rects[2].is_none(), "{rects:?}");
+        let lamp = light(1, 0.0);
+        assert!(lamp.lights([600.0, 0.0, 0.0], [640.0, 40.0, 40.0], 1024));
+        assert_eq!(lamp.lit_rects(1024), None);
+        // The map is another's when the cone turns.
+        let turned = spot([0.0, 500.0, 0.0], 2000.0, [0.1, -1.0, 0.0], 30.0);
+        assert_ne!(light_key(&down), light_key(&turned));
+    }
+
     /// A picture seen by more eyes than one has one set of lamps, the nearest
     /// to any of them, and keeps it while no eye goes far: no view of it
     /// takes another's maps.
@@ -1529,6 +1766,7 @@ mod tests {
             radius: 256.0,
             filter: [0.0; 3],
             plane: ALL_OF_IT,
+            cone: None,
         };
         let lamps: Vec<_> = (0..12).map(lamp).collect();
         let mut p = Picked::default();

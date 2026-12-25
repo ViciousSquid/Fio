@@ -118,10 +118,22 @@ impl Cone {
         )
     }
 
+    /// The same cone `more` radians wider (what is read of a Spotlight's
+    /// shadow map: its filter looks a little beside what it lights), or
+    /// nothing where that is all but half of everything.
+    pub fn wider(&self, more: f32) -> Option<Cone> {
+        let angle = f64::from(self.sin).atan2(f64::from(self.cos)) + f64::from(more);
+        (angle < 1.45).then(|| Cone {
+            cos: angle.cos() as f32,
+            sin: angle.sin() as f32,
+            ..*self
+        })
+    }
+
     /// How far outside it `p` is, at least (below zero: how deep in it, at
     /// least): outside the cone's side, or outside its ball. Both change by
     /// no more than a unit for a unit moved.
-    fn out(&self, p: [f32; 3]) -> f64 {
+    pub fn out(&self, p: [f32; 3]) -> f64 {
         // (Written out: this is asked some thousands of times a Spotlight.)
         let (x, y, z) = (
             f64::from(p[0]) - f64::from(self.at[0]),
@@ -233,6 +245,15 @@ impl Plan {
 pub fn turn_of(row: &[f32; 16]) -> [f32; 2] {
     let (t, over) = (row[11], 1.0 + row[11] * row[11]);
     [(1.0 - t * t) / over, 2.0 * t / over]
+}
+
+/// The cone of a packed light row that is a Spotlight's (not a light
+/// volume's, a portal's or a cookie's, nor one wider than half of everything).
+pub fn spot_cone(row: &[f32; 16]) -> Option<Cone> {
+    match reach_of(row) {
+        Reach::Cone(_, _, cone) => Some(cone),
+        _ => None,
+    }
 }
 
 /// The reach of one packed light row (`scene::LightRow`).

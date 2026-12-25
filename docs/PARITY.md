@@ -1507,6 +1507,8 @@ plays as before.
   (STATUS.md, "What a pixel pays for").
 * Glass with a Roughness is frosted (STATUS.md, "Frosted glass"). Python's was blurred by at most 4 pixels and showed the sharp
   picture through it. Roughness 0 is as Python's.
+* A Spotlight's shadow map is drawn only where its cone falls, from what is in the cone (Python's: all six faces, from everything
+  within its radius); no pixel differs, since nothing reads the rest (STATUS.md, "What a pixel pays for").
 * The lamps that get a shadow map are picked once for a picture, the eight nearest the player or where the player stands to what a
   portal on the screen shows (Python's: each view the eight nearest its own camera, so their maps were drawn again for every view
   of every frame; STATUS.md, "What a pixel pays for").

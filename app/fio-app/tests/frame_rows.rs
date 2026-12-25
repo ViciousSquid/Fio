@@ -250,6 +250,7 @@ impl Frame {
             radius: l.row[7],
             filter: [0.0; 3],
             plane: fio_app::shadow_maps::ALL_OF_IT,
+            cone: None,
         };
         let pool = &*pool;
         let version = pool.changes.version();
@@ -784,6 +785,7 @@ fn what_the_loops_left_cost() {
                 radius: l.row[7],
                 filter: [0.0; 3],
                 plane: fio_app::shadow_maps::ALL_OF_IT,
+                cone: None,
             })
             .collect();
         let time = |what: &str, f: &mut dyn FnMut(usize)| {
