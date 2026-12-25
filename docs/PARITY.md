@@ -761,6 +761,21 @@ size: down a wall and across the floor (`decal_place` in `passes/effects.rs`).
 A surface of another room behind the wall gets none. Scorch marks keep
 Python's projection.
 
+## Light from portals (Rust-only; owner, 2026-12-25)
+
+Two options of a portal, both off until ticked, in Classic and Advanced, only in Play (`fio-app::portal_lights`):
+
+* **Rim gives light** (`rim_light`): the rim lights what is around it in the Rim Colour, while the portal is open and in view (its
+  picture was drawn in the last frame). No shadows.
+* **Light comes through** (`light_through`): the lamps before the other portal shine out of this one, cut to its shape, in their
+  colour, with shadows. While the portal is open and near enough to be seen through, looked at or not.
+
+Each has a strength (`rim_light_strength`, `light_through_strength`; 1) and a reach (`rim_light_reach`, `light_through_reach`; 0: by
+the portal's size), and an input for on and one for off (RimLightOn, RimLightOff, LightThroughOn, LightThroughOff). Both come and go
+over 0.3 seconds. The light through is one spotlight standing for all the lamps there, where the strongest of them is; whether a wall
+stands between those lamps and the portal is not asked, and the sun and the sky do not come through. A map without either draws as
+before. Python Fio ignores the keys.
+
 ## Too big for a portal (Rust-only)
 
 What is held that does not fit a portal's aperture, as it is turned now, sticks

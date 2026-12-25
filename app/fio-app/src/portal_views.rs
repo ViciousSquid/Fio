@@ -39,6 +39,8 @@ pub const SHIMMER_RIM: u8 = 2;
 /// One portal as the renderer reads it (`portal_*` columns of its slot).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PortalRow {
+    /// Its thing slot.
+    pub slot: u32,
     pub pos: P3,
     /// Right, up, normal (`basis_from_rotation`).
     pub basis: Basis,
@@ -63,6 +65,13 @@ pub struct PortalRow {
     /// `portal_glasses`: looked straight into, it shows the player as a
     /// mirror does.
     pub glasses: bool,
+    /// How strongly its rim lights what is about it, and the light of the
+    /// place it shows shines out of it (`portal_lights`); 0: not at all.
+    pub rim_light: f64,
+    pub light_through: f64,
+    /// How far each goes; 0: by the portal's size.
+    pub rim_reach: f64,
+    pub through_reach: f64,
 }
 
 /// What a portal's row has of its thing's properties, and the thing (with its
@@ -77,6 +86,10 @@ pub struct Look {
     shimmer: u8,
     shimmer_pulse: bool,
     glasses: bool,
+    rim_light: f64,
+    light_through: f64,
+    rim_reach: f64,
+    through_reach: f64,
 }
 
 impl Look {
@@ -90,6 +103,14 @@ impl Look {
             shimmer: shimmer_of(p.get("shimmer")),
             shimmer_pulse: bool_property(p.get("shimmer_pulse"), true),
             glasses: bool_property(p.get("glasses"), false),
+            rim_light: strength_of(p, "rim_light", "rim_light_strength"),
+            light_through: strength_of(p, "light_through", "light_through_strength"),
+            rim_reach: at_most(float_property(p.get("rim_light_reach"), 0.0), 8192.0, 0.0),
+            through_reach: at_most(
+                float_property(p.get("light_through_reach"), 0.0),
+                8192.0,
+                0.0,
+            ),
         }
     }
 }
@@ -132,6 +153,24 @@ fn float_property(v: Option<&Value>, default: f64) -> f64 {
         Some(Value::Bool(b)) => *b as u8 as f64,
         Some(v) => v.as_f64().unwrap_or(default),
         None => default,
+    }
+}
+
+/// The strength in `key` of a light that is on by `on` (off by default, and
+/// then 0).
+fn strength_of(p: &fio_json::Map, on: &str, key: &str) -> f64 {
+    if !bool_property(p.get(on), false) {
+        return 0.0;
+    }
+    at_most(float_property(p.get(key), 1.0), 8.0, 1.0)
+}
+
+/// `v` from 0 to `most`, or `otherwise` when it is no number.
+fn at_most(v: f64, most: f64, otherwise: f64) -> f64 {
+    if v.is_finite() {
+        v.clamp(0.0, most)
+    } else {
+        otherwise
     }
 }
 
@@ -235,6 +274,7 @@ pub fn rows_of(
             None => (r.pos, r.basis),
         };
         out.push(PortalRow {
+            slot: r.handle.slot,
             pos,
             basis,
             width: r.width.max(16.0),
@@ -253,6 +293,10 @@ pub fn rows_of(
             shimmer: look.shimmer,
             shimmer_pulse: look.shimmer_pulse,
             glasses: look.glasses,
+            rim_light: look.rim_light,
+            light_through: look.light_through,
+            rim_reach: look.rim_reach,
+            through_reach: look.through_reach,
         });
     }
 }
@@ -540,6 +584,7 @@ mod tests {
 
     fn row(pos: P3, yaw: f64, target: Option<usize>) -> PortalRow {
         PortalRow {
+            slot: 0,
             pos,
             basis: sim::basis_from_rotation([yaw, 0.0, 0.0]),
             width: 200.0,
@@ -554,6 +599,10 @@ mod tests {
             shimmer: SHIMMER_FEATHER,
             shimmer_pulse: true,
             glasses: false,
+            rim_light: 0.0,
+            light_through: 0.0,
+            rim_reach: 0.0,
+            through_reach: 0.0,
         }
     }
 

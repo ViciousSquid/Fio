@@ -255,6 +255,15 @@ impl Host<'_> {
                     p.insert("show_rim", Value::Bool(show));
                 });
             }
+            "rimlighton" | "rimlightoff" | "lightthroughon" | "lightthroughoff" => {
+                let key = match input.starts_with("rim") {
+                    true => "rim_light",
+                    false => "light_through",
+                };
+                self.edit_object(o, |p| {
+                    p.insert(key, Value::Bool(input.ends_with("on")));
+                });
+            }
             "setwidth" | "setheight" => {
                 if let Some(v) = finite_param(param) {
                     let key = if input == "setwidth" {
@@ -995,6 +1004,9 @@ mod tests {
         s.fire_input(&mut w, "A", "SetWidth", "4");
         s.fire_input(&mut w, "A", "SetHeight", "inf");
         s.fire_input(&mut w, "A", "HideRim", "");
+        s.fire_input(&mut w, "A", "RimLightOn", "");
+        s.fire_input(&mut w, "A", "LightThroughOn", "");
+        s.fire_input(&mut w, "A", "LightThroughOff", "");
         let p = thing(&w, "A");
         assert_eq!(
             p.get("color"),
@@ -1007,6 +1019,8 @@ mod tests {
         assert_eq!(p.get("width"), Some(&Value::Float(16.0)));
         assert_eq!(p.get("height"), None, "a non-finite height is ignored");
         assert_eq!(p.get("show_rim"), Some(&Value::Bool(false)));
+        assert_eq!(p.get("rim_light"), Some(&Value::Bool(true)));
+        assert_eq!(p.get("light_through"), Some(&Value::Bool(false)));
         s.fire_input(&mut w, "B", "SetTarget", " A ");
         assert_eq!(
             thing(&w, "B").get("portal_target"),

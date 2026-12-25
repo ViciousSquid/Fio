@@ -216,7 +216,7 @@ impl Shadows {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(80),
+                    min_binding_size: wgpu::BufferSize::new(96),
                 },
                 count: None,
             }],
@@ -303,7 +303,7 @@ impl Shadows {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &face_buf,
                     offset: 0,
-                    size: wgpu::BufferSize::new(80),
+                    size: wgpu::BufferSize::new(96),
                 }),
             }],
         });
@@ -800,6 +800,7 @@ impl Shadows {
             for (face, row) in rows.chunks_exact_mut(FACE_STRIDE as usize / 4).enumerate() {
                 row[..16].copy_from_slice(&sm::face_view_proj(job.light.pos, far, face));
                 row[16..20].copy_from_slice(&[x, y, z, far]);
+                row[20..24].copy_from_slice(&job.light.plane);
             }
             let at = FACE_STRIDE * (job.slot * 6) as u64;
             self.queue
@@ -893,6 +894,7 @@ impl ScenePass for Shadows {
                     pos: [l.row[0], l.row[1], l.row[2]],
                     radius: l.row[7],
                     filter,
+                    plane: fio_app::portal_lights::plane(&l.row).unwrap_or(sm::ALL_OF_IT),
                 });
             }
             self.lights_version += 1;
@@ -955,8 +957,11 @@ impl ScenePass for Shadows {
 /// through the face's matrix; its depth is its distance to the light over
 /// the light's reach.
 const DEPTH_SHADER: &str = r#"
-struct Face { m: mat4x4<f32>, light: vec4<f32> };
+// (What stands behind `plane` casts no shadow: the wall a portal's light
+// comes out of.)
+struct Face { m: mat4x4<f32>, light: vec4<f32>, plane: vec4<f32> };
 @group(0) @binding(0) var<uniform> face: Face;
+fn behind(p: vec3<f32>) -> bool { return dot(face.plane.xyz, p) + face.plane.w < 0.0; }
 struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
 @vertex fn depth_vs(@location(0) p: vec3<f32>) -> VO {
     var o: VO;
@@ -974,6 +979,7 @@ struct VO { @builtin(position) pos: vec4<f32>, @location(0) wp: vec3<f32> };
     return o;
 }
 @fragment fn depth_fs(i: VO) -> @builtin(frag_depth) f32 {
+    if (behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;
@@ -1020,7 +1026,7 @@ const DEPTH_PICTURE_SHADER: &str = r#"
     return Picture(face.m * vec4<f32>(p, 1.0), p, uv, tex_map[tex]);
 }
 @fragment fn depth_picture_fs(i: Picture) -> @builtin(frag_depth) f32 {
-    if (is_hole(i.uv, i.tex_id)) { discard; }
+    if (is_hole(i.uv, i.tex_id) || behind(i.wp)) { discard; }
     return length(i.wp - face.light.xyz) / face.light.w;
 }
 "#;

@@ -1368,7 +1368,7 @@ fn mote_light(p: vec3<f32>) -> vec3<f32> {
         while (b != 0u) {
             let k = i32(word * 32u + firstTrailingBit(b));
             b = b & (b - 1u);
-            if (lights.l[6 * k + 3].w > 0.0 || lights.l[6 * k + 2].w < 0.0) { continue; }
+            if (lights.l[6 * k + 3].w > 0.0 || (lights.l[6 * k + 2].w < 0.0 && !portal_light(k))) { continue; }
             let to = lights.l[6 * k].xyz - p;
             let att = max(1.0 - length(to) / lights.l[6 * k + 1].w, 0.0);
             light += lights.l[6 * k + 1].rgb * (lights.l[6 * k].w * att * att * spot_lit(k, p));
