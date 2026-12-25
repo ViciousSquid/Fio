@@ -3584,3 +3584,31 @@ bots, physics objects and shots go through it, and it is not filed for any of th
 have settings of their own. No shipped map had the key on a brush; Python ignored it there.
 
 What the performance audit has to know of 25 December: [ENGINE_CHANGES_2026-12-25.md](ENGINE_CHANGES_2026-12-25.md).
+
+## Streaming and renderer audit on the unfinished office (2026-12-25)
+
+`maps/Office_1970s_unfinished.json` of `agent/audit-everything`. Begun on its earlier file (15,568 brushes) at `b66151d`, carried
+over to `6675cab` and its new file (24,702 brushes, 5,233 things), where the figures were taken again, and from there onto
+`4.0-RUST-REWRITE` at `e700460`: PERFORMANCE.md, "The unfinished office". Rust only:
+PARITY.md, "Streaming and far models".
+
+* **A frame drew 54 million triangles (45 on the earlier file), all but some 2 of them into lamps' shadow maps.** A lamp's map is drawn again whenever a caster in its
+  reach moves, with every model in reach, whole. The map has 57 lamps that cast; `Garden_Sun` reaches 5,700 units. Models are now
+  drawn with a far shape where they are far off (`passes/models.rs`, `FAR`, `far_of`): from the eye in a view, from the lamp in its
+  map. `FIO_FAR_MODELS=0` draws them whole, to compare.
+* **A brush the streaming shows or hides is not solved again**: `smooth_brushes::Smooth` keeps the revision it read; a pane's flags
+  are looked at before its record; `Solve` keeps the shape its thread solved last, so the four or five things made of one brush in
+  a row solve it once; a cache finds a shape by the planes where they lie (`Solver::solve_stored`) and keeps one copy of them.
+* **Play's sections ask the session's solver**, which has every brush solved by then, where they solved each again at F5.
+* **A light volume is filed by its box**, as a light by its radius (`streaming::light_radius`). What Python recorded of its editor
+  (`resident_rows`) keeps Python's filing. `tests/diff/portable_digests.json` has Office_1970s anew: with Python's filing the old
+  digest holds, so nothing else here moves the simulation.
+* The four files of `fio-geometry` that were changed are rustfmt's now, whole: the workflow asks it of every changed file.
+
+Found, not mended (counted on the earlier file): the shader takes 128 lights (96 beside glowing brushes and screens) where 267 to 294
+are live round the player, so in the worst direction 9 to 38 lights within the view are dark from 1,300 to 1,900 units out; a lamp's map is still
+drawn again whole when one caster in it moves. The whole suite at `e700460` in this container (2 cores, Linux), with and without
+this work: 11 tests fail either way (`fio-app` `sections::tests::a_frame_looks_at_what_was_edited_alone`, `asset_browser`
+`tabs_list_as_python`, `aux_lights` `shipped_maps_are_lit_as_pythons`; `fio-diff` `approach` and two of `disk_streaming`;
+`fio-format` `shipped`; `fio-logic` `io_graph`; `fio-math` `powi_is_square_and_multiply` and `portable_calls`; `fio-prof`'s
+doc test), and none fails with it that passed without.

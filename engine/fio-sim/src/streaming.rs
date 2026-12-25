@@ -288,6 +288,11 @@ impl Config {
 /// A light whose radius is more cells than this is a global.
 const GLOBAL_LIGHT_CELLS: f64 = 128.0;
 
+/// A light volume's type, and how far past its box it still lights (the
+/// renderer's `VOLUME_EDGE`).
+const LIGHT_VOLUME: &str = "lightvolume";
+const LIGHT_VOLUME_EDGE: f64 = 16.0;
+
 /// The cells of nothing.
 const NOWHERE: Range = (0, 0, -1, -1);
 
@@ -442,6 +447,9 @@ pub struct Cells {
     thing_epoch: Option<u64>,
     /// The cutscene's own, passed over then.
     unfiled: Vec<Handle>,
+    /// A light volume is filed in the one cell of its middle, as Python
+    /// files it: for what Python recorded ([`resident_rows`]).
+    volumes_as_points: bool,
 }
 
 /// Where the players are, in order.
@@ -468,9 +476,25 @@ fn brush_cell_range(rec: &Map, solver: &dyn Solver, cell_size: f64) -> Range {
 }
 
 /// How far the light in row `r` reaches: nowhere past its own cell when its
-/// radius is negative or no number.
+/// radius is negative or no number. A light volume's is the circle round its
+/// box and the edge it fades over, whichever way the box is turned.
 fn light_radius(world: &World, r: usize, cs: f64) -> f64 {
-    let given = world.things.props[r].get("radius").and_then(Value::as_f64);
+    let props = &world.things.props[r];
+    if is_type(type_of(world, r), LIGHT_VOLUME) {
+        // As the renderer reads its box (`volume_size`: 256 where it has
+        // none, 8 at least).
+        let size = props.get("volume_size").and_then(Value::as_vec3);
+        let half = |v: f64| {
+            if v.is_finite() {
+                v.abs().max(8.0) * 0.5
+            } else {
+                128.0
+            }
+        };
+        let [x, _, z] = size.unwrap_or([256.0; 3]);
+        return fio_math::det::hypot(half(x), half(z)) + LIGHT_VOLUME_EDGE;
+    }
+    let given = props.get("radius").and_then(Value::as_f64);
     given.map_or(cs, |v| if v > 0.0 { v } else { 0.0 })
 }
 
@@ -512,6 +536,7 @@ impl Cells {
             player_cells: Vec::new(),
             thing_epoch: None,
             unfiled: Vec::new(),
+            volumes_as_points: false,
         }
     }
 
@@ -547,7 +572,9 @@ impl Cells {
     pub fn index_world(&mut self, world: &World, solver: &dyn Solver, persistent_types: &[&str]) {
         fio_prof::scope!("cell index");
         let (activation, deactivation) = (self.activation_radius, self.deactivation_radius);
+        let as_points = self.volumes_as_points;
         *self = Cells::new(activation, deactivation);
+        self.volumes_as_points = as_points;
         let cs = self.cell_size;
         // Each row on its own, on every core; then filed in row order.
         let ranges = fio_par::map(&world.brushes.records, INDEX_PARALLEL_MIN, |rec| {
@@ -557,7 +584,7 @@ impl Cells {
             self.file_brush(world.brushes.handle(r), range);
         }
         let filed = fio_par::map_range(world.things.len(), INDEX_PARALLEL_MIN, |r| {
-            Self::filing_of(world, r, persistent_types, cs)
+            Self::filing_of(world, r, persistent_types, cs, as_points)
         });
         for (r, filed) in filed.into_iter().enumerate() {
             self.file(world, r, filed);
@@ -640,14 +667,23 @@ impl Cells {
     }
 
     /// The thing at `r`'s filing, and a light's radius.
-    fn filing_of(world: &World, r: usize, persistent_types: &[&str], cs: f64) -> (Filing, f64) {
+    fn filing_of(
+        world: &World,
+        r: usize,
+        persistent_types: &[&str],
+        cs: f64,
+        volumes_as_points: bool,
+    ) -> (Filing, f64) {
         let props = &world.things.props[r];
         let kind = type_of(world, r);
         if props.get("bw_persistent").is_some_and(Value::truthy)
             || persistent_types.iter().any(|t| is_type(kind, t))
         {
             (Filing::Persistent, 0.0)
-        } else if is_type(kind, "light") {
+        } else if is_type(kind, "light") || !volumes_as_points && is_type(kind, LIGHT_VOLUME) {
+            // A light volume is filed as a light is (Rust only: Python files
+            // it in the one cell of its middle, so a hall its box lights went
+            // dark while the hall was still live and in view).
             let radius = light_radius(world, r, cs);
             // One that reaches most of any world is always live (Rust only):
             // filed in every cell it covers, it took all the memory there is.
@@ -671,7 +707,9 @@ impl Cells {
         if self.thing_handle(slot) != Some(world.things.handle(row)) {
             return false;
         }
-        let (filing, radius) = Self::filing_of(world, row, &PERSISTENT_TYPES, self.cell_size);
+        let as_points = self.volumes_as_points;
+        let (filing, radius) =
+            Self::filing_of(world, row, &PERSISTENT_TYPES, self.cell_size, as_points);
         let pos = world.things.pos[row];
         let cell = cell_of_point(pos.x, pos.z, self.cell_size);
         self.filing[slot as usize] == filing
@@ -801,7 +839,7 @@ impl Cells {
                 self.unfiled.push(h);
                 continue;
             }
-            let filed = Self::filing_of(world, r, persistent_types, cs);
+            let filed = Self::filing_of(world, r, persistent_types, cs, self.volumes_as_points);
             self.file(world, r, filed);
             registered.push(slot);
             delta.changed = true;
@@ -1413,6 +1451,8 @@ pub fn resident_rows(world: &World, solver: &dyn Solver) -> Option<(Vec<usize>, 
     // `resolve_start_record(level)`'s place, else `[0, 150, 400]`.
     let position = crate::session::pick_start(world).map_or([0.0, 150.0, 400.0], |s| s.pos);
     let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
+    // (What Python's editor held, which the fixtures are of.)
+    cells.volumes_as_points = true;
     let mut persistent: Vec<&str> = PERSISTENT_TYPES.to_vec();
     persistent.extend(["playerstart", SWITCH_TYPE, LEGACY_SWITCH_TYPE]);
     cells.index_world(world, solver, &persistent);
@@ -2205,6 +2245,32 @@ mod tests {
         w.set_thing_property(h, "enabled", Value::Bool(false));
         assert!(edit_view(&w).is_none());
         assert!(Streaming::start(&mut w, &GeoCache::new(), &[[0.0; 3]]).is_none());
+    }
+
+    #[test]
+    fn a_light_volume_is_live_while_its_box_reaches_a_live_cell() {
+        // Round x = 100 with 1,024 to go by, the cells from x = 0 to 1,536
+        // are live and the one from 1,536 is not. All three stand in that.
+        let doc = r#"{"version":5,"brushes":[{"id":"b0","pos":[0,0,0],"size":[64,64,64]}],"things":[
+            {"type":"BigWorldSettings","pos":[0,0,0],"properties":{"id":"s","name":"s",
+                "activation_radius":1024,"deactivation_radius":1024,"sim_near_radius":512}},
+            {"type":"light_volume","pos":[1700,64,40],"properties":{"id":"wide","name":"wide",
+                "volume_size":[600,128,64]}},
+            {"type":"light_volume","pos":[1700,64,40],"properties":{"id":"small","name":"small",
+                "volume_size":[64,128,64]}},
+            {"type":"light","pos":[1700,64,40],"properties":{"id":"lamp","name":"lamp","radius":300}}]}"#;
+        let mut w = World::from_level(&fio_json::parse(doc).unwrap()).unwrap();
+        Streaming::start(&mut w, &GeoCache::new(), &[[100.0, 50.0, 0.0]]).expect("it streams");
+        let lit = |name: &str| {
+            let (hidden, disabled, _) = live(&w, name);
+            (hidden, disabled)
+        };
+        // The wide one's box comes to x = 1,400, as the lamp's radius does.
+        assert_eq!(lit("lamp"), (false, false));
+        assert_eq!(lit("wide"), (false, false), "it lights what is live");
+        // The small one reaches no live cell: parked as a light is, hidden
+        // and not disabled.
+        assert_eq!(lit("small"), (true, false));
     }
 
     #[test]

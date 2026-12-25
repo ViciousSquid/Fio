@@ -21,7 +21,7 @@
 
 use std::collections::BTreeSet;
 
-use fio_geometry::brush::Solve;
+use fio_geometry::brush::{Solve, Solver};
 use fio_geometry::kinds;
 use fio_json::{Map, Value};
 use fio_physics::travel::travel_range;
@@ -123,20 +123,26 @@ impl Sections {
     /// The map's sections as they are when Play starts, each on or off as its
     /// brush says. Nothing is parked before [`Sections::apply`].
     pub fn new(world: &World) -> Sections {
+        Sections::new_with(world, &Solve)
+    }
+
+    /// [`Sections::new`], the brushes' shapes asked of `solver`: one that has
+    /// solved them already (Play's, at its start) is not made to again.
+    fn new_with(world: &World, solver: &dyn Solver) -> Sections {
         let mut s = Sections {
             play: true,
             ..Sections::default()
         };
-        s.read(world);
+        s.read(world, solver);
         s
     }
 
     /// Play's, following `world` from now on; `None`: the map has none.
-    pub fn start(world: &mut World) -> Option<Sections> {
+    pub fn start(world: &mut World, solver: &dyn Solver) -> Option<Sections> {
         if world.brushes.sections() == 0 {
             return None;
         }
-        let mut s = Sections::new(world);
+        let mut s = Sections::new_with(world, solver);
         s.subscribe(world);
         Some(s)
     }
@@ -145,7 +151,7 @@ impl Sections {
     /// ([`Sections::set`]), whatever it is when Play starts.
     pub fn for_editor(world: &World) -> Sections {
         let mut s = Sections::default();
-        s.read(world);
+        s.read(world, &Solve);
         s
     }
 
@@ -253,7 +259,7 @@ impl Sections {
             for &(slot, flags) in rows {
                 let o = now_in(world, kind, slot);
                 rewired |= !self.play && flags & STATE != 0 && is_wiring(world, o);
-                self.file(world, kind, slot, o);
+                self.file(world, &Solve, kind, slot, o);
                 changed |= self.put(world, o);
             }
         }
@@ -261,7 +267,7 @@ impl Sections {
             for o in self.triggers.clone() {
                 let (kind, h) = split(o);
                 let o = now_in(world, kind, h.slot);
-                self.file(world, kind, h.slot, o);
+                self.file(world, &Solve, kind, h.slot, o);
                 changed |= self.put(world, o);
             }
         }
@@ -273,7 +279,7 @@ impl Sections {
     fn read_again(&mut self, world: &mut World) -> bool {
         let off = self.list.iter().filter(|s| !s.on);
         let before: BTreeSet<ObjectRef> = off.flat_map(Section::members).collect();
-        self.read(world);
+        self.read(world, &Solve);
         let was = std::mem::take(&mut self.switched);
         self.put(world, before);
         self.apply(world);
@@ -370,7 +376,7 @@ impl Sections {
 
     /// Everything read from the World; a section that was there is on or off
     /// as it was.
-    fn read(&mut self, world: &World) {
+    fn read(&mut self, world: &World, solver: &dyn Solver) {
         let b = &world.brushes;
         let was = std::mem::take(&mut self.list);
         // (By their brush; their places here may be other ones now.)
@@ -378,7 +384,7 @@ impl Sections {
         let known = |h: Handle| was.iter().find(|s| s.brush == h);
         for r in (0..b.len()).filter(|&r| b.flags[r] & brush_flags::SECTION != 0) {
             let (h, rec) = (b.handle(r), &b.records[r]);
-            let bounds = self.bounds_of(world, r);
+            let bounds = self.bounds_of(world, r, solver);
             let old = known(h);
             self.list.push(Section {
                 brush: h,
@@ -408,11 +414,11 @@ impl Sections {
         fio_prof::tally::rows(b.len() + world.things.len());
         for r in 0..b.len() {
             let h = b.handle(r);
-            self.file(world, 0, h.slot, Some(ObjectRef::Brush(h)));
+            self.file(world, solver, 0, h.slot, Some(ObjectRef::Brush(h)));
         }
         for r in 0..world.things.len() {
             let h = world.things.handle(r);
-            self.file(world, 1, h.slot, Some(ObjectRef::Thing(h)));
+            self.file(world, solver, 1, h.slot, Some(ObjectRef::Thing(h)));
         }
     }
 
@@ -427,7 +433,7 @@ impl Sections {
             (None, None) => return Written::Other,
             _ => return Written::Redrawn,
         };
-        let bounds = self.bounds_of(world, r);
+        let bounds = self.bounds_of(world, r, &Solve);
         let s = &mut self.list[i];
         if s.brush != b.handle(r) || s.bounds != bounds {
             return Written::Redrawn;
@@ -440,8 +446,15 @@ impl Sections {
     }
 
     /// What was in `slot` is `o` now: the sections it is of.
-    fn file(&mut self, world: &World, kind: usize, slot: u32, o: Option<ObjectRef>) {
-        let of = o.map_or(Vec::new(), |o| self.touched(world, o));
+    fn file(
+        &mut self,
+        world: &World,
+        solver: &dyn Solver,
+        kind: usize,
+        slot: u32,
+        o: Option<ObjectRef>,
+    ) {
+        let of = o.map_or(Vec::new(), |o| self.touched(world, solver, o));
         let was = self.of[kind].remove(&slot);
         if let Some(was) = was {
             let gone = object(kind, was.who);
@@ -469,7 +482,7 @@ impl Sections {
     }
 
     /// The places of the sections `o` is of.
-    fn touched(&mut self, world: &World, o: ObjectRef) -> Vec<u32> {
+    fn touched(&mut self, world: &World, solver: &dyn Solver, o: ObjectRef) -> Vec<u32> {
         let (bounds, against, trigger) = match o {
             ObjectRef::Brush(h) => {
                 let Some(r) = world.brushes.row(h) else {
@@ -480,7 +493,7 @@ impl Sections {
                     return Vec::new();
                 }
                 let trigger = flags & brush_flags::TRIGGER != 0;
-                (self.bounds_of(world, r), AGAINST, trigger)
+                (self.bounds_of(world, r, solver), AGAINST, trigger)
             }
             ObjectRef::Thing(h) => {
                 let Some(r) = world.things.row(h).filter(|&r| !stays(world, r)) else {
@@ -508,7 +521,7 @@ impl Sections {
     }
 
     /// Where a brush is: a mover or a door, anywhere its travel takes it.
-    fn bounds_of(&mut self, world: &World, r: usize) -> Bounds {
+    fn bounds_of(&mut self, world: &World, r: usize, solver: &dyn Solver) -> Bounds {
         use brush_flags::{ANGLED, DOOR, MOVER};
         let b = &world.brushes;
         if b.flags[r] & (ANGLED | DOOR | MOVER) == 0 {
@@ -524,9 +537,9 @@ impl Sections {
         }
         let rec = &b.records[r];
         let bounds = match b.flags[r] & (DOOR | MOVER) == 0 {
-            true => fio_geometry::placement::authored_bounds(rec, &Solve),
+            true => fio_geometry::placement::authored_bounds(rec, solver),
             false => {
-                let t = travel_range(rec, &Solve);
+                let t = travel_range(rec, solver);
                 around(t.lo, t.hi, t.reach)
             }
         };

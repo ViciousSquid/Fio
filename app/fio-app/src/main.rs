@@ -1707,6 +1707,11 @@ impl App {
                     "fio-app: last 3D view: {} render passes, {} draws, {} colour copies, {} depth copies, {} hooks",
                     drawn.passes, drawn.draws, w.colour_copies, w.depth_copies, w.hooks
                 );
+                // (Models, mostly: the brushes' are the card's culling's.)
+                println!(
+                    "fio-app: last 3D view: {} triangles in the draws the CPU wrote",
+                    drawn.tris
+                );
                 // (The first frames fill the tables.)
                 if let Some(c) = self.uploads.get(5..).filter(|c| !c.is_empty()) {
                     println!("fio-app: {}", crate::uploads::told(c));

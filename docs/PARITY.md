@@ -1425,3 +1425,13 @@ plays as before.
 
 * `no_collision` counts on a brush too: nothing collides with it, shots included (`classify.rs` `is_only_seen`).
 * What is seen through an open portal is live in a Big World, and its lamps count among a view's nearest.
+
+## Streaming and far models (Rust only, 2026-12-25)
+
+* A LightVolume is filed in every cell its box reaches (the circle round it, and the 16 units it fades over), parked hidden and not
+  disabled, and has no tier, as a Light. Python files it in the one cell of its middle, so a hall it lights went dark while the hall
+  was live and in view. `resident_rows`, which is what Python recorded of its editor, files it as Python does. Play differs by it:
+  Office_1970s has another portable digest.
+* A model far off is drawn with fewer triangles (`passes/models.rs`, `FAR`): its corners moved to the first met in a cell of a 64th
+  of its radius from 7 radii of its sphere away, of a 24th from 18.5, where that leaves less than half. In a lamp's shadow map by its
+  distance from the lamp. Rows that fade are drawn whole. Of a 1,230 x 714 picture at the office's start 0.1 % of the pixels differ.

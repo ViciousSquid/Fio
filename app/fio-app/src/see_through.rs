@@ -263,8 +263,12 @@ pub fn kind(rec: &Map) -> Option<Kind> {
 
 /// The pane `rec` draws, if it is glass, water or fog and shown.
 pub fn pane(rec: &Map, flags: u16, handle: Handle) -> Option<(Kind, Pane)> {
+    // (What is not there first: its record need not be read to know.)
+    if flags & (bf::HIDDEN | bf::DISABLED) != 0 {
+        return None;
+    }
     let kind = kind(rec)?;
-    if flags & (bf::HIDDEN | bf::DISABLED) != 0 || brush::is_curve(rec) {
+    if brush::is_curve(rec) {
         return None;
     }
     let shape = brush::get_shape(rec, &brush::Solve)?;

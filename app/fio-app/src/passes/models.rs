@@ -43,6 +43,9 @@ pub struct Models {
     inst_buf: wgpu::Buffer,
     /// Per model id: its vertex buffer once uploaded.
     meshes: Vec<Option<wgpu::Buffer>>,
+    /// Per model id: what it is drawn with from far off ([`FAR`]), where that
+    /// is much less than the whole of it.
+    far: Vec<[Option<FarMesh>; FAR.len()]>,
     /// Each mesh's sphere ([`ball_of`]) and each instance's, in the world:
     /// what is within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
@@ -75,12 +78,47 @@ struct Near {
     views: Vec<NearView>,
 }
 
-/// One view's: of the runs in turn, the ranges of instances to draw.
+/// How many shapes a model may be drawn with: the whole of it, and [`FAR`].
+const LEVELS: usize = FAR.len() + 1;
+
+/// A model far off is drawn with fewer triangles: from this many of its
+/// sphere's radii away, with corners that lie within a cell of this many to
+/// the radius made one ([`far_of`]). At the nearest it is drawn so, a cell is
+/// under two pixels of a picture 1,700 high. (Rust only. A furnished office
+/// is some 8 million triangles of models in one view, nine in ten of them
+/// more than 1,024 units off, where a terminal of 28,766 is 60 pixels wide.)
+const FAR: [(f32, f32); 2] = [(7.0, 64.0), (18.5, 24.0)];
+
+/// `FIO_FAR_MODELS=0` draws every model whole at any distance, to hold a
+/// picture or a frame's time against.
+fn far_models() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FIO_FAR_MODELS").map_or(true, |v| v.trim() != "0"))
+}
+
+/// One far shape of a model.
+struct FarMesh {
+    buf: wgpu::Buffer,
+    /// Of the model's first `n` triangles, how many are in it, for every `n`:
+    /// where a group of the model's vertices lies here ([`FarMesh::of`]).
+    kept: Vec<u32>,
+}
+
+impl FarMesh {
+    /// The vertices here of the model's own `group` (whole triangles).
+    fn of(&self, group: &Range<u32>) -> Range<u32> {
+        let at = |v: u32| self.kept.get(v as usize / 3).copied().unwrap_or(0) * 3;
+        at(group.start)..at(group.end)
+    }
+}
+
+/// One view's: of the runs in turn, the ranges of instances to draw with
+/// each shape (the whole model first).
 struct NearView {
     of: NearOf,
     /// Each run's ranges, in `ranges`.
-    runs: Vec<Range<usize>>,
-    ranges: Vec<Range<u32>>,
+    runs: Vec<[Range<usize>; LEVELS]>,
+    ranges: [Vec<Range<u32>>; LEVELS],
 }
 
 /// What a view's choice depends on.
@@ -331,6 +369,7 @@ impl Models {
             mat_buf: storage(b.device, "model materials", 1024),
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
+            far: Vec::new(),
             balls: Vec::new(),
             places: Vec::new(),
             near: Near::default(),
@@ -421,28 +460,42 @@ impl Models {
         pass.set_bind_group(3, rows, &[]);
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for (run, ranges) in self.runs.iter().zip(&near.runs) {
-            if (run.class == FADING) != fading || ranges.is_empty() {
+            if (run.class == FADING) != fading {
                 continue;
             }
-            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+            let Some(Some(whole)) = self.meshes.get(run.model as usize) else {
                 continue;
             };
-            pass.set_vertex_buffer(0, buf.slice(..));
-            // Opaque groups, then the clear ones blended over them (a
-            // fading row: everything blended).
-            for (range, blended, wanted) in
-                [(&run.opaque, fading, opaque), (&run.clear, true, clear)]
-            {
-                if !wanted || range.is_empty() {
+            for (level, ranges) in ranges.iter().enumerate() {
+                if ranges.is_empty() {
                     continue;
                 }
-                let p = usize::from(blended);
-                if bound != Some(p) {
-                    pass.set_pipeline(wire.unwrap_or_else(|| pipe(p)));
-                    bound = Some(p);
-                }
-                for n in &near.ranges[ranges.clone()] {
-                    pass.draw_list(range.clone(), n.clone());
+                // The shape for this far off, and the run's groups in it.
+                // (One is chosen only where the model has it.)
+                let far = level
+                    .checked_sub(1)
+                    .and_then(|l| self.far.get(run.model as usize)?[l].as_ref());
+                let (buf, groups) = match far {
+                    None => (whole, [run.opaque.clone(), run.clear.clone()]),
+                    Some(f) => (&f.buf, [f.of(&run.opaque), f.of(&run.clear)]),
+                };
+                pass.set_vertex_buffer(0, buf.slice(..));
+                // Opaque groups, then the clear ones blended over them (a
+                // fading row: everything blended).
+                for (range, blended, wanted) in
+                    [(&groups[0], fading, opaque), (&groups[1], true, clear)]
+                {
+                    if !wanted || range.is_empty() {
+                        continue;
+                    }
+                    let p = usize::from(blended);
+                    if bound != Some(p) {
+                        pass.set_pipeline(wire.unwrap_or_else(|| pipe(p)));
+                        bound = Some(p);
+                    }
+                    for n in &near.ranges[level][ranges.clone()] {
+                        pass.draw_list(range.clone(), n.clone());
+                    }
                 }
             }
         }
@@ -480,27 +533,71 @@ fn placed(m: &[[f32; 4]; 4], ball: [f32; 4]) -> [f32; 4] {
 
 /// The parts of `instances` whose sphere (`places`) has anything within the
 /// view distance `eye[3]` of the camera and may show (`see`: not behind the
-/// camera or off to a side), less those `leave` names, onto `out`.
+/// camera or off to a side), less those `leave` names, onto `out`: by the
+/// shape each is drawn with, which is the one of the last of `far` (so many
+/// of its radii) it is beyond, or the whole model.
 fn near_runs(
     places: &[[f32; 4]],
     instances: Range<u32>,
     eye: [f32; 4],
+    far: [f32; FAR.len()],
     see: impl Fn(&[f32; 4]) -> bool,
     leave: impl Fn(u32) -> bool,
-    out: &mut Vec<Range<u32>>,
+    out: &mut [Vec<Range<u32>>; LEVELS],
 ) {
-    let first = out.len();
+    let first = out.each_ref().map(Vec::len);
     for i in instances {
         let b = &places[i as usize];
         let d = (0..3).map(|k| (b[k] - eye[k]).powi(2)).sum::<f32>().sqrt();
         if d - b[3] > eye[3] || !see(b) || leave(i) {
             continue;
         }
-        match out[first..].last_mut() {
+        let level = far
+            .iter()
+            .rposition(|from| d > from * b[3])
+            .map_or(0, |l| l + 1);
+        let out = &mut out[level];
+        match out[first[level]..].last_mut() {
             Some(r) if r.end == i => r.end = i + 1,
             _ => out.push(i..i + 1),
         }
     }
+}
+
+/// `v`, a model's triangles, with every corner moved to the first met in its
+/// cell, of `cells` to the radius of `ball`; without the triangles that have
+/// two corners in one cell then, or that are another's again. And for every
+/// `n`, how many of the first `n` triangles are kept ([`FarMesh::kept`]).
+/// Each corner keeps its normal, texture place and group.
+fn far_of(
+    v: &[fio_app::model_obj::ModelVertex],
+    ball: [f32; 4],
+    cells: f32,
+) -> (Vec<fio_app::model_obj::ModelVertex>, Vec<u32>) {
+    use fio_world::fasthash::{FastMap, FastSet};
+    let size = (ball[3] / cells).max(1e-6);
+    let cell = |p: [f32; 3]| p.map(|x| (x / size).floor() as i32);
+    let mut first: FastMap<[i32; 3], [f32; 3]> = FastMap::default();
+    let mut seen: FastSet<([[i32; 3]; 3], u32)> = FastSet::default();
+    let mut out = Vec::new();
+    let mut kept = Vec::with_capacity(v.len() / 3 + 1);
+    kept.push(0);
+    for tri in v.chunks_exact(3) {
+        let c = [cell(tri[0].pos), cell(tri[1].pos), cell(tri[2].pos)];
+        if c[0] != c[1] && c[1] != c[2] && c[0] != c[2] {
+            // The same three cells the same way round are one triangle.
+            let k = (0..3).min_by_key(|&k| c[k]).expect("three");
+            let turned = [c[k], c[(k + 1) % 3], c[(k + 2) % 3]];
+            if seen.insert((turned, tri[0].group)) {
+                for (corner, c) in tri.iter().zip(c) {
+                    let pos = *first.entry(c).or_insert(corner.pos);
+                    out.push(fio_app::model_obj::ModelVertex { pos, ..*corner });
+                }
+            }
+        }
+        kept.push((out.len() / 3) as u32);
+    }
+    (out, kept)
 }
 
 impl ScenePass for Models {
@@ -550,6 +647,28 @@ impl ScenePass for Models {
                 self.meshes[id] = Some(buf);
                 self.balls.resize(self.meshes.len(), [0.0; 4]);
                 self.balls[id] = ball_of(&v);
+                // What it is drawn with from far off: kept where it is less
+                // than half of what the shape before it has.
+                self.far.resize_with(self.meshes.len(), Default::default);
+                let (ball, mut most) = (self.balls[id], v.len() / 2);
+                let far = FAR.map(|(_, cells)| {
+                    let (far, kept) = far_of(&v, ball, cells);
+                    if far.is_empty() || far.len() > most {
+                        return None;
+                    }
+                    most = far.len() / 2;
+                    let data: &[u8] = bytemuck::cast_slice(&far);
+                    let buf = s.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("model, far"),
+                        size: data.len() as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    s.queue.write_buffer(&buf, 0, data);
+                    s.uploaded += data.len();
+                    Some(FarMesh { buf, kept })
+                });
+                self.far[id] = far;
                 self.key += 1;
             }
         }
@@ -670,22 +789,32 @@ impl ScenePass for Models {
         let mut near = NearView {
             of,
             runs: Vec::with_capacity(self.runs.len()),
-            ranges: Vec::new(),
+            ranges: Default::default(),
         };
         for run in &self.runs {
-            let first = near.ranges.len();
+            let first = near.ranges.each_ref().map(Vec::len);
             if !(view.probe && run.class == EDITOR) {
                 let leave = |i: u32| view.probe && self.kinds[i as usize].monster;
+                // The far shapes this model has. (Rows that fade are drawn in
+                // their order, each over the last: with the whole model.)
+                let has = self.far.get(run.model as usize);
+                let has = has.filter(|_| run.class != FADING && far_models());
+                let far = std::array::from_fn(|l| match has.and_then(|f| f[l].as_ref()) {
+                    Some(_) => FAR[l].0,
+                    None => f32::INFINITY,
+                });
                 near_runs(
                     &self.places,
                     run.instances.clone(),
                     of.eye,
+                    far,
                     &see,
                     leave,
                     &mut near.ranges,
                 );
             }
-            near.runs.push(first..near.ranges.len());
+            near.runs
+                .push(std::array::from_fn(|l| first[l]..near.ranges[l].len()));
         }
         views.push(near);
     }
@@ -771,17 +900,43 @@ impl ScenePass for Models {
         }
     }
 
-    fn draw_lamp_casters(&self, pass: &mut wgpu::RenderPass<'_>, casters: &[LampCaster]) {
+    fn draw_lamp_casters(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        casters: &[LampCaster],
+        lamp: [f32; 3],
+    ) {
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for of in casters.chunk_by(|a, b| a.run == b.run) {
             let run = &self.runs[of[0].run as usize];
-            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+            let Some(Some(whole)) = self.meshes.get(run.model as usize) else {
                 continue;
             };
-            pass.set_vertex_buffer(0, buf.slice(..));
-            for next in of.chunk_by(|a, b| a.instance + 1 == b.instance) {
+            // Each with the shape for how far it is from the lamp, as a view
+            // from there would have it ([`FAR`]): a lamp that reaches far
+            // has most of its casters far off, and its map is drawn again
+            // whenever one of them moves.
+            let far = self.far.get(run.model as usize).filter(|_| far_models());
+            let level = |c: &LampCaster| {
+                let b = c.place.map(f32::from_bits);
+                let d = (0..3).map(|k| (b[k] - lamp[k]).powi(2)).sum::<f32>().sqrt();
+                let has = |l: usize| far.is_some_and(|f| f[l].is_some());
+                let beyond = |l: &usize| has(*l) && d > FAR[*l].0 * b[3];
+                (0..FAR.len()).rev().find(beyond).map_or(0, |l| l + 1)
+            };
+            for next in of.chunk_by(|a, b| a.instance + 1 == b.instance && level(a) == level(b)) {
+                let shape = level(&next[0]).checked_sub(1);
+                let shape = shape.and_then(|l| far.and_then(|f| f[l].as_ref()));
+                let (buf, vertices) = match shape {
+                    Some(f) => (&f.buf, f.of(&run.opaque)),
+                    None => (whole, run.opaque.clone()),
+                };
+                if vertices.is_empty() {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, buf.slice(..));
                 let first = next[0].instance;
-                pass.draw_list(run.opaque.clone(), first..first + next.len() as u32);
+                pass.draw_list(vertices, first..first + next.len() as u32);
             }
         }
     }
@@ -1141,9 +1296,12 @@ mod tests {
         let ball = [10.0, 0.0, 0.0, 5.0];
         let places = [0.0, 100.0, 970.0, 985.0, 1200.0, 50.0].map(|x| placed(&at(x), ball));
         let eye = [0.0, 0.0, 0.0, 1000.0];
+        const WHOLE: [f32; FAR.len()] = [f32::INFINITY; FAR.len()];
         let near = |instances, eye, leave: &dyn Fn(u32) -> bool| {
-            let mut out = Vec::new();
-            near_runs(&places, instances, eye, |_| true, leave, &mut out);
+            let mut out: [Vec<Range<u32>>; LEVELS] = Default::default();
+            near_runs(&places, instances, eye, WHOLE, |_| true, leave, &mut out);
+            let [out, far @ ..] = out;
+            assert!(far.iter().all(Vec::is_empty), "it has no far shape");
             out
         };
         let none = |_| false;
@@ -1152,8 +1310,67 @@ mod tests {
         assert_eq!(near(4..5, [1100.0, 0.0, 0.0, 1000.0], &none), [4..5]);
         assert_eq!(near(0..6, eye, &|i| i == 1), [0..1, 2..4, 5..6]);
         // Nor is one drawn that is out of view, though it is near.
-        let mut out = Vec::new();
-        near_runs(&places, 0..6, eye, |b| b[0] < 500.0, none, &mut out);
-        assert_eq!(out, [0..2, 5..6]);
+        let mut out: [Vec<Range<u32>>; LEVELS] = Default::default();
+        near_runs(&places, 0..6, eye, WHOLE, |b| b[0] < 500.0, none, &mut out);
+        assert_eq!(out[0], [0..2, 5..6]);
+        // Each with the shape for how far off it is, in radii of its sphere
+        // (17.3: `placed` allows for any turn): 20, 120, 990, 1,005 and 70
+        // units; and with the whole model where it has not the shape for that.
+        let shapes = |far| {
+            let mut out: [Vec<Range<u32>>; LEVELS] = Default::default();
+            near_runs(&places, 0..6, eye, far, |_| true, none, &mut out);
+            out
+        };
+        assert_eq!(
+            shapes([5.0, 50.0]),
+            [vec![0..1, 5..6], vec![1..2], vec![2..4]]
+        );
+        assert_eq!(
+            shapes([f32::INFINITY, 50.0]),
+            [vec![0..2, 5..6], vec![], vec![2..4]]
+        );
+        assert_eq!(
+            shapes([5.0, f32::INFINITY]),
+            [vec![0..1, 5..6], vec![1..4], vec![]]
+        );
+    }
+
+    #[test]
+    fn a_far_shape_keeps_the_triangles_that_are_wider_than_a_cell() {
+        use fio_app::model_obj::ModelVertex;
+        let corner = |pos: [f32; 3], group: u32| ModelVertex {
+            pos,
+            normal: [0.0, 1.0, 0.0],
+            uv: [pos[0], pos[2]],
+            group,
+        };
+        let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3], group: u32| {
+            [corner(a, group), corner(b, group), corner(c, group)]
+        };
+        // A wide one, a sliver inside one cell, the wide one again a little
+        // off (the same cells), one of another group, and one of the same
+        // cells the other way round.
+        let v: Vec<ModelVertex> = [
+            tri([0.1, 0.0, 0.1], [8.1, 0.0, 0.1], [0.1, 0.0, 8.1], 0),
+            tri([0.1, 0.0, 0.1], [0.2, 0.0, 0.1], [0.1, 0.0, 0.2], 0),
+            tri([0.3, 0.0, 0.3], [8.3, 0.0, 0.3], [0.3, 0.0, 8.3], 0),
+            tri([0.3, 0.0, 0.3], [8.3, 0.0, 0.3], [0.3, 0.0, 8.3], 1),
+            tri([0.3, 0.0, 0.3], [0.3, 0.0, 8.3], [8.3, 0.0, 0.3], 1),
+        ]
+        .concat();
+        // Cells one unit wide.
+        let (far, kept) = far_of(&v, [0.0, 0.0, 0.0, 16.0], 16.0);
+        assert_eq!(kept, [0, 1, 1, 1, 2, 3]);
+        assert_eq!(far.len(), 9);
+        // Every corner where the first of its cell is, with what was its own.
+        assert_eq!(far[..3], v[..3]);
+        assert_eq!(far[3].pos, v[0].pos);
+        assert_eq!((far[3].uv, far[3].group), (v[9].uv, 1));
+        // The model's groups (vertices 0..9 and 9..15) are 0..3 and 3..9 of it.
+        let of = |group: Range<u32>| {
+            let at = |v: u32| kept[v as usize / 3] * 3;
+            at(group.start)..at(group.end)
+        };
+        assert_eq!((of(0..9), of(9..15)), (0..3, 3..9));
     }
 }

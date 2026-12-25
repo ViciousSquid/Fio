@@ -25,7 +25,14 @@ fn missed_clips_never_grow_the_plane_set() {
     box_to_geometry(&mut b);
     let before = planes(&b);
     for _ in 0..20 {
-        assert!(!clip_brush(&mut b, v(1.0, 0.0, 0.0), 10_000.0, false, None, None));
+        assert!(!clip_brush(
+            &mut b,
+            v(1.0, 0.0, 0.0),
+            10_000.0,
+            false,
+            None,
+            None
+        ));
     }
     assert_eq!(planes(&b), before);
 }
@@ -36,7 +43,14 @@ fn a_clip_on_an_existing_plane_is_refused() {
     let mut b = make_box(256.0);
     box_to_geometry(&mut b);
     let tris = convex(&b).collision_triangles().len();
-    assert!(!clip_brush(&mut b, v(1.0, 0.0, 0.0), 128.0, false, None, None));
+    assert!(!clip_brush(
+        &mut b,
+        v(1.0, 0.0, 0.0),
+        128.0,
+        false,
+        None,
+        None
+    ));
     assert_eq!(planes(&b).len(), 6);
     assert_eq!(convex(&b).collision_triangles().len(), tris);
 }
@@ -94,7 +108,9 @@ fn sub_thousandth_nudge_is_covered_by_the_epoch() {
     let mut b = box_brush("b", DVec3::ZERO, DVec3::splat(64.0));
     box_to_geometry(&mut b);
     let before = geometry_signature(&mut b).unwrap();
-    let p0 = brush::planes_mut(&mut b).unwrap()[0].as_object_mut().unwrap();
+    let p0 = brush::planes_mut(&mut b).unwrap()[0]
+        .as_object_mut()
+        .unwrap();
     let d = planes::plane_d(p0);
     p0.insert("d", Value::Float(d + 1e-6));
     assert_eq!(geometry_signature(&mut b).unwrap().planes, before.planes);
@@ -109,7 +125,10 @@ fn nearly_parallel_cuts_stay_valid() {
         let n = v(angle.to_radians().cos(), angle.to_radians().sin(), 0.0);
         assert!(clip_brush(&mut b, n, 0.0, false, None, None), "{angle}");
         let c = convex(&b);
-        assert!(c.is_valid() && c.verts().iter().all(|p| p.is_finite()), "{angle}");
+        assert!(
+            c.is_valid() && c.verts().iter().all(|p| p.is_finite()),
+            "{angle}"
+        );
     }
 }
 
@@ -125,8 +144,22 @@ fn small_brushes_keep_their_corners() {
 #[test]
 fn an_acute_wedge_survives_a_second_cut() {
     let mut b = make_box(512.0);
-    assert!(clip_brush(&mut b, v(1.0, 0.05, 0.0), 0.0, false, None, None));
-    assert!(clip_brush(&mut b, v(-1.0, 0.05, 0.0), 0.0, false, None, None));
+    assert!(clip_brush(
+        &mut b,
+        v(1.0, 0.05, 0.0),
+        0.0,
+        false,
+        None,
+        None
+    ));
+    assert!(clip_brush(
+        &mut b,
+        v(-1.0, 0.05, 0.0),
+        0.0,
+        false,
+        None,
+        None
+    ));
     assert!(convex(&b).is_valid());
 }
 
@@ -134,7 +167,10 @@ fn an_acute_wedge_survives_a_second_cut() {
 fn squashing_a_brush_flat_is_rejected() {
     let mut b = make_box(256.0);
     box_to_geometry(&mut b);
-    let top = planes(&b).iter().position(|p| kernel::plane_nd(p).0.y > 0.9).unwrap();
+    let top = planes(&b)
+        .iter()
+        .position(|p| kernel::plane_nd(p).0.y > 0.9)
+        .unwrap();
     let before = planes(&b);
     assert!(!offset_brush_planes(&mut b, &[(top, -128.0 + 1e-5)]));
     assert_eq!(planes(&b), before);
@@ -163,7 +199,12 @@ fn repeated_component_edits_do_not_drift() {
         assert!(rebuild_brush_from_points(&mut b, &pts));
     }
     let end = column_sorted(&brush_points(&b, &Solve));
-    let start = column_sorted(&start.iter().map(|p| DVec3::from_array(*p)).collect::<Vec<_>>());
+    let start = column_sorted(
+        &start
+            .iter()
+            .map(|p| DVec3::from_array(*p))
+            .collect::<Vec<_>>(),
+    );
     assert_eq!(end.len(), start.len());
     for (p, q) in end.iter().zip(&start) {
         for k in 0..3 {
@@ -176,8 +217,17 @@ fn repeated_component_edits_do_not_drift() {
 #[test]
 fn a_heavily_clipped_brush_grows_only_by_cuts_that_bound_it() {
     let mut b = make_box(512.0);
-    let cuts = [v(1.0, 1.0, 0.0), v(0.0, 1.0, 1.0), v(1.0, 0.0, 1.0), v(-1.0, 1.0, 0.0), v(1.0, 1.0, 1.0)];
-    let landed = cuts.iter().filter(|n| clip_brush(&mut b, **n, 180.0, false, None, None)).count();
+    let cuts = [
+        v(1.0, 1.0, 0.0),
+        v(0.0, 1.0, 1.0),
+        v(1.0, 0.0, 1.0),
+        v(-1.0, 1.0, 0.0),
+        v(1.0, 1.0, 1.0),
+    ];
+    let landed = cuts
+        .iter()
+        .filter(|n| clip_brush(&mut b, **n, 180.0, false, None, None))
+        .count();
     assert_eq!(planes(&b).len(), 6 + landed);
     let c = convex(&b);
     let mut ps: Vec<usize> = c.faces().map(|f| f.plane).collect();
@@ -192,11 +242,28 @@ fn a_heavily_clipped_brush_grows_only_by_cuts_that_bound_it() {
 fn a_cut_face_keeps_its_key() {
     let mut b = make_box(512.0);
     assert!(clip_brush(&mut b, v(1.0, 1.0, 0.0), 0.0, false, None, None));
-    let key = faces::face_keys(&b).into_iter().find(|k| k.starts_with('#')).unwrap();
-    assert!(faces::set_face_material(&mut b, &key, &faces::MaterialEdit::default().texture("CUT.png")));
-    assert!(clip_brush(&mut b, v(0.0, 1.0, 0.0), -100.0, false, None, None));
+    let key = faces::face_keys(&b)
+        .into_iter()
+        .find(|k| k.starts_with('#'))
+        .unwrap();
+    assert!(faces::set_face_material(
+        &mut b,
+        &key,
+        &faces::MaterialEdit::default().texture("CUT.png")
+    ));
+    assert!(clip_brush(
+        &mut b,
+        v(0.0, 1.0, 0.0),
+        -100.0,
+        false,
+        None,
+        None
+    ));
     assert!(faces::face_keys(&b).contains(&key));
-    assert_eq!(faces::face_record(&b, &key).texture.as_deref(), Some("CUT.png"));
+    assert_eq!(
+        faces::face_record(&b, &key).texture.as_deref(),
+        Some("CUT.png")
+    );
 }
 
 #[test]
@@ -222,6 +289,43 @@ fn an_unchanged_brush_reuses_its_solved_shape() {
     let after = get_convex(&b, &cache).unwrap();
     assert!(!Arc::ptr_eq(&after, &first));
     assert!(after.bounds().1.y.abs() < 1e-9);
+}
+
+#[test]
+fn a_shape_is_found_by_its_planes_where_they_lie() {
+    // What a brush's stored planes are solved to is what copies of them are,
+    // and a cache knows one for the other.
+    let mut b = box_brush("b", DVec3::ZERO, DVec3::splat(64.0));
+    box_to_geometry(&mut b);
+    let planes = brush::planes_of(&b);
+    let cache = GeoCache::new();
+    let stored = local_convex(&b, &cache).unwrap();
+    assert!(Arc::ptr_eq(&cache.solve(&planes), &stored));
+    assert_eq!(cache.stats(), (1, 1));
+    assert_eq!(stored.planes, planes);
+    assert_eq!(*local_convex(&b, &Solve).unwrap(), *Solve.solve(&planes));
+    // An entry that is no record reads as an empty one, either way.
+    let odd = [Value::Null, Value::Object(planes[0].clone())];
+    let read = [Map::new(), planes[0].clone()];
+    assert_eq!(*cache.solve_stored(&odd), *cache.solve(&read));
+    assert!(Arc::ptr_eq(&cache.solve_stored(&odd), &cache.solve(&read)));
+}
+
+#[test]
+fn the_brush_solved_last_is_not_solved_again() {
+    // Without a cache, what is made of one brush in a row has one shape...
+    let mut b = box_brush("b", DVec3::ZERO, DVec3::splat(64.0));
+    box_to_geometry(&mut b);
+    let first = local_convex(&b, &Solve).unwrap();
+    assert!(Arc::ptr_eq(&local_convex(&b, &Solve).unwrap(), &first));
+    assert!(Arc::ptr_eq(&Solve.solve(&brush::planes_of(&b)), &first));
+    // ... and another brush has its own, the same as it ever was.
+    let mut other = b.clone();
+    clip_brush(&mut other, v(0.0, 1.0, 0.0), 0.0, false, None, None);
+    let cut = local_convex(&other, &Solve).unwrap();
+    assert!(!Arc::ptr_eq(&cut, &first));
+    assert_eq!(*local_convex(&b, &Solve).unwrap(), *first);
+    assert_eq!(*local_convex(&other, &GeoCache::new()).unwrap(), *cut);
 }
 
 #[test]
@@ -253,7 +357,10 @@ fn a_texture_change_is_seen_by_the_cache() {
     box_to_geometry(&mut b);
     let before = local_convex(&b, &cache).unwrap();
     assert_eq!(before.face(0).texture_str(), Some("Dev/512.jpg"));
-    brush::planes_mut(&mut b).unwrap()[0].as_object_mut().unwrap().insert("texture", "Dev/other.png".into());
+    brush::planes_mut(&mut b).unwrap()[0]
+        .as_object_mut()
+        .unwrap()
+        .insert("texture", "Dev/other.png".into());
     let after = local_convex(&b, &cache).unwrap();
     assert!(!Arc::ptr_eq(&after, &before));
     assert_eq!(after.face(0).texture_str(), Some("Dev/other.png"));
@@ -289,7 +396,10 @@ fn the_solved_shape_owns_its_planes() {
     box_to_geometry(&mut b);
     let c = local_convex(&b, &Solve).unwrap();
     let d0 = planes::plane_d(&c.planes[0]);
-    brush::planes_mut(&mut b).unwrap()[0].as_object_mut().unwrap().insert("d", Value::Float(9999.0));
+    brush::planes_mut(&mut b).unwrap()[0]
+        .as_object_mut()
+        .unwrap()
+        .insert("d", Value::Float(9999.0));
     assert_eq!(planes::plane_d(&c.planes[0]), d0);
 }
 

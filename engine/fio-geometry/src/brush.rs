@@ -29,8 +29,8 @@ use crate::faces;
 use crate::kernel::{dot, normalize, plane_nd};
 use crate::patch;
 use crate::planes::{
-    box_planes, carry_plane_metadata, clip_planes, convex_hull_planes, plane_to_json, rotate_planes, scale_planes,
-    translate_planes, MAX_BRUSH_EXTENT,
+    box_planes, carry_plane_metadata, clip_planes, convex_hull_planes, plane_to_json,
+    rotate_planes, scale_planes, translate_planes, MAX_BRUSH_EXTENT,
 };
 use crate::py::{get_some, num, pos_of, py_round, vec3, vval};
 
@@ -72,15 +72,76 @@ pub const GEO_RUNTIME_KEYS: &[&str] = &[
 /// Turns a plane list into a solved shape.
 pub trait Solver: Sync {
     fn solve(&self, planes: &[Map]) -> Arc<ConvexGeometry>;
+
+    /// [`Solver::solve`] of the plane records as they lie in a brush
+    /// (`brush['geometry']['planes']`, read as [`planes_of`] reads them): the
+    /// same shape, with no copy of the records made to ask for it.
+    fn solve_stored(&self, planes: &[Value]) -> Arc<ConvexGeometry> {
+        self.solve(&records_of(planes))
+    }
 }
 
-/// Solves every time (no cache).
+/// The plane records of a stored list: a non-object entry reads as an empty
+/// record, keeping indices aligned ([`planes_of`]).
+fn records_of(planes: &[Value]) -> Vec<Map> {
+    planes
+        .iter()
+        .map(|p| p.as_object().cloned().unwrap_or_default())
+        .collect()
+}
+
+/// Whether `records` are what [`records_of`] makes of `stored`.
+fn same_records(records: &[Map], stored: &[Value]) -> bool {
+    records.len() == stored.len()
+        && records
+            .iter()
+            .zip(stored)
+            .all(|(r, v)| match v.as_object() {
+                Some(m) => m == r,
+                None => r.is_empty(),
+            })
+}
+
+/// Keeps no cache but the shape its thread solved last: whoever makes several
+/// things of one brush in a row (its mesh, its shadow caster, its outlines,
+/// its bounds) has it solved once. A shape never changes once built, so the
+/// one handed out again is the one a new solve would give.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Solve;
 
+thread_local! {
+    static LAST: std::cell::RefCell<Option<Arc<ConvexGeometry>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+impl Solve {
+    /// The shape solved last on this thread when `same` knows its planes for
+    /// the ones asked of now, else `make`'s, which is then the last.
+    fn last(
+        same: impl Fn(&[Map]) -> bool,
+        make: impl FnOnce() -> ConvexGeometry,
+    ) -> Arc<ConvexGeometry> {
+        LAST.with(|last| {
+            let known = last.borrow().as_ref().filter(|s| same(&s.planes)).cloned();
+            known.unwrap_or_else(|| {
+                let shape = Arc::new(make());
+                *last.borrow_mut() = Some(shape.clone());
+                shape
+            })
+        })
+    }
+}
+
 impl Solver for Solve {
     fn solve(&self, planes: &[Map]) -> Arc<ConvexGeometry> {
-        Arc::new(ConvexGeometry::from_planes(planes))
+        Solve::last(|p| p == planes, || ConvexGeometry::from_planes(planes))
+    }
+    fn solve_stored(&self, planes: &[Value]) -> Arc<ConvexGeometry> {
+        // (The shape keeps the records: the one copy there is.)
+        Solve::last(
+            |p| same_records(p, planes),
+            || ConvexGeometry::new(records_of(planes)),
+        )
     }
 }
 
@@ -93,7 +154,9 @@ pub struct GeoCache {
 
 #[derive(Debug, Default)]
 struct CacheInner {
-    map: HashMap<u64, Vec<(Vec<Map>, Arc<ConvexGeometry>)>>,
+    /// By the hash of their planes. A shape keeps the records it was solved
+    /// from ([`ConvexGeometry::planes`]): they are what it is found by.
+    map: HashMap<u64, Vec<Arc<ConvexGeometry>>>,
     len: usize,
     hits: u64,
     misses: u64,
@@ -111,7 +174,10 @@ impl GeoCache {
     }
     /// A cache holding at most `capacity` shapes (cleared whole when full).
     pub fn with_capacity(capacity: usize) -> Self {
-        GeoCache { inner: Mutex::new(CacheInner::default()), capacity: capacity.max(1) }
+        GeoCache {
+            inner: Mutex::new(CacheInner::default()),
+            capacity: capacity.max(1),
+        }
     }
     pub fn len(&self) -> usize {
         self.inner.lock().unwrap().len
@@ -131,35 +197,62 @@ impl GeoCache {
     }
 }
 
-impl Solver for GeoCache {
-    fn solve(&self, planes: &[Map]) -> Arc<ConvexGeometry> {
-        let key = hash_planes(planes);
-        {
-            let mut g = self.inner.lock().unwrap();
-            if let Some(found) = g.map.get(&key).and_then(|b| b.iter().find(|(p, _)| p.as_slice() == planes)).map(|(_, s)| s.clone()) {
-                g.hits += 1;
-                return found;
-            }
-        }
-        // Solve outside the lock.
-        let shape = Arc::new(ConvexGeometry::from_planes(planes));
+impl GeoCache {
+    /// The shape filed under `key` that `same` knows for its own.
+    fn found(&self, key: u64, same: impl Fn(&[Map]) -> bool) -> Option<Arc<ConvexGeometry>> {
+        let mut g = self.inner.lock().unwrap();
+        let found = g
+            .map
+            .get(&key)
+            .and_then(|b| b.iter().find(|s| same(&s.planes)))
+            .cloned();
+        g.hits += u64::from(found.is_some());
+        found
+    }
+
+    /// `shape`, solved outside the lock, filed under `key`.
+    fn keep(&self, key: u64, shape: ConvexGeometry) -> Arc<ConvexGeometry> {
+        let shape = Arc::new(shape);
         let mut g = self.inner.lock().unwrap();
         g.misses += 1;
         if g.len >= self.capacity {
             g.map.clear();
             g.len = 0;
         }
-        g.map.entry(key).or_default().push((planes.to_vec(), shape.clone()));
+        g.map.entry(key).or_default().push(shape.clone());
         g.len += 1;
         shape
     }
 }
 
-fn hash_planes(planes: &[Map]) -> u64 {
+impl Solver for GeoCache {
+    fn solve(&self, planes: &[Map]) -> Arc<ConvexGeometry> {
+        let key = hash_planes(planes.iter().map(Some));
+        match self.found(key, |p| p == planes) {
+            Some(found) => found,
+            None => self.keep(key, ConvexGeometry::from_planes(planes)),
+        }
+    }
+    fn solve_stored(&self, planes: &[Value]) -> Arc<ConvexGeometry> {
+        // A shape that is known is found by the records where they lie: no
+        // copy of them is made but the one a new shape keeps.
+        let key = hash_planes(planes.iter().map(Value::as_object));
+        match self.found(key, |p| same_records(p, planes)) {
+            Some(found) => found,
+            None => self.keep(key, ConvexGeometry::new(records_of(planes))),
+        }
+    }
+}
+
+/// The hash of plane records; `None` is an empty one ([`records_of`]).
+fn hash_planes<'a>(planes: impl ExactSizeIterator<Item = Option<&'a Map>>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     planes.len().hash(&mut h);
     for p in planes {
-        hash_map(p, &mut h);
+        match p {
+            Some(p) => hash_map(p, &mut h),
+            None => 0usize.hash(&mut h),
+        }
     }
     h.finish()
 }
@@ -232,7 +325,12 @@ pub fn geometry_signature(brush: &mut Map) -> Option<Signature> {
         .iter()
         .map(|p| {
             let (n, d) = plane_nd(p);
-            [py_round(n.x, 6), py_round(n.y, 6), py_round(n.z, 6), py_round(d, 4)]
+            [
+                py_round(n.x, 6),
+                py_round(n.y, 6),
+                py_round(n.z, 6),
+                py_round(d, 4),
+            ]
         })
         .collect();
     Some(Signature { epoch, planes })
@@ -242,7 +340,15 @@ pub fn geometry_signature(brush: &mut Map) -> Option<Signature> {
 /// runtime cache keys Python keeps on the dict dropped.
 pub fn invalidate_geometry_cache(brush: &mut Map) {
     brush.insert("_geo_epoch", Value::Int(next_epoch() as i64));
-    for key in ["_geo_cache", "_geo_cache_sig", "_world_cache", "_box_shape", "_box_shape_sig", "_aabb_sig", "_aabb_box"] {
+    for key in [
+        "_geo_cache",
+        "_geo_cache_sig",
+        "_world_cache",
+        "_box_shape",
+        "_box_shape_sig",
+        "_aabb_sig",
+        "_aabb_box",
+    ] {
         brush.remove(key);
     }
 }
@@ -276,18 +382,34 @@ pub fn planes_of(brush: &Map) -> Vec<Map> {
         .get("geometry")
         .and_then(|g| g.get("planes"))
         .and_then(Value::as_array)
-        .map(|a| a.iter().map(|p| p.as_object().cloned().unwrap_or_default()).collect())
+        .map(|a| {
+            a.iter()
+                .map(|p| p.as_object().cloned().unwrap_or_default())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// Mutable access to `brush['geometry']['planes']`.
 pub fn planes_mut(brush: &mut Map) -> Option<&mut Vec<Value>> {
-    brush.get_mut("geometry")?.as_object_mut()?.get_mut("planes")?.as_array_mut()
+    brush
+        .get_mut("geometry")?
+        .as_object_mut()?
+        .get_mut("planes")?
+        .as_array_mut()
 }
 
 fn set_planes(brush: &mut Map, planes: &[Map]) {
     let mut g = Map::new();
-    g.insert("planes", Value::Array(planes.iter().map(|p| Value::Object(plane_to_json(p))).collect()));
+    g.insert(
+        "planes",
+        Value::Array(
+            planes
+                .iter()
+                .map(|p| Value::Object(plane_to_json(p)))
+                .collect(),
+        ),
+    );
     brush.insert("geometry", Value::Object(g));
 }
 
@@ -297,7 +419,11 @@ pub fn local_convex(brush: &Map, solver: &dyn Solver) -> Option<Arc<ConvexGeomet
     if !brush_has_geometry(brush) {
         return None;
     }
-    Some(solver.solve(&planes_of(brush)))
+    let stored = brush
+        .get("geometry")
+        .and_then(|g| g.get("planes"))
+        .and_then(Value::as_array);
+    Some(solver.solve_stored(stored.map_or(&[], Vec::as_slice)))
 }
 
 /// `get_convex(brush)`: the shape in world space (local shape carried by `pos`).
@@ -339,14 +465,21 @@ pub fn brush_points(brush: &Map, solver: &dyn Solver) -> Vec<DVec3> {
 /// `plane_face_vertex_indices(brush, plane_index)`.
 pub fn plane_face_vertex_indices(brush: &Map, plane_index: usize, solver: &dyn Solver) -> Vec<u32> {
     match get_shape(brush, solver) {
-        Some(s) if s.is_valid() => s.faces().find(|f| f.plane == plane_index).map(|f| f.indices.to_vec()).unwrap_or_default(),
+        Some(s) if s.is_valid() => s
+            .faces()
+            .find(|f| f.plane == plane_index)
+            .map(|f| f.indices.to_vec())
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }
 
 /// `iter_surface_faces(brush)`: the world shape and `(key, face index)` for
 /// each surface face (a curve has one, keyed `"curve"`).
-pub fn surface_faces(brush: &Map, solver: &dyn Solver) -> Option<(Arc<ConvexGeometry>, Vec<(String, usize)>)> {
+pub fn surface_faces(
+    brush: &Map,
+    solver: &dyn Solver,
+) -> Option<(Arc<ConvexGeometry>, Vec<(String, usize)>)> {
     let convex = get_convex(brush, solver)?;
     let keys = if is_curve(brush) {
         if convex.face_count() > 0 {
@@ -361,7 +494,11 @@ pub fn surface_faces(brush: &Map, solver: &dyn Solver) -> Option<(Arc<ConvexGeom
 }
 
 /// `find_surface_face(brush, key)`.
-pub fn find_surface_face(brush: &Map, key: &str, solver: &dyn Solver) -> Option<(Arc<ConvexGeometry>, usize)> {
+pub fn find_surface_face(
+    brush: &Map,
+    key: &str,
+    solver: &dyn Solver,
+) -> Option<(Arc<ConvexGeometry>, usize)> {
     let (convex, keys) = surface_faces(brush, solver)?;
     let idx = keys.into_iter().find(|(k, _)| k == key)?.1;
     Some((convex, idx))
@@ -382,7 +519,11 @@ pub fn is_axis_aligned_box(brush: &Map, eps: f64, solver: &dyn Solver) -> bool {
         return false;
     }
     let aligned = convex.mesh.face_normal.iter().all(|n| {
-        (0..3).any(|a| (n[a].abs() - 1.0).abs() < eps && n[(a + 1) % 3].abs() < eps && n[(a + 2) % 3].abs() < eps)
+        (0..3).any(|a| {
+            (n[a].abs() - 1.0).abs() < eps
+                && n[(a + 1) % 3].abs() < eps
+                && n[(a + 2) % 3].abs() < eps
+        })
     });
     aligned
 }
@@ -402,7 +543,9 @@ pub fn face_uses_natural_scale(brush: &Map, face_tag: Option<&str>, plane: Optio
         }
     }
     if let Some(p) = plane {
-        if p.get("uv_natural").is_some_and(Value::truthy) || faces::is_tool_texture_value(p.get("texture")) {
+        if p.get("uv_natural").is_some_and(Value::truthy)
+            || faces::is_tool_texture_value(p.get("texture"))
+        {
             return true;
         }
     }
@@ -425,10 +568,17 @@ fn box_side_basis(tag: &str) -> Option<([f64; 3], [f64; 3])> {
 /// face's material record and the cube's basis where it differs.
 pub fn box_face_planes(brush: &Map) -> Vec<Map> {
     let pos = brush.get("pos").and_then(vec3).unwrap_or(DVec3::ZERO);
-    let size = brush.get("size").and_then(vec3).unwrap_or(DVec3::splat(64.0));
+    let size = brush
+        .get("size")
+        .and_then(vec3)
+        .unwrap_or(DVec3::splat(64.0));
     let mut planes = box_planes(pos, size, None, None);
     for plane in &mut planes {
-        let tag = plane.get("face").and_then(Value::as_str).unwrap_or("").to_string();
+        let tag = plane
+            .get("face")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if let Some((u, v)) = box_side_basis(&tag) {
             plane.insert("uv_u", vval(DVec3::from_array(u)));
             plane.insert("uv_v", vval(DVec3::from_array(v)));
@@ -476,7 +626,10 @@ fn sync_size_from(brush: &mut Map, convex: &ConvexGeometry) {
         return;
     }
     let sb = convex.shape_box();
-    brush.insert("size", vval(DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0)));
+    brush.insert(
+        "size",
+        vval(DVec3::new(sb[3] * 2.0, sb[4] * 2.0, sb[5] * 2.0)),
+    );
 }
 
 /// `_commit_local_planes`: install a validated plane set given in the
@@ -497,7 +650,14 @@ pub fn commit_local_planes(brush: &mut Map, planes: &[Map], trial: Option<Convex
     let planes = if recentred {
         let moved = translate_planes(planes, -centre);
         let pos = brush.get("pos").and_then(vec3).unwrap_or(DVec3::ZERO);
-        brush.insert("pos", vval(DVec3::new(pos.x + centre.x, pos.y + centre.y, pos.z + centre.z)));
+        brush.insert(
+            "pos",
+            vval(DVec3::new(
+                pos.x + centre.x,
+                pos.y + centre.y,
+                pos.z + centre.z,
+            )),
+        );
         moved
     } else {
         planes.to_vec()
@@ -546,7 +706,15 @@ pub fn clip_brush(
     let n = normalize(clip_normal);
     let pos = brush.get("pos").and_then(vec3).unwrap_or(DVec3::ZERO);
     let local_d = clip_d - dot(n, pos);
-    let new_planes = clip_planes(&existing, n, local_d, keep_positive, texture, uv_scale, None);
+    let new_planes = clip_planes(
+        &existing,
+        n,
+        local_d,
+        keep_positive,
+        texture,
+        uv_scale,
+        None,
+    );
     if new_planes.len() == existing.len() {
         return false;
     }
@@ -649,7 +817,11 @@ pub fn build_collision_mesh(brush: &mut Map, solver: &dyn Solver) -> Option<Arc<
 /// control points.
 pub fn rebuild_brush_from_points(brush: &mut Map, points: &[DVec3]) -> bool {
     if is_curve(brush) {
-        let Some(g) = brush.get("patch").and_then(Value::as_object).and_then(patch::grid) else {
+        let Some(g) = brush
+            .get("patch")
+            .and_then(Value::as_object)
+            .and_then(patch::grid)
+        else {
             return false;
         };
         if points.len() != g.width * g.height {
