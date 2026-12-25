@@ -18,7 +18,8 @@
 //! * `<name>_m.{png,webp,jpg}`: R ambient occlusion, G roughness,
 //!   B metalness, A 1 - emission;
 //! * `<name>.mat.json`: `parallax`, the relief's depth in world units
-//!   (1.0 when there is a height, else 0), and `emission`, a gain on the
+//!   (1.0 when there is a height, else 0), `parallax_steps`, how finely it is
+//!   followed close by (a Rust addition: 20, up to 128), and `emission`, a gain on the
 //!   map's emission.
 //!
 //! A texture is resolved once ([`Materials::sync`] walks the texture
@@ -34,6 +35,10 @@ use crate::textures::{bucket_of, image_size, mip_chain, BUCKETS};
 pub const PARALLAX_DEFAULT: f32 = 1.0;
 /// The largest scale `r_parallax` takes (owner addition).
 pub const PARALLAX_MAX: f32 = 4.0;
+/// Python's most steps along a view ray through a relief, and the most a
+/// sidecar's `parallax_steps` may ask for (fine reliefs seen up close).
+pub const STEPS: f64 = 20.0;
+pub const STEPS_MAX: f64 = 128.0;
 /// The texture LOD bias range `r_lodbias` takes (wgpu's LOD range).
 pub const LOD_BIAS_MAX: f32 = 16.0;
 
@@ -131,6 +136,9 @@ pub struct Source {
     pub material: String,
     /// The relief's depth in world units (before the global scale).
     pub parallax: f64,
+    /// How finely the relief is followed close by (the sidecar's
+    /// `parallax_steps`, a Rust addition; [`STEPS`] without).
+    pub steps: f64,
     /// The gain on the map's emission (before `EMISSIVE_GAIN`).
     pub emission: f64,
 }
@@ -173,6 +181,19 @@ pub fn sidecar_values(sidecar: Option<&[u8]>, has_height: bool) -> (f64, f64) {
     (if has_height { parallax } else { 0.0 }, emission)
 }
 
+/// The sidecar's `parallax_steps`, within [`STEPS`] and [`STEPS_MAX`].
+pub fn sidecar_steps(sidecar: Option<&[u8]>) -> f64 {
+    let parsed = sidecar
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .and_then(|t| fio_json::parse(t).ok());
+    match &parsed {
+        Some(fio_json::Value::Object(m)) => m.get("parallax_steps").and_then(fio_logic::pystr::py_float_of),
+        _ => None,
+    }
+    .filter(|v| v.is_finite())
+    .map_or(STEPS, |v| v.clamp(STEPS, STEPS_MAX))
+}
+
 /// `_material_for` for the texture `key` (`textures/...`, relative to
 /// `assets/`): `exists` and `bytes` answer for project-relative paths
 /// (loose files or `.fiopak` members).
@@ -211,11 +232,13 @@ pub fn find(
         None
     };
     let (parallax, emission) = sidecar_values(values.as_deref(), has_height);
+    let steps = sidecar_steps(values.as_deref());
     Found::Maps(Source {
         normal,
         height,
         material,
         parallax,
+        steps,
         emission,
     })
 }
@@ -280,7 +303,8 @@ pub struct Ready {
     pub id: u32,
     pub item: usize,
     pub maps: Maps,
-    pub parallax: f32,
+    /// The relief's depth and how finely it is followed.
+    pub parallax: [f32; 2],
     pub emission: f32,
 }
 
@@ -308,7 +332,8 @@ enum Origin {
         normal: Option<fio_sim::assets::Deferred>,
         height: Option<Option<fio_sim::assets::Deferred>>,
         material: Option<fio_sim::assets::Deferred>,
-        parallax: f32,
+        /// The relief's depth and how finely it is followed.
+        parallax: [f32; 2],
         emission: f32,
     },
     /// The texture's own picture: the maps are made from it. A guessed
@@ -363,13 +388,13 @@ impl Origin {
         Read { id, from, bucket }
     }
 
-    fn made(picture: &[u8]) -> Option<(Maps, f32, f32)> {
+    fn made(picture: &[u8]) -> Option<(Maps, [f32; 2], f32)> {
         let maps = crate::material_gen::maps_of(picture, &crate::material_gen::cache_dir())?;
-        Some((maps, 0.0, 1.0))
+        Some((maps, [0.0; 2], 1.0))
     }
 
     /// The maps, their relief and their emission.
-    fn load(self) -> Option<(Maps, f32, f32)> {
+    fn load(self) -> Option<(Maps, [f32; 2], f32)> {
         match self {
             Origin::Maps {
                 normal,
@@ -484,7 +509,7 @@ impl Materials {
                         normal: self.assets.bytes_deferred(&s.normal),
                         height: s.height.as_deref().map(|p| self.assets.bytes_deferred(p)),
                         material: self.assets.bytes_deferred(&s.material),
-                        parallax: s.parallax as f32,
+                        parallax: [s.parallax as f32, s.steps as f32],
                         emission: s.emission as f32,
                     },
                 )),
@@ -808,6 +833,17 @@ mod tests {
         assert!(less[2] == whole[2]);
         // None is left flat for it.
         assert_eq!(sides(&loaded(0)), [64; 6]);
+    }
+
+    #[test]
+    fn a_relief_is_followed_as_finely_as_its_sidecar_says() {
+        let steps = |t: &str| sidecar_steps(Some(t.as_bytes()));
+        assert_eq!(sidecar_steps(None), STEPS);
+        assert_eq!(steps(r#"{"parallax": 2}"#), STEPS);
+        assert_eq!(steps(r#"{"parallax_steps": 64}"#), 64.0);
+        assert_eq!(steps(r#"{"parallax_steps": 5}"#), STEPS);
+        assert_eq!(steps(r#"{"parallax_steps": 9000}"#), STEPS_MAX);
+        assert_eq!(steps("no json"), STEPS);
     }
 
     #[test]

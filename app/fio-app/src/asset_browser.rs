@@ -206,9 +206,16 @@ pub fn pack_tiles(spans: &[(u32, u32)], columns: usize) -> (Vec<(usize, usize)>,
     (places, rows.len())
 }
 
-/// `browser_order(name)`: by name, blood decal images last.
-pub fn browser_order(name: &str) -> (bool, String) {
-    (name.to_lowercase().starts_with("blood_"), casefold(name))
+/// `browser_order(name)`: by name, blood decal images last; the owner wants
+/// `astroturf` before everything (a Rust addition).
+pub fn browser_order(name: &str) -> (u8, String) {
+    let folded = casefold(name);
+    let place = match folded.split('.').next() {
+        Some("astroturf") => 0,
+        _ if name.to_lowercase().starts_with("blood_") => 2,
+        _ => 1,
+    };
+    (place, folded)
 }
 
 fn sort_browser(names: &mut [String]) {
@@ -1218,6 +1225,15 @@ mod tests {
         assert_eq!(g.index_at(5, 5), Some(0));
         assert_eq!(g.index_at(3, 3), None);
         assert_eq!(g.visible_rows(0, 10), vec![0, 1]);
+    }
+
+    #[test]
+    fn astroturf_is_the_first_texture_and_blood_the_last() {
+        let mut names = ["brick.png", "blood_1.png", "Astroturf.png", "astro.png", "astroturfed.png"]
+            .map(String::from);
+        sort_browser(&mut names);
+        let sorted = ["Astroturf.png", "astro.png", "astroturfed.png", "brick.png", "blood_1.png"];
+        assert_eq!(names, sorted);
     }
 
     #[test]

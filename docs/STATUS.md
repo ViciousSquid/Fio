@@ -3720,3 +3720,15 @@ than 24 of 255): two lit surfaces that were dark. Passes, draws and triangles ar
 256 here with no error.
 
 Not measured: what 512 cost on a graphics card. The software one here says nothing of it.
+
+**What lights a tall front goes before small lamps as far (2026-12-25).** With more than 512 lights in a map (the office's 576) the
+farthest are left out, and one overhead was counted four times as far, however large: the light boxes that light the raised front of
+the atrium went first and it stood dark. A light's distance is now weighed by how much it lights (`light_table.rs`, `away`: over the
+box's diagonal). Test: `what_lights_a_tall_front_goes_before_small_lamps_as_far`.
+
+**Bodies brought back as Play starts are filed anew (2026-12-25).** Showing a hidden Prop from `OnPlayerSpawn` (a die that picks a
+tree) in a Big World brought every parked body back (`PropPhysics::bring_all`) without `renumbered()`, and the next look for one read
+past the end. Test: `a_prop_shown_at_the_start_of_a_big_world_leaves_every_body_found`.
+
+**A relief as fine as its sidecar asks (2026-12-25, Rust only):** `parallax_steps` in a `.mat.json`. `astroturf`, a texture of Fio's
+own and the first in the asset browser, asks for 96 so that its blades stand up close to; Advanced only, as every relief.

@@ -38,7 +38,8 @@ pub const WGSL: &str = r#"
 @group(3) @binding(12) var maps1024: texture_2d_array<f32>;
 @group(3) @binding(13) var maps2048: texture_2d_array<f32>;
 // Per texture id: x the relief's depth (world units), y the gain on the
-// map's emission, z where its maps are (`bucket << 16 | slot`, -1: none).
+// map's emission, z where its maps are (`bucket << 16 | slot`, -1: none),
+// w the most steps along a view ray.
 @group(3) @binding(14) var<storage, read> mat_rows: array<vec4<f32>>;
 // x the global parallax scale (r_parallax), y exp2(LOD bias) (r_lodbias),
 // z EMISSIVE_GAIN.
@@ -64,8 +65,12 @@ fn map_texel(slot: u32, which: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>)
 }
 // fioParallax: steep parallax with a linear refinement, the coordinate the
 // view ray reaches in the height field (the normal map's alpha). A step is
-// a texel of the mip level the lookups read: no finer.
-fn fio_parallax(slot: u32, start: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, reach: vec2<f32>, nov: f32) -> vec2<f32> {
+// a texel of the mip level the lookups read: no finer. `most`: the steps at
+// a flat angle; a relief that asks for more than Python's 20 (blades of
+// grass) is met exactly (`fine`: the last step is halved six times) and
+// `shift`, a part of a step that differs from pixel to pixel, breaks up
+// what is left of the layers.
+fn fio_parallax(slot: u32, start: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, reach: vec2<f32>, nov: f32, most: f32, shift: f32) -> vec2<f32> {
     let size = vec2<f32>(f32(64u << (slot >> 16u)));
     let texels = abs(reach) * size;
     let fx = dx * size;
@@ -73,19 +78,34 @@ fn fio_parallax(slot: u32, start: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, reach
     let footprint = max(sqrt(max(dot(fx, fx), dot(fy, fy))), 1.0);
     let span = max(texels.x, texels.y) / footprint;
     if (span < 0.5) { return start; }
-    let count = min(mix(20.0, 8.0, nov), max(ceil(span), 4.0));
+    let count = min(mix(most, 0.4 * most, nov), max(ceil(span), 4.0));
     let layer = 1.0 / count;
     let delta = reach * layer;
     var uv = start;
+    let fine = most > 20.5;
     var depth = 0.0;
+    if (fine) {
+        uv += delta * shift;
+        depth = layer * shift;
+    }
     var here = 1.0 - map_texel(slot, 0, uv, dx, dy).a;
     var before = here;
-    for (var k = 0; k < 20; k++) {
+    for (var k = 0; k < 130; k++) {
         if (depth >= here) { break; }
         uv += delta;
         depth += layer;
         before = here;
         here = 1.0 - map_texel(slot, 0, uv, dx, dy).a;
+    }
+    if (fine) {
+        var back = 0.5;
+        var at = 0.0;
+        for (var k = 0; k < 6; k++) {
+            let try_at = at + back;
+            if (depth - layer * try_at >= 1.0 - map_texel(slot, 0, uv - delta * try_at, dx, dy).a) { at = try_at; }
+            back *= 0.5;
+        }
+        return uv - delta * at;
     }
     let under = depth - here;
     let over = before - (depth - layer);
@@ -110,8 +130,11 @@ fn hd_surface(uv: vec2<f32>, mat: vec4<f32>, tu: vec3<f32>, tv: vec3<f32>, ng: v
             let deep = mat.x * mat_params.p.x * (1.0 - smoothstep(600.0, 1100.0, eye_dist));
             if (deep > 0.0) {
                 let vt = v - ng * dot(ng, v);
-                let reach = -vec2<f32>(dot(vt, tu) / lu, dot(vt, tv) / lv) * (deep / max(nov, 0.3));
-                s.uv = fio_parallax(slot, uv, dx, dy, reach, nov);
+                let close = max(mat.w - 20.0, 0.0) * (1.0 - smoothstep(150.0, 450.0, eye_dist));
+                let flattest = select(0.3, mix(0.3, 0.16, min(close / 20.0, 1.0)), close > 0.0);
+                let reach = -vec2<f32>(dot(vt, tu) / lu, dot(vt, tv) / lv) * (deep / max(nov, flattest));
+                let shift = fract(52.9829189 * fract(dot(floor(uv / max(abs(dx) + abs(dy), vec2<f32>(1e-6))), vec2<f32>(0.06711056, 0.00583715))));
+                s.uv = fio_parallax(slot, uv, dx, dy, reach, nov, 20.0 + close, shift);
             }
             // v runs down the picture here (the UVs flip it: Python
             // uploads images bottom row first), so the picture's up, where
@@ -425,7 +448,7 @@ impl HdMaterials {
             if self.rows.len() <= i {
                 self.rows.resize(i + 1, ROW_NONE);
             }
-            self.rows[i] = [r.parallax, r.emission, row_place(at), 0.0];
+            self.rows[i] = [r.parallax[0], r.emission, row_place(at), r.parallax[1]];
             self.shown.push((r.id, r.item));
             self.rows_dirty = true;
         }

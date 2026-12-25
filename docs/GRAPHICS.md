@@ -75,7 +75,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | Screen reflections | `screen_reflections` | water, wet decals | also floors | on | off | row off; console `reflections`, map command | a chain of small copies; steps a shiny pixel |
 | Reflection probes | `reflection_probes` | water | water, shiny things | on | on | row off; the map's probes | 0.5 MB each; six views, once |
 | Mirrors | `mirrors` | yes | yes | 8 at once | 2 | row; brush's own Fade Distance | the world once more, each |
-| Surface depth | `parallax` | - | yes | 1 | | row; `r_parallax` (0 to 4); a map's command for its Play | up to 20 reads a near pixel |
+| Surface depth | `parallax` | - | yes | 1 | | row; `r_parallax` (0 to 4); a map's command for its Play; `parallax_steps` in a texture's `.mat.json` (20 to 128) for one that needs finer | up to 20 reads a near pixel (`astroturf`: more, only near) |
 | Light cookies | `light_cookies` | yes | yes | on | on | row off; light's own `cookie_texture` | 1.3 MB a picture; one read a pixel |
 | Fog volumes | `fog_volumes` | yes | yes | full | half the steps | row; brush `fog_style` | 32 to 56 steps a pixel; 2 small 3D textures |
 | Heat haze | `heat_haze` | yes | yes | on | off | row off; effect's own `heat_haze` | a copy of the picture |

@@ -161,3 +161,36 @@ fn a_saved_game_rolls_on_as_it_would_have() {
         assert_eq!(rolls(&mut s, &mut w), played_on);
     }
 }
+
+/// A Prop shown as Play starts wakes bodies, so all of a Big World's are
+/// brought back at once, those too far off to have been made too: each is
+/// still found where it is filed.
+#[test]
+fn a_prop_shown_at_the_start_of_a_big_world_leaves_every_body_found() {
+    let shape = r#""model_path":"m.obj","collision_size":[8,8,8],"physics_enabled":true,"mass":1"#;
+    let crates: String = (0..6)
+        .map(|k| format!(r#",{{"type":"prop_physics","pos":[{},4,0],"properties":{{"type":"prop_physics","name":"crate","id":"c{k}",{shape}}}}}"#, if k < 3 { 60 + k * 20 } else { 6000 + k * 20 }))
+        .collect();
+    let text = format!(
+        r#"{{"version":5,"mass_unit":"kg","brushes":[{{"name":"floor","id":"floor","pos":[0,-8,0],"size":[1024,16,1024]}}],"things":[
+          {{"type":"playerstart","pos":[0,40,0],"properties":{{"type":"playerstart","name":"start","id":"start","primary":true,"angle":0}},"io_connections":[{}]}},
+          {{"type":"BigWorld","pos":[0,0,0],"properties":{{"type":"BigWorld","name":"Big","id":"big","activation_radius":1000,"deactivation_radius":1400}}}},
+          {{"type":"prop_physics","pos":[6000,4,90],"properties":{{"type":"prop_physics","name":"tree","id":"tree","hidden":true,{shape}}}}}{}]}}"#,
+        wire("OnPlayerSpawn", "tree", "Show", ""),
+        crates,
+    );
+    let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    assert!(s.streaming.is_some());
+    for _ in 0..10 {
+        s.tick_on(&mut w);
+    }
+    for id in ["c0", "c1", "c2"] {
+        let Some(fio_world::ObjectRef::Thing(h)) = w.lookup_id(id) else {
+            panic!("no {id}");
+        };
+        let row = s.props.row_of(h).unwrap_or_else(|| panic!("no body for {id}"));
+        assert_eq!(s.props.things[row], h);
+    }
+    s.stop(&mut w);
+}

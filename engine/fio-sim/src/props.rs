@@ -667,7 +667,10 @@ impl PropPhysics {
             .filter_map(|k| flags_of(world, self.stowed[k]).map(|(off, tier)| (k, off, tier)))
             .filter(|&(_, off, tier)| !stow::parked(off, tier))
             .collect();
-        self.unstow(&back);
+        if !back.is_empty() {
+            self.unstow(&back);
+            self.renumbered();
+        }
     }
 
     /// Stop listening to `world`'s thing journal (Play stopped).

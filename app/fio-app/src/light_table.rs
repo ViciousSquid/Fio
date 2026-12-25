@@ -75,8 +75,10 @@ impl LightTable {
     /// to `eyes`, by the way to where they shine. One above or below counts
     /// four times as far, as a floor lies between, more often than not, and
     /// so does one out of sight, when all that is seen is seen along `look`:
-    /// so a long corridor is lit to its end. Whether the choice is another
-    /// than before.
+    /// so a long corridor is lit to its end. What lights much counts as
+    /// nearer than what lights little: the daylight high on a tall front goes
+    /// before a lamp behind three walls. Whether the choice is another than
+    /// before.
     ///
     /// Two compares while the lights fit; else the lit lights near the
     /// player are gone over when the player has come `STEP` further, turned
@@ -183,7 +185,9 @@ fn away(
             let r = (hi[0] - lo[0]).hypot(hi[2] - lo[2]) * 0.5;
             v[0] * x + v[1] * z + r >= 0.42 * v[0].hypot(v[1])
         });
-        d * if seen { 1.0 } else { 16.0 }
+        // (Squares: the way, against the root of how far across it shines.)
+        let across = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f64>().sqrt();
+        d * if seen { 1.0 } else { 16.0 } / across.max(1.0)
     };
     let own = of(&eyes[0], level).min(of(&eyes[1], level));
     through.iter().fold(own, |d, eye| d.min(of(eye, None)))
@@ -291,6 +295,21 @@ mod tests {
         t.set(1, Some((lamp(600.0, 0.0), None, true)));
         assert!(t.choose([[0.0; 3]; 2], None, 1));
         assert_eq!(t.packed().map(|l| l.slot).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn what_lights_a_tall_front_goes_before_small_lamps_as_far() {
+        let mut t = LightTable::default();
+        let mut front = lamp(300.0, 1100.0);
+        front[3] = 700.0;
+        t.set(0, Some((front, None, true)));
+        for i in 1..40u32 {
+            t.set(i, Some((lamp(1500.0 + i as f32, 0.0), None, true)));
+        }
+        // One close by still goes before it.
+        t.set(40, Some((lamp(150.0, 0.0), None, true)));
+        assert!(t.choose([[0.0; 3]; 2], None, 2));
+        assert_eq!(t.packed().map(|l| l.slot).collect::<Vec<_>>(), [0, 40]);
     }
 
     #[test]
