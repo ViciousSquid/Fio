@@ -10,6 +10,13 @@
 //! after a hard landing, 18-unit steps (in the air too), ducking that halves
 //! the hull, and ground no steeper than ~45 degrees.
 //!
+//! Rust only (owner, 2026-12-25): a solid with planes (a stair turned by an
+//! angle) is stepped onto as a box is, by the same height and with the same
+//! headroom ([`Player::step_onto`]); Python's player steps onto boxes and
+//! meshes alone. Only a solid met at its side is asked, and only for a face
+//! to stand on, so slopes are walked as they were. Soma's bodies are not
+//! stepped onto when they lie turned.
+//!
 //! Every value keeps the precision the Python keeps (see the crate docs):
 //! `pos`, `velocity` and `half` are `Vec3` (`f32`), component arithmetic is
 //! `f64` rounded on store ([`st`]), whole-vector arithmetic is `f32`.
@@ -139,6 +146,9 @@ pub struct Moving {
 
 const NO_PLACE: u32 = u32::MAX;
 
+/// Less deep in a shape is touching it.
+const TOUCHING: f64 = 1e-4;
+
 impl Moving {
     /// A level without any.
     pub const NONE: Moving = Moving {
@@ -243,6 +253,25 @@ struct WaterView {
     bounds: [f64; 6],
     hidden: bool,
     tint: Option<Vec<f64>>,
+}
+
+/// What a move against a solid's side may step by: the height the tick's
+/// moves along the ground ended at, and what else must leave room.
+struct StepUp<'a> {
+    level: f32,
+    aabb: &'a [Collider],
+    models: &'a [&'a MeshProxy],
+}
+
+/// What a touch of a solid's side leads to.
+enum Side {
+    /// Nothing to step onto: it is a wall.
+    Wall,
+    /// Up, the body's middle to this height.
+    Up(f32),
+    /// Another wall is in the way, touched too: out of that one first
+    /// (depth, normal, shape).
+    Beside(f64, [f64; 3], usize),
 }
 
 /// One convex shape in a capsule pass (`[brush, planes, bounds, frame, turned]`).
@@ -974,6 +1003,7 @@ impl Player {
             }
         }
         self.move_with_collision(delta, &g.aabb, Axis::Z);
+        let level = self.pos.y;
 
         self.pos.y = st(rd(self.pos.y) + rd(self.velocity.y) * delta);
         self.on_ground = false;
@@ -1009,9 +1039,10 @@ impl Player {
             &g.aabb,
             terrain,
             sweep_start,
+            level,
         ) {
             full(&mut cover, &mut g);
-            self.resolve_mesh_capsule(&g.mesh, &models, None, &g.aabb, terrain, sweep_start);
+            self.resolve_mesh_capsule(&g.mesh, &models, None, &g.aabb, terrain, sweep_start, level);
         }
 
         if let Some(t) = terrain.filter(|t| t.is_solid()) {
@@ -1532,7 +1563,11 @@ impl Player {
     }
 
     fn shape_point(&self, sh: &Shape) -> (f64, f64, f64) {
-        let (wx, wy, wz) = (rd(self.pos.x), rd(self.pos.y), rd(self.pos.z));
+        Self::point_in(sh, self.pos)
+    }
+
+    fn point_in(sh: &Shape, at: Vec3) -> (f64, f64, f64) {
+        let (wx, wy, wz) = (rd(at.x), rd(at.y), rd(at.z));
         match &sh.frame {
             None => (wx, wy, wz),
             Some(f) if f.r.is_none() => (wx + f.o[0], wy + f.o[1], wz + f.o[2]),
@@ -1559,6 +1594,145 @@ impl Player {
         t
     }
 
+    /// How deep the capsule, its middle at `at`, is in the shape, and the
+    /// way out (in the world).
+    fn touch(
+        entry: &mut ShapeEntry<'_>,
+        at: Vec3,
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+    ) -> Option<(f64, [f64; 3])> {
+        let sh = entry.shape;
+        let (px, py, pz) = Self::point_in(sh, at);
+        let mut worst: Option<(f64, [f64; 3])> = None;
+        for o in &Self::turned_offsets(entry, offsets) {
+            let c = [px + o[0], py + o[1], pz + o[2]];
+            let mut best: Option<(f64, [f64; 3])> = None;
+            let mut separated = false;
+            for p in &sh.planes {
+                let sd = p[0] * c[0] + p[1] * c[1] + p[2] * c[2] - p[3];
+                if sd > radius {
+                    separated = true;
+                    break;
+                }
+                if best.map_or(true, |b| sd > b.0) {
+                    best = Some((sd, [p[0], p[1], p[2]]));
+                }
+            }
+            if let Some((sd, n)) = best.filter(|_| !separated) {
+                let deep = radius - sd;
+                if deep > TOUCHING && worst.map_or(true, |w| deep > w.0) {
+                    worst = Some((deep, n));
+                }
+            }
+        }
+        worst.map(
+            |(deep, n)| match sh.frame.as_ref().filter(|f| f.r.is_some()) {
+                Some(f) => (deep, f.to_world_dir(n[0], n[1], n[2])),
+                None => (deep, n),
+            },
+        )
+    }
+
+    /// How far up from `at` the capsule stands on the shape, whose side it
+    /// touches: on a face that is ground, with no other face of the shape
+    /// under the capsule there.
+    fn rise_onto(
+        entry: &mut ShapeEntry<'_>,
+        at: Vec3,
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+    ) -> Option<f64> {
+        let sh = entry.shape;
+        let (px, py, pz) = Self::point_in(sh, at);
+        let o = Self::turned_offsets(entry, offsets)[0];
+        let foot = [px + o[0], py + o[1], pz + o[2]];
+        let up = match sh.frame.as_ref().filter(|f| f.r.is_some()) {
+            Some(f) => f.dir_to_shape(0.0, 1.0, 0.0),
+            None => [0.0, 1.0, 0.0],
+        };
+        // (How fast each face is left going up, and how far there is to go.)
+        let face = |p: &[f64; 4]| {
+            (
+                p[0] * up[0] + p[1] * up[1] + p[2] * up[2],
+                p[0] * foot[0] + p[1] * foot[1] + p[2] * foot[2] - p[3],
+            )
+        };
+        let rise = sh
+            .planes
+            .iter()
+            .map(face)
+            .filter(|f| f.0 >= PM_GROUND_NORMAL)
+            .map(|(ny, sd)| (radius - sd) / ny)
+            .min_by(f64::total_cmp)?;
+        let stands = sh
+            .planes
+            .iter()
+            .map(face)
+            .all(|(ny, sd)| sd + ny * rise <= radius + TOUCHING);
+        stands.then_some(rise)
+    }
+
+    /// `try_step_up` for the side of a solid with planes, shape `i`: asked
+    /// of what the move touched, where the moves along the ground ended. Up
+    /// onto the highest of what is touched there, if none is higher than a
+    /// step and all of it leaves room above.
+    fn step_onto(
+        &self,
+        shapes: &mut [ShapeEntry<'_>],
+        i: usize,
+        offsets: &[[f64; 3]; 3],
+        radius: f64,
+        step: &StepUp<'_>,
+    ) -> Side {
+        // As far off as a height may be that a push left the player at.
+        const ROUNDING: f64 = 1e-3;
+        if self.swimming || body_of(shapes[i].handle).is_some() {
+            return Side::Wall;
+        }
+        let from = Vec3::new(self.pos.x, step.level, self.pos.z);
+        let onto = |entry: &mut ShapeEntry<'_>| {
+            Self::rise_onto(entry, from, offsets, radius)
+                .filter(|&r| r > 0.0 && r <= self.step_height + ROUNDING)
+                .filter(|_| body_of(entry.handle).is_none())
+        };
+        let Some(mut rise) = onto(&mut shapes[i]) else {
+            return Side::Wall;
+        };
+        let mut lifted = from;
+        // (A second time where a higher one is touched as well.)
+        for _ in 0..3 {
+            lifted.y = st(rd(from.y) + rise + 0.001);
+            let mut higher = rise;
+            for j in 0..shapes.len() {
+                if Self::touch(&mut shapes[j], lifted, offsets, radius).is_none() {
+                    continue;
+                }
+                // (A slope walked up beside the step too.)
+                if let Some(r) = onto(&mut shapes[j]).filter(|&r| r > rise) {
+                    higher = higher.max(r);
+                    continue;
+                }
+                // A wall beside the step does not keep the player off it.
+                return match Self::touch(&mut shapes[j], self.pos, offsets, radius) {
+                    Some((deep, n)) if n[1].abs() < 0.3 => Side::Beside(deep, n, j),
+                    _ => Side::Wall,
+                };
+            }
+            if higher <= rise {
+                let (lo, hi) = (lifted - self.half, lifted + self.half);
+                let room = step.aabb.iter().all(|c| Self::has_headroom(c, lo, hi))
+                    && step
+                        .models
+                        .iter()
+                        .all(|m| mesh_passes::mesh_headroom(m, lo, hi));
+                return if room { Side::Up(lifted.y) } else { Side::Wall };
+            }
+            rise = higher;
+        }
+        Side::Wall
+    }
+
     /// `_resolve_mesh_capsule(mesh_brushes, ..., cover, sweep_start,
     /// aabb_brushes, terrain)`: sweep the tick's displacement against the
     /// mesh proxies, push the capsule out of the deepest convex overlap a
@@ -1573,6 +1747,7 @@ impl Player {
         aabb: &[Collider],
         terrain: Option<&dyn Terrain>,
         sweep_start: Vec3,
+        level: f32,
     ) -> bool {
         if mesh.is_empty() && models.is_empty() {
             return false;
@@ -1622,7 +1797,14 @@ impl Player {
             }
         }
 
-        if !shapes.is_empty() && self.convex_relax(&mut shapes, &offsets, radius, cover) {
+        let step = StepUp {
+            level,
+            aabb,
+            models,
+        };
+        if !shapes.is_empty()
+            && self.convex_relax(&mut shapes, &offsets, radius, cover, Some(&step))
+        {
             restore(self);
             return true;
         }
@@ -1637,7 +1819,7 @@ impl Player {
             for _ in 0..4 {
                 let Some(c) = self.wall_in(aabb) else { break };
                 self.leave_box(c, aabb, false);
-                if self.convex_relax(&mut shapes, &offsets, radius, cover) {
+                if self.convex_relax(&mut shapes, &offsets, radius, cover, None) {
                     restore(self);
                     return true;
                 }
@@ -1660,7 +1842,7 @@ impl Player {
                 let before = [rd(self.pos.x), rd(self.pos.y), rd(self.pos.z)];
                 if self.resolve_model_triangle_meshes(models, &offsets, radius, cover, start)
                     || (!shapes.is_empty()
-                        && self.convex_relax(&mut shapes, &offsets, radius, cover))
+                        && self.convex_relax(&mut shapes, &offsets, radius, cover, None))
                     || (!aabb.is_empty() && self.push_out_of_boxes(aabb, cover))
                 {
                     restore(self);
@@ -1704,6 +1886,7 @@ impl Player {
         offsets: &[[f64; 3]; 3],
         radius: f64,
         cover: Option<&Reach>,
+        mut step: Option<&StepUp<'_>>,
     ) -> bool {
         let mut ground_normal: Option<[f64; 3]> = None;
         let mut ground_brush: Option<Handle> = None;
@@ -1721,8 +1904,8 @@ impl Player {
                     return true;
                 }
             }
-            let mut deepest = 1e-4;
-            let mut push: Option<([f64; 3], [f64; 3], Handle)> = None;
+            let mut deepest = TOUCHING;
+            let mut push: Option<(f64, [f64; 3], usize)> = None;
             for i in 0..shapes.len() {
                 let sh = shapes[i].shape;
                 let (px, py, pz) = self.shape_point(sh);
@@ -1784,11 +1967,30 @@ impl Player {
                             n = f.to_world_dir(n[0], n[1], n[2]);
                         }
                         deepest = pen;
-                        push = Some(([n[0] * pen, n[1] * pen, n[2] * pen], n, shapes[i].handle));
+                        push = Some((pen, n, i));
                     }
                 }
             }
-            let Some((p, n, h)) = push else { break };
+            let Some((mut pen, mut n, mut i)) = push else {
+                break;
+            };
+            // Against the side of a solid by the player's own going.
+            if let Some(up) = step.filter(|_| {
+                n[1] < PM_GROUND_NORMAL
+                    && n[1] >= -0.3
+                    && rd(self.velocity.x) * n[0] + rd(self.velocity.z) * n[2] < 0.0
+            }) {
+                match self.step_onto(shapes, i, offsets, radius, up) {
+                    Side::Wall => {}
+                    Side::Up(y) => {
+                        self.pos.y = y;
+                        step = None;
+                        continue;
+                    }
+                    Side::Beside(deep, normal, j) => (pen, n, i) = (deep, normal, j),
+                }
+            }
+            let (p, h) = ([n[0] * pen, n[1] * pen, n[2] * pen], shapes[i].handle);
             self.pos.x = st(rd(self.pos.x) + p[0]);
             self.pos.y = st(rd(self.pos.y) + p[1]);
             self.pos.z = st(rd(self.pos.z) + p[2]);
