@@ -348,12 +348,12 @@ pub fn class_bits(class: &ClassFacts, props: &Map) -> u16 {
             },
         }
     }
-    if class.is(isa::MONSTER
-        | isa::LOGIC_GATE
-        | isa::LOGIC_RELAY
-        | isa::LOGIC_TIMER
-        | isa::LEVEL_CHANGER)
-    {
+    // (A gate, relay or timer is a mark for the editor, never seen in Play
+    // whatever it carries: Python shows their pictures there too.)
+    if class.is(isa::LOGIC_GATE | isa::LOGIC_RELAY | isa::LOGIC_TIMER) {
+        bits = ENT_MODE_MODEL;
+    }
+    if class.is(isa::MONSTER | isa::LEVEL_CHANGER) {
         bits |= ENT_ENTITY_SPRITE;
     }
     if class.is(isa::PROP) {
@@ -1089,6 +1089,49 @@ mod tests {
             name: name.into(),
             isa: bits,
             editor_sprite_path: None,
+        }
+    }
+
+    /// The owner's rule: nothing a map's wiring is made of is seen in Play,
+    /// whatever picture or model it is given; the editor shows it always.
+    #[test]
+    fn a_relay_a_gate_and_a_timer_are_never_seen_in_play() {
+        let mut registry = Registry::core(fio_entities::EntityEnv::default());
+        fio_entities::plugins::register_shipped_plugins(&mut registry).unwrap();
+        for kind in ["logicrelay", "logicgate", "logictimer"] {
+            for props in [
+                obj(&[]),
+                obj(&[
+                    ("render_mode", s("billboard")),
+                    ("sprite_path", s("assets/sprites/pickup.png")),
+                ]),
+                obj(&[
+                    ("render_mode", s("model")),
+                    ("model_path", s("assets/models/Oil_Drum.obj")),
+                ]),
+            ] {
+                let class = class_of(&registry, kind, &props);
+                assert!(
+                    class.is(isa::LOGIC_RELAY | isa::LOGIC_GATE | isa::LOGIC_TIMER),
+                    "{kind}"
+                );
+                let bits = class_bits(&class, &props);
+                assert_eq!(render_kind(bits, false, false), 0, "{kind} in Play");
+                assert_eq!(
+                    render_kind(bits, false, true),
+                    KIND_SPRITE,
+                    "{kind} in the editor"
+                );
+            }
+        }
+        // What is meant to be seen in Play still is.
+        for kind in ["monster", "levelchanger"] {
+            let class = class_of(&registry, kind, &obj(&[]));
+            assert_eq!(
+                render_kind(class_bits(&class, &obj(&[])), false, false),
+                KIND_SPRITE,
+                "{kind}"
+            );
         }
     }
 

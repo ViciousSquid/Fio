@@ -13,6 +13,7 @@ earlier are to be taken again where the table says so.
 | Portals that give light ("Rim gives light", "Light comes through") | `fio-app/src/portal_lights.rs`, `portal_views.rs` | Off unless a portal says so. On: a lamp for each |
 | A sun that moves | `fio-sim/src/sky_cycle.rs`, `streaming/paging.rs` | Off unless the sky cycle has a sun's path. On: the sun's shadow map is drawn anew as it goes, in steps of at most 0.1 degrees (`SUN_STEP`). The office has it on, a 5-minute cycle: **shadow pass figures for the office are to be taken again** |
 | Lamp shadow maps fit in one texture | `fio-app/src/passes/shadows.rs` (`fitting`, `MOST`) | At most 2 GB for all of a view's lamp shadow maps. The office's asked for more, and a view with them came out black. Maps below that: no change |
+| Relays, logic gates and timers are never drawn in Play | `fio-sim/src/entity_rows.rs` (`class_bits`) | Fewer sprites: the office has 34 relays and 24 timers, which hung their editor pictures in the played map. No other work changes |
 
 ## The map the audit measures
 
