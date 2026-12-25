@@ -653,6 +653,16 @@ pub trait ScenePass: Send {
     /// that binds its own groups from 3 up leaves 0..2 as they are.
     fn draw(&self, stage: Stage, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>);
 
+    /// Whether, after [`Stage::Translucent`], something it blended there
+    /// hides what comes later (the GUI screens) and is to be put in the
+    /// depth: a pass of its own, so only when there is any.
+    fn covers(&self, _view: &View<'_>) -> bool {
+        false
+    }
+
+    /// Draw that depth (no colour).
+    fn draw_covers(&self, _pass: &mut wgpu::RenderPass<'_>, _view: &View<'_>) {}
+
     /// Advanced only: draw opaque surfaces in the world's own pass
     /// ("hd opaque", Python's `_env_phase` 1), whose second target is the
     /// surfaces' data (`hd_post::DATA_FORMAT`: normal, sky light,

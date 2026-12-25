@@ -5231,6 +5231,32 @@ impl Gfx {
         let passes = &self.passes;
         for st in Stage::ALL {
             if st == Stage::Overlay {
+                let covers = |p: &&Box<dyn crate::passes::ScenePass>| {
+                    p.shown(self.display) && (!view.probe || p.in_probes()) && p.covers(view)
+                };
+                if passes.iter().any(|p| covers(&p)) {
+                    // Frosted glass into the depth, then on as after a split.
+                    let binds = |pass: &mut wgpu::RenderPass<'_>, lights| {
+                        if let Some([x, y, w, h]) = part {
+                            pass.set_scissor_rect(x, y, w, h);
+                        }
+                        pass.set_bind_group(0, &self.binds[slot], &[]);
+                        pass.set_bind_group(1, &self.textures.bind, &[]);
+                        pass.set_bind_group(2, lights, &[]);
+                    };
+                    drop(pass);
+                    let write = DepthUse::Write { keep: true };
+                    pass = begin_view(enc, colour, Some(depth), None, write);
+                    // (Without the frame's depth: it is being written.)
+                    let plain = lights_of(&self.light_bind, &self.advanced, hd.is_some());
+                    binds(&mut pass, plain);
+                    for p in passes.iter().filter(covers) {
+                        p.draw_covers(&mut pass, view);
+                    }
+                    drop(pass);
+                    pass = begin_view(enc, colour, Some(depth), None, DepthUse::Read);
+                    binds(&mut pass, lights);
+                }
                 // Classic's grade of the sky cycle's moment, after the
                 // scene (`_draw_classic_tint`, Forward only); nothing is
                 // drawn without one.

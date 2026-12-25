@@ -7,6 +7,7 @@ use fio_app::renderers::Renderer;
 /// Upright bars of light and dark, and a pane before the left half of them.
 fn picture(renderer: Renderer, roughness: f64) -> image::RgbImage {
     let mut brushes = vec![
+        r#"{"id":"panel","pos":[-120,60,-30],"size":[40,40,4],"textures":{"north":"tools/gui.png","south":"tools/gui.png"},"gui_faces":{"north":{"size":[64,64],"background_colour":[255,0,0]},"south":{"size":[64,64],"background_colour":[255,0,0]}}}"#.to_string(),
         r#"{"id":"lit","pos":[0,0,-60],"size":[640,400,8],"tint":[0.05,0.05,0.05]}"#.to_string(),
         format!(
             r#"{{"id":"pane","pos":[-150,0,40],"size":[300,400,8],"shader":"Glass","glass_color":[1,1,1],"glass_opacity":0.1,"glass_distortion":0,"glass_refraction":1.0,"glass_fresnel":0,"glass_roughness":{roughness}}}"#
@@ -63,6 +64,9 @@ fn frosted_glass_smears_the_picture_behind_it_and_nothing_else() {
     for renderer in [Renderer::Classic, Renderer::Advanced] {
         let of = |r: f64| {
             let i = picture(renderer, r);
+            // (The lit panel is drawn after the glass.)
+            let red = i.pixels().filter(|p| p[0] > 200 && p[1] < 60).count();
+            assert_eq!(red > 0, r == 0.0, "{renderer:?} {r}: {red} red pixels");
             (sharp(&i, 30..90), sharp(&i, 150..210))
         };
         let [clear, half, full] = [0.0, 0.5, 1.0].map(of);

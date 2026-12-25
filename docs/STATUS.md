@@ -3692,7 +3692,8 @@ Glass's Roughness (`glass_roughness`, 0 clear to 1 frosted) makes frosted glass.
 at most 4 pixels away and let the sharp picture show through the pane as well, so that no setting looked frosted.
 
 * `passes/glass.rs` `glass_colour`: what is behind the pane is spread over a disc of 20 samples, up to 4.5% of the picture's height
-  wide, and the pane turns milky by its colour. From Roughness 0.3 up the pane covers what is behind it wholly. At Roughness 0 none
+  wide, and the pane turns milky by its colour. From Roughness 0.3 up the pane covers what is behind it wholly, and is
+  in the depth: lit panels and flap boards, which are drawn after the glass, do not show through it (nor are they in its blur). At Roughness 0 none
   of it runs and the pixels are those of before.
 * The blur is over the picture, so it does not know how far behind the pane a thing stands, and a thing standing before the pane can
   tint its edge a little.

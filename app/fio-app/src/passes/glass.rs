@@ -29,9 +29,13 @@ const FLOATS: usize = 14;
 pub struct Glass {
     /// `[box (far faces), convex (near faces)]`.
     pipes: Both<[crate::later::RenderPipeline; 2]>,
+    /// The same, of the frosted panes' depth ([`COVERS`]).
+    covers: Both<[crate::later::RenderPipeline; 2]>,
     buf: Option<wgpu::Buffer>,
     /// Each pane drawn: its centre, whether convex, and its vertices.
     panes: Vec<([f64; 3], bool, Range<u32>)>,
+    /// The frosted ones among them: whether convex, and their vertices.
+    frosted: Vec<(bool, Range<u32>)>,
     /// All of them together (low corner, high corner).
     bounds: ([f32; 3], [f32; 3]),
     /// The glass's version and `filtered_version` taken.
@@ -40,7 +44,13 @@ pub struct Glass {
     order: super::Order,
 }
 
-fn pipes(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
+/// The roughness from which a pane covers what is behind it whole (the
+/// shader's alpha is 1 there): it is put in the depth after the glass, so
+/// that the GUI screens, which come after it, do not show through.
+const COVERS: f32 = 0.3;
+
+/// The panes' pipelines; with `covers`, those of their depth alone.
+fn pipes(b: &Build<'_>, covers: bool) -> [crate::later::RenderPipeline; 2] {
     let module = b.module("glass", SHADER);
     // The frame copy is the view's (`frame_colour`, `GL_LINEAR`, clamped).
     let layout = b.layout("glass", &[]);
@@ -62,19 +72,27 @@ fn pipes(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
                 },
                 fragment: Some(crate::later::FragmentState {
                     module: &module,
-                    entry_point: Some(&b.fs("glass_fs")),
+                    entry_point: Some(&if covers {
+                        "glass_covers".into()
+                    } else {
+                        b.fs("glass_fs")
+                    }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: b.format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
+                        write_mask: if covers {
+                            wgpu::ColorWrites::empty()
+                        } else {
+                            wgpu::ColorWrites::ALL
+                        },
                     })],
                 }),
                 primitive: wgpu::PrimitiveState {
                     cull_mode: Some(cull),
                     ..Default::default()
                 },
-                depth_stencil: Some(b.depth(false)),
+                depth_stencil: Some(b.depth(covers)),
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
@@ -85,9 +103,11 @@ fn pipes(b: &Build<'_>) -> [crate::later::RenderPipeline; 2] {
 impl Glass {
     pub fn new(b: &Build<'_>) -> Glass {
         Glass {
-            pipes: Both::new(pipes(b)),
+            pipes: Both::new(pipes(b, false)),
+            covers: Both::new(pipes(b, true)),
             buf: None,
             panes: Vec::new(),
+            frosted: Vec::new(),
             bounds: ([0.0; 3], [0.0; 3]),
             seen: None,
             version: 0,
@@ -102,7 +122,8 @@ impl ScenePass for Glass {
     }
 
     fn advanced(&mut self, b: Option<&Build<'_>>) {
-        self.pipes.set_advanced(b.map(pipes));
+        self.pipes.set_advanced(b.map(|b| pipes(b, false)));
+        self.covers.set_advanced(b.map(|b| pipes(b, true)));
     }
 
     fn sync(&mut self, s: &mut Sync<'_>) {
@@ -116,6 +137,7 @@ impl ScenePass for Glass {
         self.seen = Some(key);
         self.version += 1;
         self.panes.clear();
+        self.frosted.clear();
         let mut data: Vec<f32> = Vec::new();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let filtered = &s.scene.filtered;
@@ -134,8 +156,11 @@ impl ScenePass for Glass {
                 data.extend_from_slice(&p.colour);
                 data.extend_from_slice(&p.params[..5]);
             }
-            self.panes
-                .push((p.centre, p.convex, first..(data.len() / FLOATS) as u32));
+            let r = first..(data.len() / FLOATS) as u32;
+            if p.params[3] >= COVERS {
+                self.frosted.push((p.convex, r.clone()));
+            }
+            self.panes.push((p.centre, p.convex, r));
         }
         self.bounds = (lo, hi);
         if data.is_empty() {
@@ -206,6 +231,20 @@ impl ScenePass for Glass {
                 }
                 bound = Some(convex);
             }
+            pass.draw_list(r.clone(), 0..1);
+        }
+    }
+
+    fn covers(&self, view: &View<'_>) -> bool {
+        !self.frosted.is_empty() && view.sides.see(self.bounds.0, self.bounds.1)
+    }
+
+    fn draw_covers(&self, pass: &mut wgpu::RenderPass<'_>, view: &View<'_>) {
+        let Some(buf) = &self.buf else { return };
+        drawn::brushes(self.frosted.len());
+        pass.set_vertex_buffer(0, buf.slice(..));
+        for (convex, r) in &self.frosted {
+            pass.set_pipeline(&self.covers.of(view.hd)[usize::from(*convex)]);
             pass.draw_list(r.clone(), 0..1);
         }
     }
@@ -317,6 +356,9 @@ fn glass_colour(i: GlassO, hd: bool) -> vec4<f32> {
     // (A frosted pane's own picture holds what is behind it: no sharp one through it.)
     alpha = mix(alpha, 1.0, smoothstep(0.0, 0.3, roughness));
     return vec4<f32>(mix(rgb, u.fog_col.rgb, fog_amount(i.wp)), alpha);
+}
+@fragment fn glass_covers() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }
 @fragment fn glass_fs(i: GlassO) -> @location(0) vec4<f32> {
     return glass_colour(i, false);
