@@ -3646,6 +3646,32 @@ picture is the same to the byte either way.
 Found, not mended: that body is never still (Soma); `Garden_Sun` and its like are point lamps of 5,200 to 5,700 units doing a sun's
 work, six faces each; shadows of what stands could be worked out when a map is saved.
 
+## What a pixel pays for, on the owner's Mac (2026-12-25)
+
+Measured on the M5 MacBook Air (2,840 x 1,687 of 3D view), the unfinished office in Play at its start. The program uses 0.44 of
+one core in Classic (`--play-audit`): a frame is the graphics chip's work for each pixel, not the processor's. `--bench 20
+--bench-rows all` there, Classic 26.7 ms a frame: Render scale 50 % is 9.6 ms; shadows off 13.9 ms; the soft edge's 20 taps
+against 4 are 26.7 against 16.9; 8 shadowed lamps against 1 are 26.7 against 17.4; nothing else is over 7 %. Advanced, 31.3 ms:
+shadows off 25.1, material maps off 27.4, 4 samples 36.3. Paints a second in Play there were 35.9 before the audit and 48 after
+(Classic), 13.1 and 38 (Advanced); those numbers are paced by the ticks and step with V-Sync, so frames are compared off the
+screen, one after another (`--bench 60 --bench-size 2840x1687`), old and new turn about.
+
+* **The light grid is sized by where the lights are** (`lightgrid.rs`, `WIDE`): a light that reaches more than 1,024 units from
+  its middle does not say how large the grid is. It is listed in the cells it reaches as before, and a fragment beyond the grid
+  looks in the cell at its edge, so no pixel changes. 48 cells by 8 layers (32 by 4 before). Six lamps of 2,000 to 9,000 units had
+  the office's cells 586 units across and 4,500 high, every floor in one layer; a script over the map's lights put a pixel at
+  some 33 lights walked for 10 that reach it. Three pictures the same to the byte. On the Mac, median of 60 frames, three
+  turns: Classic 39.6, 42.1, 42.7 ms before and 28.5, 32.0, 34.1 after; Advanced 46.2, 47.1, 47.0 and 38.2, 38.8, 41.4.
+  `FIO_LIGHT_GRID=old` is the grid as it was.
+* **Classic's soft shadow reads its last twelve taps only where the first eight disagree** (`point_shadow`): the eight are the
+  corners of the filter's cube, which the others lie between. Where they do not agree, all twenty and the same sum. Of four
+  pictures three are the same to the byte and one differs in 18 pixels of 1,024,000, by 16 of 255 at most. Not yet timed on the
+  Mac. `FIO_SHADOW_TAPS=all` reads all twenty everywhere.
+* `FIO_INDIRECT_VALIDATION=0` leaves out wgpu's own check of indirect draws (a release build has it on): 47.5 paints a second
+  against 48.0 with it in Classic, which is nothing that can be told from the spread.
+
+The bench is a workflow on the branch `agent/bench-m5` (never to be merged: it has no other workflow), which runs on a push there.
+
 ## Curved glass (owner, 2026-12-25)
 
 A curve may be shader Glass, and then it is drawn as glass: the winter garden of the unfinished office has its east wall and the

@@ -1501,6 +1501,9 @@ plays as before.
   simulation. The same recording takes in what "Relays, logic gates and timers are never drawn in Play" (`35013b37`) changed of
   `class_bits` on five maps, and with it the digest of Lift_1970s_Test, which were not recorded when it went in. The trace's
   fixtures are still Python's own: where a component now reads 0 or 1, the ratchet no longer watches it on that map.
+* The light grid is 48 cells by 8 layers over the lights of an ordinary reach (Python's: 32 by 4 over every light's reach); the
+  pixels are the same. Classic's soft shadow reads 8 of its 20 taps where those agree, which a few pixels in a million show
+  (STATUS.md, "What a pixel pays for").
 * A curve may be shader Glass, and is drawn as curved glass, both sides of its one sheet (STATUS.md, "Curved glass"). Python's
   curves could have no shader: its loader took one off, and so did Rust's until 2026-12-25.
 * The shaders take 512 lights where Python's took 128, or 256 or 128 on a card that binds no more (STATUS.md, "512 lights at
