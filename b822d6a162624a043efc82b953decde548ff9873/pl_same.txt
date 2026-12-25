@@ -1,0 +1,3 @@
+690e49697262bbf3e462ac83f9d232f89d0100c9  /Users/rufus/actions-runner/_work/_temp/s1.ppm
+690e49697262bbf3e462ac83f9d232f89d0100c9  /Users/rufus/actions-runner/_work/_temp/s2.ppm
+exit 0
