@@ -20,6 +20,8 @@ const IMPORTS: &str = r#"
     (import "fio" "log" (func $log (param i32 i32) (result i32)))
     (import "fio" "random" (func $random (result f64)))
     (import "fio" "time" (func $time (result f64)))
+    (import "fio" "remembered" (func $remembered (param i32 i32) (result i32)))
+    (import "fio" "remember" (func $remember (param i32 i32) (result i32)))
     (import "fio" "object" (func $object (param i32 i32) (result i32)))
     (import "fio" "name" (func $name (param i32 i32 i32) (result i32)))
     (import "fio" "answer" (func $answer (param i32 i32) (result i32)))
@@ -124,6 +126,24 @@ fn imports_other_than_fios_are_refused_by_name() {
     assert!(!odd.contains(char::is_control), "{odd:?}");
     let long = import(&format!(r#""{}" "b" (func)"#, "x".repeat(50_000)));
     assert!(long.len() < 300);
+}
+
+/// What is remembered goes in and comes out whole, a long one by `answer`;
+/// too much, or no text, is not taken and what there was stays.
+#[test]
+fn a_game_remembers() {
+    let start = r#"(data (i32.const 0) "won 3") (func (export "fio_start")
+        (i32.store (i32.const 100) (call $remembered (i32.const 200) (i32.const 3)))
+        (drop (call $answer (i32.const 200) (i32.const 50)))
+        (drop (call $log (i32.const 200) (i32.load (i32.const 100))))
+        (drop (call $remember (i32.const 0) (i32.const 5)))
+        (i32.store8 (i32.const 300) (i32.const 255))
+        (if (call $remember (i32.const 300) (i32.const 1)) (then unreachable)))"#;
+    let mut host = MockHost { memory: "lost 12".into(), ..Default::default() };
+    let mut game = sandbox(start);
+    game.start(&mut host);
+    assert!(game.running(), "{:?}", game.take_fault());
+    assert_eq!((host.log.join(""), &*host.memory), ("lost 12".into(), "won 3"));
 }
 
 #[test]
@@ -688,6 +708,8 @@ impl Host for Big {
     fn log(&mut self, _: &str) {}
     fn random(&mut self) -> f64 { 0.0 }
     fn time(&mut self) -> f64 { 0.0 }
+    fn remembered(&mut self) -> String { String::new() }
+    fn remember(&mut self, _: &str) {}
 }
 
 /// Everything there is, as often as an event or a tick asks: no list is made
@@ -712,6 +734,8 @@ fn a_list_too_dear_for_the_fuel_left_is_never_made() {
         fn log(&mut self, _: &str) {}
         fn random(&mut self) -> f64 { 0.0 }
         fn time(&mut self) -> f64 { 0.0 }
+        fn remembered(&mut self) -> String { String::new() }
+        fn remember(&mut self, _: &str) {}
     }
     let all = "$find (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0)";
     let names = || Still((0..limits::FOUND).map(|i| format!("m{i}")).collect());
@@ -1321,6 +1345,8 @@ fn fios_own_panic_is_not_the_games() {
         fn log(&mut self, _: &str) { panic!("Fio's own") }
         fn random(&mut self) -> f64 { self.0.random() }
         fn time(&mut self) -> f64 { self.0.time() }
+        fn remembered(&mut self) -> String { self.0.remembered() }
+        fn remember(&mut self, text: &str) { self.0.remember(text) }
     }
     let mut game =
         sandbox(r#"(func (export "fio_start") (drop (call $log (i32.const 0) (i32.const 0))))"#);
@@ -2319,6 +2345,8 @@ impl Host for Crowd {
     fn log(&mut self, _: &str) {}
     fn random(&mut self) -> f64 { 0.5 }
     fn time(&mut self) -> f64 { 1.0 }
+    fn remembered(&mut self) -> String { String::new() }
+    fn remember(&mut self, _: &str) {}
 }
 
 /// A tick that asks once, of as many as there are.
@@ -3126,4 +3154,6 @@ impl Host for Still {
     fn log(&mut self, _: &str) {}
     fn random(&mut self) -> f64 { 0.5 }
     fn time(&mut self) -> f64 { 1.0 }
+    fn remembered(&mut self) -> String { String::new() }
+    fn remember(&mut self, _: &str) {}
 }

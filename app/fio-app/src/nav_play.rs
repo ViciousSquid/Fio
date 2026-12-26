@@ -50,7 +50,7 @@ impl Shown {
         let mut net = mesh_net(self.nav.mesh(&self.mesh)?);
         if self.patrol {
             (net.shape, net.colour, net.on) = (Shape::Diamond, PATROL, On::Path(PathKind::Patrol, String::new()));
-            net.lines = (1..net.dots.len()).map(|b| Line { id: net.dots[b - 1].id.clone(), a: b - 1, b, one_way: true, kind: fio_nav::LinkKind::Walk, on: true }).collect();
+            net.lines = (1..net.dots.len()).map(|b| Line { id: net.dots[b - 1].id.clone(), a: b - 1, b, one_way: true, kind: fio_nav::LinkKind::Walk, on: true, heat: None }).collect();
         }
         Some(net)
     }
@@ -75,7 +75,11 @@ impl App {
     pub(crate) fn nav_to_play(&mut self) {
         self.ui.nav.play = None;
         self.ui.nav.show.begin();
-        let nav = self.ed.navigation.clone();
+        let mut nav = self.ed.navigation.clone();
+        // (Been here before since Fio started: it goes on with that heat.)
+        if let Some((nav, had)) = nav.as_mut().zip(self.nav_map_key().and_then(|p| self.ui.nav.heat.get(&p))) {
+            Arc::make_mut(nav).take_heat(had);
+        }
         if let Some(s) = self.session.as_mut() {
             s.set_navigation(&self.ed.world, nav);
         }
@@ -230,6 +234,14 @@ impl App {
                 self.ui.status = format!("Recorded {}", count(more, "node"));
             }
         }
+        if let Some(heat) = had.heat {
+            // Not an undo step: nobody made it. It is saved with the map.
+            let mut nav = (*self.nav_doc()).clone();
+            if self.package.is_none() && self.ui.nav.broken.is_none() && nav.take_heat(&heat) {
+                self.ed.navigation = Some(Arc::new(nav));
+            }
+            self.nav_warmed(heat);
+        }
         if let Some(walk) = had.patrol {
             let stops: Vec<P3> = walk.iter().map(|p| [p[0], p[1] + crate::nav_ui::STOP_UP, p[2]]).collect();
             // Back where it began, it goes round.
@@ -240,6 +252,14 @@ impl App {
                 self.nav_edit_on(On::Path(PathKind::Patrol, first.clone()));
                 self.ui.status = format!("Recorded a patrol of {}", count(n, "stop"));
             }
+        }
+    }
+
+    /// How warm the open map's ways are after a play, for the next.
+    pub(crate) fn nav_warmed(&mut self, heat: Arc<Navigation>) {
+        if let Some(place) = self.nav_map_key() {
+            let heat = crate::game_memory::warmer(self.ui.nav.heat.get(&place), heat);
+            self.ui.nav.heat.insert(place, heat);
         }
     }
 

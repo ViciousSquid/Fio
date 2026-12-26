@@ -17,7 +17,7 @@ use wasmi::{Caller, Error, Linker, Memory, StoreLimits, StoreLimitsBuilder, Trap
 pub const MODULE: &str = "fio";
 
 /// All that is in it, as [`define`] has it.
-pub const NAMES: [&str; 23] = [
+pub const NAMES: [&str; 25] = [
     "find",
     "position",
     "positions",
@@ -41,6 +41,8 @@ pub const NAMES: [&str; 23] = [
     "near",
     "helpers",
     "give",
+    "remembered",
+    "remember",
 ];
 
 /// Answers of the calls.
@@ -460,7 +462,9 @@ fn read(
     let (Some(who), Some(key)) = (c.data().name(who), key) else {
         return Ok(NONE);
     };
-    if fuel == cost::VALUE && key.to_ascii_lowercase().contains("nearest") {
+    let goes_over_all = ["nearest", "busiest", "heat"];
+    let word = key.to_ascii_lowercase();
+    if fuel == cost::VALUE && goes_over_all.iter().any(|w| word.contains(w)) {
         spend(&mut c, cost::NEAREST)?;
     }
     let found = ask(&mut c, |host| f(host, &who, &key))?;
@@ -765,6 +769,32 @@ fn object(mut c: Asker, name: i32, len: i32) -> Result<i32, Error> {
     c.data_mut().handle(name.as_deref().unwrap_or(""))
 }
 
+fn remembered(mut c: Asker, out: i32, room: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::LOG)?;
+    bytes(&c, out, room)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let mut found = ask(&mut c, |host| host.remembered())?;
+    if found.len() > limits::REMEMBERED {
+        found.clear();
+    }
+    let len = found.len() as i32;
+    give(&mut c, found.into_bytes(), out, room)?;
+    Ok(len)
+}
+
+fn remember(mut c: Asker, words: i32, len: i32) -> Result<i32, Error> {
+    let here = begin(&mut c, cost::LOG)?;
+    let words = text(&mut c, words, len, limits::REMEMBERED)?;
+    if !here {
+        return Ok(NOT_NOW);
+    }
+    let Some(words) = words else { return Ok(NO) };
+    ask(&mut c, |host| host.remember(&words))?;
+    Ok(YES)
+}
+
 fn name(mut c: Asker, who: i32, out: i32, room: i32) -> Result<i32, Error> {
     begin(&mut c, cost::SMALL)?;
     bytes(&c, out, room)?;
@@ -927,6 +957,8 @@ pub fn define(linker: &mut Linker<State>) -> Result<(), Error> {
         .func_wrap(MODULE, "listen", listen)?
         .func_wrap(MODULE, "log", log)?
         .func_wrap(MODULE, "random", random)?
+        .func_wrap(MODULE, "remembered", remembered)?
+        .func_wrap(MODULE, "remember", remember)?
         .func_wrap(MODULE, "time", time)?
         .func_wrap(MODULE, "object", object)?
         .func_wrap(MODULE, "name", name)?

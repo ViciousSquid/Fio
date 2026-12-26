@@ -68,6 +68,9 @@ pub const FUEL_SETUP: u64 = 10_000_000;
 /// Copying is charged by the byte (`memory.fill` and the like).
 pub const BYTES_COPIED_A_FUEL: u32 = 16;
 
+/// What a game may have Fio remember between plays, in bytes of text.
+pub const REMEMBERED: usize = 256 << 10;
+
 /// What each call to Fio is charged, before what it brings back.
 pub mod cost {
     /// Handles, `random`, `time`.

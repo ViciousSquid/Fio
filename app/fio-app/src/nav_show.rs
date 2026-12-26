@@ -200,6 +200,14 @@ impl App {
         }
         self.nav_here();
         let Some(mut here) = self.ui.nav.show.here.take() else { return };
+        // Which ways are busy, as it stands: twice a second or so.
+        if here.turn % 30 == 0 {
+            if let Some(heat) = self.session.as_ref().and_then(|s| s.nav_heat()) {
+                for (mesh, links) in heat.links() {
+                    here.nets.get_mut(mesh).into_iter().for_each(|n| n.warm(links));
+                }
+            }
+        }
         let choice = self.ui.nav.show.choice.clone();
         let dots: Vec<(&str, P3)> = shown(&here.nets, choice.as_ref(), None).flat_map(|n| &n.dots).map(|d| (&*d.id, d.pos)).collect();
         let eyes = [Some(self.play_cam.unwrap_or(self.cam)), self.split.shown.as_ref().map(|two| two.cam)];

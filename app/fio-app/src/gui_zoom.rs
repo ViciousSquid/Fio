@@ -30,8 +30,12 @@ pub(crate) struct PlayGui {
     leave: bool,
     /// Escape pressed: the GUI with the pointer is hidden.
     close: bool,
+    /// Escape pressed: the GUI it opens is shown.
+    open: bool,
     /// As of the last hand-off: a GUI on the screen has the pointer.
     pointer: bool,
+    /// As of the last hand-off: Escape opens the game's own menu.
+    opens: bool,
     /// As of the last hand-off: the use prompt, and whether a Zoom screen
     /// holds the player.
     prompt: Option<&'static str>,
@@ -53,6 +57,13 @@ impl PlayGui {
     pub(crate) fn close(&mut self) -> bool {
         self.close |= self.pointer;
         self.pointer
+    }
+
+    /// Escape, when the game has its own menu for it and it is not up: that
+    /// is shown. False when there is none: it pauses then.
+    pub(crate) fn open(&mut self) -> bool {
+        self.open |= self.opens;
+        self.opens
     }
 
     /// Whether a GUI on the screen has the pointer.
@@ -82,6 +93,9 @@ impl PlayGui {
         if std::mem::take(&mut self.close) {
             s.close_screen_gui(0);
         }
+        if std::mem::take(&mut self.open) {
+            s.open_screen_gui(0);
+        }
         if let Some(size) = size {
             s.set_gui_view(0, shape(size, fov_y));
         }
@@ -92,6 +106,7 @@ impl PlayGui {
         self.prompt = s.gui_prompt();
         self.holds = s.gui_holds_player();
         self.pointer = s.players[0].gui.pointer.is_some();
+        self.opens = s.escape_opens_gui(0);
     }
 
     /// Play stopped.

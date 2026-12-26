@@ -286,6 +286,21 @@ impl Fio {
         calls::random()
     }
 
+    /// What the game last had Fio remember ([`Fio::remember`]), in this play
+    /// or in one before it, on this computer; empty at first. It may be from
+    /// an older version of the game: leave out what makes no sense.
+    pub fn remembered(&self) -> String {
+        text(calls::remembered).unwrap_or_default()
+    }
+
+    /// Have Fio remember up to 256 KB of text, in place of what it did:
+    /// what is to outlast this play, like a record, or what the bots have
+    /// learned. It is not part of a saved game, so loading an old one
+    /// forgets nothing. `false`: too long.
+    pub fn remember(&self, text: &str) -> bool {
+        calls::remember(text)
+    }
+
     /// Seconds of Play.
     pub fn time(&self) -> f64 {
         calls::time()

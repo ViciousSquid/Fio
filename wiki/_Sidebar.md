@@ -63,6 +63,7 @@
 - **Actors and items**
   - [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)
   - [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+  - [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots)
   - [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes)
   - [Spawner](https://github.com/ViciousSquid/Fio/wiki/Spawner)
   - [Prop](https://github.com/ViciousSquid/Fio/wiki/Prop)

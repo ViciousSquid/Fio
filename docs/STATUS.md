@@ -3909,6 +3909,35 @@ Tests: `fio-app/src/multiplayer_tests.rs` (every arena and mode played by bots; 
 by its buttons; from arena to arena; two players; watching; a saved match goes on the same on 1 and 8 workers; every
 place can be reached by the navigation), `fio-sim/tests/players.rs`, and `cargo test` in the example.
 
+## The bots learn their arena (2026-12-26)
+
+- The bots walk by the arena's People mesh, as monsters with a `walk_to` do: in Fortress about three quarters of their ticks were on its
+  links and the rest straight where the way was clear; none were without a way.
+- `fio-nav/src/heat.rs` keeps the mesh's heat map (PARITY.md, Navigation). `brain.rs` weighs it with the rest: who sees nobody goes to a busy
+  place (`Want::Prowl`), the surest to the hottest, one to a place, on to the next when there; the hurt and timid fetch supplies where few
+  pass. At first nothing is known and they look for the leader, as they always did.
+- `lessons.rs`: who won and lost near each busy place, and a draw from what that allows (Thompson sampling), so that places that pay
+  are gone to more and none is given up. The idea is from the README of taiyungwang/hl2_goap_bot; its code has no licence and none of it is here.
+- Where the supplies are is learned too: only one that some bot has seen (800 units, in sight) is on their minds.
+- **From one play to the next:** the sandbox has `remember` and `remembered` (a text, 256 KB), and `app::game_memory` keeps it with the heat of
+  a package's maps beside its saves, `game-<title>-<hash>-memory.json`. Not in saves, so loading one unlearns nothing.
+- **Weapons:** Fio's Monster chooses with which to shoot (`monster_arms`); `brain.rs` knows which it has, what each is worth at a distance, and
+  what it lacks. Each arena has a rocket launcher. They do not keep a distance: a Monster closes to 85 units (a setting to ask the owner about).
+- When both flags are carried the whole side goes after the thief (`Task::Break`): with more to fetch they had stopped capturing in Crossfire.
+- They hear (`can_hear`) and fetch what they need by the monster's own habit (`seeks_pickups`) unless they run an errand of the match's.
+- Measured over ten minutes an arena: they die as often as before (110 to 199 against 110 to 186), captures vary both ways (Crossfire 15 against 10, Fortress 7 against 8). All of
+  them learn the same, so none gains on another. A monster's own shots make no noise, so they hear players only.
+
+Tests: `fio-nav` `heat::tests`, `fio-sim/tests/navigation.rs` (the last three), `nav_ui_tests::play_leaves_its_heat_in_a_mesh_that_learns`,
+`multiplayer_tests::bots_learn_where_an_arena_is_busy` (with a restart) and `a_bot_fetches_what_it_lacks`, `game_memory`, and the example's own.
+
+## Escape and a game's own menu (2026-12-26)
+
+- Owner: Escape hid Multiplayer's menu, and from then on opened Fio's pause menu only. A GUI on the player's screen has `escape_opens` (off by
+  default): Escape shows it when no GUI has the pointer. Its buttons reach Fio's pause menu by the option `pause`; Shift+Escape always does.
+- So GUIs (the game's) and windows (Fio's) stay two things, each a way to the other. Tests: `fio-sim/tests/gui_on_screen.rs`,
+  `multiplayer_tests::escape_never_loses_the_menu`.
+
 ## Characters, and Multiplayer's menu (2026-12-25)
 
 - `fio_sim::character`: who a player is by the primary Player Start's `character` / `character_2` (a name, then what differs), read every

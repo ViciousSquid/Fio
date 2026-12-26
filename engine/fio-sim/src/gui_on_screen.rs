@@ -37,6 +37,8 @@ pub const ANCHOR: &str = "screen_anchor";
 pub const SIZE: &str = "screen_size";
 pub const ORDER: &str = "screen_order";
 pub const TAKES_POINTER: &str = "takes_pointer";
+/// Escape shows it when no GUI has the pointer: a game's own menu.
+pub const ESCAPE_OPENS: &str = "escape_opens";
 pub const SEEN_BY: &str = "seen_by";
 pub const OPACITY: &str = "background_opacity";
 /// Whom a GUI seen by [`ACTIVATOR`] is shown to: the players' ids, 0 for the
@@ -79,6 +81,12 @@ pub fn is_on_screen(layout: &Map) -> bool {
 
 pub fn takes_pointer(layout: &Map) -> bool {
     is_on_screen(layout) && layout.get(TAKES_POINTER).is_some_and(Value::truthy)
+}
+
+/// Whether Escape brings it up (it takes the pointer, or Escape could not put
+/// it away again).
+pub fn escape_opens(layout: &Map) -> bool {
+    takes_pointer(layout) && layout.get(ESCAPE_OPENS).is_some_and(Value::truthy)
 }
 
 pub fn for_activator(layout: &Map) -> bool {
@@ -203,6 +211,7 @@ pub struct ScreenGui {
 struct Facts {
     enabled: bool,
     takes_pointer: bool,
+    escape_opens: bool,
     order: f64,
     /// Those it is shown to, where that is not everyone.
     only: Option<Vec<i64>>,
@@ -217,6 +226,7 @@ impl Facts {
         Facts {
             enabled: is_on_screen(layout) && layout.get("enabled").is_none_or(Value::truthy),
             takes_pointer: takes_pointer(layout),
+            escape_opens: escape_opens(layout),
             order: order_of(layout),
             only: ids.map(|ids| ids.iter().filter_map(Value::as_i64).collect()),
         }
@@ -335,6 +345,23 @@ impl OnScreen {
         out.into_iter().map(|(at, _)| at.clone()).collect()
     }
 
+    /// The GUI that Escape opens for player `id`: the uppermost that asks for
+    /// it, when it is not up (as of the last tick).
+    fn opener(&self, id: u32) -> Option<&(ObjectRef, String)> {
+        let asks = self.faces.iter().filter_map(|f| {
+            let facts = &f.read.as_ref()?.1;
+            facts.escape_opens.then_some((&f.at, facts))
+        });
+        asks.max_by(|a, b| a.1.order.total_cmp(&b.1.order))
+            .filter(|(_, x)| !x.seen_by(id))
+            .map(|(at, _)| at)
+    }
+
+    /// Whether Escape opens a GUI for the player at `place` now.
+    pub(crate) fn opens(&self, players: &Players, place: usize) -> bool {
+        self.opener(id_at(players, place)).is_some()
+    }
+
     /// What the screen of the player at `place` shows, brought up to date
     /// with `lookup` (theirs): a GUI is worked out again only when it
     /// changed or its text reads a value.
@@ -415,6 +442,14 @@ impl GuiHand {
     }
 }
 
+impl GuiHand {
+    /// Escape, when no GUI has the pointer: show the one it opens, at the
+    /// next tick.
+    pub(crate) fn request_open(&mut self) {
+        self.open_asked = self.pointer.is_none();
+    }
+}
+
 /// The acting player's tick with the GUIs that take their pointer: where it
 /// is, what it is on, a press, Escape. `None` when there are none, and the
 /// player aims at the world; else whether the use key was theirs.
@@ -428,6 +463,12 @@ pub(crate) fn tick_pointer(
             true => Vec::new(),
             false => run.on_screen.takers(cx.world, cx.players.acting_id()),
         };
+    if std::mem::take(&mut cx.players.gui.open_asked) && takers.is_empty() {
+        let id = cx.players.acting_id();
+        if let Some(face) = run.on_screen.opener(id).cloned() {
+            show(cx, &face, "guion");
+        }
+    }
     if takers.is_empty() {
         let hand = &mut cx.players.gui;
         (hand.pointer, hand.close_asked) = (None, false);
@@ -451,7 +492,7 @@ pub(crate) fn tick_pointer(
     hand.pointer = Some(at);
     hand.prompt = None;
     if std::mem::take(&mut hand.close_asked) {
-        hide(cx, &takers[0]);
+        show(cx, &takers[0], "guioff");
         return Some(true);
     }
     let under = takers.into_iter().find_map(|f| {
@@ -480,13 +521,13 @@ pub(crate) fn tick_pointer(
     Some(use_pressed)
 }
 
-/// `GuiOff` for the acting player.
-fn hide(cx: &mut Cx<'_>, face: &(ObjectRef, String)) {
+/// `GuiOn` or `GuiOff` (`input`) for the acting player.
+fn show(cx: &mut Cx<'_>, face: &(ObjectRef, String), input: &str) {
     let Some(mut l) = layout(cx.world, face).cloned() else {
         return;
     };
     let (me, all) = (cx.players.acting_id(), everyone(cx.players));
-    if let Some(output) = show_input(&mut l, "guioff", me, &all) {
+    if let Some(output) = show_input(&mut l, input, me, &all) {
         cx.write_layout(face.0, &face.1, l);
         cx.fire(face.0, output, None);
     }

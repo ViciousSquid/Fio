@@ -6,11 +6,14 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 ## NEW
 
 - **Navigation.** Monsters find their way round walls, through doors and portals, and up in lifts. Walk the map and Fio draws the mesh behind you. `N`, `[` and `]` show it in Play. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+- **A game's own menu on Escape.** Tick **Escape opens it** on a GUI that is on the player's screen. Shift+Escape always opens Fio's pause menu. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
+- **Games that remember.** A game's code can keep a text from one play to the next, and a package keeps the heat maps of its levels.
+- **Heat maps.** Tick **Heat map** on a navigation mesh and Fio learns the busy ways of a map while it is played, by monsters and players. Busy links turn yellow, then red. [LogicState](https://github.com/ViciousSquid/Fio/wiki/LogicState)
 - **Game code.** A game can bring code of its own in its `.fiopak`. Fio runs it in a sandbox: it can't read your files, use the internet or run other programs. [Game Code](https://github.com/ViciousSquid/Fio/wiki/Game-Code)
 - **Networking.** Tools > Networking connects up to 8 machines by a friend code, an address or your own network. Playing one match together over it is still to come. [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
 - **BigWorld** is the name of the entity in the right-click menu of a 2D view, where it is the first.
 - **Asset Browser:** the pack `theme_1970s` is unticked until you tick it.
-- **Multiplayer**, a game made with Fio: Deathmatch, Team Deathmatch and Capture the Flag against bots, in three arenas, with a menu. It takes the place of 3.6's Deathmatch plugin. It is in `sdk/examples/multiplayer`.
+- **Multiplayer**, a game made with Fio: Deathmatch, Team Deathmatch and Capture the Flag against bots, in three arenas, with a menu. The bots learn where each arena is busy, where its pickups are and where they do well, and remember it the next time. They know the pistol, the shotgun and the rocket launcher. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots) It takes the place of 3.6's Deathmatch plugin. It is in `sdk/examples/multiplayer`.
 - **Characters.** A map or its game can say who the players are: the marine in any colour, the brute, the hazmat suit, or a red or blue flying monster that really flies. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters)
 - **Characters, settings and highlights on a GUI**: pictures to choose a character by, buttons for the player's own renderer, resolution, fullscreen, shadows and volumes, and a value that lights up when it is changed. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#characters)
 - **Players can hurt each other** in split screen, if the Player Start says so. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start)

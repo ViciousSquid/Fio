@@ -124,6 +124,8 @@ pub struct Link {
     pub needs: String,
     /// The door, mover or portal it goes through (at `a`'s end), or empty.
     pub object: String,
+    /// How often it was gone along in Play ([`crate::heat`]).
+    pub heat: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +140,8 @@ pub struct Mesh {
     pub wide: f64,
     pub tall: f64,
     pub step_up: f64,
+    /// Play keeps count of the ways gone over it ([`crate::heat`]).
+    pub learns: bool,
     pub nodes: Vec<Node>,
     pub links: Vec<Link>,
 }
@@ -207,7 +211,7 @@ impl Navigation {
 
 impl Mesh {
     pub fn new(id: String, name: &str, colour: [u8; 3], wide: f64, tall: f64, step_up: f64) -> Mesh {
-        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Human, wide, tall, step_up, nodes: Vec::new(), links: Vec::new() }
+        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Human, wide, tall, step_up, learns: false, nodes: Vec::new(), links: Vec::new() }
     }
 
     /// Its body flies: its links are straight lines in the air.
@@ -270,6 +274,7 @@ impl Mesh {
             on: true,
             needs: String::new(),
             object: String::new(),
+            heat: 0,
         });
         Some(id)
     }
@@ -356,6 +361,7 @@ impl Navigation {
             put(&mut m, "wide", mesh.wide);
             put(&mut m, "tall", mesh.tall);
             put(&mut m, "step_up", mesh.step_up);
+            put_flag(&mut m, "learns", mesh.learns);
             let nodes = mesh.nodes.iter().map(|n| {
                 let mut o = Map::new();
                 put(&mut o, "id", n.id.as_str());
@@ -375,6 +381,9 @@ impl Navigation {
                 put_flag(&mut o, "off", !l.on);
                 put_text(&mut o, "needs", &l.needs);
                 put_text(&mut o, "object", &l.object);
+                if l.heat > 0 {
+                    put(&mut o, "heat", i64::from(l.heat));
+                }
                 Value::Object(o)
             });
             put(&mut m, "links", links.collect::<Vec<_>>());
@@ -420,6 +429,7 @@ impl Navigation {
             let mut mesh = Mesh::new(id, &text(row, "name"), colour, number(row, "wide", 64.0, 1.0), number(row, "tall", 96.0, 1.0), number(row, "step_up", 18.0, 0.0));
             mesh.visible = row.get("visible").is_none_or(Value::truthy);
             mesh.used_by = Users::from_key(&text(row, "used_by")).unwrap_or_default();
+            mesh.learns = flag(row, "learns");
             for n in list(row, "nodes") {
                 let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {
@@ -451,6 +461,7 @@ impl Navigation {
                             on: !flag(&l, "off"),
                             needs: text(&l, "needs"),
                             object: text(&l, "object"),
+                            heat: l.get("heat").and_then(Value::as_i64).and_then(|h| u32::try_from(h).ok()).unwrap_or(0),
                         });
                     }
                     _ => *left_out += 1,

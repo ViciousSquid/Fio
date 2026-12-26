@@ -90,6 +90,8 @@ pub(crate) struct Line {
     pub one_way: bool,
     pub kind: LinkKind,
     pub on: bool,
+    /// How busy it is in Play, 0 to 1, of a mesh that keeps count.
+    pub heat: Option<f32>,
 }
 
 /// How a net's dots are drawn: told apart without their colour.
@@ -232,6 +234,9 @@ pub(crate) struct NavUi {
     changed: Option<(Seen, f64)>,
     /// Where monsters got stuck in the last Play.
     pub stuck: Vec<StuckSpot>,
+    /// The heat of the maps that were played since Fio started, for a play
+    /// that comes back to one ([`App::nav_place`]).
+    pub heat: HashMap<PathBuf, Arc<Navigation>>,
     /// The bar and note in the 3D view, as last drawn: presses on them are
     /// not the view's.
     pub covered: Vec<egui::Rect>,
@@ -273,6 +278,25 @@ pub(crate) fn count(n: usize, one: &str) -> String {
     }
 }
 
+/// Lines of the links with these heats: each beside the hottest. (The root,
+/// or all but the few busiest look as if nobody went there.)
+fn warm(lines: &mut [Line], heats: &[u32]) {
+    let most = heats.iter().copied().max().unwrap_or(0).max(12);
+    for (l, &h) in lines.iter_mut().zip(heats) {
+        l.heat = Some((h as f32 / most as f32).sqrt());
+    }
+}
+
+impl Net {
+    /// As its mesh is now in Play: `heats` are those of all its links, which
+    /// all have a line.
+    pub fn warm(&mut self, heats: &[u32]) {
+        if heats.len() == self.lines.len() {
+            warm(&mut self.lines, heats);
+        }
+    }
+}
+
 pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
     let row: HashMap<&str, usize> = m
         .nodes
@@ -305,7 +329,18 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
             one_way: l.one_way,
             kind: l.kind,
             on: l.on,
+            heat: None,
         });
+    }
+    if m.learns {
+        warm(
+            &mut lines,
+            &m.links
+                .iter()
+                .filter(|l| row.contains_key(&*l.a) && row.contains_key(&*l.b))
+                .map(|l| l.heat)
+                .collect::<Vec<_>>(),
+        );
     }
     Net {
         on: On::Mesh(m.id.clone()),
@@ -338,6 +373,7 @@ pub(crate) fn path_net(p: &Path) -> Net {
         one_way: true,
         kind: LinkKind::Walk,
         on: true,
+        heat: None,
     };
     Net {
         on: On::Path(p.kind, p.id().into()),
@@ -465,6 +501,17 @@ impl App {
         self.nav_draw(&ui.painter_at(space.rect()), space);
     }
 
+    /// What the open map's navigation goes by: its file, or its name in a
+    /// package.
+    pub(crate) fn nav_map_key(&self) -> Option<PathBuf> {
+        let member = self
+            .package
+            .as_ref()
+            .and(self.saves.world.as_ref())
+            .map(PathBuf::from);
+        self.ed.path.clone().or(member)
+    }
+
     /// Another map is open: read its navigation.
     pub(crate) fn nav_map_changed(&mut self) {
         let old = std::mem::take(&mut self.ui.nav);
@@ -473,15 +520,10 @@ impl App {
             tab: old.tab,
             runs: old.runs,
             show: old.show.kept(),
+            heat: old.heat,
             ..Default::default()
         };
-        // (A package's map is no file: it goes by its name in there.)
-        let member = self
-            .package
-            .as_ref()
-            .and(self.saves.world.as_ref())
-            .map(PathBuf::from);
-        let Some(path) = self.ed.path.clone().or(member) else {
+        let Some(path) = self.nav_map_key() else {
             return;
         };
         match fio_nav::load(&self.root, &path) {

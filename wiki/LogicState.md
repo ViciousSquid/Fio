@@ -122,6 +122,10 @@ The parameter is scanned for operators in the order `>=`, `<=`, `==`, `!=`, `>`,
 | `ground` | The height of the floor or terrain below |
 | `fits:<who>` | `true` when a body of the activator's height has room at that place |
 | `nearest:<kind>` | The UUID of the nearest entity of that kind (`monster`, `light`, `path_node`…), leaving out itself and any that are dead, hidden or disabled |
+| `heat` | How busy the navigation is where it stands, from 0 (nobody passes) to 1 (the busiest place there is) |
+| `busiest:<n>` | The busiest place (`busiest:1`), the next (`busiest:2`) and so on, as `x y z`. `heat:<n>` is how busy that one is |
+
+`heat` and `busiest` need a navigation mesh with **Heat map** ticked (**Tools > Navigation**, the mesh's rows). Fio then counts how often monsters and players walk each link while you play. Example: read `busiest:1` with `GetValue` and pass it on as `setprop guard walk_to {value}`, and the guard goes to stand where most people pass.
 | `prop:<key>` | One of the activator's own properties; for the player, `health` or `armour` |
 | `dice:<name>` | The last result of the [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) of that name. `dice:<name>:5` is the fifth last; `highest`, `lowest`, `sum`, `average` and `count` work too |
 

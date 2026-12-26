@@ -42,6 +42,8 @@ imports! {
     fn log(line: *const u8, len: usize) -> i32 = -2;
     fn random() -> f64 = -1.0;
     fn time() -> f64 = -1.0;
+    fn remembered(out: *mut u8, room: usize) -> i32 = -2;
+    fn remember(text: *const u8, len: usize) -> i32 = -2;
     fn object(name: *const u8, len: usize) -> Object = Object::NONE;
     fn name(who: Object, out: *mut u8, room: usize) -> i32 = -2;
     fn answer(out: *mut u8, room: usize) -> i32 = 0;
@@ -136,6 +138,14 @@ pub fn log(line: &str) {
 
 pub fn random() -> f64 {
     unsafe { raw::random() }
+}
+
+pub fn remembered(room: &mut [u8]) -> Option<usize> {
+    length(unsafe { raw::remembered(room.as_mut_ptr(), room.len()) })
+}
+
+pub fn remember(text: &str) -> bool {
+    unsafe { raw::remember(text.as_ptr(), text.len()) == 1 }
 }
 
 pub fn time() -> f64 {

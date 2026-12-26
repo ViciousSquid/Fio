@@ -64,7 +64,8 @@ harder than that.
 | `positions(whos, places)` | Where many are, in one call: use this for a crowd. |
 | `property(who, key)`, `number(who, key)` | A property, as text or as a number. |
 | `set_property(who, key, value)` | Set one, as the console's `setprop` does. |
-| `value(who, key)` | A live value, as LogicState has them: `sees:!player`, `distance:<uuid>`, `ground`, `nearest:monster`. |
+| `remembered()`, `remember(text)` | A text the game keeps from one play to the next, on the player's computer: what was learned, the best scores. It is not in saved games. Up to 256 KB. |
+| `value(who, key)` | A live value, as LogicState has them: `sees:!player`, `distance:<uuid>`, `ground`, `nearest:monster`; and where the navigation keeps a heat map, `heat` (0 to 1, where it stands), `busiest:1` (`x y z`) and `heat:1`. |
 | `input(who, input, parameter)` | Fire an input, as a wire does. |
 | `command(line)` | Run a console command, of those a map may run. It is done after this tick and before the next one, at any frame rate; what it asks of the console itself is done after the next. |
 | `walk(who, x, z, speed)` | Walk a monster this tick, the way `x`, `z`. |
@@ -152,7 +153,7 @@ five stops the game for good, helpers included.
 | | |
 |---|---|
 | Work | 20 million steps for a tick with its events and hits; 300 million each for `start`, `load` and `save`. |
-| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 1,000 for a live value (50,000 for `nearest:`, which looks at every object: `near` is far cheaper for many), 5,000 for a walk or a ray, 10,000 for a `find`, 20,000 for a command. |
+| Calls to Fio | 50,000 a tick. Each also takes steps: 100 for a position, 1,000 for a live value (50,000 for `nearest:`, `busiest:` and `heat`, which look at every object or node: `near` is far cheaper for many), 5,000 for a walk or a ray, 10,000 for a `find`, 20,000 for a command. |
 | Memory | 64 MB, and 32 MB for each helper started: 320 MB with all 8. Functions 1,000 deep. |
 | Saved state | 16 MB, not counting what helpers were at. |
 | Helpers | 8; 5 million steps a tick for all together; 1 MB and 1,000 each of jobs and of answers a tick. |

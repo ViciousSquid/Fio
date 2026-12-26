@@ -111,6 +111,7 @@ impl App {
         let mut saved = Ok(());
         match what.to_lowercase().as_str() {
             "networking" => self.net_wish(crate::net_ui::Wish::Window),
+            "pause" => self.open_pause(),
             "host" => {
                 if let Some((_, place)) = press.trim().split_once(' ') {
                     self.set_net_internet(place.eq_ignore_ascii_case("internet"));
@@ -153,7 +154,7 @@ impl App {
                 saved = self.ui.settings.set_audio_volume(&key, now + if on { STEP } else { -STEP });
                 self.apply_audio_volumes();
             }
-            _ => self.log("Warning", format!("A GUI button's option is '{press}': renderer, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host or join")),
+            _ => self.log("Warning", format!("A GUI button's option is '{press}': renderer, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host, join or pause")),
         }
         if let Err(e) = saved {
             self.ui.status = format!("Could not save the settings: {e}");

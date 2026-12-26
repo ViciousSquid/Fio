@@ -455,7 +455,7 @@ mod tests {
             let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new() }).collect();
             let links = (0..any(n * 3)).map(|i| {
                 let needs = if any(6) == 0 { "k".to_string() } else { String::new() };
-                Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs }
+                Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs, heat: 0 }
             });
             let mesh = Mesh { links: links.collect(), nodes, ..Navigation::default().meshes[0].clone() };
             let graph = Graph::new(&mesh, &[], &|_| Gate::Open);

@@ -2894,7 +2894,7 @@ impl PlaySession {
                 Some(&mut self.pickups),
             )
         );
-        self.nav_after_monsters();
+        self.nav_after_monsters(world);
         self.keep_players_in_world();
         for (monster, portal_from, portal_to) in self.monsters.portal_transits.drain(..) {
             self.motion.cut(ObjectRef::Thing(monster));
@@ -3449,6 +3449,19 @@ impl PlaySession {
         self.players
             .get_mut(place)
             .is_some_and(|p| p.gui.request_close())
+    }
+
+    /// Whether Escape opens a GUI of the player at `place` now: the game's
+    /// own menu ([`crate::gui_on_screen::ESCAPE_OPENS`]), not up yet.
+    pub fn escape_opens_gui(&self, place: usize) -> bool {
+        self.gui.on_screen.opens(&self.players, place)
+    }
+
+    /// Escape, when no GUI has the pointer: show the one it opens.
+    pub fn open_screen_gui(&mut self, place: usize) {
+        if let Some(p) = self.players.get_mut(place) {
+            p.gui.request_open();
+        }
     }
 
     /// A split-flap board's motion ([`crate::gui_runtime::GuiRuntime::board`]),

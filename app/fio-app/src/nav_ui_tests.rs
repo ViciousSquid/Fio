@@ -363,3 +363,33 @@ fn a_packages_player_never_sees_it_and_the_games_own_n_wins() {
     assert!(!w.app.ui.nav.show.on);
     let _ = std::fs::remove_dir_all(&w.dir);
 }
+
+/// What was walked in Play is the map's heat after it, until it is forgotten;
+/// it is no undo step, and the map is to be saved for it.
+#[test]
+fn play_leaves_its_heat_in_a_mesh_that_learns() {
+    let mut w = Window::new("heat");
+    let mut nav = fio_nav::Navigation::default();
+    let ids = &mut fio_format::ids::OsUuids;
+    let m = &mut nav.meshes[0];
+    let n: Vec<String> = [0.0, -200.0, -400.0].map(|x| m.add_node([x, 0.0, 0.0], ids)).into();
+    let one = m.add_link(&n[0], &n[1], ids).unwrap();
+    m.add_link(&n[1], &n[2], ids).unwrap();
+    m.learns = true;
+    let id = m.id.clone();
+    let mut played = nav.clone();
+    played.meshes[0].link_mut(&one).unwrap().heat = 20;
+    w.app.ed.navigation = Some(nav.clone().into());
+    w.app.nav_from_play(fio_sim::nav::NavResult { heat: Some(played.clone().into()), ..Default::default() });
+    assert_eq!(*w.app.nav_doc(), played);
+    assert!(w.app.nav_unsaved() && !w.app.ed.history.can_undo());
+    let net = crate::nav_ui::mesh_net(&w.app.nav_doc().meshes[0]);
+    assert_eq!(net.lines.iter().map(|l| l.heat).collect::<Vec<_>>(), [Some(1.0), Some(0.0)]);
+    // Without the row it has none, and is drawn as ever.
+    nav.meshes[0].learns = false;
+    assert_eq!(crate::nav_ui::mesh_net(&nav.meshes[0]).lines[0].heat, None);
+    w.app.ed.navigation = Some(nav.clone().into());
+    w.app.nav_from_play(fio_sim::nav::NavResult { heat: Some(played.into()), ..Default::default() });
+    assert_eq!(w.app.nav_doc().mesh(&id).unwrap().links[0].heat, 0);
+    std::fs::remove_dir_all(w.dir).unwrap();
+}

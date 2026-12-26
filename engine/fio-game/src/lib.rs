@@ -126,8 +126,8 @@ pub struct NearAnswer {
     pub lines: u64,
 }
 
-/// All that a game's code may ask of Fio. Nothing here reaches a file, the
-/// network or the clock. `who` is a UUID, or a player's word; an object that
+/// All that a game's code may ask of Fio. Nothing here reaches a file (what is
+/// remembered, Fio puts in one of its own), the network or the clock. `who` is a UUID, or a player's word; an object that
 /// is not there answers `None` or `false`, never a fault.
 pub trait Host {
     /// The UUIDs of the objects of a type (`monster`), in the map's order;
@@ -174,4 +174,10 @@ pub trait Host {
     fn random(&mut self) -> f64;
     /// Seconds of Play, by ticks.
     fn time(&mut self) -> f64;
+    /// What the game last had Fio remember, in this play or one before it;
+    /// empty at first.
+    fn remembered(&mut self) -> String;
+    /// Remember this in place of what was: for the next play, whoever wins
+    /// this one, and whatever saved game is loaded.
+    fn remember(&mut self, text: &str);
 }

@@ -8,10 +8,10 @@
 use fio_ai::nav::Switch;
 use fio_format::ids::{OsUuids, UuidSource};
 use fio_json::Value;
-use fio_nav::{Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
+use fio_nav::{Heat, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
 use fio_physics::player::Ground;
 use fio_world::{Handle, World};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::session::PlaySession;
@@ -26,14 +26,30 @@ pub struct Wires {
     /// UUIDs, and the names of the nodes that have one.
     names: HashSet<String>,
     asked: Vec<(String, Switch)>,
+    /// Of the meshes that learn; none, if none does.
+    pub(crate) heat: Option<Heat>,
 }
+
+/// Whoever warms a mesh by walking over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Walker {
+    Player(usize),
+    Monster(Handle),
+}
+
+/// The monsters' ticks between two looks at where everyone is, and between
+/// two at which those who strayed from the mesh are looked for on it.
+const HEAT_EVERY: u64 = 4;
+const HEAT_ANEW: u64 = 32;
+/// A save's word for a player, with their place.
+const PLAYER: &str = "!player";
 
 impl Wires {
     fn of(nav: &Navigation) -> Wires {
         let nodes = nav.meshes.iter().flat_map(|m| &m.nodes);
         let named = nodes.clone().filter(|n| !n.name.is_empty()).map(|n| n.name.clone());
         let ids = nodes.map(|n| n.id.clone()).chain(nav.meshes.iter().flat_map(|m| &m.links).map(|l| l.id.clone()));
-        Wires { names: ids.chain(named).collect(), asked: Vec::new() }
+        Wires { names: ids.chain(named).collect(), asked: Vec::new(), heat: Heat::of(nav) }
     }
 
     /// An input for a node or link, by its UUID or name. `None`: it is for
@@ -60,6 +76,9 @@ pub(crate) struct NavPlay {
     portal: String,
     recorded: Option<Arc<Navigation>>,
     patrol: Option<Vec<P3>>,
+    /// The mesh and the node everyone was last at, for the heat.
+    last_at: HashMap<Walker, (usize, u32)>,
+    turn: u64,
 }
 
 /// What a session leaves the editor when it ends.
@@ -71,6 +90,9 @@ pub struct NavResult {
     pub patrol: Option<Vec<P3>>,
     /// Where monsters got stuck.
     pub stuck: Vec<StuckSpot>,
+    /// The navigation as it was given with the heat it has now; `None`: no
+    /// mesh learns, or none was walked on.
+    pub heat: Option<Arc<Navigation>>,
 }
 
 fn size(nav: &Navigation, mesh: &str) -> (usize, usize) {
@@ -84,6 +106,8 @@ impl PlaySession {
         self.gameplay.state.nav = nav.as_deref().filter(|n| !n.is_empty()).map(|n| Box::new(Wires::of(n)));
         self.monsters.ai.set_navigation(nav.clone());
         self.nav.doc = nav;
+        self.nav.last_at.clear();
+        self.nav.turn = 0;
     }
 
     /// Record the first player's walk into the mesh with that UUID or name;
@@ -168,9 +192,66 @@ impl PlaySession {
     pub fn take_nav(&mut self) -> NavResult {
         self.finish_recording();
         NavResult {
+            heat: self.nav_with_heat(),
             recorded: self.nav.recorded.take(),
             patrol: self.nav.patrol.take(),
             stuck: self.monsters.ai.nav.as_mut().map_or_else(Vec::new, |n| std::mem::take(&mut n.stuck)),
+        }
+    }
+
+    /// The heat of this play so far, if a mesh learns.
+    pub fn nav_heat(&self) -> Option<&Heat> {
+        self.gameplay.state.nav.as_ref()?.heat.as_ref()
+    }
+
+    /// The navigation as it was given, with the heat it has now. `None`: it
+    /// is the same.
+    fn nav_with_heat(&self) -> Option<Arc<Navigation>> {
+        let mut nav = (**self.nav.doc.as_ref()?).clone();
+        self.nav_heat()?.write(&mut nav).then(|| Arc::new(nav))
+    }
+
+    /// Everyone who walks warms the ways they go along.
+    fn warm(&mut self, world: &World) {
+        let Some(heat) = self.gameplay.state.nav.as_mut().and_then(|w| w.heat.as_mut()) else { return };
+        // (Its own count, for a load to go on with.)
+        self.nav.turn = (self.nav.turn + 1) % HEAT_ANEW;
+        let ticks = self.nav.turn;
+        if ticks % HEAT_EVERY != 0 {
+            return;
+        }
+        let anew = ticks == 0;
+        let last = &mut self.nav.last_at;
+        let mut walked = |who: Walker, mesh: usize, feet: P3| {
+            let was = last.get(&who).filter(|w| w.0 == mesh).map(|w| w.1);
+            match heat.step(mesh, was, feet, anew || was.is_none()) {
+                Some(node) => last.insert(who, (mesh, node)),
+                None => last.remove(&who),
+            };
+        };
+        // (Whose turn it is makes no difference: they only add up.)
+        for (h, mesh, feet) in self.monsters.ai.nav_walkers(world) {
+            if learns(self.nav.doc.as_deref(), mesh) {
+                walked(Walker::Monster(h), mesh, feet);
+            }
+        }
+        for (i, p) in self.players.iter().enumerate() {
+            let b = &p.body;
+            if p.vitals.dead || !b.on_ground || !b.physics_enabled || b.swimming {
+                continue;
+            }
+            let (wide, tall) = (2.0 * f64::from(b.half.x), 2.0 * f64::from(b.half.y));
+            let mesh = self.nav.doc.as_deref().and_then(|nav| {
+                let id = &nav.mesh_for(false, wide, tall)?.id;
+                nav.meshes.iter().position(|m| m.id == *id)
+            });
+            if let Some(mesh) = mesh.filter(|&m| learns(self.nav.doc.as_deref(), m)) {
+                let feet = [f64::from(b.pos.x), f64::from(b.pos.y) - f64::from(b.half.y), f64::from(b.pos.z)];
+                walked(Walker::Player(i), mesh, feet);
+            }
+        }
+        if anew {
+            last.retain(|who, _| !matches!(who, Walker::Monster(h) if world.things.row(*h).is_none()));
         }
     }
 
@@ -291,7 +372,8 @@ impl PlaySession {
     }
 
     /// After it: what it has to say goes to the console.
-    pub(crate) fn nav_after_monsters(&mut self) {
+    pub(crate) fn nav_after_monsters(&mut self, world: &World) {
+        self.warm(world);
         let Some(nav) = self.monsters.ai.nav.as_mut().filter(|n| !n.told.is_empty()) else { return };
         let told = std::mem::take(&mut nav.told);
         if let Some(log) = self.gameplay.state.log.as_mut() {
@@ -305,6 +387,9 @@ impl PlaySession {
         let ways = self.monsters.ai.save_ways(world);
         if !ways.is_empty() {
             out.insert("following", Value::Object(ways));
+        }
+        if let (Some(heat), Some(doc)) = (self.nav_heat(), self.nav.doc.as_deref()) {
+            out.insert("heat", Value::Object(self.save_heat(world, heat, doc)));
         }
         // What wires asked since the monsters' tick.
         if let Some(wires) = self.gameplay.state.nav.as_ref().filter(|w| !w.asked.is_empty()) {
@@ -326,6 +411,7 @@ impl PlaySession {
         if let Some(ways) = saved.get("following").and_then(Value::as_object) {
             self.monsters.ai.restore_ways(world, ways);
         }
+        self.restore_heat(world, saved.get("heat").and_then(Value::as_object));
         for asked in saved.get("asked").and_then(Value::as_array).into_iter().flatten() {
             let Some([Value::Str(who), Value::Str(how)]) = asked.as_array().map(|a| &a[..]) else { continue };
             if let Some(w) = self.gameplay.state.nav.as_mut() {
@@ -333,4 +419,77 @@ impl PlaySession {
             }
         }
     }
+
+    /// By UUIDs: what each link has that has any, and the node everyone was
+    /// last at.
+    fn save_heat(&self, world: &World, heat: &Heat, doc: &Navigation) -> fio_json::Map {
+        let mut links = fio_json::Map::new();
+        for (m, all) in heat.links() {
+            for (l, &n) in doc.meshes[m].links.iter().zip(all).filter(|(_, n)| **n > 0) {
+                links.insert(l.id.as_str(), Value::Int(n.into()));
+            }
+        }
+        // (In one order, whatever the table's.)
+        let mut at = BTreeMap::new();
+        for (who, &(mesh, node)) in &self.nav.last_at {
+            let name = match who {
+                Walker::Player(i) => format!("{PLAYER}{i}"),
+                Walker::Monster(h) => world.things.row(*h).map(|r| world.things.ids[r].to_string()).unwrap_or_default(),
+            };
+            if !name.is_empty() {
+                at.insert(name, doc.meshes[mesh].nodes[node as usize].id.clone());
+            }
+        }
+        let mut last = fio_json::Map::new();
+        for (who, node) in at {
+            last.insert(who, Value::from(node));
+        }
+        let mut out = fio_json::Map::new();
+        out.insert("links", Value::Object(links));
+        out.insert("at", Value::Object(last));
+        out.insert("turn", Value::Int(self.nav.turn as i64));
+        out
+    }
+
+    /// Without one (a save made before a mesh learned) it begins with what
+    /// the map has.
+    fn restore_heat(&mut self, world: &World, saved: Option<&fio_json::Map>) {
+        self.nav.last_at.clear();
+        let (Some(wires), Some(doc)) = (self.gameplay.state.nav.as_mut(), self.nav.doc.as_deref()) else { return };
+        let Some(saved) = saved.filter(|_| wires.heat.is_some()) else {
+            wires.heat = Heat::of(doc);
+            return;
+        };
+        let object = |key: &str| saved.get(key).and_then(Value::as_object);
+        let mut warm = doc.clone();
+        for l in warm.meshes.iter_mut().flat_map(|m| &mut m.links) {
+            let had = object("links").and_then(|all| all.get(l.id.as_str())?.as_i64());
+            l.heat = had.and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        }
+        wires.heat = Heat::of(&warm);
+        self.nav.turn = saved.get("turn").and_then(Value::as_i64).unwrap_or(0).rem_euclid(HEAT_ANEW as i64) as u64;
+        let last = object("at");
+        if last.is_none_or(|l| l.is_empty()) {
+            return;
+        }
+        let mut places = HashMap::new();
+        for (m, mesh) in doc.meshes.iter().enumerate().filter(|(_, m)| m.learns) {
+            places.extend(mesh.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), (m, i as u32))));
+        }
+        for (who, node) in last.into_iter().flat_map(|l| l.iter()) {
+            let Some(&place) = node.as_str().and_then(|n| places.get(n)) else { continue };
+            let player = who.strip_prefix(PLAYER).and_then(|n| n.parse().ok()).map(Walker::Player);
+            let monster = || match world.lookup_id(who)? {
+                fio_world::ObjectRef::Thing(h) => Some(Walker::Monster(h)),
+                fio_world::ObjectRef::Brush(_) => None,
+            };
+            if let Some(who) = player.or_else(monster) {
+                self.nav.last_at.insert(who, place);
+            }
+        }
+    }
+}
+
+fn learns(nav: Option<&Navigation>, mesh: usize) -> bool {
+    nav.is_some_and(|n| n.meshes[mesh].learns)
 }

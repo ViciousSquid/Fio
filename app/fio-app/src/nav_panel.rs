@@ -194,6 +194,11 @@ fn buttons(ui: &mut Ui, words: &[&str], red: bool) -> Option<usize> {
     hit
 }
 
+const HEAT_TIP: &str = "While you play, Fio counts how often each link is walked, by monsters\n\
+    and by players. Busy links are drawn yellow, then red. Save the map to keep it.\n\
+    Routes stay as they are. A map or a game's code can ask for it.\n\
+    Example: a LogicState reads busiest:1, the busiest place there is.";
+
 impl App {
     /// Expand and Shrink for the tab's title bar: what the button says, while
     /// there is an Asset Browser to expand over.
@@ -657,6 +662,10 @@ impl App {
             );
             size(ui, &mut to.step_up, 0.0, "");
         });
+        value(ui, "Heat map", |ui| {
+            ui.checkbox(&mut to.learns, "Learn the busy ways")
+                .on_hover_text(HEAT_TIP);
+        });
         uuid(ui, &m.id);
         if to != *m {
             // Held changes (a colour being chosen, a number dragged) are one
@@ -668,6 +677,14 @@ impl App {
             };
             self.nav_edit("Change mesh", run, |nav| {
                 nav.mesh_mut(&m.id).map(|at| *at = to).is_some()
+            });
+        }
+        if m.is_warm() && buttons(ui, &["Forget heat map"], false).is_some() {
+            if let Some(place) = self.nav_map_key() {
+                self.ui.nav.heat.remove(&place);
+            }
+            self.nav_edit("Forget heat map", 0, |nav| {
+                nav.mesh_mut(&m.id).is_some_and(fio_nav::Mesh::forget)
             });
         }
         if buttons(ui, &["Record", "Delete mesh"], true).is_some_and(|b| {

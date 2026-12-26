@@ -20,6 +20,7 @@
 pub mod body;
 pub mod doc;
 pub mod file;
+pub mod heat;
 pub mod paths;
 pub mod record;
 pub mod ride;
@@ -29,6 +30,7 @@ pub mod suggest;
 
 pub use doc::{Link, LinkKind, Mesh, Navigation, Node, Users};
 pub use file::{load, load_file, path_for, save, FOLDER};
+pub use heat::Heat;
 pub use paths::{mover_paths, patrols, Chain, ChainKind, Stop, User};
 pub use record::{Recorder, Step, Told};
 pub use route::{route, Gate, Graph, Keys, Route, Ways};

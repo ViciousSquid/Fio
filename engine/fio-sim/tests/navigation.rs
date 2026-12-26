@@ -448,3 +448,102 @@ fn a_walk_is_recorded() {
     assert!(m.nodes.iter().all(|n| n.pos[1].abs() < 2.0), "on the floor: {:?}", m.nodes);
     assert!(s.take_nav().recorded.is_none());
 }
+
+/// The whole of it: somebody walks from one side of a wall to the other, and a
+/// monster that is sent there goes the way they went.
+#[test]
+fn a_monster_goes_by_a_way_that_was_walked() {
+    let mut w = world([400.0, 40.0, 0.0], &wall(), &[]);
+    let mut s = play(&mut w, None);
+    s.nav_record(None).unwrap();
+    for [x, z] in [[300.0, 600.0], [-300.0, 600.0], [-400.0, 0.0]] {
+        for tick in 0.. {
+            assert!(tick < 1200, "on the way to {x}, {z}: {:?}", s.players.body.pos);
+            let [px, _, pz] = s.players.body.pos.to_array().map(f64::from);
+            if (x - px).hypot(z - pz) < 24.0 {
+                break;
+            }
+            s.players.body.angle = (x - px).atan2(z - pz);
+            s.step(&mut w, &TickInput { keys: fio_sim::input::Keys::W, ..Default::default() });
+        }
+    }
+    let nav = s.take_nav().recorded.expect("a way was walked");
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 30.0);
+    assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+    assert!(s.take_nav().stuck.is_empty());
+}
+
+fn learning() -> Navigation {
+    let mut nav = round_the_wall();
+    nav.meshes[0].learns = true;
+    nav
+}
+
+fn heats(nav: &Navigation) -> Vec<u32> {
+    nav.meshes[0].links.iter().map(|l| l.heat).collect()
+}
+
+#[test]
+fn a_mesh_that_learns_keeps_count_of_the_ways_that_are_walked() {
+    let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO)]);
+    let mut s = play(&mut w, Some(&learning()));
+    run(&mut s, &mut w, 20.0);
+    let hot = s.nav_heat().unwrap().busiest([0.0; 3], 1).expect("a way was gone");
+    assert!(learning().meshes[0].nodes.iter().any(|n| n.pos == hot));
+    let nav = s.take_nav().heat.expect("something was learned");
+    assert!(heats(&nav).iter().any(|h| *h > 0) && heats(&nav).iter().all(|h| *h <= 1), "one walk: {:?}", heats(&nav));
+    // Nobody is anywhere else for it, and a mesh that does not learn keeps
+    // nothing.
+    let walk = |nav: &Navigation| {
+        let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO)]);
+        let mut s = play(&mut w, Some(nav));
+        run(&mut s, &mut w, 20.0);
+        (feet(&w, "m"), s.take_nav().heat.is_some())
+    };
+    assert_eq!(walk(&round_the_wall()), (feet(&w, "m"), false));
+    // The next play begins with it.
+    assert_eq!(walk(&nav).0, feet(&w, "m"));
+}
+
+#[test]
+fn a_player_s_walk_counts_too() {
+    let mut w = world([0.0, 40.0, -600.0], &[], &[]);
+    let mut nav = mesh(&[[0.0, 0.0, -600.0], [-200.0, 0.0, -600.0], [-400.0, 0.0, -600.0], [600.0, 0.0, -600.0]], &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Walk, ""), (0, 3, LinkKind::Walk, "")]);
+    nav.meshes[0].learns = true;
+    let mut s = play(&mut w, Some(&nav));
+    for _ in 0..240 {
+        s.step(&mut w, &TickInput { keys: fio_sim::input::Keys::W, ..Default::default() });
+        s.step_monster_ai(&mut w);
+    }
+    assert_eq!(heats(&s.take_nav().heat.unwrap()), [1, 1, 0]);
+}
+
+/// Whoever wakes, shoots or stands where, a save taken at any time goes on
+/// with the heat and with where everyone was last at.
+#[test]
+fn a_load_goes_on_with_the_same_heat() {
+    let nav = learning();
+    let people: Vec<String> = (0..8).map(|i| person(&format!("m{i}"), [-900.0 + 70.0 * f64::from(i % 6), 0.0, 90.0 * f64::from(i)], TO)).collect();
+    let begin = || {
+        let mut w = world(FAR, &wall(), &people);
+        (play(&mut w, Some(&nav)), w)
+    };
+    let (mut s, mut w) = begin();
+    let mut loaded = Vec::new();
+    for t in 0..90 {
+        if [1, 17, 40].contains(&t) {
+            let saved = s.capture_save(&w, "maps/x.json", "now");
+            let (mut s, mut w) = begin();
+            s.restore_save(&mut w, fio_format::savegame::plan(saved, None, "maps/x.json", true).unwrap());
+            loaded.push((t, s, w));
+        }
+        run(&mut s, &mut w, 0.2);
+        for (from, s2, w2) in &mut loaded {
+            run(s2, w2, 0.2);
+            assert_eq!(s2.nav_heat(), s.nav_heat(), "saved at {from}, another at {t}");
+        }
+    }
+    assert!(heats(&s.take_nav().heat.unwrap()).iter().any(|h| *h > 4));
+}

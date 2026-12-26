@@ -780,6 +780,24 @@ impl MonsterAi {
         self.roll.forget_meshes();
     }
 
+    /// Those who walked somewhere in the last few ticks, in no order: by
+    /// which mesh (its place in the document), and where their feet are.
+    pub fn nav_walkers<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = (Handle, usize, P3)> + 'a {
+        let all = self.nav.as_ref().into_iter().flat_map(|nav| {
+            // (One far away thinks in one tick of six.)
+            let late = |f: &Follow| f.walked + 6 >= nav.tick;
+            nav.follows.iter().filter(move |(_, f)| late(f))
+        });
+        all.filter(|(h, _)| world.things.row(**h).is_some())
+            .map(|(&h, f)| {
+                let at = pos32(world, h);
+                (h, f.mesh, feet_of(self.half_height(world, h), at))
+            })
+    }
+
     /// Whether a monster goes by a mesh.
     pub(crate) fn nav_has(&mut self, world: &World, monster: Handle) -> bool {
         self.nav.is_some() && self.nav_mesh(world, monster).is_some()

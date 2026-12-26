@@ -167,7 +167,7 @@ fn screen_rows(ui: &mut egui::Ui, face: &str, held: Option<OnScreen>, wanted: &m
         if check(ui, "On screen", held.is_some(), true).on_hover_text(gui_props::ON_SCREEN_TIP).clicked() {
             now = match held {
                 Some(_) => None,
-                None => Some(OnScreen { place: 4, size: 50, opacity: 100, order: 0, pointer: false, activator: false, at_start: true }),
+                None => Some(OnScreen { place: 4, size: 50, opacity: 100, order: 0, pointer: false, escape: false, activator: false, at_start: true }),
             };
         }
     });
@@ -203,10 +203,15 @@ fn screen_rows(ui: &mut egui::Ui, face: &str, held: Option<OnScreen>, wanted: &m
             s.activator = pick == 1;
             resp.on_hover_text(gui_props::SEEN_TIP);
         });
+        let points = s.pointer;
         for (label, tip, on) in [
             ("Shown at the start", gui_props::START_TIP, &mut s.at_start),
             ("Takes the pointer", gui_props::POINTER_TIP, &mut s.pointer),
+            ("Escape opens it", gui_props::ESCAPE_TIP, &mut s.escape),
         ] {
+            if label == "Escape opens it" && !points {
+                continue;
+            }
             row(ui, "", &mut |ui| {
                 if check(ui, label, *on, true).on_hover_text(tip).clicked() {
                     *on = !*on;

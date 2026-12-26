@@ -14,12 +14,14 @@
 
 mod brain;
 mod flags;
+mod lessons;
 mod settings;
 mod spots;
 
-use brain::{Bot, Kind, Supply, Task, Want};
+use brain::{Bot, Busy, Kind, Supply, Task, Want};
 use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
 use flags::{At, Event, Flag, Toucher};
+use lessons::{Book, Lessons, Place};
 use settings::{Arena, Mode, Settings, Skill, With};
 use spots::Spot;
 use std::borrow::Cow;
@@ -27,6 +29,10 @@ use std::borrow::Cow;
 const TICKS: f64 = 60.0;
 /// The bots think again after so many ticks.
 const THINK: u32 = 15;
+/// Between two looks at the heat map.
+const LEARN: u32 = 300;
+/// From here a bot takes note of a supply it sees.
+const NOTICES: f64 = 800.0;
 /// How far they see.
 const SIGHT: f64 = 1024.0;
 /// Kills told of at once.
@@ -130,7 +136,8 @@ struct Fighter {
     /// Ticks for which nothing hurts it.
     safe: u32,
     /// It has better than the pistol.
-    armed: bool,
+    /// The weapons it has besides the pistol ([`brain::SHOTGUN`]).
+    arms: u8,
     guard: bool,
     wants: Want,
     /// Where it was last.
@@ -176,6 +183,11 @@ struct Multiplayer {
     // What is found again after a load.
     world: String,
     supplies: Vec<(Object, Kind)>,
+    /// What the bots know of the arena, and how busy it is at each supply.
+    lessons: Lessons,
+    /// That, of every arena, as Fio remembers it for the next time.
+    book: Book,
+    warm: Vec<f32>,
     spots: Vec<(Object, Spot)>,
     flag_props: [Object; 2],
     state: Object,
@@ -278,13 +290,18 @@ impl Multiplayer {
                 _ if says("collect_enabled") != "true" => return None,
                 "health" => Kind::Health,
                 "ammo" => Kind::Ammo,
-                "item" => Kind::Weapon,
+                "item" if says("collect_item") == "gun3" => Kind::Rockets,
+                "item" => Kind::Shotgun,
                 _ => return None,
             };
             Some((*who, kind))
         };
         self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
         self.supplies.truncate(brain::MOST_SUPPLIES);
+        self.book = Book::read(&fio.remembered());
+        self.lessons = self
+            .book
+            .page(&fio.property(self.state, "arena").unwrap_or_default());
         // Which arena this is: past the list's end when it is none of them.
         let file = fio.property(self.state, "arena").unwrap_or_default();
         let place = self.arenas.iter().position(|a| a.file == file);
@@ -523,7 +540,7 @@ impl Multiplayer {
         let spot = spots::choose(&spots, team, &others, fio.random());
         let safe = ticks(self.settings.protection);
         let f = &mut self.fighters[i];
-        (f.away, f.safe, f.armed, f.wants) = (None, safe, false, Want::Fight);
+        (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
         let Some((start, spot)) = self.spots.get(spot) else {
             return;
         };
@@ -551,6 +568,11 @@ impl Multiplayer {
         let line = match killer {
             Some(k) if k != victim => {
                 let foe = self.foes(k, victim);
+                if foe {
+                    let (won, lost) = (self.fighters[k].floor(), self.fighters[victim].floor());
+                    self.lessons.fought(won, true);
+                    self.lessons.fought(lost, false);
+                }
                 self.fighters[k].frags += if foe { 1 } else { -1 };
                 format!("{} killed {died}", self.fighters[k].title)
             }
@@ -797,7 +819,7 @@ impl Multiplayer {
             lines.push(format!("Red flag: {red}      Blue flag: {blue}"));
         }
         match self.phase {
-            Phase::Waiting => lines.push("M: the menu".into()),
+            Phase::Waiting => lines.push("Esc: the menu".into()),
             _ if self.watching => lines.push("Watching.  V: join".into()),
             Phase::Fighting => {
                 for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
@@ -1045,9 +1067,10 @@ impl Multiplayer {
         match own.at {
             _ if theirs.at == At::With(i) => (Task::Carry, floor(own.home)),
             At::Down(at, _) => (Task::Recover, floor(at)),
-            At::With(who) if f.guard || theirs.carrier().is_some() => {
-                (Task::Chase, self.fighters[who].floor())
+            At::With(who) if theirs.carrier().is_some() => {
+                (Task::Break, self.fighters[who].floor())
             }
+            At::With(who) if f.guard => (Task::Chase, self.fighters[who].floor()),
             At::Home if f.guard => (Task::Guard, floor(own.home)),
             _ => take(),
         }
@@ -1089,7 +1112,7 @@ impl Multiplayer {
             let (task, to) = self.task(i);
             now.push(Bot {
                 who: i as u8,
-                armed: f.armed,
+                arms: f.arms,
                 at: at32(f.at),
                 health: fio.number(f.who, "health").unwrap_or(0.0) as f32,
                 ammo: fio.number(f.who, "ammo").unwrap_or(0.0) as f32,
@@ -1103,17 +1126,55 @@ impl Multiplayer {
                 wants: f.wants,
             });
         }
+        // What lies in sight is noted, and is known to all from then on.
+        let lie: Vec<Object> = self.supplies.iter().map(|s| s.0).collect();
+        fio.sees(&object(&bots), &lie, NOTICES, 4, &mut self.near);
+        for seen in &self.near {
+            let id = fio.name(lie[seen.to as usize]);
+            self.lessons.supplies.extend(id);
+        }
         let there = |(which, (who, kind)): (usize, &(Object, Kind))| {
+            if !self.lessons.supplies.contains(&fio.name(*who)?) {
+                return None;
+            }
             let taken = fio.property(*who, "collect_collected").as_deref() == Some("true");
             let at = fio.position(*who).filter(|_| !taken)?;
             Some(Supply {
                 which: which as u8,
                 kind: *kind,
                 at: at32(at),
+                heat: self.warm.get(which).copied().unwrap_or_default(),
             })
         };
         let supplies: Vec<Supply> = self.supplies.iter().enumerate().filter_map(there).collect();
-        fio.give(0, &brain::job(&now, &supplies));
+        let busy = self.lessons.busy().map(|p| Busy {
+            at: at32(p.at),
+            heat: p.heat,
+            chance: p.chance,
+        });
+        let busy: Vec<Busy> = busy.take(brain::MOST_BUSY).collect();
+        fio.give(0, &brain::job(&now, &supplies, &busy));
+    }
+
+    /// Fio counts who walks where over the navigation, bots and players
+    /// alike: what is known of that by now.
+    fn learn(&mut self, fio: &Fio) {
+        let number = |who, key: &str| fio.value(who, key)?.trim().parse::<f32>().ok();
+        let place = |n: usize| {
+            let at = fio.value(self.start, &format!("busiest:{n}"))?;
+            let at: Vec<f64> = at.split(' ').map_while(|v| v.parse().ok()).collect();
+            let heat = number(self.start, &format!("heat:{n}"))?;
+            Some((<[f64; 3]>::try_from(at).ok()?, heat))
+        };
+        let busiest: Vec<_> = (1..=brain::MOST_BUSY).map_while(place).collect();
+        self.lessons.look(&busiest, || fio.random());
+        let arena = fio.property(self.state, "arena").unwrap_or_default();
+        self.book.add(&arena, &mut self.lessons);
+        fio.remember(&self.book.text());
+        let warm = self.supplies.iter();
+        self.warm = warm
+            .map(|s| number(s.0, "heat").unwrap_or_default())
+            .collect();
     }
 
     /// Have bot `i` do as it wants. A monster goes for an enemy before it
@@ -1136,13 +1197,25 @@ impl Multiplayer {
                 (task != Task::None).then(|| spot(at)),
                 matches!(task, Task::Carry | Task::Take | Task::Recover),
             ),
+            // (The AI has it stop for whomever it sees or hears.)
+            Want::Prowl(which) => (
+                {
+                    let place = self.lessons.busy().nth(usize::from(which));
+                    place.map(|p| spot(p.at))
+                },
+                false,
+            ),
             Want::Fight => (
                 self.quarry(i).map(|q| spot(self.fighters[q].floor())),
                 false,
             ),
         };
         let bot = self.fighters[i].who;
-        fio.set_property(bot, "non_hostile", if runs { "true" } else { "false" });
+        let yes = |is| if is { "true" } else { "false" };
+        fio.set_property(bot, "non_hostile", yes(runs));
+        // Its own senses, for as long as it is not on an errand of ours.
+        fio.set_property(bot, "can_hear", yes(!runs));
+        fio.set_property(bot, "seeks_pickups", yes(!runs));
         fio.set_property(bot, "walk_to", &to.unwrap_or_default());
     }
 
@@ -1188,6 +1261,9 @@ impl Multiplayer {
         if self.flags_on() {
             self.step_flags(fio);
         }
+        if self.phase == Phase::Fighting && self.ticks % LEARN == 0 {
+            self.learn(fio);
+        }
         if self.phase == Phase::Fighting && self.ticks % THINK == 0 {
             self.ask(fio);
         }
@@ -1222,19 +1298,31 @@ impl Multiplayer {
             };
             text += &format!("flag\t{x}\t{y}\t{z}\t{state}\t{a}\t{b}\t{c}\t{n}\n");
         }
+        for id in &self.lessons.supplies {
+            text += &format!("supply\t{id}\n");
+        }
+        for p in &self.lessons.places {
+            let ([x, y, z], heat, chance) = (p.at, p.heat, p.chance);
+            text += &format!("place\t{x}\t{y}\t{z}\t{heat}\t");
+            text += &format!("{}\t{}\t{chance}\n", p.won, p.lost);
+        }
+        for heat in &self.warm {
+            text += &format!("warm\t{heat}\n");
+        }
         for line in &self.feed {
             text += &format!("feed\t{line}\n");
         }
         for f in &self.fighters {
             let away = f.away.map_or(-1, i64::from);
-            let [bot, out, armed, guard] = [f.bot, f.out, f.armed, f.guard].map(u8::from);
+            let [bot, out, guard] = [f.bot, f.out, f.guard].map(u8::from);
+            let arms = f.arms;
             let [x, y, z] = f.at;
             text += &format!(
                 "fighter\t{}\t{bot}\t{}\t{}\t{}\t",
                 f.id, f.team, f.frags, f.deaths
             );
             text += &format!(
-                "{}\t{out}\t{away}\t{}\t{armed}\t{guard}\t",
+                "{}\t{out}\t{away}\t{}\t{arms}\t{guard}\t",
                 f.captures, f.safe
             );
             text += &format!("{}\t{}\t{x}\t{y}\t{z}\t", f.wants.byte(), f.skill.word());
@@ -1246,6 +1334,7 @@ impl Multiplayer {
     /// Whether it is this world's.
     fn give_back(&mut self, fio: &Fio, text: &str) -> Option<bool> {
         let mut flags = 0;
+        let known = std::mem::take(&mut self.lessons);
         for line in text.lines() {
             let (what, rest) = line.split_once('\t')?;
             let mut words = rest.split('\t');
@@ -1255,7 +1344,10 @@ impl Multiplayer {
                 };
             }
             match what {
-                "world" if rest != self.world => return Some(false),
+                "world" if rest != self.world => {
+                    self.lessons = known;
+                    return Some(false);
+                }
                 "world" => {}
                 // (Which arena this is, is known.)
                 "now" => self.settings.give_back(rest)?,
@@ -1283,6 +1375,15 @@ impl Multiplayer {
                     *self.flags.get_mut(flags)? = Flag { home, at };
                     flags += 1;
                 }
+                "supply" => _ = self.lessons.supplies.insert(rest.into()),
+                "place" => self.lessons.places.push(Place {
+                    at: [next!(), next!(), next!()],
+                    heat: next!(),
+                    won: next!(),
+                    lost: next!(),
+                    chance: next!(),
+                }),
+                "warm" => self.warm.push(next!()),
                 "feed" => self.feed.push(rest.into()),
                 "fighter" => {
                     let id = words.next()?;
@@ -1299,7 +1400,7 @@ impl Multiplayer {
                     let away: i64 = next!();
                     f.away = u32::try_from(away).ok();
                     f.safe = next!();
-                    f.armed = yes(next!());
+                    f.arms = next!();
                     f.guard = yes(next!());
                     f.wants = Want::of(next!());
                     f.skill = Skill::of(words.next()?)?;
@@ -1407,7 +1508,11 @@ impl Game for Multiplayer {
             }
             "OnPickup" => {
                 if let Some(i) = self.place_of(source) {
-                    self.fighters[i].armed |= matches!(value, "gun2" | "gun3");
+                    self.fighters[i].arms |= match value {
+                        "gun2" => brain::SHOTGUN,
+                        "gun3" => brain::ROCKETS,
+                        _ => 0,
+                    };
                 }
             }
             // Whoever watches leaves things where they are.

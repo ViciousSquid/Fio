@@ -103,7 +103,7 @@ mod tests {
         let (a, b) = (mesh.add_node([1.0, 2.5, -3.0], &mut ids), mesh.add_node([0.1, 0.0, 9.0], &mut ids));
         let link = mesh.add_link(&a, &b, &mut ids).unwrap();
         *mesh.link_mut(&link).unwrap() =
-            Link { id: link.clone(), a: b.clone(), b: a, one_way: true, kind: LinkKind::Door, on: false, needs: "red_key".into(), object: "00000000-0000-4000-8000-0000000000aa".into() };
+            Link { id: link.clone(), a: b.clone(), b: a, one_way: true, kind: LinkKind::Door, on: false, needs: "red_key".into(), object: "00000000-0000-4000-8000-0000000000aa".into(), heat: 3 };
         *mesh.node_mut(&b).unwrap() = Node { id: b.clone(), name: "bridge".into(), pos: [0.1, 0.0, 9.0], on: false };
         let file = save(&root, "maps/a.json", &nav).unwrap();
         assert_eq!(file, root.join("navigation/a.json"));

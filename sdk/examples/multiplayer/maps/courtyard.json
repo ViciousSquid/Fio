@@ -2285,7 +2285,7 @@
         560,
         28
        ],
-       "text": "Tab scores   M menu   R restart   V watch",
+       "text": "Tab scores   Esc menu   R restart   V watch",
        "font": "VT323",
        "size": 26,
        "colour": [
@@ -3380,9 +3380,40 @@
       },
       {
        "type": "button",
+       "name": "Leave",
+       "rect": [
+        70,
+        551,
+        330,
+        62
+       ],
+       "text": "SAVE OR LEAVE",
+       "font": "VT323",
+       "size": 40,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "page": "Settings",
+       "option": "pause"
+      },
+      {
+       "type": "button",
        "name": "SettingsBack",
        "rect": [
-        240,
+        414,
         551,
         300,
         62
@@ -3415,6 +3446,7 @@
      "background_opacity": 0.0,
      "enabled": false,
      "takes_pointer": true,
+     "escape_opens": true,
      "screen_order": 2,
      "pages": [
       "Start",
@@ -3569,7 +3601,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3580,7 +3612,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3611,7 +3644,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3622,7 +3655,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3653,7 +3687,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3664,7 +3698,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3695,7 +3730,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3706,7 +3741,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3737,7 +3773,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3748,7 +3784,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3779,7 +3816,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3790,7 +3827,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3821,7 +3859,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3832,7 +3870,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3863,7 +3902,7 @@
     ],
     "awake": true,
     "wake_on_sight": false,
-    "can_hear": false,
+    "can_hear": true,
     "limited_ammo": true,
     "ammo": 20,
     "takes_health": true,
@@ -3874,7 +3913,8 @@
     },
     "uses_weapons": true,
     "disabled": true,
-    "hidden": true
+    "hidden": true,
+    "seeks_pickups": true
    },
    "io_connections": []
   },
@@ -3994,6 +4034,39 @@
     "collect_respawns": true,
     "collect_respawn_time": 20,
     "sprite_path": "assets/sprites/ammo.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -800.0,
+    50.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Rocket Launcher",
+    "id": "f4e8831f-acc2-5649-a079-7ef4d2bb663d",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "item",
+    "collect_item": "gun3",
+    "collect_value": 5,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 30,
+    "sprite_path": "assets/sprites/gun3.png",
     "model_path": "",
     "render_mode": "billboard",
     "sprite_size": [

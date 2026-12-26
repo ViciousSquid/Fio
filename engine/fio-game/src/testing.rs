@@ -25,6 +25,7 @@ pub struct MockHost {
     pub wall: Option<f64>,
     pub time: f64,
     pub seed: u32,
+    pub memory: String,
 }
 
 impl Default for MockHost {
@@ -37,6 +38,7 @@ impl Default for MockHost {
             wall: None,
             time: 0.0,
             seed: 1,
+            memory: String::new(),
         }
     }
 }
@@ -189,6 +191,14 @@ impl Host for MockHost {
 
     fn time(&mut self) -> f64 {
         self.time
+    }
+
+    fn remembered(&mut self) -> String {
+        self.memory.clone()
+    }
+
+    fn remember(&mut self, text: &str) {
+        self.memory = text.into();
     }
 }
 

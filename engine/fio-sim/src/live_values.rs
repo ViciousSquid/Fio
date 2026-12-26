@@ -9,7 +9,13 @@
 //! | `ground` | the height of what is under it, terrain or solid |
 //! | `fits:<who>` | its body has room where that is |
 //! | `nearest:<kind>` | the UUID of the nearest one of that kind |
+//! | `heat` | how busy the navigation is where it stands, 0 to 1 |
+//! | `heat:<n>` | the same at the `n`th busiest place |
+//! | `busiest:<n>` | the `n`th busiest place of the navigation, `x y z` |
 //! | `prop:<key>` | a property of its own, but for the engine's (`_...`) |
+//!
+//! `heat` and `busiest` are there where a navigation mesh keeps a heat map
+//! ([`fio_nav::heat`]); without one there is no such key.
 //!
 //! `<who>` is `player` (or `!player`, `!player2`), a name or a UUID.
 
@@ -32,6 +38,12 @@ struct Body {
     at: DVec3,
     eyes: f64,
     half_height: f64,
+}
+
+impl Body {
+    fn feet(&self) -> [f64; 3] {
+        [self.at.x, self.at.y - self.half_height, self.at.z]
+    }
 }
 
 pub(crate) fn kind_word(kind: &str) -> String {
@@ -172,6 +184,25 @@ impl Host<'_> {
                     }
                 }
                 near.map(|(_, r)| StateValue::Str(t.ids[r].to_string()))
+            }
+            "heat" if of.is_empty() => {
+                let heat = self.state.nav.as_ref()?.heat.as_ref()?;
+                Some(StateValue::Float(heat.at(me(self)?.feet())))
+            }
+            "heat" => {
+                let heat = self.state.nav.as_ref()?.heat.as_ref()?;
+                let at = heat.busiest(me(self)?.feet(), of.trim().parse().ok()?)?;
+                Some(StateValue::Float(heat.at(at)))
+            }
+            "busiest" => {
+                let heat = self.state.nav.as_ref()?.heat.as_ref()?;
+                let nth = if of.is_empty() {
+                    1
+                } else {
+                    of.trim().parse().ok()?
+                };
+                let [x, y, z] = heat.busiest(me(self)?.feet(), nth)?;
+                Some(StateValue::Str(format!("{x} {y} {z}")))
             }
             // (What the engine keeps for itself is nobody's to ask.)
             "prop" if of.starts_with('_') => None,

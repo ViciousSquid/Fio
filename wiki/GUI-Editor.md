@@ -164,6 +164,7 @@ A character that is moved to another button slides there and changes to its size
 | `networking` | | Opens the [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking) window |
 | `host local`, `host internet` | | Hosts this game, on the player's own network or over the Internet |
 | `join` | | Opens the page to join a friend |
+| `pause` | | Opens Fio's pause menu: Save, Load, Options and the way out |
 
 They are saved as if changed in Settings. Only the player's own press changes one: `PressElement`, the console and game code do not.
 
@@ -213,10 +214,12 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 | **Seen by** | **Every player**, or **Who showed it**: only the player who set off the wire that showed it | `seen_by` |
 | **Shown at the start** | Off: it waits for `GuiOn` | `enabled` |
 | **Takes the pointer** | The mouse moves a pointer over the GUI and presses its buttons. The player does not look, walk or shoot meanwhile, and Escape hides it | `takes_pointer` |
+| **Escape opens it** | Escape also brings it up: for a game's own menu. Off: Escape opens Fio's pause menu | `escape_opens` |
 
 `GuiOn`, `GuiOff` and `ToggleGui` show and hide it. `OnGuiShown` and `OnGuiHidden` fire as it comes and goes. Saved games keep which are shown.
 
 - The brush that carries it may be hidden.
+- A game with a menu of its own, such as a title screen, ticks **Escape opens it**, so Escape never loses it. Give a button of it the [Player's option](#the-players-own-settings) `pause`: it opens Fio's pause menu, with Save, Load and the way out. **Shift+Escape** always opens that too.
 - With **Takes the pointer**, use **Seen by: Who showed it** for conversations and inventories. If every player sees it, one player's Escape hides it for all. In split screen each player has a pointer, and the second player closes theirs with crouch.
 - It is not drawn during a cutscene, over a finished world or behind the pause menu.
 - For health or progress, use a [bar](#bars).

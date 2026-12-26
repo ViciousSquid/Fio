@@ -104,6 +104,7 @@ mod game_code_ui;
 mod game_input;
 #[cfg(test)]
 mod game_input_tests;
+mod game_memory;
 mod game_saves;
 #[cfg(test)]
 mod game_saves_tests;
@@ -527,6 +528,7 @@ impl App {
             g.stop_making();
         }
         self.save_layout();
+        self.memory_at_close();
         self.saves.finish();
         self.wait_for_autosave();
     }
@@ -939,6 +941,7 @@ impl App {
             // and again after (`stop_all_sounds`, twice in Python).
             self.audio.stop_all(Some(&mut s));
             let walked = s.take_nav();
+            let said = s.take_game_memory();
             let restore = self.ui.settings.prefs.restore_world;
             let policy = match restore {
                 true => fio_sim::writes::StopPolicy::RestoreAuthored,
@@ -992,6 +995,7 @@ impl App {
                 false => "Play stopped: the world is as Play left it".into(),
             };
             self.nav_from_play(walked);
+            self.memory_from_play(said);
         } else if self.ed.in_operation() || self.ed.dragging().is_some() {
             self.ui.status = "Finish the current edit before Play".into();
         } else {
@@ -1028,6 +1032,7 @@ impl App {
                 self.next_spawn.take().as_deref(),
                 stores.as_ref().unwrap_or(&self.stores),
             );
+            self.memory_to_play();
             self.nav_to_play();
             self.stream_play();
             if let Some(s) = self.session.as_mut() {
@@ -2181,8 +2186,17 @@ impl App {
             }
             // Escape hides the GUI on the screen that has the pointer.
             let free = self.pause.is_none() && self.play_hud.state.level_complete.is_none();
-            if k == KeyCode::Escape && !repeat && free && self.gui_play.close() {
-                return true;
+            if k == KeyCode::Escape && !repeat && free {
+                // With Shift it is always Fio's own menu.
+                if self.mods.shift_key() {
+                    self.open_pause();
+                    return true;
+                }
+                // Hidden, a game's own menu comes back by Escape.
+                let alive = self.play_hud.state.death.is_none();
+                if self.gui_play.close() || (alive && self.gui_play.open()) {
+                    return true;
+                }
             }
             return self.hud_key(k, repeat)
                 || self.pause_key(k, repeat)

@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use fio_format::own_paths::OwnPaths;
 use fio_format::validation::WORLD_COORDINATE_LIMIT;
@@ -162,6 +163,11 @@ pub(crate) struct GameRun {
     event_bytes: usize,
     /// How the paths of the project begin that the game is not told.
     own_paths: Option<(PathBuf, OwnPaths)>,
+    /// What the game remembers from play to play, and whether that is new
+    /// ([`PlaySession::take_game_memory`]). Not in a save: what was learned
+    /// since is not unlearned by loading one.
+    memory: Arc<str>,
+    learned: bool,
     /// A save is being captured whose [`KeptApart`] is this.
     apart: Option<KeptApart>,
 }
@@ -321,6 +327,19 @@ impl PlaySession {
             self.game_run.random = self.monsters.combat.rng.clone().getrandbits(64);
         }
         self.with_game(world, |game, host| game.start(host));
+    }
+
+    /// What the game remembered in the play before: to be said before the
+    /// first tick.
+    pub fn set_game_memory(&mut self, text: &str) {
+        self.game_run.memory = text.into();
+    }
+
+    /// What the game has had Fio remember in this play, once; `None`:
+    /// nothing new.
+    pub fn take_game_memory(&mut self) -> Option<Arc<str>> {
+        let new = std::mem::take(&mut self.game_run.learned);
+        new.then(|| self.game_run.memory.clone())
     }
 
     /// The end of a tick: its events, then `tick`.
@@ -914,6 +933,17 @@ impl fio_game::Host for Host<'_> {
 
     fn time(&mut self) -> f64 {
         self.s.game_run.ticks as f64 * TICK_DT
+    }
+
+    fn remembered(&mut self) -> String {
+        self.s.game_run.memory.to_string()
+    }
+
+    fn remember(&mut self, text: &str) {
+        let run = &mut self.s.game_run;
+        if *run.memory != *text {
+            (run.memory, run.learned) = (text.into(), true);
+        }
     }
 }
 

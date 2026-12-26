@@ -116,7 +116,7 @@ pub fn copy_nodes(nav: &mut Navigation, from: &str, nodes: &[String], to: &str, 
         if let (Some(a), Some(b)) = (copy(&l.a), copy(&l.b)) {
             if let Some(new) = m.add_link(&a, &b, ids).and_then(|id| m.link_mut(&id)) {
                 let id = std::mem::take(&mut new.id);
-                *new = fio_nav::Link { id, a, b, ..l.clone() };
+                *new = fio_nav::Link { id, a, b, heat: 0, ..l.clone() };
             }
         }
     }

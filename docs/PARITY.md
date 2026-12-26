@@ -1445,13 +1445,17 @@ plays as before.
 (Play: wires, recording, saves), `fio-editor/src/{navigation,paths}.rs` (edits with undo), `fio-app/src/nav_*.rs`
 (tab, bar, drawing, guide, Play's display).
 
-* One file per map, `navigation/<map>.json`: meshes, nodes and links, each with a UUID. Never written by Play. A map
+* One file per map, `navigation/<map>.json`: meshes, nodes and links, each with a UUID. Its file is never written by Play. A map
   without one plays bit for bit as before.
 * Orders say where, a mesh how: a route is looked for only when the straight way is blocked; at most 8 monsters look
   for one in a tick, over at most 20,000 nodes; a search not finished goes on in the next. From 2,000 nodes the graph
   is rebuilt after a switch every nodes/2000 ticks at most (30). Counted in nodes and ticks, never in time. A door or lift that is stuck is left alone for about 20 s, then tried again.
+* **Heat map** (`fio-nav/src/heat.rs`; a mesh's `learns`, off by default): every fourth monsters' tick, whoever walked and
+  is now well past the middle of a link from the node they were last at makes it warmer by one; past 2,000 at a node all
+  are halved. Counts only add up, so the order and the threads make no difference. No route changes for it: it is for maps and games to
+  ask (`heat`, `busiest:<n>`). In saves; after Play it is in the open map's navigation, unsaved and no undo step.
 * Under a gravity volume monsters go as before. The recorder does not link jumps: monsters cannot.
-* No tests: paged worlds, flying by mesh, investigating by mesh, routes over terrain, portals that move.
+* No tests: paged worlds (nor their heat), flying by mesh, investigating by mesh, routes over terrain, portals that move.
 
 ## A game's own code (Rust only)
 

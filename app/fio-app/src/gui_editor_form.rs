@@ -709,7 +709,7 @@ fn element_fields(
                     .push(Set::Element("action", s(if v == plain { "" } else { &v })));
             }
             f.e_text("Player's option", gui::OPTION, e, "", false);
-            f.note("A setting the player's own press changes: renderer, resolution, fullscreen, shadows, sound or music, then less or more; or networking, host local, host internet or join. Example: music more. A text shows it: {options.music}.");
+            f.note("A setting the player's own press changes: renderer, resolution, fullscreen, shadows, sound or music, then less or more; or networking, host local, host internet or join; or pause, for Fio's pause menu. Example: music more. A text shows it: {options.music}.");
             if action == "type" {
                 f.e_text("Value", "value", e, "", false);
             }

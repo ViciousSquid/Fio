@@ -380,3 +380,28 @@ fn a_bar_shows_a_number_as_a_length() {
     assert!(gui::apply_input(&mut l, "setguitext", "Rage,6"));
     assert_eq!(gui::resolve(&l, &gui::NoLookup)[1].level, 750);
 }
+
+/// A game's own menu is never lost: Escape puts it away and brings it back.
+#[test]
+fn escape_opens_the_one_that_asks_for_it() {
+    // One that does not ask stays away.
+    let (_, s) = play(1, POINTER);
+    assert!(!s.escape_opens_gui(0));
+    // Nor can one without a pointer: Escape could not put it away again.
+    let (_, s) = play(1, r#","escape_opens":true"#);
+    assert!(!s.escape_opens_gui(0));
+    let (mut w, mut s) = play(1, r#","takes_pointer":true,"escape_opens":true"#);
+    for _ in 0..3 {
+        assert!(s.escape_opens_gui(0) && !s.close_screen_gui(0));
+        s.open_screen_gui(0);
+        s.tick_on(&mut w);
+        s.tick_on(&mut w);
+        assert_eq!(log(&mut s, &w, 0)[0], "shown");
+        assert!(s.gui_holds_player() && !s.escape_opens_gui(0));
+        assert!(s.close_screen_gui(0));
+        s.tick_on(&mut w);
+        s.tick_on(&mut w);
+        assert_eq!(log(&mut s, &w, 0)[0], "hidden");
+        assert!(!s.gui_holds_player());
+    }
+}

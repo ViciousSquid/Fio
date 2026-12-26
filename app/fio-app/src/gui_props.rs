@@ -41,6 +41,9 @@ pub const START_TIP: &str = "On: it is on the screen when Play starts. Off: GuiO
 pub const POINTER_TIP: &str = "While it is shown the mouse moves a pointer over the screen and presses its \
     buttons; the player does not look, walk or shoot. Escape hides it.";
 
+pub const ESCAPE_TIP: &str = "Escape shows this GUI in Play, and hides it again: for a game's own menu, such as a \
+    title screen with START and SETTINGS. Off: Escape opens Fio's pause menu. Shift+Escape always does.";
+
 /// The Place combo's choices, in `gui_on_screen::ANCHORS`' order.
 pub const PLACES: [&str; 10] = [
     "Top left", "Top", "Top right", "Left", "Centre", "Right", "Bottom left", "Bottom", "Bottom right", "Fill the view",
@@ -56,6 +59,8 @@ pub struct OnScreen {
     pub opacity: i64,
     pub order: i64,
     pub pointer: bool,
+    /// Only with `pointer`.
+    pub escape: bool,
     pub activator: bool,
     pub at_start: bool,
 }
@@ -77,6 +82,7 @@ pub fn on_screen_of(record: &Map, face: &str) -> Option<OnScreen> {
         opacity: percent(flat::opacity_of(l)),
         order: flat::order_of(l) as i64,
         pointer: flat::takes_pointer(l),
+        escape: flat::escape_opens(l),
         activator: flat::for_activator(l),
         at_start: l.get("enabled").is_none_or(Value::truthy),
     })
@@ -104,6 +110,7 @@ pub fn on_screen_command(world: &World, o: ObjectRef, face: &str, wanted: Option
         put(flat::SIZE, wanted.and_then(|w| part(w.size, flat::DEFAULT_SIZE)));
         put(flat::ORDER, wanted.filter(|w| w.order != 0).map(|w| Value::Int(w.order)));
         put(flat::TAKES_POINTER, wanted.and_then(|w| on(w.pointer)));
+        put(flat::ESCAPE_OPENS, wanted.and_then(|w| on(w.pointer && w.escape)));
         put(flat::SEEN_BY, wanted.filter(|w| w.activator).map(|_| Value::Str(flat::ACTIVATOR.into())));
         put(flat::OPACITY, wanted.and_then(|w| part(w.opacity, 1.0)));
         let at_start = wanted.is_none_or(|w| w.at_start);
@@ -311,14 +318,14 @@ mod tests {
         let ObjectRef::Brush(h) = o else { unreachable!() };
         let before = ed.world.brushes.record(h).unwrap().clone();
         assert_eq!(on_screen_of(&before, "north"), None);
-        let usual = OnScreen { place: 4, size: 50, opacity: 100, order: 0, pointer: false, activator: false, at_start: true };
+        let usual = OnScreen { place: 4, size: 50, opacity: 100, order: 0, pointer: false, escape: false, activator: false, at_start: true };
         ed.apply(&on_screen_command(&ed.world, o, "north", Some(&usual)).unwrap());
         let north = |ed: &Editor| gui::layout_for(ed.world.brushes.record(h).unwrap(), "north").unwrap().clone();
         // Nothing but what is asked for is written.
         assert_eq!(north(&ed).len(), 3);
         assert_eq!(on_screen_of(ed.world.brushes.record(h).unwrap(), "north"), Some(usual.clone()));
         assert!(on_screen_command(&ed.world, o, "north", Some(&usual)).is_none());
-        let menu = OnScreen { place: 1, size: 35, opacity: 0, order: -2, pointer: true, activator: true, at_start: false };
+        let menu = OnScreen { place: 1, size: 35, opacity: 0, order: -2, pointer: true, escape: true, activator: true, at_start: false };
         ed.apply(&on_screen_command(&ed.world, o, "north", Some(&menu)).unwrap());
         assert_eq!(on_screen_of(ed.world.brushes.record(h).unwrap(), "north"), Some(menu));
         ed.apply(&Command::Undo);

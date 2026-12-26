@@ -187,6 +187,7 @@ fn new_link(a: &str, b: &str, kind: LinkKind, object: &str) -> Link {
         on: true,
         needs: String::new(),
         object: object.into(),
+        heat: 0,
     }
 }
 

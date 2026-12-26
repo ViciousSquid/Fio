@@ -282,6 +282,16 @@ pub(crate) fn tone(t: Tone) -> Color32 {
     }
 }
 
+/// A line's colour and how thick it is by how busy it is: from its mesh's
+/// colour by yellow to red. One that keeps no count is as ever.
+fn by_heat(c: Color32, heat: Option<f32>) -> (Color32, f32) {
+    let Some(h) = heat.filter(|h| *h > 0.0) else { return (c, 1.0) };
+    let (yellow, red) = (Color32::from_rgb(255, 214, 10), Color32::from_rgb(255, 48, 24));
+    let to = |a: Color32, b: Color32, t: f32| a.lerp_to_gamma(b, t.clamp(0.0, 1.0));
+    let c = if h < 0.5 { to(c, yellow, h * 2.0) } else { to(yellow, red, h * 2.0 - 1.0) };
+    (c, 1.0 + 1.6 * h)
+}
+
 fn mid(a: P3, b: P3) -> P3 {
     std::array::from_fn(|k| (a[k] + b[k]) * 0.5)
 }
@@ -321,8 +331,9 @@ pub(crate) fn draw_shown<'a>(p: &Painter, space: Space, nets: &[&Net], hidden: &
         for l in net.lines.iter().filter(|l| l.kind != LinkKind::Portal) {
             let (a, b) = net.ends(l);
             let seen = [see(l.a), see(l.b)];
-            let c = if l.on { net.colour } else { faded(net.colour, 0.45) };
-            s.way(a, b, c, 1.0, net.dash(l), seen);
+            let (c, by) = by_heat(net.colour, l.heat);
+            let c = if l.on { c } else { faded(c, 0.45) };
+            s.way(a, b, c, by, net.dash(l), seen);
             if l.one_way || l.kind == LinkKind::Drop {
                 s.arrow(a, b, faded(c, seen[0].min(seen[1])));
             }
@@ -416,12 +427,13 @@ impl App {
                     continue;
                 }
                 let seen = [plain(net, l.a), plain(net, l.b)];
-                let c = if l.on { net.colour } else { faded(net.colour, 0.45) };
+                let (c, by) = by_heat(net.colour, l.heat);
+                let c = if l.on { c } else { faded(c, 0.45) };
                 if chosen(Pick::Line(l.id.clone())) {
                     s.way(a, b, Color32::WHITE, if space.is_3d() { 1.9 } else { 3.2 }, None, [1.0; 2]);
                     s.way(a, b, c, if space.is_3d() { 1.0 } else { 1.6 }, None, [1.0; 2]);
                 } else {
-                    s.way(a, b, c, 1.0, net.dash(l), seen);
+                    s.way(a, b, c, by, net.dash(l), seen);
                 }
                 if l.one_way || l.kind == LinkKind::Drop {
                     s.arrow(a, b, faded(c, seen[0].min(seen[1])));
