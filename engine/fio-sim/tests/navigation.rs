@@ -122,6 +122,23 @@ fn a_clear_way_is_walked_straight() {
     assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0));
 }
 
+/// A flyer whose head is in a thin ceiling comes down from it: it is not put
+/// on top.
+#[test]
+fn a_flyer_stays_below_a_ceiling() {
+    let mut nav = mesh(&[[-400.0, 160.0, 0.0], [400.0, 16.0, 0.0]], &[(0, 1, LinkKind::Walk, "")]);
+    nav.meshes[0].used_by = fio_nav::Users::Flying;
+    let ceiling = brush("ceiling", [-2048.0, 256.0, -2048.0], [2048.0, 272.0, 2048.0], "");
+    let more = r#","monster_type":"flying","sprite_width":160,"sprite_height":160,"non_hostile":true,"walk_to":"400 96 0""#;
+    let mut w = world(FAR, &[ceiling], &[person("m", [-400.0, 144.0, 0.0], more)]);
+    let mut s = play(&mut w, Some(&nav));
+    for _ in 0..24 {
+        run(&mut s, &mut w, 0.5);
+        assert!(feet(&w, "m")[1] < 160.0, "{:?}", feet(&w, "m"));
+    }
+    assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+}
+
 /// A route is something to stay near for one that strays: it goes ways of its
 /// own, gets there all the same, and round the wall too; and without a mesh
 /// it does as ever.
@@ -525,7 +542,7 @@ fn a_mesh_that_learns_keeps_count_of_the_ways_that_are_walked() {
     let mut w = world(FAR, &wall(), &[person("m", [-400.0, 0.0, 0.0], TO)]);
     let mut s = play(&mut w, Some(&learning()));
     run(&mut s, &mut w, 20.0);
-    let hot = s.nav_heat().unwrap().busiest([0.0; 3], 1).expect("a way was gone");
+    let hot = s.nav_heat().unwrap().busiest([0.0; 3], 1, None).expect("a way was gone");
     assert!(learning().meshes[0].nodes.iter().any(|n| n.pos == hot));
     let nav = s.take_nav().heat.expect("something was learned");
     assert!(heats(&nav).iter().any(|h| *h > 0) && heats(&nav).iter().all(|h| *h <= 1), "one walk: {:?}", heats(&nav));

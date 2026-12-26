@@ -647,7 +647,9 @@ group). `fio_ai::inventory` is the one way to what a monster carries.
   through the projectile store and `Gunfire`'s armed rows, as the player's.
   `weapon_in_hand` is what it last shot with. Its picture does not change
   with the weapon. Flying monsters too (2026-12-26): one with nothing to
-  shoot with shoots from its mouth, as it always has. A player who is a flyer has the same shot (`items::mouth`, slot 1).
+  shoot with shoots from its mouth, as it always has. A player who is a flyer has the same shot (`items::mouth`, slot 1) and the crosshair for it.
+* **Differs:** a flyer that comes down under a ceiling thinner than it is tall stays below it (`fio-ai::terrain::floor_under`). Python took the
+  ceiling's top for its floor and put it on the roof.
 * `careful_fire` (off by default): no rocket while a friend is within its blast where it would burst, or somebody walks into its way;
   it chooses again among what has no blast.
 * A key door (`door_needs_key`) is a door to a monster with the
@@ -1466,13 +1468,13 @@ plays as before.
 * **Heat map** (`fio-nav/src/heat.rs`; a mesh's `learns`, off by default): every fourth monsters' tick, whoever walked and
   is now well past the middle of a link from the node they were last at makes it warmer by one; past 2,000 at a node all
   are halved. Counts only add up, so the order and the threads make no difference. No route changes for it: it is for maps and games to
-  ask (`heat`, `busiest:<n>`). In saves; after Play it is in the open map's navigation, unsaved and no undo step.
+  ask (`heat`, `busiest:<n>`); a flyer is told of the flyers' meshes, who walks of the others, and no mesh nobody went by is the busiest. A player who flies counts. In saves; after Play it is in the open map's navigation, unsaved and no undo step.
 * **Straying** (`fio-ai/src/nav/stray.rs`; a monster's `strays`, 0 to 100, 0 by default): now and then it goes a stretch of its own over
   floor it can walk, and then looks for its way again. Drawn with `fio-dice` from its UUID and the tick: the same with any number of threads.
   A monster without it goes bit for bit as before.
 * The Scene Hierarchy's section **NavMesh** has every mesh of the open map (`Item::Mesh`); a double click opens the Navigation tab with it.
 * Under a gravity volume monsters go as before. The recorder does not link jumps: monsters cannot.
-* No tests: paged worlds (nor their heat), flying by mesh, investigating by mesh, routes over terrain, portals that move.
+* No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move.
 
 ## A game's own code (Rust only)
 

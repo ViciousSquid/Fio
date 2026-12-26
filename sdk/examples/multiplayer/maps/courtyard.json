@@ -483,6 +483,28 @@
    }
   },
   {
+   "id": "7ac37584-96ec-58bc-8fa7-4dcae171ee7b",
+   "name": "Ceiling",
+   "pos": [
+    0.0,
+    416.0,
+    0.0
+   ],
+   "size": [
+    2304.0,
+    64.0,
+    2304.0
+   ],
+   "textures": {
+    "north": "tools/clip.jpg",
+    "south": "tools/clip.jpg",
+    "east": "tools/clip.jpg",
+    "west": "tools/clip.jpg",
+    "top": "tools/clip.jpg",
+    "down": "tools/clip.jpg"
+   }
+  },
+  {
    "id": "9bfc0546-44bd-5bd6-8fa5-ab12bb7af573",
    "name": "Clock",
    "pos": [

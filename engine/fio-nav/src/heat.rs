@@ -8,7 +8,7 @@
 //! at the next when they are well past the middle of the link to it. So a look
 //! costs the links of one node, however large the mesh.
 
-use crate::doc::{Mesh, Navigation};
+use crate::doc::{Mesh, Navigation, Users};
 use crate::{distance, P3};
 use std::collections::HashMap;
 
@@ -30,6 +30,7 @@ const WARM: u32 = 12;
 struct Warm {
     /// The mesh, by its place in the document.
     mesh: usize,
+    users: Users,
     places: Vec<P3>,
     /// From each node: the nodes next to it, and by which link.
     next: Vec<Vec<(u32, u32)>>,
@@ -55,6 +56,7 @@ impl Warm {
         }
         let mut w = Warm {
             mesh: at,
+            users: mesh.used_by,
             places: mesh.nodes.iter().map(|n| n.pos).collect(),
             next,
             ends,
@@ -163,17 +165,26 @@ impl Heat {
         was
     }
 
-    /// How busy it is at a place, 0 to 1: beside the busiest there is.
-    pub fn at(&self, at: P3) -> f64 {
-        let near = self.all.iter().filter_map(|w| Some((w.nearest(at)?, w)));
-        near.min_by(|a, b| a.0 .0.total_cmp(&b.0 .0))
-            .map_or(0.0, |((_, n), w)| w.share(n))
+    /// The meshes of those who fly, or walk, if there are any; else all.
+    fn of_kind(&self, flying: Option<bool>) -> impl Iterator<Item = &Warm> {
+        let has = move |w: &Warm| flying.is_some_and(|f| w.users.takes(f));
+        let any = self.all.iter().any(has);
+        self.all.iter().filter(move |w| !any || has(w))
+    }
+
+    /// How busy it is at a place, 0 to 1: beside the busiest there is. Where
+    /// there are more meshes, by the one where it is most so. `flying`: who
+    /// asks flies, or walks, and it is about their meshes.
+    pub fn at(&self, at: P3, flying: Option<bool>) -> f64 {
+        let near = self.of_kind(flying);
+        near.filter_map(|w| Some(w.share(w.nearest(at)?.1)))
+            .fold(0.0, f64::max)
     }
 
     /// The `nth` busiest place (from 1), on the floor, of the mesh that is
-    /// nearest to `at`. They are some way apart. `None`: there are not so
-    /// many.
-    pub fn busiest(&self, at: P3, nth: usize) -> Option<P3> {
+    /// nearest to `at`, of those that anybody has gone by. They are some way
+    /// apart. `None`: there are not so many. `flying`: as for [`Heat::at`].
+    pub fn busiest(&self, at: P3, nth: usize, flying: Option<bool>) -> Option<P3> {
         if !(1..=MOST_TOLD).contains(&nth) {
             return None;
         }
@@ -183,7 +194,8 @@ impl Heat {
                 .map(|p| distance(*p, at))
                 .fold(f64::INFINITY, f64::min)
         };
-        let w = self.all.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let w = self.of_kind(flying).filter(|w| w.hottest > 0);
+        let w = w.min_by(|a, b| far(a).total_cmp(&far(b)))?;
         let mut hot: Vec<u32> = (0..w.nodes.len() as u32)
             .filter(|&n| w.nodes[n as usize] > 0)
             .collect();
@@ -316,20 +328,31 @@ mod tests {
             l.heat = heat;
         }
         let h = Heat::of(&nav).unwrap();
-        assert_eq!(h.at([210.0, 0.0, 10.0]), 1.0);
-        assert_eq!(h.at([0.0; 3]), 0.75);
-        assert_eq!(h.at([590.0, 0.0, 0.0]), 0.0);
-        assert_eq!(h.at([0.0, 900.0, 0.0]), 0.0, "far from all of it");
-        assert_eq!(h.busiest([0.0; 3], 1), Some([200.0, 0.0, 0.0]));
+        assert_eq!(h.at([210.0, 0.0, 10.0], None), 1.0);
+        assert_eq!(h.at([0.0; 3], None), 0.75);
+        assert_eq!(h.at([590.0, 0.0, 0.0], None), 0.0);
+        assert_eq!(h.at([0.0, 900.0, 0.0], None), 0.0, "far from all of it");
+        assert_eq!(h.busiest([0.0; 3], 1, None), Some([200.0, 0.0, 0.0]));
         assert_eq!(
-            h.busiest([0.0; 3], 2),
+            h.busiest([0.0; 3], 2, None),
             None,
             "the others are beside it, or cold"
         );
         // One walk along does not make a place hot.
         nav.meshes[0].forget();
         nav.meshes[0].links[0].heat = 3;
-        assert_eq!(Heat::of(&nav).unwrap().at([0.0; 3]), 0.25);
+        assert_eq!(Heat::of(&nav).unwrap().at([0.0; 3], None), 0.25);
+        // Who walks is told of the walkers' ways, who flies of the flyers',
+        // and anybody else of those that are gone by.
+        let mut air = row().meshes.remove(0);
+        air.used_by = Users::Flying;
+        (nav.meshes[0].links[0].heat, air.links[2].heat) = (0, 30);
+        nav.meshes.push(air);
+        let h = Heat::of(&nav).unwrap();
+        let there = |flying| (h.at([410.0, 0.0, 0.0], flying), h.busiest([0.0; 3], 1, flying));
+        let busy = (1.0, Some([400.0, 0.0, 0.0]));
+        assert_eq!([None, Some(true)].map(there), [busy; 2]);
+        assert_eq!(there(Some(false)), (0.0, None));
     }
 
     #[test]

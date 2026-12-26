@@ -1,5 +1,5 @@
-//! Multiplayer: Deathmatch, Team Deathmatch and Capture the Flag, against bots and
-//! beside a second player, in any of the package's maps. `README.md` says how
+//! Multiplayer: Deathmatch, Team Deathmatch and Capture the Flag, on foot or
+//! with everybody flying, against bots and beside a second player, in any of the package's maps. `README.md` says how
 //! to build and play it, and how to add an arena.
 //!
 //! A map has all that is not a rule: the walls and the navigation, the
@@ -83,6 +83,16 @@ const UNIFORMS: [(&str, &str); 4] = [
     ("Hood", "Marine, Hood"),
     ("Flyer", "flyer"),
 ];
+/// Where everybody flies, without teams and with them.
+const FLYERS: [(&str, &str); 2] = [("Red flyer", "Red flyer"), ("Blue flyer", "Blue flyer")];
+/// Whom the players choose among ([`Settings::cast`]).
+pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &[("Flyer", "flyer")]];
+/// A bot on foot and one that flies: what it is, how wide and high.
+const BODIES: [(&str, &str, &str); 2] = [("human", "128", "192"), ("flying", "160", "160")];
+/// How a flying monster is red, or blue.
+const FEATHERS: [&str; 2] = ["<None>", "variant1"];
+/// What a flying bot's own shot does: as much as a player's.
+const MOUTH: &str = "40";
 /// The rows of the settings page: Fio changes them, for the player.
 const OPTIONS: [&str; 6] = [
     "Renderer",
@@ -99,19 +109,14 @@ pub const ROWS: usize = 9;
 /// The carousel's tiles; the chosen one is in the middle.
 const TILES: usize = 5;
 
-/// How many there are to choose from.
-pub fn looks(teams: bool) -> usize {
-    if teams {
-        UNIFORMS.len()
-    } else {
-        CHARACTERS.len()
-    }
-}
-
 /// The teams' colours, and of who has a flag, as a character has them.
 const SUITS: [&str; 2] = ["#d73c32", "#3c73e1"];
 const GOLD_SUIT: &str = "#ffc828";
 pub const TEAMS: [(&str, &str); 2] = [("Red", "[215, 60, 50]"), ("Blue", "[60, 115, 225]")];
+/// From how high up who flies looks round a place, or twice that.
+const ALOFT: f64 = 75.0;
+/// The farthest a flag falls.
+const DEEP: f64 = 4096.0;
 /// How high the middle of a bot, a player, a supply and a flag is over the
 /// floor it is on.
 const BOT_UP: f64 = 96.0;
@@ -418,7 +423,7 @@ impl Multiplayer {
     }
 
     fn flags_on(&self) -> bool {
-        self.settings.mode == Mode::Flags
+        self.settings.mode.on_foot() == Mode::Flags
     }
 
     fn foes(&self, a: usize, b: usize) -> bool {
@@ -505,18 +510,34 @@ impl Multiplayer {
             };
             fio.set_property(f.who, "team", of);
             fio.set_property(f.who, "careful_fire", "true");
+            let flies = self.settings.mode.flies();
+            let (kind, wide, high) = BODIES[usize::from(flies)];
+            // (Without teams, every other one is blue.)
+            let blue = if teams { f.team } else { left % 2 };
+            for (key, value) in [
+                ("monster_type", kind),
+                ("sprite_width", wide),
+                ("sprite_height", high),
+                ("variant", FEATHERS[if flies { blue } else { 0 }]),
+            ] {
+                fio.set_property(f.who, key, value);
+            }
+            if flies {
+                fio.set_property(f.who, "damage", MOUTH);
+            }
             let speed = f.skill.speed() * f.mind.pace(&self.arena);
             fio.command(&format!("speed {} {speed:.3}", f.id));
         }
     }
 
-    /// The character `look` is, for a team.
-    fn character(look: usize, team: Option<usize>, gold: bool) -> String {
-        let look = look.min(looks(team.is_some()) - 1);
+    /// The character `look` of a cast is, for a team.
+    fn character(cast: usize, look: usize, team: Option<usize>, gold: bool) -> String {
+        let all = CASTS[cast];
+        let one = all[look.min(all.len() - 1)];
         let Some(team) = team else {
-            return CHARACTERS[look].1.into();
+            return one.1.into();
         };
-        match UNIFORMS[look] {
+        match one {
             ("Flyer", _) => format!("{} flyer", TEAMS[team].0),
             (_, suit) => format!("{suit}, {}", if gold { GOLD_SUIT } else { SUITS[team] }),
         }
@@ -534,7 +555,10 @@ impl Multiplayer {
                 0 => "character".into(),
                 n => format!("character_{}", n + 1),
             };
-            let who = match (Self::character(look, team, carries), place) {
+            let who = match (
+                Self::character(self.settings.cast(), look, team, carries),
+                place,
+            ) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
                 (who, _) => who,
             };
@@ -544,6 +568,8 @@ impl Multiplayer {
         } else {
             let tint = match (carries, self.settings.teams()) {
                 (true, _) => GOLD,
+                // (It is red or blue as it is.)
+                _ if self.settings.mode.flies() => "[255, 255, 255]",
                 (_, true) => TEAMS[f.team].1,
                 _ => &f.tint,
             };
@@ -554,9 +580,13 @@ impl Multiplayer {
     fn begin_match(&mut self, fio: &Fio) {
         self.settings = self.chosen.clone();
         if self.flags_on() && self.flag_props.iter().any(|p| p.is_none()) {
-            fio.log("This arena has no flags: it is played as Team Deathmatch");
-            self.settings.mode = Mode::Teams;
-            self.chosen.mode = Mode::Teams;
+            let mode = match self.settings.mode.flies() {
+                true => Mode::Flying,
+                false => Mode::Teams,
+            };
+            let title = mode.title();
+            fio.log(&format!("This arena has no flags: it is played as {title}"));
+            (self.settings.mode, self.chosen.mode) = (mode, mode);
         }
         self.going = None;
         // (Whoever comes now is placed with all the others.)
@@ -643,8 +673,11 @@ impl Multiplayer {
         let start = fio.name(*start).unwrap_or_default();
         fio.command(&format!("respawn {} {start}", f.id));
         if !f.bot {
-            // With what everybody begins with, not with what one died with.
-            for line in ["take {} all", "give {} gun1", "give {} gun2"] {
+            // With what everybody begins with, not with what one died with:
+            // a flyer has its mouth.
+            let all = ["take {} all", "give {} gun1", "give {} gun2"];
+            let few = if self.settings.mode.flies() { 1 } else { 3 };
+            for line in &all[..few] {
                 fio.command(&line.replace("{}", &f.id));
             }
         }
@@ -759,7 +792,10 @@ impl Multiplayer {
 
     /// Whatever flag `i` has falls where they are.
     fn let_fall(&mut self, fio: &Fio, i: usize) {
-        let at = lower(self.fighters[i].floor(), -FLAG_UP);
+        // (To the floor: who had it may have been flying.)
+        let f = &self.fighters[i];
+        let floor = fio.ray(f.at, lower(f.at, DEEP), f.who);
+        let at = lower(floor.map_or(f.floor(), |hit| hit.at), -FLAG_UP);
         let wait = ticks(self.settings.flag_return);
         if let Some(flag) = flags::drop(&mut self.flags, i, at, wait) {
             self.put_flag(fio, flag);
@@ -996,23 +1032,20 @@ impl Multiplayer {
     fn show_characters(&self, fio: &Fio) {
         let (menu, chosen) = (self.screens[MENU], &self.chosen);
         let team = chosen.teams().then_some(chosen.side);
-        let names: &[(&str, &str)] = if team.is_some() {
-            &UNIFORMS
-        } else {
-            &CHARACTERS
-        };
+        let names = CASTS[chosen.cast()];
         let (look, middle) = (chosen.look(self.whose), TILES / 2);
         for tile in 0..TILES {
             let i = (look + names.len() + tile - middle) % names.len();
             let button = format!("Look{}", tile + 1);
             // (Nobody is there twice.)
-            let there = tile.abs_diff(middle) * 2 < names.len();
+            let there =
+                tile.abs_diff(middle) * 2 < names.len() || (names.len() == 2 && tile == middle + 1);
             fio.input(
                 menu,
                 if there { "ShowElement" } else { "HideElement" },
                 &button,
             );
-            let who = match (Self::character(i, team, false), self.whose) {
+            let who = match (Self::character(chosen.cast(), i, team, false), self.whose) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
                 (who, _) => who,
             };
@@ -1026,6 +1059,7 @@ impl Multiplayer {
         fio.input(menu, "ChooseCharacter", &format!("Look{}", middle + 1));
         let mut whose = match team {
             Some(team) => format!("{} team", TEAMS[team].0),
+            None if chosen.mode.flies() => chosen.mode.title().into(),
             None => "Free for All".into(),
         };
         let two = chosen.two();
@@ -1503,6 +1537,7 @@ impl Multiplayer {
                 mates: (seen.len() - count) as u8,
                 nerve: f.skill.nerve(),
                 guard: f.guard,
+                flies: self.settings.mode.flies(),
                 task,
                 task_far: apart(f.floor(), to),
                 wants: f.wants,
@@ -1536,10 +1571,15 @@ impl Multiplayer {
     /// how it fared there.
     fn learn(&mut self, fio: &Fio) {
         let number = |who, key: &str| fio.value(who, key)?.trim().parse::<f32>().ok();
+        // (A bot is told of the ways of its own kind: in the air, or on foot.)
+        let Some(asks) = self.fighters.iter().find(|f| f.bot && !f.out) else {
+            return;
+        };
+        let asks = asks.who;
         let place = |n: usize| {
-            let at = fio.value(self.start, &format!("busiest:{n}"))?;
+            let at = fio.value(asks, &format!("busiest:{n}"))?;
             let at: Vec<f64> = at.split(' ').map_while(|v| v.parse().ok()).collect();
-            let heat = number(self.start, &format!("heat:{n}"))?;
+            let heat = number(asks, &format!("heat:{n}"))?;
             Some((<[f64; 3]>::try_from(at).ok()?, heat))
         };
         self.busy = (1..=brain::MOST_BUSY).map_while(place).collect();
@@ -1595,7 +1635,10 @@ impl Multiplayer {
             Want::Prowl(which) => (self.busy.get(usize::from(which)).map(|b| spot(b.0)), false),
             Want::Fight => {
                 let trail = mind.quarry(self.foes_of(i), self.ticks);
-                let looks = mind.goes.map(|g| lower(self.spots[g.0].2.at, PLAYER_UP));
+                let looks = mind.goes.map(|g| {
+                    let place = lower(self.spots[g.0].2.at, PLAYER_UP);
+                    self.aloft(fio, place, g.0 + g.1 as usize)
+                });
                 (trail.map(|t| t.1.at).or(looks).map(spot), false)
             }
         };
@@ -1618,6 +1661,20 @@ impl Multiplayer {
         fio.set_property(bot, "strays", &strays.to_string());
     }
 
+    /// Who flies looks round from the floor at `place`, or from higher up, if
+    /// there is room: by `turn`.
+    fn aloft(&self, fio: &Fio, place: [f64; 3], turn: usize) -> [f64; 3] {
+        let up = ALOFT * (turn % 3) as f64;
+        if !self.settings.mode.flies() || up == 0.0 {
+            return place;
+        }
+        let roof = lower(place, -up - 2.0 * BOT_UP);
+        match fio.ray(lower(place, -FLAG_UP), roof, Object::NONE) {
+            Some(_) => place,
+            None => lower(place, -up),
+        }
+    }
+
     fn fight(&mut self, fio: &Fio) {
         let whos: Vec<Object> = self.fighters.iter().map(|f| f.who).collect();
         fio.positions(&whos, &mut self.places);
@@ -1630,6 +1687,10 @@ impl Multiplayer {
             f.bare = f.bare.saturating_sub(1);
             if f.here() && f.bare == 1 {
                 f.bare = 0;
+                if self.settings.mode.flies() {
+                    // (The map gave it a pistol: a flyer has its mouth.)
+                    fio.input(f.who, "TakeItem", "gun1 1");
+                }
                 for (item, n) in &f.mind.knows {
                     fio.input(f.who, "GiveItem", &format!("{item} {n}"));
                 }

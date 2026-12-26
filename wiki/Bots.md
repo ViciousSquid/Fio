@@ -69,7 +69,7 @@ Everything else gets a score. It does what has the highest one.
 | **Visit a busy place** | how busy it is, how its fights went there | distance, being hurt, a bot that is there already |
 
 - **Nothing here is a sharp line.** This is fuzzy logic: "hurt" is not yes or no but anything from 0 to 1. So a bot does not turn round at exactly 50 health.
-- **It sticks to its choice.** What it is doing already counts for a fifth more, so it does not dither.
+- **It sticks to its choice.** What it is doing already counts for almost a third more, so it does not dither.
 - **With nothing to go by** it looks round: to a place it has not been to for a while.
 
 ### The jobs in Capture the Flag
@@ -100,6 +100,14 @@ With a rocket launcher they are careful. A bot shoots with something else when
 - the enemy is so near that the blast would hurt it too,
 - a friend is where the rocket would burst,
 - somebody of its side is about to walk into its way.
+
+### In the flying modes
+
+Everybody is a flying monster and begins with only the mouth. The bots think as they do on foot, with these differences:
+
+- **The mouth** never runs out. Its ball is slow, so they know it is good from near and easily dodged from afar.
+- **They use the air.** They go by the arena's navigation mesh for flyers, look for enemies at different heights, and come down for weapons and health.
+- **They know the busy ways in the air**, apart from those on the ground.
 
 ## What they learn from playing
 
@@ -152,9 +160,15 @@ What you choose in the menu. It is the most a bot can get to; practice brings it
 | :--- | :--- | :--- | :--- |
 | Hits at most | 80 % | 92 % | 100 % |
 | Its shots do | 60 % | 100 % | 140 % |
-| Begins to mind being hurt at | 80 health | 65 health | 45 health |
+| Begins to mind being hurt at | 83 health | 68 health | 48 health |
 
 Hard bots also take fights with worse chances, and go to the busiest places.
+
+### How its numbers were found
+
+What a bot weighs with is a table of 28 numbers, `game/data/brain.txt`: what a fight is worth, how far is too far for a health pack, and so on. They were set by hand first and then **trained**: bots with slightly different numbers played matches against each other, and the numbers moved towards the winners'. That was done before Fio was shipped, and is the same for every bot. What each bot learns while you play is the table above.
+
+You can change the numbers with a text editor, or train your own: see the README in `sdk/examples/multiplayer`.
 
 It is counting, not a neural network. So you can read what they know, it is the same on every computer, and it costs next to nothing.
 
@@ -205,8 +219,9 @@ The file stays small. It holds totals, not a list of what happened, so a thousan
 4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.
 5. Play. The busy links turn yellow, then red.
 
+**For the flying modes** make a second mesh for **Flying** monsters, with nodes high and low. Over an arena that is open to the sky put a brush with the clip texture on every face, or they fly out over the walls.
+
 ## What they cannot do yet
 
 - Keep the distance that suits their weapon. A Monster closes in on its enemy.
 - Find ways over a floor that a [gravity volume](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes) turns over: navigation is not used there.
-- Fly.

@@ -13,7 +13,7 @@ cargo run --release -p fio-app -- --map maps/_SHOWCASE.json
 ```
 
 **Multiplayer** (`packages/Multiplayer.fiopak`) comes with Fio and is its first official extension: double click it in the Asset
-Browser's **Packages** list, or **Tools > Play Game Package**.
+Browser's **Packages** list, or **Tools > Play Game Package**. Deathmatch, teams and Capture the Flag against bots, on foot or flying.
 
 The maps are in `maps/`; `Office_1970s`, the Big World demonstration, is in
 `assets/theme_1970s.fiopak` and is opened from inside Fio.

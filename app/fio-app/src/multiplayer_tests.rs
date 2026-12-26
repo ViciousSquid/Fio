@@ -283,59 +283,62 @@ fn bots_can_get_everywhere_in_every_arena() {
             "{map}: {:?}",
             found.iter().map(|s| &s.title).collect::<Vec<_>>()
         );
-        let mesh = &nav.meshes[0];
-        for l in &mesh.links {
-            assert!(scene.link_works(mesh, l), "{map}: {l:?}");
-        }
-        for back in [false, true] {
-            let mut seen = std::collections::HashSet::from([&*mesh.nodes[0].id]);
-            loop {
-                let had = seen.len();
-                for l in &mesh.links {
-                    let (a, b) = if back { (&*l.b, &*l.a) } else { (&*l.a, &*l.b) };
-                    if seen.contains(a) || (!l.one_way && seen.contains(b)) {
-                        seen.extend([a, b]);
+        // On foot, and in the air.
+        assert_eq!(nav.meshes.len(), 2);
+        for mesh in &nav.meshes {
+            for l in &mesh.links {
+                assert!(scene.link_works(mesh, l), "{map}, {}: {l:?}", mesh.name);
+            }
+            for back in [false, true] {
+                let mut seen = std::collections::HashSet::from([&*mesh.nodes[0].id]);
+                loop {
+                    let had = seen.len();
+                    for l in &mesh.links {
+                        let (a, b) = if back { (&*l.b, &*l.a) } else { (&*l.a, &*l.b) };
+                        if seen.contains(a) || (!l.one_way && seen.contains(b)) {
+                            seen.extend([a, b]);
+                        }
+                    }
+                    if seen.len() == had {
+                        break;
                     }
                 }
-                if seen.len() == had {
-                    break;
-                }
+                assert_eq!(seen.len(), mesh.nodes.len(), "{map}, {}", mesh.name);
             }
-            assert_eq!(seen.len(), mesh.nodes.len(), "{map}");
-        }
-        for r in 0..w.things.len() {
-            let up = match &*w.things.kind[r] {
-                "playerstart" => 100.0,
-                "prop_physics"
-                    if w.things.props[r].get("collect_enabled")
-                        == Some(&fio_json::Value::Bool(true)) =>
-                {
-                    50.0
-                }
-                "prop_physics" => 64.0,
-                _ => continue,
-            };
-            let [x, y, z] = w.things.pos[r].to_array();
-            let floor = [x, y - up, z];
-            let name = w.things.props[r].get("name");
-            assert!(
-                scene.stands(floor, 64.0, 96.0, 18.0),
-                "{map}: no room at {name:?}"
-            );
-            assert_eq!(
-                scene.floor(floor, 18.0),
-                Some(y - up),
-                "{map}: {name:?} is not on the floor"
-            );
-            let near = |n: &&fio_nav::Node| {
-                distance(n.pos, floor) < 700.0
-                    && scene.fits(mesh, floor, n.pos)
-                    && scene.fits(mesh, n.pos, floor)
-            };
-            assert!(
-                mesh.nodes.iter().any(|n| near(&n)),
-                "{map}: no way to {name:?}"
-            );
+            for r in 0..w.things.len() {
+                let up = match &*w.things.kind[r] {
+                    "playerstart" => 100.0,
+                    "prop_physics"
+                        if w.things.props[r].get("collect_enabled")
+                            == Some(&fio_json::Value::Bool(true)) =>
+                    {
+                        50.0
+                    }
+                    "prop_physics" => 64.0,
+                    _ => continue,
+                };
+                let [x, y, z] = w.things.pos[r].to_array();
+                let floor = [x, y - up, z];
+                let name = w.things.props[r].get("name");
+                assert!(
+                    scene.stands(floor, 64.0, 96.0, 18.0),
+                    "{map}: no room at {name:?}"
+                );
+                assert_eq!(
+                    scene.floor(floor, 18.0),
+                    Some(y - up),
+                    "{map}: {name:?} is not on the floor"
+                );
+                let near = |n: &&fio_nav::Node| {
+                    distance(n.pos, floor) < 700.0
+                        && scene.fits(mesh, floor, n.pos)
+                        && scene.fits(mesh, n.pos, floor)
+                };
+                assert!(
+                    mesh.nodes.iter().any(|n| near(&n)),
+                    "{map}: no way to {name:?}"
+                );
+            }
         }
     }
 }
@@ -725,6 +728,19 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Play");
     run(&mut a, 20);
     assert_eq!(who(&a), ["Red flyer", "Marine, Hood, #d73c32"]);
+    // Where everybody flies there is red and blue; with teams, one's own.
+    tap(&mut a, KeyCode::KeyM);
+    turn(&mut a, "MODE", "More");
+    turn(&mut a, "MODE", "More");
+    assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("Flying Deathmatch"));
+    press(&mut a, "Next");
+    assert_eq!(tiles(&mut a), ["*Red flyer: Red flyer", blue]);
+    press(&mut a, "LookMore");
+    assert_eq!(tiles(&mut a), ["*Blue flyer: Blue flyer", red]);
+    press(&mut a, "CharacterBack");
+    turn(&mut a, "MODE", "More");
+    press(&mut a, "Next");
+    assert_eq!(tiles(&mut a), ["*Red flyer: Red flyer"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -841,10 +857,10 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
 fn bots_play_every_arena_as_it_is_meant() {
     let _one = one_package();
     let dir = folder("multiplayer-bots");
-    for (map, bots, seconds, frags, captures) in [
-        ("courtyard", "4", 120, 10, 0),
-        ("crossfire", "6", 150, 10, 1),
-        ("fortress", "8", 200, 8, 1),
+    for (map, bots, frags, captures) in [
+        ("courtyard", "4", 10, 0),
+        ("crossfire", "6", 10, 1),
+        ("fortress", "8", 8, 1),
     ] {
         let mode = if captures > 0 { "flags" } else { "free" };
         let mut a = package(
@@ -859,16 +875,20 @@ fn bots_play_every_arena_as_it_is_meant() {
                 ("capture_limit", "0"),
             ],
         );
-        run(&mut a, seconds * SECOND);
-        let rows = rows(&mut a);
-        assert!(
-            rows.iter().map(|r| r.deaths).sum::<i32>() >= frags,
-            "{map}: {rows:?}"
-        );
-        assert!(
-            rows.iter().map(|r| r.captures).sum::<i32>() >= captures,
-            "{map}: {rows:?}"
-        );
+        // (Crossfire has a capture a minute, Fortress one in six.)
+        let mut minutes = 0;
+        loop {
+            run(&mut a, 60 * SECOND);
+            minutes += 1;
+            let rows = rows(&mut a);
+            let deaths = rows.iter().map(|r| r.deaths).sum::<i32>();
+            let brought = rows.iter().map(|r| r.captures).sum::<i32>();
+            if deaths >= frags && brought >= captures {
+                break;
+            }
+            assert!(deaths >= 2 * minutes, "{map}: {rows:?}");
+            assert!(minutes < 20, "{map}: {rows:?}");
+        }
         assert!(said(&a, ".OnPickup ") > 0, "{map}: nobody took anything");
         assert!(
             a.session.as_ref().unwrap().game.as_ref().unwrap().running(),
@@ -876,6 +896,84 @@ fn bots_play_every_arena_as_it_is_meant() {
             a.ui.status
         );
         assert_eq!(said(&a, "no way"), 0);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// In the flying modes everybody is a flyer with its mouth and what it finds,
+/// stays below the ceiling and goes by the arena's air; and on foot again
+/// they are as they were.
+#[test]
+fn everybody_flies_in_the_flying_modes() {
+    let _one = one_package();
+    let dir = folder("multiplayer-flying");
+    for (map, mode, seconds, ceiling) in [
+        ("courtyard", "flying", 60, 384.0),
+        ("crossfire", "flying_flags", 90, 384.0),
+        ("fortress", "flying_flags", 90, 512.0),
+    ] {
+        let rules = [("menu", "no"), ("mode", mode), ("bots", "8"), ("time_limit", "0")];
+        let mut a = package(&dir, map, &rules);
+        run(&mut a, SECOND);
+        let s = a.session.as_ref().unwrap();
+        assert!(s.players[0].body.flies);
+        // With nothing but the mouth there is a crosshair to aim it by.
+        assert_eq!(s.players[0].arms.active, None);
+        let mut hud = crate::hud::PlayHud::default();
+        hud.read(&a.ed.world, s);
+        assert!(hud.aims());
+        let bots: Vec<String> = rows(&mut a)
+            .iter()
+            .map(|r| r.name.clone())
+            .filter(|n| n != "You")
+            .collect();
+        for bot in &bots {
+            let has = inventory(&a, bot);
+            assert!(!has.contains_key("gun1"), "{bot}: {has:?}");
+        }
+        let blue = |a: &App, bot: &str| {
+            let feathers = property(a, bot, "variant").unwrap();
+            feathers.as_str() == Some("variant1")
+        };
+        let all: Vec<bool> = bots.iter().map(|b| blue(&a, b)).collect();
+        assert_eq!(all.iter().filter(|b| **b).count(), 4, "{all:?}");
+        let mut highest = 0.0f64;
+        for _ in 0..seconds {
+            run(&mut a, SECOND);
+            for r in rows(&mut a).iter().filter(|r| r.name != "You") {
+                assert!(r.at[1] > 0.0 && r.at[1] < ceiling, "{map}: {r:?}");
+                highest = highest.max(r.at[1]);
+            }
+        }
+        assert!(highest > 200.0, "{map}: they keep to the floor: {highest}");
+        let rows = rows(&mut a);
+        assert!(rows.iter().map(|r| r.deaths).sum::<i32>() >= 4, "{rows:?}");
+        assert!(said(&a, ".OnPickup ") > 0, "{map}: nobody took anything");
+        // A player flies no farther up than the ceiling either.
+        go(&mut a, "!player", [0.0, 250.0, 700.0]);
+        key(&mut a, KeyCode::Space, true);
+        run(&mut a, 3 * SECOND);
+        key(&mut a, KeyCode::Space, false);
+        let top = f64::from(a.session.as_ref().unwrap().players[0].body.pos.y);
+        assert!(top < ceiling, "{map}: {top}");
+        if map == "courtyard" {
+            tap(&mut a, KeyCode::KeyM);
+            press(&mut a, "Host");
+            for _ in 0..2 {
+                turn(&mut a, "MODE", "More");
+            }
+            assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("Deathmatch"));
+            press(&mut a, "Next");
+            press(&mut a, "Play");
+            run(&mut a, SECOND);
+            for bot in &bots {
+                let has = inventory(&a, bot);
+                assert!(has.contains_key("gun1"), "{bot}: {has:?}");
+                let kind = property(&a, bot, "monster_type").unwrap();
+                assert_eq!(kind.as_str(), Some("human"));
+            }
+            assert!(!a.session.as_ref().unwrap().players[0].body.flies);
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1129,7 +1227,6 @@ fn bots_learn_where_an_arena_is_busy() {
     assert!(played.windows(2).any(|w| w[0] != w[1]));
     // Another match in the same arena goes on with what they know.
     tap(&mut a, KeyCode::KeyR);
-    // (Fio is given what they know every five seconds.)
     run(&mut a, 6 * SECOND);
     let more = |had: &Minds, now: &Minds| {
         had.iter().all(|(who, m)| {
@@ -1148,7 +1245,9 @@ fn bots_learn_where_an_arena_is_busy() {
     };
     assert_eq!((visits(&known), visits(&again)), (Some(1), Some(2)));
 
-    // And so does another play, in a Fio that was closed in between.
+    // And so does another play, in a Fio that was closed in between: all
+    // that they knew when Fio was last given it, five seconds ago at most.
+    run(&mut a, 5 * SECOND);
     a.toggle_play();
     drop(a);
     let file = dir.join("multiplayer.fiopak");

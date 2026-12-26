@@ -1506,8 +1506,8 @@ impl MonsterAi {
             }
             let half = self.table.sprite_height[row] / 2.0;
             let fy = fin[i][1] as f64;
-            let (ground, _) =
-                terrain::ground_under(cx.grid, fin[i][0] as f64, fin[i][2] as f64, fy + half);
+            let (x, z) = (fin[i][0] as f64, fin[i][2] as f64);
+            let ground = terrain::floor_under(cx.grid, x, z, fy, half);
             self.flyer_floor_checks += 1;
             if let Some(g) = ground {
                 if fy - half < g {
@@ -2462,8 +2462,8 @@ impl MonsterAi {
             return self.gravity_floor_clamp(cx.grid, row, pos);
         }
         let half = self.fact(cx.world, thing).sprite_height * 0.5;
-        let at = terrain::ground_under(cx.grid, pos.x as f64, pos.z as f64, pos.y as f64 + half);
-        if let Some(ground) = at.0 {
+        let [x, y, z] = [pos.x, pos.y, pos.z].map(f64::from);
+        if let Some(ground) = terrain::floor_under(cx.grid, x, z, y, half) {
             if (pos.y as f64) - half < ground {
                 return v3(pos.x as f64, ground + half, pos.z as f64);
             }

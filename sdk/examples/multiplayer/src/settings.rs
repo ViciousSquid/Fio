@@ -7,6 +7,8 @@ pub const ARENAS: &str = "arenas.txt";
 pub const MOST_BOTS: usize = 8;
 /// The most players Fio has.
 pub const PLAYERS: usize = 8;
+/// Each cast's looks, as they are kept: where there is a choice.
+const LOOKS: [&str; 3] = ["looks", "team_looks", "flying_looks"];
 
 /// One of a few, that the menu goes through and a file has by a word.
 macro_rules! choice {
@@ -33,7 +35,37 @@ macro_rules! choice {
     };
 }
 
-choice!(Mode { Free "free" "Deathmatch", Teams "teams" "Team Deathmatch", Flags "flags" "Capture the Flag" });
+choice!(Mode {
+    Free "free" "Deathmatch",
+    Teams "teams" "Team Deathmatch",
+    Flags "flags" "Capture the Flag",
+    Flying "flying" "Flying Deathmatch",
+    FlyingFlags "flying_flags" "Flying CTF"
+});
+
+impl Mode {
+    /// Everybody is a flyer: with its mouth, and what it finds.
+    pub fn flies(self) -> bool {
+        self.on_foot() != self
+    }
+
+    /// The same on foot.
+    pub fn on_foot(self) -> Mode {
+        match self {
+            Mode::Flying => Mode::Free,
+            Mode::FlyingFlags => Mode::Flags,
+            on_foot => on_foot,
+        }
+    }
+
+    /// The same in the air: with teams there is only one.
+    pub fn in_the_air(self) -> Mode {
+        match self.on_foot() {
+            Mode::Flags => Mode::FlyingFlags,
+            _ => Mode::Flying,
+        }
+    }
+}
 choice!(
     /// Whom it is played with.
     With { Single "single" "Single Player", Local "local" "Local", Internet "internet" "Internet" }
@@ -99,7 +131,8 @@ pub struct Settings {
     pub arena: usize,
     pub bots: usize,
     pub skill: Skill,
-    /// The score that ends a match, for each mode; 0 for none.
+    /// The score that ends a match, for each mode on foot, and the same in
+    /// the air; 0 for none.
     pub limits: [i32; 3],
     /// Seconds, as are those below; 0 for none.
     pub time_limit: u32,
@@ -107,8 +140,8 @@ pub struct Settings {
     pub side: usize,
     /// How many play at this computer.
     pub humans: usize,
-    /// Each player's character, without teams and with them.
-    pub looks: [[usize; PLAYERS]; 2],
+    /// Each player's character, of each cast ([`Settings::cast`]).
+    pub looks: [[usize; PLAYERS]; crate::CASTS.len()],
     // Not in the menu.
     pub respawn: f64,
     /// How long nothing hurts a fighter who has just come back.
@@ -230,11 +263,14 @@ impl Settings {
             "time_limit" => self.time_limit = number()? as u32,
             "side" => self.side = usize::from(number()? as usize == 1),
             "humans" => self.humans = (number()? as usize).clamp(1, 2),
-            "looks" | "team_looks" => {
-                let teams = name == "team_looks";
-                let all = &mut self.looks[usize::from(teams)];
+            "looks" | "team_looks" | "flying_looks" => {
+                let cast = LOOKS.iter().position(|l| *l == name)?;
+                let all = &mut self.looks[cast];
                 for (look, word) in all.iter_mut().zip(value.split(' ')) {
-                    *look = word.parse().ok().filter(|n| *n < crate::looks(teams))?;
+                    *look = word
+                        .parse()
+                        .ok()
+                        .filter(|n| *n < crate::CASTS[cast].len())?;
                 }
             }
             "respawn" => self.respawn = number()?,
@@ -253,11 +289,11 @@ impl Settings {
     pub fn kept(&self) -> String {
         let [frags, team, captures] = self.limits;
         let looks = |of: [usize; PLAYERS]| of.map(|n| n.to_string()).join(" ");
-        let [free, teams] = self.looks.map(looks);
+        let chosen = LOOKS.iter().zip(self.looks);
+        let chosen: String = chosen.map(|(n, l)| format!("{n} {}\n", looks(l))).collect();
         format!(
             "game {}\nmode {}\narena {}\nbots {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
-             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n\
-             looks {free}\nteam_looks {teams}\n",
+             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n{chosen}",
             self.game.word(),
             self.mode.word(),
             self.arena,
@@ -281,23 +317,28 @@ impl Settings {
     }
 
     pub fn teams(&self) -> bool {
-        self.mode != Mode::Free
+        self.mode.on_foot() != Mode::Free
+    }
+
+    /// Of whom the players choose, in [`crate::CASTS`].
+    pub fn cast(&self) -> usize {
+        usize::from(self.teams()) + 2 * usize::from(self.mode.flies())
     }
 
     /// Which of the characters the player at `place` is.
     pub fn look(&self, place: usize) -> usize {
-        self.looks[usize::from(self.teams())][place.min(PLAYERS - 1)]
+        self.looks[self.cast()][place.min(PLAYERS - 1)]
     }
 
     /// They are the character `by` further on, round and round.
     pub fn turn_look(&mut self, place: usize, by: isize) {
-        let teams = self.teams();
-        let look = &mut self.looks[usize::from(teams)][place.min(PLAYERS - 1)];
-        *look = (*look as isize + by).rem_euclid(crate::looks(teams) as isize) as usize;
+        let cast = self.cast();
+        let look = &mut self.looks[cast][place.min(PLAYERS - 1)];
+        *look = (*look as isize + by).rem_euclid(crate::CASTS[cast].len() as isize) as usize;
     }
 
     pub fn limit(&self) -> i32 {
-        self.limits[self.mode as usize]
+        self.limits[self.mode.on_foot() as usize]
     }
 
     /// The menu's row `row` goes on by one, or back. False: no such row.
@@ -309,8 +350,13 @@ impl Settings {
             "Arena" => {
                 let all: Vec<usize> = (0..arenas.len()).collect();
                 self.arena = step(&all, self.arena, on);
-                // As it is best with, until somebody says otherwise.
+                // As it is best with, until somebody says otherwise. (Who flies
+                // goes on flying.)
+                let flies = self.mode.flies();
                 (self.mode, self.bots) = (arenas[self.arena].mode, arenas[self.arena].bots);
+                if flies {
+                    self.mode = self.mode.in_the_air();
+                }
             }
             "Bots" => {
                 let all: Vec<usize> = (0..=MOST_BOTS).collect();
@@ -318,11 +364,11 @@ impl Settings {
             }
             "Skill" => self.skill = turn(Skill::ALL, self.skill, on),
             "Limit" => {
-                let all: &[i32] = match self.mode {
+                let all: &[i32] = match self.mode.on_foot() {
                     Mode::Flags => &[0, 1, 3, 5, 10],
                     _ => &[0, 5, 10, 15, 30, 50],
                 };
-                let limit = &mut self.limits[self.mode as usize];
+                let limit = &mut self.limits[self.mode.on_foot() as usize];
                 *limit = step(all, *limit, on);
             }
             "Time" => {
@@ -339,7 +385,7 @@ impl Settings {
     /// what the menu calls it, and what it shows. A row changes only what is
     /// below it, so that none moves away from under the pointer.
     pub fn rows(&self, arenas: &[Arena]) -> Vec<(&'static str, &'static str, String)> {
-        let limit = match (self.limit(), self.mode) {
+        let limit = match (self.limit(), self.mode.on_foot()) {
             (0, _) => "Unlimited".into(),
             (1, Mode::Flags) => "1 capture".into(),
             (n, Mode::Flags) => format!("{n} captures"),
@@ -450,5 +496,11 @@ mod tests {
         let mut s = Settings::default();
         s.change("Arena", true, &arenas);
         assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 5));
+        // In the air it is the same game, to the same score.
+        s.mode = Mode::Flying;
+        assert!(!s.teams() && s.limit() == 0);
+        s.change("Arena", true, &arenas);
+        assert_eq!(s.mode, Mode::FlyingFlags);
+        assert!(s.teams() && s.limit() == 10);
     }
 }

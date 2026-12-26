@@ -1,41 +1,42 @@
 # What a bot weighs with: a name, a number, and what it means. Four times a second everything a bot could do gets a
 # worth, and it does what is worth most. Change a number and the bots play another way.
+# First set by hand, then by play: see README.md, "To train them".
 #
 # A fight
-fight          0.6   # what a fight is worth to one who is well, with an enemy near
-fight_armed    0.25  # more with a good weapon for that distance
-fight_hurt     0.2   # what it is worth to one who is hurt
-fight_far      900   # an enemy farther off than this is hardly worth it (a good weapon reaches farther)
-trail          0.55  # going to look where an enemy was
-trail_far      2500  # farther than this it does not go to look
+fight          0.64  # what a fight is worth to one who is well, with an enemy near
+fight_armed    0.11  # more with a good weapon for that distance
+fight_hurt     0.37  # what it is worth to one who is hurt
+fight_far      930   # an enemy farther off than this is hardly worth it (a good weapon reaches farther)
+trail          0.69  # going to look where an enemy was
+trail_far      2220  # farther than this it does not go to look
 #
 # Being hurt, and getting out of a fight
-hurt_from      90    # below this much health it begins to mind (a bold bot later, a timid one sooner)
-flees_at       0.55  # it gets out when its chance to win is below this (less for a bold one, or with a grudge)
-flees_hurt     0.35  # and only when it is at least this hurt, 0 to 1
-flees_far      1500  # and health that it knows of is no farther than this
-their_aim      0.7   # how often it thinks an enemy hits
+hurt_from      93    # below this much health it begins to mind (a bold bot later, a timid one sooner)
+flees_at       0.57  # it gets out when its chance to win is below this (less for a bold one, or with a grudge)
+flees_hurt     0.45  # and only when it is at least this hurt, 0 to 1
+flees_far      900   # and health that it knows of is no farther than this
+their_aim      0.68  # how often it thinks an enemy hits
 their_damage   40    # how much it thinks a hit does
 #
 # Pickups
-health         0.95  # health to one who is badly hurt
-top_up         0.35  # health to one who has only a scratch
-ammo           0.75  # ammo to one who has a weapon and no shots
-first_weapon   0.7   # a weapon to one who has only the pistol
-second_weapon  0.45  # the other weapon to one who has one
-fetch_far      2500  # one this far away is worth a third
-late           0.6   # times its worth when somebody else will be there first
-watched        0.5   # how much a hurt bot keeps away from health at a busy place
+health         0.99  # health to one who is badly hurt
+top_up         0.46  # health to one who has only a scratch
+ammo           0.6   # ammo to one who has a weapon and no shots
+first_weapon   0.73  # a weapon to one who has only the pistol
+second_weapon  0.38  # the other weapon to one who has one
+fetch_far      1530  # one this far away is worth a third
+late           0.4   # times its worth when somebody else will be there first
+watched        0.48  # how much a hurt bot keeps away from health at a busy place
 #
 # With nobody in sight
-prowl          0.35  # going to a busy place
-prowl_won      0.4   # more where its fights went well
+prowl          0.17  # going to a busy place
+prowl_won      0.3   # more where its fights went well
 #
 # Capture the Flag
-take           0.45  # going for their flag
-chase          0.45  # going after who has its own flag
-recover        0.7   # touching its own flag where it lies
-guard          0.35  # staying by its own flag
-thief          0.75  # with both flags away: going after the thief
+take           0.46  # going for their flag
+chase          0.51  # going after who has its own flag
+recover        0.71  # touching its own flag where it lies
+guard          0.23  # staying by its own flag
+thief          0.65  # with both flags away: going after the thief
 #
-sticks         1.2   # times the worth of what it is doing already
+sticks         1.3   # times the worth of what it is doing already

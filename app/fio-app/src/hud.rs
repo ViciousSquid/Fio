@@ -749,6 +749,8 @@ pub(crate) struct PlayHud {
     items: [Option<ItemLook>; 5],
     /// A flyer: there are no hands to hold a weapon.
     no_hands: bool,
+    /// A flyer with its own mouth ready to shoot: it aims with no weapon.
+    mouth: bool,
     clock: Instant,
     health: HealthFade,
     cinematic: CinematicFade,
@@ -783,6 +785,7 @@ impl Default for PlayHud {
             state: Default::default(),
             items: Default::default(),
             no_hands: false,
+            mouth: false,
             clock: Instant::now(),
             health: HealthFade::default(),
             cinematic: CinematicFade::default(),
@@ -851,6 +854,11 @@ impl PlayHud {
         }
     }
 
+    /// Whether there is anything to aim with.
+    pub(crate) fn aims(&self) -> bool {
+        self.mouth || self.state.active.is_some()
+    }
+
     /// Play stopped.
     pub(crate) fn clear(&mut self) {
         let pictures = std::mem::take(&mut self.pictures);
@@ -879,7 +887,9 @@ impl PlayHud {
         if !self.state.read_of(world, s, place) {
             return;
         }
-        self.no_hands = s.players.get(place).is_some_and(|p| p.body.flies);
+        let player = s.players.get(place);
+        self.no_hands = player.is_some_and(|p| p.body.flies);
+        self.mouth = player.is_some_and(|p| p.arms.uses_mouth());
         let now = self.now();
         if self.state.switch_serial != self.switch_seen {
             self.switch_seen = self.state.switch_serial;
@@ -1320,7 +1330,7 @@ impl PlayHud {
 
         // The crosshair (a 4 px black cross under a 2 px green one, square
         // caps, as QPen draws them).
-        if let (Some(_), Some((cx, cy))) = (active, cross) {
+        if let (true, Some((cx, cy))) = (self.aims(), cross) {
             let (cx, cy) = (cx.floor(), cy.floor());
             for (half, len, colour) in [
                 (2.0, 12.0, Color32::BLACK),

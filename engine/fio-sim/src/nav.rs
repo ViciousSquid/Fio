@@ -211,7 +211,7 @@ impl PlaySession {
         self.nav_heat()?.write(&mut nav).then(|| Arc::new(nav))
     }
 
-    /// Everyone who walks warms the ways they go along.
+    /// Everyone who walks or flies warms the ways they go along.
     fn warm(&mut self, world: &World) {
         let Some(heat) = self.gameplay.state.nav.as_mut().and_then(|w| w.heat.as_mut()) else { return };
         // (Its own count, for a load to go on with.)
@@ -237,12 +237,12 @@ impl PlaySession {
         }
         for (i, p) in self.players.iter().enumerate() {
             let b = &p.body;
-            if p.vitals.dead || !b.on_ground || !b.physics_enabled || b.swimming {
+            if p.vitals.dead || !(b.on_ground || b.flies) || !b.physics_enabled || b.swimming {
                 continue;
             }
             let (wide, tall) = (2.0 * f64::from(b.half.x), 2.0 * f64::from(b.half.y));
             let mesh = self.nav.doc.as_deref().and_then(|nav| {
-                let id = &nav.mesh_for(false, wide, tall)?.id;
+                let id = &nav.mesh_for(b.flies, wide, tall)?.id;
                 nav.meshes.iter().position(|m| m.id == *id)
             });
             if let Some(mesh) = mesh.filter(|&m| learns(self.nav.doc.as_deref(), m)) {

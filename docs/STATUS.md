@@ -3955,6 +3955,25 @@ Tests: the example's own (`cargo test` there), `multiplayer_tests::{a_bot_knows_
 a_bot_may_want_revenge_for_what_was_stolen, bots_that_have_played_for_long_are_better, bots_learn_where_an_arena_is_busy,
 a_bot_fetches_what_it_lacks, the_bots_brains_are_open_to_look_at}`, `minds_ui_tests`, `fio-sim/tests/{navigation,monster_inventory}.rs`.
 
+## Flying modes, and the bots' numbers trained (2026-12-26)
+
+- Owner: "flying deathmatch and flying CTF modes - all players are the flying kind of monster, can shoot mouth projectiles and collect weapons."
+  `Mode::{Flying, FlyingFlags}` (`flying`, `flying_flags`): `line_up` makes every bot a flying monster (red and blue by turns, or its
+  side's), the characters to choose from are the two flyers (`CASTS`), nobody begins with a pistol. Back on foot all is as it was.
+- Each arena has a mesh "Flyers" and a lid of clip over the walls. Lost flyers look round at 0, 75 and 150 over a place (`aloft`), else they
+  kept to the floor. A dropped flag falls to the floor in every mode.
+- The brain knows the mouth: a slow ball, worth a pistol and more from near and little from afar (`brain::mouth`).
+- Found on the way, all in the engine: a flyer under a thin ceiling was put on top of it (`floor_under`); a player who flies left no heat; `busiest` and
+  `heat` took the nearest mesh, whosever it was, so that those on foot were sent up to the flyers' (cold) nodes; no crosshair for the mouth.
+- `brain.txt` was trained (`multiplayer_training.rs`, seven generations; the run ended at its time limit) and compared with the hand-set numbers on
+  new luck, 60 rounds: +0.084 +-0.012 in all; Courtyard free +0.100, teams +0.140, Crossfire free +0.114, flags +0.040, Fortress flags +0.024 (each +-0.02 to 0.03).
+  In the air as well, though none of the training was there: +0.064 +-0.023 over 20 rounds (Fortress flags even). `practice.json` is new, with a third of it in the air.
+  Captures in five minutes, eight bots, 12 matches each: Crossfire 6.9 against 4.9, Fortress 0.8 against 0.5; in the air 7.3 and 7.3, 1.3 and 1.1.
+- Not done: bots know nothing of gravity volumes, under which navigation is not used.
+
+Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_everywhere_in_every_arena, a_character_is_chosen_for_each_player}`,
+`fio-sim/tests/navigation.rs` (`a_flyer_stays_below_a_ceiling`), `fio-nav` `heat::tests`, the example's own.
+
 ## Multiplayer is shipped in `packages` (2026-12-26)
 
 - Owner: `Multiplayer.fiopak` lives in `packages`, not in `assets`. `assets/*.fiopak` are packs of assets, mounted for every map; `packages/` has games, which

@@ -917,8 +917,12 @@ impl MonsterAi {
         let (k, s) = AXIS[self.table.g[row].axis as usize];
         let half = self.table.sprite_height[row] * 0.5;
         let mut p = pos;
-        let (ground, _moving) = self.gravity_ground(grid, row, p, 0.0, half);
         let here = s * p[k];
+        let ground = match self.gravity_ground(grid, row, p, 0.0, half).0 {
+            // (A ceiling its head is in: [`crate::terrain::floor_under`].)
+            Some(top) if top > here => self.gravity_ground(grid, row, p, 0.0, 0.0).0,
+            floor => floor,
+        };
         if let Some(gh) = ground {
             if here - half < gh {
                 p[k] = s * (gh + half);

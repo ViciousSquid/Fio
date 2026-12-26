@@ -1,6 +1,6 @@
 # Multiplayer
 
-Deathmatch, Team Deathmatch and Capture the Flag in three arenas, against bots, against a friend at the same computer, or
+Deathmatch, Team Deathmatch and Capture the Flag in three arenas, the first and the last in the air as well, against bots, against a friend at the same computer, or
 both. Everything in it is a map, its navigation, a table or code: nothing of it is in Fio.
 
 | | |
@@ -27,7 +27,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 
 The menu begins with **START** and **JOIN**, and a cog for the player's own settings. START sets up the match (mode, arena, bots, how
 good they are, limits, sides) and then lets each player choose a character: with teams the marine in the team's colour or the
-team's flying monster. The game is for a single player, local, or over the Internet, and
+team's flying monster. In **Flying Deathmatch** and **Flying CTF** everybody is a flying monster, red or blue. The game is for a single player, local, or over the Internet, and
 only the rows that matter for it show. SAVE OR LEAVE, on the cog's page, is Fio's own pause menu, and so is **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
 together over the connection is still to come in Fio. **Escape** (or **M**) brings the match up again and puts it away, **Tab** shows
 the scores, **R** begins again and **V** leaves the match to watch it, and comes back into it. **F9** adds a second player.
@@ -53,6 +53,8 @@ has all three arenas, whichever it is made from.
   **Debug > Bot Brains** shows it. To have them forget, delete `game-Multiplayer-...-memory.json` from Fio's saves.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
   a weapon they lack, health when hurt, and ammo when it runs low and what they have needs it.
+* In the flying modes everybody has only their mouth to begin with, whose slow ball never runs out, and picks up weapons as ever. A
+  flag that a flyer drops falls to the floor.
 * Two players at one computer are foes in Deathmatch, and may choose a side together in the other two.
 
 ## An arena of one's own
@@ -63,6 +65,10 @@ Monsters for the bots, Props that are collected as supplies, the screens (copy t
 `Red flag` and `Blue flag` it can be played for the flags. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 
+For the flying modes it needs a second navigation mesh, for **Flying** monsters, with nodes up in the air as well as low over the floor;
+and, if it is open to the sky, a lid: a brush over the walls with `tools/clip.jpg` on every face. It stops whoever flies, and no shots,
+and is not seen in Play. The three arenas have both.
+
 ## To build it
 
     cargo test
@@ -72,3 +78,36 @@ that says `map <name>`.
 `game/game.wasm` is kept in Git, so that Fio's tests can play this without the WebAssembly target: build it again when
 `src` or the SDK changes. (`cargo test -p fio-app multiplayer` plays it.) To leave the names of your own folders out of what
 you give away, build with `RUSTFLAGS="--remap-path-prefix=$(cd ../..; pwd)=sdk"`.
+
+## To train them
+
+The numbers in `game/data/brain.txt` were first set by hand, then by play: bots with slightly other numbers play
+matches against bots with those of now, and the numbers go towards those of the winners. Only the score counts. A bot sees and
+hears no more while it is trained than in a match with you.
+
+The trainer is a test of the app, in `app/fio-app/src/multiplayer_training.rs`. Use a release build:
+
+```bash
+cd app/fio-app
+FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --bin fio-app trains_the_bots -- --ignored --nocapture
+```
+
+| `FIO_TRAIN` | What it does |
+|---|---|
+| `train` | Looks for better numbers and writes them to `FIO_TRAIN_OUT` after each generation |
+| `compare` | Plays the numbers in `FIO_TRAIN_WITH` against `brain.txt`, each match both ways round, and says by how much they are better in each arena, with how far that may be off |
+| `practice` | Has the bots play the three arenas and writes what they have learned to `FIO_TRAIN_OUT`: `practice.json` |
+
+| Setting | |
+|---|---|
+| `FIO_TRAIN_TRIES`, `FIO_TRAIN_GENERATIONS` | How many tries in a generation (24), and how many generations (12) |
+| `FIO_TRAIN_ROUNDS` | How often each arena is played (1). For `compare`, 12 or more |
+| `FIO_TRAIN_SEED` | Other luck. Compare with a seed that was not trained with |
+| `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
+| `FIO_TRAIN_PLAYERS` | Matches at once (4) |
+| `FIO_TRAIN_SECONDS` | How long a match is |
+
+The numbers of now come from seven generations. In 60 new rounds (600 matches) they beat those set by hand in all five kinds of match:
+by 0.084 +-0.012 altogether, where 0 is even and 1 is all to one side. Most in Team Deathmatch (0.14), least in Fortress for the flags (0.024).
+
+The scores of `train` jump about, as each try plays only a few matches. Whether the numbers are better is what `compare` says.

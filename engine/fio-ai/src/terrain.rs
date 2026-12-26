@@ -82,6 +82,16 @@ pub(crate) fn ground_under(
     ground(grid, grid.raycast_down(x, z, start_y, PASS_MONSTERS), x, z)
 }
 
+/// The floor under a flyer with its middle at `y`, which it may have sunk into
+/// by up to `half`. What is higher than its middle is a ceiling its head is in,
+/// not a floor to be put on top of.
+pub(crate) fn floor_under(grid: &SpatialGrid, x: f64, z: f64, y: f64, half: f64) -> Option<f64> {
+    match ground_under(grid, x, z, y + half).0 {
+        Some(top) if top > y => ground_under(grid, x, z, y).0,
+        floor => floor,
+    }
+}
+
 /// [`ground_under`] for many: NaN where nothing is below, and which stand on
 /// the terrain (empty without any).
 pub(crate) fn ground_under_batch(

@@ -38,6 +38,8 @@ struct Body {
     at: DVec3,
     eyes: f64,
     half_height: f64,
+    /// Whether it flies or walks, if it does either.
+    flies: Option<bool>,
 }
 
 impl Body {
@@ -102,6 +104,7 @@ impl Host<'_> {
                 at,
                 eyes: b.view_height(),
                 half_height: b.height as f64 / 2.0,
+                flies: Some(b.flies),
             });
         }
         let e = self
@@ -115,18 +118,24 @@ impl Host<'_> {
                     at: DVec3::from_array(at),
                     eyes: 0.0,
                     half_height: 0.0,
+                    flies: None,
                 })
             }
             ObjectRef::Thing(h) => {
                 let row = self.world.things.row(h)?;
-                let half_height = match self.world.things.kinds[row] {
-                    Kind::Monster => monster_sprite_height(&self.world.things.props[row]) / 2.0,
-                    _ => 0.0,
+                let p = &self.world.things.props[row];
+                let (half_height, flies) = match self.world.things.kinds[row] {
+                    Kind::Monster => {
+                        let kind = p.get("monster_type").and_then(Value::as_str);
+                        (monster_sprite_height(p) / 2.0, Some(kind == Some("flying")))
+                    }
+                    _ => (0.0, None),
                 };
                 Some(Body {
                     at: self.world.things.pos[row],
                     eyes: eyes_of(self.world, ObjectRef::Thing(h)),
                     half_height,
+                    flies,
                 })
             }
         }
@@ -187,12 +196,14 @@ impl Host<'_> {
             }
             "heat" if of.is_empty() => {
                 let heat = self.state.nav.as_ref()?.heat.as_ref()?;
-                Some(StateValue::Float(heat.at(me(self)?.feet())))
+                let me = me(self)?;
+                Some(StateValue::Float(heat.at(me.feet(), me.flies)))
             }
             "heat" => {
                 let heat = self.state.nav.as_ref()?.heat.as_ref()?;
-                let at = heat.busiest(me(self)?.feet(), of.trim().parse().ok()?)?;
-                Some(StateValue::Float(heat.at(at)))
+                let me = me(self)?;
+                let at = heat.busiest(me.feet(), of.trim().parse().ok()?, me.flies)?;
+                Some(StateValue::Float(heat.at(at, me.flies)))
             }
             "busiest" => {
                 let heat = self.state.nav.as_ref()?.heat.as_ref()?;
@@ -201,7 +212,8 @@ impl Host<'_> {
                 } else {
                     of.trim().parse().ok()?
                 };
-                let [x, y, z] = heat.busiest(me(self)?.feet(), nth)?;
+                let me = me(self)?;
+                let [x, y, z] = heat.busiest(me.feet(), nth, me.flies)?;
                 Some(StateValue::Str(format!("{x} {y} {z}")))
             }
             // (What the engine keeps for itself is nobody's to ask.)

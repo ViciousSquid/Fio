@@ -82,7 +82,7 @@ fn margin(mode: &str, score: Score) -> f64 {
         (a - b) / (a + b + few)
     };
     match mode {
-        "flags" => 0.7 * of(1, 2.0) + 0.3 * of(0, 10.0),
+        "flags" | "flying_flags" => 0.7 * of(1, 2.0) + 0.3 * of(0, 10.0),
         _ => of(0, 10.0),
     }
 }
@@ -243,21 +243,40 @@ const WHERE: [(&str, &str); 5] = [
     ("crossfire", "free"),
 ];
 
+/// The same with `FIO_TRAIN_FLYING`.
+const WHERE_FLYING: [(&str, &str); 5] = [
+    ("courtyard", "flying"),
+    ("crossfire", "flying_flags"),
+    ("fortress", "flying_flags"),
+    ("fortress", "flying"),
+    ("crossfire", "flying"),
+];
+
+fn places() -> [(&'static str, &'static str); 5] {
+    match std::env::var("FIO_TRAIN_FLYING") {
+        Ok(_) => WHERE_FLYING,
+        Err(_) => WHERE,
+    }
+}
+
 /// Each arena as long as the next, in the mode it is best with and another.
-const PRACTICE: [(&str, &str); 6] = [
+const PRACTICE: [(&str, &str); 9] = [
     ("courtyard", "free"),
     ("crossfire", "flags"),
     ("fortress", "flags"),
     ("courtyard", "teams"),
     ("crossfire", "teams"),
     ("fortress", "teams"),
+    ("courtyard", "flying"),
+    ("crossfire", "flying_flags"),
+    ("fortress", "flying_flags"),
 ];
 
 /// `a` against `b`, both ways round, `rounds` times everywhere.
 fn against(a: &[f64], b: &[f64], rounds: u64, seed: u64) -> Vec<(Match, f64)> {
     let mut matches = Vec::new();
     for round in 0..rounds {
-        for (n, (map, mode)) in WHERE.into_iter().enumerate() {
+        for (n, (map, mode)) in places().into_iter().enumerate() {
             let skill = ["normal", "hard", "easy"][(round as usize + n) % 3];
             for way in [1.0, -1.0] {
                 let sides = if way > 0.0 { [a, b] } else { [b, a] }.map(<[f64]>::to_vec);
@@ -295,9 +314,9 @@ fn compare(players: &mut [Player], a: &[f64], b: &[f64], rounds: u64, seed: u64)
         .chunks(2)
         .zip(ways.chunks(2))
         .enumerate()
-        .map(|(n, (g, w))| (n % WHERE.len(), (g[0] * w[0] + g[1] * w[1]) / 2.0))
+        .map(|(n, (g, w))| (n % places().len(), (g[0] * w[0] + g[1] * w[1]) / 2.0))
         .collect();
-    for (n, (map, mode)) in WHERE.iter().enumerate() {
+    for (n, (map, mode)) in places().iter().enumerate() {
         let here: Vec<f64> = pairs.iter().filter(|p| p.0 == n).map(|p| p.1).collect();
         let (m, off) = mean(&here);
         println!(

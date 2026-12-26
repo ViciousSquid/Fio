@@ -41,6 +41,8 @@ pub struct Bot {
     pub nerve: f32,
     /// It stays by its own flag rather than going for the other.
     pub guard: bool,
+    /// It has its mouth where others have a pistol.
+    pub flies: bool,
     pub task: Task,
     /// How far away what its task is about is.
     pub task_far: f32,
@@ -166,6 +168,12 @@ fn hurt(bot: &Bot, is: &Rules) -> f32 {
 /// Weak, but it reaches far and never runs out.
 const PISTOL: f32 = 0.35;
 
+/// A flyer's own: it does more than the pistol, but is so slow that from afar
+/// whoever it is for is long gone.
+fn mouth(far: f32) -> f32 {
+    0.1 + 0.4 * falls(far, 250.0, 1000.0)
+}
+
 /// Its pellets spread: terrible from near, a waste from afar.
 fn shotgun(far: f32) -> f32 {
     0.2 + 0.8 * falls(far, 320.0, 1000.0)
@@ -181,8 +189,8 @@ fn rockets(far: f32) -> f32 {
 fn power(bot: &Bot, far: f32) -> f32 {
     let has = |arm| bot.arms & arm != 0 && bot.ammo >= 1.0;
     let with = |arm, power| if has(arm) { power } else { 0.0 };
-    PISTOL
-        .max(with(SHOTGUN, shotgun(far)))
+    let own = if bot.flies { mouth(far) } else { PISTOL };
+    own.max(with(SHOTGUN, shotgun(far)))
         .max(with(ROCKETS, rockets(far)))
 }
 
@@ -190,7 +198,10 @@ fn power(bot: &Bot, far: f32) -> f32 {
 /// meets who tries to get out of its way.
 fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     let has = |arm| bot.arms & arm != 0 && bot.ammo >= 1.0;
-    let mut best = (25.0, 1.0);
+    let mut best = match bot.flies {
+        true => (40.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
+        false => (25.0, 1.0),
+    };
     let other = [
         (has(SHOTGUN), 75.0 * shotgun(far), 1.0),
         // (In no hurry: seen coming, the more so from afar.)
@@ -407,7 +418,8 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
         job.extend(sizes.map(|n| n as u8));
         job.extend([b.who, b.arms, b.foes, b.mates]);
-        job.extend([b.guard.into(), b.task as u8, b.wants.byte()]);
+        let is = u8::from(b.guard) | u8::from(b.flies) << 1;
+        job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
         let more = [b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far];
         for n in [x, y, z, b.health, b.ammo].iter().chain(&more) {
@@ -444,7 +456,8 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
         arms: b[1],
         foes: b[2],
         mates: b[3],
-        guard: b[4] != 0,
+        guard: b[4] & 1 != 0,
+        flies: b[4] & 2 != 0,
         task: Task::ALL[usize::from(b[5])],
         wants: Want::of(b[6]),
         at: [x, y, z],
@@ -622,6 +635,21 @@ mod tests {
                 "not in its own face"
             );
         }
+        // A flyer's mouth: more than a pistol from near, less from afar, so
+        // it wants a weapon and comes close with none.
+        let flyer = Bot {
+            flies: true,
+            ..with(0, 9.0)
+        };
+        assert!(power(&flyer, 150.0) > PISTOL && power(&flyer, 900.0) < PISTOL);
+        let near = |far| {
+            odds(&Bot {
+                enemy: far,
+                foes: 1,
+                ..flyer
+            })
+        };
+        assert!(near(150.0) > 1.5 * near(1000.0));
         // It takes on from afar what it can reach.
         let sees = |arms| Bot {
             enemy: 850.0,
@@ -645,7 +673,7 @@ mod tests {
             ..HEALTH
         };
         let goes = |arms| choose(&with(arms, 1.0), &[ammo], &[], &[]);
-        assert_eq!([goes(ROCKETS), goes(0)], [Want::Supply(4), Want::Supply(4)]);
+        assert_eq!([goes(ROCKETS), goes(0)], [Want::Supply(4), Want::Fight]);
         assert!(supply(&with(0, 1.0), &ammo, &[]) < 0.2);
     }
 
@@ -861,6 +889,7 @@ mod tests {
             who: 7,
             mates: 2,
             guard: true,
+            flies: true,
             task: Task::Guard,
             at: [1.0, -2.0, 3.5],
             ..bot()
