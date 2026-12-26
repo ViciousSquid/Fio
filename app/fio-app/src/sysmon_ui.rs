@@ -1,17 +1,16 @@
 //! The System Monitor over the 3D view (F3 in the editor and in Play, Debug
-//! > Sysmon, `[Display] always_show_sysmon`): `engine/sysmon.py`'s panel,
-//! moved by its title bar, opened and closed by its arrow. Hidden or closed
-//! it measures nothing; opened it measures five frames a second (sysmon.rs),
+//! > Sysmon, `[Display] always_show_sysmon`), and the camera's position
+//! (Debug > Position, the console's `pos`): two of the engine's own GUIs
+//! (`engine_gui.rs`), `assets/gui/sysmon.fiogui` with `sysmon_folded.fiogui`
+//! and `assets/gui/pos.fiogui`. Hidden or folded, Sysmon measures nothing; opened it measures five frames a second (sysmon.rs),
 //! and asks for no frame of its own but to show the last picture's figures.
 
 use crate::gfx::Gfx;
-use crate::hud_text::{self, Face, Font};
 use crate::App;
-use egui::{pos2, vec2, Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind};
+use egui::Rect;
+use fio_app::engine_gui::{Asked, EngineGui, Place, Values};
 use fio_app::gpu_memory::Source;
-use fio_app::sysmon::{
-    self, height, Line, Monitor, World, GAP, GRAPH, HEADER, LINE, MARGIN, POINTS, WIDTH,
-};
+use fio_app::sysmon::{self, Line, Monitor, World, POINTS};
 use fio_world::kind::Kind;
 use std::time::Duration;
 
@@ -19,8 +18,7 @@ use std::time::Duration;
 pub(crate) struct SysMon {
     pub(crate) on: bool,
     pub(crate) expanded: bool,
-    /// Its place in the view, once it was moved.
-    at: Option<[f32; 2]>,
+    pub(crate) gui: EngineGui,
     pub(crate) monitor: Monitor,
     /// Debug > Debug Tables is open, which shows some of the figures too.
     tables: bool,
@@ -29,9 +27,6 @@ pub(crate) struct SysMon {
     /// Who tells how much GPU memory is in use.
     pub(crate) memory: Source,
 }
-
-/// The room of the names, left of the figures.
-const NAMES: f32 = 52.0;
 
 impl SysMon {
     /// At launch, and as it is set: `[Display] always_show_sysmon` shows it opened.
@@ -62,6 +57,7 @@ impl App {
     pub(crate) fn toggle_sysmon(&mut self) {
         self.sysmon.on = !self.sysmon.on;
         self.sysmon.monitor.anew();
+        self.sysmon.gui.anew(&mut self.gui_over);
         self.request_redraw();
     }
 
@@ -148,197 +144,95 @@ impl App {
         self.play_hud.look.show_fps && (!self.playing() || self.play_cam.is_some())
     }
 
-    /// The panel over the view's `rect`; in the editor it takes the mouse.
-    pub(crate) fn draw_sysmon(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        if !self.sysmon.on {
+    /// Whether the mouse is free to use a GUI of the engine's: always but
+    /// while it is the game's.
+    fn mouse_is_free(&self) -> bool {
+        !self.playing() || self.typing_over_play()
+    }
+
+    /// The engine's own GUIs over the view's `rect`.
+    pub(crate) fn engine_guis(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        if !self.sysmon.on && !self.tools.pos {
             return;
         }
-        let playing = self.playing();
-        let counter = self.fps_counter_shows();
-        let [r, g, b] = self.ui.settings.colours.header;
-        let header = Color32::from_rgb(r, g, b);
-        let m = &mut self.sysmon;
-        let high = height(if m.expanded { 1 + m.lines().len() } else { 0 });
-        // Within the view, which may have shrunk since.
-        let clamp = |[x, y]: [f32; 2]| {
-            [
-                x.min(rect.width() - WIDTH - 5.0).max(5.0),
-                y.min(rect.height() - high - 5.0).max(5.0),
-            ]
+        let place = Place {
+            view: rect,
+            free: self.mouse_is_free(),
+            header: self.ui.settings.colours.header,
+            root: &self.root,
         };
-        let [x, y] = clamp(m.at.unwrap_or([10.0, 10.0]));
-        let panel = Rect::from_min_size(rect.min + vec2(x, y), vec2(WIDTH, high));
-        if !playing {
-            let id = ui.scope_id().with("sysmon");
-            // Clicks land on the panel, not on the view under it.
-            ui.interact(panel, id, Sense::click_and_drag());
-            let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
-            let button = |k: f32| {
-                Rect::from_min_size(
-                    pos2(panel.max.x - k * HEADER, panel.min.y),
-                    vec2(HEADER, HEADER),
-                )
+        if self.tools.pos {
+            let play = self.play_cam.filter(|_| self.playing());
+            let p = play.unwrap_or(self.cam).pos;
+            let values = |store: &str, key: &str| {
+                let axis = ["x", "y", "z"].iter().position(|a| *a == key)?;
+                (store == "camera").then(|| format!("{:.3}", p[axis]))
             };
-            let drag = ui.interact(head, id.with("title"), Sense::drag());
-            if drag.dragged() {
-                let d = drag.drag_delta();
-                m.at = Some(clamp([x + d.x, y + d.y]));
-            }
-            let arrow = ui.interact(button(2.0), id.with("arrow"), Sense::click());
-            if arrow.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                m.expanded = !m.expanded;
-                m.monitor.anew();
-            }
-            let close = ui.interact(button(1.0), id.with("close"), Sense::click());
-            if close.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                m.on = false;
-                return;
+            // Under the FPS counter.
+            let start = |size: egui::Vec2| [rect.width() - size.x - 5.0, 30.0];
+            let (gui, over) = (&mut self.position, &mut self.gui_over);
+            let asked = gui.show("pos", ui, over, &place, &Values(&values), start).1;
+            if asked == Some(Asked::Close) {
+                self.tools.pos = false;
+                self.position.anew(&mut self.gui_over);
             }
         }
-        let times = self.tools.stats.times(POINTS);
-        m.paint(
-            &ui.painter_at(rect),
-            panel,
-            header,
-            times,
-            self.play_hud.fps,
-            counter,
-        );
-        m.monitor.painted();
-        if m.expanded && !playing {
-            for (k, line) in m.lines().iter().enumerate() {
-                let foot = under_graph(panel) + (k + 1) as f32 * LINE;
-                let row = Rect::from_min_size(pos2(panel.min.x, foot), vec2(WIDTH, LINE));
-                let id = ui.scope_id().with(("sysmon line", k));
-                ui.interact(row, id, Sense::hover()).on_hover_text(line.tip);
+        if self.sysmon.on {
+            self.gui_over.times.clear();
+            self.gui_over.times.extend(self.tools.stats.times(POINTS));
+            let counter = self.fps_counter_shows();
+            let place = Place { root: &self.root, ..place };
+            let m = &mut self.sysmon;
+            let lines = m.lines();
+            let shown = m.monitor.shown();
+            let fps = shown.and_then(|c| c.fps);
+            let time = if m.expanded { fps } else { self.play_hud.fps };
+            let values = |store: &str, key: &str| {
+                let line = |of: &str| lines.iter().find(|l| l.key == of);
+                match (store, key) {
+                    ("engine", "ms") => Some(sysmon::said(time.map(|n| 1000.0 / n), 1, "ms")),
+                    ("engine", "fps") => Some(sysmon::said(fps, 0, "FPS")),
+                    ("engine", "tps") => Some(sysmon::said(shown.and_then(|c| c.tps), 0, "TPS")),
+                    // Never in two places.
+                    ("engine", "counter") => Some(counter.to_string()),
+                    ("engine", key) => match key.rsplit_once('_') {
+                        Some((of, "name")) => line(of).map(|l| l.name.to_string()),
+                        Some((of, "tip")) => line(of).map(|l| l.tip.to_string()),
+                        _ => line(key).map(|l| l.value.clone()),
+                    },
+                    _ => None,
+                }
+            };
+            let name = if m.expanded { "sysmon" } else { "sysmon_folded" };
+            let (panel, asked) = m.gui.show(name, ui, &mut self.gui_over, &place, &Values(&values), |_| [10.0, 10.0]);
+            m.monitor.painted();
+            match asked {
+                Some(Asked::Fold) => {
+                    m.expanded = !m.expanded;
+                    m.monitor.anew();
+                    self.request_redraw();
+                }
+                Some(Asked::Close) => self.toggle_sysmon(),
+                None => {}
             }
-        }
-        // Moved over the counter, the panel does not hide it.
-        if counter && crate::hud::fps_box(rect).intersects(panel) {
-            self.play_hud.edit_fps(&ui.painter_at(rect), rect);
+            // Moved over the counter, it does not hide it.
+            if counter && crate::hud::fps_box(rect).intersects(panel) {
+                self.play_hud.edit_fps(&ui.painter_at(rect), rect);
+            }
         }
     }
-}
-
-/// Where the lines begin.
-fn under_graph(panel: Rect) -> f32 {
-    panel.min.y + HEADER + GAP + GRAPH[1] + GAP
 }
 
 impl SysMon {
     fn lines(&self) -> Vec<Line> {
         sysmon::lines(self.monitor.shown(), self.memory)
     }
-
-    fn paint(
-        &self,
-        p: &Painter,
-        panel: Rect,
-        header: Color32,
-        times: impl Iterator<Item = f64>,
-        fps: Option<f64>,
-        counter: bool,
-    ) {
-        let rgb = Color32::from_rgb;
-        let edge = Stroke::new(1.0, rgb(80, 80, 90));
-        let font = Font::pt(Face::Ui, 8.0);
-        let text = |x: f32, y: f32, s: &str, c: Color32| hud_text::text_at(p, x, y, s, font, c);
-        p.rect_filled(panel, 0.0, Color32::from_rgba_unmultiplied(20, 20, 25, 235));
-        let head = Rect::from_min_size(panel.min, vec2(WIDTH, HEADER));
-        p.rect_filled(head, 0.0, header);
-        p.hline(panel.x_range(), head.max.y, edge);
-        p.rect_stroke(panel, 0.0, edge, StrokeKind::Inside);
-        let mid = |x: f32, a: Align2, s: &str| {
-            p.text(pos2(x, head.center().y), a, s, font.id(), Color32::WHITE);
-        };
-        mid(panel.min.x + MARGIN, Align2::LEFT_CENTER, "SysMon (F3)");
-        // (A shape: the font has no such letters.)
-        let arrow = pos2(panel.max.x - 1.5 * HEADER, head.center().y);
-        let points = [[-2.5f32, -4.0f32], [4.0, 0.0], [-2.5, 4.0]].map(|[a, b]| {
-            arrow
-                + if self.expanded {
-                    vec2(-b, a)
-                } else {
-                    vec2(a, b)
-                }
-        });
-        p.add(egui::Shape::convex_polygon(
-            points.to_vec(),
-            Color32::WHITE,
-            Stroke::NONE,
-        ));
-        crate::tool_icons::cross(
-            p,
-            Rect::from_center_size(
-                pos2(panel.max.x - 0.5 * HEADER, head.center().y),
-                vec2(8.0, 8.0),
-            ),
-            Color32::WHITE,
-        );
-
-        let at = pos2(
-            panel.min.x + ((WIDTH - GRAPH[0]) / 2.0).floor(),
-            head.max.y + GAP,
-        );
-        let graph = Rect::from_min_size(at, GRAPH.into());
-        p.rect_filled(graph, 0.0, Color32::from_rgba_unmultiplied(10, 10, 15, 200));
-        p.rect_stroke(graph, 0.0, edge, StrokeKind::Inside);
-        let line: Vec<_> = sysmon::graph(times)
-            .iter()
-            .map(|v| at + vec2(v[0], v[1]))
-            .collect();
-        let fill = Color32::from_rgba_unmultiplied(100, 200, 100, 40);
-        for w in line.windows(2) {
-            let foot = |q: egui::Pos2| pos2(q.x, graph.max.y);
-            let quad = vec![w[0], w[1], foot(w[1]), foot(w[0])];
-            p.add(egui::Shape::convex_polygon(quad, fill, Stroke::NONE));
-        }
-        p.add(egui::Shape::line(
-            line,
-            Stroke::new(1.0, rgb(100, 255, 100)),
-        ));
-
-        let white = Color32::WHITE;
-        let ms = |fps: Option<f64>| sysmon::said(fps.map(|n| 1000.0 / n), 1, "ms");
-        if !self.expanded {
-            let at = pos2(at.x + 4.0, graph.max.y - 5.0);
-            hud_text::shadowed(
-                p,
-                at,
-                1.0,
-                &ms(fps),
-                font,
-                Color32::from_black_alpha(200),
-                white,
-            );
-            return;
-        }
-        let x = panel.min.x + MARGIN;
-        let y = |line: usize| under_graph(panel) + (line + 1) as f32 * LINE - 3.0;
-        let shown = self.monitor.shown();
-        let fps = shown.and_then(|c| c.fps);
-        text(x, y(0), &ms(fps), white);
-        // Never in two places.
-        if !counter {
-            text(x + NAMES, y(0), &sysmon::said(fps, 0, "FPS"), white);
-        }
-        let tps = sysmon::said(shown.and_then(|c| c.tps), 0, "TPS");
-        text(
-            panel.max.x - MARGIN - hud_text::advance(p, font, &tps),
-            y(0),
-            &tps,
-            white,
-        );
-        for (k, line) in self.lines().iter().enumerate() {
-            text(x, y(k + 1), line.name, rgb(150, 156, 168));
-            text(x + NAMES, y(k + 1), &line.value, rgb(220, 220, 220));
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{pos2, vec2};
 
     fn app(tag: &str) -> App {
         let root = std::env::temp_dir().join(format!("fio-sysmon-{tag}-{}", std::process::id()));
@@ -389,7 +283,9 @@ mod tests {
     fn said(a: &mut App, ctx: &egui::Context) -> [usize; 2] {
         let all = texts(a, ctx);
         let n = |f: &dyn Fn(&str) -> bool| all.iter().filter(|t| f(t)).count();
-        [n(&|t| t.starts_with("FPS: ")), n(&|t| t.ends_with(" FPS"))]
+        let panel = a.sysmon.gui.said();
+        let on = a.sysmon.on && panel.iter().any(|t| t.ends_with(" FPS"));
+        [n(&|t| t.starts_with("FPS: ")), usize::from(on)]
     }
 
     #[test]
@@ -435,7 +331,7 @@ mod tests {
         assert_eq!(said(&mut a, &ctx), [1, 0]);
     }
 
-    /// The panel moved over the counter: that is painted after it.
+    /// Moved over the counter, it does not hide it: that is painted after it.
     #[test]
     fn the_panel_does_not_hide_the_counter() {
         let mut a = app("over");
@@ -444,40 +340,104 @@ mod tests {
         a.egui_ctx = ctx.clone();
         (a.sysmon.on, a.sysmon.expanded) = (true, true);
         a.play_hud.look.show_fps = true;
-        a.sysmon.at = Some([1e5, 5.0]);
-        texts(&mut a, &ctx);
-        let all = texts(&mut a, &ctx);
-        let last = |s: &str| all.iter().rposition(|t| t.starts_with(s)).unwrap();
-        assert!(last("FPS: ") > last("Passes"), "{all:?}");
+        let counters = |a: &mut App, at| {
+            a.sysmon.gui.at = Some(at);
+            texts(a, &ctx);
+            let all = texts(a, &ctx);
+            all.iter().filter(|t| t.starts_with("FPS: ")).count()
+        };
+        assert_eq!(counters(&mut a, [10.0, 100.0]), 1);
+        assert_eq!(counters(&mut a, [1e5, 5.0]), 2, "once more, over it");
     }
 
-    /// The mouse held over a line: what it says exactly.
+    /// The mouse held over a line: what it says exactly. Its title moves it,
+    /// its arrow folds it, its cross closes it.
     #[test]
-    fn a_line_explains_itself() {
+    fn it_answers_to_the_mouse() {
         let mut a = app("tip");
         let ctx = egui::Context::default();
         crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
         a.egui_ctx = ctx.clone();
         (a.sysmon.on, a.sysmon.expanded) = (true, true);
-        a.sysmon.at = Some([10.0, 60.0]);
+        a.sysmon.gui.at = Some([10.0, 60.0]);
         texts(&mut a, &ctx);
         let view = a.ui.view3d.unwrap();
         // (Under the strip of tools, if there is one.)
         let top = a.strip_rect(view).map_or(view.top(), |s| s.bottom());
-        let panel = Rect::from_min_size(pos2(view.left() + 10.0, top + 60.0), vec2(WIDTH, 1.0));
-        let tips: Vec<_> = a.sysmon.lines().iter().map(|l| l.tip).collect();
+        let min = pos2(view.left(), top);
+        let place = |a: &App, name: &str| {
+            let [x, y] = a.sysmon.gui.at.unwrap();
+            let r = a.sysmon.gui.place_of(name).unwrap();
+            r.translate(min.to_vec2() + vec2(x, y)).center()
+        };
+        let lines = a.sysmon.lines();
         let mut time = 0.0;
-        for (k, tip) in tips.iter().enumerate() {
-            let y = under_graph(panel) + (k as f32 + 1.5) * LINE;
+        for l in &lines {
+            let mut name = l.key.to_string();
+            name[..1].make_ascii_uppercase();
             let mut found = Vec::new();
             for step in 0..6 {
                 time += 0.5;
-                let mouse = (step == 0).then_some(pos2(panel.left() + 80.0, y));
+                let mouse = (step == 0).then(|| place(&a, &name));
                 found = texts_at(&mut a, &ctx, time, mouse);
             }
-            assert!(found.iter().any(|t| t == tip), "{k}: {tip}");
-            let others = tips.iter().filter(|t| found.iter().any(|f| f == *t));
+            assert!(found.iter().any(|t| t == l.tip), "{}", l.key);
+            let others = lines.iter().filter(|t| found.iter().any(|f| f == t.tip));
             assert_eq!(others.count(), 1, "one at a time");
         }
+        let mut press = |a: &mut App, events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0))),
+                ..Default::default()
+            };
+            a.sync_scene();
+            ctx.run_ui(input, |ui| a.draw_ui(ui)).textures_delta.clear();
+            a.sim_home();
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let from = place(&a, "Name");
+        press(&mut a, vec![egui::Event::PointerMoved(from)]);
+        press(&mut a, vec![button(from, true)]);
+        for k in 1..=4 {
+            let to = from + vec2(10.0, 5.0) * k as f32;
+            press(&mut a, vec![egui::Event::PointerMoved(to)]);
+        }
+        press(&mut a, vec![button(from + vec2(40.0, 20.0), false)]);
+        let [x, y] = a.sysmon.gui.at.unwrap();
+        assert!(x > 30.0 && y > 65.0, "{x} {y}");
+        for (name, now) in [("Fold", (true, false)), ("Fold", (true, true)), ("Close", (false, true))] {
+            let at = place(&a, name);
+            press(&mut a, vec![egui::Event::PointerMoved(at)]);
+            press(&mut a, vec![button(at, true)]);
+            press(&mut a, vec![button(at, false)]);
+            press(&mut a, vec![]);
+            assert_eq!((a.sysmon.on, a.sysmon.expanded), now, "{name}");
+        }
+    }
+
+    /// `pos`: where the camera is, and as it goes; again, and it is gone.
+    #[test]
+    fn the_position_is_the_cameras() {
+        let mut a = app("pos");
+        let ctx = egui::Context::default();
+        crate::qt::install_fonts(&ctx, &fio_sim::assets::default_project_root(), 9.0);
+        a.egui_ctx = ctx.clone();
+        a.console_submit("pos");
+        a.cam.pos = [1.0, -2.5, 3.25];
+        texts(&mut a, &ctx);
+        assert_eq!(a.position.said(), ["Position", "X", "1.000", "Y", "-2.500", "Z", "3.250"]);
+        a.cam.pos[0] = 2.0;
+        texts(&mut a, &ctx);
+        assert_eq!(a.position.said()[2], "2.000");
+        a.console_submit("pos");
+        assert!(!a.tools.pos);
     }
 }

@@ -22,7 +22,7 @@ fn world(brushes: &[String], things: &[String]) -> World {
     World::from_level(&fio_json::parse(&format!(r#"{{"version":5,"brushes":[{brushes}],"things":[{}]}}"#, things.join(","))).unwrap()).unwrap()
 }
 
-/// The People mesh with these nodes and links.
+/// The Humans mesh with these nodes and links.
 fn mesh(nodes: &[P3], links: &[(usize, usize)]) -> Navigation {
     let (mut nav, mut ids) = (Navigation::default(), SeqUuids::default());
     let m = &mut nav.meshes[0];

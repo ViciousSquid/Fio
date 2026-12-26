@@ -42,6 +42,7 @@ pub mod gif_textures;
 pub mod gpu_memory;
 pub mod graphics;
 pub mod grey_start;
+pub mod engine_gui;
 pub mod gui_bake;
 pub mod gui_canvas;
 pub mod gui_film;

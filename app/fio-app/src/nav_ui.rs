@@ -17,7 +17,7 @@ use egui::Color32;
 use fio_editor::paths::{Path, PathEdit, PathKind};
 use fio_editor::{Command, Outcome, ViewKind};
 use fio_format::ids::OsUuids;
-use fio_nav::{Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
+use fio_nav::{Foot, Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
 use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::{Kind, ObjectRef};
 
@@ -26,6 +26,8 @@ use crate::App;
 /// Each kind has a colour of its own; a mesh has its own.
 pub(crate) const PATROL: Color32 = Color32::from_rgb(0xFF, 0xB0, 0x20);
 pub(crate) const MOVER: Color32 = Color32::from_rgb(0x26, 0xC6, 0xB0);
+/// Gravity volumes.
+pub(crate) const GRAVITY: Color32 = Color32::from_rgb(0x4D, 0xD0, 0xE1);
 pub(crate) const PORTAL: Color32 = Color32::from_rgb(0xC5, 0x8B, 0xFF);
 pub(crate) const OFFER: Color32 = Color32::from_rgb(0xFF, 0xD2, 0x3A);
 pub(crate) const TROUBLE: Color32 = Color32::from_rgb(0xFF, 0x4B, 0x3A);
@@ -75,6 +77,10 @@ pub(crate) enum Pick {
 pub(crate) struct Dot {
     pub id: String,
     pub pos: P3,
+    /// Which way up one stands there ([`fio_nav::turn::UPS`]).
+    pub up: u8,
+    /// Gravity holds somebody there, as the views show it.
+    pub held: bool,
     pub on: bool,
     /// A portal link starts or ends here.
     pub portal: bool,
@@ -116,7 +122,22 @@ pub(crate) struct Net {
     pub lines: Vec<Line>,
 }
 
+impl Dot {
+    pub fn foot(&self) -> Foot {
+        Foot {
+            at: self.pos,
+            up: self.up,
+        }
+    }
+}
+
 impl Net {
+    /// A place, as the dot there stands.
+    pub fn foot_at(&self, at: P3) -> Foot {
+        let there = self.dots.iter().find(|d| d.pos == at);
+        there.map_or(at.into(), Dot::foot)
+    }
+
     pub fn dot(&self, id: &str) -> Option<&Dot> {
         self.dots.iter().find(|d| d.id == id)
     }
@@ -208,17 +229,23 @@ pub(crate) struct NavUi {
     /// says that they are for one.
     pub for_movers: HashSet<String>,
     pub hold: Option<Hold>,
+    /// The map has gravity volumes that pull monsters.
+    pub volumes: bool,
     pub runs: u64,
     pub menu: Option<Menu>,
     pub join: Option<Join>,
     /// Test route: its ends, and the way found once both are set.
-    pub ends: Vec<P3>,
+    pub ends: Vec<Foot>,
     pub route: Option<Option<fio_nav::Route>>,
     /// The name or number being typed in the tab, and whose.
     pub typing: Option<(String, String)>,
     /// The map's walls and portals, as of the brushes and things they were
     /// read from.
     scene: Option<(u64, Arc<Scene>)>,
+    /// The gravity volumes shown as they are once turned, by UUID and which
+    /// way up they have everybody then; and the scene with them so.
+    pub gravity: Vec<(String, u8)>,
+    turned: Option<(Arc<Scene>, Vec<(String, u8)>, Arc<Scene>)>,
     /// What could be better, and the one pointed at.
     pub advice: Vec<Suggestion>,
     pub at: usize,
@@ -228,6 +255,8 @@ pub(crate) struct NavUi {
     pub guide: bool,
     /// Delete was pressed with nothing chosen.
     pub ask_delete: bool,
+    /// A scout is on its way over the map.
+    pub scout: Option<crate::nav_scout::Walk>,
     work: Option<Receiver<Vec<Suggestion>>>,
     /// What `advice` was worked out from, and since when that has changed.
     advised: Option<Seen>,
@@ -310,6 +339,8 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
         .map(|n| Dot {
             id: n.id.clone(),
             pos: n.pos,
+            up: n.up,
+            held: true,
             on: n.on,
             portal: false,
         })
@@ -362,6 +393,8 @@ pub(crate) fn path_net(p: &Path) -> Net {
         .map(|s| Dot {
             id: s.id.clone(),
             pos: s.pos,
+            up: 0,
+            held: true,
             on: true,
             portal: false,
         })
@@ -410,9 +443,14 @@ impl App {
             self.ui.status = format!("Navigation is not changed: {why}");
             return false;
         }
-        let mut doc = (*self.nav_doc()).clone();
+        let was = self.nav_doc();
+        let mut doc = (*was).clone();
         if !f(&mut doc) {
             return false;
+        }
+        // (While Play has the map it is not there to be asked.)
+        if !self.owner.away() && self.ui.nav.volumes {
+            self.nav_scene().note_volumes(&was, &mut doc);
         }
         let c = Command::Navigation {
             label: label.into(),
@@ -616,15 +654,27 @@ impl App {
         }
         let seen = self.nav_seen();
         if self.ui.nav.seen != Some(seen) {
+            if self.ui.nav.seen.is_none_or(|s| s.1 != seen.1) {
+                self.nav_gravity_read();
+            }
             self.read_nets();
             self.ui.nav.seen = Some(seen);
         }
+        self.nav_scout_on(now, ctx);
         self.advise(seen, now, ctx);
     }
 
     pub(crate) fn read_nets(&mut self) {
         let doc = self.nav_doc();
         let mut nets: Vec<Net> = doc.meshes.iter().map(mesh_net).collect();
+        if self.ui.nav.volumes && !self.owner.away() {
+            let scene = self.nav_scene_shown();
+            for (m, net) in doc.meshes.iter().zip(&mut nets) {
+                for (n, d) in m.nodes.iter().zip(&mut net.dots) {
+                    d.held = scene.holds(m, n);
+                }
+            }
+        }
         let mut paths = fio_editor::paths::paths(&self.ed.world);
         // One of a single stop with nobody on it is a path while it is made.
         if let Some(On::Path(kind, id)) = &self.ui.nav.on {
@@ -712,6 +762,49 @@ impl App {
             [] => p.stops.first().map_or(String::new(), |s| s.name.clone()),
             [one] => name(one),
             [one, rest @ ..] => format!("{} and {} more", name(one), rest.len()),
+        }
+    }
+
+    /// Whether there are gravity volumes, and which of those shown turned
+    /// still can be.
+    fn nav_gravity_read(&mut self) {
+        let is = |r: &fio_json::Map| r.get("is_gravity_volume").is_some_and(fio_json::Value::truthy);
+        let any = self.ed.world.brushes.records.iter().any(is);
+        self.ui.nav.volumes = any && !self.nav_scene().turnings().is_empty();
+        if !self.ui.nav.gravity.is_empty() {
+            let scene = self.nav_scene();
+            let can = |id: &str, up: u8| scene.turnings().iter().any(|t| t.id == id && t.ups[1..].contains(&up));
+            self.ui.nav.gravity.retain(|g| can(&g.0, g.1));
+        }
+    }
+
+    /// Show a gravity volume as it is once it has everybody `up`.
+    pub(crate) fn nav_gravity(&mut self, volume: &str, up: u8) {
+        let first = self.nav_scene().turnings().iter().find(|t| t.id == volume).map(fio_nav::scene::Turning::up);
+        let nav = &mut self.ui.nav;
+        nav.gravity.retain(|g| g.0 != volume);
+        if first != Some(up) {
+            nav.gravity.push((volume.into(), up));
+        }
+        (nav.route, nav.seen) = (None, None);
+        nav.ends.clear();
+        self.read_nets();
+    }
+
+    /// [`App::nav_scene`] with gravity as the views show it.
+    pub(crate) fn nav_scene_shown(&mut self) -> Arc<Scene> {
+        let scene = self.nav_scene();
+        let nav = &mut self.ui.nav;
+        if nav.gravity.is_empty() {
+            return scene;
+        }
+        match &nav.turned {
+            Some((of, as_, s)) if Arc::ptr_eq(of, &scene) && *as_ == nav.gravity => s.clone(),
+            _ => {
+                let s = Arc::new(scene.once_turned(&nav.gravity));
+                nav.turned = Some((scene, nav.gravity.clone(), s.clone()));
+                s
+            }
         }
     }
 

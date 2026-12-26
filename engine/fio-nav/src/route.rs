@@ -463,7 +463,7 @@ mod tests {
         };
         for round in 0..200 {
             let n = 2 + any(60);
-            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new(), up: 0 }).collect();
+            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new(), up: 0, volume: String::new() }).collect();
             let links = (0..any(n * 3)).map(|i| {
                 let needs = if any(6) == 0 { "k".to_string() } else { String::new() };
                 Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs, heat: 0 }

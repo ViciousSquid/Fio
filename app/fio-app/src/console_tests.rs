@@ -1207,30 +1207,12 @@ fn renderer_switches_set_what_the_renderer_reads() {
 }
 
 #[test]
-fn pos_opens_its_window() {
+fn pos_shows_and_hides_the_position() {
     let mut a = app("pos");
-    assert_eq!(run(&mut a, "pos"), ["[Info] Camera position window opened"]);
-    a.cam.pos = [1.0, -2.5, 3.25];
-    let ctx = egui::Context::default();
-    let mut words = String::new();
-    for _ in 0..2 {
-        let mut out = ctx.run_ui(Default::default(), |ui| a.pos_window(ui.ctx()));
-        out.textures_delta.clear();
-        words = out
-            .shapes
-            .iter()
-            .filter_map(|s| {
-                if let egui::Shape::Text(t) = &s.shape {
-                    Some(t.galley.text().to_string() + " ")
-                } else {
-                    None
-                }
-            })
-            .collect();
-    }
-    for w in ["Pos", "X", "1.000", "Y", "-2.500", "Z", "3.250"] {
-        assert!(words.contains(w), "'{w}' in {words}");
-    }
+    assert_eq!(run(&mut a, "pos"), ["[Info] Camera position shown"]);
+    assert!(a.tools.pos);
+    assert_eq!(run(&mut a, "pos"), ["[Info] Camera position hidden"]);
+    assert!(!a.tools.pos);
 }
 
 const IMP: &str = r#",

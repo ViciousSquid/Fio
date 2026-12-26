@@ -7,7 +7,7 @@ use fio_editor::paths::{PathEdit, PathKind};
 use fio_editor::{navigation as edits, Command, ViewKind};
 use fio_format::ids::OsUuids;
 use fio_math::DVec3;
-use fio_nav::{Link, LinkKind, Scene, P3};
+use fio_nav::{turn, Foot, Link, LinkKind, Mesh, Scene, P3};
 
 use crate::nav_draw::{middle_under, under, Space};
 use crate::nav_ui::{Drag, Hold, Join, Menu, On, Pick, Tool, STOP_UP};
@@ -149,7 +149,9 @@ impl App {
                     if nav.ends.len() > 1 {
                         nav.ends.clear();
                     }
-                    nav.ends.push(at);
+                    let foot = self.nav_stand(at);
+                    let nav = &mut self.ui.nav;
+                    nav.ends.push(foot);
                     nav.route = None;
                     self.nav_test();
                 }
@@ -201,7 +203,7 @@ impl App {
             Drag::Dots { was, moved: true } => {
                 // Its links may go through something else now.
                 let ids: Vec<String> = was.into_iter().map(|w| w.0).collect();
-                let scene = self.nav_scene();
+                let scene = self.nav_scene_shown();
                 self.mesh_edit("Move node", h.run, |m| read_links(m, &scene, &ids).then_some(()));
             }
             Drag::Link { from, to, over } if far => self.nav_join_to(&from, over, to, space, p),
@@ -280,6 +282,12 @@ impl App {
                     }
                 }
                 let (at, n) = self.surface_at(o, d)?;
+                // A wall or a ceiling that gravity makes the floor.
+                let there = self.nav_stand(at.to_array());
+                if !stop && !flies && there.up != 0 && DVec3::from_array(turn::UPS[usize::from(there.up)]).dot(n) > 0.6 {
+                    let own = self.nav_snap(turn::local(there.up, there.at));
+                    return Some(turn::world(there.up, own));
+                }
                 let mut at = if n.y > 0.6 { at } else { at + n * 32.0 };
                 if n.y <= 0.6 {
                     at = self.surface_at(at, -DVec3::Y)?.0;
@@ -303,10 +311,14 @@ impl App {
                     return Some(at);
                 }
                 let up = if stop { STOP_UP } else { 0.0 };
-                let scene = self.nav_scene();
+                let scene = self.nav_scene_shown();
                 // The floor it is on: a step or a storey's height away at the
                 // most from above; else whatever is under.
                 let feet = at[1] - up;
+                let was = near.filter(|_| !stop).map_or(0, |n| self.nav_stand(n).up);
+                if was != 0 {
+                    return Some(scene.floor_of(Foot { at, up: was }, 48.0).map_or(at, |f| f.at));
+                }
                 let look = if *kind == ViewKind::Top && near.is_none() { 4096.0 } else { 48.0 };
                 if let Some(y) = scene.floor([at[0], feet, at[2]], look) {
                     at[1] = y + up;
@@ -314,6 +326,13 @@ impl App {
                 Some(at)
             }
         }
+    }
+
+    /// A place, as somebody of the mesh edited stands there.
+    fn nav_stand(&mut self, at: P3) -> Foot {
+        let Some(On::Mesh(id)) = self.ui.nav.on.clone() else { return at.into() };
+        let scene = self.nav_scene_shown();
+        self.nav_doc().mesh(&id).map_or(at.into(), |m| stand(m, &scene, at))
     }
 
     /// To the grid across the floor, when it is on.
@@ -326,18 +345,23 @@ impl App {
         if matches!(self.ui.nav.on, Some(On::Path(..))) {
             self.path_edit(PathEdit::Move { stops: all.to_vec(), run });
         } else {
-            let scene = self.nav_scene();
+            let scene = self.nav_scene_shown();
             self.mesh_edit("Move node", run, |m| {
-                let flies = m.flies();
+                let body = Mesh { nodes: Vec::new(), links: Vec::new(), ..m.clone() };
                 let mut any = false;
                 for (id, to) in all {
                     let Some(n) = m.node_mut(id) else { continue };
-                    let mut to = *to;
-                    if !flies {
-                        to[1] = scene.floor(to, 48.0).unwrap_or(to[1]);
+                    // As gravity has it there; else as it was, where that holds.
+                    let mut foot = stand(&body, &scene, *to);
+                    let as_was = Foot { at: *to, up: n.up };
+                    if foot.up == 0 && n.up != 0 && scene.holds(&body, &fio_nav::Node { pos: *to, ..n.clone() }) {
+                        foot = as_was;
                     }
-                    any |= n.pos != to;
-                    n.pos = to;
+                    if !body.flies() {
+                        foot = scene.floor_of(foot, 48.0).unwrap_or(foot);
+                    }
+                    any |= n.foot() != foot;
+                    (n.pos, n.up) = (foot.at, foot.up);
                 }
                 any.then_some(())
             });
@@ -347,8 +371,9 @@ impl App {
 
     /// A node, or the path's next stop, at a place.
     fn nav_add_dot(&mut self, at: P3) {
+        let foot = self.nav_stand(at);
         let made = match self.ui.nav.on.clone() {
-            Some(On::Mesh(_)) => self.mesh_edit("Add node", 0, |m| Some(m.add_node(at, &mut OsUuids))),
+            Some(On::Mesh(_)) => self.mesh_edit("Add node", 0, |m| Some(m.add_node(foot, &mut OsUuids))),
             Some(On::Path(kind, id)) if id.is_empty() => {
                 let users = self.nav_takers(kind);
                 let id = self.path_edit(PathEdit::New { stops: vec![at], back: false, users }).pop();
@@ -387,7 +412,8 @@ impl App {
         let made = if matches!(self.ui.nav.on, Some(On::Path(..))) {
             self.path_edit(PathEdit::Add { after: line.into(), at: vec![at] }).pop()
         } else {
-            self.mesh_edit("Bend link", run, |m| edits::split_link(m, line, at, &mut OsUuids))
+            let foot = self.nav_stand(at);
+            self.mesh_edit("Bend link", run, |m| edits::split_link(m, line, foot, &mut OsUuids))
         };
         self.nav_pick_made(made.clone());
         made
@@ -407,7 +433,7 @@ impl App {
             }
             return;
         }
-        let scene = self.nav_scene();
+        let scene = self.nav_scene_shown();
         if over.is_none() {
             if let Some(portal) = self.nav_portal_under(&scene, space, p) {
                 self.nav_link_portal(from, &portal, &scene);
@@ -415,7 +441,7 @@ impl App {
             }
         }
         let made = self.mesh_edit("Add link", 0, |m| {
-            let node = over.unwrap_or_else(|| m.add_node(to, &mut OsUuids));
+            let node = over.unwrap_or_else(|| m.add_node(stand(m, &scene, to), &mut OsUuids));
             let had = m.link_between(from, &node).is_some();
             let id = m.add_link(from, &node, &mut OsUuids).filter(|_| !had)?;
             read_link(m, &scene, &id);
@@ -506,7 +532,7 @@ impl App {
     /// Join the neighbours of a node just deleted.
     pub(crate) fn nav_join(&mut self) {
         let Some(j) = self.ui.nav.join.take() else { return };
-        let scene = self.nav_scene();
+        let scene = self.nav_scene_shown();
         let made = self.mesh_edit("Join nodes", 0, |m| {
             let id = m.add_link(&j.a, &j.b, &mut OsUuids)?;
             read_link(m, &scene, &id);
@@ -520,7 +546,7 @@ impl App {
     pub(crate) fn nav_test(&mut self) {
         let (Some(On::Mesh(mesh)), [from, to]) = (self.ui.nav.on.clone(), &self.ui.nav.ends[..]) else { return };
         let (from, to) = (*from, *to);
-        let scene = self.nav_scene();
+        let scene = self.nav_scene_shown();
         let found = fio_nav::route(&self.nav_doc(), &mesh, from, to, &scene);
         self.ui.status = match &found {
             None => "Test route: there is no way there".into(),
@@ -761,6 +787,30 @@ impl App {
     pub(crate) fn nav_has_menu(&self) -> bool {
         self.nav_on() && self.ui.nav.menu.is_some()
     }
+}
+
+/// Which way gravity pulls whoever stands so, for a button.
+pub(crate) fn pull_word(up: u8) -> String {
+    let word = turn::gravity_name(up);
+    word[..1].to_uppercase() + &word[1..]
+}
+
+pub(crate) fn gravity_rows(ui: &mut egui::Ui, up: &mut u8) -> bool {
+    for k in 0..turn::UPS.len() as u8 {
+        if choice(ui, *up == k, &pull_word(k)) {
+            *up = k;
+            return true;
+        }
+    }
+    false
+}
+
+/// Somebody of the mesh at a place: which way up gravity has them there.
+fn stand(m: &Mesh, scene: &Scene, at: P3) -> Foot {
+    if m.flies() {
+        return at.into();
+    }
+    scene.foot(at, m.tall)
 }
 
 /// What the link goes through now, unless it is told to be a portal.

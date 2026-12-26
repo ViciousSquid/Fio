@@ -80,10 +80,11 @@ pub trait Walls {
     fn pull(&self, _at: P3) -> Pull {
         Pull::default()
     }
-    /// The volumes pull as the map starts with them, and may pull otherwise
-    /// in Play: a way is one as gravity holds up both who stand at its ends.
-    fn may_turn(&self) -> bool {
-        false
+    /// The volume a place is in, on or off: only of volumes that pull as the
+    /// map starts with them, and may pull otherwise in Play. A way is one as
+    /// gravity holds up both who stand at its ends.
+    fn volume_at(&self, _at: P3) -> Option<usize> {
+        None
     }
 }
 
@@ -278,12 +279,19 @@ pub fn way(
     if mesh.flies() || (a.up == 0 && b.up == 0 && !walls.turns()) {
         return stretch(walls, mesh, a.at, b.at, measure, &|_| true).0;
     }
-    over(walls, mesh, a, b.at, Some(b), measure).0
+    over(walls, mesh, a, b.at, Some(b), None, measure).0
 }
 
 /// Going from `a` as [`way`] does until it is over (or under) `to`, whatever
-/// floor it is on then: where it stands there, if it gets there.
-pub fn go(walls: &impl Walls, mesh: &Mesh, a: Foot, to: P3) -> (Way, Option<Foot>) {
+/// floor it is on then: where it stands there, if it gets there. `turned`:
+/// a volume, and which way up it has everybody by then.
+pub fn go(
+    walls: &impl Walls,
+    mesh: &Mesh,
+    a: Foot,
+    to: P3,
+    turned: Option<(usize, u8)>,
+) -> (Way, Option<Foot>) {
     if mesh.flies() {
         let way = stretch(walls, mesh, a.at, to, false, &|_| true).0;
         let there = way.clear.then_some(Foot { at: to, up: 0 });
@@ -294,7 +302,7 @@ pub fn go(walls: &impl Walls, mesh: &Mesh, a: Foot, to: P3) -> (Way, Option<Foot
         let there = way.over.then_some(Foot::from(way.stopped_at));
         return (way, there);
     }
-    let (way, up) = over(walls, mesh, a, to, None, false);
+    let (way, up) = over(walls, mesh, a, to, None, turned, false);
     let at = way.stopped_at;
     let there = way.over.then_some(Foot { at, up });
     (way, there)
@@ -311,20 +319,23 @@ fn over(
     a: Foot,
     to: P3,
     b: Option<Foot>,
+    turned: Option<(usize, u8)>,
     measure: bool,
 ) -> (Way, u8) {
     let middle = mesh.tall * 0.5;
     // The volumes its ends are in, and how they pull when somebody stands
     // there.
     let ends = [Some(a), b].map(|f| {
-        let f = f.filter(|_| walls.may_turn())?;
-        Some((walls.pull(f.middle(mesh.tall)).volume?, f.up))
+        let f = f?;
+        Some((walls.volume_at(f.middle(mesh.tall))?, f.up))
     });
+    let ends = [ends[0], ends[1], turned];
     let pull = |at: P3| {
         let p = walls.pull(at);
-        match ends.iter().flatten().find(|e| Some(e.0) == p.volume) {
-            Some(&(_, up)) => Pull { up, adrift: false, ..p },
-            None => p,
+        let volume = ends.iter().flatten().next().and_then(|_| walls.volume_at(at));
+        match ends.iter().flatten().find(|e| Some(e.0) == volume) {
+            Some(&(_, up)) if !p.holds(up) => Pull { up, adrift: false, volume },
+            _ => p,
         }
     };
     let mut way = Way {
@@ -333,7 +344,7 @@ fn over(
         ..Default::default()
     };
     let mut foot = a;
-    for turned in 0..=TURNS {
+    for times in 0..=TURNS {
         let up = foot.up;
         let held = |at: P3| pull(turn::world(up, at)).holds(up);
         let (from, to) = (turn::local(up, foot.at), turn::local(up, to));
@@ -355,7 +366,7 @@ fn over(
         }
         way.stopped_at = turn::world(up, part.stopped_at);
         way.stopped_by = part.stopped_by;
-        let Some(left) = left.filter(|_| turned < TURNS) else {
+        let Some(left) = left.filter(|_| times < TURNS) else {
             way.over = part.over && left.is_none();
             way.clear = part.clear && way.over && b.is_some_and(|b| b.up == up);
             return (way, up);

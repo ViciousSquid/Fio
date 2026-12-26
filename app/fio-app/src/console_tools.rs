@@ -7,7 +7,7 @@
 use crate::qt::ShowDialog;
 use crate::ui::Dialog;
 use crate::App;
-use egui::{vec2, Color32, Key};
+use egui::{vec2, Key};
 use fio_app::console::ToastLevel;
 use fio_app::debug_draw::{self, Noise, SoundReach};
 use fio_app::key_bindings::{self, Mods};
@@ -28,7 +28,7 @@ pub(crate) struct Tools {
     refused: Vec<String>,
     /// `[KeyBindings]`: (key, command).
     pub(crate) binds: Vec<(String, String)>,
-    /// `pos`'s window is open.
+    /// The camera's position is shown (`pos`).
     pub(crate) pos: bool,
     pub(crate) stats: PresentStats,
     /// The frame being drawn: when it began, and what it shows of Play.
@@ -586,46 +586,14 @@ impl App {
 
     // -- pos ---------------------------------------------------------------------
 
-    /// `cmd_pos`: the live camera position window.
+    /// `cmd_pos`: the camera's position over the 3D view, or no more
+    /// (`engine_guis`).
     pub(crate) fn cmd_pos(&mut self) {
-        self.tools.pos = true;
-        self.log("Info", "Camera position window opened");
+        self.tools.pos = !self.tools.pos;
+        let now = if self.tools.pos { "shown" } else { "hidden" };
+        self.position.anew(&mut self.gui_over);
+        self.log("Info", format!("Camera position {now}"));
         self.request_redraw();
-    }
-
-    /// `_draw_pos_window`: the 3D view's camera (Play's while playing).
-    pub(crate) fn pos_window(&mut self, ctx: &egui::Context) {
-        if !self.tools.pos {
-            return;
-        }
-        let p = self
-            .play_cam
-            .filter(|_| self.playing())
-            .unwrap_or(self.cam)
-            .pos;
-        let area = self.ui.view3d.unwrap_or_else(|| ctx.content_rect());
-        egui::Window::new("Pos")
-            .open(&mut self.tools.pos)
-            .collapsible(false)
-            .resizable(false)
-            .default_pos([area.right() - 262.0, area.top() + 20.0])
-            .show_dialog(ctx, |ui| {
-                ui.set_min_size(vec2(214.0, 64.0));
-                for (axis, v) in ["X", "Y", "Z"].iter().zip(p) {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(*axis)
-                                .monospace()
-                                .color(Color32::from_rgb(240, 128, 0)),
-                        );
-                        ui.label(
-                            egui::RichText::new(format!("{v:.3}"))
-                                .monospace()
-                                .color(Color32::WHITE),
-                        );
-                    });
-                }
-            });
     }
 
     // -- the renderer ------------------------------------------------------------

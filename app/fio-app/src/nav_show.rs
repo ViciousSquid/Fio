@@ -340,8 +340,8 @@ mod tests {
     #[test]
     fn it_goes_round_what_there_is() {
         let all = steps(&doc(2), true, true);
-        assert_eq!(names(&all), ["People", "Small creatures", "Patrols", "Mover paths", "All"]);
-        assert_eq!(names(&steps(&doc(1), false, true)), ["People", "Mover paths", "All"]);
+        assert_eq!(names(&all), ["Humans", "Small creatures", "Patrols", "Mover paths", "All"]);
+        assert_eq!(names(&steps(&doc(1), false, true)), ["Humans", "Mover paths", "All"]);
         assert_eq!(names(&steps(&doc(0), true, false)), ["Patrols"], "one thing is all there is");
         assert!(steps(&doc(0), false, false).is_empty());
 

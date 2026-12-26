@@ -27,17 +27,23 @@ pub const ANIMATIONS: [&str; 6] = [
     "blink",
 ];
 /// `SYMBOLS`.
-pub const SYMBOLS: [&str; 9] = [
+pub const SYMBOLS: [&str; 13] = [
     "@arrow_up",
     "@arrow_down",
     "@arrow_left",
     "@arrow_right",
     "@chevron_up",
     "@chevron_down",
+    "@chevron_left",
+    "@chevron_right",
     "@dot",
     "@block",
+    // Rust only: to close with.
+    "@cross",
     // Rust only: dice, as they fall.
     gui::DICE,
+    // Rust only: the times of the last frames.
+    gui::GRAPH,
 ];
 /// `PHOSPHORS`' names.
 pub const PHOSPHORS: [&str; 2] = ["green", "amber"];

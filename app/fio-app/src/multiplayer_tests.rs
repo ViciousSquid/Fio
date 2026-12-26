@@ -1152,7 +1152,7 @@ fn a_long_play_in_an_arena() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// The arenas' People meshes keep a heat map; the bots go by it, and by how
+/// The arenas' Humans meshes keep a heat map; the bots go by it, and by how
 /// they fared, when they see nobody, and have their own senses meanwhile.
 /// What each has learned is its own, and outlasts the match, and Fio.
 #[test]

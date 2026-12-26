@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use fio_format::ids::UuidSource;
-use fio_nav::{LinkKind, Mesh, Navigation, P3};
+use fio_nav::{Foot, LinkKind, Mesh, Navigation};
 
 use crate::editor::Editor;
 use crate::history::Change;
@@ -59,7 +59,7 @@ pub fn neighbours(m: &Mesh, id: &str) -> Vec<String> {
 /// Bend or split a link: a new node at `at` between its ends. What the link
 /// was (one way, its door, its key) the half it was made at keeps: `a`'s,
 /// which has its UUID still; the other is a plain walk the same way.
-pub fn split_link(m: &mut Mesh, link: &str, at: P3, ids: &mut dyn UuidSource) -> Option<String> {
+pub fn split_link(m: &mut Mesh, link: &str, at: impl Into<Foot>, ids: &mut dyn UuidSource) -> Option<String> {
     let l = m.link(link)?.clone();
     if l.kind == LinkKind::Portal {
         return None;

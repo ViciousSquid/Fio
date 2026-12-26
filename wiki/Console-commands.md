@@ -49,7 +49,7 @@ A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entit
 | `fps` | none | Shows or hides the FPS counter. Saved as `[Display] show_fps`, unless run by map logic. |
 | `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the world changes without leaving Play; a world that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
 | `quit` | none | Closes Fio at once, without asking about unsaved changes. User-only. |
-| `pos` | none | Opens the live camera-position window. |
+| `pos` | none | Shows the camera position over the 3D view, live. `pos` again hides it. In Play it is the player's view. |
 
 `condump` writes to the `logs` folder beside `settings.ini`, or to the same folder name in the per-user data folder when the install folder is read-only.
 

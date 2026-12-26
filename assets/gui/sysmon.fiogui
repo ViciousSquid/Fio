@@ -1,0 +1,584 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      180,
+      177
+    ],
+    "background": "",
+    "background_colour": [
+      20,
+      20,
+      25
+    ],
+    "background_opacity": 0.92,
+    "border": [
+      80,
+      80,
+      90
+    ],
+    "border_width": 1,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "on_screen": true,
+    "screen_anchor": "top_left",
+    "screen_size": 0.25,
+    "style": "modern",
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          0,
+          0,
+          180,
+          18
+        ],
+        "visible_if": "",
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left",
+        "fill": "header",
+        "does": "move"
+      },
+      {
+        "type": "text",
+        "name": "Name",
+        "visible": true,
+        "rect": [
+          6,
+          0,
+          130,
+          18
+        ],
+        "visible_if": "",
+        "text": "SysMon (F3)",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left"
+      },
+      {
+        "type": "button",
+        "name": "Fold",
+        "visible": true,
+        "rect": [
+          144,
+          1,
+          17,
+          16
+        ],
+        "enabled": true,
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "fill": "header",
+        "border": "header",
+        "does": "fold",
+        "tip": "Show the graph alone"
+      },
+      {
+        "type": "image",
+        "name": "Arrow",
+        "visible": true,
+        "rect": [
+          148,
+          5,
+          9,
+          8
+        ],
+        "image": "@chevron_down",
+        "tint": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "type": "button",
+        "name": "Close",
+        "visible": true,
+        "rect": [
+          162,
+          1,
+          17,
+          16
+        ],
+        "enabled": true,
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "fill": "header",
+        "border": "header",
+        "does": "close",
+        "tip": "Close"
+      },
+      {
+        "type": "image",
+        "name": "Cross",
+        "visible": true,
+        "rect": [
+          166,
+          5,
+          8,
+          8
+        ],
+        "image": "@cross",
+        "tint": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "type": "image",
+        "name": "Graph",
+        "visible": true,
+        "rect": [
+          3,
+          21,
+          174,
+          24
+        ],
+        "image": "@graph",
+        "tint": [
+          100,
+          255,
+          100
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Time",
+        "visible": true,
+        "rect": [
+          6,
+          48,
+          60,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.ms}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "FPS",
+        "visible": true,
+        "rect": [
+          58,
+          48,
+          60,
+          14
+        ],
+        "visible_if": "!engine.counter",
+        "text": "{engine.fps}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "TPS",
+        "visible": true,
+        "rect": [
+          110,
+          48,
+          64,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.tps}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "right"
+      },
+      {
+        "type": "text",
+        "name": "Brushes",
+        "visible": true,
+        "rect": [
+          6,
+          62,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.brushes_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.brushes_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Brushes figure",
+        "visible": true,
+        "rect": [
+          58,
+          62,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.brushes}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Culled",
+        "visible": true,
+        "rect": [
+          6,
+          76,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.culled_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.culled_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Culled figure",
+        "visible": true,
+        "rect": [
+          58,
+          76,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.culled}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Tris",
+        "visible": true,
+        "rect": [
+          6,
+          90,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.tris_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.tris_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Tris figure",
+        "visible": true,
+        "rect": [
+          58,
+          90,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.tris}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Things",
+        "visible": true,
+        "rect": [
+          6,
+          104,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.things_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.things_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Things figure",
+        "visible": true,
+        "rect": [
+          58,
+          104,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.things}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Lights",
+        "visible": true,
+        "rect": [
+          6,
+          118,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.lights_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.lights_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Lights figure",
+        "visible": true,
+        "rect": [
+          58,
+          118,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.lights}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Shadows",
+        "visible": true,
+        "rect": [
+          6,
+          132,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.shadows_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.shadows_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Shadows figure",
+        "visible": true,
+        "rect": [
+          58,
+          132,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.shadows}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Passes",
+        "visible": true,
+        "rect": [
+          6,
+          146,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.passes_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.passes_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Passes figure",
+        "visible": true,
+        "rect": [
+          58,
+          146,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.passes}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Memory",
+        "visible": true,
+        "rect": [
+          6,
+          160,
+          168,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.memory_name}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          150,
+          156,
+          168
+        ],
+        "align": "left",
+        "tip": "{engine.memory_tip}"
+      },
+      {
+        "type": "text",
+        "name": "Memory figure",
+        "visible": true,
+        "rect": [
+          58,
+          160,
+          118,
+          14
+        ],
+        "visible_if": "",
+        "text": "{engine.memory}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          220,
+          220,
+          220
+        ],
+        "align": "left"
+      }
+    ]
+  }
+}

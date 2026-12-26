@@ -25,6 +25,13 @@ pub(crate) struct Has {
     pub gaps: usize,
     /// Links something is in the way of.
     pub broken: usize,
+    /// Gravity volumes, and those of them that a wire can turn.
+    pub volumes: usize,
+    pub turning: usize,
+    /// Nodes that are not on the floor any more; volumes that turn, with
+    /// nodes for one way only.
+    pub turned: usize,
+    pub unturned: usize,
     /// Places where monsters got stuck in the last Play.
     pub stuck: usize,
     /// A route is being shown.
@@ -47,6 +54,8 @@ impl Has {
                 Kind::Link | Kind::Portal | Kind::Mover => self.gaps += 1,
                 Kind::Broken => self.broken += s.links.len().max(1),
                 Kind::Stuck => self.stuck += 1,
+                Kind::Turned => self.turned += s.nodes.len(),
+                Kind::Unturned => self.unturned += 1,
                 _ => {}
             }
         }
@@ -74,17 +83,30 @@ impl Has {
             let is = if self.patrols + self.movers == 1 { "is" } else { "are" };
             out.push(format!("{} {is} already here.", paths.join(" and ")));
         }
+        if self.volumes > 0 {
+            let its = if self.volumes == 1 { "its arrow points to the floor in it" } else { "their arrows point to the floor in them" };
+            out.push(format!("{}: {its}, be that a wall or the ceiling.", count(self.volumes, "gravity volume")));
+        }
+        if self.turning > 0 {
+            let who = if self.turning == self.volumes && self.turning == 1 { "it: it needs" } else { "some: those need" };
+            out.push(format!("A wire can turn {who} nodes for each way. Scout makes them."));
+        }
         out
     }
 
     /// The most useful next thing, once there are links.
     pub fn advice(&self) -> String {
         if self.links == 0 && self.gaps == 0 {
-            "Press Record and walk about, or add nodes. ? shows the guide.".into()
+            "Press Record and walk about, send a Scout, or add nodes. ? shows the guide.".into()
         } else if self.gaps > 0 {
             format!("{} could be linked, so that monsters can go that way.", count(self.gaps, "place"))
         } else if self.broken > 0 {
             format!("{} {} through something: Repair leads the way round.", count(self.broken, "link"), if self.broken == 1 { "goes" } else { "go" })
+        } else if self.turned > 0 {
+            let (is, it) = if self.turned == 1 { ("is", "it") } else { ("are", "them") };
+            format!("{} {is} not on the floor any more, as gravity pulls now: Turn over puts {it} there.", count(self.turned, "node"))
+        } else if self.unturned > 0 {
+            format!("{} can turn, and only one way has nodes: send a Scout, or choose the other under Gravity and add them.", count(self.unturned, "gravity volume"))
         } else if self.stuck > 0 {
             format!("Monsters got stuck in {} in the last Play: see what is in the way.", count(self.stuck, "place"))
         } else {
@@ -111,12 +133,15 @@ impl App {
         use fio_app::props::{class_of, Class};
         let nav = &self.ui.nav;
         let things = &self.ed.world.things;
+        let turnings = nav.scene_now().filter(|_| nav.volumes).map_or(&[][..], |s| s.turnings());
         let kind = |k| nav.paths.iter().filter(|p| p.kind == k).count();
         let mut has = Has {
             monsters: things.kind.iter().filter(|k| class_of(k) == Class::Monster).count(),
             patrols: kind(PathKind::Patrol),
             movers: kind(PathKind::Mover),
             links: self.nav_doc().meshes.iter().map(|m| m.links.len()).sum(),
+            volumes: turnings.len(),
+            turning: turnings.iter().filter(|t| t.ups.len() > 1).count(),
             tried: matches!(nav.route, Some(Some(_))),
             ..Default::default()
         };
@@ -207,9 +232,14 @@ impl App {
             if mine && step == Step::Walk {
                 ui.add_space(3.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-                let end = ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, "Or draw it yourself:", f.clone(), DIM).right();
-                let b = Button { text: "Add node", high: 22.0, ..Default::default() };
+                let end = ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, "Or:", f.clone(), DIM).right();
+                let busy = self.ui.nav.scout.is_some();
+                let b = Button { icon: Some(crate::nav_bar::Icon::Feet), text: if busy { "Stop scout" } else { "Scout" }, high: 22.0, ..Default::default() };
                 let at = Rect::from_min_size(pos2(end + 8.0, r.min.y), vec2(b.wide(ui), 22.0));
+                let resp = b.show(ui, at, ui.scope_id().with("nav-guide-scout"));
+                self.nav_scout_button(resp);
+                let b = Button { text: "Add node", high: 22.0, ..Default::default() };
+                let at = Rect::from_min_size(pos2(at.max.x + 6.0, r.min.y), vec2(b.wide(ui), 22.0));
                 if b.show(ui, at, ui.scope_id().with("nav-draw")).clicked() {
                     self.nav_guided_mesh();
                     self.ui.nav.tool = Tool::AddNode;
@@ -306,7 +336,7 @@ mod tests {
         let none = Has { monsters: 4, ..Default::default() };
         assert_eq!(none.next(), Step::Walk);
         assert_eq!(none.facts(), ["4 monsters and no mesh: they cannot get round walls."]);
-        assert_eq!(none.advice(), "Press Record and walk about, or add nodes. ? shows the guide.");
+        assert_eq!(none.advice(), "Press Record and walk about, send a Scout, or add nodes. ? shows the guide.");
         // Part done: doors are left to link.
         let part = Has { links: 3, gaps: 2, ..none };
         assert_eq!(part.next(), Step::Gaps);
@@ -332,5 +362,17 @@ mod tests {
         let has = Has { patrols: 2, movers: 1, ..Default::default() };
         assert_eq!(has.facts(), ["2 patrols and 1 mover path are already here."]);
         assert_eq!(Has { patrols: 0, ..has }.facts(), ["1 mover path is already here."]);
+    }
+
+    #[test]
+    fn gravity_volumes_are_explained_where_there_are_any() {
+        let one = Has { volumes: 1, ..Default::default() };
+        assert_eq!(one.facts(), ["1 gravity volume: its arrow points to the floor in it, be that a wall or the ceiling."]);
+        let turns = Has { turning: 1, ..one }.facts();
+        assert_eq!(turns[1], "A wire can turn it: it needs nodes for each way. Scout makes them.");
+        assert!(Has { volumes: 3, turning: 1, ..one }.facts()[1].starts_with("A wire can turn some: those need"));
+        let has = Has { links: 4, turned: 3, unturned: 1, ..one };
+        assert_eq!(has.advice(), "3 nodes are not on the floor any more, as gravity pulls now: Turn over puts them there.");
+        assert!(Has { turned: 0, ..has }.advice().starts_with("1 gravity volume can turn, and only one way has nodes"));
     }
 }

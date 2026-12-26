@@ -106,12 +106,78 @@ impl PortalLink {
     }
 }
 
+/// A gravity volume, as the map's wires may have it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turning {
+    pub id: String,
+    pub name: String,
+    /// Which way up it has everybody in it: as the map starts (that of the
+    /// world while it is off), then as inputs that a wire sends it make it.
+    pub ups: Vec<u8>,
+    pub lo: P3,
+    pub hi: P3,
+}
+
+impl Turning {
+    /// Which way up it has everybody as the map starts.
+    pub fn up(&self) -> u8 {
+        self.ups.first().copied().unwrap_or(0)
+    }
+}
+
+/// What the inputs in the map's wires do to volume `v`.
+fn turning(v: &Volume, id: &str, wires: &[Wire]) -> Turning {
+    let sent = |name: &str| wires.iter().any(|w| (w.id == id || (w.id.is_empty() && w.target == v.name)) && w.input == name);
+    let to = wires.iter().filter(|w| w.id == id || (w.id.is_empty() && w.target == v.name));
+    let to = to.filter(|w| w.input == "setgravity").filter_map(|w| fio_geometry::gravity::parse_direction(w.with.as_ref()));
+    let mut ways: Vec<u8> = [v.target_down()].into_iter().chain(to).map(turn::up_of).collect();
+    if sent("flipgravity") {
+        ways.extend(ways.clone().into_iter().map(turn::opposite));
+    }
+    let on = v.enabled || sent("enable") || sent("toggle");
+    let off = !v.enabled || sent("disable") || sent("toggle");
+    let mut ups = vec![if v.enabled { ways[0] } else { 0 }];
+    ups.extend(ways.into_iter().filter(|_| on));
+    ups.extend(off.then_some(0));
+    let mut seen = [false; UPS.len()];
+    ups.retain(|u| !std::mem::replace(&mut seen[usize::from(*u)], true));
+    Turning { id: id.into(), name: v.name.clone(), ups, lo: v.lo, hi: v.hi }
+}
+
+/// A wire: to what, which input and with what.
+struct Wire {
+    id: String,
+    target: String,
+    input: String,
+    with: Option<Value>,
+}
+
+/// Every wire of the map that may turn a gravity volume.
+fn wires_of(world: &World) -> Vec<Wire> {
+    const TURNS: [&str; 5] = ["setgravity", "flipgravity", "enable", "disable", "toggle"];
+    let mut out = Vec::new();
+    let mut take = |all: &[Value]| {
+        for c in all {
+            let text = |key: &str| c.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+            let input = text("input").trim().to_lowercase();
+            if TURNS.contains(&input.as_str()) {
+                out.push(Wire { id: text("target_id"), target: text("target"), input, with: c.get("parameter").cloned() });
+            }
+        }
+    };
+    world.brushes.records.iter().for_each(|r| take(r.get("io_connections").and_then(Value::as_array).map_or(&[], |a| &a[..])));
+    world.things.io.iter().for_each(|c| take(c));
+    out
+}
+
 #[derive(Clone, Default)]
 pub struct Scene {
     pub solids: Vec<Solid>,
     pub portals: Vec<Portal>,
     /// The gravity volumes that pull monsters, as the map starts.
     volumes: Vec<Volume>,
+    /// Each one's UUID and name, and how it may pull in Play.
+    turning: Vec<Turning>,
     cells: HashMap<(i64, i64), Vec<u32>>,
     /// Those over more than [`MOST_CELLS`] squares, looked at everywhere.
     vast: Vec<u32>,
@@ -235,11 +301,14 @@ impl Scene {
             terrain: terrain.filter(|t| t.is_solid()),
             ..Default::default()
         };
+        let mut wires = None;
         for r in 0..b.len() {
             let rec = &b.records[r];
             if on(rec, "is_gravity_volume") && !on(rec, "disabled") {
                 let v = Volume::new(b.handle(r), rec, volume_bounds(rec, &solver));
                 if v.affects & AFFECTS_MONSTERS != 0 && v.size.is_finite() {
+                    let wires = wires.get_or_insert_with(|| wires_of(world));
+                    scene.turning.push(turning(&v, &b.ids[r], wires));
                     scene.volumes.push(v);
                 }
             }
@@ -380,6 +449,63 @@ impl Scene {
         mesh.flies() || self.pull(node.foot().middle(mesh.tall)).holds(node.up)
     }
 
+    /// Every gravity volume that pulls monsters.
+    pub fn turnings(&self) -> &[Turning] {
+        &self.turning
+    }
+
+    /// The map with some of its volumes turned, by UUID and which way up
+    /// they have everybody then: as it may be later in Play.
+    pub fn once_turned(&self, ups: &[(String, u8)]) -> Scene {
+        let mut out = self.clone();
+        for (v, t) in out.volumes.iter_mut().zip(&mut out.turning) {
+            let Some(up) = ups.iter().find(|u| u.0 == t.id).map(|u| u.1) else { continue };
+            v.enabled = true;
+            v.set_direction(UPS[usize::from(up)].map(|k| 0.0 - k));
+            t.ups.sort_by_key(|u| *u != up);
+        }
+        out
+    }
+
+    /// The gravity volume a place is in, on or off, with what may turn it.
+    pub fn turning(&self, at: P3) -> Option<&Turning> {
+        self.turning.get(self.volume_at(at)?)
+    }
+
+    /// Whether gravity has somebody so tall stand there as the map starts,
+    /// or may have in Play.
+    pub fn serves(&self, foot: Foot, tall: f64) -> bool {
+        let at = foot.middle(tall);
+        self.pull(at).holds(foot.up) || self.turning(at).is_some_and(|t| t.ups.contains(&foot.up))
+    }
+
+    /// Whether nobody stands at the node as the map starts, but will once
+    /// its volume has turned.
+    pub fn waits(&self, mesh: &Mesh, node: &Node) -> bool {
+        !self.holds(mesh, node) && self.serves(node.foot(), mesh.tall)
+    }
+
+    /// Have each new or moved node say which gravity volume it is in.
+    pub fn note_volumes(&self, was: &crate::Navigation, nav: &mut crate::Navigation) {
+        for m in nav.meshes.iter_mut().filter(|m| !m.flies()) {
+            let had: HashMap<&str, &Node> = was.mesh(&m.id).into_iter().flat_map(|o| &o.nodes).map(|n| (n.id.as_str(), n)).collect();
+            for n in &mut m.nodes {
+                if had.get(n.id.as_str()).is_none_or(|h| h.foot() != n.foot()) {
+                    n.volume = self.turning(n.foot().middle(m.tall)).map_or(String::new(), |t| t.id.clone());
+                }
+            }
+        }
+    }
+
+    /// The floor of the volume that somebody at the node is in, once that
+    /// has them `up`. `None`: it has none for them.
+    pub fn turned(&self, mesh: &Mesh, foot: Foot, up: u8) -> Option<Foot> {
+        let at = foot.middle(mesh.tall);
+        let there = self.floor_of(Foot { at, up }, 0.0)?;
+        let same = self.volume_at(at) == self.volume_at(there.middle(mesh.tall));
+        (same && self.stands(there, mesh.wide, mesh.tall, mesh.step_up)).then_some(there)
+    }
+
     /// Which way up gravity has it at a place, as the map starts.
     pub fn pull_at(&self, at: P3) -> u8 {
         self.pull(at).up
@@ -387,12 +513,13 @@ impl Scene {
 
     /// Which way up they stand who have their feet at `at`: as gravity holds
     /// them there, on the nearest floor. For a place that was pointed at.
+    /// (One that a volume may make the floor in Play is as good.)
     pub fn foot(&self, at: P3, tall: f64) -> Foot {
         let far = |f: &Foot| {
             let floor = self.floor_of(*f, 18.0)?;
             Some(crate::distance(floor.at, f.at)).filter(|d| *d <= 64.0)
         };
-        let stood = (0..UPS.len() as u8).map(|up| Foot { at, up }).filter(|f| self.pull(f.middle(tall)).holds(f.up));
+        let stood = (0..UPS.len() as u8).map(|up| Foot { at, up }).filter(|f| self.serves(*f, tall));
         let near = stood.filter_map(|f| Some((far(&f)?, f)));
         match self.volumes.is_empty() {
             true => at.into(),
@@ -424,8 +551,10 @@ impl Scene {
 
     /// Where somebody of `mesh` is who went from `a` until they were over
     /// (or under) `to`, and the way there. `None`: they do not get there.
-    pub fn go(&self, mesh: &Mesh, a: Foot, to: P3) -> (Way, Option<Foot>) {
-        body::go(self, mesh, a, to)
+    /// `turned`: a volume, by its place in the scene's list, and which way
+    /// up it has everybody by then.
+    pub fn go(&self, mesh: &Mesh, a: Foot, to: P3, turned: Option<(usize, u8)>) -> (Way, Option<Foot>) {
+        body::go(self, mesh, a, to, turned)
     }
 
     /// What riding `mover` from beside `a` to beside `b` counts for in a
@@ -553,8 +682,8 @@ impl Walls for Scene {
         least.map_or(Pull::default(), |(i, v)| pull_of(v, i))
     }
 
-    fn may_turn(&self) -> bool {
-        true
+    fn volume_at(&self, at: P3) -> Option<usize> {
+        Scene::volume_at(self, at)
     }
 }
 

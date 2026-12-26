@@ -28,6 +28,7 @@ use crate::gui_film::{Films, Shown as Pictures};
 use crate::gui_flap;
 use crate::look_tile::{self, Portraits, Slides};
 use crate::monster_looks::Look;
+use crate::sysmon;
 use crate::gui_screens::{self, PictureKey, ScreenUniform};
 
 /// The longest a GUI's picture is baked, in pixels (a texture's least limit
@@ -59,6 +60,8 @@ pub struct GuiOver {
     shown: Vec<(Vec<ScreenGui>, Option<(f64, f64)>)>,
     /// The clock GIFs and animations play by.
     now: f64,
+    /// The times of the last frames in ms, the oldest first ([`gui::GRAPH`]).
+    pub times: Vec<f64>,
     /// Pictures baked so far (tests).
     pub bakes: u64,
 }
@@ -76,6 +79,14 @@ struct Tools {
     names: HashMap<(String, String, u32), TextureHandle>,
     /// The players as they are in Settings.
     yours: [Look; 2],
+}
+
+impl Tools {
+    fn new(root: &std::path::Path, yours: [Look; 2]) -> Tools {
+        let mut baker = Baker::new(root);
+        baker.alive = true;
+        Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new(), pen: Pen::default(), portraits: Default::default(), slides: Default::default(), names: HashMap::new(), yours }
+    }
 }
 
 /// One GUI's pictures.
@@ -213,13 +224,46 @@ impl GuiOver {
         let keys: Vec<PictureKey> = (0..self.shown.len())
             .flat_map(|p| self.shown[p].0.iter().map(move |g| key(p, g)))
             .collect();
-        let gone: Vec<PictureKey> = self.held.keys().filter(|k| !keys.contains(k)).cloned().collect();
+        let gone = |k: &&PictureKey| !keys.contains(k) && !alone(k);
+        let gone: Vec<PictureKey> = self.held.keys().filter(gone).cloned().collect();
         for k in gone {
-            self.held.remove(&k);
-            if let Some(t) = &mut self.tools {
-                t.films.forget(&k);
-            }
+            self.let_go(&k);
         }
+    }
+
+    fn let_go(&mut self, k: &PictureKey) {
+        self.held.remove(k);
+        if let Some(t) = &mut self.tools {
+            t.films.forget(k);
+        }
+    }
+
+    /// The player at `place` sees a GUI that shows the frames' times.
+    pub fn wants_times(&self, place: usize) -> bool {
+        let graph = |g: &ScreenGui| gui::elements(&g.layout).iter().any(|e| e.as_object().is_some_and(gui::is_graph));
+        self.shown.get(place).is_some_and(|s| s.0.iter().any(graph))
+    }
+
+    /// Draw one of the engine's own GUIs ([`ScreenGui::alone`]) at `at`, in
+    /// points.
+    pub fn draw_alone(&mut self, painter: &egui::Painter, at: Rect, g: &ScreenGui, root: &std::path::Path) {
+        let ctx = painter.ctx().clone();
+        let mut tools = self.tools.take().unwrap_or_else(|| Tools::new(root, self.yours));
+        let ppp = ctx.pixels_per_point();
+        let size = (at.size() * ppp).round().max(vec2(1.0, 1.0));
+        let at = Rect::from_min_size(((at.min.to_vec2() * ppp).round() / ppp).to_pos2(), size / ppp);
+        let k = alone_key(&g.face);
+        let (mut held, baked) = bring(self.held.remove(&k), g, &k, size, &mut tools, &ctx, self.now);
+        self.bakes += u64::from(baked);
+        draw_one(painter, 0, at, at, g, &mut held, &mut tools, root, self.now);
+        draw_graphs(painter, at, g, &self.times);
+        self.held.insert(k, held);
+        self.tools = Some(tools);
+    }
+
+    /// One of those is not shown any more.
+    pub fn forget_alone(&mut self, face: &str) {
+        self.let_go(&alone_key(face));
     }
 
     /// Draw the screen of the player at `place` over their view `rect`.
@@ -229,11 +273,7 @@ impl GuiOver {
         if guis.is_empty() || rect.width() < 1.0 || rect.height() < 1.0 {
             return;
         }
-        let tools = self.tools.get_or_insert_with(|| {
-            let mut baker = Baker::new(root);
-            baker.alive = true;
-            Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new(), pen: Pen::default(), portraits: Default::default(), slides: Default::default(), names: HashMap::new(), yours: self.yours }
-        });
+        let tools = self.tools.get_or_insert_with(|| Tools::new(root, self.yours));
         tools.yours = self.yours;
         let ctx = painter.ctx();
         for (k, p) in tools.films.collect() {
@@ -253,6 +293,7 @@ impl GuiOver {
             self.bakes += u64::from(baked.1);
             let mut held = baked.0;
             draw_one(&painter, place, rect, at, g, &mut held, tools, root, now);
+            draw_graphs(&painter, at, g, &self.times);
             self.held.insert(k, held);
         }
         tools.slides.end(place, ctx.input(|i| i.time));
@@ -268,6 +309,16 @@ impl GuiOver {
 /// A GUI's pictures' name: each player sees their own values.
 fn key(place: usize, g: &ScreenGui) -> PictureKey {
     PictureKey::Face(g.carrier, format!("{place}:{}", g.face))
+}
+
+/// The same for one of the engine's own.
+fn alone_key(face: &str) -> PictureKey {
+    let g = ScreenGui::alone(face, Arc::default(), Arc::default(), None);
+    PictureKey::Face(g.carrier, g.face)
+}
+
+fn alone(k: &PictureKey) -> bool {
+    matches!((k, alone_key("")), (PictureKey::Face(a, _), PictureKey::Face(b, _)) if *a == b)
 }
 
 /// `g`'s pictures at `size` pixels, baked if they are not as it is now, and
@@ -524,6 +575,24 @@ fn draw_dice(painter: &egui::Painter, at: Rect, g: &ScreenGui, held: &mut Held, 
         let (t, room) = (&held.throws[&i], part_of(at, part));
         let l = dice_draw::Layout::within(t, room.size(), dice_draw::has_words(e));
         tools.pen.draw(&painter.with_clip_rect(at.intersect(painter.clip_rect())), root, t, room, &l, now);
+    }
+}
+
+/// The times of the last frames, over their boxes, in their `tint`.
+fn draw_graphs(painter: &egui::Painter, at: Rect, g: &ScreenGui, times: &[f64]) {
+    for (i, _) in g.views.iter().enumerate().filter(|(_, v)| v.shown) {
+        let Some(e) = element(&g.layout, i as u32).filter(|e| gui::is_graph(e)) else { continue };
+        let Some(part) = element_rect(&g.layout, i as u32) else { continue };
+        let room = part_of(at, part);
+        let last = times.len().saturating_sub(sysmon::POINTS);
+        let line: Vec<_> = sysmon::graph(times[last..].iter().copied(), room.size().into()).iter().map(|v| room.min + vec2(v[0], v[1])).collect();
+        let [r, gr, b] = gui::colour(e.get("tint"), [100, 255, 100]);
+        let fill = Color32::from_rgba_unmultiplied(r, gr, b, 40);
+        for w in line.windows(2) {
+            let foot = |q: egui::Pos2| pos2(q.x, room.max.y);
+            painter.add(Shape::convex_polygon(vec![w[0], w[1], foot(w[1]), foot(w[0])], fill, egui::Stroke::NONE));
+        }
+        painter.add(Shape::line(line, egui::Stroke::new(1.0, Color32::from_rgb(r, gr, b))));
     }
 }
 

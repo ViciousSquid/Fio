@@ -573,7 +573,7 @@ const DEBUG: &[Item] = &[
     Item::Sep,
     check("Sysmon (F3)", "", A::SysMon, "Frame times, GPU memory and what the 3D view draws"),
     check("Dice", "", A::Dice, "Roll dice, and see the rolls of the running map"),
-    act("Position (Ctrl+P)", "Ctrl+P", A::Position, "Open the live camera-position window (Ctrl+P, or the console's pos)"),
+    check("Position (Ctrl+P)", "Ctrl+P", A::Position, "Show where the camera is, over the 3D view (Ctrl+P, or the console's pos)"),
     act("Project Overview…", "", A::Overview, "What this map contains: brushes, movers, lights, monsters, connections, and when it was created and last saved"),
     act("Validate All Connections…", "", A::Validate, "Check every connection for a missing target, or an input or output the entity type does not have"),
     Item::Sep,
@@ -892,6 +892,7 @@ impl App {
             A::Visgroups => self.ui.visgroups.open,
             A::SurfaceInspector => self.ui.surface.open,
             A::SysMon => self.sysmon.on,
+            A::Position => self.tools.pos,
             A::Dice => self.dice.window,
             A::Networking => self.net.open,
             A::MonsterDebug => self.ai_debug.monsters,
@@ -1519,7 +1520,7 @@ mod tests {
         assert_eq!(choose("Edit", "Undo"), (true, None));
         assert_eq!(
             choose("Debug", "Position"),
-            (true, None),
+            (true, Some(false)),
             "its key is not in its name"
         );
     }

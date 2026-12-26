@@ -4005,7 +4005,7 @@ Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_ev
 
 ## The bots learn their arena (2026-12-26)
 
-- The bots walk by the arena's People mesh, as monsters with a `walk_to` do: in Fortress about three quarters of their ticks were on its
+- The bots walk by the arena's Humans mesh, as monsters with a `walk_to` do: in Fortress about three quarters of their ticks were on its
   links and the rest straight where the way was clear; none were without a way.
 - `fio-nav/src/heat.rs` keeps the mesh's heat map (PARITY.md, Navigation). `brain.rs` weighs it with the rest: who sees nobody goes to a busy
   place (`Want::Prowl`), the surest to the hottest, one to a place, on to the next when there; the hurt and timid fetch supplies where few

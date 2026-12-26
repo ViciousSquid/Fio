@@ -514,7 +514,6 @@ impl App {
                 self.view3d(ui, all);
             });
             self.dialogs(ui.ctx());
-            self.pos_window(ui.ctx());
             self.dice_window(ui.ctx());
             self.networking_window(ui.ctx());
             return;
@@ -544,7 +543,6 @@ impl App {
         self.tool_strip_drag(ui.ctx(), area);
         self.dialogs(ui.ctx());
         self.export_window(ui.ctx());
-        self.pos_window(ui.ctx());
         self.dice_window(ui.ctx());
         self.networking_window(ui.ctx());
         self.settings_window(ui.ctx());
@@ -1223,7 +1221,7 @@ impl App {
             self.section_names(&painter, rect);
             self.play_hud.edit_fps(&painter, below);
             self.dice_boxes(&painter, below);
-            self.draw_sysmon(ui, below);
+            self.engine_guis(ui, below);
         }
         if playing {
             // Under water, the view is tinted (`_draw_underwater_overlay`),
@@ -1283,6 +1281,9 @@ impl App {
                 // The game's own GUIs over it (none over a finished level).
                 if self.play_hud.state.level_complete.is_none() {
                     self.gui_over.yours = self.scene.looks;
+                    if (0..2).any(|p| self.gui_over.wants_times(p)) {
+                        self.gui_over.times = self.tools.stats.times(fio_app::sysmon::POINTS).collect();
+                    }
                     self.gui_over.draw(&painter, 0, one, &self.root);
                     if let Some((_, half)) = two {
                         self.gui_over.draw(&painter, 1, half, &self.root);
@@ -1315,7 +1316,7 @@ impl App {
             self.nav_play_view(ui, one);
             self.pick_wires(ui, one);
             self.dice_boxes(&painter, rect);
-            self.draw_sysmon(ui, rect);
+            self.engine_guis(ui, rect);
             self.console_overlay(ui, rect);
             self.pause_overlay(ui, rect);
             return;

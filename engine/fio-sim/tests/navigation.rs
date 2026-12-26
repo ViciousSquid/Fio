@@ -32,7 +32,7 @@ fn world(player: P3, brushes: &[String], things: &[String]) -> World {
     World::from_level(&fio_json::parse(&format!(r#"{{"version":5,"brushes":[{brushes}],"things":[{things}]}}"#)).unwrap()).unwrap()
 }
 
-/// The People mesh with these nodes, joined as told.
+/// The Humans mesh with these nodes, joined as told.
 fn mesh(nodes: &[P3], links: &[(usize, usize, LinkKind, &str)]) -> Navigation {
     let (mut nav, mut ids) = (Navigation::default(), SeqUuids::default());
     let m = &mut nav.meshes[0];
@@ -480,7 +480,7 @@ fn a_walk_is_recorded() {
     let mut w = world([0.0, 40.0, -600.0], &[], &[]);
     let mut s = play(&mut w, None);
     assert!(s.nav_record(Some("Nobody")).is_err());
-    s.nav_record(Some("people")).unwrap();
+    s.nav_record(Some("humans")).unwrap();
     let walk = |s: &mut PlaySession, w: &mut World, turn: f64, seconds: f64| {
         s.players.body.angle += turn;
         for _ in 0..(seconds * 60.0) as usize {

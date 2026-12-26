@@ -213,7 +213,7 @@ The file stays small. It holds totals, not a list of what happened, so a thousan
 
 ## To make them good in an arena of your own
 
-1. Make a navigation mesh for **People** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+1. Make a navigation mesh for **Humans** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 2. Walk the routes you want them to use and record them, or let Fio suggest some. Bots use what you recorded.
 3. Put the pickups where somebody passes, and give each a name. One that no bot ever sees is never fetched.
 4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.

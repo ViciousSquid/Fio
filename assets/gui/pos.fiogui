@@ -1,0 +1,245 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      150,
+      74
+    ],
+    "background": "",
+    "background_colour": [
+      20,
+      20,
+      25
+    ],
+    "background_opacity": 0.92,
+    "border": [
+      80,
+      80,
+      90
+    ],
+    "border_width": 1,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "on_screen": true,
+    "screen_anchor": "top_left",
+    "screen_size": 0.25,
+    "style": "modern",
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          0,
+          0,
+          150,
+          18
+        ],
+        "visible_if": "",
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left",
+        "fill": "header",
+        "does": "move"
+      },
+      {
+        "type": "text",
+        "name": "Name",
+        "visible": true,
+        "rect": [
+          6,
+          0,
+          100,
+          18
+        ],
+        "visible_if": "",
+        "text": "Position",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left"
+      },
+      {
+        "type": "button",
+        "name": "Close",
+        "visible": true,
+        "rect": [
+          132,
+          1,
+          17,
+          16
+        ],
+        "enabled": true,
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "fill": "header",
+        "border": "header",
+        "does": "close",
+        "tip": "Close"
+      },
+      {
+        "type": "image",
+        "name": "Cross",
+        "visible": true,
+        "rect": [
+          136,
+          5,
+          8,
+          8
+        ],
+        "image": "@cross",
+        "tint": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "type": "text",
+        "name": "X",
+        "visible": true,
+        "rect": [
+          8,
+          22,
+          14,
+          16
+        ],
+        "visible_if": "",
+        "text": "X",
+        "font": "Fio UI Bold",
+        "size": 13,
+        "colour": [
+          240,
+          128,
+          0
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "X value",
+        "visible": true,
+        "rect": [
+          26,
+          22,
+          116,
+          16
+        ],
+        "visible_if": "",
+        "text": "{camera.x}",
+        "font": "Fio UI",
+        "size": 13,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "right"
+      },
+      {
+        "type": "text",
+        "name": "Y",
+        "visible": true,
+        "rect": [
+          8,
+          38,
+          14,
+          16
+        ],
+        "visible_if": "",
+        "text": "Y",
+        "font": "Fio UI Bold",
+        "size": 13,
+        "colour": [
+          240,
+          128,
+          0
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Y value",
+        "visible": true,
+        "rect": [
+          26,
+          38,
+          116,
+          16
+        ],
+        "visible_if": "",
+        "text": "{camera.y}",
+        "font": "Fio UI",
+        "size": 13,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "right"
+      },
+      {
+        "type": "text",
+        "name": "Z",
+        "visible": true,
+        "rect": [
+          8,
+          54,
+          14,
+          16
+        ],
+        "visible_if": "",
+        "text": "Z",
+        "font": "Fio UI Bold",
+        "size": 13,
+        "colour": [
+          240,
+          128,
+          0
+        ],
+        "align": "left"
+      },
+      {
+        "type": "text",
+        "name": "Z value",
+        "visible": true,
+        "rect": [
+          26,
+          54,
+          116,
+          16
+        ],
+        "visible_if": "",
+        "text": "{camera.z}",
+        "font": "Fio UI",
+        "size": 13,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "right"
+      }
+    ]
+  }
+}

@@ -113,6 +113,8 @@ pub struct Node {
     /// ([`turn::UPS`]): 0 as everywhere; another on what is the floor under
     /// some gravity volume. It serves while gravity holds them there.
     pub up: u8,
+    /// The UUID of the gravity volume it was put in; empty: none.
+    pub volume: String,
 }
 
 impl Node {
@@ -164,6 +166,10 @@ pub struct Navigation {
     pub ignored: Vec<String>,
 }
 
+/// The first mesh of a new file, and what it was called at first.
+const HUMANS: &str = "7c1e0a52-93bd-4f6e-a1d0-52b8c3f4e917";
+const HUMANS_ONCE: &str = "People";
+
 /// The three to start with. Their UUIDs are always the same, so that a map's
 /// two copies of a new file are the same file.
 impl Default for Navigation {
@@ -176,7 +182,7 @@ impl Default for Navigation {
         };
         Navigation {
             meshes: vec![
-                mesh("7c1e0a52-93bd-4f6e-a1d0-52b8c3f4e917", "People", [46, 163, 255], true, Users::Human, 64.0, 96.0, 18.0),
+                mesh(HUMANS, "Humans", [46, 163, 255], true, Users::Human, 64.0, 96.0, 18.0),
                 mesh("2f9b6d14-0c7a-4e85-9b3e-6a1d7f0c2e48", "Small creatures", [255, 92, 214], true, Users::Human, 32.0, 40.0, 18.0),
                 mesh("b85e3c70-41d2-4a9f-8e67-d90f2b6a5c13", "Flyers", [155, 230, 60], false, Users::Flying, 80.0, 80.0, 0.0),
             ],
@@ -268,7 +274,7 @@ impl Mesh {
     pub fn add_node(&mut self, foot: impl Into<Foot>, ids: &mut dyn UuidSource) -> String {
         let id = ids.uuid4();
         let Foot { at: pos, up } = foot.into();
-        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true, up });
+        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true, up, volume: String::new() });
         id
     }
 
@@ -385,9 +391,10 @@ impl Navigation {
                 put_text(&mut o, "name", &n.name);
                 put(&mut o, "pos", Value::vec3(n.pos));
                 put_flag(&mut o, "off", !n.on);
-                if n.up != 0 {
+                if n.up != 0 || !n.volume.is_empty() {
                     put(&mut o, "gravity", turn::gravity_name(n.up));
                 }
+                put_text(&mut o, "volume", &n.volume);
                 Value::Object(o)
             });
             put(&mut m, "nodes", nodes.collect::<Vec<_>>());
@@ -446,14 +453,18 @@ impl Navigation {
                 continue;
             };
             let colour = row.get("colour").and_then(Value::as_vec3).map_or([46, 163, 255], |c| c.map(|v| v.clamp(0.0, 255.0) as u8));
-            let mut mesh = Mesh::new(id, &text(row, "name"), colour, number(row, "wide", 64.0, 1.0), number(row, "tall", 96.0, 1.0), number(row, "step_up", 18.0, 0.0));
+            let mut name = text(row, "name");
+            if id == HUMANS && name == HUMANS_ONCE {
+                name = "Humans".into();
+            }
+            let mut mesh = Mesh::new(id, &name, colour, number(row, "wide", 64.0, 1.0), number(row, "tall", 96.0, 1.0), number(row, "step_up", 18.0, 0.0));
             mesh.visible = row.get("visible").is_none_or(Value::truthy);
             mesh.used_by = Users::from_key(&text(row, "used_by")).unwrap_or_default();
             mesh.learns = flag(row, "learns");
             for n in list(row, "nodes") {
                 let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {
-                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off"), up: turn::up_named(&text(&n, "gravity")).unwrap_or(0) }),
+                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off"), up: turn::up_named(&text(&n, "gravity")).unwrap_or(0), volume: fio_format::ids::official(&text(&n, "volume")).unwrap_or_default() }),
                     None => *left_out += 1,
                 }
             }

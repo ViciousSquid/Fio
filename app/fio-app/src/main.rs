@@ -161,6 +161,7 @@ mod nav_edit;
 mod nav_guide;
 mod nav_panel;
 mod nav_play;
+mod nav_scout;
 mod nav_show;
 mod nav_ui;
 #[cfg(test)]
@@ -414,6 +415,8 @@ pub(crate) struct App {
     grey: fio_app::grey_start::GreyStart,
     /// The System Monitor (F3, `sysmon_ui.rs`).
     pub(crate) sysmon: sysmon_ui::SysMon,
+    /// The camera's position over the view (`pos`, `sysmon_ui.rs`).
+    pub(crate) position: fio_app::engine_gui::EngineGui,
     /// Save games being written and read (`savegame_ui`).
     pub(crate) saves: savegame_ui::Saves,
     /// The autosave thread and when the next is due (`autosave_ui`).
@@ -2529,6 +2532,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         graphics_lost: 0,
         grey: Default::default(),
         sysmon: Default::default(),
+        position: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),
         freelook: false,
@@ -3179,6 +3183,7 @@ fn main() {
         graphics_lost: 0,
         grey: Default::default(),
         sysmon,
+        position: Default::default(),
         kiosk: Default::default(),
         saves: Default::default(),
         autosave: Default::default(),

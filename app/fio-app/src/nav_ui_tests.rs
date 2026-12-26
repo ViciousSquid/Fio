@@ -423,7 +423,7 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
     let at = names.iter().position(|n| *n == "NavMesh").unwrap_or_else(|| panic!("{names:?}"));
     // (A heading's number is drawn before its name.)
-    assert_eq!(names[at - 1..], ["3", "NavMesh", "People", "Rats", "Flyers"]);
+    assert_eq!(names[at - 1..], ["3", "NavMesh", "Humans", "Rats", "Flyers"]);
     let pos = rows[at + 2].1.center();
     let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     // A click chooses it, and nothing else then is.
@@ -445,6 +445,96 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     // A search is for them too.
     w.app.ui.filter = "RAT".into();
     let rows = frame(&mut w, vec![]);
-    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "People"), "{rows:?}");
+    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "Humans"), "{rows:?}");
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+const VOLUME: &str = "0a1b2c3d-0000-4000-8000-00000000000a";
+
+/// A hall whose gravity a button turns over.
+fn hall(tag: &str) -> Window {
+    let map = format!(
+        r#"{{"version": 5, "brushes": [
+        {{"id": "floor", "name": "floor", "pos": [0, -16, 0], "size": [1600, 32, 800]}},
+        {{"id": "roof", "name": "roof", "pos": [400, 528, 0], "size": [800, 32, 800],
+          "io_connections": [{{"output": "OnUse", "target": "Hall", "target_id": "{VOLUME}", "input": "FlipGravity"}}]}},
+        {{"id": "{VOLUME}", "name": "Hall", "pos": [400, 256, 0], "size": [800, 512, 800], "is_gravity_volume": true, "gravity_direction": "down"}}],
+        "things": [{{"type": "playerstart", "pos": [-500, 40, 0], "properties": {{"type": "playerstart", "name": "start", "id": "t-start", "primary": true}}}}]}}"#
+    );
+    let w = Window::new(tag);
+    std::fs::write(w.dir.join("maps/way.json"), map).unwrap();
+    let mut w = w.restart();
+    w.app.open_navigation(true);
+    w.settle();
+    w
+}
+
+/// Frames until the scout has made what it found.
+fn scouted(w: &mut Window) {
+    assert!(w.app.ui.nav.scout.is_some());
+    let begun = std::time::Instant::now();
+    while w.app.ui.nav.scout.is_some() {
+        assert!(begun.elapsed().as_secs() < 60, "{}", w.app.ui.status);
+        w.settle();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_scout_makes_a_mesh_that_one_undo_takes_away() {
+    let mut w = hall("scout");
+    w.app.nav_scout(false);
+    scouted(&mut w);
+    let doc = w.app.nav_doc();
+    let m = &doc.meshes[0];
+    assert!(m.nodes.len() > 2 && !m.links.is_empty(), "{}", w.app.ui.status);
+    assert!(w.app.ui.status.starts_with("Scout: "), "{}", w.app.ui.status);
+    // Each node says which volume it is in, and which way gravity has it.
+    let inside = |up| m.nodes.iter().filter(move |n| n.volume == VOLUME && n.up == up).count();
+    assert!(inside(0) > 0 && inside(1) > 0, "{:?}", m.nodes);
+    // It is saved so.
+    w.app.edit_now(Command::Save);
+    let text = std::fs::read_to_string(w.dir.join("navigation/way.json")).unwrap();
+    assert!(text.contains(VOLUME) && text.contains(r#""gravity": "up""#), "{text}");
+    assert_eq!(fio_nav::load(&w.dir, &w.dir.join("maps/way.json")).unwrap().as_ref(), Some(&*doc));
+    w.app.edit_now(Command::Undo);
+    w.settle();
+    assert!(w.app.nav_doc().is_empty(), "one step");
+    // One for the flyers; and one that is told to stop keeps what it has.
+    w.app.nav_scout(true);
+    w.app.nav_scout_stop();
+    scouted(&mut w);
+    assert!(w.app.nav_doc().meshes[0].nodes.is_empty(), "nothing for people");
+    // Navigation shut meanwhile: it is given up.
+    w.app.nav_scout(false);
+    w.app.nav_map_changed();
+    assert!(w.app.ui.nav.scout.is_none());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+#[test]
+fn the_views_show_gravity_as_it_is_once_turned() {
+    let mut w = hall("gravity");
+    assert!(w.app.ui.nav.volumes);
+    let ids = &mut fio_format::ids::OsUuids;
+    let at = fio_nav::Foot { at: [400.0, 512.0, 0.0], up: 1 };
+    w.app.mesh_edit("Add node", 0, |m| Some(m.add_node(at, ids))).unwrap();
+    w.app.mesh_edit("Add node", 0, |m| Some(m.add_node([400.0, 0.0, 0.0], ids))).unwrap();
+    w.app.read_nets();
+    let held = |w: &Window| w.app.ui.nav.net().unwrap().dots.iter().map(|d| d.held).collect::<Vec<_>>();
+    assert_eq!(held(&w), [false, true]);
+    w.app.nav_gravity(VOLUME, 1);
+    assert_eq!(held(&w), [true, false]);
+    // Test route goes by it.
+    let up = |x: f64| fio_nav::Foot { at: [x, 512.0, 0.0], up: 1 };
+    w.app.ui.nav.ends = vec![up(100.0), up(700.0)];
+    w.app.nav_test();
+    assert!(matches!(w.app.ui.nav.route, Some(Some(_))), "{}", w.app.ui.status);
+    w.app.nav_gravity(VOLUME, 0);
+    assert!(w.app.ui.nav.gravity.is_empty());
+    // It is no longer wired: it cannot be shown turned.
+    w.app.nav_gravity(VOLUME, 1);
+    let has = w.app.nav_has();
+    assert_eq!((has.volumes, has.turning), (1, 1));
     let _ = std::fs::remove_dir_all(&w.dir);
 }

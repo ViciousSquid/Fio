@@ -23,6 +23,11 @@ pub fn up_of(down: P3) -> u8 {
     UPS.iter().position(|u| *u == up).unwrap_or(0) as u8
 }
 
+/// Upside down to one who stands so.
+pub fn opposite(up: u8) -> u8 {
+    up ^ 1
+}
+
 /// The gravity that holds a body standing so: a volume's direction, by name.
 pub fn gravity_name(up: u8) -> &'static str {
     fio_geometry::gravity::direction_name(UPS[usize::from(up)].map(|v| 0.0 - v))

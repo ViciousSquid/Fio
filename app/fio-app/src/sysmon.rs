@@ -1,6 +1,6 @@
 //! The System Monitor's figures (F3, `engine/sysmon.py`) and when they are
 //! taken. What each says: ARCHITECTURE.md, "The figures Fio shows". The
-//! panel: `sysmon_ui.rs`.
+//! GUI that shows them: `assets/gui/sysmon.fiogui`, `sysmon_ui.rs`.
 //!
 //! All that is written in the opened panel is of one frame, and is changed
 //! together, five times a second ([`REFRESH`]): the frame is chosen before
@@ -17,30 +17,16 @@ pub use crate::present_stats::REFRESH;
 pub const POINTS: usize = 60;
 /// The frame time at the graph's top, in ms: 30 FPS.
 const TOP: f64 = 1000.0 / 30.0;
-/// The panel's layout: a quarter of the room of Python's (owner,
-/// 2026-12-23: "too large, not compact enough").
-pub const WIDTH: f32 = 180.0;
-pub const HEADER: f32 = 18.0;
-pub const GAP: f32 = 3.0;
-pub const GRAPH: [f32; 2] = [WIDTH - 2.0 * GAP, 24.0];
-pub const LINE: f32 = 14.0;
-pub const MARGIN: f32 = 6.0;
-
-/// Its height with `lines` lines under the graph.
-pub fn height(lines: usize) -> f32 {
-    HEADER + GAP + GRAPH[1] + GAP + lines as f32 * LINE + if lines > 0 { GAP } else { 0.0 }
-}
-
 /// The graph's points for the `times` of the last frames in ms, the oldest
-/// first, in a box of [`GRAPH`]'s size, from its top left: a place for each of
+/// first, in a box of `size`, from its top left: a place for each of
 /// the last sixty, the newest at the right edge, so that it moves on by one
 /// place with every frame. Its scale stays: a frame time is always at the
 /// same height, 16.67 ms (60 FPS) in the middle, and 33.33 ms and all above
 /// it at the top.
-pub fn graph(times: impl Iterator<Item = f64>) -> Vec<[f32; 2]> {
-    let step = GRAPH[0] / (POINTS - 1) as f32;
+pub fn graph(times: impl Iterator<Item = f64>, size: [f32; 2]) -> Vec<[f32; 2]> {
+    let step = size[0] / (POINTS - 1) as f32;
     let mut points: Vec<[f32; 2]> = times
-        .map(|ms| [0.0, GRAPH[1] * (1.0 - (ms / TOP).min(1.0) as f32)])
+        .map(|ms| [0.0, size[1] * (1.0 - (ms / TOP).min(1.0) as f32)])
         .collect();
     let empty = POINTS - points.len();
     for (i, p) in points.iter_mut().enumerate() {
@@ -93,6 +79,8 @@ impl Counts {
 /// A line under the first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
+    /// What the GUI calls it: `{engine.brushes}`.
+    pub key: &'static str,
     pub name: &'static str,
     pub value: String,
     /// What it says exactly, for whoever holds the mouse over it.
@@ -103,7 +91,8 @@ const MB: f64 = 1024.0 * 1024.0;
 
 /// The lines under the first; `memory`: who tells of the GPU's.
 pub fn lines(shown: Option<&Counts>, memory: Source) -> Vec<Line> {
-    let line = |name, tip, of: &dyn Fn(&Counts) -> String| Line {
+    let line = |key, name, tip, of: &dyn Fn(&Counts) -> String| Line {
+        key,
         name,
         value: shown.map_or_else(|| "-".to_string(), of),
         tip,
@@ -119,53 +108,60 @@ pub fn lines(shown: Option<&Counts>, memory: Source) -> Vec<Line> {
     };
     vec![
         line(
+            "brushes",
             "Brushes",
             "Brushes drawn in the view / all in the map.",
             &|c| format!("{} / {}", c.drawn.brushes, c.world.brushes),
         ),
-        line("Culled", "Brushes not drawn, in a hundred.", &|c| {
+        line("culled", "Culled", "Brushes not drawn, in a hundred.", &|c| {
             format!("{:.0}%", c.culled())
         }),
-        line("Tris", "Triangles given to the graphics card.", &|c| {
+        line("tris", "Tris", "Triangles given to the graphics card.", &|c| {
             c.drawn.tris.to_string()
         }),
-        line("Things", "Things in the map, without the lights.", &|c| {
+        line("things", "Things", "Things in the map, without the lights.", &|c| {
             c.world.things.to_string()
         }),
         line(
+            "lights",
             "Lights",
             "Lights that are on and whose reach comes into the view / all lights in the map. \
              Walls between are not looked at.",
             &|c| format!("{} / {}", c.drawn.lights, c.world.lights),
         ),
         line(
+            "shadows",
             "Shadows",
             "Shadows in view: one for each light in view that has a shadow map and each object that casts \
              within its reach, and in Advanced one for each object the sun's shadow map draws.",
             &|c| c.drawn.shadows.to_string(),
         ),
-        line("Passes", "Render passes of the frame.", &|c| {
+        line("passes", "Passes", "Render passes of the frame.", &|c| {
             c.drawn.passes.to_string()
         }),
         match memory {
             Source::Allocator => line(
+                "memory",
                 "GPU mem",
                 "Used by Fio's buffers and textures / taken from the driver to hold them. \
                  Fio's own count, not the driver's.",
                 &|c| told(c, ""),
             ),
             Source::Metal { shared: true } => line(
+                "memory",
                 "GPU mem",
                 "All the graphics memory that Fio has, as Metal counts it. This card has none of \
                  its own: it is part of the computer's memory, shared with everything else.",
                 &|c| told(c, " shared"),
             ),
             Source::Metal { shared: false } => line(
+                "memory",
                 "GPU mem",
                 "All the graphics memory that Fio has, as Metal counts it.",
                 &|c| told(c, ""),
             ),
             Source::Textures => line(
+                "memory",
                 "Textures",
                 "Graphics memory that textures take. Fio's own count, and of textures alone: \
                  this driver does not tell how much is in use.",
@@ -316,17 +312,19 @@ impl Monitor {
 mod tests {
     use super::*;
 
+    const GRAPH: [f32; 2] = [174.0, 24.0];
+
     /// Every point is a frame's own time, one place for each frame, at the
     /// height that its time always has.
     #[test]
     fn the_graph_is_of_the_last_sixty_frames_each_at_its_time() {
-        assert!(graph([].into_iter()).is_empty());
+        assert!(graph([].into_iter(), GRAPH).is_empty());
         let times: Vec<f64> = (0..200)
             .map(|i| [16.0, 8.0, 1000.0 / 60.0, 25.0, 90.0][i * 3 % 5])
             .collect();
         let step = GRAPH[0] / 59.0;
         for i in 0..times.len() {
-            let g = graph(times[(i + 1).saturating_sub(POINTS)..=i].iter().copied());
+            let g = graph(times[(i + 1).saturating_sub(POINTS)..=i].iter().copied(), GRAPH);
             assert_eq!(g.len(), (i + 1).min(60));
             for (back, p) in g.iter().rev().enumerate() {
                 let high = (times[i - back] as f32 * 30.0 / 1000.0).min(1.0);
@@ -411,9 +409,6 @@ mod tests {
         let metal = |shared| all(Some(&c), Source::Metal { shared })[7].clone();
         assert_eq!(metal(true), "GPU mem 312 MB shared");
         assert_eq!(metal(false), "GPU mem 312 MB");
-        // (Two lines more than when it was made this small.)
-        let high = height(lines(None, Source::Allocator).len() + 1);
-        assert!(high < 150.0 + 2.0 * LINE && height(0) < 50.0);
         assert_eq!(said(None, 1, "ms"), "- ms");
         assert_eq!(said(Some(1000.0 / 60.0), 1, "ms"), "16.7 ms");
     }

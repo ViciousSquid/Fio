@@ -18,7 +18,7 @@
 //! It is the same each time: nothing in it is measured in time.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};
 
 use fio_format::ids::UuidSource;
 use fio_json::Value;
@@ -48,6 +48,8 @@ const ROUND: f64 = 1.3;
 /// at least.
 const ROUND_DOWN: f64 = 2.0;
 const ROUND_LEAST: f64 = 256.0;
+/// How far it goes sideways at a time along what is in its way.
+const ASIDE: f64 = 8.0;
 /// So many spots are looked at for the nearest where it has not been.
 const LOOKED: usize = 4_096;
 /// A mover with more stops than this is not tried.
@@ -275,6 +277,7 @@ impl<'a> Scout<'a> {
                 self.tried = self.spots.len();
                 self.by_portals();
                 self.by_movers();
+                self.by_turning();
                 if !self.ahead.is_empty() {
                     continue;
                 }
@@ -359,13 +362,14 @@ impl<'a> Scout<'a> {
         }
         self.spots[i as usize].been = true;
         let flies = self.body.flies();
+        let inside = self.scene.volume_at(here.middle(self.body.tall));
         let (_, x, y, z) = self.square(here);
         let own = turn::local(here.up, here.at);
+        let g = self.grid;
         let ways = if flies { 0..10 } else { 0..8 };
         for w in ways.filter(|w| !flies || w % 2 == 0 || *w == 9).map(|w| WAYS[w]) {
+            // (Aside: across the way it goes.)
             let to = |far: f64, aside: f64| {
-                // (Aside: across the way it goes.)
-                let g = self.grid;
                 let mut p = [(x as f64 + w[0] * far) * g - w[2] * aside, own[1], (z as f64 + w[2] * far) * g + w[0] * aside];
                 if flies {
                     p[1] = (y as f64 + w[1]) * g;
@@ -379,12 +383,30 @@ impl<'a> Scout<'a> {
             if self.spot_at(known).is_some_and(|k| self.spots[k as usize].ways.iter().any(|w| *w == (i, How::Walk))) {
                 continue; // it came by there
             }
-            let mut found = [0.0, 8.0, -8.0, 16.0, -16.0].into_iter().find_map(|aside| self.goes(here, to(1.0, aside)));
+            // Something is in its way: it goes sideways along it, for a gap
+            // that lies between two spots.
+            let sideways = (1..=(g * 0.5 / ASIDE).ceil() as u32).map(|k| f64::from(k) * ASIDE);
+            let mut asides = [0.0].into_iter().chain(sideways.flat_map(|by| [by, -by]));
+            let mut found = asides.find_map(|aside| self.goes(here, to(1.0, aside), None));
             if found.is_none() && !flies && w[0] * w[2] == 0.0 {
                 // Over a ledge it has to go further to be clear of it.
                 let under = self.scene.floor_of(known, 0.0);
                 if under.is_none_or(|f| turn::rise(here.up, here.at, f.at) > self.body.step_up) {
-                    found = [2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0)));
+                    found = [2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), None));
+                }
+            }
+            // A volume it comes to may have been turned by then.
+            let next = known.middle(self.body.tall);
+            if let Some(v) = self.scene.volume_at(next).filter(|v| Some(*v) != inside) {
+                let ups = self.scene.turning(next).map_or(Vec::new(), |t| t.ups.iter().skip(1).copied().collect());
+                for up in ups {
+                    // (Its floor may begin a little further in.)
+                    let goes = [1.0, 2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), Some((v, up))));
+                    if let Some((there, how)) = goes {
+                        if let Some(there) = self.spot(there) {
+                            self.join(i, there, how);
+                        }
+                    }
                 }
             }
             let Some((there, how)) = found else { continue };
@@ -395,8 +417,8 @@ impl<'a> Scout<'a> {
     }
 
     /// Where it is when it has gone to `to`, and whether it can come back.
-    fn goes(&self, here: Foot, to: P3) -> Option<(Foot, How)> {
-        let (way, there) = self.scene.go(&self.body, here, to);
+    fn goes(&self, here: Foot, to: P3, turned: Option<(usize, u8)>) -> Option<(Foot, How)> {
+        let (way, there) = self.scene.go(&self.body, here, to, turned);
         let there = there.filter(|f| self.stands(*f))?;
         if self.body.flies() {
             let floor = self.scene.floor(there.at, 0.0);
@@ -449,6 +471,22 @@ impl<'a> Scout<'a> {
             let out = self.beside(out).or_else(|| self.spot(out));
             if let Some(out) = out {
                 self.join(before, out, How::Portal(i as u32));
+            }
+        }
+    }
+
+    /// Where everybody in a volume is once that has turned.
+    fn by_turning(&mut self) {
+        if self.body.flies() {
+            return;
+        }
+        for i in 0..self.spots.len() {
+            let foot = self.spots[i].foot;
+            let Some(volume) = self.scene.turning(foot.middle(self.body.tall)) else { continue };
+            for &up in volume.ups.iter().filter(|u| **u != foot.up) {
+                if let Some(there) = self.scene.turned(&self.body, foot, up) {
+                    self.spot(there);
+                }
             }
         }
     }

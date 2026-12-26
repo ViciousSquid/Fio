@@ -1,0 +1,198 @@
+{
+  "format": "fiogui",
+  "version": 1,
+  "layout": {
+    "size": [
+      180,
+      48
+    ],
+    "background": "",
+    "background_colour": [
+      20,
+      20,
+      25
+    ],
+    "background_opacity": 0.92,
+    "border": [
+      80,
+      80,
+      90
+    ],
+    "border_width": 1,
+    "rotation": 0,
+    "cursor": true,
+    "enabled": true,
+    "on_screen": true,
+    "screen_anchor": "top_left",
+    "screen_size": 0.25,
+    "style": "modern",
+    "pages": [],
+    "page": "",
+    "elements": [
+      {
+        "type": "text",
+        "name": "Title",
+        "visible": true,
+        "rect": [
+          0,
+          0,
+          180,
+          18
+        ],
+        "visible_if": "",
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left",
+        "fill": "header",
+        "does": "move"
+      },
+      {
+        "type": "text",
+        "name": "Name",
+        "visible": true,
+        "rect": [
+          6,
+          0,
+          130,
+          18
+        ],
+        "visible_if": "",
+        "text": "SysMon (F3)",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "left"
+      },
+      {
+        "type": "button",
+        "name": "Fold",
+        "visible": true,
+        "rect": [
+          144,
+          1,
+          17,
+          16
+        ],
+        "enabled": true,
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "fill": "header",
+        "border": "header",
+        "does": "fold",
+        "tip": "Show all figures"
+      },
+      {
+        "type": "image",
+        "name": "Arrow",
+        "visible": true,
+        "rect": [
+          148,
+          5,
+          9,
+          8
+        ],
+        "image": "@chevron_right",
+        "tint": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "type": "button",
+        "name": "Close",
+        "visible": true,
+        "rect": [
+          162,
+          1,
+          17,
+          16
+        ],
+        "enabled": true,
+        "text": "",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "fill": "header",
+        "border": "header",
+        "does": "close",
+        "tip": "Close"
+      },
+      {
+        "type": "image",
+        "name": "Cross",
+        "visible": true,
+        "rect": [
+          166,
+          5,
+          8,
+          8
+        ],
+        "image": "@cross",
+        "tint": [
+          255,
+          255,
+          255
+        ]
+      },
+      {
+        "type": "image",
+        "name": "Graph",
+        "visible": true,
+        "rect": [
+          3,
+          21,
+          174,
+          24
+        ],
+        "image": "@graph",
+        "tint": [
+          100,
+          255,
+          100
+        ]
+      },
+      {
+        "type": "text",
+        "name": "Time",
+        "visible": true,
+        "rect": [
+          84,
+          0,
+          56,
+          18
+        ],
+        "visible_if": "",
+        "text": "{engine.ms}",
+        "font": "Fio UI",
+        "size": 11,
+        "colour": [
+          255,
+          255,
+          255
+        ],
+        "align": "right"
+      }
+    ]
+  }
+}

@@ -682,6 +682,10 @@ impl Baker {
                 if gui::is_dice(e) {
                     return self.dice_sample(pic, v, r);
                 }
+                if gui::is_graph(e) {
+                    pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, [10, 10, 15, 200]);
+                    return pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, [80, 80, 90, 255], scale.round().max(1.0));
+                }
                 let name = text_of(e, "image");
                 let tint = colour(e.get("tint"), [255, 255, 255]);
                 if name.starts_with('@') {
@@ -1088,6 +1092,10 @@ impl Baker {
                 if gui::is_dice(e) {
                     return self.dice_sample(pic, v, r);
                 }
+                if gui::is_graph(e) {
+                    pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, [10, 10, 15, 200]);
+                    return pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, [80, 80, 90, 255], scale.round().max(1.0));
+                }
                 let name = text_of(e, "image");
                 let fill = Self::ink(layout, e, "tint", 1.0);
                 if name == "@block" {
@@ -1321,6 +1329,22 @@ fn symbol(pic: &mut Picture, name: &str, r: (f32, f32, f32, f32), c: Rgba, count
                 }
                 let sign = if base > tip { 1.0 } else { -1.0 };
                 vec![(mx, tip), (mx + sx, base), (mx + sx - t * 1.4, base), (mx, tip + sign * t * 1.6), (mx - sx + t * 1.4, base), (mx - sx, base)]
+            }
+            "@chevron_left" | "@chevron_right" => {
+                let t = cw.min(chh) * 0.18;
+                let sy = chh * (0.5 - pad);
+                let (mut tip, mut base) = (x0 + cw * 0.25, x0 + cw * 0.75);
+                if name == "@chevron_right" {
+                    std::mem::swap(&mut tip, &mut base);
+                }
+                let sign = if base > tip { 1.0 } else { -1.0 };
+                vec![(tip, my), (base, my + sy), (base, my + sy - t * 1.4), (tip + sign * t * 1.6, my), (base, my - sy + t * 1.4), (base, my - sy)]
+            }
+            "@cross" => {
+                let (s, t) = (cw.min(chh) * (0.5 - pad * 0.5), cw.min(chh) * 0.13);
+                let quarter = [(-t, 0.0), (-s, t - s), (t - s, -s), (0.0, -t)];
+                let turn = |(x, y): (f32, f32), k: usize| (0..k).fold((x, y), |(x, y), _| (-y, x));
+                (0..4).flat_map(|k| quarter[..3].iter().map(move |p| turn(*p, k))).map(|(x, y)| (mx + x, my + y)).collect()
             }
             "@arrow_up" | "@arrow_down" => {
                 let head = chh * 0.5;

@@ -879,7 +879,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["fps"], "- Toggle FPS display"),
         (&["bind"], "<key> <command> - Bind a key to a console command (no arguments opens the bind dialog)"),
         (&["use"], "- Use, pick up or put down, as the right mouse button does in Play; after 'bind E use' the prompts show E"),
-        (&["pos"], "- Open the live camera-position window"),
+        (&["pos"], "- Show the camera's position over the 3D view, or hide it"),
         (&["hudstyle", "hudtext"], "0|1|2|3|4 [font] - Hide/select the HUD font (1 Rushford, 2 O.K. Retro, 3 HornetDisplay, 4 LCD/custom)"),
         (&["hudopacity"], "0..100 - Set HUD opacity"),
         (&["hudfade"], "0|1 - Enable/disable damage-driven HUD fading"),

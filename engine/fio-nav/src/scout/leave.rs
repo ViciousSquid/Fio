@@ -265,6 +265,8 @@ impl Scout<'_> {
         }
         self.more_room(&mut net, &room, old);
         // ---- into the mesh ----
+        let before = (mesh.nodes.len(), mesh.links.len());
+        let mut made = HashSet::new();
         let mut left = Left { full: self.spots.len() >= MOST_SPOTS, ..Default::default() };
         let mut linked = vec![false; net.posts.len()];
         for l in &net.links {
@@ -274,8 +276,9 @@ impl Scout<'_> {
         for (i, p) in net.posts.iter().enumerate() {
             // (One by itself in a corner of a room is nobody's way.)
             if !had.contains_key(&(i as u32)) && (linked[i] || !several) {
-                had.insert(i as u32, mesh.add_node(p.foot, ids));
-                left.nodes += 1;
+                let id = mesh.add_node(p.foot, ids);
+                made.insert(id.clone());
+                had.insert(i as u32, id);
             }
         }
         for &(a, b, how) in &net.links[old..] {
@@ -299,11 +302,13 @@ impl Scout<'_> {
             // (Never one that does not go.)
             if self.scene.link_works(&pair, &new) {
                 *link = new;
-                left.links += 1;
             } else {
                 mesh.remove_link(&id);
             }
         }
+        crate::suggest::tidy(mesh, self.scene, &made, ids);
+        left.nodes = mesh.nodes.len().saturating_sub(before.0);
+        left.links = mesh.links.len().saturating_sub(before.1);
         left
     }
 
@@ -371,7 +376,9 @@ impl Scout<'_> {
             round.dedup();
             round.retain(|&n| room[n as usize] > room[was as usize]);
             round.sort_by_key(|&n| Reverse(room[n as usize]));
-            let better = round.into_iter().take(6).find(|&n| {
+            // (Never on top of another.)
+            let alone = |n: u32| net.round(self.spots[n as usize].foot.at, self.body.wide).iter().all(|o| o.1 as usize == i);
+            let better = round.into_iter().filter(|&n| alone(n)).take(6).find(|&n| {
                 let foot = self.spots[n as usize].foot;
                 of[i].iter().all(|&k| {
                     let (a, b, how) = net.links[k];

@@ -8,9 +8,9 @@ use fio_editor::gizmo::Camera;
 use fio_app::view2d::View2D;
 use fio_editor::ViewKind;
 use fio_math::DVec3;
-use fio_nav::{LinkKind, Tone, P3};
+use fio_nav::{turn, Foot, LinkKind, Tone, P3};
 
-use crate::nav_ui::{Drag, Line, Net, Pick, Shape as Look, Tool, NOTE, OFFER, PORTAL, TROUBLE};
+use crate::nav_ui::{Drag, GRAVITY, Line, Net, Pick, Shape as Look, Tool, NOTE, OFFER, PORTAL, TROUBLE};
 use crate::sheet2d::{cut, head};
 use crate::App;
 
@@ -24,8 +24,6 @@ const NODE_PX: [f32; 2] = [4.5, 46.0];
 /// A link there.
 const WIDE: f64 = 5.0;
 const WIDE_PX: [f32; 2] = [2.0, 12.0];
-/// Lifted off the floor by this.
-const LIFT: f64 = 2.0;
 /// How much is left of what is behind a wall.
 const BEHIND: f32 = 0.22;
 
@@ -106,8 +104,9 @@ impl Space {
         }
     }
 
-    /// The outline of a node of `r` times the usual size, on the floor.
-    fn outline(&self, p: P3, look: Look, r: f32) -> Vec<Pos2> {
+    /// The outline of a node of `r` times the usual size, flat on what they
+    /// stand on there who are `up` ([`turn::UPS`]).
+    fn outline(&self, Foot { at: p, up }: Foot, look: Look, r: f32) -> Vec<Pos2> {
         let (n, turn) = match look {
             Look::Round => (20, 0.0),
             Look::Diamond => (4, 0.0),
@@ -125,14 +124,15 @@ impl Space {
                 let s = self.scale(p);
                 let radius = (NODE * s).clamp(f64::from(NODE_PX[0]), f64::from(NODE_PX[1])) / s * f64::from(r);
                 // Never quite edge on.
-                let to = (dv(p) - cam.pos).normalize_or_zero();
+                let own = turn::local(up, p);
+                let to = dv(turn::local(up, (dv(p) - cam.pos).normalize_or_zero().to_array()));
                 let lean = (0.3 - to.y.abs()).max(0.0);
                 (0..n)
                     .filter_map(|i| {
                         let a = f64::from(angle(i));
                         let (x, z) = (a.cos() * radius, a.sin() * radius);
                         let away = x * to.x + z * to.z;
-                        self.at([p[0] + x, p[1] + LIFT + away * lean, p[2] + z])
+                        self.at(turn::world(up, [own[0] + x, own[1] + away * lean, own[2] + z]))
                     })
                     .collect()
             }
@@ -153,8 +153,6 @@ fn faded(c: Color32, a: f32) -> Color32 {
 impl Sheet<'_> {
     /// A link: thicker where it is nearer. `seen`: how plain each end is.
     fn way(&self, a: P3, b: P3, c: Color32, by: f32, dash: Option<[f32; 2]>, seen: [f32; 2]) {
-        let up = if self.space.is_3d() { LIFT } else { 0.0 };
-        let (a, b) = ([a[0], a[1] + up, a[2]], [b[0], b[1] + up, b[2]]);
         let Some([(pa, wa), (pb, wb)]) = self.space.ends(a, b) else { return };
         let r = self.space.rect();
         let Some([qa, qb]) = cut(pa, pb, r.expand(20.0)) else { return };
@@ -187,14 +185,14 @@ impl Sheet<'_> {
         }
     }
 
-    fn dot(&self, at: P3, look: Look, r: f32, fill: Color32, pen: Stroke) {
+    fn dot(&self, at: Foot, look: Look, r: f32, fill: Color32, pen: Stroke) {
         let points = self.space.outline(at, look, r);
         if points.len() > 2 && points.iter().any(|p| self.space.rect().expand(30.0).contains(*p)) {
             self.p.add(Shape::convex_polygon(points, fill, pen));
         }
     }
 
-    fn dashed_dot(&self, at: P3, r: f32, c: Color32) {
+    fn dashed_dot(&self, at: Foot, r: f32, c: Color32) {
         let mut points = self.space.outline(at, Look::Round, r);
         if let Some(first) = points.first().copied() {
             points.push(first);
@@ -318,7 +316,7 @@ pub(crate) fn draw_recorded(p: &Painter, space: Space, net: &Net, hidden: &std::
     }
     for (i, d) in net.dots.iter().enumerate().filter(|(i, _)| seen(*i) > 0.0) {
         let new = told.is_some_and(|t| t.nodes.contains(&net.dots[i].id));
-        s.dot(d.pos, net.shape, 1.0, faded(net.colour, 0.85), if new { Stroke::new(3.0, OFFER) } else { Stroke::new(1.5, DARK) });
+        s.dot(d.foot(), net.shape, 1.0, faded(net.colour, 0.85), if new { Stroke::new(3.0, OFFER) } else { Stroke::new(1.5, DARK) });
     }
 }
 
@@ -339,7 +337,7 @@ pub(crate) fn draw_shown<'a>(p: &Painter, space: Space, nets: &[&Net], hidden: &
             }
         }
         for (i, d) in net.dots.iter().enumerate() {
-            s.dot(d.pos, net.shape, 1.0, faded(net.colour, if d.on { 0.95 } else { 0.35 } * see(i)), Stroke::new(1.5, faded(DARK, see(i))));
+            s.dot(d.foot(), net.shape, 1.0, faded(net.colour, if d.on { 0.95 } else { 0.35 } * see(i)), Stroke::new(1.5, faded(DARK, see(i))));
         }
     }
     for corners in portals {
@@ -373,7 +371,7 @@ impl App {
         let stale: Vec<(String, P3)> = (dots)
             .filter(|d| nav.unseen.get(&d.id).is_none_or(|(_, at)| *at != eye))
             .filter(|d| space.at(d.pos).is_some_and(|p| rect.contains(p)))
-            .map(|d| (d.id.clone(), d.pos))
+            .map(|d| (d.id.clone(), turn::above(d.up, d.pos, 4.0)))
             .collect();
         if stale.len() > EACH {
             ctx.request_repaint();
@@ -385,7 +383,7 @@ impl App {
         }
         let o = DVec3::new(f64::from(eye[0]), f64::from(eye[1]), f64::from(eye[2]));
         for (id, pos) in stale.iter().cycle().skip(from).take(stale.len().min(EACH)) {
-            let to = DVec3::new(pos[0], pos[1] + 4.0, pos[2]) - o;
+            let to = dv(*pos) - o;
             let far = to.length();
             let hit = self.surface_at(o, to / far.max(1e-6));
             let hidden = hit.is_some_and(|(p, _)| (p - o).length() < far - 10.0);
@@ -397,10 +395,11 @@ impl App {
     /// Everything of navigation in one view.
     pub(crate) fn nav_draw(&mut self, painter: &Painter, space: Space) {
         let s = Sheet { space, p: painter };
-        let nav = &self.ui.nav;
         if !space.is_3d() {
             painter.rect_filled(space.rect(), 0.0, DIM);
         }
+        self.nav_draw_gravity(&s);
+        let nav = &self.ui.nav;
         let plain = |net: &Net, i: usize| match space {
             Space::Deep { .. } if nav.unseen.get(&net.dots[i].id).is_some_and(|u| u.0) => BEHIND,
             _ => 1.0,
@@ -443,15 +442,19 @@ impl App {
                 let see = plain(net, i);
                 let fill = faded(net.colour, if d.on { 0.95 } else { 0.35 } * see);
                 if chosen(Pick::Dot(d.id.clone())) {
-                    s.dot(d.pos, net.shape, 1.4, Color32::WHITE, Stroke::new(2.0, net.colour));
+                    s.dot(d.foot(), net.shape, 1.4, Color32::WHITE, Stroke::new(2.0, net.colour));
+                } else if d.held {
+                    s.dot(d.foot(), net.shape, 1.0, fill, Stroke::new(1.5, faded(DARK, see)));
                 } else {
-                    s.dot(d.pos, net.shape, 1.0, fill, Stroke::new(1.5, faded(DARK, see)));
+                    // It waits for gravity to turn.
+                    s.dot(d.foot(), net.shape, 1.0, faded(net.colour, 0.2 * see), Stroke::NONE);
+                    s.dashed_dot(d.foot(), 1.15, faded(GRAVITY, see));
                 }
             }
             // A chosen link's ends, and its middle to bend it by.
             for l in net.lines.iter().filter(|l| chosen(Pick::Line(l.id.clone()))) {
                 let (a, b) = net.ends(l);
-                for p in [a, b] {
+                for p in [l.a, l.b].map(|i| net.dots[i].foot()) {
                     s.dot(p, net.shape, 1.4, net.colour, Stroke::new(1.5, Color32::WHITE));
                 }
                 if l.kind != LinkKind::Portal {
@@ -467,7 +470,7 @@ impl App {
         if let (Some(was), Some(net)) = (moved, edited) {
             for (i, (id, from)) in was.iter().enumerate() {
                 let Some(d) = net.dot(id) else { continue };
-                s.dashed_dot(*from, 1.0, Color32::WHITE);
+                s.dashed_dot(Foot { at: *from, up: d.up }, 1.0, Color32::WHITE);
                 if let (Some(a), Some(b)) = (space.at(*from), space.at(d.pos)) {
                     painter.extend(Shape::dashed_line(&[a, b], Stroke::new(1.5, Color32::WHITE), 3.0, 3.0));
                 }
@@ -484,8 +487,9 @@ impl App {
             if let Some(d) = net.dot(from) {
                 s.way(d.pos, *to, Color32::WHITE, if space.is_3d() { 0.5 } else { 1.2 }, Some([8.0, 6.0]), [1.0; 2]);
                 let r = if over.is_some() { 1.5 } else { 1.0 };
-                s.dot(*to, net.shape, r, faded(net.colour, 0.35), Stroke::NONE);
-                s.dashed_dot(*to, r * 1.15, Color32::WHITE);
+                let there = net.foot_at(*to);
+                s.dot(there, net.shape, r, faded(net.colour, 0.35), Stroke::NONE);
+                s.dashed_dot(there, r * 1.15, Color32::WHITE);
             }
         }
         if let Some(h) = nav.hold.as_ref().filter(|h| matches!(h.drag, Drag::Box { .. })) {
@@ -499,7 +503,103 @@ impl App {
             }
         }
         self.nav_draw_route(&s);
+        self.nav_draw_scout(&s);
         self.nav_draw_told(&s);
+    }
+
+    /// Which way up somebody is at a place: as at the dot there.
+    fn nav_foot_at(&self, at: P3) -> Foot {
+        self.ui.nav.net().map_or(at.into(), |n| n.foot_at(at))
+    }
+
+    /// The gravity volumes: the side that is the floor in each, an arrow the
+    /// way it pulls, and a fainter one each way that a wire may turn it.
+    fn nav_draw_gravity(&self, s: &Sheet) {
+        let nav = &self.ui.nav;
+        let Some(scene) = nav.scene_now().filter(|_| nav.volumes) else { return };
+        for t in scene.turnings() {
+            let up = nav.gravity.iter().find(|g| g.0 == t.id).map_or(t.up(), |g| g.1);
+            let size = [0, 1, 2].map(|k| t.hi[k] - t.lo[k]);
+            let middle = mid(t.lo, t.hi);
+            // Its floor, in the frame of whoever stands on it.
+            let (a, b) = (turn::local(up, t.lo), turn::local(up, t.hi));
+            let low = a[1].min(b[1]);
+            let floor = [[a[0], a[2]], [b[0], a[2]], [b[0], b[2]], [a[0], b[2]]].map(|c| turn::world(up, [c[0], low, c[1]]));
+            if let Some(points) = floor.iter().map(|p| s.space.at(*p)).collect::<Option<Vec<_>>>() {
+                let edge = points.iter().chain(points.first()).copied().collect();
+                s.p.add(Shape::convex_polygon(hull(points), faded(GRAVITY, 0.08), Stroke::NONE));
+                s.p.add(Shape::line(edge, Stroke::new(1.5, faded(GRAVITY, 0.8))));
+            }
+            for (i, &way) in [up].iter().chain(t.ups.iter().filter(|u| **u != up)).enumerate() {
+                let down = turn::UPS[usize::from(way)].map(|v| 0.0 - v);
+                let deep: f64 = (0..3).map(|k| size[k] * down[k].abs()).sum();
+                let long = (deep * 0.3).clamp(24.0, 160.0);
+                let tip = [0, 1, 2].map(|k| middle[k] + down[k] * long);
+                let c = faded(GRAVITY, if i == 0 { 1.0 } else { 0.4 });
+                let (Some(p), Some(q)) = (s.space.at(middle), s.space.at(tip)) else { continue };
+                if (q - p).length() < 5.0 {
+                    // Straight at the one who looks, or away: a point or a cross.
+                    let r = if i == 0 { 7.0 } else { 11.0 };
+                    s.p.circle_stroke(p, r, Stroke::new(2.0, c));
+                    let kind = match s.space {
+                        Space::Flat { kind, .. } => kind,
+                        Space::Deep { .. } => continue,
+                    };
+                    let away = if kind == ViewKind::Top { way == 0 } else { way % 2 == 0 };
+                    if away {
+                        for d in [vec2(4.0, 4.0), vec2(4.0, -4.0)] {
+                            s.p.line_segment([p - d, p + d], Stroke::new(1.5, c));
+                        }
+                    } else {
+                        s.p.circle_filled(p, 2.5, c);
+                    }
+                    continue;
+                }
+                let d = (q - p).normalized();
+                s.p.line_segment([p, q], Stroke::new(if i == 0 { 3.0 } else { 2.0 }, c));
+                let mut out = Vec::new();
+                head(&mut out, q, d, 12.0, c);
+                s.p.extend(out);
+            }
+            if let Some(p) = s.space.at(middle).filter(|p| s.space.rect().contains(*p)) {
+                let word = crate::nav_edit::pull_word(up).to_lowercase();
+                let mut say = format!("{} pulls {word}", t.name);
+                if t.ups.len() > 1 {
+                    say += ", can turn";
+                }
+                let f = egui::FontId::proportional(11.0);
+                let g = s.p.layout_no_wrap(say, f, GRAVITY);
+                let r = Rect::from_min_size(p + vec2(14.0, -g.size().y * 0.5), g.size());
+                s.p.rect_filled(r.expand2(vec2(4.0, 2.0)), 3.0, faded(DARK, 0.7));
+                s.p.galley(r.min, g, GRAVITY);
+            }
+        }
+    }
+
+    /// The scout on its way, and where it has been.
+    fn nav_draw_scout(&self, s: &Sheet) {
+        let Some(walk) = &self.ui.nav.scout else { return };
+        let c = walk.colour;
+        let (trail, all) = (walk.trail(), walk.seen());
+        // (As many as can be told apart, spread over all there is.)
+        for f in all.iter().step_by(all.len() / 1500 + 1) {
+            if let Some(p) = s.space.at(f.at).filter(|p| s.space.rect().contains(*p)) {
+                s.p.circle_filled(p, 1.5, faded(c, 0.55));
+            }
+        }
+        for (i, w) in trail.windows(2).enumerate() {
+            let see = (i + 1) as f32 / trail.len() as f32;
+            if fio_nav::distance(w[0].at, w[1].at) < 200.0 {
+                s.way(w[0].at, w[1].at, faded(c, see), if s.space.is_3d() { 0.8 } else { 1.0 }, None, [1.0; 2]);
+            }
+        }
+        if let Some(&here) = trail.last() {
+            s.dot(here, Look::Round, 1.8, c, Stroke::new(2.0, Color32::WHITE));
+            if let Some(p) = s.space.at(turn::above(here.up, here.at, 64.0)) {
+                s.p.circle(p, 13.0, faded(DARK, 0.85), Stroke::new(1.5, c));
+                crate::nav_bar::icon(s.p, p, crate::nav_bar::Icon::Feet, Color32::WHITE);
+            }
+        }
     }
 
     /// 0: the 3D view, else 1 and the 2D view's place.
@@ -582,12 +682,12 @@ impl App {
             s.face(&corners, c, 2.5);
         }
         if t.tone == Tone::Trouble || (t.object.is_empty() && t.gap.is_none()) {
-            s.dot(t.at, Look::Round, 2.4, faded(c, 0.35), Stroke::new(2.0, c));
+            s.dot(self.nav_foot_at(t.at), Look::Round, 2.4, faded(c, 0.35), Stroke::new(2.0, c));
         }
         // The nodes it would join.
         if let Some((a, b)) = t.line {
             for p in [a, b] {
-                s.dashed_dot(p, 1.5, Color32::WHITE);
+                s.dashed_dot(self.nav_foot_at(p), 1.5, Color32::WHITE);
             }
         }
     }
@@ -653,8 +753,12 @@ pub(crate) fn middle_under(net: &Net, line: &str, space: &Space, at: Pos2) -> bo
 }
 
 /// The tip shown with a tool in hand.
-pub(crate) fn tip(tool: Tool, path: bool, ends: usize) -> Option<(&'static str, &'static str)> {
+///
+/// `volumes`: the map has gravity volumes.
+pub(crate) fn tip(tool: Tool, path: bool, ends: usize, volumes: bool) -> Option<(&'static str, &'static str)> {
     match (tool, path) {
+        (Tool::AddNode, false) if volumes => Some(("Add node:", "press on the floor; in a gravity volume that is the side its arrow points to, be it a wall or the ceiling. On a link, the node goes into it.")),
+        (Tool::TestRoute, _) if volumes && ends == 0 => Some(("Test route:", "press where it starts. Gravity in the bar has the volumes turned or not.")),
         (Tool::AddLink, false) => Some(("Add link:", "drag from a node. Let go on empty floor to make a new node there.")),
         (Tool::AddLink, true) => Some(("Add link:", "drag from a stop to the one it leads to. Let go on empty floor to make a new stop there.")),
         (Tool::AddNode, false) => Some(("Add node:", "press on the floor. On a link, the node goes into it.")),

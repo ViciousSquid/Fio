@@ -608,6 +608,15 @@ pub fn is_dice(e: &Map) -> bool {
     kind_of(e) == "image" && picture.is_some_and(|p| p.trim() == DICE)
 }
 
+/// The picture of an image that is the times of the last frames (Rust only):
+/// drawn over the GUI on a player's screen; a dark box anywhere else.
+pub const GRAPH: &str = "@graph";
+
+pub fn is_graph(e: &Map) -> bool {
+    let picture = e.get("image").and_then(Value::as_str);
+    kind_of(e) == "image" && picture.is_some_and(|p| p.trim() == GRAPH)
+}
+
 /// Whom a button shows, if a character: a picture to choose by (Rust only),
 /// as those in Settings > Appearance are.
 pub fn character_of(e: &Map) -> Option<&str> {

@@ -47,6 +47,10 @@ pub enum Kind {
     Same,
     /// A part that cannot be reached.
     Apart,
+    /// Gravity holds nobody at these nodes, now or later.
+    Turned,
+    /// A gravity volume can turn, and has no nodes for that.
+    Unturned,
     /// Of a patrol: a leg is blocked, a stop is off the floor, nobody walks
     /// it.
     Leg,
@@ -88,6 +92,8 @@ pub enum Fix {
         to: P3,
     },
     Repair(Vec<(String, Mend)>),
+    /// Put these nodes on what is the floor now.
+    Turn(Vec<(String, Foot)>),
     /// Have these links say the key they need.
     Mark {
         links: Vec<String>,
@@ -213,6 +219,60 @@ pub fn suggest(
     let ignored: HashSet<&str> = nav.ignored.iter().map(String::as_str).collect();
     out.retain(|s| !ignored.contains(s.key.as_str()));
     out
+}
+
+/// Do what is suggested for the nodes `made` just now by itself: link those
+/// that see each other, and merge those that do the same job. The user's own
+/// stay as they are.
+pub fn tidy(mesh: &mut Mesh, scene: &Scene, made: &HashSet<String>, ids: &mut dyn UuidSource) {
+    // (A merge may make room for a link, and that is all.)
+    for _ in 0..3 {
+        let mut all = Vec::new();
+        of_mesh(mesh, scene, &[], &mut all);
+        let mut any = false;
+        for s in all {
+            match s.fix {
+                Fix::Merge { keep, gone } => {
+                    let of = |mesh: &Mesh, n: &str| {
+                        mesh.links
+                            .iter()
+                            .filter(|l| l.a == n || l.b == n)
+                            .map(|l| l.id.clone())
+                            .collect::<Vec<_>>()
+                    };
+                    for (keep, gone) in [(&keep, &gone), (&gone, &keep)] {
+                        if !made.contains(gone) {
+                            continue;
+                        }
+                        let (mut new, theirs) = (mesh.clone(), of(mesh, gone));
+                        let works = new.merge(keep, gone)
+                            && theirs
+                                .iter()
+                                .filter_map(|id| new.link(id))
+                                .all(|l| scene.link_works(&new, l));
+                        if works {
+                            (*mesh, any) = (new, true);
+                            break;
+                        }
+                    }
+                }
+                Fix::Link(link) if made.contains(&link.a) || made.contains(&link.b) => {
+                    if mesh.link_between(&link.a, &link.b).is_none() {
+                        if let Some(id) = mesh.add_link(&link.a, &link.b, ids) {
+                            if let Some(l) = mesh.link_mut(&id) {
+                                *l = Link { id, ..link };
+                            }
+                            any = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !any {
+            break;
+        }
+    }
 }
 
 fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Suggestion>) {
@@ -454,11 +514,15 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
         }
     }
 
+    turned(mesh, scene, &blank, out);
+
     // ---- parts that cannot be reached, those offered a link left out ----
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..mesh.nodes.len() {
         groups.entry(parts.root(i)).or_default().push(i);
     }
+    // (Those that wait for gravity to turn: it is what brings one there.)
+    groups.retain(|_, g| !g.iter().all(|&i| scene.waits(mesh, &mesh.nodes[i])));
     let biggest = groups
         .iter()
         .max_by_key(|(root, g)| (g.len(), std::cmp::Reverse(**root)))
@@ -487,6 +551,79 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
                 Kind::Apart,
                 Tone::Trouble,
                 mesh.nodes[nodes[0]].pos,
+            )
+        });
+    }
+}
+
+/// Nodes that were put on what is no longer the floor, by the volume.
+fn turned(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) {
+    let mut found: BTreeMap<&str, (P3, Vec<&crate::Node>)> = BTreeMap::new();
+    for n in &mesh.nodes {
+        if !scene.holds(mesh, n) && !scene.waits(mesh, n) {
+            let at = n.foot().middle(mesh.tall);
+            let here = scene.turning(at).map_or(n.volume.as_str(), |t| t.id.as_str());
+            found.entry(here).or_insert((at, Vec::new())).1.push(n);
+        }
+    }
+    // A volume that turns, with nodes for some of its ways only.
+    for t in scene.turnings().iter().filter(|t| t.ups.len() > 1) {
+        let own: Vec<&Node> = mesh.nodes.iter().filter(|n| n.volume == t.id).collect();
+        // (From its nodes, and from all over it: those may stand at its edge.)
+        let part = |k: usize, of: f64| t.lo[k] + (t.hi[k] - t.lo[k]) * of;
+        let all = [0.5, 0.25, 0.75];
+        let spread = all.iter().flat_map(|&x| all.iter().map(move |&z| (x, z)));
+        let within: Vec<Foot> = spread
+            .map(|(x, z)| [part(0, x), part(1, 0.5) - mesh.tall * 0.5, part(2, z)].into())
+            .collect();
+        let lands = |up: u8| {
+            let from = own.iter().map(|n| n.foot()).chain(within.iter().copied());
+            from.filter_map(|f| scene.turned(mesh, f, up)).next()
+        };
+        let not: Vec<(u8, Foot)> = (t.ups.iter())
+            .filter(|&&up| !own.is_empty() && own.iter().all(|n| n.up != up))
+            .filter_map(|&up| Some((up, lands(up)?)))
+            .collect();
+        let Some(&(_, there)) = not.first() else { continue };
+        let ways: Vec<&str> = not.iter().map(|n| turn::gravity_name(n.0)).collect();
+        out.push(Suggestion {
+            title: format!("{} has no nodes for when it pulls {}.", t.name, ways.join(" or ")),
+            short: format!("No nodes for when this pulls {}.", ways.join(" or ")),
+            detail: "A wire can turn this gravity volume, and what is the floor then has no nodes. Send a Scout, or choose that gravity in the bar and add them.".into(),
+            object: t.id.clone(),
+            ..blank(format!("unturned:{}:{}", t.id, ways.join(",")), Kind::Unturned, Tone::Offer, there.at)
+        });
+    }
+    for (volume, (at, nodes)) in found {
+        let now = scene.turning(at);
+        let up = scene.pull_at(at);
+        let to: Vec<(String, Foot)> = (nodes.iter())
+            .filter_map(|n| Some((n.id.clone(), scene.turned(mesh, n.foot(), up)?)))
+            .filter(|(id, to)| mesh.node(id).is_some_and(|n| n.foot() != *to))
+            .collect();
+        let many = match nodes.len() {
+            1 => "This node is".to_string(),
+            n => format!("These {n} nodes are"),
+        };
+        let name = now.map_or("", |t| t.name.as_str());
+        let what = match (now, turn::gravity_name(up)) {
+            (None, _) => "The gravity volume that was here is gone".to_string(),
+            (Some(_), way) if to.is_empty() => format!("{name} pulls {way}, and holds nobody here"),
+            (Some(_), way) => format!("{name} pulls {way} now, and no wire turns it back"),
+        };
+        out.push(Suggestion {
+            title: format!("{many} not on the floor any more."),
+            short: "Not on the floor any more.".into(),
+            detail: format!("{what}. Monsters pass over nodes that gravity does not hold them at."),
+            button: if to.is_empty() { "" } else { "Turn over" },
+            object: now.map_or(String::new(), |t| t.id.clone()),
+            nodes: nodes.iter().map(|n| n.id.clone()).collect(),
+            fix: if to.is_empty() { Fix::None } else { Fix::Turn(to) },
+            ..blank(
+                format!("turned:{volume}:{}", turn::gravity_name(nodes[0].up)),
+                Kind::Turned,
+                Tone::Trouble,
+                nodes[0].pos,
             )
         });
     }
@@ -978,6 +1115,15 @@ pub fn apply(nav: &mut Navigation, suggestion: &Suggestion, ids: &mut dyn UuidSo
             true
         }
         Fix::MoveNode { node, to } => mesh.node_mut(node).map(|n| n.pos = *to).is_some(),
+        Fix::Turn(nodes) => {
+            let mut any = false;
+            for (id, foot) in nodes {
+                if let Some(n) = mesh.node_mut(id) {
+                    (n.pos, n.up, any) = (foot.at, foot.up, true);
+                }
+            }
+            any
+        }
         Fix::Repair(mends) => {
             let mut any = false;
             for (id, mend) in mends {

@@ -1,12 +1,12 @@
 //! Navigation's bar over the 3D view: Record, the tools, the meshes and the
 //! suggestions in turn; and the notes beside what they are about.
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
+use egui::{pos2, vec2, Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use fio_editor::paths::PathKind;
 use fio_nav::Tone;
 
 use crate::nav_draw::{tip, tone, Space};
-use crate::nav_ui::{rgb, On, Record, Shape as Mark, Tool, OFFER, PORTAL};
+use crate::nav_ui::{rgb, GRAVITY, On, Record, Shape as Mark, Tool, OFFER, PORTAL};
 use crate::{qt, App};
 
 const GROUND: Color32 = Color32::from_rgb(0x1B, 0x21, 0x2B);
@@ -26,6 +26,8 @@ pub(crate) const HEIGHT: f32 = TOP + UNDER;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Icon {
     Record,
+    Feet,
+    Gravity,
     Select,
     Node,
     Link,
@@ -45,6 +47,24 @@ pub(crate) fn icon(p: &Painter, c: Pos2, what: Icon, ink: Color32) {
     match what {
         Icon::Record => {
             p.circle_filled(c, 6.0, Color32::from_rgb(0xFF, 0x3B, 0x30));
+        }
+        Icon::Feet => {
+            // Two prints of shoes, one ahead of the other: sole and heel.
+            let oval = |x: f32, y: f32, w: f32, h: f32, lean: f32| {
+                let turn = egui::emath::Rot2::from_angle(lean);
+                let round = (0..14).map(|i| Vec2::angled(i as f32 / 14.0 * std::f32::consts::TAU));
+                p.add(Shape::convex_polygon(round.map(|v| at(x, y) + turn * vec2(v.x * w, v.y * h)).collect(), ink, Stroke::NONE));
+            };
+            for (x, y, lean) in [(5.0, 7.6, -0.14), (13.0, 4.6, 0.14)] {
+                oval(x, y, 2.6, 4.0, lean);
+                oval(x - lean * 6.5, y + 6.6, 1.9, 1.7, lean);
+            }
+        }
+        Icon::Gravity => {
+            // Something falling to a floor.
+            line(&[(2.5, 15.5), (15.5, 15.5)]);
+            line(&[(9.0, 2.0), (9.0, 11.5)]);
+            line(&[(5.0, 8.0), (9.0, 12.0), (13.0, 8.0)]);
         }
         Icon::Select => {
             // (Two convex parts: the head and the tail.)
@@ -223,9 +243,11 @@ impl App {
             ink: Color32::WHITE,
             ..Default::default()
         };
+        let scouts = if self.ui.nav.scout.is_some() { "Stop scout" } else { "Scout" };
         let all = |words: bool| {
             let tools: f32 = rows.iter().map(|t| button(words, t.0, t.1, false).wide(ui) + 6.0).sum();
-            button(words, Icon::Record, "Record", false).wide(ui) + 21.0 + tools
+            let first = button(words, Icon::Record, "Record", false).wide(ui) + button(words, Icon::Feet, scouts, false).wide(ui);
+            first + 27.0 + tools
         };
         let words = r.min.x + all(true) < cr.min.x;
         let mut row = Along { x: r.min.x + 8.0, y: r.center().y };
@@ -240,6 +262,9 @@ impl App {
             };
             self.nav_record(what);
         }
+        let busy = self.ui.nav.scout.is_some();
+        let resp = row.put(ui, Button { ink: qt::p().text, ..button(words, Icon::Feet, scouts, busy) }, nid("scout"));
+        self.nav_scout_button(resp);
         row.line(ui);
         for (i, text, sets, say) in rows {
             let resp = row.put(ui, button(words, i, text, sets == Some(tool)), nid(text));
@@ -343,6 +368,50 @@ impl App {
             }
             qt::menu_strip(ui, qt::MENU_STRIP);
         });
+        if self.ui.nav.volumes {
+            self.nav_gravity_button(ui, &mut row, room);
+        }
+    }
+
+    /// How the views show the gravity volumes: as the map starts, or once a
+    /// wire has turned them.
+    fn nav_gravity_button(&mut self, ui: &mut Ui, row: &mut Along, room: f32) {
+        let scene = self.nav_scene();
+        let turned = self.ui.nav.gravity.clone();
+        let text = if turned.is_empty() { "Gravity" } else { "Gravity: turned" };
+        let b = Button { icon: Some(Icon::Gravity), text, ink: GRAVITY, high: 26.0, on: true, ..Default::default() };
+        let b = if row.x + b.wide(ui) > room { Button { text: "", on: false, ..b } } else { b };
+        let resp = row.put(ui, b, nid("gravity"));
+        #[cfg(test)]
+        self.ui.nav.places.insert("gravity".into(), resp.rect);
+        let mut pick = None;
+        egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            qt::menu(ui);
+            ui.set_width(230.0);
+            for t in scene.turnings() {
+                let now = turned.iter().find(|g| g.0 == t.id).map_or(t.up(), |g| g.1);
+                ui.label(egui::RichText::new(&t.name).color(GRAVITY));
+                for &up in &t.ups {
+                    let word = crate::nav_edit::pull_word(up);
+                    let say = match (up == t.up(), t.ups.len()) {
+                        (_, 1) => format!("{word}, always"),
+                        (true, _) => format!("{word}, as the map starts"),
+                        _ => format!("{word}, once a wire turns it"),
+                    };
+                    let resp = ui.selectable_label(now == up, say);
+                    #[cfg(test)]
+                    self.ui.nav.places.insert(format!("gravity {word}"), resp.rect);
+                    if resp.clicked() {
+                        pick = Some((t.id.clone(), up));
+                    }
+                }
+            }
+            qt::menu_strip(ui, qt::MENU_STRIP);
+        });
+        resp.on_hover_text("Show the map with a gravity volume turned: nodes that hold nobody then are drawn dashed, and Test route goes by it\nFor example: choose Up for a hall that a button turns over, and add the nodes on its ceiling");
+        if let Some((volume, up)) = pick {
+            self.nav_gravity(&volume, up);
+        }
     }
 
     /// The notes in the 3D view: the suggestion pointed at, the tool's tip,
@@ -367,7 +436,8 @@ impl App {
             Some(None) => Some(("Test route:", "there is no way between them. Press again to try another.")),
             // (Select's makes way for a suggestion's note, and for what is chosen.)
             _ if nav.tool == Tool::Select && (!nav.picked.is_empty() || self.nav_told().is_some()) => None,
-            _ => tip(nav.tool, path, nav.ends.len()),
+            _ if nav.scout.is_some() => Some(("Scout:", "it goes wherever its body fits. Stop scout keeps what it has found.")),
+            _ => tip(nav.tool, path, nav.ends.len(), nav.volumes),
         };
         if let Some((lead, say)) = tool {
             self.nav_tip(ui, clear, lead, say);

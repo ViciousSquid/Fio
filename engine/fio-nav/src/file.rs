@@ -104,7 +104,7 @@ mod tests {
         let link = mesh.add_link(&a, &b, &mut ids).unwrap();
         *mesh.link_mut(&link).unwrap() =
             Link { id: link.clone(), a: b.clone(), b: a, one_way: true, kind: LinkKind::Door, on: false, needs: "red_key".into(), object: "00000000-0000-4000-8000-0000000000aa".into(), heat: 3 };
-        *mesh.node_mut(&b).unwrap() = Node { id: b.clone(), name: "bridge".into(), pos: [0.1, 0.0, 9.0], on: false, up: 1 };
+        *mesh.node_mut(&b).unwrap() = Node { id: b.clone(), name: "bridge".into(), pos: [0.1, 0.0, 9.0], on: false, up: 1, volume: "0a1b2c3d-0000-4000-8000-00000000000a".into() };
         let file = save(&root, "maps/a.json", &nav).unwrap();
         assert_eq!(file, root.join("navigation/a.json"));
         assert_eq!(load(&root, "maps/a.json"), Ok(Some(nav)));
@@ -126,6 +126,17 @@ mod tests {
         assert_eq!(load(&root, &map), Ok(Some(named("mine"))));
         assert_eq!(load(&root, root.join("maps/a.json")), Ok(Some(named("fio"))));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The first mesh of a new file was once called People.
+    #[test]
+    fn the_first_mesh_is_the_humans() {
+        let root = std::env::temp_dir().join("fio_nav_humans");
+        let file = save(&root, "a", &Navigation::default()).unwrap();
+        let old = std::fs::read_to_string(&file).unwrap().replace("Humans", "People");
+        assert!(old.contains("People"));
+        std::fs::write(&file, old).unwrap();
+        assert_eq!(load(&root, "a").unwrap().unwrap().meshes[0].name, "Humans");
     }
 
     #[test]

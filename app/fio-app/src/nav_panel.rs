@@ -732,6 +732,25 @@ impl App {
                 .collect();
             dim(ui, kinds.join(", "));
         });
+        if self.ui.nav.volumes && !m.flies() {
+            let scene = self.nav_scene_shown();
+            let volume = scene.turning(n.foot().middle(m.tall));
+            let mut up = n.up;
+            value(ui, "Gravity", |ui| {
+                drop_button(ui, &crate::nav_edit::pull_word(n.up), |ui| crate::nav_edit::gravity_rows(ui, &mut up));
+                let place = volume.map_or("in no gravity volume".to_string(), |v| format!("in {}", v.name));
+                dim(ui, if scene.holds(m, n) { place } else if scene.waits(m, n) { format!("{place}, waits for it to turn") } else { format!("{place}, which holds nobody here") });
+            });
+            if up != n.up {
+                // Onto what is the floor then, if there is one.
+                match scene.turned(m, n.foot(), up) {
+                    Some(to) => {
+                        self.mesh_edit("Turn node over", 0, |m| m.node_mut(id).map(|n| (n.pos, n.up) = (to.at, to.up)));
+                    }
+                    None => self.ui.status = format!("Navigation: there is no floor for it with gravity {}", crate::nav_edit::pull_word(up).to_lowercase()),
+                }
+            }
+        }
         value(ui, "Open", |ui| {
             let mut on = n.on;
             let word = if on {

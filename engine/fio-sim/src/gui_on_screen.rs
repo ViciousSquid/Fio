@@ -205,6 +205,39 @@ pub struct ScreenGui {
     pub focus: Option<Published>,
 }
 
+impl ScreenGui {
+    /// One that is no object's of the map: the engine's own.
+    pub fn alone(
+        face: &str,
+        layout: Arc<Map>,
+        views: Arc<Vec<ElementView>>,
+        on: Option<(f64, f64, usize)>,
+    ) -> ScreenGui {
+        let carrier = ObjectRef::Brush(fio_world::Handle {
+            slot: u32::MAX,
+            gen: u32::MAX,
+        });
+        let focus = on.map(|(u, v, element)| Published {
+            carrier,
+            face: face.into(),
+            u,
+            v,
+            hit: Some((element, -1)),
+            pressed: false,
+        });
+        ScreenGui {
+            carrier,
+            face: face.into(),
+            layout,
+            views,
+            revision: 0,
+            dynamic: false,
+            boards: Vec::new(),
+            focus,
+        }
+    }
+}
+
 /// What says whether a GUI is up, for whom and over which others: read from
 /// its layout when its carrier has been written, and not before.
 #[derive(Clone, Debug, Default, PartialEq)]
