@@ -1998,20 +1998,26 @@ impl MonsterAi {
             let biting = dry && flying && aggro_monster.is_none();
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
             let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
+            let mut walks = distance_sq > stop_sq;
+            if let Some(row) = g.filter(|_| walks && (!dry || flying || place)) {
+                let off = self.gravity_unreachable(
+                    cx,
+                    row,
+                    thing_pos,
+                    target_pos,
+                    aggro_monster,
+                    target_entity,
+                );
+                // (Rust only: the map's navigation may know a way there.)
+                if off && via < 0 {
+                    let speed = MONSTER_MOVE_SPEED * f.speed;
+                    self.nav_walk(cx, thing, flying, thing_pos, target_pos, speed, delta);
+                }
+                walks = !off;
+            }
             if dry && !flying && !place {
                 self.back_off(cx, thing, thing_pos, target_pos, delta);
-            } else if distance_sq > stop_sq
-                && g.is_none_or(|row| {
-                    !self.gravity_unreachable(
-                        cx,
-                        row,
-                        thing_pos,
-                        target_pos,
-                        aggro_monster,
-                        target_entity,
-                    )
-                })
-            {
+            } else if walks {
                 let to = match g {
                     None => target_pos - thing_pos,
                     Some(row) => self.gravity_aim(row, target_pos) - thing_pos,

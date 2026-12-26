@@ -7,6 +7,7 @@
 
 use crate::doc::{Link, LinkKind, Mesh, Navigation};
 use crate::scene::Scene;
+use crate::turn::{self, Foot};
 use crate::{distance, length, mix, sub, P3};
 use fio_format::ids::UuidSource;
 use std::sync::Arc;
@@ -25,8 +26,9 @@ const STRETCH: usize = 5;
 /// Where the walker is this tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Step {
-    /// Their feet.
+    /// Their feet, and which way up they are ([`turn::UPS`]).
     pub feet: P3,
+    pub up: u8,
     pub on_ground: bool,
     /// The portal they went into this tick, by UUID (`feet` is where they
     /// came out).
@@ -67,6 +69,11 @@ enum Going {
     Portal(String),
 }
 
+/// Whether a node is on the floor `p` stands on, within a step.
+fn level(n: &crate::Node, p: Foot, step: f64) -> bool {
+    n.up == p.up && turn::rise(p.up, n.pos, p.at).abs() <= step
+}
+
 /// One recording. It holds the navigation it records into; whoever shows it
 /// takes a copy of the `Arc`.
 #[derive(Clone, Debug)]
@@ -86,7 +93,7 @@ pub struct Recorder {
     /// node there is.
     lost: bool,
     /// The last place on the ground.
-    was: Option<P3>,
+    was: Option<Foot>,
     crumbs: Vec<P3>,
     going: Going,
     left: Vec<Left>,
@@ -167,9 +174,9 @@ impl Recorder {
     }
 
     /// The node to stand for `p`: one there is near it, else a new one.
-    fn node_at(&mut self, p: P3, ids: &mut dyn UuidSource) -> (String, bool) {
+    fn node_at(&mut self, p: Foot, ids: &mut dyn UuidSource) -> (String, bool) {
         let step = self.recorded().step_up.max(8.0) + 8.0;
-        let near = self.recorded().nearest(p).filter(|(n, d)| !self.patrol && *d <= JOIN && (n.pos[1] - p[1]).abs() <= step);
+        let near = self.recorded().nearest(p.at).filter(|(n, d)| !self.patrol && *d <= JOIN && level(n, p, step));
         match near.map(|(n, _)| n.id.clone()) {
             Some(id) => (id, false),
             None => (self.mesh_mut().add_node(p, ids), true),
@@ -177,7 +184,7 @@ impl Recorder {
     }
 
     /// Go on to the node for `p`, linked from the last one.
-    fn go_to(&mut self, p: P3, kind: LinkKind, object: &str, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
+    fn go_to(&mut self, p: Foot, kind: LinkKind, object: &str, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
         let before = self.last.clone();
         let (node, new) = self.node_at(p, ids);
         self.go_on(before, node, new, kind, object, scene, ids);
@@ -204,6 +211,8 @@ impl Recorder {
                     }
                 }
                 made = id;
+            } else {
+                self.came_back(from, &node);
             }
             if !new && !made.is_empty() {
                 let text = if joined { "Joined to an earlier node: the loop is closed" } else { "Joined to an earlier node" };
@@ -215,6 +224,19 @@ impl Recorder {
         }
         self.last = Some(node);
         self.crumbs.clear();
+    }
+
+    /// The way between floors of other gravity is one way only, until
+    /// somebody has come back by it.
+    fn came_back(&mut self, from: &str, to: &str) {
+        let turned = |m: &Mesh, l: &Link| m.feet(l).is_some_and(|(a, b)| a.up != b.up);
+        let mesh = self.recorded();
+        let back = mesh.link_between(from, to).filter(|l| l.one_way && l.kind == LinkKind::Drop && l.b == from && turned(mesh, l));
+        if let Some(id) = back.map(|l| l.id.clone()) {
+            if let Some(l) = self.mesh_mut().link_mut(&id) {
+                (l.kind, l.one_way) = (LinkKind::Walk, false);
+            }
+        }
     }
 
     /// Whether links lead from `a` to `b`, either way round.
@@ -241,10 +263,10 @@ impl Recorder {
             return false;
         }
         let had = self.left.len();
-        let at = step.feet;
+        let at = Foot { at: step.feet, up: step.up };
         if self.lost {
             self.was = step.on_ground.then_some(at);
-            let near = self.recorded().nearest(at).filter(|(_, d)| step.on_ground && *d <= JOIN).map(|(n, _)| n.id.clone());
+            let near = self.recorded().nearest(at.at).filter(|(n, d)| step.on_ground && *d <= JOIN && n.up == at.up).map(|(n, _)| n.id.clone());
             self.lost = near.is_none();
             self.last = near;
             return false;
@@ -272,6 +294,10 @@ impl Recorder {
             }
             return self.left.len() != had;
         }
+        // (On a floor of other gravity they came by falling, however short.)
+        if self.going == Going::Walking && self.was.is_some_and(|w| w.up != at.up) {
+            self.going = Going::Falling;
+        }
         match std::mem::take(&mut self.going) {
             Going::Portal(id) => {
                 self.go_to(at, LinkKind::Portal, &id, scene, ids);
@@ -290,10 +316,13 @@ impl Recorder {
     }
 
     /// Back on the ground at `at`, from `was`.
-    fn landed(&mut self, at: P3, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
+    fn landed(&mut self, at: Foot, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
         let Some(was) = self.was else { return };
+        if was.up != at.up {
+            return self.turned_over(was, at, scene, ids);
+        }
         let rise = self.recorded().step_up + 1.0;
-        let height = was[1] - at[1];
+        let height = turn::rise(at.up, was.at, at.at);
         let over = scene.is_some_and(|s| {
             let way = s.way(self.recorded(), was, at);
             !way.clear || way.drop > 0.0
@@ -328,8 +357,25 @@ impl Recorder {
         self.was = Some(at);
     }
 
+    /// Under other gravity than at `was`. They walked into it, and fell; or
+    /// it turned about them, which is no way for anybody.
+    fn turned_over(&mut self, was: Foot, at: Foot, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
+        let tall = self.recorded().tall;
+        let volume = |at: P3, up: u8| scene.and_then(|s| s.volume_at(Foot { at, up }.middle(tall)));
+        let there = volume(at.at, at.up);
+        // (The last few steps may have been in it already.)
+        let lately = |p: &P3| volume(*p, was.up) != there;
+        let walked = there.is_none() || lately(&was.at) || self.crumbs.iter().rev().take(6).any(lately);
+        self.go_to(was, LinkKind::Walk, "", scene, ids);
+        if !walked {
+            self.stop_here();
+        }
+        self.go_to(at, LinkKind::Drop, "", scene, ids);
+        self.was = Some(at);
+    }
+
     /// A tick on the ground.
-    fn walked(&mut self, at: P3, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
+    fn walked(&mut self, at: Foot, scene: Option<&Scene>, ids: &mut dyn UuidSource) {
         let Some(last) = self.last.clone() else {
             return self.go_to(at, LinkKind::Walk, "", scene, ids);
         };
@@ -339,23 +385,23 @@ impl Recorder {
         };
         // By an earlier node: join to it.
         let step = self.recorded().step_up.max(8.0) + 8.0;
-        let near = |n: &&crate::Node| n.id != last && distance(n.pos, at) <= JOIN && (n.pos[1] - at[1]).abs() <= step;
-        let join = if self.patrol { None } else { self.recorded().nodes.iter().filter(near).min_by(|a, b| distance(a.pos, at).total_cmp(&distance(b.pos, at))) };
+        let near = |n: &&crate::Node| n.id != last && distance(n.pos, at.at) <= JOIN && level(n, at, step);
+        let join = if self.patrol { None } else { self.recorded().nodes.iter().filter(near).min_by(|a, b| distance(a.pos, at.at).total_cmp(&distance(b.pos, at.at))) };
         if let Some((id, pos)) = join.map(|n| (n.id.clone(), n.pos)) {
             // Not while still by the last one, unless it is nearer.
-            if distance(pos, at) < distance(from, at) {
+            if distance(pos, at.at) < distance(from, at.at) {
                 self.turned(from, at, scene, ids);
                 let before = self.last.clone();
                 self.go_on(before, id, false, LinkKind::Walk, "", scene, ids);
                 return;
             }
         }
-        if self.crumbs.last().is_none_or(|c| distance(*c, at) >= CRUMB) {
-            self.crumbs.push(at);
+        if self.crumbs.last().is_none_or(|c| distance(*c, at.at) >= CRUMB) {
+            self.crumbs.push(at.at);
             if self.turned(from, at, scene, ids) {
                 return;
             }
-            if distance(from, at) >= FAR {
+            if distance(from, at.at) >= FAR {
                 self.go_to(at, LinkKind::Walk, "", scene, ids);
             }
         }
@@ -363,7 +409,8 @@ impl Recorder {
 
     /// Leave a node where the walk since the last one turned most, if it
     /// left the straight line to `at` by enough.
-    fn turned(&mut self, from: P3, at: P3, scene: Option<&Scene>, ids: &mut dyn UuidSource) -> bool {
+    fn turned(&mut self, from: P3, to: Foot, scene: Option<&Scene>, ids: &mut dyn UuidSource) -> bool {
+        let at = to.at;
         let mut worst: Option<(f64, usize)> = None;
         for (i, c) in self.crumbs.iter().enumerate() {
             let line = sub(at, from);
@@ -377,7 +424,7 @@ impl Recorder {
         }
         let Some((_, i)) = worst else { return false };
         let (corner, rest) = (self.crumbs[i], self.crumbs[i + 1..].to_vec());
-        self.go_to(corner, LinkKind::Walk, "", scene, ids);
+        self.go_to(Foot { at: corner, up: to.up }, LinkKind::Walk, "", scene, ids);
         self.crumbs = rest;
         true
     }
@@ -387,7 +434,7 @@ impl Recorder {
     pub fn leave_last(&mut self, ids: &mut dyn UuidSource) {
         let from = self.last.as_deref().and_then(|id| self.recorded().node(id)).map(|n| n.pos);
         if let (Some(at), Some(from)) = (self.was, from) {
-            if !self.paused && self.going == Going::Walking && distance(from, at) > JOIN {
+            if !self.paused && self.going == Going::Walking && distance(from, at.at) > JOIN {
                 self.go_to(at, LinkKind::Walk, "", None, ids);
             }
         }
@@ -398,7 +445,7 @@ impl Recorder {
         let Some(at) = self.was.filter(|_| !self.paused) else { return false };
         let had = self.left.len();
         let step = self.recorded().step_up.max(8.0) + 8.0;
-        if self.recorded().nearest(at).is_some_and(|(n, d)| d < 8.0 && (n.pos[1] - at[1]).abs() <= step) {
+        if self.recorded().nearest(at.at).is_some_and(|(n, d)| d < 8.0 && level(n, at, step)) {
             return false;
         }
         let node = self.mesh_mut().add_node(at, ids);

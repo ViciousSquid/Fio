@@ -477,6 +477,11 @@ impl GravityVolumes {
         self.by_brush.get(&brush).map(|&i| &self.volumes[i as usize])
     }
 
+    /// Its place among [`Self::volumes`].
+    pub fn place_of(&self, brush: Handle) -> Option<usize> {
+        self.index_of(brush)
+    }
+
     fn index_of(&self, brush: Handle) -> Option<usize> {
         self.by_brush.get(&brush).map(|&i| i as usize)
     }

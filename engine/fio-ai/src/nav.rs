@@ -9,6 +9,14 @@
 //!
 //! [`MonsterAi::nav`] is `None` in such a map, and nothing here runs.
 //!
+//! Under a gravity volume the floor may be a wall or a ceiling. A walker is
+//! at home on the nodes that are the right way up for it, where gravity
+//! holds it; all of its own way is worked out in its frame
+//! ([`fio_nav::turn`]), and over a change of gravity it falls to where the
+//! route goes on. Which nodes gravity holds anybody at is looked at when a
+//! volume changes ([`MonsterAi::nav_pulls`]); without volumes that pull
+//! monsters none of it is asked.
+//!
 //! Everything is worked out in the monsters' order, on one thread, and only
 //! [`LOOKS`] monsters look for their way in one tick. The routes are shared,
 //! and worked out again only when a door, mover, portal or link changes.
@@ -22,11 +30,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use fio_math::{det, Vec3};
-use fio_nav::body::{self, Block, Live, Walls};
+use fio_nav::body::{self, pull_of, Block, Live, Walls};
 use fio_nav::ride::{beside, reach, Line};
 use fio_nav::route::{joined, Gate, Graph, Hop, Keys, Search};
 use fio_nav::scene::{body_of, portal_link, portals_of, Portal};
+use fio_nav::turn::{self, flat, Foot, Pull, Turned};
 use fio_nav::{distance, LinkKind, Mesh, Navigation, StuckSpot, Users, MONSTER_KEY, NO_MESH, P3};
+use fio_physics::gravity_volumes::AFFECTS_MONSTERS;
 use fio_world::fasthash::FastMap;
 use fio_world::{Handle, ObjectRef, World};
 
@@ -200,8 +210,10 @@ enum Going {
 /// One monster's way.
 #[derive(Clone, Debug, PartialEq)]
 struct Follow {
-    /// Where it goes (feet), and the order's own place that is for.
+    /// Where it goes (feet; which way up it is there), and the order's own
+    /// place that is for.
     goal: P3,
+    goal_up: u8,
     asked: P3,
     /// Where that was at its last look.
     seen: P3,
@@ -253,6 +265,11 @@ pub struct Nav {
     /// Counts up as the gates change: for monsters that open doors, and for
     /// the others.
     versions: [u64; 2],
+    /// What each volume that pulls monsters does (`None`: it is off), when it
+    /// was last looked at; and per mesh the nodes that gravity holds nobody
+    /// at for that.
+    pulls: Option<Vec<Option<Pull>>>,
+    aloft: Vec<HashSet<u32>>,
     ready: BTreeMap<(usize, bool), Ready>,
     follows: FastMap<Handle, Follow>,
     /// Those on a mover, in the order they got on.
@@ -281,16 +298,26 @@ pub struct Nav {
 }
 
 /// The feet of one whose middle, `half` over them, is `at`.
-fn feet_of(half: f64, at: Vec3) -> P3 {
-    [at.x as f64, at.y as f64 - half, at.z as f64]
+fn feet_of(up: u8, half: f64, at: Vec3) -> P3 {
+    turn::above(up, wide(at), -half)
+}
+
+fn wide(at: Vec3) -> P3 {
+    [at.x as f64, at.y as f64, at.z as f64]
+}
+
+/// The map as it is now, with its gravity.
+fn live_of<'a>(cx: &'a Cx) -> Live<'a> {
+    let volumes = cx.host.gravity_volumes();
+    Live {
+        grid: cx.grid,
+        world: cx.world,
+        volumes: volumes.filter(|v| v.active && v.affects & AFFECTS_MONSTERS != 0),
+    }
 }
 
 fn pos_of(at: P3) -> Vec3 {
     Vec3::from_array(at.map(|v| v as f32))
-}
-
-fn flat(a: P3, b: P3) -> f64 {
-    fio_physics::num::py_hypot(a[0] - b[0], a[2] - b[2])
 }
 
 fn brush(world: &World, id: &str) -> Option<Handle> {
@@ -349,6 +376,16 @@ impl Nav {
                 .meshes
                 .iter()
                 .map(|m| vec![None; m.links.len()])
+                .collect(),
+            // (With no volume nobody stands any other way up.)
+            aloft: doc
+                .meshes
+                .iter()
+                .map(|m| {
+                    let nodes = m.nodes.iter().enumerate();
+                    let turned = nodes.filter(|(_, n)| n.up != 0 && !m.flies());
+                    turned.map(|(i, _)| i as u32).collect()
+                })
                 .collect(),
             doc,
             ..Default::default()
@@ -505,13 +542,15 @@ impl Nav {
         mover: Handle,
         lines: &mut HashMap<Handle, Line>,
     ) -> Trips {
+        let upright = |f: &(Foot, Foot)| f.0.up == 0 && f.1.up == 0;
         let (Some(view), Some(rec), Some((a, b))) = (
             cx.host.mover(cx.world, mover),
             cx.world.brushes.record(mover),
-            mesh.ends(link),
+            mesh.feet(link).filter(upright),
         ) else {
             return [None, None];
         };
+        let (a, b) = (a.at, b.at);
         let line = lines
             .entry(mover)
             .or_insert_with(|| Line::of(cx.world, rec, view.original));
@@ -584,6 +623,7 @@ impl Nav {
             &self.portals,
             &gate,
             &|i| self.needs(mesh, i),
+            &|i| !self.aloft[mesh].contains(&(i as u32)),
         )
     }
 
@@ -613,7 +653,8 @@ impl Nav {
         let i = hop.link as usize;
         let m = &self.doc.meshes[mesh];
         let link = &m.links[i];
-        let on = link.on && m.nodes[from as usize].on && m.nodes[hop.to as usize].on;
+        let node_on = |i: u32| m.nodes[i as usize].on && !self.aloft[mesh].contains(&i);
+        let on = link.on && node_on(from) && node_on(hop.to);
         if !on || self.closed.iter().any(|c| (c.0, c.1) == (mesh, hop.link)) {
             return false;
         }
@@ -652,19 +693,39 @@ impl Nav {
     }
 }
 
-/// The nodes that are got to straight from `at` (or the other way round, for
-/// `back`), nearest first; else the nearest one, if it is near.
+/// The nodes that are got to straight from `foot` (or the other way round,
+/// for `back`), nearest first; else the nearest one, if it is near. Those
+/// one stands at another way up only when there is none of them.
 fn nodes_near(
     live: &Live,
     cx: &Cx,
     graph: &Graph,
-    body: &Mesh,
+    (body, mesh): (&Mesh, &Mesh),
     who: Who<'_>,
-    at: P3,
+    foot: Foot,
     back: bool,
 ) -> Vec<(f64, u32)> {
+    let near = nodes_near_of(live, cx, graph, (body, mesh), who, foot, back, false);
+    if near.is_empty() && live.volumes.is_some() && !body.flies() {
+        return nodes_near_of(live, cx, graph, (body, mesh), who, foot, back, true);
+    }
+    near
+}
+
+#[allow(clippy::too_many_arguments)]
+fn nodes_near_of(
+    live: &Live,
+    cx: &Cx,
+    graph: &Graph,
+    (body, mesh): (&Mesh, &Mesh),
+    who: Who<'_>,
+    foot: Foot,
+    back: bool,
+    other: bool,
+) -> Vec<(f64, u32)> {
+    let at = foot.at;
     let mut all: Vec<(f64, u32)> = (0..graph.places.len())
-        .filter(|&i| graph.node_on[i])
+        .filter(|&i| graph.node_on[i] && (body.flies() || (mesh.nodes[i].up != foot.up) == other))
         .map(|i| (distance(graph.places[i], at), i as u32))
         .collect();
     let nearer = |a: &(f64, u32), b: &(f64, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
@@ -674,8 +735,8 @@ fn nodes_near(
     }
     all.sort_unstable_by(nearer);
     let clear = |i: u32| {
-        let p = graph.places[i as usize];
-        let (a, b) = if back { (p, at) } else { (at, p) };
+        let node = mesh.nodes[i as usize].foot();
+        let (a, b) = if back { (node, foot) } else { (foot, node) };
         let way = body::way(live, body, a, b, false);
         way.clear && who.passes(cx, &way.doors)
     };
@@ -688,7 +749,7 @@ fn nodes_near(
             }
         }
     }
-    if seen.is_empty() {
+    if seen.is_empty() && !other {
         seen.extend(all.first().filter(|n| n.0 <= NEAR));
     }
     seen
@@ -702,6 +763,8 @@ struct Who<'a> {
     flying: bool,
     /// Half as tall as it is.
     half: f64,
+    /// Which way up it is.
+    up: u8,
     stock: &'a Stock,
 }
 
@@ -725,16 +788,33 @@ struct Room<'a> {
     on: Option<Handle>,
     /// How far under its middle its feet are.
     half: f64,
+    /// Which way up it is.
+    up: u8,
 }
 
 impl Room<'_> {
     fn free(&self, ai: &MonsterAi, cx: &Cx, middle: Vec3, wide: f64) -> bool {
+        if let Some(row) = ai.gravity.current {
+            // (In a volume every wall is its box.)
+            if let Some(clear) = ai.gravity_mouth(cx.grid, row, self::wide(middle)) {
+                return clear;
+            }
+            let walls = Turned {
+                walls: &self.live,
+                up: self.up,
+            };
+            return self.free_of(cx, &walls, turn::local(self.up, self::wide(middle)), wide);
+        }
         let (x, y, z) = (middle.x as f64, middle.y as f64, middle.z as f64);
         if !ai.portal_sight.is_empty() {
             if let Ok(clear) = mouth_clear(&ai.portal_sight, cx.grid, [x, y, z], wide * 0.5) {
                 return clear;
             }
         }
+        self.free_of(cx, &self.live, [x, y, z], wide)
+    }
+
+    fn free_of(&self, cx: &Cx, walls: &impl Walls, [x, y, z]: P3, wide: f64) -> bool {
         let (tall, step) = (
             self.body.tall,
             if self.body.flies() {
@@ -753,7 +833,7 @@ impl Room<'_> {
             [x + around, feet[1] + tall, z + around],
         );
         if cx.grid.has_doors() {
-            self.live.each(lo, hi, &mut |b| {
+            walls.each(lo, hi, &mut |b| {
                 // (By the doorway: it may stand open.)
                 if is_door(b) {
                     if let Some(d) = cx.host.door(cx.world, self.live.handle(b)) {
@@ -764,7 +844,7 @@ impl Room<'_> {
             });
         }
         let (lo, hi) = body::box_of(feet, wide, tall, step);
-        !self.live.each(lo, hi, &mut |b| {
+        !walls.each(lo, hi, &mut |b| {
             if !b.meets(lo, hi) {
                 return false;
             }
@@ -800,7 +880,9 @@ impl MonsterAi {
         all.filter(|(h, _)| world.things.row(**h).is_some())
             .map(|(&h, f)| {
                 let at = pos32(world, h);
-                (h, f.mesh, feet_of(self.half_height(world, h), at))
+                let row = self.gravity_row_of(h).filter(|&r| !self.table.flying[r]);
+                let up = row.map_or(0, |r| self.table.g[r].axis);
+                (h, f.mesh, feet_of(up, self.half_height(world, h), at))
             })
     }
 
@@ -841,6 +923,43 @@ impl MonsterAi {
         (!nav.doc.meshes[at].nodes.is_empty()).then_some(at)
     }
 
+    /// What the volumes do, looked at again when one of them has changed:
+    /// which nodes anybody stands at.
+    fn nav_pulls(cx: &Cx, nav: &mut Nav) {
+        let live = live_of(cx);
+        let now: Option<Vec<Option<Pull>>> = live.volumes.map(|v| {
+            let all = v.volumes.iter().enumerate();
+            all.map(|(i, v)| {
+                (v.enabled && v.affects & AFFECTS_MONSTERS != 0).then(|| pull_of(v, i))
+            })
+            .collect()
+        });
+        if nav.pulls == now {
+            return;
+        }
+        nav.pulls = now;
+        for (mesh, aloft) in nav.doc.meshes.iter().zip(&mut nav.aloft) {
+            if mesh.flies() {
+                continue;
+            }
+            let nodes = mesh.nodes.iter().enumerate();
+            let held = |n: &Foot| live.pull(n.middle(mesh.tall)).holds(n.up);
+            *aloft = nodes
+                .filter(|(_, n)| !held(&n.foot()))
+                .map(|(i, _)| i as u32)
+                .collect();
+        }
+        nav.changed([true, true]);
+    }
+
+    /// Which way up a walker is that has its tick; a flyer has none.
+    fn nav_up(&self, flying: bool) -> u8 {
+        match self.gravity.current {
+            Some(row) if !flying => self.table.g[row].axis,
+            _ => 0,
+        }
+    }
+
     /// Before the monsters' tick: what the links go through, and those on
     /// movers are carried along.
     pub(crate) fn nav_tick(&mut self, cx: &mut Cx) {
@@ -863,6 +982,7 @@ impl MonsterAi {
         nav.work = WORK;
         // (The generation of a table that was never made is 0.)
         nav.look_at_gates(cx, self.portal_sight.generation);
+        Self::nav_pulls(cx, &mut nav);
         if nav.tick % 600 == 0 {
             nav.gone = 0;
             nav.follows.retain(|h, _| cx.world.things.row(*h).is_some());
@@ -951,8 +1071,8 @@ impl MonsterAi {
         delta: f64,
     ) -> Option<Went> {
         self.nav.as_ref()?;
-        if self.gravity.current.is_some() {
-            return None; // another way up: the mesh is not for it
+        if self.gravity.current.is_some_and(|row| !self.g_may_walk(row)) {
+            return None; // it drifts
         }
         let mesh = self.nav_mesh(cx.world, monster)?;
         let mut nav = self.nav.take()?;
@@ -991,20 +1111,23 @@ impl MonsterAi {
         delta: f64,
     ) -> Option<Went> {
         let (is, stock) = (self.fact(cx.world, monster), self.stock(cx.world, monster));
-        let feet = feet_of(is.sprite_height / 2.0, here);
-        let half = here.y as f64 - feet[1];
+        let up = self.nav_up(flying);
+        let feet = feet_of(up, is.sprite_height / 2.0, here);
+        let half = turn::rise(up, wide(here), feet);
         let asked = [goal.x as f64, goal.y as f64, goal.z as f64];
         let who = Who {
             monster,
             opens: is.human,
             flying: is.flying,
             half: is.sprite_height / 2.0,
+            up,
             stock: &stock,
         };
         let version = nav.versions[usize::from(!who.opens)];
         let tick = nav.tick;
         let f = follow.get_or_insert_with(|| Follow {
             goal: asked,
+            goal_up: 0,
             asked: [f64::NAN; 3],
             seen: asked,
             mesh,
@@ -1019,19 +1142,30 @@ impl MonsterAi {
             stray: Default::default(),
         });
         f.walked = tick;
-        if f.asked != asked {
+        // (A volume that turned may have another floor under that place.)
+        if f.asked != asked || (f.version != version && nav.pulls.is_some() && f.look <= tick) {
             // Its feet there: on the floor under it, for one that walks.
-            let live = Live {
-                grid: cx.grid,
-                world: cx.world,
+            let live = live_of(cx);
+            let pull = match flying {
+                true => Pull::default(),
+                false => live.pull(asked),
             };
+            let [x, y, z] = turn::local(pull.up, asked);
             let under = if flying {
                 None
+            } else if pull.volume.is_none() {
+                body::floor(&live, asked, 1.0)
             } else {
-                body::floor(&live, asked, 1.0).filter(|y| asked[1] - y <= body::DEEPEST_DROP)
+                let walls = Turned {
+                    walls: &live,
+                    up: pull.up,
+                };
+                body::floor(&walls, [x, y, z], 1.0)
             };
+            let under = under.filter(|floor| y - floor <= body::DEEPEST_DROP);
             f.asked = asked;
-            f.goal = [asked[0], under.unwrap_or(asked[1] - half), asked[2]];
+            f.goal_up = pull.up;
+            f.goal = turn::world(pull.up, [x, under.unwrap_or(y - half), z]);
             if distance(f.goal, f.seen) > GOAL_MOVED {
                 f.look = f.look.min(f.looked + LOOK_SOON);
             }
@@ -1058,8 +1192,7 @@ impl MonsterAi {
         };
         let went = match f.going {
             _ if aside.is_some() => {
-                let [x, y, z] = aside.unwrap_or_default();
-                let to = pos_of([x, y + half, z]);
+                let to = pos_of(turn::above(up, aside.unwrap_or_default(), half));
                 Some(self.nav_step(
                     cx, nav, f.mesh, monster, flying, here, to, None, speed, delta,
                 ))
@@ -1074,6 +1207,7 @@ impl MonsterAi {
         };
         // ---- does it get on? ----
         let now = feet_of(
+            up,
             self.half_height(cx.world, monster),
             pos32(cx.world, monster),
         );
@@ -1115,12 +1249,17 @@ impl MonsterAi {
         stale: bool,
     ) -> bool {
         let flying = usize::from(who.flying);
-        let live = Live {
-            grid: cx.grid,
-            world: cx.world,
-        };
+        let live = live_of(cx);
         let (body, goal) = (nav.bodies[f.mesh][flying].clone(), f.goal);
-        let straight = body::way(&live, &body, feet, goal, false);
+        let foot = Foot {
+            at: feet,
+            up: who.up,
+        };
+        let end = Foot {
+            at: goal,
+            up: f.goal_up,
+        };
+        let straight = body::way(&live, &body, foot, end, false);
         if straight.clear && who.passes(cx, &straight.doors) {
             f.going = Going::Straight;
             return true;
@@ -1134,6 +1273,8 @@ impl MonsterAi {
         };
         nav.ready(f.mesh, who.opens);
         let mut work = nav.work;
+        let doc = nav.doc.clone();
+        let mesh = &doc.meshes[f.mesh];
         let ready = nav.ready(f.mesh, who.opens);
         let graph = &ready.graph;
         let keys = graph.held(|k| who.stock.has_key(k));
@@ -1150,11 +1291,11 @@ impl MonsterAi {
                     .map(|(k, _)| *k);
                 oldest.and_then(|k| ready.ways.remove(&k));
             }
-            let ends = nodes_near(&live, cx, graph, &body, who, goal, true);
+            let ends = nodes_near(&live, cx, graph, (&body, mesh), who, end, true);
             more = u64::from(!ends.is_empty());
             ready.ways.insert(key, (0, Search::new(graph, &ends)));
         }
-        let mut starts = nodes_near(&live, cx, graph, &body, who, feet, false);
+        let mut starts = nodes_near(&live, cx, graph, (&body, mesh), who, foot, false);
         // On a link that is still open it goes on, though something pokes into
         // the way: the nearest node may be the one it came from, for ever.
         if let Some((to, by)) = on {
@@ -1204,10 +1345,11 @@ impl MonsterAi {
     ) -> Option<Went> {
         let (mesh, monster) = (f.mesh, who.monster);
         let body = nav.bodies[mesh][usize::from(flying)].clone();
-        let feet = feet_of(who.half, here);
-        let half = here.y as f64 - feet[1];
-        let place = |nav: &Nav, node: u32| nav.doc.meshes[mesh].nodes[node as usize].pos;
-        let middle = |p: P3| Vec3::new(p[0] as f32, (p[1] + half) as f32, p[2] as f32);
+        let up = who.up;
+        let feet = feet_of(up, who.half, here);
+        let half = turn::rise(up, wide(here), feet);
+        let place = |nav: &Nav, node: u32| nav.doc.meshes[mesh].nodes[node as usize].foot();
+        let middle = |p: P3| pos_of(turn::above(up, p, half));
         for _ in 0..4 {
             let Going::Route {
                 to,
@@ -1245,11 +1387,9 @@ impl MonsterAi {
                         return Some(Went::Waiting);
                     };
                     let n = pair.a_basis[2];
-                    let into = [
-                        pair.a_pos[0] - n[0] * 48.0,
-                        feet[1],
-                        pair.a_pos[2] - n[2] * 48.0,
-                    ];
+                    let into = [0, 1, 2].map(|k| pair.a_pos[k] - n[k] * 48.0);
+                    let [x, _, z] = turn::local(up, into);
+                    let into = turn::world(up, [x, turn::local(up, feet)[1], z]);
                     let went = self.nav_step(
                         cx,
                         nav,
@@ -1291,14 +1431,15 @@ impl MonsterAi {
                     went
                 });
             }
-            let at = place(nav, *to);
+            let foot = place(nav, *to);
+            let at = foot.at;
             let level = if flying {
                 ARRIVE
             } else {
                 body.step_up.max(8.0) + 24.0
             };
-            let far = flat(at, feet);
-            let on_level = (at[1] - feet[1]).abs() <= level;
+            let far = flat(up, at, feet);
+            let on_level = turn::rise(up, at, feet).abs() <= level && (flying || foot.up == up);
             if far > ARRIVE || (!on_level && (flying || far > 2.0)) {
                 let went = self.nav_step(
                     cx,
@@ -1320,7 +1461,10 @@ impl MonsterAi {
             }
             if !on_level {
                 // Falling to it; or not to be got to from here.
-                let falls = self.states.get(&monster).is_some_and(|s| s.vel_y != 0.0);
+                let falls = match self.gravity.current {
+                    Some(row) => self.table.g[row].vel != [0.0; 3],
+                    None => self.states.get(&monster).is_some_and(|s| s.vel_y != 0.0),
+                };
                 return Some(if falls { Went::Waiting } else { Went::Held });
             }
             // ---- there: on to the next ----
@@ -1384,7 +1528,13 @@ impl MonsterAi {
         object: &str,
     ) -> Option<Went> {
         let (mesh, monster) = (f.mesh, who.monster);
-        let feet = feet_of(who.half, here);
+        if who.up != 0 {
+            // Turned over on its way to it.
+            f.look = nav.tick;
+            f.going = Going::AsEver;
+            return Some(Went::Waiting);
+        }
+        let feet = feet_of(0, who.half, here);
         let half = here.y as f64 - feet[1];
         let Going::Route {
             to, leg: Some(leg), ..
@@ -1410,7 +1560,7 @@ impl MonsterAi {
             && (feet[2] - view.pos[2]).abs() <= view.half[2];
         let aboard = over && (feet[1] - deck).abs() <= step_up + 4.0;
         let at_stop =
-            |stop: P3| flat(stop, view.pos) <= AT_STOP && (stop[1] - view.pos[1]).abs() <= step_up;
+            |stop: P3| flat(0, stop, view.pos) <= AT_STOP && (stop[1] - view.pos[1]).abs() <= step_up;
         let middle = |p: P3| Vec3::new(p[0] as f32, (p[1] + half) as f32, p[2] as f32);
         if leg.phase == Phase::Wait && (aboard || at_stop(from_stop)) {
             leg.phase = Phase::Board;
@@ -1463,7 +1613,7 @@ impl MonsterAi {
         };
         let aim = [aim[0], feet[1], aim[2]];
         if phase == Phase::GetOff
-            && flat(end, feet) <= ARRIVE
+            && flat(0, end, feet) <= ARRIVE
             && (end[1] - feet[1]).abs() <= step_up + 24.0
         {
             // Off it.
@@ -1474,7 +1624,7 @@ impl MonsterAi {
             f.look = nav.tick;
             return Some(Went::Round);
         }
-        if flat(aim, feet) > near {
+        if flat(0, aim, feet) > near {
             let ride =
                 matches!(phase, Phase::Board | Phase::Ride | Phase::GetOff).then_some(handle);
             let went = self.nav_step(
@@ -1536,7 +1686,11 @@ impl MonsterAi {
         speed: f64,
         delta: f64,
     ) -> Went {
-        let mut direction = aim - here;
+        // (All of a step is worked out in its own frame.)
+        let up = self.nav_up(flying);
+        let own = |v: Vec3| pos_of(turn::local(up, wide(v)));
+        let of_world = |v: Vec3| pos_of(turn::world(up, wide(v)));
+        let mut direction = own(aim - here);
         if !flying {
             direction.y = 0.0;
         }
@@ -1544,9 +1698,14 @@ impl MonsterAi {
         if length as f64 <= 0.001 {
             return Went::Straight;
         }
-        direction = direction / length;
+        direction = of_world(direction / length);
         self.faces(cx.world, monster, direction.x as f64, direction.z as f64);
-        let door_work = self.door_work(cx, monster);
+        // (On a ceiling a door is as good as on the floor.)
+        let door_work = self.door_work(cx, monster)
+            || (self.gravity.current.is_some()
+                && up <= 1
+                && cx.grid.has_doors()
+                && self.fact(cx.world, monster).human);
         if door_work {
             let stock = self.stock(cx.world, monster);
             let Some(st) = self.states.get_mut(&monster) else {
@@ -1568,13 +1727,11 @@ impl MonsterAi {
         let far = (speed * delta).min(length as f64) as f32;
         let body = &nav.bodies[mesh][usize::from(flying)];
         let room = Room {
-            live: Live {
-                grid: cx.grid,
-                world: cx.world,
-            },
+            live: live_of(cx),
             body,
             on,
             half: self.half_height(cx.world, monster),
+            up,
         };
         // One that stands in something gets out as a thinner one.
         // (Just off an edge, all of it but its middle is in the ledge.)
@@ -1582,17 +1739,18 @@ impl MonsterAi {
             .into_iter()
             .find(|w| room.free(self, cx, here, *w))
             .unwrap_or(8.0);
-        let goes =
-            |to: Vec3| room.free(self, cx, to, wide) && !self.hill_stops(cx, monster, here, to);
+        let hill = |to: Vec3| up == 0 && self.hill_stops(cx, monster, here, to);
+        let goes = |to: Vec3| room.free(self, cx, to, wide) && !hill(to);
         let step = direction * far;
         let mut moved = Some(here + step).filter(|p| goes(*p));
         if moved.is_none() {
             // Aside, to where the way on is free.
-            let side = if flying && direction.x.abs() + direction.z.abs() < 1e-3 {
+            let d = own(direction);
+            let side = of_world(if flying && d.x.abs() + d.z.abs() < 1e-3 {
                 Vec3::new(1.0, 0.0, 0.0)
             } else {
-                Vec3::new(-direction.z, 0.0, direction.x)
-            };
+                Vec3::new(-d.z, 0.0, d.x)
+            });
             let ahead = direction * far.max(8.0);
             let most = (body.wide * 0.5 / 8.0).ceil() as i32 + 1;
             moved = (1..=most).flat_map(|k| [k, -k]).find_map(|k| {
@@ -1602,10 +1760,12 @@ impl MonsterAi {
             });
         }
         let moved = moved.or_else(|| {
+            let (from, by) = (own(here), own(step));
             let slides = [
-                Vec3::new(here.x + step.x, here.y, here.z),
-                Vec3::new(here.x, here.y, here.z + step.z),
-            ];
+                Vec3::new(from.x + by.x, from.y, from.z),
+                Vec3::new(from.x, from.y, from.z + by.z),
+            ]
+            .map(of_world);
             slides
                 .into_iter()
                 .find(|p| glen(*p - here) > far * 0.05 && goes(*p))
@@ -1613,7 +1773,11 @@ impl MonsterAi {
         let Some(moved) = moved else {
             return Went::Held;
         };
-        let moved = self.landed(cx, monster, flying, here, moved);
+        let moved = match self.gravity.current {
+            Some(row) if flying => self.gravity_floor_clamp(cx.grid, row, moved),
+            _ if up != 0 => moved,
+            _ => self.landed(cx, monster, flying, here, moved),
+        };
         set_pos_v(cx.world, monster, moved);
         if door_work {
             if let Some(st) = self.states.get_mut(&monster) {
@@ -1784,6 +1948,7 @@ impl MonsterAi {
                 h,
                 Follow {
                     goal: at,
+                    goal_up: 0,
                     asked: [f64::NAN; 3],
                     seen: at,
                     mesh,

@@ -3,8 +3,10 @@
 //! ([`crate::Scene`]) and for Play's, as it is at that moment ([`Live`]).
 
 use crate::doc::Mesh;
+use crate::turn::{self, Foot, Pull, Turned};
 use crate::{distance, mix, P3};
 use fio_geometry::kinds::PASS_MONSTERS;
+use fio_physics::gravity_volumes::{GravityVolumes, Volume, AFFECTS_MONSTERS, ZERO_G};
 use fio_physics::grid::{kind, SpatialGrid};
 use fio_world::{Handle, World};
 
@@ -70,12 +72,27 @@ pub trait Walls {
     fn top(&self, block: &Block, x: f64, z: f64) -> Option<f64> {
         block.top(x, z)
     }
+    /// Whether gravity is not the same everywhere.
+    fn turns(&self) -> bool {
+        false
+    }
+    /// What gravity does to a monster whose middle is at `at`.
+    fn pull(&self, _at: P3) -> Pull {
+        Pull::default()
+    }
+    /// The volumes pull as the map starts with them, and may pull otherwise
+    /// in Play: a way is one as gravity holds up both who stand at its ends.
+    fn may_turn(&self) -> bool {
+        false
+    }
 }
 
 /// The map in Play, as monsters meet it now: furniture and curves too.
 pub struct Live<'a> {
     pub grid: &'a SpatialGrid,
     pub world: &'a World,
+    /// Those that pull monsters, if any do.
+    pub volumes: Option<&'a GravityVolumes>,
 }
 
 impl Live<'_> {
@@ -147,6 +164,31 @@ impl Walls for Live<'_> {
             top => Some(top),
         }
     }
+
+    fn turns(&self) -> bool {
+        self.volumes.is_some()
+    }
+
+    fn pull(&self, at: P3) -> Pull {
+        // (What a volume that turns is about to do.)
+        let volume = self.volumes.and_then(|v| {
+            let state = v.gravity_at(self.grid, at[0], at[1], at[2], AFFECTS_MONSTERS);
+            state.volume.and_then(|h| v.place_of(h))
+        });
+        let Some((volumes, i)) = self.volumes.zip(volume) else {
+            return Pull::default();
+        };
+        pull_of(&volumes.volumes[i], i)
+    }
+}
+
+/// What a volume does to whoever is in it, once it has turned.
+pub fn pull_of(v: &Volume, place: usize) -> Pull {
+    Pull {
+        up: turn::up_of(v.target_down()),
+        volume: Some(place),
+        adrift: v.strength < ZERO_G,
+    }
 }
 
 /// What a body meets between two places.
@@ -154,6 +196,9 @@ impl Walls for Live<'_> {
 pub struct Way {
     /// It gets there (through any door, which may be shut).
     pub clear: bool,
+    /// It gets as far, but on whatever floor there is (then
+    /// [`Way::stopped_at`] says where).
+    pub over: bool,
     /// Where it is stopped, and the UUID of the wall that stops it (empty:
     /// there is no floor, or the step is too high).
     pub stopped_at: P3,
@@ -220,8 +265,173 @@ pub fn stands(walls: &impl Walls, feet: P3, wide: f64, tall: f64, step_up: f64) 
 
 /// What a body of `mesh`'s size meets going straight from `a` to `b`. It may
 /// keep to one side by up to half its own width. `measure`: find out how
-/// wide the way is, too.
-pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way {
+/// wide the way is, too. A walker that comes into other gravity on its way
+/// falls, and goes on from where that puts it.
+pub fn way(
+    walls: &impl Walls,
+    mesh: &Mesh,
+    a: impl Into<Foot>,
+    b: impl Into<Foot>,
+    measure: bool,
+) -> Way {
+    let (a, b) = (a.into(), b.into());
+    if mesh.flies() || (a.up == 0 && b.up == 0 && !walls.turns()) {
+        return stretch(walls, mesh, a.at, b.at, measure, &|_| true).0;
+    }
+    over(walls, mesh, a, b.at, Some(b), measure).0
+}
+
+/// Going from `a` as [`way`] does until it is over (or under) `to`, whatever
+/// floor it is on then: where it stands there, if it gets there.
+pub fn go(walls: &impl Walls, mesh: &Mesh, a: Foot, to: P3) -> (Way, Option<Foot>) {
+    if mesh.flies() {
+        let way = stretch(walls, mesh, a.at, to, false, &|_| true).0;
+        let there = way.clear.then_some(Foot { at: to, up: 0 });
+        return (way, there);
+    }
+    if a.up == 0 && !walls.turns() {
+        let way = stretch(walls, mesh, a.at, to, false, &|_| true).0;
+        let there = way.over.then_some(Foot::from(way.stopped_at));
+        return (way, there);
+    }
+    let (way, up) = over(walls, mesh, a, to, None, false);
+    let at = way.stopped_at;
+    let there = way.over.then_some(Foot { at, up });
+    (way, there)
+}
+
+/// How often gravity may change on one way.
+const TURNS: usize = 4;
+
+/// [`way`] where gravity is not the same everywhere, to `to`, where one
+/// stands as `b` says; and which way up it is at the end.
+fn over(
+    walls: &impl Walls,
+    mesh: &Mesh,
+    a: Foot,
+    to: P3,
+    b: Option<Foot>,
+    measure: bool,
+) -> (Way, u8) {
+    let middle = mesh.tall * 0.5;
+    // The volumes its ends are in, and how they pull when somebody stands
+    // there.
+    let ends = [Some(a), b].map(|f| {
+        let f = f.filter(|_| walls.may_turn())?;
+        Some((walls.pull(f.middle(mesh.tall)).volume?, f.up))
+    });
+    let pull = |at: P3| {
+        let p = walls.pull(at);
+        match ends.iter().flatten().find(|e| Some(e.0) == p.volume) {
+            Some(&(_, up)) => Pull { up, adrift: false, ..p },
+            None => p,
+        }
+    };
+    let mut way = Way {
+        narrow_at: a.at,
+        width: if measure { WIDEST } else { 0.0 },
+        ..Default::default()
+    };
+    let mut foot = a;
+    for turned in 0..=TURNS {
+        let up = foot.up;
+        let held = |at: P3| pull(turn::world(up, at)).holds(up);
+        let (from, to) = (turn::local(up, foot.at), turn::local(up, to));
+        // (In a volume every wall is its box.)
+        let boxes = up != 0 || pull(foot.middle(mesh.tall)).volume.is_some();
+        let (part, left) = if boxes {
+            stretch(&Turned { walls, up }, mesh, from, to, measure, &held)
+        } else {
+            stretch(walls, mesh, from, to, measure, &held)
+        };
+        way.drop = way.drop.max(part.drop);
+        for d in part.doors {
+            if !way.doors.contains(&d) {
+                way.doors.push(d);
+            }
+        }
+        if part.width < way.width {
+            (way.width, way.narrow_at) = (part.width, turn::world(up, part.narrow_at));
+        }
+        way.stopped_at = turn::world(up, part.stopped_at);
+        way.stopped_by = part.stopped_by;
+        let Some(left) = left.filter(|_| turned < TURNS) else {
+            way.over = part.over && left.is_none();
+            way.clear = part.clear && way.over && b.is_some_and(|b| b.up == up);
+            return (way, up);
+        };
+        // It falls: along what holds it now, until something else does.
+        let body = turn::world(up, [left[0], left[1] + middle, left[2]]);
+        way.stopped_at = body;
+        let on = turn::world(up, [to[0] - from[0], 0.0, to[2] - from[2]]);
+        let Some(landed) = falls(walls, mesh, body, on, &pull) else {
+            return (way, up);
+        };
+        way.drop = way.drop.max(landed.1);
+        foot = landed.0;
+    }
+    (way, foot.up)
+}
+
+/// Where a body lands whose middle is at `from`, going on along `on` as it
+/// falls (as what it comes past may have it), and how far it falls at once.
+/// `None`: nowhere near, or it does not fit there.
+fn falls(
+    walls: &impl Walls,
+    mesh: &Mesh,
+    mut from: P3,
+    on: P3,
+    pull: &dyn Fn(P3) -> Pull,
+) -> Option<(Foot, f64)> {
+    let half = mesh.tall * 0.5;
+    let mut far = 0.0_f64;
+    'turned: for _ in 0..=TURNS {
+        let now = pull(from);
+        if now.adrift {
+            return None;
+        }
+        let up = now.up;
+        let turned = Turned { walls, up };
+        let at = turn::local(up, from);
+        // (Its middle may be nearer the floor than it stands high.)
+        let ground = floor(&turned, at, 0.0).filter(|y| at[1] - y <= DEEPEST_DROP)?;
+        let deep = (at[1] - half - ground).max(0.0);
+        // What else pulls it on its way down has it then.
+        for i in 1..=(deep / STRIDE) as usize {
+            let there = turn::world(up, [at[0], at[1] - i as f64 * STRIDE, at[2]]);
+            if !pull(there).holds(up) {
+                far = far.max(i as f64 * STRIDE);
+                from = there;
+                continue 'turned;
+            }
+        }
+        let [dx, _, dz] = turn::local(up, on);
+        let flat = (dx * dx + dz * dz).sqrt().max(1e-6);
+        let lands = |by: f64| {
+            let feet = [at[0] + dx / flat * by, ground, at[2] + dz / flat * by];
+            let level = by == 0.0
+                || floor(&turned, feet, 1.0).is_some_and(|y| (y - ground).abs() <= 1.0);
+            (level && stands(&turned, feet, mesh.wide, mesh.tall, mesh.step_up)).then_some(feet)
+        };
+        let most = if flat > 1.0 { mesh.wide * 0.75 / STRIDE } else { 0.0 };
+        let feet = (0..=most as usize).find_map(|i| lands(i as f64 * STRIDE))?;
+        let at = turn::world(up, feet);
+        return Some((Foot { at, up }, far.max(deep).max(1.0)));
+    }
+    None
+}
+
+/// [`way`] of one who stays the same way up, `a` and `b` in their frame; and
+/// where they were when gravity (`held`: whether it holds them still, their
+/// middle there) took them elsewhere, their feet.
+fn stretch(
+    walls: &impl Walls,
+    mesh: &Mesh,
+    a: P3,
+    b: P3,
+    measure: bool,
+    held: &dyn Fn(P3) -> bool,
+) -> (Way, Option<P3>) {
     let flies = mesh.flies();
     let rise = mesh.step_up + TOUCH;
     let mut way = Way {
@@ -247,9 +457,13 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
         let mut at = mix(a, b, i as f64 / steps as f64);
         if !flies {
             at[1] = y;
+            let holds = |y: f64| held([at[0], y + mesh.tall * 0.5, at[2]]);
+            if !holds(y) {
+                return (way, Some(at));
+            }
             let Some(ground) = floor(walls, at, rise).filter(|g| y - g <= DEEPEST_DROP) else {
                 way.stopped_at = at;
-                return way;
+                return (way, None);
             };
             if y - ground > rise {
                 let off = [at[0], ground, at[2]];
@@ -264,8 +478,12 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
                 way.drop = way.drop.max(y - ground);
             }
             over = 0.0;
+            let falls = !holds(ground);
             y = ground;
             at[1] = y;
+            if falls {
+                return (way, Some(at));
+            }
         }
         let shifted = |s: i64| {
             let d = s as f64 * STRIDE;
@@ -304,7 +522,7 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
             let (lo, hi) = box_of(at, wide, mesh.tall, step);
             way.stopped_at = at;
             way.stopped_by = wall_in(walls, lo, hi).unwrap_or_default();
-            return way;
+            return (way, None);
         };
         if measure {
             let room = room(walls, free, side, mesh.tall, step, way.width);
@@ -315,12 +533,13 @@ pub fn way(walls: &impl Walls, mesh: &Mesh, a: P3, b: P3, measure: bool) -> Way 
         }
     }
     // It comes out on the floor `b` is on.
+    way.over = true;
+    way.stopped_at = [b[0], y, b[2]];
     if !flies && (y - b[1]).abs() > rise.max(16.0) {
-        way.stopped_at = [b[0], y, b[2]];
-        return way;
+        return (way, None);
     }
     way.clear = true;
-    way
+    (way, None)
 }
 
 /// How wide the way is at `at`, across it: up to `most`.

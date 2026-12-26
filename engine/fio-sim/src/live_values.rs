@@ -28,6 +28,7 @@ use fio_world::{Kind, ObjectRef, World};
 
 use fio_ai::constants::{monster_eye_rise, monster_sprite_height, MONSTER_WALL_MARGIN};
 use fio_geometry::kinds::PASS_MONSTERS;
+use fio_nav::turn;
 
 use crate::io_host::Host;
 
@@ -40,11 +41,21 @@ struct Body {
     half_height: f64,
     /// Whether it flies or walks, if it does either.
     flies: Option<bool>,
+    /// Which way up it is (`fio_nav::turn::UPS`): not always the world's,
+    /// under a gravity volume.
+    up: u8,
 }
 
 impl Body {
+    /// (A flyer of a mesh is upright wherever it is.)
     fn feet(&self) -> [f64; 3] {
-        [self.at.x, self.at.y - self.half_height, self.at.z]
+        let up = if self.flies == Some(true) { 0 } else { self.up };
+        turn::above(up, self.at.to_array(), -self.half_height)
+    }
+
+    fn eye(&self) -> Vec3 {
+        let [x, y, z] = turn::above(self.up, self.at.to_array(), self.eyes);
+        Vec3::new(x as f32, y as f32, z as f32)
     }
 }
 
@@ -105,6 +116,7 @@ impl Host<'_> {
                 eyes: b.view_height(),
                 half_height: b.height as f64 / 2.0,
                 flies: Some(b.flies),
+                up: crate::nav::foot_of(b).up,
             });
         }
         let e = self
@@ -119,6 +131,7 @@ impl Host<'_> {
                     eyes: 0.0,
                     half_height: 0.0,
                     flies: None,
+                    up: 0,
                 })
             }
             ObjectRef::Thing(h) => {
@@ -136,6 +149,7 @@ impl Host<'_> {
                     eyes: eyes_of(self.world, ObjectRef::Thing(h)),
                     half_height,
                     flies,
+                    up: p.get("_sprite_up").and_then(Value::as_i64).map_or(0, |i| i.clamp(0, 5) as u8),
                 })
             }
         }
@@ -147,14 +161,14 @@ impl Host<'_> {
         let other = || self.body(if of == "player" { PLAYER_TOKEN } else { of });
         match what {
             "distance" => Some(StateValue::Float((other()?.at - me(self)?.at).length())),
-            "sees" => {
-                let eye =
-                    |b: Body| Vec3::new(b.at.x as f32, (b.at.y + b.eyes) as f32, b.at.z as f32);
-                Some(StateValue::Bool(self.grid.has_line_of_sight(
-                    eye(me(self)?),
-                    eye(other()?),
-                    true,
-                )))
+            "sees" => Some(StateValue::Bool(self.grid.has_line_of_sight(
+                me(self)?.eye(),
+                other()?.eye(),
+                true,
+            ))),
+            // (The way it is pulled, as a gravity volume has it.)
+            "gravity" if of.is_empty() => {
+                Some(StateValue::Str(turn::gravity_name(me(self)?.up).into()))
             }
             "ground" if of.is_empty() => {
                 let Body { at, .. } = me(self)?;

@@ -115,6 +115,9 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
             o.insert(key, Value::vec3(at));
         }
+        if f.goal_up != 0 {
+            o.insert("goal_up", Value::Int(f.goal_up.into()));
+        }
         if !f.asked[0].is_nan() {
             o.insert("asked", Value::vec3(f.asked));
         }
@@ -202,6 +205,21 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         ])
     };
     out.insert("portals", list(nav.portals.iter().map(portal)));
+    if let Some(pulls) = &nav.pulls {
+        let pull = |p: &Option<Pull>| {
+            p.map_or(Value::Null, |p| {
+                list([Value::Int(p.up.into()), Value::Bool(p.adrift)])
+            })
+        };
+        out.insert("pulls", list(pulls.iter().map(pull)));
+        let mut aloft = Vec::new();
+        for (m, nodes) in nav.aloft.iter().enumerate() {
+            let mut nodes: Vec<u32> = nodes.iter().copied().collect();
+            nodes.sort_unstable();
+            aloft.extend(nodes.into_iter().map(|i| names.node(doc, m, i)));
+        }
+        out.insert("aloft", list(aloft));
+    }
     // ---- what was worked out ----
     let mut graphs = Vec::new();
     for (&(m, opens), r) in nav.ready.iter().filter(|(_, r)| !r.over(nav.tick + 1)) {
@@ -292,6 +310,11 @@ impl Places<'_> {
 
     fn link(&self, mesh: usize, v: Option<&Value>) -> Option<u32> {
         self.find(mesh, true, v)
+    }
+
+    /// A node of any mesh.
+    fn some_node(&self, v: Option<&Value>) -> Option<(usize, u32)> {
+        (0..self.of.len()).find_map(|m| Some((m, self.node(m, v)?)))
     }
 
     /// A link of any mesh.
@@ -416,6 +439,7 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
         let opens = monster_opens_doors(props(world, h));
         let follow = Follow {
             goal: vec3(o.get("goal")).unwrap_or(here),
+            goal_up: int(o.get("goal_up")).min(5) as u8,
             asked: vec3(o.get("asked")).unwrap_or([f64::NAN; 3]),
             seen: vec3(o.get("seen")).unwrap_or(here),
             mesh,
@@ -491,6 +515,24 @@ fn restore_seen(nav: &mut Nav, saved: &Map, places: &Places) {
         })
     };
     nav.portals = rows(saved, "portals").iter().filter_map(portal).collect();
+    if saved.get("pulls").is_some() {
+        let pull = |(volume, p): (usize, &Value)| {
+            let p = p.as_array()?;
+            Some(Pull {
+                up: int(p.first()).min(5) as u8,
+                volume: Some(volume),
+                adrift: is(p.get(1)),
+            })
+        };
+        let all = rows(saved, "pulls").iter().enumerate();
+        nav.pulls = Some(all.map(pull).collect());
+        nav.aloft.iter_mut().for_each(HashSet::clear);
+        for v in rows(saved, "aloft") {
+            if let Some((mesh, node)) = places.some_node(Some(v)) {
+                nav.aloft[mesh].insert(node);
+            }
+        }
+    }
 }
 
 /// The meshes made ready, and the searches over them.

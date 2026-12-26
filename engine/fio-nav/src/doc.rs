@@ -1,5 +1,6 @@
 //! The navigation file as the editor holds it.
 
+use crate::turn::{self, Foot};
 use crate::P3;
 use fio_format::ids::UuidSource;
 use fio_json::{Map, Value};
@@ -108,6 +109,16 @@ pub struct Node {
     pub pos: P3,
     /// Off: no route goes by it (until a wire turns it on).
     pub on: bool,
+    /// Which way up they are who stand there, by its number
+    /// ([`turn::UPS`]): 0 as everywhere; another on what is the floor under
+    /// some gravity volume. It serves while gravity holds them there.
+    pub up: u8,
+}
+
+impl Node {
+    pub fn foot(&self) -> Foot {
+        Foot { at: self.pos, up: self.up }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -244,14 +255,20 @@ impl Mesh {
         Some((self.node(&link.a)?.pos, self.node(&link.b)?.pos))
     }
 
+    /// The same, and which way up they are who stand there.
+    pub fn feet(&self, link: &Link) -> Option<(Foot, Foot)> {
+        Some((self.node(&link.a)?.foot(), self.node(&link.b)?.foot()))
+    }
+
     /// The nearest node to `at`, and how far it is.
     pub fn nearest(&self, at: P3) -> Option<(&Node, f64)> {
         self.nodes.iter().map(|n| (n, crate::distance(n.pos, at))).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    pub fn add_node(&mut self, pos: P3, ids: &mut dyn UuidSource) -> String {
+    pub fn add_node(&mut self, foot: impl Into<Foot>, ids: &mut dyn UuidSource) -> String {
         let id = ids.uuid4();
-        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true });
+        let Foot { at: pos, up } = foot.into();
+        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true, up });
         id
     }
 
@@ -290,9 +307,9 @@ impl Mesh {
     /// Put a node into a link: the link goes to it, and a new one of the
     /// same sort on from it (a door, mover or portal stays with the first).
     /// The new node's UUID.
-    pub fn bend(&mut self, link: &str, pos: P3, ids: &mut dyn UuidSource) -> Option<String> {
+    pub fn bend(&mut self, link: &str, foot: impl Into<Foot>, ids: &mut dyn UuidSource) -> Option<String> {
         let old = self.link(link)?.clone();
-        let node = self.add_node(pos, ids);
+        let node = self.add_node(foot, ids);
         let walk = !matches!(old.kind, LinkKind::Walk | LinkKind::Drop);
         self.link_mut(link)?.b.clone_from(&node);
         let rest = Link { id: ids.uuid4(), a: node.clone(), kind: if walk { LinkKind::Walk } else { old.kind }, object: String::new(), needs: String::new(), ..old };
@@ -368,6 +385,9 @@ impl Navigation {
                 put_text(&mut o, "name", &n.name);
                 put(&mut o, "pos", Value::vec3(n.pos));
                 put_flag(&mut o, "off", !n.on);
+                if n.up != 0 {
+                    put(&mut o, "gravity", turn::gravity_name(n.up));
+                }
                 Value::Object(o)
             });
             put(&mut m, "nodes", nodes.collect::<Vec<_>>());
@@ -433,7 +453,7 @@ impl Navigation {
             for n in list(row, "nodes") {
                 let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {
-                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off") }),
+                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off"), up: turn::up_named(&text(&n, "gravity")).unwrap_or(0) }),
                     None => *left_out += 1,
                 }
             }

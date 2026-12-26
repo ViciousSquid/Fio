@@ -195,7 +195,7 @@ fn walk(r: &mut Recorder, s: &Scene, ids: &mut SeqUuids, path: &[P3]) {
         for i in 1..=n as usize {
             let t = i as f64 / n;
             let feet = [0, 1, 2].map(|k| p[0][k] + (p[1][k] - p[0][k]) * t);
-            r.step(&Step { feet, on_ground: true, portal: String::new(), mover: String::new() }, Some(s), ids);
+            r.step(&Step { feet, up: 0, on_ground: true, portal: String::new(), mover: String::new() }, Some(s), ids);
         }
     }
 }
@@ -228,7 +228,7 @@ fn portals_lifts_and_drops_are_recorded_as_such() {
     let s = Scene::of(&world(&[], &[]), None);
     let (mut r, mut ids) = (recorder(), SeqUuids::default());
     walk(&mut r, &s, &mut ids, &[[0.0; 3], [100.0, 0.0, 0.0]]);
-    let step = |feet, on_ground, portal: &str, mover: &str| Step { feet, on_ground, portal: portal.into(), mover: mover.into() };
+    let step = |feet, on_ground, portal: &str, mover: &str| Step { feet, up: 0, on_ground, portal: portal.into(), mover: mover.into() };
     r.step(&step([1000.0, 0.0, 0.0], true, "in", ""), Some(&s), &mut ids);
     walk(&mut r, &s, &mut ids, &[[1000.0, 0.0, 0.0], [1100.0, 0.0, 0.0]]);
     for y in 0..100 {

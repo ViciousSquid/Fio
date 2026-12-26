@@ -57,9 +57,9 @@ impl MonsterAi {
                 Some((*to, then)).filter(|n| n.0 != NONE)
             }
         };
-        let tick = nav.tick;
+        let (tick, up) = (nav.tick, who.up);
         if let Some(to) = f.stray.to {
-            if tick < f.stray.until && flat(to, feet) > ARRIVE && f.held < HELD_SECONDS {
+            if tick < f.stray.until && flat(up, to, feet) > ARRIVE && f.held < HELD_SECONDS {
                 return Some(to);
             }
             // From here to the route again, for a while.
@@ -71,7 +71,7 @@ impl MonsterAi {
             f.look = tick;
             return None;
         }
-        if tick < f.stray.until || flat(feet, f.goal) < THERE {
+        if tick < f.stray.until || flat(up, feet, f.goal) < THERE {
             return None;
         }
         let id = cx
@@ -89,39 +89,39 @@ impl MonsterAi {
             Some((to, then)) => {
                 let places = &nav.ready(f.mesh, who.opens).graph.places;
                 let near = places[to as usize];
-                then.filter(|_| flat(near, feet) < SHORT)
+                then.filter(|_| flat(up, near, feet) < SHORT)
                     .map_or(near, |n| places[n as usize])
             }
         };
-        let (dx, dz) = (ahead[0] - feet[0], ahead[2] - feet[2]);
+        let (own, there) = (turn::local(up, feet), turn::local(up, ahead));
+        let (dx, dz) = (there[0] - own[0], there[2] - own[2]);
         let far = (dx * dx + dz * dz).sqrt();
         if far < 1.0 {
             return None;
         }
-        let live = Live {
-            grid: cx.grid,
-            world: cx.world,
-        };
+        let live = live_of(cx);
         let body = &nav.bodies[f.mesh][usize::from(who.flying)];
         for _ in 0..TRIES {
             let side = if dice.chance(0.5) { 1.0 } else { -1.0 };
             let turn = side * dice.between(0.35, 1.45);
             let long = dice.between(SHORT, LONG);
             let (s, c) = (det::sin(turn), det::cos(turn));
-            let up = if who.flying {
+            let higher = if who.flying {
                 dice.between(-96.0, 96.0)
             } else {
                 0.0
             };
             let to = [
-                feet[0] + (dx * c - dz * s) / far * long,
-                feet[1] + up,
-                feet[2] + (dx * s + dz * c) / far * long,
+                own[0] + (dx * c - dz * s) / far * long,
+                own[1] + higher,
+                own[2] + (dx * s + dz * c) / far * long,
             ];
-            if flat(to, ahead) > far + ASTRAY {
+            let to = turn::world(up, to);
+            if flat(up, to, ahead) > far + ASTRAY {
                 continue;
             }
-            let way = body::way(&live, body, feet, to, false);
+            let foot = |at| Foot { at, up };
+            let way = body::way(&live, body, foot(feet), foot(to), false);
             if way.clear && way.doors.is_empty() && way.drop <= DROP {
                 f.stray = Stretch {
                     to: Some(to),

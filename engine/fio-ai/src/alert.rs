@@ -884,8 +884,8 @@ impl MonsterAi {
             if dist as f64 <= INVESTIGATE_ARRIVE_DISTANCE {
                 self.start_look(cx, monster);
             } else {
-                let moved = if can_walk && self.reachable(cx, monster, here, target) {
-                    self.walk(cx, monster, target, here, flying, delta)
+                let moved = if can_walk {
+                    self.walk_or_hold(cx, monster, target, here, flying, delta)
                 } else {
                     Some(false)
                 };
@@ -1029,8 +1029,8 @@ impl MonsterAi {
             self.show(cx.world, monster);
             return true;
         }
-        let moved = if can_walk && self.reachable(cx, monster, here, goal) {
-            self.walk(cx, monster, goal, here, flying, delta)
+        let moved = if can_walk {
+            self.walk_or_hold(cx, monster, goal, here, flying, delta)
         } else {
             Some(false)
         };
@@ -1097,8 +1097,8 @@ impl MonsterAi {
             inv.seen_at = Some(player);
         }
         let here = pos32(cx.world, monster);
-        if can_walk && self.reachable(cx, monster, here, cx.player.pos) {
-            self.walk(cx, monster, cx.player.pos, here, flying, delta);
+        if can_walk {
+            self.walk_or_hold(cx, monster, cx.player.pos, here, flying, delta);
         }
         true
     }
@@ -1138,6 +1138,28 @@ impl MonsterAi {
     }
 
     // -- helpers ----------------------------------------------------------------------
+
+    /// [`Self::walk`], but where it cannot get to `target` it stays, unless
+    /// the map's navigation has a way there.
+    fn walk_or_hold(
+        &mut self,
+        cx: &mut Cx,
+        monster: Handle,
+        target: Vec3,
+        here: Vec3,
+        flying: bool,
+        delta: f64,
+    ) -> Option<bool> {
+        if self.reachable(cx, monster, here, target) {
+            return self.walk(cx, monster, target, here, flying, delta);
+        }
+        let speed = MONSTER_MOVE_SPEED * self.fact(cx.world, monster).speed;
+        match self.nav_walk(cx, monster, flying, here, target, speed, delta) {
+            None | Some(Went::Held) => Some(false),
+            Some(Went::Straight) => Some(true),
+            Some(Went::Round | Went::Waiting) => None,
+        }
+    }
 
     /// `_walk(monster, target, here, mtype, delta, st)`: `Some(true)` if it
     /// moved, `Some(false)` if not, `None` if it waits at a door.

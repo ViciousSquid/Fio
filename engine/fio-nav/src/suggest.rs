@@ -5,6 +5,7 @@ use crate::doc::{Link, LinkKind, Mesh, Navigation, Node};
 use crate::paths::{Chain, ChainKind};
 use crate::route::{Gate, Graph, Keys, Ways};
 use crate::scene::Scene;
+use crate::turn::{self, Foot};
 use crate::{distance, mix, P3};
 use fio_format::ids::UuidSource;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -70,7 +71,7 @@ pub enum Tone {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mend {
     /// Bent round by a new node here.
-    Bend(P3),
+    Bend(Foot),
     Become(Link),
     Remove,
 }
@@ -289,10 +290,12 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
         }
         let (a, b) = (&mesh.nodes[i], &mesh.nodes[j]);
         let link = scene.read_link(mesh, &new_link(&a.id, &b.id, LinkKind::Walk, ""));
-        let Some((from, to)) = mesh.ends(&link) else {
+        let Some((one, other)) = mesh.feet(&link) else {
             continue;
         };
-        let way = scene.way(mesh, from, to);
+        let (from, to) = (one.at, other.at);
+        let way = scene.way(mesh, one, other);
+        let level = one.up == 0 && other.up == 0;
         if !way.clear || link.kind == LinkKind::Mover {
             continue;
         }
@@ -302,6 +305,7 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
         let door = scene.solid(&link.object);
         let what = match (door, way.drop > 0.0) {
             (Some(_), _) => "through this door",
+            (None, true) if one.up != other.up => "over this change of gravity",
             (None, true) => "down this drop",
             (None, false) if way.width < 256.0 => "through this gap",
             _ => "these two nodes",
@@ -310,6 +314,7 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
         let at = door.map_or(way.narrow_at, |d| d.centre());
         let half = way.width * 0.5;
         let detail = match way.width {
+            _ if way.drop > 0.0 && !link.one_way => "They fall over, and can come back.".into(),
             _ if way.drop > 0.0 => format!("It goes down {:.0} units: one way.", way.drop),
             w if w < 256.0 => format!("The way is clear and {w:.0} units wide."),
             _ => "The way is clear.".into(),
@@ -320,7 +325,7 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
             detail,
             button: "Link",
             object: link.object.clone(),
-            gap: door.is_none().then(|| {
+            gap: (door.is_none() && level).then(|| {
                 let across = if (to[0] - from[0]).abs() > (to[2] - from[2]).abs() {
                     [2.0, 0.0, half]
                 } else {
@@ -418,12 +423,13 @@ fn of_mesh(mesh: &Mesh, scene: &Scene, stuck: &[StuckSpot], out: &mut Vec<Sugges
     let mut gone = HashSet::new();
     for (i, a) in mesh.nodes.iter().enumerate() {
         for (j, b) in mesh.nodes.iter().enumerate().skip(i + 1) {
-            let level = (a.pos[1] - b.pos[1]).abs() <= mesh.step_up.max(8.0);
+            let level = a.up == b.up
+                && turn::rise(a.up, a.pos, b.pos).abs() <= mesh.step_up.max(8.0);
             if distance(a.pos, b.pos) > same_reach(mesh)
                 || !level
                 || gone.contains(&i)
                 || gone.contains(&j)
-                || !scene.fits(mesh, a.pos, b.pos)
+                || !scene.fits(mesh, a.foot(), b.foot())
             {
                 continue;
             }
@@ -584,7 +590,7 @@ fn movers(
             let there = mesh
                 .nodes
                 .iter()
-                .filter(|n| s.beside(stop, n.pos, reach, mesh.step_up));
+                .filter(|n| n.up == 0 && s.beside(stop, n.pos, reach, mesh.step_up));
             there.min_by(|a, b| {
                 distance(a.pos, s.deck(stop)).total_cmp(&distance(b.pos, s.deck(stop)))
             })
@@ -622,18 +628,20 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
     // By what is in the way, in the order it is met.
     let mut groups: Vec<(String, P3, Vec<(String, Mend)>)> = Vec::new();
     for l in mesh.links.iter().filter(|l| !scene.link_works(mesh, l)) {
-        let Some((a, b)) = mesh.ends(l) else { continue };
+        let Some((one, other)) = mesh.feet(l) else {
+            continue;
+        };
+        let (a, b) = (one.at, other.at);
         let (what, at, mend) = match l.kind {
             LinkKind::Portal => ("portal".to_string(), mix(a, b, 0.5), Mend::Remove),
             LinkKind::Mover => ("mover".to_string(), mix(a, b, 0.5), Mend::Remove),
             _ => {
-                let way = scene.way(mesh, a, b);
+                let way = scene.way(mesh, one, other);
                 let now = scene.read_link(mesh, l);
                 let mend = match scene.link_works(mesh, &now) {
                     true => Mend::Become(now),
-                    false => {
-                        bend(mesh, scene, a, b, way.stopped_at).map_or(Mend::Remove, Mend::Bend)
-                    }
+                    false => bend(mesh, scene, one, other, way.stopped_at)
+                        .map_or(Mend::Remove, Mend::Bend),
                 };
                 (
                     way.stopped_by,
@@ -700,25 +708,34 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
 }
 
 /// A place beside `at` to go round by, from `a` to `b`.
-fn bend(mesh: &Mesh, scene: &Scene, a: P3, b: P3, at: P3) -> Option<P3> {
-    let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+fn bend(mesh: &Mesh, scene: &Scene, a: Foot, b: Foot, at: P3) -> Option<Foot> {
+    let up = a.up;
+    if up != b.up {
+        return None;
+    }
+    let ([ax, _, az], [bx, _, bz]) = (turn::local(up, a.at), turn::local(up, b.at));
+    let at = turn::local(up, at);
+    let (dx, dz) = (bx - ax, bz - az);
     let flat = (dx * dx + dz * dz).sqrt();
     if flat < 1.0 {
         return None;
     }
-    let side = [-(b[2] - a[2]) / flat, (b[0] - a[0]) / flat];
-    let up = mesh.step_up + 1.0;
+    let side = [-(bz - az) / flat, (bx - ax) / flat];
     for i in 1..=20 {
         for sign in [1.0, -1.0] {
             let d = sign * f64::from(i) * 16.0;
-            let mut p = [at[0] + side[0] * d, at[1], at[2] + side[1] * d];
+            let p = [at[0] + side[0] * d, at[1], at[2] + side[1] * d];
+            let mut p = Foot {
+                at: turn::world(up, p),
+                up,
+            };
             if !mesh.flies() {
-                let Some(y) = scene.floor(p, up) else {
+                let Some(floor) = scene.floor_of(p, mesh.step_up + 1.0) else {
                     continue;
                 };
-                p[1] = y;
+                p = floor;
             }
-            let goes = |a, b| {
+            let goes = |a: Foot, b: Foot| {
                 let w = scene.way(mesh, a, b);
                 w.clear && w.drop == 0.0
             };
@@ -743,10 +760,11 @@ fn better_place(mesh: &Mesh, scene: &Scene, node: &Node, stuck: P3) -> Option<P3
         [0.7, -0.7],
     ];
     let mut moved = mesh.clone();
-    let room = |p: P3| {
+    let up = node.up;
+    let room = |at: P3| {
         (1..=6)
             .take_while(|&i| {
-                scene.stands(p, mesh.wide + f64::from(i) * 32.0, mesh.tall, mesh.step_up)
+                scene.stands(Foot { at, up }, mesh.wide + f64::from(i) * 32.0, mesh.tall, mesh.step_up)
             })
             .count()
     };
@@ -754,19 +772,15 @@ fn better_place(mesh: &Mesh, scene: &Scene, node: &Node, stuck: P3) -> Option<P3
     let mut best: Option<((usize, f64), P3)> = None;
     for r in [32.0, 64.0, 96.0] {
         for way in ROUND {
-            let mut p = [
-                node.pos[0] + way[0] * r,
-                node.pos[1],
-                node.pos[2] + way[1] * r,
-            ];
+            let [x, y, z] = turn::local(up, node.pos);
+            let mut p = turn::world(up, [x + way[0] * r, y, z + way[1] * r]);
             if !mesh.flies() {
-                let Some(y) = scene
-                    .floor(p, mesh.step_up + 1.0)
-                    .filter(|y| (y - node.pos[1]).abs() <= mesh.step_up + 1.0)
-                else {
+                let floor = scene.floor_of(Foot { at: p, up }, mesh.step_up + 1.0);
+                let level = |f: &Foot| turn::rise(up, f.at, node.pos).abs() <= mesh.step_up + 1.0;
+                let Some(floor) = floor.filter(level) else {
                     continue;
                 };
-                p[1] = y;
+                p = floor.at;
             }
             let score = (room(p), distance(p, stuck));
             if score.0 <= was.0
@@ -845,12 +859,19 @@ fn of_patrol(nav: &Navigation, scene: &Scene, chain: &Chain, out: &mut Vec<Sugge
         body.used_by = crate::Users::Flying;
     }
     // Where the feet are when it is at each stop.
-    let mut feet = Vec::new();
+    let mut feet: Vec<Option<Foot>> = Vec::new();
     for s in &chain.stops {
+        let here = scene.pull_at(s.pos);
         let floor = if user.flying {
-            Some(s.pos[1])
+            Some(s.pos.into())
         } else {
-            scene.floor(s.pos, 1.0).filter(|y| s.pos[1] - y <= 256.0)
+            let foot = Foot {
+                at: s.pos,
+                up: here,
+            };
+            scene
+                .floor_of(foot, 1.0)
+                .filter(|f| turn::rise(here, s.pos, f.at) <= 256.0)
         };
         if floor.is_none() {
             let beside = (1..=8).flat_map(|i| {
@@ -892,7 +913,7 @@ fn of_patrol(nav: &Navigation, scene: &Scene, chain: &Chain, out: &mut Vec<Sugge
                 ..blank(format!("stop:{}", s.id), Kind::Stop, Tone::Trouble, s.pos)
             });
         }
-        feet.push(floor.map(|y| [s.pos[0], y, s.pos[2]]));
+        feet.push(floor);
     }
     for (i, j) in chain.legs() {
         let (a, b) = (&chain.stops[i], &chain.stops[j]);
@@ -901,7 +922,7 @@ fn of_patrol(nav: &Navigation, scene: &Scene, chain: &Chain, out: &mut Vec<Sugge
         };
         let way = scene.way(&body, from, to);
         // It has arrived when it is within the stop's radius.
-        if way.clear || distance(way.stopped_at, to) <= b.radius.max(1.0) {
+        if way.clear || distance(way.stopped_at, to.at) <= b.radius.max(1.0) {
             continue;
         }
         if own.is_some_and(|m| crate::route(nav, &m.id, from, to, scene).is_some()) {
@@ -919,11 +940,11 @@ fn of_patrol(nav: &Navigation, scene: &Scene, chain: &Chain, out: &mut Vec<Sugge
             .into(),
             button: if round.is_some() { "Route round" } else { "" },
             object: way.stopped_by,
-            line: Some((from, to)),
+            line: Some((from.at, to.at)),
             nodes: vec![a.id.clone(), b.id.clone()],
             fix: round.map_or(Fix::None, |p| Fix::AddStops {
                 after: a.id.clone(),
-                at: vec![p],
+                at: vec![p.at],
             }),
             ..blank(
                 format!("leg:{}:{}", a.id, b.id),

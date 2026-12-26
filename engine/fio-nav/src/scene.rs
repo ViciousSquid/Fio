@@ -3,13 +3,15 @@
 //! go, so that it can be used on another thread. Furniture (models, props)
 //! and curves are not looked at.
 
-use crate::body::{self, Block, Walls, Way};
+use crate::body::{self, pull_of, Block, Walls, Way};
 use crate::doc::{Link, LinkKind, Mesh};
 use crate::ride::{reach, Line};
-use crate::{mix, P3};
+use crate::turn::{self, Foot, Pull, Turned, UPS};
+use crate::{mix, Node, P3};
 use fio_geometry::kinds::{self, PASS_MONSTERS};
 use fio_json::{Map, Value};
 use fio_physics::classify;
+use fio_physics::gravity_volumes::{volume_bounds, Volume, AFFECTS_MONSTERS};
 use fio_physics::inputs::Terrain;
 use fio_world::World;
 use std::collections::HashMap;
@@ -108,6 +110,8 @@ impl PortalLink {
 pub struct Scene {
     pub solids: Vec<Solid>,
     pub portals: Vec<Portal>,
+    /// The gravity volumes that pull monsters, as the map starts.
+    volumes: Vec<Volume>,
     cells: HashMap<(i64, i64), Vec<u32>>,
     /// Those over more than [`MOST_CELLS`] squares, looked at everywhere.
     vast: Vec<u32>,
@@ -233,6 +237,12 @@ impl Scene {
         };
         for r in 0..b.len() {
             let rec = &b.records[r];
+            if on(rec, "is_gravity_volume") && !on(rec, "disabled") {
+                let v = Volume::new(b.handle(r), rec, volume_bounds(rec, &solver));
+                if v.affects & AFFECTS_MONSTERS != 0 && v.size.is_finite() {
+                    scene.volumes.push(v);
+                }
+            }
             if !matches!(
                 classify::filing(rec, true),
                 classify::Filing::Static | classify::Filing::Moving
@@ -306,6 +316,11 @@ impl Scene {
         self.solids.push(solid);
     }
 
+    /// Everything in the way, in the map's order.
+    pub fn solids(&self) -> &[Solid] {
+        &self.solids
+    }
+
     /// A door, mover or wall by its UUID.
     pub fn solid(&self, id: &str) -> Option<&Solid> {
         self.by_id.get(id).map(|&i| &self.solids[i])
@@ -340,21 +355,77 @@ impl Scene {
         body::floor(self, at, up)
     }
 
+    /// The same for one who stands another way up: that floor under (or a
+    /// little over) their feet.
+    pub fn floor_of(&self, foot: Foot, up: f64) -> Option<Foot> {
+        let mut at = turn::local(foot.up, foot.at);
+        at[1] = if foot.up == 0 {
+            body::floor(self, at, up)
+        } else {
+            body::floor(&Turned { walls: self, up: foot.up }, at, up)
+        }?;
+        Some(Foot { at: turn::world(foot.up, at), up: foot.up })
+    }
+
+    /// The gravity volume a place is in: its place in the scene's list,
+    /// whether it is on or not.
+    pub fn volume_at(&self, at: P3) -> Option<usize> {
+        let inside = |v: &Volume| v.contains(at[0], at[1], at[2]);
+        let all = self.volumes.iter().enumerate().filter(|(_, v)| inside(v));
+        all.min_by(|a, b| a.1.size.total_cmp(&b.1.size)).map(|v| v.0)
+    }
+
+    /// Whether somebody of `mesh` stands at the node as the map starts.
+    pub fn holds(&self, mesh: &Mesh, node: &Node) -> bool {
+        mesh.flies() || self.pull(node.foot().middle(mesh.tall)).holds(node.up)
+    }
+
+    /// Which way up gravity has it at a place, as the map starts.
+    pub fn pull_at(&self, at: P3) -> u8 {
+        self.pull(at).up
+    }
+
+    /// Which way up they stand who have their feet at `at`: as gravity holds
+    /// them there, on the nearest floor. For a place that was pointed at.
+    pub fn foot(&self, at: P3, tall: f64) -> Foot {
+        let far = |f: &Foot| {
+            let floor = self.floor_of(*f, 18.0)?;
+            Some(crate::distance(floor.at, f.at)).filter(|d| *d <= 64.0)
+        };
+        let stood = (0..UPS.len() as u8).map(|up| Foot { at, up }).filter(|f| self.pull(f.middle(tall)).holds(f.up));
+        let near = stood.filter_map(|f| Some((far(&f)?, f)));
+        match self.volumes.is_empty() {
+            true => at.into(),
+            false => near.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(at.into(), |n| n.1),
+        }
+    }
+
     /// Whether a body stands at `feet` without touching a wall. The lowest
     /// `step_up` of it steps over things.
-    pub fn stands(&self, feet: P3, wide: f64, tall: f64, step_up: f64) -> bool {
-        body::stands(self, feet, wide, tall, step_up)
+    pub fn stands(&self, feet: impl Into<Foot>, wide: f64, tall: f64, step_up: f64) -> bool {
+        let foot = feet.into();
+        if foot.up == 0 {
+            return body::stands(self, foot.at, wide, tall, step_up);
+        }
+        let turned = Turned { walls: self, up: foot.up };
+        body::stands(&turned, turn::local(foot.up, foot.at), wide, tall, step_up)
     }
 
     /// What a body of `mesh`'s size meets going straight from `a` to `b`. It
     /// may keep to one side by up to half its own width.
-    pub fn way(&self, mesh: &Mesh, a: P3, b: P3) -> Way {
+    pub fn way(&self, mesh: &Mesh, a: impl Into<Foot>, b: impl Into<Foot>) -> Way {
         body::way(self, mesh, a, b, true)
     }
 
     /// Whether a body of `mesh`'s size gets straight from `a` to `b`.
-    pub fn fits(&self, mesh: &Mesh, a: P3, b: P3) -> bool {
+    pub fn fits(&self, mesh: &Mesh, a: impl Into<Foot>, b: impl Into<Foot>) -> bool {
         body::way(self, mesh, a, b, false).clear
+    }
+
+    /// Where somebody of `mesh` is who went from `a` until they were over
+    /// (or under) `to`, and the way there. `None`: they do not get there.
+    pub fn go(&self, mesh: &Mesh, a: Foot, to: P3) -> (Way, Option<Foot>) {
+        body::go(self, mesh, a, to)
     }
 
     /// What riding `mover` from beside `a` to beside `b` counts for in a
@@ -402,18 +473,21 @@ impl Scene {
     /// Whether a link can be taken by a body of its mesh's size: as it is
     /// drawn, or through what it goes through.
     pub fn link_works(&self, mesh: &Mesh, link: &Link) -> bool {
-        let Some((a, b)) = mesh.ends(link) else {
+        let Some((from, to)) = mesh.feet(link) else {
             return false;
         };
+        let (a, b) = (from.at, to.at);
         match link.kind {
             LinkKind::Portal => self.portal_link(link).is_some_and(|p| p.fits(mesh)),
             LinkKind::Mover => self.solid(&link.object).is_some_and(|s| {
-                s.is_mover
+                (s.is_mover && from.up == 0 && to.up == 0)
                     && (self.ride(mesh, s, a, b).is_some() || self.ride(mesh, s, b, a).is_some())
             }),
             _ => {
-                let way = self.way(mesh, a, b);
-                way.clear && (link.one_way || way.drop == 0.0)
+                let way = self.way(mesh, from, to);
+                // (Between floors of other gravity one falls both ways.)
+                let back = || from.up != to.up && self.fits(mesh, to, from);
+                way.clear && (link.one_way || way.drop == 0.0 || back())
             }
         }
     }
@@ -425,20 +499,25 @@ impl Scene {
     /// that is blocked, stay as they are.
     pub fn read_link(&self, mesh: &Mesh, link: &Link) -> Link {
         let mut out = link.clone();
-        let Some((a, b)) = mesh.ends(link).filter(|_| link.kind != LinkKind::Portal) else {
+        let Some((a, b)) = mesh.feet(link).filter(|_| link.kind != LinkKind::Portal) else {
             return out;
         };
         let mut way = self.way(mesh, a, b);
         if !way.clear {
             way = self.way(mesh, b, a);
             if !way.clear {
-                if let Some(s) = self.carrier(mesh, a, b) {
+                let upright = a.up == 0 && b.up == 0;
+                if let Some(s) = self.carrier(mesh, a.at, b.at).filter(|_| upright) {
                     (out.kind, out.object) = (LinkKind::Mover, s.id.clone());
                 }
                 return out;
             }
             // Only the other way: down.
             std::mem::swap(&mut out.a, &mut out.b);
+        }
+        // Between two floors of other gravity, and back.
+        if a.up != b.up && self.fits(mesh, a, b) && self.fits(mesh, b, a) {
+            way.drop = 0.0;
         }
         (out.kind, out.object) = match way.doors.first() {
             Some(d) => (LinkKind::Door, d.clone()),
@@ -461,6 +540,21 @@ impl Walls for Scene {
 
     fn ground(&self, x: f64, z: f64) -> Option<f64> {
         self.terrain.as_ref()?.height_at(x, z)
+    }
+
+    fn turns(&self) -> bool {
+        !self.volumes.is_empty()
+    }
+
+    fn pull(&self, at: P3) -> Pull {
+        let inside = |v: &Volume| v.enabled && v.contains(at[0], at[1], at[2]);
+        let all = self.volumes.iter().enumerate().filter(|(_, v)| inside(v));
+        let least = all.min_by(|a, b| a.1.size.total_cmp(&b.1.size));
+        least.map_or(Pull::default(), |(i, v)| pull_of(v, i))
+    }
+
+    fn may_turn(&self) -> bool {
+        true
     }
 }
 

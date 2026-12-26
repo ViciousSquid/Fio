@@ -6,6 +6,7 @@
 
 use crate::doc::{LinkKind, Mesh, Navigation};
 use crate::scene::{portal_link_by, Portal, Scene};
+use crate::turn::Foot;
 use crate::{distance, P3};
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
@@ -88,14 +89,15 @@ impl Graph {
     /// `gate(link's place)`: what its door, mover or portal says. A link or
     /// node that is off has no edge.
     pub fn new(mesh: &Mesh, portals: &[Portal], gate: &dyn Fn(usize) -> Gate) -> Graph {
-        Graph::of(mesh, &joined(mesh), portals, gate, &|i| &mesh.links[i].needs)
+        Graph::of(mesh, &joined(mesh), portals, gate, &|i| &mesh.links[i].needs, &|_| true)
     }
 
-    /// The same with the nodes each link joins, and the key it needs now.
-    pub fn of<'a>(mesh: &'a Mesh, joined: &[Option<(u32, u32)>], portals: &[Portal], gate: &dyn Fn(usize) -> Gate, needs: &dyn Fn(usize) -> &'a str) -> Graph {
+    /// The same with the nodes each link joins, the key it needs now, and
+    /// whether gravity has anybody stand at a node now.
+    pub fn of<'a>(mesh: &'a Mesh, joined: &[Option<(u32, u32)>], portals: &[Portal], gate: &dyn Fn(usize) -> Gate, needs: &dyn Fn(usize) -> &'a str, stands: &dyn Fn(usize) -> bool) -> Graph {
         let mut keys: HashMap<&str, usize> = HashMap::new();
         let by_id: HashMap<&str, &Portal> = portals.iter().rev().map(|p| (p.id.as_str(), p)).collect();
-        let mut g = Graph { places: mesh.nodes.iter().map(|n| n.pos).collect(), node_on: mesh.nodes.iter().map(|n| n.on).collect(), ..Default::default() };
+        let mut g = Graph { places: mesh.nodes.iter().map(|n| n.pos).collect(), node_on: mesh.nodes.iter().enumerate().map(|(i, n)| n.on && stands(i)).collect(), ..Default::default() };
         for (i, l) in mesh.links.iter().enumerate() {
             let Some((a, b)) = joined[i] else { continue };
             if !l.on || !g.node_on[a as usize] || !g.node_on[b as usize] {
@@ -365,38 +367,47 @@ fn mover_gate(scene: &Scene, mesh: &Mesh, link: &crate::Link) -> Gate {
     if link.kind != LinkKind::Mover {
         return Gate::Open;
     }
-    let (Some(s), Some((a, b))) = (scene.solid(&link.object).filter(|s| s.is_mover), mesh.ends(link)) else { return Gate::Shut };
-    let cost = |a, b| scene.ride(mesh, s, a, b).unwrap_or(f64::INFINITY);
+    let upright = |e: &(Foot, Foot)| e.0.up == 0 && e.1.up == 0;
+    let ends = mesh.feet(link).filter(upright);
+    let (Some(s), Some((a, b))) = (scene.solid(&link.object).filter(|s| s.is_mover), ends) else { return Gate::Shut };
+    let cost = |a: Foot, b: Foot| scene.ride(mesh, s, a.at, b.at).unwrap_or(f64::INFINITY);
     Gate::Ride { there: cost(a, b), back: cost(b, a) }
 }
 
 /// Test route: the way over `mesh` from `from` to `to` as the map is now, by
 /// someone with every key. Straight there when that way is clear and has no
 /// door. `None`: there is none.
-pub fn route(nav: &Navigation, mesh: &str, from: P3, to: P3, scene: &Scene) -> Option<Route> {
+pub fn route(nav: &Navigation, mesh: &str, from: impl Into<Foot>, to: impl Into<Foot>, scene: &Scene) -> Option<Route> {
     let mesh = nav.mesh(mesh)?;
-    let straight = scene.way(mesh, from, to);
+    let ends = (from.into(), to.into());
+    let (from, to) = (ends.0.at, ends.1.at);
+    let straight = scene.way(mesh, ends.0, ends.1);
     if straight.clear && straight.doors.is_empty() {
         return Some(Route { points: vec![from, to], length: distance(from, to), ..Default::default() });
     }
-    let graph = Graph::new(mesh, &scene.portals, &|i| mover_gate(scene, mesh, &mesh.links[i]));
-    let near = |at: P3, back: bool| {
+    let stands = |i: usize| scene.holds(mesh, &mesh.nodes[i]);
+    let graph = Graph::of(mesh, &joined(mesh), &scene.portals, &|i| mover_gate(scene, mesh, &mesh.links[i]), &|i| &mesh.links[i].needs, &stands);
+    let near = |foot: Foot, back: bool| {
+        let at = foot.at;
         let mut nodes: Vec<(f64, usize)> = (0..graph.places.len()).filter(|&i| graph.node_on[i]).map(|i| (distance(graph.places[i], at), i)).collect();
         nodes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         nodes.truncate(8);
-        let clear = |i: usize| if back { scene.fits(mesh, graph.places[i], at) } else { scene.fits(mesh, at, graph.places[i]) };
+        let clear = |i: usize| {
+            let node = mesh.nodes[i].foot();
+            if back { scene.fits(mesh, node, foot) } else { scene.fits(mesh, foot, node) }
+        };
         let seen: Vec<(f64, usize)> = nodes.iter().copied().filter(|&(_, i)| clear(i)).collect();
         if seen.is_empty() {
             // None in sight: the nearest, if it is near.
-            nodes.retain(|n| n.0 <= 256.0);
+            nodes.retain(|n| n.0 <= 256.0 && mesh.nodes[n.1].up == foot.up);
             nodes.truncate(1);
             return nodes;
         }
         seen
     };
-    let starts = near(from, false);
+    let starts = near(ends.0, false);
     let mut best: Option<(f64, usize, Ways, f64)> = None;
-    for (last, goal) in near(to, true) {
+    for (last, goal) in near(ends.1, true) {
         let ways = graph.ways(goal, Keys::MAX);
         for &(first, start) in &starts {
             let cost = first + ways.cost[start] + last;
@@ -452,7 +463,7 @@ mod tests {
         };
         for round in 0..200 {
             let n = 2 + any(60);
-            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new() }).collect();
+            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new(), up: 0 }).collect();
             let links = (0..any(n * 3)).map(|i| {
                 let needs = if any(6) == 0 { "k".to_string() } else { String::new() };
                 Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs, heat: 0 }

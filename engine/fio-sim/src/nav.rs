@@ -8,7 +8,8 @@
 use fio_ai::nav::Switch;
 use fio_format::ids::{OsUuids, UuidSource};
 use fio_json::Value;
-use fio_nav::{Heat, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
+use fio_nav::turn;
+use fio_nav::{Foot, Heat, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
 use fio_physics::player::Ground;
 use fio_world::{Handle, World};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -97,6 +98,12 @@ pub struct NavResult {
 
 fn size(nav: &Navigation, mesh: &str) -> (usize, usize) {
     nav.mesh(mesh).map_or((0, 0), |m| (m.nodes.len(), m.links.len()))
+}
+
+/// Where a player's feet are, and which way up they are.
+pub(crate) fn foot_of(body: &fio_physics::player::Player) -> Foot {
+    let up = body.gravity_frame.as_ref().map_or(0, |f| turn::up_of(f.down));
+    Foot { at: turn::above(up, body.pos.to_array().map(f64::from), -f64::from(body.half.y)), up }
 }
 
 impl PlaySession {
@@ -246,8 +253,7 @@ impl PlaySession {
                 nav.meshes.iter().position(|m| m.id == *id)
             });
             if let Some(mesh) = mesh.filter(|&m| learns(self.nav.doc.as_deref(), m)) {
-                let feet = [f64::from(b.pos.x), f64::from(b.pos.y) - f64::from(b.half.y), f64::from(b.pos.z)];
-                walked(Walker::Player(i), mesh, feet);
+                walked(Walker::Player(i), mesh, foot_of(b).at);
             }
         }
         if anew {
@@ -350,8 +356,10 @@ impl PlaySession {
             }
             _ => None,
         };
+        let stands = foot_of(body);
         let step = Step {
-            feet: [body.pos.x as f64, body.pos.y as f64 - body.half.y as f64, body.pos.z as f64],
+            feet: stands.at,
+            up: stands.up,
             // (Flying about with physics off, or swimming, leaves nothing.)
             on_ground: body.on_ground && body.physics_enabled && !body.swimming,
             portal,

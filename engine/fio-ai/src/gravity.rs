@@ -715,6 +715,17 @@ impl MonsterAi {
         }
     }
 
+    /// Whether the row's body gets through the open portal's mouth it is in;
+    /// `None`: it is in none.
+    pub(crate) fn gravity_mouth(&self, grid: &SpatialGrid, row: usize, p: [f64; 3]) -> Option<bool> {
+        if self.portal_sight.is_empty() {
+            return None;
+        }
+        let half = self.table.sprite_height[row] * 0.5;
+        let mouths = self.portal_sight.mouths(portal_point(p), half);
+        (!mouths.pairs.is_empty()).then(|| !self.gravity_wall(grid, row, p).blocked)
+    }
+
     /// `blocked(row, pos)` at a PyGLM point.
     #[inline]
     pub(crate) fn gravity_wall_v(&self, grid: &SpatialGrid, row: usize, p: Vec3) -> Wall {
