@@ -302,3 +302,28 @@ fn it_knows_at_once_that_it_is_hurt() {
     log.changes_logged();
     assert_eq!(log.began(m, (37, 20)), (37, 20), "from here on the log is asked");
 }
+
+/// A flyer with Weapons on takes one up as a walker does, and has its mouth
+/// where that has a pistol: for nothing, when it has nothing better.
+#[test]
+fn a_flyer_takes_up_weapons_too() {
+    let flyer = |more: &str| {
+        monster([500, 0], &format!(r#","monster_type":"flying"{PACK},"uses_weapons":true,"limited_ammo":true{more}"#))
+            .replace(r#""sprite_width":128,"sprite_height":192"#, r#""sprite_width":160,"sprite_height":160"#)
+    };
+    let (mut w, mut s) = play(&[flyer(r#","ammo":0"#)], "");
+    let mut most = 0;
+    for _ in 0..240 {
+        run(&mut s, &mut w, TICK_DT * 1.5);
+        most = most.max(s.monsters.combat.projectiles.len());
+    }
+    assert!(most > 0, "its mouth needs no ammo");
+    assert_eq!((hand(&w), get(&w, "M", "ammo")), (None, Some(Value::Int(0))));
+    // The shotgun in its way.
+    let gun = pickup("G", [400, 0], r#""collect_type":"item","collect_item":"gun2""#);
+    let (mut w, mut s) = play(&[flyer(r#","ammo":8,"seeks_pickups":true"#), gun], "");
+    run(&mut s, &mut w, 8.0);
+    assert!(collected(&w, "G") && has(&w, "gun2") == 1);
+    assert_eq!(hand(&w).as_deref(), Some("gun2"));
+    assert!(s.player_health() < 100.0);
+}

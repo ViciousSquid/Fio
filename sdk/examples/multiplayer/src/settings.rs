@@ -116,6 +116,8 @@ pub struct Settings {
     pub flag_return: f64,
     pub intermission: f64,
     pub friendly_fire: bool,
+    /// The bots begin with what they learned before the game was shipped.
+    pub practised: bool,
     pub menu: bool,
 }
 
@@ -137,6 +139,7 @@ impl Default for Settings {
             flag_return: 40.0,
             intermission: 12.0,
             friendly_fire: false,
+            practised: true,
             menu: true,
         }
     }
@@ -239,6 +242,7 @@ impl Settings {
             "flag_return" => self.flag_return = number()?,
             "intermission" => self.intermission = number()?,
             "friendly_fire" => self.friendly_fire = yes()?,
+            "practised" => self.practised = yes()?,
             "menu" => self.menu = yes()?,
             _ => return None,
         }

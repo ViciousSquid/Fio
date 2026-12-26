@@ -77,6 +77,38 @@ fn it_falls_when_it_is_no_flyer_any_more_or_dead() {
     }
 }
 
+/// A flyer shoots from its mouth whatever map it is in: with nothing in hand
+/// and in the pistol's slot, for nothing, and more slowly than a rocket.
+#[test]
+fn a_flyer_shoots_from_its_mouth() {
+    let shots = |s: &PlaySession| s.monsters.combat.projectiles.len();
+    let (mut w, mut s) = play("Red flyer");
+    run(&mut w, &mut s, 2, None, 0.0);
+    assert!(s.click(), "with nothing in hand");
+    run(&mut w, &mut s, 1, None, 0.0);
+    assert_eq!((shots(&s), s.players[0].arms.ammo), (1, 0));
+    let v = s.monsters.combat.projectiles.vel[0].map(f64::from);
+    assert!((v.iter().map(|v| v * v).sum::<f64>().sqrt() - 512.0).abs() < 1.0);
+    assert!(!s.click(), "not again at once");
+    run(&mut w, &mut s, 80, None, 0.0);
+    // A shotgun in hand is a shotgun; 1 is the mouth again.
+    s.players[0].arms.give_weapon(1, false);
+    let ammo = s.players[0].arms.ammo;
+    assert!(s.click());
+    run(&mut w, &mut s, 1, None, 0.0);
+    assert_eq!((shots(&s), s.players[0].arms.ammo), (1, ammo - 1));
+    s.players[0].arms.select_slot(1);
+    run(&mut w, &mut s, 120, None, 0.0);
+    assert!(s.players[0].arms.uses_mouth() && s.click());
+    run(&mut w, &mut s, 1, None, 0.0);
+    assert_eq!((shots(&s), s.players[0].arms.ammo), (2, ammo - 1));
+    // It has no pistol to keep when it is somebody else.
+    say(&mut w, "Marine");
+    run(&mut w, &mut s, 40, None, 0.0);
+    assert_eq!(s.players[0].arms.active, None);
+    assert!(!s.click());
+}
+
 /// Whoever is no flyer walks as before.
 #[test]
 fn the_others_walk() {

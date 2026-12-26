@@ -13,6 +13,8 @@
 //! What its chances in a fight are ([`odds`]) is worked out, and counts in
 //! both. All it goes by is what that bot knows, sees or has heard.
 
+use crate::rules::Rules;
+
 /// A bot that is alive, as it is now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Bot {
@@ -128,9 +130,6 @@ pub struct Busy {
     pub chance: f32,
 }
 
-/// How much a bot sticks to what it wanted.
-const STICKS: f32 = 1.2;
-
 /// 0 up to `from`, 1 from `to` on, and evenly between.
 fn rises(v: f32, from: f32, to: f32) -> f32 {
     ((v - from) / (to - from)).clamp(0.0, 1.0)
@@ -156,9 +155,9 @@ fn weigh(rules: &[(f32, f32)]) -> f32 {
     }
 }
 
-fn hurt(bot: &Bot) -> f32 {
+fn hurt(bot: &Bot, is: &Rules) -> f32 {
     // (The timid one minds at 80, the sure one at 45.)
-    falls(bot.health, 20.0, 90.0 - 50.0 * bot.nerve)
+    falls(bot.health, 20.0, is.hurt_from - 50.0 * bot.nerve)
 }
 
 // The three weapons, 0 to 1 at a distance. Which one is in its hand the
@@ -205,76 +204,76 @@ fn blow(bot: &Bot, far: f32) -> (f32, f32) {
     best
 }
 
-/// What others are thought to have: something better than a pistol.
-const THEIRS: f32 = 40.0;
-
 /// The chance that it lands as many hits as it takes to win before as many
 /// have landed on it: the race to so many, as the dice have it.
-pub fn odds(bot: &Bot) -> f32 {
+pub fn odds(bot: &Bot, is: &Rules) -> f32 {
     let (damage, meets) = blow(bot, bot.enemy);
     let needs = (100.0 / damage).ceil() as u32;
-    let stands = (bot.health / THEIRS).ceil().max(1.0) as u32;
+    let stands = (bot.health / is.their_damage).ceil().max(1.0) as u32;
     let mine = bot.aim * meets;
     let sides = f32::from(bot.foes.max(1)) / (1.0 + f32::from(bot.mates));
-    let theirs = 0.7 * sides;
+    let theirs = is.their_aim * sides;
     let next = f64::from(mine / (mine + theirs).max(1e-3));
     fio_dice::probability::at_least(needs, needs + stands - 1, next) as f32
 }
 
 /// The odds it takes a fight at: a timid one wants better than even, a sure
 /// one far less, and who has it in for somebody less still.
-fn dares(bot: &Bot) -> f32 {
-    0.55 - 0.35 * bot.nerve - 0.15 * bot.grudge
+fn dares(bot: &Bot, is: &Rules) -> f32 {
+    is.flees_at - 0.35 * bot.nerve - 0.15 * bot.grudge
 }
 
-fn fight(bot: &Bot) -> f32 {
-    let hurt = hurt(bot);
-    let bad = falls(odds(bot), 0.1, dares(bot).max(0.15) + 0.1);
+fn fight(bot: &Bot, is: &Rules) -> f32 {
+    let hurt = hurt(bot, is);
+    let bad = falls(odds(bot, is), 0.1, dares(bot, is).max(0.15) + 0.1);
     // Whoever is in reach of what it has is near: with rockets that is far.
-    let reach = 900.0 + 400.0 * rises(power(bot, bot.enemy), 0.5, 0.9);
+    let reach = is.fight_far + 400.0 * rises(power(bot, bot.enemy), 0.5, 0.9);
     let near = falls(bot.enemy, 350.0, reach);
     let strong = power(bot, bot.enemy);
     // Somebody was there a moment ago.
-    let trail = falls(bot.trail, 300.0, 2500.0).min(1.0 - near);
+    let trail = falls(bot.trail, 300.0, is.trail_far).min(1.0 - near);
     let ill = 0.2 * bot.grudge;
     weigh(&[
-        (near.min(1.0 - hurt), 0.6 + 0.25 * strong + ill),
-        (near.min(hurt), 0.2 + 0.3 * bot.nerve + ill),
+        (
+            near.min(1.0 - hurt),
+            is.fight + is.fight_armed * strong + ill,
+        ),
+        (near.min(hurt), is.fight_hurt + 0.3 * bot.nerve + ill),
         (near.min(bad), 0.3 * bot.nerve + ill),
-        (trail.min(1.0 - hurt), 0.55 + 2.0 * ill),
+        (trail.min(1.0 - hurt), is.trail + 2.0 * ill),
         // (Nobody in sight. Where it is busy, there is more to find.)
         (1.0 - near - trail, 0.12),
     ])
 }
 
-fn task(bot: &Bot) -> f32 {
+fn task(bot: &Bot, is: &Rules) -> f32 {
     let there = falls(bot.task_far, 150.0, 1200.0);
     match bot.task {
         Task::None => 0.0,
         // (No question: [`must`].)
         Task::Carry => 2.0,
-        Task::Recover => 0.7 + 0.4 * there,
-        Task::Chase => (if bot.guard { 0.6 } else { 0.45 }) + 0.2 * there,
+        Task::Recover => is.recover + 0.4 * there,
+        Task::Chase => is.chase + if bot.guard { 0.15 } else { 0.0 } + 0.2 * there,
         // The last few steps are run, whoever is about.
-        Task::Take => 0.45 + 0.2 * there + 0.4 * falls(bot.task_far, 100.0, 400.0),
-        Task::Guard => 0.35,
-        Task::Break => 0.75 + 0.2 * there,
+        Task::Take => is.take + 0.2 * there + 0.4 * falls(bot.task_far, 100.0, 400.0),
+        Task::Guard => is.guard,
+        Task::Break => is.thief + 0.2 * there,
     }
 }
 
-fn supply(bot: &Bot, supply: &Supply, seen: &[P3]) -> f32 {
+fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
     // One for near and one for far go well together; either is a lot better
     // than the pistol.
     let wants = |this, other| match bot.arms {
         arms if arms & this != 0 => 0.0,
-        arms if arms & other != 0 => 0.45,
-        _ => 0.7,
+        arms if arms & other != 0 => is.second_weapon,
+        _ => is.first_weapon,
     };
     let need = match supply.kind {
-        Kind::Health => (0.95 * hurt(bot)).max(0.35 * falls(bot.health, 50.0, 100.0)),
+        Kind::Health => (is.health * hurt(bot, is)).max(is.top_up * falls(bot.health, 50.0, 100.0)),
         // The pistol needs none: with nothing else it is for later.
         Kind::Ammo if bot.arms == 0 => 0.15 * falls(bot.ammo, 2.0, 14.0),
-        Kind::Ammo => 0.75 * falls(bot.ammo, 2.0, 14.0),
+        Kind::Ammo => is.ammo * falls(bot.ammo, 2.0, 14.0),
         Kind::Shotgun => wants(SHOTGUN, ROCKETS),
         Kind::Rockets => wants(ROCKETS, SHOTGUN),
     };
@@ -282,15 +281,15 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3]) -> f32 {
     // Somebody it sees will be there first.
     let late = seen.iter().any(|o| distance(*o, supply.at) < far * 0.7);
     // Where many pass is no place to mend, the less so for a timid one.
-    let watched = supply.heat.min(hurt(bot)) * (0.5 - 0.3 * bot.nerve);
-    let near = 0.3 + 0.7 * falls(far, 200.0, 2500.0);
-    need * near * (1.0 - watched) * if late { 0.6 } else { 1.0 }
+    let watched = supply.heat.min(hurt(bot, is)) * (is.watched - 0.3 * bot.nerve).max(0.0);
+    let near = 0.3 + 0.7 * falls(far, 200.0, is.fetch_far);
+    need * near * (1.0 - watched) * if late { is.late } else { 1.0 }
 }
 
 /// Who sees nobody goes where somebody is likely to be. The bots learn that:
 /// at first no place is warm, and it is worth less than anything.
-fn prowl(bot: &Bot, busy: &Busy, seen: &[P3]) -> f32 {
-    let calm = rises(bot.enemy, 350.0, 900.0).min(1.0 - hurt(bot));
+fn prowl(bot: &Bot, busy: &Busy, seen: &[P3], is: &Rules) -> f32 {
+    let calm = rises(bot.enemy, 350.0, 900.0).min(1.0 - hurt(bot, is));
     let far = distance(bot.at, busy.at);
     // There, it goes on to another.
     let away = rises(far, 120.0, 500.0);
@@ -299,12 +298,12 @@ fn prowl(bot: &Bot, busy: &Busy, seen: &[P3]) -> f32 {
     // Somebody is there already, it sees: one place each.
     let taken = seen.iter().any(|o| distance(*o, busy.at) < 300.0);
     let near = 0.5 + 0.5 * falls(far, 400.0, 4000.0);
-    let pays = 0.35 + 0.4 * busy.chance;
+    let pays = is.prowl + is.prowl_won * busy.chance;
     calm.min(away) * likes * pays * near * if taken { 0.7 } else { 1.0 }
 }
 
 /// What there is no weighing about; `None`: nothing now.
-fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
+fn must(bot: &Bot, supplies: &[Supply], is: &Rules) -> Option<Want> {
     // It has their flag: home with it. Nobody else can.
     if bot.task == Task::Carry {
         return Some(Want::Task);
@@ -318,30 +317,32 @@ fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
         return Some(Want::Task);
     }
     // It is hurt, would lose, and knows where to mend: out of it.
-    if bot.enemy < 900.0 && hurt(bot) > 0.35 && odds(bot) < dares(bot) {
+    if bot.enemy < 900.0 && hurt(bot, is) > is.flees_hurt && odds(bot, is) < dares(bot, is) {
         let mends = supplies.iter().filter(|s| s.kind == Kind::Health);
         let mends = mends.map(|s| (distance(bot.at, s.at), s.which));
         let near = mends.min_by(|a, b| a.0.total_cmp(&b.0));
-        return near.filter(|n| n.0 < 1500.0).map(|n| Want::Supply(n.1));
+        return near
+            .filter(|n| n.0 < is.flees_far)
+            .map(|n| Want::Supply(n.1));
     }
     None
 }
 
 /// `seen`: where those are that it sees or hears.
-pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3]) -> Want {
-    if let Some(want) = must(bot, supplies) {
+pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3], is: &Rules) -> Want {
+    if let Some(want) = must(bot, supplies, is) {
         return want;
     }
-    let own = [(fight(bot), Want::Fight), (task(bot), Want::Task)];
+    let own = [(fight(bot, is), Want::Fight), (task(bot, is), Want::Task)];
     let fetch = supplies
         .iter()
-        .map(|s| (supply(bot, s, seen), Want::Supply(s.which)));
+        .map(|s| (supply(bot, s, seen, is), Want::Supply(s.which)));
     let roam = (0..).zip(busy);
-    let roam = roam.map(|(i, b)| (prowl(bot, b, seen), Want::Prowl(i)));
+    let roam = roam.map(|(i, b)| (prowl(bot, b, seen, is), Want::Prowl(i)));
     let mut best = (0.0, Want::Fight);
     for (mut worth, want) in own.into_iter().chain(fetch).chain(roam) {
         if want == bot.wants {
-            worth *= STICKS;
+            worth *= is.sticks;
         }
         if worth > best.0 {
             best = (worth, want);
@@ -397,8 +398,10 @@ pub struct Case {
     pub seen: Vec<P3>,
 }
 
-pub fn job(cases: &[Case]) -> Vec<u8> {
-    let mut job = Vec::new();
+/// The numbers two kinds of bots go by, first: every other bot has the second.
+pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
+    let numbers = rules.iter().flat_map(Rules::numbers);
+    let mut job: Vec<u8> = numbers.flat_map(f32::to_le_bytes).collect();
     for c in cases {
         let b = &c.bot;
         let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
@@ -481,11 +484,20 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
 }
 
 /// In the helper: who wants what, two bytes for each bot.
-pub fn think(mut job: &[u8]) -> Vec<u8> {
+pub fn think(job: &[u8]) -> Vec<u8> {
+    let size = 4 * Rules::COUNT;
+    let rules = [0, size].map(|at| Rules::of(numbers(&job[at..])));
+    let mut job = &job[2 * size..];
     let mut answer = Vec::new();
     while !job.is_empty() {
         let (c, rest) = case(job);
-        let want = choose(&c.bot, &c.supplies, &c.busy, &c.seen);
+        let want = choose(
+            &c.bot,
+            &c.supplies,
+            &c.busy,
+            &c.seen,
+            &rules[usize::from(c.bot.who % 2)],
+        );
         answer.extend([c.bot.who, want.byte()]);
         job = rest;
     }
@@ -501,6 +513,35 @@ pub fn answer(bytes: &[u8]) -> impl Iterator<Item = (usize, Want)> + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // With the numbers it is shipped with.
+    fn odds(bot: &Bot) -> f32 {
+        super::odds(bot, &Rules::default())
+    }
+
+    fn dares(bot: &Bot) -> f32 {
+        super::dares(bot, &Rules::default())
+    }
+
+    fn fight(bot: &Bot) -> f32 {
+        super::fight(bot, &Rules::default())
+    }
+
+    fn supply(bot: &Bot, supply: &Supply, seen: &[P3]) -> f32 {
+        super::supply(bot, supply, seen, &Rules::default())
+    }
+
+    fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
+        super::must(bot, supplies, &Rules::default())
+    }
+
+    fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3]) -> Want {
+        super::choose(bot, supplies, busy, seen, &Rules::default())
+    }
+
+    fn job(cases: &[Case]) -> Vec<u8> {
+        super::job(&[Rules::default(); 2], cases)
+    }
 
     fn bot() -> Bot {
         Bot {
@@ -836,8 +877,11 @@ mod tests {
             seen: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
         };
         let one = job(&[c.clone(), c.clone()]);
-        assert_eq!(one.len(), 2 * (3 + BOT + SUPPLY + BUSY + 2 * SEEN));
-        assert_eq!(case(&one).0, c);
+        assert_eq!(
+            one.len(),
+            8 * Rules::COUNT + 2 * (3 + BOT + SUPPLY + BUSY + 2 * SEEN)
+        );
+        assert_eq!(case(&one[8 * Rules::COUNT..]).0, c);
         let want = choose(&b, &[HEALTH], &[busy], &c.seen);
         let all: Vec<_> = answer(&think(&one)).collect();
         assert_eq!(all, [(7, want); 2]);

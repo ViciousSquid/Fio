@@ -210,9 +210,9 @@ impl Fact {
     pub(crate) fn is_supplied(&self) -> bool {
         self.limited || self.seeks || self.uses_weapons
     }
-    /// It picks up weapons and chooses among them: walkers only.
+    /// It picks up weapons and chooses among them.
     pub(crate) fn armed(&self) -> bool {
-        self.uses_weapons && self.carries && !self.flying
+        self.uses_weapons && self.carries
     }
     /// Nothing left to shoot, with what it was born with.
     pub(crate) fn dry(&self) -> bool {
@@ -266,7 +266,8 @@ impl MonsterAi {
             let stock = self.stock(cx.world, monster);
             cx.host.weapon_shot(&stock, distance).is_some()
         };
-        f.dry() && !(f.armed() && has_shot())
+        // (A flyer that uses weapons always has its mouth.)
+        f.dry() && !(f.armed() && (f.flying || has_shot()))
     }
 
     /// One shot gone, which cost `cost`.

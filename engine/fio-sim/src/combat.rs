@@ -87,7 +87,7 @@ use fio_world::{Handle, Kind, World};
 use crate::explosions::{self, Blame, BlastPush, Explosions};
 use crate::gameplay::Gameplay;
 use crate::io_host::Parts;
-use crate::items::{ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
+use crate::items::{self, ItemRegistry, Mode, WeaponSpec, ITEM_IDS};
 use crate::monsters::Monsters;
 
 /// `SWITCH_TIME`, `SWITCH_LOWER_SHARE`, `SWITCH_LOWER_EASE`,
@@ -269,6 +269,9 @@ pub struct Arms {
     pub muzzle_flash_active: bool,
     /// Shots that went off this session.
     pub shots: u64,
+    /// The player is a flyer, and shoots from its mouth ([`items::mouth`])
+    /// where others have a pistol: with nothing in hand, and in its slot.
+    mouth: bool,
 }
 
 impl Default for Arms {
@@ -287,6 +290,7 @@ impl Default for Arms {
             switch_sounds: 0,
             muzzle_flash_active: false,
             shots: 0,
+            mouth: false,
         }
     }
 }
@@ -559,11 +563,30 @@ impl Arms {
         }
     }
 
+    /// Whether slot 1 is the player's own mouth: while it is a flyer.
+    pub(crate) fn set_mouth(&mut self, on: bool) {
+        if std::mem::replace(&mut self.mouth, on) && !on && !self.has(0) && self.active == Some(0) {
+            // (What was in its slot goes with it.)
+            (self.active, self.switch, self.hud_weapon) = (None, None, None);
+            self.weapon_offset = 0.0;
+        }
+    }
+
+    /// Whether what is ready to shoot is the player's own mouth.
+    pub fn uses_mouth(&self) -> bool {
+        self.mouth && matches!(self.active, None | Some(0))
+    }
+
+    /// Whether there is anything in `slot` to take up.
+    fn has(&self, slot: usize) -> bool {
+        self.weapons[slot] || (self.mouth && slot == 0)
+    }
+
     /// `select_slot(slot)` (1-5).
     pub fn select_slot(&mut self, slot: u8) {
         if (1..=ITEM_IDS.len() as u8).contains(&slot) {
             let slot = slot as usize - 1;
-            if self.weapons[slot] {
+            if self.has(slot) {
                 self.take(slot);
                 self.weapon_switch_serial += 1;
             }
@@ -578,7 +601,7 @@ impl Arms {
             .active
             .map_or(if by > 0 { -1 } else { n }, |a| a as i32);
         let next = (1..=n).map(|k| (from + by * k).rem_euclid(n) as usize);
-        if let Some(slot) = next.into_iter().find(|&s| self.weapons[s]) {
+        if let Some(slot) = next.into_iter().find(|&s| self.has(s)) {
             if self.active != Some(slot) {
                 self.select_slot(slot as u8 + 1);
             }
@@ -680,6 +703,9 @@ impl Arms {
 
     /// `held_weapon()`.
     pub fn held_weapon(&self) -> Option<&WeaponSpec> {
+        if self.uses_mouth() {
+            return Some(items::mouth());
+        }
         self.items.by_slot(self.active?)?.weapon.as_ref()
     }
 
@@ -731,7 +757,9 @@ impl Gunfire {
             return false;
         }
         let weapon = weapon.clone();
-        let id = arms.active.map_or("", |slot| ITEM_IDS[slot]);
+        // (A flyer's own shots have no weapon's name, as the monsters'.)
+        let held = arms.active.filter(|_| !arms.uses_mouth());
+        let id = held.map_or("", |slot| ITEM_IDS[slot]);
         arms.ammo -= weapon.ammo_per_shot;
         arms.last_shot = now;
         arms.muzzle_flash_active = true;

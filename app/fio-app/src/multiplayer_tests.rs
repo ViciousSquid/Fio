@@ -1064,6 +1064,7 @@ fn bots_learn_where_an_arena_is_busy() {
     let rules = [
         &ALONE[..1],
         &[("bots", "4"), ("time_limit", "0"), ("frag_limit", "0")],
+        &[("practised", "no")],
     ]
     .concat();
     let mut a = package(&dir, "courtyard", &rules);
@@ -1235,7 +1236,7 @@ fn one_bot(dir: &Path) -> (App, String) {
     let rules = [
         &ALONE[..1],
         &ALONE[2..],
-        &[("bots", "1"), ("frag_limit", "0")],
+        &[("bots", "1"), ("frag_limit", "0"), ("practised", "no")],
     ]
     .concat();
     let mut a = package(dir, "courtyard", &rules);
@@ -1554,7 +1555,12 @@ fn the_bots_brains_are_open_to_look_at() {
     let mut a = package(
         &dir,
         "crossfire",
-        &[("menu", "no"), ("bots", "4"), ("time_limit", "0")],
+        &[
+            ("menu", "no"),
+            ("bots", "4"),
+            ("time_limit", "0"),
+            ("practised", "no"),
+        ],
     );
     a.toggle_bot_brains();
     run(&mut a, 90 * SECOND);

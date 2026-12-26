@@ -114,12 +114,13 @@ impl PlaySession {
         of(self.first_start(world)?, place)
     }
 
-    /// Those who are flyers fly, while they live.
+    /// Those who are flyers fly, while they live, and shoot from their mouths.
     pub(crate) fn let_flyers_fly(&mut self, world: &World) {
         for place in 0..self.players.len() {
             let flies = self.character(world, place).is_some_and(|c| c.flies());
             let p = &mut self.players[place];
             p.body.flies = flies && !p.vitals.dead;
+            p.arms.set_mouth(flies);
         }
     }
 }

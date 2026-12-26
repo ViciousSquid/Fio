@@ -32,6 +32,10 @@ pub const WON: &str = "won near ";
 pub const LOST: &str = "lost near ";
 pub const AGGRO: &str = "aggro ";
 
+/// What they knew when the game was shipped, from playing each other: what a
+/// new player's bots begin with.
+pub const PRACTICE: &str = "practice.json";
+
 /// Of so many fights at a place each side is halved: the newer count more.
 const MOST: u32 = 40;
 

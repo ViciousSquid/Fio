@@ -25,7 +25,7 @@ pub(crate) fn example(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/examples").join(name)
 }
 
-fn copy(from: &Path, to: &Path) {
+pub(crate) fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     // (What Cargo has built there is no part of it.)
     for e in std::fs::read_dir(from).unwrap().flatten().filter(|e| e.file_name() != "target") {

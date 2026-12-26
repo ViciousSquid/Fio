@@ -2318,10 +2318,12 @@ impl MonsterAi {
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
         let mut bit = false;
-        if flying || flight.is_some() {
+        // (A flyer with nothing better in reach uses its mouth.)
+        let mouth = flying && weapon.is_none();
+        if mouth || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
-            // (and a walker's rocket)
-            if flying
+            // (and anybody's rocket)
+            if mouth
                 && distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
                 && aggro_monster.is_none()
             {
@@ -2416,7 +2418,9 @@ impl MonsterAi {
             thing,
         );
         cx.host.fire_output(cx.world, thing, "OnAttack");
-        if !bit {
+        // (One that uses weapons has its mouth where a walker has a pistol,
+        // which costs no shots.)
+        if !bit && !(mouth && f.armed()) {
             self.spend_shot(cx, thing, weapon.as_ref().map_or(1, |w| w.ammo));
         }
         self.note(|| {

@@ -71,7 +71,7 @@ Start.OnKeyUp    → Board.GuiOff
 | --- | --- |
 | `Marine` | The marine. After commas: `No helmet`, `Helmet` or `Hood`, and the colour of the suit: `Marine, No helmet, #c62828` |
 | `Brute`, `Hazmat` | The other two of Settings |
-| `Red flyer`, `Blue flyer` | A flying monster. It **flies**: look where you want to go; jump goes up, crouch goes down. It holds the weapons it has, but no hands are shown. When it dies it falls |
+| `Red flyer`, `Blue flyer` | A flying monster. It **flies**: look where you want to go; jump goes up, crouch goes down. It shoots from its mouth, without end: a slow ball that does 40 damage, two a second. It can take up weapons as well: `1` is always its mouth, the other weapons have their usual keys, and no hands are shown. When it dies it falls |
 
 It can be changed while playing, and saved games keep it: `set Start character Blue flyer`. A name Fio does not know is reported by **Validate All Connections**. To let the player choose, see [characters on a GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#characters).
 

@@ -1694,6 +1694,9 @@ impl Sprites {
                         ]);
                     }
                 }
+                // (A flyer's own, not in its eyes.)
+                None if store.distance[i] < ROCKET_HIDDEN_NEAR
+                    && fio_ai::projectile::owner_player(store.owner_id[i]).is_some() => {}
                 None => plain.push(i),
             }
         }

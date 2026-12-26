@@ -1,0 +1,787 @@
+{
+ "about": {
+  "experience": "Minutes played, in any arena",
+  "aggro": "How much each of these has coming: one more for each time they killed this bot",
+  "visited": "Matches begun here",
+  "knowledge": "Minutes played here",
+  "knows": "Pickups it has found, and how often it came across them",
+  "won near": "Fights won near this place",
+  "lost near": "Fights lost near this place",
+  "maps": "What it knows of each arena"
+ },
+ "minds": {
+  "Bastion": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 31,
+      "Health East": 32,
+      "Health West": 40,
+      "Rocket Launcher": 41,
+      "Shotgun North": 38
+     },
+     "lost near": {
+      "Ammo South": 6,
+      "Health East": 18,
+      "Health West": 19,
+      "Rocket Launcher": 15,
+      "Shotgun North": 12,
+      "Start 2": 1,
+      "Start 3": 1,
+      "Start 4": 6,
+      "Start 5": 11
+     },
+     "won near": {
+      "Ammo South": 8,
+      "Health East": 11,
+      "Health West": 9,
+      "Rocket Launcher": 14,
+      "Shotgun North": 19,
+      "Start 1": 2,
+      "Start 3": 4,
+      "Start 4": 6,
+      "Start 5": 6,
+      "Start 6": 4
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 39,
+      "Health East": 36,
+      "Health West": 43,
+      "Rocket Launcher": 39,
+      "Shotgun North": 43
+     },
+     "lost near": {
+      "Ammo South": 6,
+      "Blue 2": 7,
+      "Blue 3": 2,
+      "Health East": 6,
+      "Health West": 9,
+      "Red 1": 6,
+      "Red 2": 10,
+      "Rocket Launcher": 7,
+      "Shotgun North": 10
+     },
+     "won near": {
+      "Ammo South": 7,
+      "Blue 2": 12,
+      "Blue 3": 4,
+      "Health East": 12,
+      "Health West": 21,
+      "Red 1": 1,
+      "Red 2": 14,
+      "Red 3": 1,
+      "Rocket Launcher": 2,
+      "Shotgun North": 23
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 38,
+      "Health W": 24,
+      "Rocket Launcher": 31,
+      "Shotgun Dais": 28
+     },
+     "lost near": {
+      "Blue 3": 1,
+      "Health E": 5,
+      "Health W": 12,
+      "Rocket Launcher": 4,
+      "Shotgun Dais": 2
+     },
+     "won near": {
+      "Blue 2": 1,
+      "Blue 3": 3,
+      "Health E": 11,
+      "Health W": 7,
+      "Rocket Launcher": 7,
+      "Shotgun Dais": 11
+     }
+    }
+   }
+  },
+  "Echo": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 37,
+      "Health East": 39,
+      "Health West": 45,
+      "Rocket Launcher": 42,
+      "Shotgun North": 42
+     },
+     "lost near": {
+      "Ammo South": 11,
+      "Health East": 12,
+      "Health West": 13,
+      "Rocket Launcher": 13,
+      "Shotgun North": 14,
+      "Start 3": 1,
+      "Start 4": 5,
+      "Start 5": 2,
+      "Start 6": 3
+     },
+     "won near": {
+      "Ammo South": 8,
+      "Health East": 18,
+      "Health West": 9,
+      "Rocket Launcher": 4,
+      "Shotgun North": 15,
+      "Start 1": 2,
+      "Start 2": 3,
+      "Start 4": 3,
+      "Start 5": 3,
+      "Start 6": 3
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 38,
+      "Health East": 33,
+      "Health West": 38,
+      "Rocket Launcher": 39,
+      "Shotgun North": 35
+     },
+     "lost near": {
+      "Ammo South": 5,
+      "Blue 2": 7,
+      "Blue 3": 2,
+      "Health East": 12,
+      "Health West": 10,
+      "Red 1": 5,
+      "Red 2": 6,
+      "Rocket Launcher": 8,
+      "Shotgun North": 7
+     },
+     "won near": {
+      "Ammo South": 9,
+      "Blue 2": 10,
+      "Blue 3": 5,
+      "Health East": 11,
+      "Health West": 2,
+      "Red 1": 4,
+      "Red 2": 2,
+      "Rocket Launcher": 4,
+      "Shotgun North": 6
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 41,
+      "Health W": 29,
+      "Rocket Launcher": 36,
+      "Shotgun Dais": 45
+     },
+     "lost near": {
+      "Health E": 4,
+      "Health W": 15,
+      "Red 3": 1,
+      "Rocket Launcher": 3,
+      "Shotgun Dais": 3
+     },
+     "won near": {
+      "Blue 3": 2,
+      "Health E": 8,
+      "Health W": 11,
+      "Rocket Launcher": 10,
+      "Shotgun Dais": 5
+     }
+    }
+   }
+  },
+  "Herald": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 41,
+      "Health East": 37,
+      "Health West": 40,
+      "Rocket Launcher": 40,
+      "Shotgun North": 37
+     },
+     "lost near": {
+      "Ammo South": 12,
+      "Health East": 15,
+      "Health West": 16,
+      "Rocket Launcher": 16,
+      "Shotgun North": 8,
+      "Start 1": 1,
+      "Start 2": 1,
+      "Start 3": 3,
+      "Start 4": 8,
+      "Start 5": 8,
+      "Start 6": 2
+     },
+     "won near": {
+      "Ammo South": 27,
+      "Health East": 35,
+      "Health West": 22,
+      "Rocket Launcher": 14,
+      "Shotgun North": 23,
+      "Start 1": 1,
+      "Start 2": 3,
+      "Start 3": 5,
+      "Start 4": 6,
+      "Start 5": 10,
+      "Start 6": 14
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 32,
+      "Health East": 42,
+      "Health West": 37,
+      "Rocket Launcher": 32,
+      "Shotgun North": 35
+     },
+     "lost near": {
+      "Ammo South": 6,
+      "Blue 2": 6,
+      "Health East": 12,
+      "Health West": 9,
+      "Red 1": 1,
+      "Red 2": 9,
+      "Rocket Launcher": 3,
+      "Shotgun North": 11
+     },
+     "won near": {
+      "Ammo South": 20,
+      "Blue 2": 14,
+      "Blue 3": 7,
+      "Health East": 22,
+      "Health West": 19,
+      "Red 1": 5,
+      "Red 2": 28,
+      "Shotgun North": 26
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 50,
+      "Health W": 38,
+      "Rocket Launcher": 40,
+      "Shotgun Dais": 42
+     },
+     "lost near": {
+      "Health E": 5,
+      "Health W": 21,
+      "Red 1": 1,
+      "Red 3": 5,
+      "Rocket Launcher": 7,
+      "Shotgun Dais": 8
+     },
+     "won near": {
+      "Blue 3": 1,
+      "Health E": 16,
+      "Health W": 17,
+      "Red 3": 2,
+      "Rocket Launcher": 7,
+      "Shotgun Dais": 22
+     }
+    }
+   }
+  },
+  "Keeper": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 32,
+      "Health East": 36,
+      "Health West": 35,
+      "Rocket Launcher": 29,
+      "Shotgun North": 37
+     },
+     "lost near": {
+      "Ammo South": 10,
+      "Health East": 18,
+      "Health West": 13,
+      "Rocket Launcher": 7,
+      "Shotgun North": 24,
+      "Start 1": 2,
+      "Start 2": 2,
+      "Start 4": 3,
+      "Start 5": 6,
+      "Start 6": 6
+     },
+     "won near": {
+      "Ammo South": 11,
+      "Health East": 11,
+      "Health West": 18,
+      "Rocket Launcher": 15,
+      "Shotgun North": 16,
+      "Start 1": 1,
+      "Start 2": 1,
+      "Start 3": 2,
+      "Start 4": 3,
+      "Start 5": 10,
+      "Start 6": 4
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 33,
+      "Health East": 36,
+      "Health West": 33,
+      "Rocket Launcher": 33,
+      "Shotgun North": 31
+     },
+     "lost near": {
+      "Ammo South": 11,
+      "Blue 2": 13,
+      "Health East": 15,
+      "Health West": 14,
+      "Red 1": 3,
+      "Red 2": 15,
+      "Rocket Launcher": 2,
+      "Shotgun North": 15
+     },
+     "won near": {
+      "Ammo South": 6,
+      "Blue 2": 6,
+      "Blue 3": 2,
+      "Health East": 3,
+      "Health West": 8,
+      "Red 1": 5,
+      "Red 2": 5,
+      "Rocket Launcher": 3,
+      "Shotgun North": 12
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 17,
+      "Health W": 26,
+      "Rocket Launcher": 38,
+      "Shotgun Dais": 43
+     },
+     "lost near": {
+      "Blue 3": 1,
+      "Health E": 13,
+      "Health W": 10,
+      "Red 3": 1,
+      "Rocket Launcher": 5,
+      "Shotgun Dais": 9
+     },
+     "won near": {
+      "Health E": 3,
+      "Health W": 13,
+      "Red 1": 1,
+      "Red 3": 4,
+      "Rocket Launcher": 3,
+      "Shotgun Dais": 4
+     }
+    }
+   }
+  },
+  "Moat": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 30,
+      "Health East": 34,
+      "Health West": 41,
+      "Rocket Launcher": 44,
+      "Shotgun North": 34
+     },
+     "lost near": {
+      "Ammo South": 17,
+      "Health East": 10,
+      "Health West": 17,
+      "Rocket Launcher": 8,
+      "Shotgun North": 17,
+      "Start 1": 3,
+      "Start 2": 2,
+      "Start 3": 1,
+      "Start 4": 2,
+      "Start 5": 7,
+      "Start 6": 4
+     },
+     "won near": {
+      "Ammo South": 3,
+      "Health East": 3,
+      "Health West": 9,
+      "Rocket Launcher": 1,
+      "Shotgun North": 8,
+      "Start 2": 1,
+      "Start 4": 2,
+      "Start 5": 2
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 32,
+      "Health East": 32,
+      "Health West": 37,
+      "Rocket Launcher": 33,
+      "Shotgun North": 30
+     },
+     "lost near": {
+      "Ammo South": 6,
+      "Blue 2": 3,
+      "Blue 3": 2,
+      "Health East": 7,
+      "Health West": 11,
+      "Red 1": 3,
+      "Red 2": 19,
+      "Red 3": 1,
+      "Rocket Launcher": 3,
+      "Shotgun North": 14
+     },
+     "won near": {
+      "Ammo South": 3,
+      "Blue 2": 4,
+      "Health East": 1,
+      "Health West": 4,
+      "Red 1": 1,
+      "Red 2": 6,
+      "Rocket Launcher": 4,
+      "Shotgun North": 3
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 5,
+      "Health W": 29,
+      "Rocket Launcher": 27,
+      "Shotgun Dais": 32
+     },
+     "lost near": {
+      "Health E": 3,
+      "Health W": 6,
+      "Rocket Launcher": 3,
+      "Shotgun Dais": 6
+     },
+     "won near": {
+      "Health E": 2,
+      "Health W": 5,
+      "Shotgun Dais": 1
+     }
+    }
+   }
+  },
+  "Rook": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 31,
+      "Health East": 39,
+      "Health West": 49,
+      "Rocket Launcher": 40,
+      "Shotgun North": 38
+     },
+     "lost near": {
+      "Ammo South": 5,
+      "Health East": 10,
+      "Health West": 17,
+      "Rocket Launcher": 16,
+      "Shotgun North": 18,
+      "Start 1": 1,
+      "Start 3": 3,
+      "Start 4": 5,
+      "Start 5": 6,
+      "Start 6": 5
+     },
+     "won near": {
+      "Ammo South": 1,
+      "Health East": 2,
+      "Health West": 4,
+      "Rocket Launcher": 2,
+      "Shotgun North": 6,
+      "Start 2": 1,
+      "Start 3": 1,
+      "Start 5": 3
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 34,
+      "Health East": 40,
+      "Health West": 40,
+      "Rocket Launcher": 31,
+      "Shotgun North": 35
+     },
+     "lost near": {
+      "Ammo South": 3,
+      "Blue 2": 4,
+      "Blue 3": 1,
+      "Health East": 10,
+      "Health West": 4,
+      "Red 1": 2,
+      "Red 2": 9,
+      "Red 3": 1,
+      "Shotgun North": 16
+     },
+     "won near": {
+      "Blue 2": 4,
+      "Health East": 2,
+      "Health West": 8,
+      "Red 2": 5,
+      "Rocket Launcher": 1,
+      "Shotgun North": 5
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 31,
+      "Health W": 25,
+      "Rocket Launcher": 35,
+      "Shotgun Dais": 41
+     },
+     "lost near": {
+      "Blue 3": 1,
+      "Health E": 2,
+      "Health W": 15,
+      "Red 3": 2,
+      "Rocket Launcher": 2,
+      "Shotgun Dais": 4
+     },
+     "won near": {
+      "Blue 2": 1,
+      "Health E": 5,
+      "Health W": 2,
+      "Rocket Launcher": 4,
+      "Shotgun Dais": 5
+     }
+    }
+   }
+  },
+  "Viper": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 31,
+      "Health East": 30,
+      "Health West": 32,
+      "Rocket Launcher": 38,
+      "Shotgun North": 39
+     },
+     "lost near": {
+      "Ammo South": 18,
+      "Health East": 16,
+      "Health West": 11,
+      "Rocket Launcher": 5,
+      "Shotgun North": 18,
+      "Start 2": 1,
+      "Start 3": 1,
+      "Start 4": 3,
+      "Start 5": 8,
+      "Start 6": 3
+     },
+     "won near": {
+      "Ammo South": 2,
+      "Health East": 9,
+      "Health West": 12,
+      "Rocket Launcher": 9,
+      "Shotgun North": 22,
+      "Start 1": 2,
+      "Start 2": 1,
+      "Start 3": 2,
+      "Start 4": 3,
+      "Start 5": 5,
+      "Start 6": 2
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 39,
+      "Health East": 38,
+      "Health West": 39,
+      "Rocket Launcher": 42,
+      "Shotgun North": 42
+     },
+     "lost near": {
+      "Ammo South": 9,
+      "Blue 2": 15,
+      "Blue 3": 4,
+      "Health East": 11,
+      "Health West": 10,
+      "Red 1": 1,
+      "Red 2": 15,
+      "Rocket Launcher": 3,
+      "Shotgun North": 11
+     },
+     "won near": {
+      "Ammo South": 5,
+      "Blue 2": 8,
+      "Health East": 8,
+      "Health West": 11,
+      "Red 1": 3,
+      "Red 2": 12,
+      "Rocket Launcher": 4,
+      "Shotgun North": 11
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 15,
+      "Health W": 32,
+      "Rocket Launcher": 40,
+      "Shotgun Dais": 39
+     },
+     "lost near": {
+      "Blue 3": 3,
+      "Health E": 10,
+      "Health W": 10,
+      "Rocket Launcher": 6,
+      "Shotgun Dais": 7
+     },
+     "won near": {
+      "Health E": 2,
+      "Health W": 16,
+      "Red 3": 3,
+      "Rocket Launcher": 2,
+      "Shotgun Dais": 5
+     }
+    }
+   }
+  },
+  "Warden": {
+   "experience": 120,
+   "maps": {
+    "courtyard": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 36,
+      "Health East": 34,
+      "Health West": 35,
+      "Rocket Launcher": 35,
+      "Shotgun North": 36
+     },
+     "lost near": {
+      "Ammo South": 13,
+      "Health East": 15,
+      "Health West": 8,
+      "Rocket Launcher": 7,
+      "Shotgun North": 13,
+      "Start 4": 4,
+      "Start 5": 2,
+      "Start 6": 5
+     },
+     "won near": {
+      "Ammo South": 25,
+      "Health East": 14,
+      "Health West": 20,
+      "Rocket Launcher": 23,
+      "Shotgun North": 30,
+      "Start 1": 1,
+      "Start 2": 2,
+      "Start 3": 5,
+      "Start 4": 6,
+      "Start 5": 14,
+      "Start 6": 2
+     }
+    },
+    "crossfire": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Ammo South": 36,
+      "Health East": 33,
+      "Health West": 38,
+      "Rocket Launcher": 37,
+      "Shotgun North": 36
+     },
+     "lost near": {
+      "Ammo South": 6,
+      "Blue 2": 8,
+      "Blue 3": 6,
+      "Health East": 15,
+      "Health West": 11,
+      "Red 1": 2,
+      "Red 2": 13,
+      "Shotgun North": 10
+     },
+     "won near": {
+      "Ammo South": 12,
+      "Blue 2": 7,
+      "Blue 3": 4,
+      "Health East": 19,
+      "Health West": 8,
+      "Red 1": 3,
+      "Red 2": 15,
+      "Red 3": 1,
+      "Rocket Launcher": 5,
+      "Shotgun North": 21
+     }
+    },
+    "fortress": {
+     "knowledge": 40,
+     "visited": 8,
+     "knows": {
+      "Health E": 22,
+      "Health W": 27,
+      "Rocket Launcher": 32,
+      "Shotgun Dais": 36
+     },
+     "lost near": {
+      "Blue 3": 2,
+      "Health E": 11,
+      "Health W": 14,
+      "Red 3": 2,
+      "Rocket Launcher": 6,
+      "Shotgun Dais": 7
+     },
+     "won near": {
+      "Blue 3": 1,
+      "Health E": 6,
+      "Health W": 24,
+      "Red 3": 5,
+      "Rocket Launcher": 10,
+      "Shotgun Dais": 7
+     }
+    }
+   }
+  }
+ }
+}

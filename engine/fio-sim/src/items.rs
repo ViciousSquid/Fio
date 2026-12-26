@@ -10,6 +10,9 @@
 //! The registry is compiled once at Play start; nothing reads the authoring
 //! form during play, and an item is addressed by its slot index.
 
+use fio_ai::constants::{
+    monster_shoot_sound, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
+};
 use fio_json::{Map, Value};
 
 /// `ITEM_IDS`, in slot order (number keys 1-5).
@@ -131,6 +134,22 @@ fn default_weapon() -> WeaponSpec {
         light_intensity: 0.0,
         light_colour: [255, 255, 255],
     }
+}
+
+/// What a player who is a flyer shoots from its mouth ([`crate::character`]):
+/// as slow as a flying monster's, and never used up.
+pub fn mouth() -> &'static WeaponSpec {
+    static MOUTH: std::sync::OnceLock<WeaponSpec> = std::sync::OnceLock::new();
+    MOUTH.get_or_init(|| WeaponSpec {
+        mode: Mode::Projectile,
+        damage: 40,
+        range: MONSTER_PROJECTILE_MAX_DIST,
+        cooldown: 0.5,
+        sound: monster_shoot_sound("flying").into(),
+        noise: 1.0,
+        projectile_speed: MONSTER_PROJECTILE_SPEED,
+        ..default_weapon()
+    })
 }
 
 fn shipped(slot: usize) -> Item {

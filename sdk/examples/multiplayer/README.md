@@ -11,12 +11,15 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
+| `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
+| `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
 | `assets/sprites/multiplayer` | The flags |
 | `assets/textures/multiplayer` | The menu's frame and cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
 | `src/spots.rs` | Where somebody comes back |
 | `src/brain.rs` | What a bot wants; runs in a helper |
+| `src/rules.rs` | Reads `brain.txt` |
 | `src/mind.rs` | What one bot knows: whom it saw where, which supplies are back, how good it is |
 | `src/lessons.rs` | What each bot has learned, as items and as JSON |
 | `src/settings.rs` | Reads the two tables; the rows of the menu |

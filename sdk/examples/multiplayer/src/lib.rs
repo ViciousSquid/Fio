@@ -17,6 +17,7 @@ mod brain;
 mod flags;
 mod lessons;
 mod mind;
+mod rules;
 mod settings;
 mod spots;
 
@@ -25,6 +26,7 @@ use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
 use flags::{At, Event, Flag, Toucher};
 use lessons::Book;
 use mind::{Last, Mind};
+use rules::Rules;
 use settings::{Arena, Mode, Settings, Skill, With};
 use spots::Spot;
 use std::borrow::Cow;
@@ -223,6 +225,9 @@ struct Multiplayer {
     supplies: Vec<Lies>,
     /// What each bot knows of every arena, as Fio remembers it.
     book: Book,
+    /// What the bots weigh with, and every other one if it is to be another
+    /// way (`rules.rs`).
+    rules: [Rules; 2],
     /// The busiest places of the navigation, how busy each is, and how busy
     /// it is at each supply.
     busy: Vec<([f64; 3], f32)>,
@@ -292,6 +297,16 @@ impl Multiplayer {
             Settings::read(&fio.data_text(settings::RULES).unwrap_or_default());
         let (arenas, more) = settings::arenas(&fio.data_text(settings::ARENAS).unwrap_or_default());
         wrong.extend(more);
+        self.rules[0] = Rules::default();
+        for (n, file) in [rules::BRAIN, rules::RIVAL].into_iter().enumerate() {
+            let said = fio.data_text(file).unwrap_or_default();
+            let bad = self.rules[n].read(&said);
+            wrong.extend(
+                bad.iter()
+                    .map(|l| format!("{file}: '{l}' is no number of theirs")),
+            );
+            self.rules[1] = self.rules[n];
+        }
         wrong.iter().for_each(|line| fio.log(line));
         (self.settings, self.arenas) = (settings, arenas);
         fio.helpers(1);
@@ -357,7 +372,11 @@ impl Multiplayer {
         };
         self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
         self.supplies.truncate(brain::MOST_SUPPLIES);
-        self.book = Book::read(&fio.remembered());
+        let mut known = fio.remembered();
+        if known.is_empty() && self.settings.practised {
+            known = fio.data_text(lessons::PRACTICE).unwrap_or_default();
+        }
+        self.book = Book::read(&known);
         // Which arena this is: past the list's end when it is none of them.
         let file = fio.property(self.state, "arena").unwrap_or_default();
         let place = self.arenas.iter().position(|a| a.file == file);
@@ -1509,7 +1528,7 @@ impl Multiplayer {
                 seen: seen.iter().map(|s| at32(s.1.at)).collect(),
             });
         }
-        fio.give(0, &brain::job(&cases));
+        fio.give(0, &brain::job(&self.rules, &cases));
     }
 
     /// Fio counts who walks where over the navigation, bots and players

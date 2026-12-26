@@ -84,8 +84,6 @@ mod editor_cost_tests;
 #[cfg(test)]
 mod example_game_tests;
 #[cfg(test)]
-mod multiplayer_tests;
-#[cfg(test)]
 mod figures_tests;
 mod file_dialog;
 #[cfg(test)]
@@ -98,6 +96,8 @@ mod frame_count_tests;
 mod frame_figures;
 #[cfg(test)]
 mod frame_rate_tests;
+#[cfg(test)]
+mod frosted_glass_tests;
 #[cfg(test)]
 mod game_code_tests;
 mod game_code_ui;
@@ -150,6 +150,10 @@ mod marks_ui;
 mod minds_ui;
 mod mirror_gfx;
 mod mirror_ui;
+#[cfg(test)]
+mod multiplayer_tests;
+#[cfg(test)]
+mod multiplayer_training;
 mod multisample;
 mod nav_bar;
 mod nav_draw;
@@ -159,12 +163,10 @@ mod nav_panel;
 mod nav_play;
 mod nav_show;
 mod nav_ui;
-mod net_ui;
 #[cfg(test)]
 mod nav_ui_tests;
+mod net_ui;
 mod no_window;
-#[cfg(test)]
-mod frosted_glass_tests;
 #[cfg(test)]
 mod no_window_tests;
 mod owner;
