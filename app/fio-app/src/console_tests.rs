@@ -1688,6 +1688,41 @@ fn a_maps_command_knows_who_set_it_off() {
     );
 }
 
+/// Nor is it the pickup that set off what its `OnCollected` does, but whoever
+/// collected it, however much later.
+#[test]
+fn a_map_knows_who_took_a_pickup() {
+    let pickup = r#",
+    {"type": "prop_physics", "pos": [500, 20, 500], "properties": {"name": "taken", "id": "t-taken", "collect_enabled": true, "collect_type": "health", "collect_value": 5}}"#;
+    let mut a = app_with("taker", &format!("{GUARD}{pickup}"));
+    for (what, wait) in [("speed !activator 1.5", 0), ("setpos !activator post", 1)] {
+        let wire = format!("connect taken OnCollected cmd RunCommand {wait} {what}");
+        run(&mut a, &wire);
+    }
+    a.toggle_play();
+    a.session.as_mut().unwrap().players.vitals.health = 40.0;
+    run(&mut a, "fire taken Collect");
+    for _ in 0..90 {
+        a.session
+            .as_mut()
+            .unwrap()
+            .step(&mut a.ed.world, &Default::default());
+        a.run_map_commands();
+    }
+    let s = a.session.as_ref().unwrap();
+    assert_eq!(
+        (s.players.vitals.health, s.players.body.pos.x),
+        (45.0, 1200.0)
+    );
+    let says = |text: &str| {
+        a.ui.console
+            .entries()
+            .iter()
+            .any(|e| e.plain().contains(text))
+    };
+    assert!(says("Speed of !player: 1.5") && !says("[Error]"));
+}
+
 const CROWD: &str = r#",
     {"type": "monster", "pos": [900, 96, 0], "properties": {"type": "monster", "name": "m1", "id": "t-m1", "health": 60, "angle": 10.0, "triggered": true, "tag_colour": "red", "limited_ammo": true, "ammo": 5, "inventory_enabled": true}, "io_connections": [{"output": "OnDeath", "target": "lamp", "input": "TurnOff", "parameter": "", "delay": 0.0, "fire_once": false}]},
     {"type": "monster", "pos": [900, 96, 300], "properties": {"type": "monster", "name": "m2", "id": "t-m2", "health": 60, "triggered": true}},

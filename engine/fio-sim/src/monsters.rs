@@ -136,6 +136,9 @@ struct Host<'a> {
 }
 
 impl MonsterHost for Host<'_> {
+    fn about_to_change(&mut self, monster: Handle, now: (i64, i64)) {
+        self.log.about_to_change(monster, now);
+    }
     fn began_with(&self, monster: Handle, now: (i64, i64)) -> (i64, i64) {
         self.log.began(monster, now)
     }
@@ -646,6 +649,7 @@ impl Monsters {
         fio_prof::scope!("ai writes logged");
         let notes = world.things.noted();
         log.record_notes(world, &notes, |h| self.ai.roll.row(h).is_some());
+        log.changes_logged();
         self.notes = notes;
     }
 

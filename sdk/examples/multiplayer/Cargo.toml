@@ -9,6 +9,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 fio-game-sdk = { path = "../../fio-game-sdk" }
+# Random numbers and the maths of chance: the same as the editor's dice.
+fio-dice = { path = "../../../engine/fio-dice" }
+# What the bots know is kept as JSON.
+fio-json = { path = "../../../engine/fio-json" }
 
 [profile.release]
 opt-level = "s"

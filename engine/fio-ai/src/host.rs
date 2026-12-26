@@ -322,6 +322,9 @@ pub trait MonsterHost {
     fn projectile_damage_owner(&self) -> Option<Handle> {
         None
     }
+    /// The AI is about to change the health or ammo of `monster`, which has
+    /// `now`. What it began with is asked for before the change is logged.
+    fn about_to_change(&mut self, _monster: Handle, _now: (i64, i64)) {}
     /// The health and ammo `monster` began with, which has `now`.
     fn began_with(&self, _monster: Handle, now: (i64, i64)) -> (i64, i64) {
         now

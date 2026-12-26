@@ -19,6 +19,7 @@ pub(crate) enum FileFor {
     PlayPackage,
     ExportPackage,
     DebugTables,
+    BotBrains,
     Heightmap,
     ExportHeightmap,
     ImportStamps,
@@ -129,10 +130,16 @@ impl App {
         let folder = if any || !shipped.is_dir() {
             mine
         } else {
-            shipped
+            shipped.clone()
         };
+        // (A checkout has one folder for both.)
+        let mut places = vec![("Fio's packages".to_string(), shipped)];
+        let mine = user_paths::writable_dir(&self.root, "packages");
+        if mine != places[0].1 {
+            places.push(("My packages".into(), mine));
+        }
         self.ask_file(
-            FileDialog::open("Select Game Package", &folder, &[PACKAGE], Vec::new()),
+            FileDialog::open("Select Game Package", &folder, &[PACKAGE], places),
             FileFor::PlayPackage,
         );
     }
@@ -165,6 +172,18 @@ impl App {
         self.ask_file(
             FileDialog::save("Export Debug Tables", &file, &[kind], Vec::new()),
             FileFor::DebugTables,
+        );
+    }
+
+    pub(crate) fn ask_minds(&mut self) {
+        let file = user_paths::writable_dir(&self.root, "logs").join("bot-brains.json");
+        let kind = FileKind {
+            label: "JSON",
+            extensions: &["json"],
+        };
+        self.ask_file(
+            FileDialog::save("Save Bot Brains", &file, &[kind], Vec::new()),
+            FileFor::BotBrains,
         );
     }
 
@@ -267,6 +286,7 @@ impl App {
             FileFor::PlayPackage => self.proceed(Pending::Package(path)),
             FileFor::ExportPackage => self.export_package(path),
             FileFor::DebugTables => self.debug_tables_to(&path),
+            FileFor::BotBrains => self.save_minds(&path),
             FileFor::Heightmap => self.load_heightmap(&text),
             FileFor::ExportHeightmap => self.export_heightmap(&text),
             FileFor::ImportStamps => self.import_stamps(&text),

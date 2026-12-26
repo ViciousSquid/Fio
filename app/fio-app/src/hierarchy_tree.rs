@@ -15,7 +15,7 @@ use crate::hierarchy::{Is, Objects, Sort};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// A heading: Terrain, Things, Groups, Sections, Brushes, Curves.
+    /// A heading: Terrain, Things, Groups, Sections, Brushes, Curves, NavMesh.
     Section,
     /// The objects of one kind.
     Kind,
@@ -24,6 +24,24 @@ pub enum Item {
     Object(ObjectRef),
     /// The terrain of this index.
     Terrain(usize),
+    /// The navigation mesh of this UUID.
+    Mesh(String),
+}
+
+/// A navigation mesh of the map, as the tree shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavMesh {
+    pub id: String,
+    pub name: String,
+    pub colour: [u8; 3],
+}
+
+/// What a map has that is no object of its world.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Besides {
+    pub terrains: Vec<String>,
+    /// A search leaves those it finds; of the terrains, none.
+    pub meshes: Vec<NavMesh>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -127,7 +145,7 @@ pub fn build(
     all: &Objects,
     w: &World,
     sort: Sort,
-    terrains: &[String],
+    besides: &Besides,
     found: Option<&HashSet<ObjectRef>>,
 ) -> Vec<Node> {
     let rows = all.rows(w, sort);
@@ -220,6 +238,7 @@ pub fn build(
     types.sort_by(|a, b| a.label.cmp(&b.label));
 
     let mut out = Vec::new();
+    let terrains = &besides.terrains;
     if !terrains.is_empty() && found.is_none() {
         let at = open(
             &mut out,
@@ -240,6 +259,21 @@ pub fn build(
     section(&mut out, "Sections", Vec::new(), sections);
     section(&mut out, "Brushes", kinds, plain);
     section(&mut out, "Curves", Vec::new(), curves);
+    if !besides.meshes.is_empty() {
+        let (title, key) = ("NavMesh", "section/NavMesh");
+        let at = open(&mut out, Item::Section, title, key, BRUSH, 0, None);
+        for m in &besides.meshes {
+            let colour = m.colour.map(|v| f32::from(v) / 255.0);
+            leaf(
+                &mut out,
+                Item::Mesh(m.id.clone()),
+                m.name.clone(),
+                colour,
+                at,
+            );
+        }
+        close(&mut out, at, besides.meshes.len());
+    }
     out
 }
 
@@ -400,6 +434,18 @@ mod tests {
         ed.world
     }
 
+    fn besides() -> Besides {
+        let mesh = |id: &str, name: &str| NavMesh {
+            id: id.into(),
+            name: name.into(),
+            colour: [255, 0, 51],
+        };
+        Besides {
+            terrains: vec!["Hills".into()],
+            meshes: vec![mesh("a", "People"), mesh("b", "Flyers")],
+        }
+    }
+
     fn drawn(nodes: &[Node], open: &Open, all: bool) -> Vec<String> {
         visible(nodes, open, all)
             .iter()
@@ -422,13 +468,7 @@ mod tests {
     #[test]
     fn objects_stand_under_their_group_or_kind() {
         let w = world();
-        let nodes = build(
-            &Objects::read(&w),
-            &w,
-            Sort::Default,
-            &["Hills".into()],
-            None,
-        );
+        let nodes = build(&Objects::read(&w), &w, Sort::Default, &besides(), None);
         let mut open = Open::default();
         let shut = drawn(&nodes, &open, false);
         assert_eq!(
@@ -446,7 +486,10 @@ mod tests {
                 "Brushes 4",
                 "  Triggers 2",
                 "  Brush 5",
-                "  Brush 1"
+                "  Brush 1",
+                "NavMesh 2",
+                "  People",
+                "  Flyers"
             ]
         );
         // A closed folder opens to show what is chosen in it.
@@ -460,7 +503,13 @@ mod tests {
         let mut w = world();
         let tree = |w: &World| {
             drawn(
-                &build(&Objects::read(w), w, Sort::Default, &[], None),
+                &build(
+                    &Objects::read(w),
+                    w,
+                    Sort::Default,
+                    &Besides::default(),
+                    None,
+                ),
                 &Open::default(),
                 false,
             )
@@ -496,12 +545,19 @@ mod tests {
             &Objects::read(&w),
             &w,
             Sort::Default,
-            &["Hills".into()],
+            &Besides {
+                meshes: besides().meshes.split_off(1),
+                ..besides()
+            },
             Some(&found),
         );
+        // (Of the meshes, those it is given.)
         assert_eq!(
             drawn(&nodes, &Open::default(), true),
-            ["Brushes 1", "  Exit"]
+            ["Brushes 1", "  Exit", "NavMesh 1", "  Flyers"]
         );
+        let mesh = nodes.last().unwrap();
+        assert_eq!(mesh.item, Item::Mesh("b".into()));
+        assert_eq!(mesh.colour, [1.0, 0.0, 0.2]);
     }
 }

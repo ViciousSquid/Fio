@@ -120,6 +120,7 @@ impl Carried<'_> {
 pub struct Stock {
     is: Fact,
     kit: Arc<Kit>,
+    no_blast: bool,
 }
 
 impl Stock {
@@ -136,6 +137,16 @@ impl Stock {
     /// What each of its own shots does.
     pub fn damage(&self) -> i64 {
         self.is.damage
+    }
+    /// Nothing that blasts is to be shot now: somebody is in the way of it.
+    pub fn no_blast(&self) -> bool {
+        self.no_blast
+    }
+    pub(crate) fn without_blast(self) -> Stock {
+        Stock {
+            no_blast: true,
+            ..self
+        }
     }
     /// How tall it is.
     pub fn tall(&self) -> f64 {
@@ -235,6 +246,7 @@ impl MonsterAi {
         Stock {
             is: self.fact(world, monster),
             kit: self.kit(world, monster),
+            no_blast: false,
         }
     }
 
@@ -266,6 +278,7 @@ impl MonsterAi {
         let had = f.ammo;
         let full = cx.host.began_with(monster, (f.health, had)).1;
         let left = (had - cost).max(0);
+        cx.host.about_to_change(monster, (f.health, had));
         self.set_key(cx.world, monster, AMMO, Value::Int(left), |f| f.ammo = left);
         let low = |n: i64| n as f64 <= full as f64 * LOW_AMMO;
         if left == 0 && had > 0 {

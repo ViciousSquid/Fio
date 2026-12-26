@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use fio_math::Vec3;
+use fio_math::{det, Vec3};
 use fio_nav::body::{self, Block, Live, Walls};
 use fio_nav::ride::{beside, reach, Line};
 use fio_nav::route::{joined, Gate, Graph, Hop, Keys, Search};
@@ -39,6 +39,7 @@ use crate::props::get_str;
 use crate::supplies::Stock;
 
 mod saved;
+mod stray;
 
 /// How many monsters may look for their way in one tick.
 const LOOKS: u32 = 8;
@@ -217,6 +218,7 @@ struct Follow {
     anchor: P3,
     held: f64,
     counted: bool,
+    stray: stray::Stretch,
 }
 
 /// How a tick by navigation went.
@@ -281,6 +283,10 @@ pub struct Nav {
 /// The feet of one whose middle, `half` over them, is `at`.
 fn feet_of(half: f64, at: Vec3) -> P3 {
     [at.x as f64, at.y as f64 - half, at.z as f64]
+}
+
+fn pos_of(at: P3) -> Vec3 {
+    Vec3::from_array(at.map(|v| v as f32))
 }
 
 fn flat(a: P3, b: P3) -> f64 {
@@ -1010,6 +1016,7 @@ impl MonsterAi {
             anchor: feet,
             held: 0.0,
             counted: false,
+            stray: Default::default(),
         });
         f.walked = tick;
         if f.asked != asked {
@@ -1045,7 +1052,18 @@ impl MonsterAi {
                     + LOOK_EVERY.max((nav.follows.len() + nav.gone) as u64 / u64::from(LOOKS) + 1);
             }
         }
+        let aside = match is.strays {
+            0 => None,
+            strays => self.nav_stray(cx, nav, f, who, feet, strays),
+        };
         let went = match f.going {
+            _ if aside.is_some() => {
+                let [x, y, z] = aside.unwrap_or_default();
+                let to = pos_of([x, y + half, z]);
+                Some(self.nav_step(
+                    cx, nav, f.mesh, monster, flying, here, to, None, speed, delta,
+                ))
+            }
             Going::AsEver => None,
             Going::Straight => Some(self.nav_step(
                 cx, nav, f.mesh, monster, flying, here, goal, None, speed, delta,
@@ -1791,6 +1809,7 @@ impl MonsterAi {
                     anchor: at,
                     held: 0.0,
                     counted: false,
+                    stray: Default::default(),
                 },
             );
             if matches!(phase, Phase::Ride | Phase::GetOff) {

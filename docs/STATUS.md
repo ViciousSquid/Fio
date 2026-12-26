@@ -3909,6 +3909,52 @@ Tests: `fio-app/src/multiplayer_tests.rs` (every arena and mode played by bots; 
 by its buttons; from arena to arena; two players; watching; a saved match goes on the same on 1 and 8 workers; every
 place can be reached by the navigation), `fio-sim/tests/players.rs`, and `cargo test` in the example.
 
+## The bots have a mind each (2026-12-26)
+
+Owner: no prescience, each bot its own knowledge as items, better with practice, grudges, revenge by the dice, careful with rockets, and
+the brains open to look at. `wiki/Bots.md` has all of it for users; this is what is behind it. It takes the place of what the section below
+says of what is learned together. Ideas from Quake III's bots only from a paper about them; its source was not opened.
+
+- `mind.rs` is one bot's: `sense` (every 15 ticks) asks `Fio::sees`, which walls stop, and keeps what is before its eyes, walks within 250
+  units or shoots. All the brain gets comes from there (`Case`: a bot, the supplies and busy places *it* knows, whom *it* sees).
+- Fio's monsters notice all round them, so a bot is `non_hostile` until it has seen or heard a foe itself.
+- `brain.rs`: `must` (the tree), `odds` (`fio_dice::probability::at_least`, a race of hits), then the scores as before.
+- `lessons.rs`: items. In a match they are in the bot's inventory (given back 8 ticks after a respawn: the console's `respawn` is done after
+  the tick), and every five seconds what the inventory has is what it knows. The book is JSON, `{"about", "minds"}`.
+- What a team shares is in the LogicStates `Red knows` and `Blue knows` (`thief`, `friend`, `own`, `theirs`: `x y z tick`).
+- Practice: `before_hit` lets a share of the shots meet, and none before it has reacted; `pace` and `strays` do the rest.
+- **Debug > Bot Brains** (`minds.rs` reads, `minds_ui.rs` draws): any game whose `remember`ed text has `minds`. `game_memory` keeps such a text as
+  JSON in its file, not as a string.
+- Measured, ten minutes an arena: 47 to 111 deaths against 110 to 199 before. They no longer know where everybody is, so they meet less.
+  In ten minutes of Crossfire the side that had 100 hours of practice won 113 to 52.
+- Found on the way: a pickup's `OnCollected` named the pickup as activator when a player took it (PARITY.md, "Monsters and pickups").
+- In the engine for every monster, off by default: `strays`, `careful_fire`. To ask the owner: grudges, keeping a distance that suits the
+  weapon, and monsters' shots that make a noise.
+
+Tests: the example's own (`cargo test` there), `multiplayer_tests::{a_bot_knows_only_what_it_sees_and_hears, a_bot_carries_what_it_knows,
+a_bot_may_want_revenge_for_what_was_stolen, bots_that_have_played_for_long_are_better, bots_learn_where_an_arena_is_busy,
+a_bot_fetches_what_it_lacks, the_bots_brains_are_open_to_look_at}`, `minds_ui_tests`, `fio-sim/tests/{navigation,monster_inventory}.rs`.
+
+## Multiplayer is shipped in `packages` (2026-12-26)
+
+- Owner: `Multiplayer.fiopak` lives in `packages`, not in `assets`. `assets/*.fiopak` are packs of assets, mounted for every map; `packages/` has games, which
+  are played from there as they are. The Asset Browser's Packages list and Play Game Package look there (the latter has **Fio's packages** and
+  **My packages** at its side now).
+- The built Fio did not have that folder: `fio-build.yml` copies it beside the executable (in Resources on macOS), and is run when it changes.
+- Owner: it is the first official extension and tests refer to it. Whatever a test of `multiplayer_tests` does not need other rules for is played from the file
+  that is shipped; `it_plays_from_the_packages_folder` double clicks it in the Packages list; `package_edges::every_pack_fio_ships_is_version_4` looks at `packages` too.
+- Owner: by default no frag limit, 15 minutes, 10 captures.
+- Owner: the bots' memory must not grow without end. It is totals only (`lessons::Book`); 16 grudges a bot, and past 128 KB the arena played least is forgotten.
+- Two faults of the monsters' own found by its tests, both older: a save now has what a monster is off to fetch and when it looks round again (`errands`; it looked
+  at another moment after a load), and a monster hurt by another for the first time knows in that same tick what it began with (it took its hurt health for all
+  of it, and did not go for health until the next).
+
+## NavMesh in the Scene Hierarchy (2026-12-26)
+
+- Owner: each navigation mesh has a row; a double click opens the Navigation tab with that mesh to edit and brings its nodes into view.
+- All the meshes of the open map are listed, as the tab has them, also those with no nodes yet. A hidden one has the hidden mark. None is a map object, so a
+  click on one clears the selection. Tests: `hierarchy_tree`, `nav_ui_tests::the_scene_hierarchy_has_the_meshes_and_opens_them`.
+
 ## The bots learn their arena (2026-12-26)
 
 - The bots walk by the arena's People mesh, as monsters with a `walk_to` do: in Fortress about three quarters of their ticks were on its
@@ -3935,6 +3981,7 @@ Tests: `fio-nav` `heat::tests`, `fio-sim/tests/navigation.rs` (the last three), 
 
 - Owner: Escape hid Multiplayer's menu, and from then on opened Fio's pause menu only. A GUI on the player's screen has `escape_opens` (off by
   default): Escape shows it when no GUI has the pointer. Its buttons reach Fio's pause menu by the option `pause`; Shift+Escape always does.
+- Fio's pause menu has a row with the package's name while such a GUI is there (`pause_menu.rs`): it opens the game's menu.
 - So GUIs (the game's) and windows (Fio's) stay two things, each a way to the other. Tests: `fio-sim/tests/gui_on_screen.rs`,
   `multiplayer_tests::escape_never_loses_the_menu`.
 

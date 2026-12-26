@@ -4228,6 +4228,40 @@
     "command": "map fortress"
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    64.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Red knows",
+    "id": "e6afa4b5-52f7-58d8-8b95-8b4f76b997dc",
+    "io_enabled": true,
+    "store_name": "red_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    128.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Blue knows",
+    "id": "f5724315-038c-554a-a71d-718238cc9384",
+    "io_enabled": true,
+    "store_name": "blue_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-25T12:00:00"

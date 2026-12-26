@@ -195,6 +195,40 @@ fn it_switches_by_distance_and_ammo() {
     }
 }
 
+/// A careful one fires no rocket at a friend's feet, nor with somebody in its
+/// way: it takes something else for that shot.
+#[test]
+fn a_careful_one_minds_its_rockets() {
+    let kit = r#","team":"1","inventory":{"gun1":1,"gun3":1},"uses_weapons":true,"damage":1"#;
+    let other = |at: [i32; 2], more: &str| {
+        monster(at, &format!("{CALM}{more}")).replace(r#""m","name":"M""#, r#""o","name":"O""#)
+    };
+    let friend = r#","team":"1""#;
+    let shoots = |careful: bool, other: String| {
+        let more = format!(r#"{PACK}{kit},"careful_fire":{careful}"#);
+        let (mut w, mut s) = play(&[monster([700, 0], &more), other], "");
+        for _ in 0..240 {
+            run(&mut s, &mut w, TICK_DT * 1.5);
+            if hand(&w).is_some() {
+                break;
+            }
+        }
+        hand(&w).unwrap_or_default()
+    };
+    for (careful, at, more, want) in [
+        (false, [0, 150], friend, "gun3"),
+        (true, [0, 150], friend, "gun1"),
+        // Out of the blast's reach, and out of the way.
+        (true, [0, 400], friend, "gun3"),
+        // On the line: a friend anywhere, a stranger only near by.
+        (true, [350, 20], friend, "gun1"),
+        (true, [560, 0], "", "gun1"),
+        (true, [350, 20], "", "gun3"),
+    ] {
+        assert_eq!(shoots(careful, other(at, more)), want, "{careful} {at:?} {more}");
+    }
+}
+
 /// With none, one that looks for pickups goes and gets a weapon.
 #[test]
 fn it_goes_for_a_weapon() {
@@ -251,4 +285,20 @@ fn a_save_keeps_what_it_carries() {
     let plan = fio_format::savegame::plan(save, None, "m.json", false).expect("accepted");
     s.restore_save(&mut w, plan);
     assert_eq!((has(&w, "gold"), has(&w, "red_key")), (1, 1));
+}
+
+/// Hurt by another monster for the first time, it knows in that same tick
+/// that this is not all the health it began with.
+#[test]
+fn it_knows_at_once_that_it_is_hurt() {
+    let (mut w, _) = play(&[monster([600, 0], "")], "");
+    let m = find(&w, "M").unwrap();
+    let mut log = fio_sim::writes::WriteLog::default();
+    assert_eq!(log.began(m, (100, 20)), (100, 20));
+    log.about_to_change(m, (100, 20));
+    w.set_thing_property(m, "health", Value::Int(37));
+    log.about_to_change(m, (37, 20));
+    assert_eq!(log.began(m, (37, 20)), (100, 20));
+    log.changes_logged();
+    assert_eq!(log.began(m, (37, 20)), (37, 20), "from here on the log is asked");
 }

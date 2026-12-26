@@ -316,12 +316,22 @@ impl Entry {
         } else {
             &*self.text
         };
-        if whole_word {
-            has_word(text, needle)
-        } else {
-            text.contains(needle)
-        }
+        contains(text, needle, whole_word)
     }
+}
+
+/// Both in lower case.
+fn contains(text: &str, needle: &str, whole_word: bool) -> bool {
+    if whole_word {
+        has_word(text, needle)
+    } else {
+        text.contains(needle)
+    }
+}
+
+/// Whether a search for `text` finds what is only a name.
+pub fn matches(name: &str, text: &str, whole_word: bool) -> bool {
+    contains(&name.to_lowercase(), &text.to_lowercase(), whole_word)
 }
 
 /// What [`Objects::follow`] found changed.

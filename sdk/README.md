@@ -64,7 +64,7 @@ harder than that.
 | `positions(whos, places)` | Where many are, in one call: use this for a crowd. |
 | `property(who, key)`, `number(who, key)` | A property, as text or as a number. |
 | `set_property(who, key, value)` | Set one, as the console's `setprop` does. |
-| `remembered()`, `remember(text)` | A text the game keeps from one play to the next, on the player's computer: what was learned, the best scores. It is not in saved games. Up to 256 KB. |
+| `remembered()`, `remember(text)` | A text the game keeps from one play to the next, on the player's computer: what was learned, the best scores. It is not in saved games. Up to 256 KB. Make it JSON with a `minds` part, and **Debug > Bot Brains** shows it as charts (`wiki/Bots.md` has the form). |
 | `value(who, key)` | A live value, as LogicState has them: `sees:!player`, `distance:<uuid>`, `ground`, `nearest:monster`; and where the navigation keeps a heat map, `heat` (0 to 1, where it stands), `busiest:1` (`x y z`) and `heat:1`. |
 | `input(who, input, parameter)` | Fire an input, as a wire does. |
 | `command(line)` | Run a console command, of those a map may run. It is done after this tick and before the next one, at any frame rate; what it asks of the console itself is done after the next. |

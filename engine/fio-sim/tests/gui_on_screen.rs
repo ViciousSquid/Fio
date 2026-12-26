@@ -386,7 +386,7 @@ fn a_bar_shows_a_number_as_a_length() {
 fn escape_opens_the_one_that_asks_for_it() {
     // One that does not ask stays away.
     let (_, s) = play(1, POINTER);
-    assert!(!s.escape_opens_gui(0));
+    assert!(!s.escape_opens_gui(0) && !s.has_own_menu());
     // Nor can one without a pointer: Escape could not put it away again.
     let (_, s) = play(1, r#","escape_opens":true"#);
     assert!(!s.escape_opens_gui(0));
@@ -397,7 +397,7 @@ fn escape_opens_the_one_that_asks_for_it() {
         s.tick_on(&mut w);
         s.tick_on(&mut w);
         assert_eq!(log(&mut s, &w, 0)[0], "shown");
-        assert!(s.gui_holds_player() && !s.escape_opens_gui(0));
+        assert!(s.gui_holds_player() && !s.escape_opens_gui(0) && s.has_own_menu());
         assert!(s.close_screen_gui(0));
         s.tick_on(&mut w);
         s.tick_on(&mut w);

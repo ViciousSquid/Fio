@@ -842,6 +842,7 @@ impl App {
         let _stage = fio_prof::tally::within("debug drawing");
         let mut over = Vec::new();
         self.sync_ai_debug(&mut over);
+        self.sync_bot_brains();
         self.sync_inspectors();
         self.sync_view_limit();
         self.sync_big_world();

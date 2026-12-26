@@ -57,7 +57,8 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
         let Some(w) = items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else {
             continue;
         };
-        if w.ammo_per_shot > ammo || carried.count(id) == 0 {
+        let blasts = w.splash_damage > 0 && w.splash_radius > 0.0;
+        if w.ammo_per_shot > ammo || carried.count(id) == 0 || (blasts && stock.no_blast()) {
             continue;
         }
         let Some(mut worth) = worth(slot, w, distance) else {

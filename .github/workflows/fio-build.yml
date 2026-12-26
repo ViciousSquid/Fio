@@ -5,7 +5,7 @@ name: Fio binaries
 # Linux x64.
 #
 # Each package is the executable with the project data it reads beside it
-# (assets, maps, cutscenes, the default settings.ini); on macOS that data
+# (assets, maps, cutscenes, the games in packages, the default settings.ini); on macOS that data
 # is in Fio.app/Contents/Resources. A built Fio (`--features
 # fio-app/packaged`) keeps the user's settings in their own data folder, never in the install (fio-app/src/user_paths.rs).
 #
@@ -39,6 +39,7 @@ on:
       - "app/**"
       - "tests/**"
       - "sdk/**"
+      - "packages/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "version.txt"
@@ -55,7 +56,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   # The data every package carries beside the executable.
-  FIO_DATA: assets maps cutscenes settings.ini LICENSE
+  FIO_DATA: assets maps cutscenes packages settings.ini LICENSE
 
 jobs:
   windows:

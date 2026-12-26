@@ -53,6 +53,15 @@ impl Skill {
         }
     }
 
+    /// The share of its shots that meet once it has played for long.
+    pub fn aim(self) -> f32 {
+        match self {
+            Skill::Easy => 0.8,
+            Skill::Hard => 1.0,
+            _ => 0.92,
+        }
+    }
+
     /// Times the damage its weapon does.
     pub fn damage(self) -> f64 {
         match self {
@@ -118,8 +127,8 @@ impl Default for Settings {
             arena: 0,
             bots: 4,
             skill: Skill::Mixed,
-            limits: [15, 30, 3],
-            time_limit: 300,
+            limits: [0, 0, 10],
+            time_limit: 900,
             side: 0,
             humans: 1,
             looks: Default::default(),
@@ -327,7 +336,7 @@ impl Settings {
     /// below it, so that none moves away from under the pointer.
     pub fn rows(&self, arenas: &[Arena]) -> Vec<(&'static str, &'static str, String)> {
         let limit = match (self.limit(), self.mode) {
-            (0, _) => "None".into(),
+            (0, _) => "Unlimited".into(),
             (1, Mode::Flags) => "1 capture".into(),
             (n, Mode::Flags) => format!("{n} captures"),
             (n, _) => format!("{n} frags"),
@@ -374,11 +383,17 @@ mod tests {
             Settings::read("# x\n mode teams\nteam_limit 5\ntime_limit soon\nlives 3\nbots 9");
         assert_eq!(
             (s.mode, s.limit(), s.time_limit, s.bots),
-            (Mode::Teams, 5, 300, 4)
+            (Mode::Teams, 5, 900, 4)
         );
         assert_eq!(wrong.len(), 3, "{wrong:?}");
         let (s, wrong) = Settings::read(include_str!("../game/data/match.txt"));
-        assert_eq!((s, wrong), (Settings::default(), vec![]));
+        assert_eq!((&s, wrong), (&Settings::default(), vec![]));
+        let limit = |mode| Settings { mode, ..s.clone() }.limit();
+        assert_eq!(
+            [Mode::Free, Mode::Teams, Mode::Flags].map(limit),
+            [0, 0, 10]
+        );
+        assert_eq!(s.time_limit, 15 * 60);
         assert_eq!(arenas("a free 2 A b\nc free\nd what 1 D\n").1.len(), 2);
         assert_eq!(shipped().len(), 3);
     }

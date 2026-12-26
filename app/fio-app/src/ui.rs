@@ -552,6 +552,7 @@ impl App {
         self.profiler_window(ui.ctx());
         self.visgroups_window(ui.ctx());
         self.ai_debug_windows(ui.ctx());
+        self.bot_brains_window(ui.ctx());
         self.inspect_windows(ui.ctx());
         self.procedural_window(ui.ctx());
         self.surface_inspector_window(ui.ctx());

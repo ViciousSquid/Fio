@@ -829,6 +829,7 @@ checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 name = "fio-ai"
 version = "0.1.0"
 dependencies = [
+ "fio-dice",
  "fio-entities",
  "fio-format",
  "fio-geometry",

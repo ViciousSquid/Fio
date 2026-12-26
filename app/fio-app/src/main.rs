@@ -147,6 +147,7 @@ mod main_window;
 mod main_window_tests;
 mod marks_gfx;
 mod marks_ui;
+mod minds_ui;
 mod mirror_gfx;
 mod mirror_ui;
 mod multisample;
@@ -384,6 +385,8 @@ pub(crate) struct App {
     pub(crate) kiosk: kiosk::Kiosk,
     /// Monster Debug and Bot Debug (`ai_debug_ui.rs`).
     pub(crate) ai_debug: ai_debug_ui::AiDebug,
+    /// Debug > Bot Brains (`minds_ui.rs`).
+    pub(crate) brains: minds_ui::BotBrains,
     /// The Inspect windows (`inspect_ui.rs`).
     pub(crate) inspectors: inspect_ui::Inspectors,
     /// Big World's debug overlay (`bigworld_ui.rs`).
@@ -2511,6 +2514,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         pause_fx: Default::default(),
         kiosk: Default::default(),
         ai_debug: Default::default(),
+        brains: Default::default(),
         inspectors: Default::default(),
         big_world: None,
         editor_stream: Default::default(),
@@ -3160,6 +3164,7 @@ fn main() {
         pause: None,
         pause_fx: Default::default(),
         ai_debug: Default::default(),
+        brains: Default::default(),
         inspectors: Default::default(),
         big_world: None,
         editor_stream,

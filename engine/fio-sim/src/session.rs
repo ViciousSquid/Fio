@@ -687,6 +687,7 @@ impl PlaySession {
         let stage = fio_prof::Scope::new("gameplay start");
         let mut gameplay = crate::gameplay::Gameplay::start(world, &index, &solver);
         gameplay.state.groups = groups;
+        gameplay.state.start = Some(start.thing);
         // `_init_parented_lights()`, `_init_parented_decals()`,
         // `light_path_runtime.start()`.
         let state = &mut gameplay.state;
@@ -3455,6 +3456,12 @@ impl PlaySession {
     /// own menu ([`crate::gui_on_screen::ESCAPE_OPENS`]), not up yet.
     pub fn escape_opens_gui(&self, place: usize) -> bool {
         self.gui.on_screen.opens(&self.players, place)
+    }
+
+    /// Whether the game has a menu of its own, one that Escape opens, up or
+    /// not.
+    pub fn has_own_menu(&self) -> bool {
+        self.gui.on_screen.has_opener()
     }
 
     /// Escape, when no GUI has the pointer: show the one it opens.

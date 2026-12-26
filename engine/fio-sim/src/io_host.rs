@@ -188,6 +188,9 @@ pub struct GameState {
     /// The outputs the game's own code listens to, and those it has yet to
     /// be told of; `None` while it listens to none (`crate::game_host`).
     pub(crate) heard: Option<Box<crate::game_host::Heard>>,
+    /// The Player Start the session began at: as an activator it stands for
+    /// whichever player acts.
+    pub start: Option<Handle>,
     /// The achievements given that the application has yet to take.
     pub achievements: Vec<crate::goals::Achievement>,
     /// The game's code, while it is lent to be asked about hits.

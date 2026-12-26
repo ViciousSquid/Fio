@@ -4,15 +4,15 @@
 # game is `single`, `local` or `internet`: whom it is played with.
 # mode is `free` (free for all), `teams` or `flags` (capture the flag).
 # skill is `easy`, `normal`, `hard` or `mixed` (each bot its own, from the map).
-# A limit of 0 is none. The times are in seconds.
+# A limit of 0 is none: by default nobody wins by frags, a match lasts 15 minutes. The times are in seconds.
 game           single
 mode           free
 bots           4
 skill          mixed
-frag_limit     15
-team_limit     30
-capture_limit  3
-time_limit     300
+frag_limit     0
+team_limit     0
+capture_limit  10
+time_limit     900
 respawn        3
 protection     1.5
 flag_return    40

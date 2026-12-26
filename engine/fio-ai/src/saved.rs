@@ -12,6 +12,7 @@ use fio_world::{Handle, World};
 
 use crate::ai::MonsterAi;
 use crate::state::{Chasing, DoorRecord, Investigation, Kind, MonsterState, Phase, StuckRec};
+use crate::supplies::Errand;
 
 fn floats(v: [f64; 3]) -> Value {
     Value::Array(v.map(Value::Float).to_vec())
@@ -330,6 +331,57 @@ impl MonsterAi {
             .iter()
             .map(|(h, x, z)| (*h, Value::Array(vec![Value::Float(*x), Value::Float(*z)])));
         (stuck.collect(), shoved.collect())
+    }
+
+    /// What each monster is off to fetch, for how long it has got no nearer,
+    /// when it looks for something again and what it leaves out then
+    /// (Rust-only). `id`: an object's id, empty for one that is not there.
+    pub fn saved_errands(&self, id: impl Fn(Handle) -> String) -> Vec<(Handle, Value)> {
+        let mut all: Vec<_> = self
+            .states
+            .iter()
+            .filter(|(_, s)| {
+                s.errand.is_some() || s.errand_wait > 0.0 || s.errand_shunned.is_some()
+            })
+            .map(|(h, s)| {
+                let mut m = Map::new();
+                if let Some(e) = &s.errand {
+                    m.insert("pickup", Value::Str(id(e.pickup)));
+                    m.insert("best", Value::Float(e.best));
+                    m.insert("stuck", Value::Float(e.stuck));
+                }
+                m.insert("wait", Value::Float(s.errand_wait));
+                if let Some(shunned) = s.errand_shunned {
+                    m.insert("shunned", Value::Str(id(shunned)));
+                }
+                (*h, Value::Object(m))
+            })
+            .collect();
+        all.sort_by_key(|e| e.0);
+        all
+    }
+
+    /// The errands of [`Self::saved_errands`], after [`Self::restore_states`].
+    pub fn restore_errands<'a>(
+        &mut self,
+        errands: impl Iterator<Item = (Handle, &'a Value)>,
+        find: impl Fn(&str) -> Option<Handle>,
+    ) {
+        for (h, v) in errands {
+            let (Some(st), Some(m)) = (self.states.get_mut(&h), v.as_object()) else {
+                continue;
+            };
+            let named = |key| find(m.get(key)?.as_str()?);
+            st.errand = named("pickup").and_then(|pickup| {
+                Some(Errand {
+                    pickup,
+                    best: number(m, "best")?,
+                    stuck: number(m, "stuck")?,
+                })
+            });
+            st.errand_wait = number(m, "wait").unwrap_or(0.0);
+            st.errand_shunned = named("shunned");
+        }
     }
 
     /// The moves of [`Self::saved_moves`], after [`Self::restore_states`].

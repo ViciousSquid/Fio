@@ -84,6 +84,9 @@ pub struct WriteLog {
     order: Vec<ObjectRef>,
     positions: FastMap<Handle, PosWrite>,
     pos_order: Vec<Handle>,
+    /// The health and ammo of the monsters the AI changed in this step, from
+    /// before that: the log has the changes when the step is over.
+    changing: FastMap<Handle, (i64, i64)>,
     /// Records handed out for in-place mutation, with their state before.
     pending: Vec<(ObjectRef, Map, bool)>,
     /// Moves when an object's `name` is written.
@@ -478,6 +481,7 @@ impl WriteLog {
     /// [`WriteLog::began_with`] of one that has `now`: its record need not be
     /// opened for what nobody has written over.
     pub fn began(&self, h: Handle, now: (i64, i64)) -> (i64, i64) {
+        let now = self.changing.get(&h).copied().unwrap_or(now);
         let Some(object) = self.objects.get(&ObjectRef::Thing(h)) else {
             return now;
         };
@@ -493,6 +497,15 @@ impl WriteLog {
             of("health", now.0, 100),
             of("ammo", now.1, fio_ai::supplies::DEFAULT_AMMO).max(0),
         )
+    }
+
+    /// Monster `h`, which has `now`, is about to be changed by the AI.
+    pub fn about_to_change(&mut self, h: Handle, now: (i64, i64)) {
+        self.changing.entry(h).or_insert(now);
+    }
+
+    pub fn changes_logged(&mut self) {
+        self.changing.clear();
     }
 
     /// Where a thing was authored: where Stop would put it now.

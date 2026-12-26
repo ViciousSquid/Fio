@@ -57,8 +57,17 @@ fn row(a: &mut App, name: &str) -> Row {
 
 /// The game, exported from `map` in a Fio that has their pictures, with these rules, and in Play.
 fn package(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
-    let file = whole(dir, map, rules);
+    // As it is, it is the one Fio ships that is played.
+    let file = match (map, rules) {
+        ("courtyard", []) => shipped(),
+        _ => whole(dir, map, rules),
+    };
     play(dir, &file)
+}
+
+/// Multiplayer, the first of the extensions that come with Fio.
+fn shipped() -> PathBuf {
+    fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak")
 }
 
 fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
@@ -153,6 +162,17 @@ fn escape_never_loses_the_menu() {
     a.mods = ModifiersState::SHIFT;
     escape(&mut a);
     assert!(!up(&a) && a.pause.is_some());
+    // Fio's own menu has a row for the game's.
+    let title = a.package.as_ref().unwrap().title.clone();
+    let rows = &a.pause.as_ref().unwrap().page().items;
+    let row = rows.iter().position(|r| r.label == title).unwrap();
+    let act = a.pause.as_mut().unwrap().activate(Some(row)).unwrap();
+    a.pause_act(act);
+    assert!(a.pause.is_none());
+    a.mods = ModifiersState::empty();
+    a.gui_play.feed(a.session.as_mut().unwrap(), None, 60.0);
+    run(&mut a, 3);
+    assert!(up(&a));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -327,8 +347,7 @@ fn the_package_in_packages_is_up_to_date() {
     let _one = one_package();
     let dir = folder("multiplayer-shipped");
     let new = PackageSession::open(&whole(&dir, "courtyard", &[])).unwrap();
-    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
-    let shipped = PackageSession::open(&shipped).unwrap();
+    let shipped = PackageSession::open(&shipped()).unwrap();
     assert_eq!(shipped.names, new.names);
     for name in new.names.iter().filter(|n| *n != "metadata.json") {
         let same = shipped.read(name).unwrap() == new.read(name).unwrap();
@@ -337,6 +356,67 @@ fn the_package_in_packages_is_up_to_date() {
             "{name} is another: export packages/Multiplayer.fiopak again"
         );
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Fio finds the game where it is shipped, in the project's `packages`: in
+/// the Asset Browser's Packages list and where Play Game Package begins. It
+/// plays from there as it is, and nothing of it is copied to `assets`.
+#[test]
+fn it_plays_from_the_packages_folder() {
+    let _one = one_package();
+    let dir = folder("multiplayer-packages");
+    let mut a = crate::example_game_tests::app(&dir, None);
+    let packages = a.root.join("packages");
+    let file = packages.join("Multiplayer.fiopak");
+    std::fs::create_dir_all(&packages).unwrap();
+    std::fs::copy(shipped(), &file).unwrap();
+    let assets = files_below(&a.root.join("assets")).len();
+
+    let listed = fio_app::asset_browser::files_in(&[packages.clone()], true);
+    assert_eq!(listed, [file.clone()]);
+    a.ask_package();
+    let crate::ui::Dialog::File(d, _) = &a.ui.dialog else {
+        panic!()
+    };
+    assert_eq!(d.begins_in(), packages);
+    // A double click in the list, as the mouse does it.
+    a.ui.dialog = crate::ui::Dialog::None;
+    a.ui.assets.maps_packages = true;
+    a.ui.assets.maps_changed();
+    let ctx = egui::Context::default();
+    let rest = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 200.0));
+    let pos = egui::pos2(40.0, 8.0);
+    for (n, pressed) in [None, None, Some(true), Some(false), Some(true), Some(false)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(a.package.is_none(), "only by the second click");
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(rest),
+            time: Some(n as f64 * 0.05),
+            events: std::iter::once(egui::Event::PointerMoved(pos))
+                .chain(pressed.map(button))
+                .collect(),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| a.maps_tab(ui, rest));
+        out.textures_delta.clear();
+    }
+    let played = a.package.as_ref().map(|p| p.path.clone());
+    assert_eq!(played, Some(file), "{}", a.ui.status);
+    if !a.playing() {
+        a.toggle_play();
+    }
+    run(&mut a, 5);
+    assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
+    assert_eq!(files_below(&a.root.join("assets")).len(), assets);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -382,10 +462,21 @@ fn a_match_is_set_up_in_the_menu() {
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("Courtyard"));
     turn(&mut a, "MODE", "More");
     assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("Team Deathmatch"));
+    // The owner's: no end by frags, a quarter of an hour, ten captures.
+    assert_eq!(set_to(&mut a, "SCORE TO WIN").as_deref(), Some("Unlimited"));
+    assert_eq!(set_to(&mut a, "TIME LIMIT").as_deref(), Some("15 minutes"));
+    turn(&mut a, "MODE", "More");
+    assert_eq!(
+        set_to(&mut a, "SCORE TO WIN").as_deref(),
+        Some("10 captures")
+    );
+    turn(&mut a, "MODE", "Less");
     turn(&mut a, "BOTS", "Less");
     turn(&mut a, "BOTS", "Less");
     turn(&mut a, "YOUR TEAM", "More");
-    turn(&mut a, "SCORE TO WIN", "Less");
+    for _ in 0..3 {
+        turn(&mut a, "SCORE TO WIN", "More");
+    }
     turn(&mut a, "SKILL", "Less");
     let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "SKILL"]
         .map(|r| set_to(&mut a, r).unwrap())
@@ -620,7 +711,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
-        Some("Red 0 : 0 Blue, of 3")
+        Some("Red 0 : 0 Blue, of 10")
     );
     assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
     assert!(
@@ -660,6 +751,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         ("respawn", "1"),
         ("flag_return", "5"),
         ("intermission", "1"),
+        ("capture_limit", "3"),
     ]);
     let mut a = package(&dir, "crossfire", &rules);
     run(&mut a, 5);
@@ -923,6 +1015,7 @@ fn a_long_play_in_an_arena() {
 
 /// The arenas' People meshes keep a heat map; the bots go by it, and by how
 /// they fared, when they see nobody, and have their own senses meanwhile.
+/// What each has learned is its own, and outlasts the match, and Fio.
 #[test]
 fn bots_learn_where_an_arena_is_busy() {
     let _one = one_package();
@@ -933,19 +1026,23 @@ fn bots_learn_where_an_arena_is_busy() {
     ]
     .concat();
     let mut a = package(&dir, "courtyard", &rules);
-    let places = |a: &mut App| -> Vec<[f64; 4]> {
+    let busy = |a: &mut App| -> usize {
         let state = state(a);
-        let row = |l: &str| {
-            let n: Vec<f64> = l.split('\t').map(|v| v.parse().unwrap()).collect();
-            [n[0], n[2], n[3], n[4] + n[5]]
-        };
-        state
-            .lines()
-            .filter_map(|l| l.strip_prefix("place\t"))
-            .map(row)
-            .collect()
+        let heat = |l: &str| l.split('\t').next_back()?.parse::<f64>().ok();
+        let places = state.lines().filter_map(|l| l.strip_prefix("busy\t"));
+        places.filter_map(heat).filter(|h| *h > 0.2).count()
     };
-    assert!(places(&mut a).is_empty(), "it begins knowing nothing");
+    run(&mut a, 1);
+    let first = minds(&mut a);
+    assert_eq!((busy(&mut a), first.len()), (0, 8), "{first:?}");
+    let nothing = |m: &Knows| {
+        m.keys()
+            .all(|k| k.starts_with("knows ") || k == "visited courtyard")
+    };
+    assert!(
+        first.values().all(nothing),
+        "it begins knowing nothing: {first:?}"
+    );
     let mut prowled = 0;
     let mut heard = 0;
     for _ in 0..180 {
@@ -967,37 +1064,58 @@ fn bots_learn_where_an_arena_is_busy() {
             heard += i32::from(says("can_hear") && says("seeks_pickups") && says("walk_to"));
         }
     }
-    let known = places(&mut a);
-    assert!(
-        known.iter().filter(|p| p[2] > 0.2).count() >= 4,
-        "{known:?}"
-    );
-    assert!(known.iter().map(|p| p[3]).sum::<f64>() >= 6.0, "{known:?}");
+    let fights = |all: &Minds| -> u32 {
+        let near = |k: &str| k.starts_with("won near ") || k.starts_with("lost near ");
+        let of = all.values().flatten();
+        of.filter(|(k, _)| near(k)).map(|(_, n)| n).sum()
+    };
+    let known = minds(&mut a);
+    assert!(busy(&mut a) >= 4 && fights(&known) >= 6, "{known:?}");
     assert!(
         prowled > 20 && heard * 10 > prowled * 6,
         "{heard} of {prowled}"
     );
+    // Each has its own, and has played as long.
+    let played: Vec<&Knows> = known
+        .values()
+        .filter(|m| m.contains_key("experience"))
+        .collect();
+    assert_eq!(played.len(), 4);
+    assert!(played
+        .iter()
+        .all(|m| m["experience"] == 3 && m["knowledge courtyard"] == 3));
+    assert!(played.windows(2).any(|w| w[0] != w[1]));
     // Another match in the same arena goes on with what they know.
     tap(&mut a, KeyCode::KeyR);
-    run(&mut a, SECOND);
-    assert!(places(&mut a).len() >= known.len() - 1);
+    // (Fio is given what they know every five seconds.)
+    run(&mut a, 6 * SECOND);
+    let more = |had: &Minds, now: &Minds| {
+        had.iter().all(|(who, m)| {
+            let keep = |k: &str| k.starts_with("knows ") || k.starts_with("experience");
+            m.iter()
+                .all(|(k, n)| !keep(k) || now[who].get(k).is_some_and(|m| m >= n))
+        })
+    };
+    let again = minds(&mut a);
+    assert!(more(&known, &again) && fights(&again) >= 6, "{again:?}");
+    let visits = |all: &Minds| {
+        all.values()
+            .filter_map(|m| m.get("visited courtyard"))
+            .copied()
+            .max()
+    };
+    assert_eq!((visits(&known), visits(&again)), (Some(1), Some(2)));
 
     // And so does another play, in a Fio that was closed in between.
-    let supplies = |a: &mut App| {
-        let state = state(a);
-        state.lines().filter(|l| l.starts_with("supply\t")).count()
-    };
-    let fights = |all: &[[f64; 4]]| all.iter().map(|p| p[3]).sum::<f64>();
-    let was = (places(&mut a), supplies(&mut a));
-    assert!(was.1 >= 4, "{was:?}");
     a.toggle_play();
     drop(a);
     let file = dir.join("multiplayer.fiopak");
     let mut a = play(&dir, &file);
     run(&mut a, 5 * SECOND + 5);
-    let had = (places(&mut a), supplies(&mut a));
-    assert!(had.1 >= was.1 && fights(&had.0) >= 6.0, "{had:?}");
-    assert!(had.0.iter().any(|p| p[2] > 0.2), "{had:?}");
+    let had = minds(&mut a);
+    assert!(more(&again, &had) && fights(&had) >= 6, "{had:?}");
+    assert_eq!(visits(&had), Some(3));
+    assert!(busy(&mut a) >= 1);
     a.toggle_play();
     drop(a);
     // Its file deleted, the game has forgotten.
@@ -1008,7 +1126,330 @@ fn bots_learn_where_an_arena_is_busy() {
     assert_eq!(kept.len(), 1, "{kept:?}");
     std::fs::remove_file(&kept[0]).unwrap();
     let mut a = play(&dir, &file);
-    assert_eq!((places(&mut a).len(), supplies(&mut a)), (0, 0));
+    let none = minds(&mut a);
+    assert!(busy(&mut a) == 0 && none.values().all(nothing), "{none:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a bot knows, as items; and that of each.
+type Knows = std::collections::BTreeMap<String, u32>;
+type Minds = std::collections::BTreeMap<String, Knows>;
+
+fn minds(a: &mut App) -> Minds {
+    let state = state(a);
+    let mut all = Minds::new();
+    let mut who = String::new();
+    for l in state.lines() {
+        let w: Vec<&str> = l.split('\t').collect();
+        match w[..] {
+            ["fighter", _, bot, ..] => {
+                who = if bot == "1" {
+                    w[18].trim_end().into()
+                } else {
+                    String::new()
+                };
+                if bot == "1" {
+                    all.insert(who.clone(), Knows::new());
+                }
+            }
+            ["knows", n, item] if !who.is_empty() => {
+                let to = all.get_mut(&who).unwrap();
+                to.insert(item.into(), n.parse().unwrap());
+            }
+            _ => {}
+        }
+    }
+    all
+}
+
+/// The lines of bot `name` in the game's state, but for the first.
+fn lines_of(a: &mut App, name: &str) -> (Vec<String>, Vec<String>) {
+    let state = state(a);
+    let mut all = state.lines().skip_while(|l| {
+        let w: Vec<&str> = l.split('\t').collect();
+        !(w[0] == "fighter" && w[18].trim_end() == name)
+    });
+    let first = all.next().unwrap().split('\t').map(String::from).collect();
+    let own = all.take_while(|l| !l.starts_with("fighter\t"));
+    (first, own.map(String::from).collect())
+}
+
+fn property(a: &App, name: &str, key: &str) -> Option<fio_json::Value> {
+    let ObjectRef::Thing(h) = named(a, name) else {
+        panic!()
+    };
+    let t = &a.ed.world.things;
+    t.props[t.row(h).unwrap()].get(key).cloned()
+}
+
+fn inventory(a: &App, name: &str) -> Knows {
+    let all = property(a, name, "inventory").unwrap();
+    let all = all.as_object().unwrap().iter();
+    all.map(|(k, n)| (k.as_str().into(), n.as_i64().unwrap() as u32))
+        .collect()
+}
+
+/// A bot that is there in a match of its own, and the player beside it.
+fn one_bot(dir: &Path) -> (App, String) {
+    let rules = [
+        &ALONE[..1],
+        &ALONE[2..],
+        &[("bots", "1"), ("frag_limit", "0")],
+    ]
+    .concat();
+    let mut a = package(dir, "courtyard", &rules);
+    run(&mut a, 4 * SECOND);
+    let name = rows(&mut a)
+        .into_iter()
+        .find(|r| r.bot && !r.out)
+        .unwrap()
+        .name;
+    (a, name)
+}
+
+/// The bot stands where it is and looks that way (0: to +z).
+fn looks(a: &mut App, name: &str, angle: f64) {
+    let ObjectRef::Thing(h) = named(a, name) else {
+        panic!()
+    };
+    let angle = fio_json::Value::Float(angle);
+    a.ed.world.set_thing_property(h, "angle", angle);
+    let nowhere = fio_json::Value::Str("".into());
+    a.ed.world.set_thing_property(h, "walk_to", nowhere);
+}
+
+/// The bot kills the player before it: a shot of its meets only by its luck,
+/// and once it has them in view.
+fn kill_you(a: &mut App, name: &str) {
+    let had = row(a, "You").deaths;
+    go(a, name, [600.0, 96.0, -300.0]);
+    go(a, "!player", [600.0, 50.0, 0.0]);
+    for _ in 0..60 {
+        command(a, &format!("hurt !player 1000 by {name}"));
+        for _ in 0..SECOND / 4 {
+            looks(a, name, 0.0);
+            run(a, 1);
+        }
+        if row(a, "You").deaths > had {
+            return;
+        }
+    }
+    panic!("not one shot met");
+}
+
+/// No bot knows what it has not seen or heard: not who is behind it or a
+/// wall, nor where a pickup lies.
+#[test]
+fn a_bot_knows_only_what_it_sees_and_hears() {
+    let _one = one_package();
+    let dir = folder("multiplayer-senses");
+    let (mut a, name) = one_bot(&dir);
+    // The bot stands still, looking the way of -z (or `angle`).
+    let mut knows = |bot: [f64; 3], angle: f64, player: [f64; 3]| {
+        go(&mut a, "!player", [900.0, 50.0, 900.0]);
+        go(&mut a, &name, [-900.0, 96.0, -900.0]);
+        command(&mut a, &format!("speed {name} 0"));
+        // (Until it has forgotten the player.)
+        run(&mut a, 90);
+        go(&mut a, &name, bot);
+        go(&mut a, "!player", player);
+        let last = |a: &mut App| {
+            let own = lines_of(a, &name).1;
+            // (The player is fighter 8, after the eight bots.)
+            own.into_iter().find(|l| l.starts_with("last\t8\t"))
+        };
+        let had = last(&mut a);
+        for _ in 0..30 {
+            looks(&mut a, &name, angle);
+            run(&mut a, 1);
+        }
+        let seen = last(&mut a) != had;
+        seen
+    };
+    let (north, south) = ([0.0, 96.0, -400.0], [0.0, 50.0, 400.0]);
+    // The middle block is between them.
+    assert!(!knows(north, 0.0, south), "through a wall");
+    // Nothing is between these two: before it, and behind it.
+    let (here, there) = ([600.0, 96.0, -400.0], [600.0, 50.0, 300.0]);
+    assert!(knows(here, 0.0, there), "before its eyes");
+    assert!(!knows(here, 180.0, there), "behind its back");
+    // It hears steps that near, but not through the block.
+    assert!(knows(here, 180.0, [600.0, 50.0, -250.0]), "steps");
+    assert!(
+        !knows([0.0, 96.0, -125.0], 180.0, [0.0, 50.0, 125.0]),
+        "steps behind a wall"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a bot knows is in its inventory, after it was killed too; wires can
+/// teach it and have it forget.
+#[test]
+fn a_bot_carries_what_it_knows() {
+    let _one = one_package();
+    let dir = folder("multiplayer-carries");
+    let (mut a, name) = one_bot(&dir);
+    command(&mut a, &format!("fire {name} GiveItem aggro You 4"));
+    command(
+        &mut a,
+        &format!("fire {name} GiveItem knows Rocket Launcher 2"),
+    );
+    // (It looks at what it has every five seconds.)
+    run(&mut a, 6 * SECOND);
+    let knew = minds(&mut a)[&name].clone();
+    assert_eq!(knew["aggro You"], 4);
+    assert!(knew["knows Rocket Launcher"] >= 2 && knew["visited courtyard"] == 1);
+    command(&mut a, &format!("hurt {name} 1000 by !player"));
+    run(&mut a, 5);
+    let hated = minds(&mut a)[&name].clone();
+    assert_eq!(hated["aggro You"], 5, "for this one too");
+    assert_eq!(
+        hated.keys().filter(|k| k.starts_with("lost near ")).count(),
+        1
+    );
+    // Back, with all of it, and what the map gives it.
+    run(&mut a, 4 * SECOND);
+    assert!(!row(&mut a, &name).out);
+    let has = inventory(&a, &name);
+    let knows = minds(&mut a)[&name].clone();
+    assert!(
+        knows.iter().all(|(k, n)| has.get(k) == Some(n)),
+        "{knows:?} {has:?}"
+    );
+    assert!(
+        has.contains_key("gun1") && !knows.contains_key("gun1"),
+        "{has:?}"
+    );
+    // It has paid them back once. (Not each of its shots meets.)
+    kill_you(&mut a, &name);
+    assert_eq!(minds(&mut a)[&name]["aggro You"], 4);
+    command(&mut a, &format!("fire {name} TakeItem aggro You 4"));
+    run(&mut a, 6 * SECOND);
+    assert!(!minds(&mut a)[&name].contains_key("aggro You"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// What a bot was almost at is taken before its eyes: the dice say whether
+/// it wants revenge.
+#[test]
+fn a_bot_may_want_revenge_for_what_was_stolen() {
+    let _one = one_package();
+    let dir = folder("multiplayer-revenge");
+    let (mut a, name) = one_bot(&dir);
+    let line = format!("Diceroll: {name} wants revenge on You: ");
+    let health = {
+        let ObjectRef::Thing(h) = named(&a, "Health West") else {
+            panic!()
+        };
+        let t = &a.ed.world.things;
+        let id = t.props[t.row(h).unwrap()].get("id");
+        id.unwrap().as_str().unwrap().to_string()
+    };
+    let (mut won, mut lost) = (0, 0);
+    for _ in 0..24 {
+        // It is hurt and sees health, and somebody quicker.
+        go(&mut a, "!player", [-800.0, 50.0, 900.0]);
+        go(&mut a, &name, [-800.0, 96.0, 400.0]);
+        command(&mut a, &format!("speed {name} 0"));
+        command(&mut a, &format!("fire {health} Respawn"));
+        command(&mut a, &format!("fire {name} GiveItem knows Health West 9"));
+        for _ in 0..40 {
+            looks(&mut a, &name, 0.0);
+            command(&mut a, &format!("set {name} health 20"));
+            run(&mut a, 1);
+        }
+        let before = said(&a, &line);
+        let had = minds(&mut a)[&name].get("aggro You").copied().unwrap_or(0);
+        a.session.as_mut().unwrap().players[0].vitals.health = 50.0;
+        go(&mut a, "!player", [-800.0, 50.0, 560.0]);
+        run(&mut a, 20);
+        if said(&a, &line) == before {
+            continue;
+        }
+        assert_eq!(said(&a, &line), before + 1);
+        let entry =
+            a.ui.console
+                .entries()
+                .iter()
+                .rev()
+                .find(|e| e.plain().contains(&line));
+        let says = entry.unwrap().plain().to_string();
+        let own = lines_of(&mut a, &name).1;
+        let wants = own.iter().any(|l| l.starts_with("revenge\t8\t"));
+        let has = minds(&mut a)[&name].get("aggro You").copied().unwrap_or(0);
+        if says.contains(": SUCCESS") {
+            won += 1;
+            assert!(
+                wants && (has == had + 1 || has == 20),
+                "{says} {had} {has} {own:?}"
+            );
+        } else {
+            lost += 1;
+            assert!(
+                says.contains(": FAILED") && has == had,
+                "{says} {had} {has}"
+            );
+        }
+        // Killed, they are even: it wants no more.
+        kill_you(&mut a, &name);
+        run(&mut a, 4 * SECOND);
+        let own = lines_of(&mut a, &name).1;
+        assert!(!own.iter().any(|l| l.starts_with("revenge\t")), "{own:?}");
+    }
+    assert!(won > 0 && lost > 0, "{won} {lost}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Who has played for a hundred hours beats who has never played, at the
+/// same skill.
+#[test]
+fn bots_that_have_played_for_long_are_better() {
+    let _one = one_package();
+    let dir = folder("multiplayer-veterans");
+    let rules = [
+        &ALONE[..1],
+        &[
+            ("mode", "teams"),
+            ("bots", "8"),
+            ("time_limit", "0"),
+            ("team_limit", "0"),
+        ],
+    ]
+    .concat();
+    let mut a = package(&dir, "crossfire", &rules);
+    run(&mut a, 6 * SECOND);
+    let team = |a: &mut App, t| -> Vec<Row> {
+        let all = rows(a).into_iter();
+        all.filter(|r| r.bot && !r.out && r.team == t).collect()
+    };
+    let red = team(&mut a, 0);
+    a.toggle_play();
+    drop(a);
+    let kept = files_below(&dir);
+    let file = kept
+        .iter()
+        .find(|f| f.to_string_lossy().ends_with("-memory.json"))
+        .unwrap();
+    let mind = |r: &Row| {
+        let knows = r#""Health West": 50, "Health East": 50, "Shotgun North": 50, "Ammo South": 50, "Rocket Launcher": 50"#;
+        format!(
+            r#""{}": {{"experience": 6000, "maps": {{"crossfire": {{"visited": 300, "knowledge": 2000, "knows": {{{knows}}}}}}}}}"#,
+            r.name
+        )
+    };
+    let minds: Vec<String> = red.iter().map(mind).collect();
+    std::fs::write(
+        file,
+        format!(
+            r#"{{"version": 1, "remembered": {{"minds": {{{}}}}}}}"#,
+            minds.join(",")
+        ),
+    )
+    .unwrap();
+    let mut a = play(&dir, &dir.join("multiplayer.fiopak"));
+    run(&mut a, 300 * SECOND);
+    let kills = [0, 1].map(|t| team(&mut a, t).iter().map(|r| r.frags).sum::<i32>());
+    assert!(kills[0] > kills[1] + 5, "{kills:?}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1021,68 +1462,88 @@ fn files_below(dir: &Path) -> Vec<PathBuf> {
     .collect()
 }
 
-/// A bot that has come across the arena's pickups goes for the one it lacks:
-/// a weapon, health when it is hurt, ammo when its weapon is all but empty.
+/// A bot looks round until it comes across what it lacks, and only then goes
+/// for it: a weapon, health when it is hurt, ammo when its weapon is all but
+/// empty.
 #[test]
 fn a_bot_fetches_what_it_lacks() {
     let _one = one_package();
     let dir = folder("multiplayer-lacks");
-    let rules = [
-        &ALONE[..1],
-        &ALONE[2..],
-        &[("bots", "1"), ("frag_limit", "0")],
-    ]
-    .concat();
-    let mut a = package(&dir, "courtyard", &rules);
-    run(&mut a, SECOND);
+    let (mut a, name) = one_bot(&dir);
     // (Nobody else is there.)
     tap(&mut a, KeyCode::KeyV);
-    run(&mut a, SECOND);
-    let name = rows(&mut a)
-        .into_iter()
-        .find(|r| r.bot && !r.out)
-        .unwrap()
-        .name;
-    let number = |a: &App, key: &str| {
-        let ObjectRef::Thing(h) = named(a, &name) else {
-            panic!()
-        };
-        let t = &a.ed.world.things;
-        t.props[t.row(h).unwrap()]
-            .get(key)
-            .and_then(|v| v.as_f64())
-            .unwrap()
-    };
-    let arms = |a: &mut App| -> u8 {
-        let state = state(a);
-        let l = state
-            .lines()
-            .find(|l| l.contains(&format!("\t{name}")))
-            .unwrap();
-        l.split('\t').nth(10).unwrap().parse().unwrap()
-    };
+    let lie = [
+        "Health West",
+        "Health East",
+        "Shotgun North",
+        "Ammo South",
+        "Rocket Launcher",
+    ];
+    let number = |a: &App, key: &str| property(a, &name, key).and_then(|v| v.as_f64()).unwrap();
+    let arms = |a: &mut App| -> u8 { lines_of(a, &name).0[10].parse().unwrap() };
     let wait = |a: &mut App, what: &str, done: &mut dyn FnMut(&mut App) -> bool| {
-        for _ in 0..40 {
-            run(a, SECOND);
+        for _ in 0..4 * 120 {
+            run(a, SECOND / 4);
+            // Never to one it has not come across.
+            let wants: usize = lines_of(a, &name).0[12].parse().unwrap();
+            if let Some(it) = lie.get(wants) {
+                let knows = minds(a)[&name].contains_key(&format!("knows {it}"));
+                assert!(knows, "{it}: {:?}", minds(a)[&name]);
+            }
             if done(a) {
                 return;
             }
         }
         panic!("{what}: {:?} {:?}", rows(a), number(a, "ammo"));
     };
-    // It is shown them, one after the other.
-    for at in [
-        [-800.0, 96.0, 250.0],
-        [0.0, 96.0, -250.0],
-        [0.0, 96.0, 250.0],
-    ] {
-        go(&mut a, &name, at);
-        run(&mut a, SECOND / 2);
-    }
     wait(&mut a, "both weapons", &mut |a| arms(a) == 3);
     command(&mut a, &format!("set {name} ammo 1"));
     wait(&mut a, "ammo", &mut |a| number(a, "ammo") > 1.0);
     command(&mut a, &format!("set {name} health 20"));
     wait(&mut a, "health", &mut |a| number(a, "health") > 20.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Debug > Bot Brains while a match goes on: what each bot has learned so
+/// far, with the arena; and once Play has ended, the same from the file.
+#[test]
+fn the_bots_brains_are_open_to_look_at() {
+    let _one = one_package();
+    let dir = folder("multiplayer-brains");
+    let mut a = package(
+        &dir,
+        "crossfire",
+        &[("menu", "no"), ("bots", "4"), ("time_limit", "0")],
+    );
+    a.toggle_bot_brains();
+    run(&mut a, 90 * SECOND);
+    a.sync_bot_brains();
+    let (live, minds, plan) = a.brains.seen();
+    let minds = minds.unwrap();
+    assert!(live && minds.minds.len() == 4, "{minds:?}");
+    let plan = plan.unwrap();
+    for m in &minds.minds {
+        let here = m.on("crossfire");
+        assert_eq!(
+            here.facts,
+            [("knowledge".to_string(), 1), ("visited".to_string(), 1)],
+            "{}",
+            m.name
+        );
+        assert!(!here.list("knows").is_empty(), "{here:?}");
+        // Whatever it knows of a place is on the plan, and explained.
+        for (list, of) in &here.lists {
+            assert!(minds.about.contains_key(list), "{list}");
+            assert!(of.iter().all(|p| plan.places.contains_key(&p.0)), "{of:?}");
+        }
+    }
+    a.toggle_play();
+    a.toggle_bot_brains();
+    a.toggle_bot_brains();
+    a.sync_bot_brains();
+    let (live, after, _) = a.brains.seen();
+    let names = |m: fio_app::minds::Minds| m.minds.into_iter().map(|m| m.name).collect::<Vec<_>>();
+    assert!(!live);
+    assert_eq!(names(after.unwrap()), names(minds));
     std::fs::remove_dir_all(dir).unwrap();
 }

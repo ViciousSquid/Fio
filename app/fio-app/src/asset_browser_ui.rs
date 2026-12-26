@@ -153,7 +153,7 @@ pub(crate) struct Browser {
     hidden: ab::HiddenPacks,
     /// The Tint button's picker, open on this brush with this colour.
     tint: Option<(fio_world::Handle, [u8; 3])>,
-    maps_packages: bool,
+    pub(crate) maps_packages: bool,
     /// The files, each with the pack it is in.
     maps: Option<Vec<(std::path::PathBuf, Option<String>)>>,
     map_selected: Option<usize>,
@@ -1405,7 +1405,7 @@ impl App {
         }
     }
 
-    fn maps_tab(&mut self, ui: &mut egui::Ui, rest: Rect) {
+    pub(crate) fn maps_tab(&mut self, ui: &mut egui::Ui, rest: Rect) {
         let f = crate::qt::font(ui);
         // The project's, and where this Fio keeps the user's (Rust only: a
         // built one's exports and saved maps are outside it).

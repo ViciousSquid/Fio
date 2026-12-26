@@ -122,6 +122,39 @@ fn a_clear_way_is_walked_straight() {
     assert!(near(feet(&w, "m"), [400.0, 0.0, 0.0], 40.0));
 }
 
+/// A route is something to stay near for one that strays: it goes ways of its
+/// own, gets there all the same, and round the wall too; and without a mesh
+/// it does as ever.
+#[test]
+fn one_that_strays_wanders_off_and_comes_back() {
+    let go = |walls: &[String], strays: i32, z: f64| {
+        let more = format!(r#"{TO},"strays":{strays}"#);
+        let mut w = world(FAR, walls, &[person("m", [-900.0, 0.0, z], &more)]);
+        let mut s = play(&mut w, Some(&round_the_wall()));
+        let (mut off, mut took) = (0.0f64, 60.0);
+        for tenth in 0..600 {
+            run(&mut s, &mut w, 0.1);
+            let f = feet(&w, "m");
+            // (Off the straight line from where it began.)
+            off = off.max((f[2] - z * (400.0 - f[0]) / 1300.0).abs());
+            if near(f, [400.0, 0.0, 0.0], 40.0) {
+                took = f64::from(tenth) / 10.0;
+                break;
+            }
+        }
+        (off, took)
+    };
+    let (straight, quick) = go(&[], 0, 0.0);
+    assert!(straight < 1.0 && quick < 60.0);
+    let all: Vec<(f64, f64)> = (0..6).map(|i| go(&[], 80, f64::from(i) * 20.0)).collect();
+    assert!(all.iter().filter(|a| a.0 > 80.0).count() >= 5, "{all:?}");
+    assert!(all.iter().all(|a| a.1 < quick * 2.0), "{quick} {all:?}");
+    for z in [0.0, 200.0, -300.0] {
+        let (_, took) = go(&wall(), 80, z);
+        assert!(took < 60.0, "from {z}");
+    }
+}
+
 #[test]
 fn whose_row_says_none_goes_without() {
     let none = r#","non_hostile":true,"walk_to":"400 0 0","navigation":"none""#;
@@ -374,7 +407,9 @@ fn wires_switch_links() {
 #[test]
 fn a_load_goes_on_by_the_same_ways() {
     let nav = round_the_wall();
-    let people: Vec<String> = (0..12).map(|i| person(&format!("m{i}"), [-900.0 + 70.0 * f64::from(i % 6), 0.0, 90.0 * f64::from(i)], TO)).collect();
+    // (Every other one strays.)
+    let ways = [TO.to_string(), format!(r#"{TO},"strays":60"#)];
+    let people: Vec<String> = (0..12).map(|i| person(&format!("m{i}"), [-900.0 + 70.0 * f64::from(i % 6), 0.0, 90.0 * f64::from(i)], &ways[i as usize % 2])).collect();
     let begin = || {
         let mut w = world(FAR, &wall(), &people);
         (play(&mut w, Some(&nav)), w)

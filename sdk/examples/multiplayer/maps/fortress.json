@@ -11252,6 +11252,40 @@
     "command": "map crossfire"
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    64.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Red knows",
+    "id": "f950a53d-fe5d-5c4e-8fcb-c025a69abc4e",
+    "io_enabled": true,
+    "store_name": "red_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    128.0,
+    -160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Blue knows",
+    "id": "2c91b76f-120e-5b75-a6e8-6cef0a406214",
+    "io_enabled": true,
+    "store_name": "blue_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-25T12:00:00"

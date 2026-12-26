@@ -831,6 +831,20 @@ impl App {
         }
     }
 
+    /// The mesh `id` in the Navigation tab, chosen, and all of it in view:
+    /// from the Scene Hierarchy.
+    pub(crate) fn nav_open_mesh(&mut self, id: &str) {
+        if !(self.ui.nav.open && self.ui.nav.tab) {
+            self.open_navigation(true);
+        }
+        self.nav_edit_on(On::Mesh(id.into()));
+        self.ui.nav.picked.clear();
+        let nav = self.nav_doc();
+        let nodes = nav.mesh(id).into_iter().flat_map(|m| &m.nodes);
+        let places: Vec<P3> = nodes.map(|n| n.pos).collect();
+        self.nav_frame(&places, 420.0);
+    }
+
     /// Carry out the suggestion pointed at.
     pub(crate) fn nav_take(&mut self, i: usize) {
         let Some(s) = self.ui.nav.advice.get(i).cloned() else {

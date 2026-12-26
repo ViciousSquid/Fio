@@ -3,6 +3,10 @@
 //! keeps a heat map. A map that is being made keeps its heat in its own
 //! navigation; a package cannot be written to, so its heat is here.
 //!
+//! A text that is a JSON object is kept as one, so that the file can be read:
+//! the game is given the same JSON, though its spaces may be others. What of
+//! it are minds, Debug > Bot Brains shows (`minds_ui.rs`).
+//!
 //! One file a game, beside its saves and named as they are:
 //! `game-<title>-<hash>-memory.json`. To have a game forget, delete it. It is
 //! read when Play begins and written when Play ends or Fio is closed.
@@ -41,7 +45,11 @@ impl Memory {
         let Some(had) = had.as_ref().and_then(Value::as_object) else {
             return Memory::default();
         };
-        let said = had.get("remembered").and_then(Value::as_str);
+        let said = match had.get("remembered") {
+            Some(Value::Str(s)) => s.to_string(),
+            Some(all @ Value::Object(_)) => fio_json::dumps_compact(all),
+            _ => String::new(),
+        };
         let maps = had.get("heat").and_then(Value::as_object);
         let links = |v: &Value| -> Option<BTreeMap<String, u32>> {
             let of = |(id, n): (_, &Value)| {
@@ -53,7 +61,7 @@ impl Memory {
         };
         let maps = maps.into_iter().flat_map(Map::iter);
         Memory {
-            said: said.unwrap_or_default().to_string(),
+            said,
             heat: maps.filter_map(|(m, v)| Some((m.as_str().to_string(), links(v)?))).collect(),
         }
     }
@@ -69,11 +77,17 @@ impl Memory {
         }
         let mut all = Map::new();
         all.insert("version", Value::Int(1));
-        all.insert("remembered", Value::Str(self.said.as_str().into()));
+        let said = fio_json::parse(&self.said).ok().filter(|v| v.as_object().is_some());
+        all.insert("remembered", said.unwrap_or_else(|| Value::Str(self.said.as_str().into())));
         all.insert("heat", Value::Object(heat));
         let text = fio_json::dumps_indent(&Value::Object(all), 1);
         fio_format::fileio::atomic_output(file, |f| f.write_all(text.as_bytes()))
     }
+}
+
+/// What the game of `file` had Fio remember, if that is JSON.
+pub(crate) fn said_in(file: &std::path::Path) -> Option<Value> {
+    fio_json::parse(&Memory::read(file).said).ok()
 }
 
 /// How warm it is in all.
@@ -93,7 +107,7 @@ pub(crate) fn warmer(had: Option<&Arc<Navigation>>, now: Arc<Navigation>) -> Arc
 }
 
 impl App {
-    fn memory_file(&self) -> Option<PathBuf> {
+    pub(crate) fn memory_file(&self) -> Option<PathBuf> {
         let game = self.game()?;
         Some(saves_dir(&self.root).join(format!("{}memory.json", game.prefix())))
     }
@@ -170,6 +184,13 @@ mod tests {
         };
         memory.write(&file).unwrap();
         assert_eq!(Memory::read(&file), memory);
+        // JSON is kept as JSON; what only looks like it, as it is.
+        for (said, kept) in [(r#"{"a":{"b":1}}"#, "\"b\": 1"), ("[1]", "\"[1]\""), ("{\"a\": ", "\"{\\\"a\\\": \"")] {
+            let memory = Memory { said: said.into(), ..Memory::default() };
+            memory.write(&file).unwrap();
+            assert!(std::fs::read_to_string(&file).unwrap().contains(kept), "{said}");
+            assert_eq!(Memory::read(&file), memory);
+        }
         std::fs::write(&file, r#"{"remembered": 4, "heat": {"a": 1, "b": {"x": -1, "y": 1e300, "z": 5}}}"#).unwrap();
         let had = Memory::read(&file);
         assert_eq!((&*had.said, had.heat.len(), had.heat["b"].len()), ("", 1, 1));

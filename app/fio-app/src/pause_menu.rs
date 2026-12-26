@@ -10,6 +10,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Resume,
+    /// To the game's own menu, a GUI.
+    GameMenu,
     /// Build and open a sub-page.
     Open(PageKind),
     SaveSlot(u8),

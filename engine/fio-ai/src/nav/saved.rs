@@ -29,11 +29,17 @@ impl Names {
 
     /// (Null: it is [`NONE`].)
     fn node(&mut self, doc: &Navigation, mesh: usize, i: u32) -> Value {
-        doc.meshes[mesh].nodes.get(i as usize).map_or(Value::Null, |n| self.of(&n.id, (mesh, true, i)))
+        doc.meshes[mesh]
+            .nodes
+            .get(i as usize)
+            .map_or(Value::Null, |n| self.of(&n.id, (mesh, true, i)))
     }
 
     fn link(&mut self, doc: &Navigation, mesh: usize, i: u32) -> Value {
-        doc.meshes[mesh].links.get(i as usize).map_or(Value::Null, |l| self.of(&l.id, (mesh, false, i)))
+        doc.meshes[mesh]
+            .links
+            .get(i as usize)
+            .map_or(Value::Null, |l| self.of(&l.id, (mesh, false, i)))
     }
 }
 
@@ -50,9 +56,16 @@ fn tick(t: u64) -> Value {
 fn sides(nav: &Nav, mesh: usize, graph: &Graph, keys: &[String]) -> BTreeMap<u32, Sides> {
     let mut all = graph.sides(&nav.joined[mesh]);
     if graph.keys != keys {
-        let place: HashMap<&str, usize> = keys.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+        let place: HashMap<&str, usize> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.as_str(), i))
+            .collect();
         for (_, key) in all.values_mut().flatten().flatten().filter(|s| s.1 != 0) {
-            *key = 1 << place.get(graph.keys[key.trailing_zeros() as usize].as_str()).map_or(63, |&i| i.min(63));
+            *key = 1
+                << place
+                    .get(graph.keys[key.trailing_zeros() as usize].as_str())
+                    .map_or(63, |&i| i.min(63));
         }
     }
     all
@@ -66,17 +79,37 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
     // ---- everyone's own way ----
     let mut ways = Map::new();
     for r in 0..t.len() {
-        let Some(f) = nav.follows.get(&t.handle(r)).filter(|_| !t.ids[r].is_empty()) else { continue };
+        let Some(f) = nav
+            .follows
+            .get(&t.handle(r))
+            .filter(|_| !t.ids[r].is_empty())
+        else {
+            continue;
+        };
         let mut o = Map::new();
         o.insert("mesh", Value::from(doc.meshes[f.mesh].id.as_str()));
         match &f.going {
             Going::AsEver => {}
             Going::Straight => drop(o.insert("straight", Value::Bool(true))),
-            Going::Route { to, by, last, hops, at, .. } => {
+            Going::Route {
+                to,
+                by,
+                last,
+                hops,
+                at,
+                ..
+            } => {
                 o.insert("to", names.node(doc, f.mesh, *to));
                 o.insert("by", names.link(doc, f.mesh, *by));
                 o.insert("last", names.node(doc, f.mesh, *last));
-                o.insert("then", list(hops.iter().skip(*at as usize).map(|h| names.link(doc, f.mesh, h.link))));
+                o.insert(
+                    "then",
+                    list(
+                        hops.iter()
+                            .skip(*at as usize)
+                            .map(|h| names.link(doc, f.mesh, h.link)),
+                    ),
+                );
             }
         }
         for (key, at) in [("goal", f.goal), ("seen", f.seen), ("anchor", f.anchor)] {
@@ -86,41 +119,87 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
             o.insert("asked", Value::vec3(f.asked));
         }
         o.insert("held", Value::Float(f.held));
+        if let Some(to) = f.stray.to {
+            o.insert("stray", Value::vec3(to));
+        }
+        if f.stray.until > nav.tick {
+            o.insert("stray_until", tick(f.stray.until));
+        }
         for (key, at) in [("look", f.look), ("looked", f.looked), ("walked", f.walked)] {
             o.insert(key, tick(at));
         }
         let stale = f.version != nav.versions[usize::from(!monster_opens_doors(&t.props[r]))];
-        for (key, _) in [("counted", f.counted), ("stale", stale)].into_iter().filter(|(_, is)| *is) {
+        for (key, _) in [("counted", f.counted), ("stale", stale)]
+            .into_iter()
+            .filter(|(_, is)| *is)
+        {
             o.insert(key, Value::Bool(true));
         }
         ways.insert(&*t.ids[r], Value::Object(o));
     }
     out.insert("tick", tick(nav.tick));
     out.insert("spent", Value::Bool(nav.work == 0));
-    out.insert("gone", Value::Int((nav.follows.len() - ways.len() + nav.gone) as i64));
+    out.insert(
+        "gone",
+        Value::Int((nav.follows.len() - ways.len() + nav.gone) as i64),
+    );
     out.insert("ways", Value::Object(ways));
     // ---- what was seen ----
-    out.insert("closed", list(nav.closed.iter().map(|c| list([names.link(doc, c.0, c.1), tick(c.2)]))));
+    out.insert(
+        "closed",
+        list(
+            nav.closed
+                .iter()
+                .map(|c| list([names.link(doc, c.0, c.1), tick(c.2)])),
+        ),
+    );
     let gate = |(kind, object, now, _): &(LinkKind, String, Now, Vec<(u32, u32)>)| {
         let now = match now {
             Now::Open => Value::from("open"),
             Now::Shut => Value::from("shut"),
-            Now::Door { opens, open, key } => list([Value::Bool(*opens), Value::Bool(*open), Value::from(key.as_str())]),
+            Now::Door { opens, open, key } => list([
+                Value::Bool(*opens),
+                Value::Bool(*open),
+                Value::from(key.as_str()),
+            ]),
         };
-        list([Value::Bool(*kind == LinkKind::Door), Value::from(object.as_str()), now])
+        list([
+            Value::Bool(*kind == LinkKind::Door),
+            Value::from(object.as_str()),
+            now,
+        ])
     };
     out.insert("gates", list(nav.gates.iter().map(gate)));
-    let trip = |t: &Option<(P3, P3, f64)>| t.map_or(Value::Null, |(from, to, cost)| list([Value::vec3(from), Value::vec3(to), Value::Float(cost)]));
+    let trip = |t: &Option<(P3, P3, f64)>| {
+        t.map_or(Value::Null, |(from, to, cost)| {
+            list([Value::vec3(from), Value::vec3(to), Value::Float(cost)])
+        })
+    };
     let mut trips = Vec::new();
     for (m, all) in nav.trips.iter().enumerate() {
-        for (i, t) in all.iter().enumerate().filter_map(|(i, t)| Some((i, t.as_ref()?))) {
-            trips.push(list([names.link(doc, m, i as u32), trip(&t[0]), trip(&t[1])]));
+        for (i, t) in all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| Some((i, t.as_ref()?)))
+        {
+            trips.push(list([
+                names.link(doc, m, i as u32),
+                trip(&t[0]),
+                trip(&t[1]),
+            ]));
         }
     }
     out.insert("trips", list(trips));
     let portal = |p: &Portal| {
         let to = p.to.as_deref().map_or(Value::Null, Value::from);
-        list([Value::from(p.id.as_str()), Value::from(p.name.as_str()), to, Value::Bool(p.on), Value::Float(p.width), Value::Float(p.height)])
+        list([
+            Value::from(p.id.as_str()),
+            Value::from(p.name.as_str()),
+            to,
+            Value::Bool(p.on),
+            Value::Float(p.width),
+            Value::Float(p.height),
+        ])
     };
     out.insert("portals", list(nav.portals.iter().map(portal)));
     // ---- what was worked out ----
@@ -133,16 +212,37 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         if r.old {
             // It is as things were: where that is not as they are.
             let now = nav.graph(m, opens);
-            let (was, is) = (r.graph.sides(&nav.joined[m]), sides(nav, m, &now, &r.graph.keys));
-            let side = |s: &Option<(f64, Keys)>| s.map_or(Value::Null, |(cost, key)| list([Value::Float(cost), Value::Int(if key == 0 { -1 } else { key.trailing_zeros().into() })]));
+            let (was, is) = (
+                r.graph.sides(&nav.joined[m]),
+                sides(nav, m, &now, &r.graph.keys),
+            );
+            let side = |s: &Option<(f64, Keys)>| {
+                s.map_or(Value::Null, |(cost, key)| {
+                    list([
+                        Value::Float(cost),
+                        Value::Int(if key == 0 {
+                            -1
+                        } else {
+                            key.trailing_zeros().into()
+                        }),
+                    ])
+                })
+            };
             let mut links = Vec::new();
-            for i in was.keys().chain(is.keys().filter(|i| !was.contains_key(i))).filter(|i| was.get(i) != is.get(i)) {
+            for i in was
+                .keys()
+                .chain(is.keys().filter(|i| !was.contains_key(i)))
+                .filter(|i| was.get(i) != is.get(i))
+            {
                 let s = was.get(i).copied().unwrap_or_default();
                 links.push(list([names.link(doc, m, *i), side(&s[0]), side(&s[1])]));
             }
             let other = (0..now.node_on.len()).filter(|&i| now.node_on[i] != r.graph.node_on[i]);
             o.insert("old", Value::Bool(true));
-            o.insert("keys", list(r.graph.keys.iter().map(|k| Value::from(k.as_str()))));
+            o.insert(
+                "keys",
+                list(r.graph.keys.iter().map(|k| Value::from(k.as_str()))),
+            );
             o.insert("nodes", list(other.map(|i| names.node(doc, m, i as u32))));
             o.insert("links", list(links));
         }
@@ -151,10 +251,21 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         searches.sort_by_key(|(_, (asked, _))| *asked);
         let search = |(&((x, y, z), keys), (_, s)): (&(Square, Keys), &(u64, Search))| {
             let (ends, looked) = s.so_far();
-            let ends = ends.iter().map(|&(far, end)| list([names.node(doc, m, end), Value::Float(far)])).collect::<Vec<_>>();
-            list([list([x, y, z].map(Value::Int)), Value::Int(keys as i64), Value::Int(looked.into()), list(ends)])
+            let ends = ends
+                .iter()
+                .map(|&(far, end)| list([names.node(doc, m, end), Value::Float(far)]))
+                .collect::<Vec<_>>();
+            list([
+                list([x, y, z].map(Value::Int)),
+                Value::Int(keys as i64),
+                Value::Int(looked.into()),
+                list(ends),
+            ])
         };
-        o.insert("searches", list(searches.into_iter().map(search).collect::<Vec<_>>()));
+        o.insert(
+            "searches",
+            list(searches.into_iter().map(search).collect::<Vec<_>>()),
+        );
         graphs.push(Value::Object(o));
     }
     out.insert("graphs", list(graphs));
@@ -216,13 +327,28 @@ fn rows<'a>(m: &'a Map, key: &str) -> &'a [Value] {
 pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
     let doc = nav.doc.clone();
     let places = Places {
-        names: rows(saved, "names").iter().map(|n| n.as_str().unwrap_or("")).collect(),
+        names: rows(saved, "names")
+            .iter()
+            .map(|n| n.as_str().unwrap_or(""))
+            .collect(),
         of: doc
             .meshes
             .iter()
             .map(|m| {
-                let nodes = m.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i as u32)).collect();
-                [nodes, m.links.iter().enumerate().map(|(i, l)| (l.id.as_str(), i as u32)).collect()]
+                let nodes = m
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| (n.id.as_str(), i as u32))
+                    .collect();
+                [
+                    nodes,
+                    m.links
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| (l.id.as_str(), i as u32))
+                        .collect(),
+                ]
             })
             .collect(),
     };
@@ -232,9 +358,22 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
     restore_seen(nav, saved, &places);
     restore_graphs(nav, saved, &places);
     // ---- everyone's own way ----
-    for (id, o) in saved.get("ways").and_then(Value::as_object).into_iter().flat_map(|w| w.iter()) {
-        let (Some(ObjectRef::Thing(h)), Some(o)) = (world.lookup_id(id), o.as_object()) else { continue };
-        let Some(mesh) = doc.meshes.iter().position(|m| m.id == string(o.get("mesh"))) else { continue };
+    for (id, o) in saved
+        .get("ways")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|w| w.iter())
+    {
+        let (Some(ObjectRef::Thing(h)), Some(o)) = (world.lookup_id(id), o.as_object()) else {
+            continue;
+        };
+        let Some(mesh) = doc
+            .meshes
+            .iter()
+            .position(|m| m.id == string(o.get("mesh")))
+        else {
+            continue;
+        };
         let to = places.node(mesh, o.get("to"));
         let mut going = match nav.follows.remove(&h).map(|f| f.going) {
             Some(leg) => leg,
@@ -242,7 +381,14 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             None => match places.node(mesh, o.get("last")) {
                 // (To a node that is not there any more: it looks again.)
                 Some(last) if to.is_some() || o.get("to").is_some_and(Value::is_null) => {
-                    Going::Route { to: to.unwrap_or(NONE), by: places.link(mesh, o.get("by")).unwrap_or(NONE), last, leg: None, hops: Arc::new([]), at: 0 }
+                    Going::Route {
+                        to: to.unwrap_or(NONE),
+                        by: places.link(mesh, o.get("by")).unwrap_or(NONE),
+                        last,
+                        leg: None,
+                        hops: Arc::new([]),
+                        at: 0,
+                    }
                 }
                 _ => Going::AsEver,
             },
@@ -254,7 +400,13 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             let hop = |v: &Value| {
                 let link = places.link(mesh, Some(v))?;
                 let (a, b) = nav.joined[mesh][link as usize]?;
-                let to = if a == node { b } else if b == node { a } else { return None };
+                let to = if a == node {
+                    b
+                } else if b == node {
+                    a
+                } else {
+                    return None;
+                };
                 node = to;
                 Some(Hop { link, to })
             };
@@ -271,10 +423,18 @@ pub(super) fn restore(nav: &mut Nav, world: &World, saved: &Map) {
             look: int(o.get("look")).min(nav.tick + CLOSED_TICKS),
             looked: int(o.get("looked")).min(nav.tick),
             walked: int(o.get("walked")).min(nav.tick),
-            version: if is(o.get("stale")) { STALE } else { nav.versions[usize::from(!opens)] },
+            version: if is(o.get("stale")) {
+                STALE
+            } else {
+                nav.versions[usize::from(!opens)]
+            },
             anchor: vec3(o.get("anchor")).unwrap_or(here),
             held: number(o.get("held")).unwrap_or(0.0),
             counted: is(o.get("counted")),
+            stray: stray::Stretch {
+                to: vec3(o.get("stray")),
+                until: int(o.get("stray_until")).min(nav.tick + CLOSED_TICKS),
+            },
         };
         nav.follows.insert(h, follow);
     }
@@ -291,7 +451,11 @@ fn restore_seen(nav: &mut Nav, saved: &Map, places: &Places) {
     let mut gates = HashMap::new();
     for g in rows(saved, "gates").iter().filter_map(Value::as_array) {
         let now = match g.get(2) {
-            Some(Value::Array(d)) => Now::Door { opens: is(d.first()), open: is(d.get(1)), key: string(d.get(2)).into() },
+            Some(Value::Array(d)) => Now::Door {
+                opens: is(d.first()),
+                open: is(d.get(1)),
+                key: string(d.get(2)).into(),
+            },
             v if string(v) == "shut" => Now::Shut,
             _ => Now::Open,
         };
@@ -332,39 +496,83 @@ fn restore_seen(nav: &mut Nav, saved: &Map, places: &Places) {
 /// The meshes made ready, and the searches over them.
 fn restore_graphs(nav: &mut Nav, saved: &Map, places: &Places) {
     for o in rows(saved, "graphs").iter().filter_map(Value::as_object) {
-        let Some(m) = nav.doc.meshes.iter().position(|m| m.id == string(o.get("mesh"))) else { continue };
+        let Some(m) = nav
+            .doc
+            .meshes
+            .iter()
+            .position(|m| m.id == string(o.get("mesh")))
+        else {
+            continue;
+        };
         let (opens, old) = (is(o.get("opens")), is(o.get("old")));
         let mut graph = nav.graph(m, opens);
         if old {
-            let keys: Vec<String> = rows(o, "keys").iter().map(|k| string(Some(k)).into()).collect();
+            let keys: Vec<String> = rows(o, "keys")
+                .iter()
+                .map(|k| string(Some(k)).into())
+                .collect();
             let mut all = sides(nav, m, &graph, &keys);
             for l in rows(o, "links").iter().filter_map(Value::as_array) {
-                let Some(link) = places.link(m, l.first()) else { continue };
+                let Some(link) = places.link(m, l.first()) else {
+                    continue;
+                };
                 let side = |v: Option<&Value>| {
                     let s = v?.as_array()?;
                     let key = s.get(1)?.as_i64()?;
-                    Some((number(s.first())?.max(0.0), if key < 0 { 0 } else { 1 << key.min(63) }))
+                    Some((
+                        number(s.first())?.max(0.0),
+                        if key < 0 { 0 } else { 1 << key.min(63) },
+                    ))
                 };
                 all.insert(link, [side(l.get(1)), side(l.get(2))]);
             }
-            for i in rows(o, "nodes").iter().filter_map(|n| places.node(m, Some(n))) {
+            for i in rows(o, "nodes")
+                .iter()
+                .filter_map(|n| places.node(m, Some(n)))
+            {
                 graph.node_on[i as usize] ^= true;
             }
             graph.keys = keys;
             graph = graph.with_sides(&nav.joined[m], &all);
         }
         let mut ways = BTreeMap::new();
-        for s in rows(o, "searches").iter().filter_map(Value::as_array).take(KEPT_MOST) {
-            let Some([x, y, z]) = s.first().and_then(Value::as_array).and_then(|q| <[i64; 3]>::try_from(q.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).ok()) else { continue };
+        for s in rows(o, "searches")
+            .iter()
+            .filter_map(Value::as_array)
+            .take(KEPT_MOST)
+        {
+            let Some([x, y, z]) = s.first().and_then(Value::as_array).and_then(|q| {
+                <[i64; 3]>::try_from(q.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).ok()
+            }) else {
+                continue;
+            };
             let keys = s.get(1).and_then(Value::as_i64).unwrap_or(0) as u64;
             let end = |e: &Value| {
                 let e = e.as_array()?;
                 Some((number(e.get(1))?.max(0.0), places.node(m, e.first())?))
             };
-            let ends: Vec<(f64, u32)> = s.get(3).and_then(Value::as_array).into_iter().flatten().filter_map(end).collect();
+            let ends: Vec<(f64, u32)> = s
+                .get(3)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(end)
+                .collect();
             let looked = int(s.get(2)).min(u32::MAX.into()) as u32;
-            ways.insert(((x, y, z), keys), (ways.len() as u64 + 1, Search::again(&graph, &ends, looked)));
+            ways.insert(
+                ((x, y, z), keys),
+                (ways.len() as u64 + 1, Search::again(&graph, &ends, looked)),
+            );
         }
-        nav.ready.insert((m, opens), Ready { graph, asked: ways.len() as u64, ways, made: int(o.get("made")).min(nav.tick), old });
+        nav.ready.insert(
+            (m, opens),
+            Ready {
+                graph,
+                asked: ways.len() as u64,
+                ways,
+                made: int(o.get("made")).min(nav.tick),
+                old,
+            },
+        );
     }
 }

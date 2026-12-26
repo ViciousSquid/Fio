@@ -1114,11 +1114,15 @@ impl Pickups {
             }
             _ => {}
         }
-        self.taken(cx, h, item_respawn, None);
+        // Whoever collected it is the activator: a player here (Rust only;
+        // in Python it is the Prop itself).
+        let by = cx.gameplay.state.start;
+        let by = by.filter(|&h| cx.parts.world.things.row(h).is_some());
+        self.taken(cx, h, item_respawn, by);
         true
     }
 
-    /// `h` has been collected (by a monster: `by`): out of sight, the word
+    /// `h` has been collected, by `by`: out of sight, the word
     /// goes out, and its wait begins if it comes back (`item_respawn`: what
     /// a pickup item's definition says of that).
     fn taken(

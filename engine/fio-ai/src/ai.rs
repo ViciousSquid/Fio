@@ -2291,9 +2291,23 @@ impl MonsterAi {
         let damage = f.damage;
         // The weapon it takes up for this shot, if it has any.
         let stock = f.armed().then(|| self.stock(cx.world, thing));
-        let weapon = stock
+        let mut weapon = stock
             .as_ref()
             .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
+        let blast = weapon
+            .as_ref()
+            .and_then(|w| w.flight)
+            .map_or(0.0, |w| f64::from(w.blast[1]));
+        let mut stock = stock;
+        if f.careful
+            && blast > 0.0
+            && self.blast_reaches(cx, thing, aggro_monster, monster_eye, target_eye, blast)
+        {
+            stock = stock.map(|s| s.without_blast());
+            weapon = stock
+                .as_ref()
+                .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
+        }
         let damage = weapon.as_ref().map_or(damage, |w| w.damage);
         let flight = weapon.as_ref().and_then(|w| w.flight);
         if let (Some(w), Some(stock)) = (&weapon, &stock) {
@@ -2608,6 +2622,47 @@ impl MonsterAi {
         self.roll.monsters().get(best.1).copied()
     }
 
+    /// Whether a shot from `eye` to `target` that blasts `radius` wide does
+    /// what its shooter would be sorry for: a friend is in the blast or on
+    /// the line, or anybody so near on it that the blast comes back.
+    fn blast_reaches(
+        &mut self,
+        cx: &mut Cx,
+        shooter: Handle,
+        foe: Option<Handle>,
+        eye: Vec3,
+        target: Vec3,
+        radius: f64,
+    ) -> bool {
+        const BODY: f64 = 80.0;
+        let reach = radius * 1.25;
+        let f = self.fact(cx.world, shooter);
+        let way = target - eye;
+        let long = f64::from(glen(way)).max(1.0);
+        let minds = |at: Vec3, friend: bool| {
+            let on = f64::from(gdot(at - eye, way)) / long;
+            let off = f64::from(glen(at - eye - way * (on / long) as f32));
+            let ahead = on > 0.0 && on < long && off < BODY;
+            (friend && f64::from(glen(at - target)) < reach) || (ahead && (friend || on < reach))
+        };
+        self.sync(cx.world);
+        let (me, him) = (self.roll.row(shooter), foe.and_then(|a| self.roll.row(a)));
+        let mut found = false;
+        let lo = [eye.x.min(target.x), eye.z.min(target.z)].map(|v| f64::from(v) - reach);
+        let hi = [eye.x.max(target.x), eye.z.max(target.z)].map(|v| f64::from(v) + reach);
+        self.roll.living.each(lo, hi, |h| {
+            let row = Some(h.row as usize);
+            if !h.hidden && row != me && row != him {
+                let friend = f.side != NO_SIDE && h.side == f.side;
+                found |= minds(v3(h.pos[0], h.pos[1], h.pos[2]), friend);
+            }
+        });
+        // The players: friends of who does not hunt them.
+        let player = foe.is_some() && !cx.player.notarget;
+        let [x, y, z] = cx.player.pos64();
+        found || (player && minds(v3(x, y, z), !f.hunts_player()))
+    }
+
     /// `_apply_monster_damage(victim, damage, attacker, source)`, by `blow`,
     /// which the game's code is asked about first. False when it hurt
     /// nothing, as if it had never been struck.
@@ -2624,8 +2679,10 @@ impl MonsterAi {
         let Some(damage) = lands(cx, victim, damage, &blow) else {
             return false;
         };
-        let health = self.fact(cx.world, victim).health;
+        let had = self.fact(cx.world, victim);
+        let health = had.health;
         let new_health = health - damage;
+        cx.host.about_to_change(victim, (health, had.ammo));
         self.set_key(cx.world, victim, "health", Value::Int(new_health), |f| {
             f.health = new_health;
         });

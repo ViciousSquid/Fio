@@ -156,23 +156,28 @@ impl App {
     }
 
     /// Resume, Save, Load, Options, then Exit (`_pause_root_page`).
-    /// In kiosk mode the last row is Quit, which asks first.
+    /// In kiosk mode the last row is Quit, which asks first. A game with a
+    /// menu of its own (a GUI that Escape opens) has a row for it, by the
+    /// name of its package.
     fn pause_root_page(&self) -> Page {
         let exit = if self.kiosk.on {
             Item::act("Quit", Act::Open(PageKind::Quit))
         } else {
             Item::act("Exit to Editor", Act::Exit)
         };
-        Page::new(
-            "Paused",
-            vec![
-                Item::act("Resume", Act::Resume),
-                Item::act("Save Game", Act::Open(PageKind::Save)),
-                Item::act("Load Game", Act::Open(PageKind::Load)),
-                Item::act("Options", Act::Open(PageKind::Options)),
-                exit,
-            ],
-        )
+        let mut rows = vec![
+            Item::act("Resume", Act::Resume),
+            Item::act("Save Game", Act::Open(PageKind::Save)),
+            Item::act("Load Game", Act::Open(PageKind::Load)),
+            Item::act("Options", Act::Open(PageKind::Options)),
+            exit,
+        ];
+        if self.session.as_ref().is_some_and(|s| s.has_own_menu()) {
+            let title = self.package.as_ref().map_or("", |p| p.title.trim());
+            let title = if title.is_empty() { "Game Menu" } else { title };
+            rows.insert(1, Item::act(title, Act::GameMenu));
+        }
+        Page::new("Paused", rows)
     }
 
     fn pause_page(&self, kind: PageKind) -> Page {
@@ -208,6 +213,11 @@ impl App {
     pub(crate) fn pause_act(&mut self, act: Act) {
         match act {
             Act::Resume => self.close_pause(),
+            // (Up already: it is back in front.)
+            Act::GameMenu => {
+                self.close_pause();
+                self.gui_play.open();
+            }
             Act::Open(kind) => {
                 let page = self.pause_page(kind);
                 if let Some(m) = self.pause.as_mut() {

@@ -102,6 +102,11 @@ pub struct FileDialog {
 }
 
 impl FileDialog {
+    #[cfg(test)]
+    pub fn begins_in(&self) -> &Path {
+        &self.folder
+    }
+
     /// Open a file, starting in `folder`.
     pub fn open(
         title: &str,

@@ -206,7 +206,7 @@ pub struct MonsterState {
     pub portal_checked: Option<crate::portals::PortalKey>,
     /// `_portal_stuck`: what a stuck monster last searched for.
     pub portal_stuck: Option<crate::portals::PortalKey>,
-    // -- fetching a pickup (`crate::supplies`; not saved: it looks again) --
+    // -- fetching a pickup (`crate::supplies`) --
     pub errand: Option<crate::supplies::Errand>,
     /// Seconds before it looks round for one again.
     pub errand_wait: f64,

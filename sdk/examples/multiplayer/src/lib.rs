@@ -9,19 +9,22 @@
 //! `Board` and `Menu`; the LogicState `Match` holds what the clock shows.
 //!
 //! Fio's monsters see, shoot and find their way by themselves, over the map's
-//! own navigation. What is done here is what makes them bots: who wants what
-//! (`brain.rs`), and orders.
+//! own navigation. What is done here is what makes them bots: what each of
+//! them sees and hears, and no more than that (`mind.rs`), what it has
+//! learned (`lessons.rs`), what it wants (`brain.rs`), and orders.
 
 mod brain;
 mod flags;
 mod lessons;
+mod mind;
 mod settings;
 mod spots;
 
-use brain::{Bot, Busy, Kind, Supply, Task, Want};
+use brain::{Bot, Busy, Case, Kind, Supply, Task, Want};
 use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
 use flags::{At, Event, Flag, Toucher};
-use lessons::{Book, Lessons, Place};
+use lessons::Book;
+use mind::{Last, Mind};
 use settings::{Arena, Mode, Settings, Skill, With};
 use spots::Spot;
 use std::borrow::Cow;
@@ -33,8 +36,27 @@ const THINK: u32 = 15;
 const LEARN: u32 = 300;
 /// From here a bot takes note of a supply it sees.
 const NOTICES: f64 = 800.0;
-/// How far they see.
+/// How far they see, and hear a shot: no farther than Fio's monsters, and
+/// only with no wall between.
 const SIGHT: f64 = 1024.0;
+/// They hear somebody walk from here,
+const STEPS: f32 = 250.0;
+/// and see what is this far to either side of where they look (its cosine).
+const VIEW: f64 = 0.5;
+/// They are there.
+const THERE: f32 = 200.0;
+/// What happens this near a place happens there.
+const NEAR_PLACE: f32 = 600.0;
+/// A thief told of or seen longer ago than this is somewhere else.
+const THIEF: u32 = 600;
+/// Who was so near what they were after may want revenge for it.
+const ALMOST: f32 = 600.0;
+/// So long they want it, in ticks; and what somebody can have coming.
+const REVENGE: u32 = 1200;
+const MOST_AGGRO: u32 = 20;
+const MINUTE: u32 = 3600;
+/// See [`Fighter::bare`].
+const BARE: u32 = 8;
 /// Kills told of at once.
 const FEED: usize = 5;
 /// Of a team's bots each third guards the flag.
@@ -135,13 +157,27 @@ struct Fighter {
     away: Option<u32>,
     /// Ticks for which nothing hurts it.
     safe: u32,
-    /// It has better than the pistol.
     /// The weapons it has besides the pistol ([`brain::SHOTGUN`]).
     arms: u8,
     guard: bool,
     wants: Want,
     /// Where it was last.
     at: [f64; 3],
+    mind: Mind,
+    /// It has just come back, with what the map gave it: what it knows is put
+    /// in its inventory in so many ticks. (The console brings it back, some
+    /// time after it is asked.)
+    bare: u32,
+}
+
+/// A supply of the map.
+struct Lies {
+    who: Object,
+    kind: Kind,
+    name: String,
+    at: [f64; 3],
+    /// Ticks after which it is back.
+    wait: u32,
 }
 
 impl Fighter {
@@ -182,13 +218,19 @@ struct Multiplayer {
     going: Option<u32>,
     // What is found again after a load.
     world: String,
-    supplies: Vec<(Object, Kind)>,
-    /// What the bots know of the arena, and how busy it is at each supply.
-    lessons: Lessons,
-    /// That, of every arena, as Fio remembers it for the next time.
+    /// The arena's name, as the book has it.
+    arena: String,
+    supplies: Vec<Lies>,
+    /// What each bot knows of every arena, as Fio remembers it.
     book: Book,
+    /// The busiest places of the navigation, how busy each is, and how busy
+    /// it is at each supply.
+    busy: Vec<([f64; 3], f32)>,
     warm: Vec<f32>,
-    spots: Vec<(Object, Spot)>,
+    spots: Vec<(Object, String, Spot)>,
+    /// What the bots of a team tell each other: the LogicStates `Red knows`
+    /// and `Blue knows`.
+    told: [Object; 2],
     flag_props: [Object; 2],
     state: Object,
     /// The primary Player Start: it says who the players are.
@@ -198,6 +240,16 @@ struct Multiplayer {
     near: Vec<Near>,
     places: Vec<Option<[f64; 3]>>,
     events: Vec<Event>,
+}
+
+/// `x y z`, and a tick, as a LogicState keeps them.
+fn told_at(text: &str) -> Option<Last> {
+    let mut n = text.split(' ').map_while(|v| v.parse::<f64>().ok());
+    let at = [n.next()?, n.next()?, n.next()?];
+    Some(Last {
+        at,
+        tick: n.next()? as u32,
+    })
 }
 
 fn ticks(seconds: f64) -> u32 {
@@ -268,6 +320,7 @@ impl Multiplayer {
         let spot = |who: Object| {
             Some((
                 who,
+                fio.property(who, "name").unwrap_or_default(),
                 Spot {
                     at: fio.position(who)?,
                     team: team_of(who),
@@ -294,17 +347,22 @@ impl Multiplayer {
                 "item" => Kind::Shotgun,
                 _ => return None,
             };
-            Some((*who, kind))
+            Some(Lies {
+                who: *who,
+                kind,
+                name: says("name"),
+                at: fio.position(*who)?,
+                wait: ticks(says("collect_respawn_time").parse().unwrap_or(20.0)),
+            })
         };
         self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
         self.supplies.truncate(brain::MOST_SUPPLIES);
         self.book = Book::read(&fio.remembered());
-        self.lessons = self
-            .book
-            .page(&fio.property(self.state, "arena").unwrap_or_default());
         // Which arena this is: past the list's end when it is none of them.
         let file = fio.property(self.state, "arena").unwrap_or_default();
         let place = self.arenas.iter().position(|a| a.file == file);
+        self.arena = file;
+        self.told = TEAMS.map(|(team, _)| named(fio, "logic_state", &format!("{team} knows")));
         self.settings.arena = place.unwrap_or(self.arenas.len());
         self.chosen = self.settings.clone();
     }
@@ -319,10 +377,15 @@ impl Multiplayer {
         }
         for who in fio.find("monster").into_iter().take(settings::MOST_BOTS) {
             let Some(id) = fio.name(who) else { continue };
+            let title = fio.property(who, "name").unwrap_or_default();
             self.fighters.push(Fighter {
                 who,
                 id,
-                title: fio.property(who, "name").unwrap_or_default(),
+                mind: Mind {
+                    knows: self.book.knows(&title, &self.arena),
+                    ..Mind::default()
+                },
+                title,
                 bot: true,
                 tint: fio.property(who, "tint").unwrap_or_default(),
                 out: true,
@@ -422,7 +485,9 @@ impl Multiplayer {
                 (true, false) => THEIRS,
             };
             fio.set_property(f.who, "team", of);
-            fio.command(&format!("speed {} {}", f.id, f.skill.speed()));
+            fio.set_property(f.who, "careful_fire", "true");
+            let speed = f.skill.speed() * f.mind.pace(&self.arena);
+            fio.command(&format!("speed {} {speed:.3}", f.id));
         }
     }
 
@@ -480,6 +545,13 @@ impl Multiplayer {
         self.join(fio);
         (self.phase, self.ticks) = (Phase::Fighting, 0);
         self.feed.clear();
+        for state in self.told {
+            fio.input(state, "ClearAll", "");
+        }
+        let sizes = (self.fighters.len(), self.supplies.len(), self.spots.len());
+        for f in &mut self.fighters {
+            f.mind.begin(sizes.0, sizes.1, sizes.2);
+        }
         self.line_up(fio);
         for flag in 0..2 {
             self.flags[flag].at = At::Home;
@@ -494,12 +566,14 @@ impl Multiplayer {
             if !self.fighters[i].out {
                 if self.fighters[i].bot {
                     fio.input(self.fighters[i].who, "Enable", "");
+                    let visited = format!("{}{}", lessons::VISITED, self.arena);
+                    self.learns(fio, i, &visited, 1);
                 }
                 self.bring_back(fio, i);
             }
         }
-        for (supply, _) in &self.supplies {
-            fio.input(*supply, "Respawn", "");
+        for supply in &self.supplies {
+            fio.input(supply.who, "Respawn", "");
         }
         // (M shows the match again, not where the menu began or ended.)
         fio.input(self.screens[MENU], "SetGuiPage", "Match");
@@ -532,7 +606,7 @@ impl Multiplayer {
         let spots: Vec<Spot> = self
             .spots
             .iter()
-            .map(|(_, s)| Spot {
+            .map(|(.., s)| Spot {
                 at: s.at,
                 team: s.team,
             })
@@ -541,7 +615,9 @@ impl Multiplayer {
         let safe = ticks(self.settings.protection);
         let f = &mut self.fighters[i];
         (f.away, f.safe, f.arms, f.wants) = (None, safe, 0, Want::Fight);
-        let Some((start, spot)) = self.spots.get(spot) else {
+        (f.mind.view, f.mind.goes) = (None, None);
+        f.bare = if f.bot { BARE } else { 0 };
+        let Some((start, _, spot)) = self.spots.get(spot) else {
             return;
         };
         f.at = spot.at;
@@ -569,9 +645,7 @@ impl Multiplayer {
             Some(k) if k != victim => {
                 let foe = self.foes(k, victim);
                 if foe {
-                    let (won, lost) = (self.fighters[k].floor(), self.fighters[victim].floor());
-                    self.lessons.fought(won, true);
-                    self.lessons.fought(lost, false);
+                    self.fought(fio, k, victim);
                 }
                 self.fighters[k].frags += if foe { 1 } else { -1 };
                 format!("{} killed {died}", self.fighters[k].title)
@@ -675,6 +749,23 @@ impl Multiplayer {
                 self.fighters[i].title, TEAMS[flag].0
             );
             self.tell(fio, line);
+        }
+    }
+
+    /// `by` has taken supply `which`: who was on the way there and sees it
+    /// may not forget that.
+    fn taken(&mut self, fio: &Fio, which: usize, by: usize) {
+        let wait = self.supplies[which].wait;
+        let mind = &mut self.fighters[by].mind;
+        if let Some(back) = mind.back.get_mut(which) {
+            *back = self.ticks + wait;
+        }
+        for i in 0..self.fighters.len() {
+            let f = &self.fighters[i];
+            let sees = f.mind.where_was(by, self.ticks, THINK + 1).is_some();
+            if i != by && f.bot && f.here() && f.wants == Want::Supply(which as u8) && sees {
+                self.almost(fio, i, which, by);
+            }
         }
     }
 
@@ -1050,34 +1141,298 @@ impl Multiplayer {
 
     // The bots.
 
-    /// What its team has for bot `i` to do, and on what floor.
-    fn task(&self, i: usize) -> (Task, [f64; 3]) {
+    /// `by` more of an item for bot `i`: in its mind, in the book, and in its
+    /// inventory.
+    fn learns(&mut self, fio: &Fio, i: usize, item: &str, by: i64) {
+        let f = &mut self.fighters[i];
+        lessons::change(&mut f.mind.knows, item, by);
+        self.book.learn(&f.title, &self.arena, item, by);
+        // (Else it is given all it knows when it is back.)
+        if f.here() && f.bare == 0 {
+            let input = if by > 0 { "GiveItem" } else { "TakeItem" };
+            fio.input(f.who, input, &format!("{item} {}", by.abs()));
+        }
+    }
+
+    /// Between two who fought each other: what both learn.
+    fn fought(&mut self, fio: &Fio, killer: usize, victim: usize) {
+        for (i, won) in [(killer, true), (victim, false)] {
+            let f = &self.fighters[i];
+            if let Some(place) = self.landmark(f.floor()).filter(|_| f.bot) {
+                for (item, by) in lessons::fought(&f.mind.knows, &place, won) {
+                    self.learns(fio, i, &item, by);
+                }
+            }
+        }
+        if self.fighters[killer].bot {
+            // That is settled.
+            let settled = format!("{}{}", lessons::AGGRO, self.fighters[victim].title);
+            let mind = &mut self.fighters[killer].mind;
+            mind.revenge = mind.revenge.filter(|r| r.0 != victim);
+            if mind.knows.contains_key(&settled) {
+                self.learns(fio, killer, &settled, -1);
+            }
+        }
+        if self.fighters[victim].bot {
+            self.hates(fio, victim, killer);
+            // (Who did it is told to all.)
+            let v = &self.fighters[victim];
+            if let Want::Supply(which) = v.wants {
+                self.almost(fio, victim, usize::from(which), killer);
+            }
+        }
+    }
+
+    /// `who` has one more coming from bot `i`.
+    fn hates(&mut self, fio: &Fio, i: usize, who: usize) {
+        let name = &self.fighters[who].title;
+        let knows = &self.fighters[i].mind.knows;
+        if lessons::count(knows, lessons::AGGRO, name) < MOST_AGGRO {
+            let item = format!("{}{name}", lessons::AGGRO);
+            if let Some((least, n)) = lessons::lets_off(knows, name) {
+                self.learns(fio, i, &least, -n);
+            }
+            self.learns(fio, i, &item, 1);
+        }
+    }
+
+    /// Bot `i` was all but at the supply it wanted when `by` took it, or
+    /// killed it there: a roll of the dice says whether it wants revenge.
+    fn almost(&mut self, fio: &Fio, i: usize, which: usize, by: usize) {
+        let f = &self.fighters[i];
+        let far = apart(f.at, self.supplies[which].at);
+        if far > ALMOST || !self.foes(i, by) {
+            return;
+        }
+        let health = fio.number(f.who, "health").unwrap_or(0.0) as f32;
+        let need = match self.supplies[which].kind {
+            Kind::Health => 1.0 - (health / 100.0).clamp(0.0, 1.0),
+            _ => 0.5,
+        };
+        let chance = mind::takes_it_ill(1.0 - far / ALMOST, need, f.skill.nerve());
+        let target = fio_dice::check_target(chance, 20);
+        let rolled = 1 + (fio.random() * 20.0) as i64;
+        let (name, foe) = (&f.title, &self.fighters[by].title);
+        let (says, won) = (fio_dice::SAYS, rolled >= target);
+        let end = if won { "SUCCESS" } else { "FAILED" };
+        fio.log(&format!(
+            "{says} {name} wants revenge on {foe}: {rolled} (need {target}+): {end}"
+        ));
+        if won {
+            self.fighters[i].mind.revenge = Some((by, self.ticks + REVENGE));
+            self.hates(fio, i, by);
+        }
+    }
+
+    /// The nearest place with a name: a supply, or where fighters come back.
+    fn landmark(&self, at: [f64; 3]) -> Option<String> {
+        let supplies = self.supplies.iter().map(|s| (&s.name, s.at));
+        let all = supplies.chain(self.spots.iter().map(|s| (&s.1, s.2.at)));
+        let all = all.map(|(name, there)| (apart(there, at), name));
+        let near = all.filter(|a| a.0 < NEAR_PLACE && !a.1.is_empty());
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|a| a.1.clone())
+    }
+
+    /// What `team` was told under `key`.
+    fn told(&self, fio: &Fio, team: usize, key: &str) -> Option<Last> {
+        told_at(&fio.property(self.told[team], key)?)
+    }
+
+    fn tell_team(&self, fio: &Fio, team: usize, key: &str, [x, y, z]: [f64; 3]) {
+        let line = format!("{key}:string={x:.0} {y:.0} {z:.0} {}", self.ticks);
+        fio.input(self.told[team], "SetValue", &line);
+    }
+
+    /// Where bot `i` thinks `who` is, who has a flag: as it last saw them
+    /// itself, or was told by its team.
+    fn thinks(&self, fio: &Fio, i: usize, who: usize, key: &str) -> Option<[f64; 3]> {
+        let f = &self.fighters[i];
+        let own = f.mind.where_was(who, self.ticks, THIEF);
+        let told = self.told(fio, f.team, key);
+        let told = told.filter(|t| self.ticks.saturating_sub(t.tick) <= THIEF);
+        let newest = own.into_iter().chain(told).max_by_key(|l| l.tick);
+        newest.map(|l| l.at)
+    }
+
+    /// What its team has for bot `i` to do, and on what floor. Who has a flag
+    /// all are told; where they are, or where it lies, somebody has to see.
+    fn task(&self, fio: &Fio, i: usize) -> (Task, [f64; 3]) {
         let f = &self.fighters[i];
         if !self.flags_on() {
             return (Task::None, f.floor());
         }
         let (own, theirs) = (&self.flags[f.team], &self.flags[1 - f.team]);
         let floor = |at| lower(at, FLAG_UP);
+        // With nothing to go by: where a thief has to go, or some place else.
+        let search = |home: [f64; 3]| {
+            let turn = (self.ticks / (15 * TICKS as u32)) as usize + i;
+            match f.mind.goes.filter(|_| turn % 2 == 1) {
+                Some((spot, _)) => lower(self.spots[spot].2.at, PLAYER_UP),
+                None => floor(home),
+            }
+        };
+        let lies = |at, key: &str| {
+            let told = self.told(fio, f.team, key);
+            told.is_some_and(|t| apart(t.at, floor(at)) < THERE)
+        };
+        let thief = |who| {
+            let at = self.thinks(fio, i, who, "thief");
+            at.unwrap_or_else(|| search(theirs.home))
+        };
         let take = || match theirs.at {
-            // A friend has it: along with them.
-            At::With(who) => (Task::Guard, self.fighters[who].floor()),
-            At::Home => (Task::Take, floor(theirs.home)),
-            At::Down(at, _) => (Task::Take, floor(at)),
+            // A friend has it: along with them, or home, where they come.
+            At::With(who) => {
+                let at = self.thinks(fio, i, who, "friend");
+                (Task::Guard, at.unwrap_or(floor(own.home)))
+            }
+            At::Down(at, _) if lies(at, "theirs") => (Task::Take, floor(at)),
+            _ => (Task::Take, search(theirs.home)),
         };
         match own.at {
             _ if theirs.at == At::With(i) => (Task::Carry, floor(own.home)),
-            At::Down(at, _) => (Task::Recover, floor(at)),
-            At::With(who) if theirs.carrier().is_some() => {
-                (Task::Break, self.fighters[who].floor())
-            }
-            At::With(who) if f.guard => (Task::Chase, self.fighters[who].floor()),
+            At::Down(at, _) if lies(at, "own") => (Task::Recover, floor(at)),
+            At::Down(..) if f.guard => (Task::Chase, search(theirs.home)),
+            At::With(who) if theirs.carrier().is_some() => (Task::Break, thief(who)),
+            At::With(who) if f.guard => (Task::Chase, thief(who)),
             At::Home if f.guard => (Task::Guard, floor(own.home)),
             _ => take(),
         }
     }
 
-    /// Tell the helper how things are; what it answers comes to `helped` in
-    /// the next tick.
+    /// What the bots see and hear now: with no wall between, and to be seen
+    /// it has to be before them. `near` has who is about.
+    fn sense(&mut self, fio: &Fio, bots: &[usize], here: &[usize]) {
+        let who = |list: &[usize]| -> Vec<Object> {
+            list.iter().map(|&i| self.fighters[i].who).collect()
+        };
+        let (eyes, all) = (who(bots), who(here));
+        let most = here.len() as u32;
+        fio.sees(&eyes, &all, SIGHT, most, &mut self.near);
+        let shoots = |i: &usize| {
+            let f = &self.fighters[*i];
+            f.bot && fio.property(f.who, "is_shooting").as_deref() == Some("true")
+        };
+        let shoots: Vec<bool> = here.iter().map(shoots).collect();
+        let faces = |i: &usize| {
+            let angle = fio.number(self.fighters[*i].who, "angle").unwrap_or(0.0);
+            angle.to_radians().sin_cos()
+        };
+        let faces: Vec<(f64, f64)> = bots.iter().map(faces).collect();
+        let from: Vec<[f64; 3]> = bots.iter().map(|&i| self.fighters[i].at).collect();
+        let now = self.ticks;
+        let sees = |n: usize, at: [f64; 3], far: f32| {
+            let from = from[n];
+            let (dx, dz) = (at[0] - from[0], at[2] - from[2]);
+            let (sin, cos) = faces[n];
+            dx * sin + dz * cos >= VIEW * f64::from(far)
+        };
+        let near = std::mem::take(&mut self.near);
+        let mut noticed = Vec::new();
+        for s in &near {
+            let (n, o) = (s.from as usize, here[s.to as usize]);
+            let i = bots[n];
+            let turned = here.iter().position(|h| *h == i).is_some_and(|h| shoots[h]);
+            // (Who is fighting back has turned to them.)
+            let mind = &self.fighters[i].mind;
+            let watched = mind.where_was(o, now, mind::KEEPS).is_some();
+            let heard = s.distance < STEPS || shoots[s.to as usize];
+            if heard || watched || turned || sees(n, self.fighters[o].at, s.distance) {
+                noticed.push((i, o, self.fighters[o].floor()));
+            }
+        }
+        self.near = near;
+        for &(i, o, at) in &noticed {
+            self.fighters[i].mind.notice(o, at, now);
+        }
+        // What lies in sight: there, or gone.
+        let lie: Vec<Object> = self.supplies.iter().map(|s| s.who).collect();
+        let mut found = Vec::new();
+        fio.sees(&eyes, &lie, NOTICES, 8, &mut found);
+        for s in &found {
+            let (n, which) = (s.from as usize, s.to as usize);
+            let (at, i) = (self.supplies[which].at, bots[n]);
+            if s.distance > THERE && !sees(n, at, s.distance) {
+                continue;
+            }
+            let lies = &self.supplies[which];
+            let gone = fio.property(lies.who, "collect_collected").as_deref() == Some("true");
+            let (name, wait) = (lies.name.clone(), lies.wait);
+            let mind = &mut self.fighters[i].mind;
+            if mind.sees_supply(which, &name, gone, wait, now) {
+                self.learns(fio, i, &format!("{}{name}", lessons::KNOWS), 1);
+            }
+        }
+        if self.flags_on() {
+            self.sense_flags(fio, bots, &eyes, &noticed);
+        }
+        let near = |a, b| apart(a, b) < THERE;
+        for &i in bots {
+            let foes: Vec<bool> = (0..self.fighters.len()).map(|o| self.foes(i, o)).collect();
+            let luck = fio.random() as f32;
+            let f = &mut self.fighters[i];
+            let (at, mind) = (f.floor(), &mut f.mind);
+            mind.luck = luck;
+            mind.revenge = mind.revenge.filter(|r| now < r.1);
+            let views = |(o, l): (usize, &Option<Last>)| {
+                foes[o] && l.is_some_and(|l| l.tick + mind::KEEPS / 2 >= now)
+            };
+            let views = mind.last.iter().enumerate().any(views);
+            mind.view = views.then(|| mind.view.unwrap_or(now));
+            mind.forget_near(at, now, near);
+            // A place it has been to, on whatever errand.
+            for (spot, s) in self.spots.iter().enumerate() {
+                if near(lower(s.2.at, PLAYER_UP), at) {
+                    mind.been[spot] = now.max(1);
+                }
+            }
+            let spots = &self.spots;
+            let there = |s: usize| near(lower(spots[s].2.at, PLAYER_UP), at);
+            mind.explore(now, there, f64::from(luck));
+        }
+    }
+
+    /// Who sees a thief, or a flag that lies about, tells their team.
+    fn sense_flags(
+        &mut self,
+        fio: &Fio,
+        bots: &[usize],
+        eyes: &[Object],
+        noticed: &[(usize, usize, [f64; 3])],
+    ) {
+        for &(i, o, at) in noticed {
+            let team = self.fighters[i].team;
+            for (flag, key) in [(team, "thief"), (1 - team, "friend")] {
+                if self.flags[flag].at == At::With(o) {
+                    self.tell_team(fio, team, key, at);
+                }
+            }
+        }
+        for flag in 0..2 {
+            // (Who has one knows where they are themselves.)
+            if let At::With(i) = self.flags[flag].at {
+                self.tell_team(fio, 1 - flag, "friend", self.fighters[i].floor());
+            }
+        }
+        let mut found = Vec::new();
+        fio.sees(eyes, &self.flag_props, SIGHT, 2, &mut found);
+        for s in &found {
+            let (team, flag) = (self.fighters[bots[s.from as usize]].team, s.to as usize);
+            if let At::Down(at, _) = self.flags[flag].at {
+                let key = if flag == team { "own" } else { "theirs" };
+                self.tell_team(fio, team, key, lower(at, FLAG_UP));
+            }
+        }
+    }
+
+    /// The foes of `i` who are there, and their names.
+    fn foes_of(&self, i: usize) -> impl Iterator<Item = (usize, &str)> {
+        let all = self.fighters.iter().enumerate();
+        let foes = all.filter(move |(o, f)| f.here() && self.foes(i, *o));
+        foes.map(|(o, f)| (o, f.title.as_str()))
+    }
+
+    /// Tell the helper how things are for each bot; what it answers comes to
+    /// `helped` in the next tick.
     fn ask(&mut self, fio: &Fio) {
         let here: Vec<usize> = (0..self.fighters.len())
             .filter(|&i| self.fighters[i].here())
@@ -1087,77 +1442,79 @@ impl Multiplayer {
             .copied()
             .filter(|&i| self.fighters[i].bot)
             .collect();
-        let object = |list: &[usize]| -> Vec<Object> {
-            list.iter().map(|&i| self.fighters[i].who).collect()
-        };
-        fio.sees(
-            &object(&bots),
-            &object(&here),
-            SIGHT,
-            here.len() as u32,
-            &mut self.near,
-        );
-        let mut now = Vec::new();
-        for (n, &i) in bots.iter().enumerate() {
+        self.sense(fio, &bots, &here);
+        let mut cases = Vec::new();
+        for &i in &bots {
             let f = &self.fighters[i];
-            let seen = self.near.iter().filter(|s| s.from as usize == n);
-            let foe = |s: &&Near| self.foes(i, here[s.to as usize]);
-            let foes = seen.clone().filter(foe).count();
-            let nearest = seen.clone().find(foe);
+            let sees = |o: &usize| {
+                let last = f.mind.where_was(*o, self.ticks, mind::KEEPS / 2)?;
+                Some((*o, last, apart(last.at, f.floor())))
+            };
+            let seen: Vec<(usize, Last, f32)> = here.iter().filter_map(sees).collect();
+            let foes = || seen.iter().filter(|s| self.foes(i, s.0));
+            let count = foes().count();
+            let ill = |o: usize| f.mind.grudge(o, &self.fighters[o].title);
+            // The nearest, or one not much farther whom it has it in for.
+            let nearest = foes().min_by(|a, b| {
+                let of = |s: &(usize, Last, f32)| s.2 * (1.0 - 0.4 * ill(s.0));
+                of(a).total_cmp(&of(b))
+            });
             // Fio's allies leave alone who does not fight, though that be a
             // thief with their flag: this one they are told of.
-            let target = nearest.map(|s| &self.fighters[here[s.to as usize]]);
+            let target = nearest.map(|s| &self.fighters[s.0]);
             let target = target.filter(|t| t.bot && self.settings.teams());
             fio.set_property(f.who, "target_name", target.map_or("", |t| &t.id));
-            let (task, to) = self.task(i);
-            now.push(Bot {
+            let trail = match nearest {
+                Some(_) => None,
+                None => f.mind.quarry(self.foes_of(i), self.ticks),
+            };
+            let whom = nearest.map(|s| s.0).or(trail.map(|t| t.0));
+            let (task, to) = self.task(fio, i);
+            let bot = Bot {
                 who: i as u8,
                 arms: f.arms,
                 at: at32(f.at),
                 health: fio.number(f.who, "health").unwrap_or(0.0) as f32,
                 ammo: fio.number(f.who, "ammo").unwrap_or(0.0) as f32,
-                enemy: nearest.map_or(f32::MAX, |s| s.distance),
-                foes: foes as u8,
-                mates: (seen.count() - foes) as u8,
+                enemy: nearest.map_or(f32::MAX, |s| s.2),
+                trail: trail.map_or(f32::MAX, |t| apart(t.1.at, f.floor())),
+                grudge: whom.map_or(0.0, ill),
+                aim: f.mind.aim(f.skill),
+                foes: count as u8,
+                mates: (seen.len() - count) as u8,
                 nerve: f.skill.nerve(),
                 guard: f.guard,
                 task,
                 task_far: apart(f.floor(), to),
                 wants: f.wants,
+            };
+            let supplies = self.supplies.iter().enumerate();
+            let supplies = supplies.filter(|(w, s)| f.mind.thinks_there(*w, &s.name, self.ticks));
+            let supply = |(which, s): (usize, &Lies)| Supply {
+                which: which as u8,
+                kind: s.kind,
+                at: at32(s.at),
+                heat: self.warm.get(which).copied().unwrap_or_default(),
+            };
+            let busy = self.busy.iter().enumerate();
+            let busy = busy.map(|(n, (at, heat))| Busy {
+                at: at32(*at),
+                heat: *heat,
+                chance: f.mind.chances.get(n).copied().unwrap_or(0.5),
+            });
+            cases.push(Case {
+                bot,
+                supplies: supplies.map(supply).collect(),
+                busy: busy.collect(),
+                seen: seen.iter().map(|s| at32(s.1.at)).collect(),
             });
         }
-        // What lies in sight is noted, and is known to all from then on.
-        let lie: Vec<Object> = self.supplies.iter().map(|s| s.0).collect();
-        fio.sees(&object(&bots), &lie, NOTICES, 4, &mut self.near);
-        for seen in &self.near {
-            let id = fio.name(lie[seen.to as usize]);
-            self.lessons.supplies.extend(id);
-        }
-        let there = |(which, (who, kind)): (usize, &(Object, Kind))| {
-            if !self.lessons.supplies.contains(&fio.name(*who)?) {
-                return None;
-            }
-            let taken = fio.property(*who, "collect_collected").as_deref() == Some("true");
-            let at = fio.position(*who).filter(|_| !taken)?;
-            Some(Supply {
-                which: which as u8,
-                kind: *kind,
-                at: at32(at),
-                heat: self.warm.get(which).copied().unwrap_or_default(),
-            })
-        };
-        let supplies: Vec<Supply> = self.supplies.iter().enumerate().filter_map(there).collect();
-        let busy = self.lessons.busy().map(|p| Busy {
-            at: at32(p.at),
-            heat: p.heat,
-            chance: p.chance,
-        });
-        let busy: Vec<Busy> = busy.take(brain::MOST_BUSY).collect();
-        fio.give(0, &brain::job(&now, &supplies, &busy));
+        fio.give(0, &brain::job(&cases));
     }
 
     /// Fio counts who walks where over the navigation, bots and players
-    /// alike: what is known of that by now.
+    /// alike: what is known of that by now, and what each bot makes of it by
+    /// how it fared there.
     fn learn(&mut self, fio: &Fio) {
         let number = |who, key: &str| fio.value(who, key)?.trim().parse::<f32>().ok();
         let place = |n: usize| {
@@ -1166,15 +1523,33 @@ impl Multiplayer {
             let heat = number(self.start, &format!("heat:{n}"))?;
             Some((<[f64; 3]>::try_from(at).ok()?, heat))
         };
-        let busiest: Vec<_> = (1..=brain::MOST_BUSY).map_while(place).collect();
-        self.lessons.look(&busiest, || fio.random());
-        let arena = fio.property(self.state, "arena").unwrap_or_default();
-        self.book.add(&arena, &mut self.lessons);
-        fio.remember(&self.book.text());
+        self.busy = (1..=brain::MOST_BUSY).map_while(place).collect();
         let warm = self.supplies.iter();
         self.warm = warm
-            .map(|s| number(s.0, "heat").unwrap_or_default())
+            .map(|s| number(s.who, "heat").unwrap_or_default())
             .collect();
+        let named: Vec<_> = self.busy.iter().map(|b| self.landmark(b.0)).collect();
+        let mut dice = fio_dice::Random::new((fio.random() * 1e15) as u64);
+        let mut unit = || dice.unit();
+        for f in self.fighters.iter_mut().filter(|f| f.bot && !f.out) {
+            let of = |place: &Option<String>, what| {
+                let place = place.as_deref();
+                place.map_or(0, |p| lessons::count(&f.mind.knows, what, p))
+            };
+            let chance = |place| {
+                let (won, lost) = (of(place, lessons::WON), of(place, lessons::LOST));
+                lessons::draw(won, lost, &mut unit)
+            };
+            f.mind.chances = named.iter().map(chance).collect();
+            // What a wire taught it, or made it forget, counts for now.
+            if f.here() && f.bare == 0 {
+                let has = fio.property(f.who, "inventory").unwrap_or_default();
+                let mut has = lessons::carried(&has);
+                has.retain(|k, n| *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo"));
+                f.mind.knows = has;
+            }
+        }
+        fio.remember(&self.book.text(&self.arena, lessons::LONGEST));
     }
 
     /// Have bot `i` do as it wants. A monster goes for an enemy before it
@@ -1185,45 +1560,43 @@ impl Multiplayer {
         self.fighters[i].wants = wants;
         // Where its middle is when it stands there.
         let spot = |[x, y, z]: [f64; 3]| format!("{x} {} {z}", y + BOT_UP);
-        let (task, at) = self.task(i);
+        let (task, at) = self.task(fio, i);
+        let mind = &self.fighters[i].mind;
         let (to, runs) = match wants {
             // (To its place: it stops short of a thing.)
             Want::Supply(which) => {
                 let supply = self.supplies.get(usize::from(which));
-                let at = supply.and_then(|s| fio.position(s.0));
-                (at.map(|at| spot(lower(at, SUPPLY_UP))), true)
+                (supply.map(|s| spot(lower(s.at, SUPPLY_UP))), true)
             }
             Want::Task => (
                 (task != Task::None).then(|| spot(at)),
                 matches!(task, Task::Carry | Task::Take | Task::Recover),
             ),
             // (The AI has it stop for whomever it sees or hears.)
-            Want::Prowl(which) => (
-                {
-                    let place = self.lessons.busy().nth(usize::from(which));
-                    place.map(|p| spot(p.at))
-                },
-                false,
-            ),
-            Want::Fight => (
-                self.quarry(i).map(|q| spot(self.fighters[q].floor())),
-                false,
-            ),
+            Want::Prowl(which) => (self.busy.get(usize::from(which)).map(|b| spot(b.0)), false),
+            Want::Fight => {
+                let trail = mind.quarry(self.foes_of(i), self.ticks);
+                let looks = mind.goes.map(|g| lower(self.spots[g.0].2.at, PLAYER_UP));
+                (trail.map(|t| t.1.at).or(looks).map(spot), false)
+            }
         };
         let bot = self.fighters[i].who;
         let yes = |is| if is { "true" } else { "false" };
-        fio.set_property(bot, "non_hostile", yes(runs));
+        // (Fio's monsters see all round them. A bot has a foe only once it
+        // has seen or heard one: until then it fights nobody.)
+        let calm = self.fighters[i].mind.view.is_none();
+        fio.set_property(bot, "non_hostile", yes(runs || calm));
         // Its own senses, for as long as it is not on an errand of ours.
         fio.set_property(bot, "can_hear", yes(!runs));
         fio.set_property(bot, "seeks_pickups", yes(!runs));
         fio.set_property(bot, "walk_to", &to.unwrap_or_default());
-    }
-
-    /// Whom bot `i` goes looking for while it sees nobody: the best of the
-    /// others.
-    fn quarry(&self, i: usize) -> Option<usize> {
-        let foes = (0..self.fighters.len()).filter(|&o| self.foes(i, o) && self.fighters[o].here());
-        foes.max_by_key(|&o| (self.fighters[o].frags, std::cmp::Reverse(o)))
+        // With the flag it keeps to the route; else that is only to come
+        // back to.
+        let strays = match task {
+            Task::Carry => 0,
+            _ => mind.strays(&self.arena),
+        };
+        fio.set_property(bot, "strays", &strays.to_string());
     }
 
     fn fight(&mut self, fio: &Fio) {
@@ -1234,6 +1607,22 @@ impl Multiplayer {
             // console is only done after the tick.)
             if let Some(at) = at.filter(|_| f.here() && self.ticks > 1) {
                 f.at = at;
+            }
+            f.bare = f.bare.saturating_sub(1);
+            if f.here() && f.bare == 1 {
+                f.bare = 0;
+                for (item, n) in &f.mind.knows {
+                    fio.input(f.who, "GiveItem", &format!("{item} {n}"));
+                }
+            }
+        }
+        if self.ticks % MINUTE == 0 {
+            let knowledge = format!("{}{}", lessons::KNOWLEDGE, self.arena);
+            for i in 0..self.fighters.len() {
+                if self.fighters[i].bot && !self.fighters[i].out {
+                    self.learns(fio, i, lessons::EXPERIENCE, 1);
+                    self.learns(fio, i, &knowledge, 1);
+                }
             }
         }
         let mut waits = false;
@@ -1298,13 +1687,8 @@ impl Multiplayer {
             };
             text += &format!("flag\t{x}\t{y}\t{z}\t{state}\t{a}\t{b}\t{c}\t{n}\n");
         }
-        for id in &self.lessons.supplies {
-            text += &format!("supply\t{id}\n");
-        }
-        for p in &self.lessons.places {
-            let ([x, y, z], heat, chance) = (p.at, p.heat, p.chance);
-            text += &format!("place\t{x}\t{y}\t{z}\t{heat}\t");
-            text += &format!("{}\t{}\t{chance}\n", p.won, p.lost);
+        for ([x, y, z], heat) in &self.busy {
+            text += &format!("busy\t{x}\t{y}\t{z}\t{heat}\n");
         }
         for heat in &self.warm {
             text += &format!("warm\t{heat}\n");
@@ -1327,6 +1711,10 @@ impl Multiplayer {
             );
             text += &format!("{}\t{}\t{x}\t{y}\t{z}\t", f.wants.byte(), f.skill.word());
             text += &format!("{}\t{}\n", f.tint, f.title);
+            text += &f.mind.kept();
+            if f.bare > 0 {
+                text += &format!("bare\t{}\n", f.bare);
+            }
         }
         text
     }
@@ -1334,7 +1722,6 @@ impl Multiplayer {
     /// Whether it is this world's.
     fn give_back(&mut self, fio: &Fio, text: &str) -> Option<bool> {
         let mut flags = 0;
-        let known = std::mem::take(&mut self.lessons);
         for line in text.lines() {
             let (what, rest) = line.split_once('\t')?;
             let mut words = rest.split('\t');
@@ -1344,10 +1731,7 @@ impl Multiplayer {
                 };
             }
             match what {
-                "world" if rest != self.world => {
-                    self.lessons = known;
-                    return Some(false);
-                }
+                "world" if rest != self.world => return Some(false),
                 "world" => {}
                 // (Which arena this is, is known.)
                 "now" => self.settings.give_back(rest)?,
@@ -1375,14 +1759,10 @@ impl Multiplayer {
                     *self.flags.get_mut(flags)? = Flag { home, at };
                     flags += 1;
                 }
-                "supply" => _ = self.lessons.supplies.insert(rest.into()),
-                "place" => self.lessons.places.push(Place {
-                    at: [next!(), next!(), next!()],
-                    heat: next!(),
-                    won: next!(),
-                    lost: next!(),
-                    chance: next!(),
-                }),
+                "busy" => {
+                    let at = [next!(), next!(), next!()];
+                    self.busy.push((at, next!()));
+                }
                 "warm" => self.warm.push(next!()),
                 "feed" => self.feed.push(rest.into()),
                 "fighter" => {
@@ -1409,8 +1789,14 @@ impl Multiplayer {
                     f.title = words.next()?.into();
                     self.fighters.push(f);
                 }
-                _ => return None,
+                "bare" => self.fighters.last_mut()?.bare = next!(),
+                _ => self.fighters.last_mut()?.mind.give_back(what, rest)?,
             }
+        }
+        let (all, spots, supplies) = (self.fighters.len(), self.spots.len(), self.supplies.len());
+        let sound = |f: &Fighter| f.mind.fits(all, supplies, spots);
+        if !self.fighters.iter().all(sound) {
+            return None;
         }
         let carried = self.flags.iter().filter_map(Flag::carrier);
         (carried.max().is_none_or(|who| who < self.fighters.len())).then_some(true)
@@ -1525,6 +1911,12 @@ impl Game for Multiplayer {
                 fio.command("take !player all");
                 fio.input(source, "Respawn", "");
             }
+            "OnCollected" if self.phase == Phase::Fighting => {
+                let which = self.supplies.iter().position(|s| s.who == source);
+                if let (Some(which), Some(by)) = (which, self.place_of(activator)) {
+                    self.taken(fio, which, by);
+                }
+            }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
             // The menu lies over the line that says how things are.
             "OnGuiShown" | "OnGuiHidden" if source == self.screens[MENU] => {
@@ -1565,6 +1957,15 @@ impl Game for Multiplayer {
             || (friend && !self.settings.friendly_fire)
         {
             return 0.0;
+        }
+        if let Some(a) = attacker.filter(|&a| a != v) {
+            let shooter = &self.fighters[a];
+            if shooter.bot && !shooter.mind.hits(self.ticks, shooter.skill, &self.arena) {
+                return 0.0;
+            }
+            // Whoever is hit knows where from.
+            let (at, now) = (shooter.floor(), self.ticks);
+            self.fighters[v].mind.notice(a, at, now);
         }
         let bot = attacker.map(|a| &self.fighters[a]).filter(|a| a.bot);
         hit.damage * bot.map_or(1.0, |a| a.skill.damage())

@@ -393,3 +393,58 @@ fn play_leaves_its_heat_in_a_mesh_that_learns() {
     assert_eq!(w.app.nav_doc().mesh(&id).unwrap().links[0].heat, 0);
     std::fs::remove_dir_all(w.dir).unwrap();
 }
+
+/// The Scene Hierarchy lists the map's meshes; a double click on one opens
+/// the Navigation tab with it.
+#[test]
+fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
+    let mut w = Window::new("hierarchy");
+    let mut nav = fio_nav::Navigation::default();
+    let ids = &mut fio_format::ids::OsUuids;
+    nav.meshes[1].name = "Rats".into();
+    nav.meshes[1].add_node([700.0, 0.0, 300.0], ids);
+    let rats = nav.meshes[1].id.clone();
+    w.app.ed.navigation = Some(nav.into());
+    let frame = |w: &mut Window, events: Vec<Event>| -> Vec<(String, Rect)> {
+        w.time += 0.02;
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 900.0));
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(w.time), events, ..Default::default() };
+        let app = &mut w.app;
+        let mut out = w.ctx.run_ui(input, |ui| app.outliner(ui));
+        out.textures_delta.clear();
+        let text = |s: &egui::epaint::ClippedShape| match &s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.visual_bounding_rect())),
+            _ => None,
+        };
+        out.shapes.iter().filter_map(text).collect()
+    };
+    frame(&mut w, vec![]);
+    let rows = frame(&mut w, vec![]);
+    let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    let at = names.iter().position(|n| *n == "NavMesh").unwrap_or_else(|| panic!("{names:?}"));
+    // (A heading's number is drawn before its name.)
+    assert_eq!(names[at - 1..], ["3", "NavMesh", "People", "Rats", "Flyers"]);
+    let pos = rows[at + 2].1.center();
+    let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    // A click chooses it, and nothing else then is.
+    let floor = fio_world::ObjectRef::Brush(w.app.ed.world.brushes.handle(0));
+    w.app.edit(Command::Select(vec![floor]));
+    frame(&mut w, vec![Event::PointerMoved(pos)]);
+    frame(&mut w, vec![press(true)]);
+    frame(&mut w, vec![press(false)]);
+    assert!(w.app.ed.selection.is_empty() && !w.app.ui.nav.open);
+    assert_eq!(w.app.ui.outline.mesh, Some(rats.clone()));
+    frame(&mut w, vec![press(true)]);
+    frame(&mut w, vec![press(false)]);
+    assert!(w.app.ui.nav.open && w.app.ui.nav.tab);
+    assert_eq!(w.app.ui.nav.on, Some(On::Mesh(rats.clone())));
+    // All of it is in the middle of the views.
+    assert_eq!(w.app.ui.views[0].center, [700.0, 300.0]);
+    w.settle();
+    assert_eq!(w.app.ui.nav.on, Some(On::Mesh(rats)), "the tab keeps it");
+    // A search is for them too.
+    w.app.ui.filter = "RAT".into();
+    let rows = frame(&mut w, vec![]);
+    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "People"), "{rows:?}");
+    let _ = std::fs::remove_dir_all(&w.dir);
+}

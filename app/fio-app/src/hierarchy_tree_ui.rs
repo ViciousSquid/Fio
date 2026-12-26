@@ -4,11 +4,12 @@
 use std::collections::HashSet;
 
 use super::{hierarchy_ui, App};
+use crate::nav_ui::{count, On};
 use crate::qt;
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, Rect, Sense, Stroke, Ui};
 use fio_app::hierarchy::{self, Changed, Objects, Sort};
 use fio_app::hierarchy_menu::{TAG_KEY, THING_TAG_KEY};
-use fio_app::hierarchy_tree::{self as tree, Item, Node, Open};
+use fio_app::hierarchy_tree::{self as tree, Besides, Item, NavMesh, Node, Open};
 use fio_editor::{Command, Editor};
 use fio_json::Value;
 use fio_world::journal::{Cursor, Drained, STATE};
@@ -37,7 +38,9 @@ pub(crate) struct Outline {
     pub sort: Sort,
     whole_word: bool,
     /// What the tree was last built from.
-    built: Option<(String, Sort, bool, Vec<String>)>,
+    built: Option<(String, Sort, bool, Besides)>,
+    /// The navigation mesh chosen here, while no object is.
+    pub mesh: Option<String>,
     /// The selection last seen: a new one made elsewhere is scrolled to.
     seen: Vec<ObjectRef>,
     chosen: HashSet<ObjectRef>,
@@ -50,7 +53,7 @@ pub(crate) struct Outline {
 }
 
 impl Outline {
-    fn refresh(&mut self, w: &mut World, search: &str, terrains: Vec<String>, playing: bool) {
+    fn refresh(&mut self, w: &mut World, search: &str, mut besides: Besides, playing: bool) {
         // Play's writes rename nothing; its end is seen here as one change.
         if playing && self.built.is_some() {
             return;
@@ -68,12 +71,12 @@ impl Outline {
                 Changed::More
             }
         };
-        let asked = (
-            search.trim().to_string(),
-            self.sort,
-            self.whole_word,
-            terrains,
-        );
+        let search = search.trim().to_string();
+        if !search.is_empty() {
+            let named = |m: &NavMesh| hierarchy::matches(&m.name, &search, self.whole_word);
+            besides.meshes.retain(named);
+        }
+        let asked = (search, self.sort, self.whole_word, besides);
         if self.built.as_ref() != Some(&asked) {
             changed = Changed::More;
         }
@@ -267,7 +270,7 @@ fn triangle(p: &egui::Painter, c: egui::Pos2, open: bool, colour: Color32) {
 }
 
 impl App {
-    pub(super) fn outliner(&mut self, ui: &mut Ui) {
+    pub(crate) fn outliner(&mut self, ui: &mut Ui) {
         let q = qt::p();
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         let playing = self.playing();
@@ -288,11 +291,29 @@ impl App {
         // Something else selected lets the terrain go.
         if !self.ed.selection.is_empty() {
             self.ui.terrain.selected = false;
+            self.ui.outline.mesh = None;
         }
-        let names = terrains.iter().map(|t| t.0.clone()).collect();
+        // As the Navigation tab has them. Of a file that cannot be read none
+        // are known.
+        let nav = self.nav_doc();
+        let meshes = nav.meshes.iter().filter(|_| self.ui.nav.broken.is_none());
+        let besides = Besides {
+            terrains: terrains.iter().map(|t| t.0.clone()).collect(),
+            meshes: meshes
+                .map(|m| NavMesh {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    colour: m.colour,
+                })
+                .collect(),
+        };
+        let edited = match &self.ui.nav.on {
+            Some(On::Mesh(id)) if self.ui.nav.open => Some(id.clone()),
+            _ => None,
+        };
         self.ui
             .outline
-            .refresh(&mut self.ed.world, &self.ui.filter, names, playing);
+            .refresh(&mut self.ed.world, &self.ui.filter, besides, playing);
         let o = &mut self.ui.outline;
         let mut scroll = None;
         if o.seen != self.ed.selection {
@@ -358,19 +379,24 @@ impl App {
                     ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                 let p = ui.painter_at(r);
                 let c = r.left_center();
-                let (hidden, locked, tag) = match n.item {
-                    Item::Object(ob) => {
+                let (hidden, locked, tag) = match &n.item {
+                    &Item::Object(ob) => {
                         let (hidden, locked, tag) = status(&self.ed, ob);
                         // A section switched off in the Sections tab.
                         let off = matches!(ob, ObjectRef::Brush(h) if self.ui.sections.hides(h));
                         (hidden || off, locked, tag)
                     }
-                    Item::Terrain(t) => (false, terrains.get(t).is_some_and(|t| t.1), None),
+                    &Item::Terrain(t) => (false, terrains.get(t).is_some_and(|t| t.1), None),
+                    Item::Mesh(id) => {
+                        let shown = nav.mesh(id).is_none_or(|m| m.visible);
+                        (!shown && edited.as_ref() != Some(id), false, None)
+                    }
                     _ => (false, false, None),
                 };
-                let sel = match n.item {
-                    Item::Object(ob) => o.chosen.contains(&ob),
-                    Item::Terrain(t) => self.ui.terrain.selected && self.ui.terrain.active == t,
+                let sel = match &n.item {
+                    Item::Object(ob) => o.chosen.contains(ob),
+                    Item::Terrain(t) => self.ui.terrain.selected && self.ui.terrain.active == *t,
+                    Item::Mesh(id) => edited.as_ref().or(o.mesh.as_ref()) == Some(id),
                     _ => false,
                 };
                 let opens = n.opens();
@@ -464,7 +490,17 @@ impl App {
                 let cut = Rect::from_min_max(r.min, pos2(right, r.max.y));
                 let cut_p = p.with_clip_rect(cut.intersect(p.clip_rect()));
                 let g = cut_p.text(pos2(x, c.y), Align2::LEFT_CENTER, &n.label, f, ink);
-                let resp = if g.max.x > right {
+                let resp = if let Item::Mesh(id) = &n.item {
+                    let size = nav
+                        .mesh(id)
+                        .map_or((0, 0), |m| (m.nodes.len(), m.links.len()));
+                    resp.on_hover_text(format!(
+                        "{}: {}, {}. Double-click to edit it in Tools > Navigation",
+                        n.label,
+                        count(size.0, "node"),
+                        count(size.1, "link")
+                    ))
+                } else if g.max.x > right {
                     resp.on_hover_text(&n.label)
                 } else {
                     resp
@@ -536,6 +572,16 @@ impl App {
                 if twice {
                     self.open_terrain_editor();
                 }
+            }
+            Item::Mesh(id) => {
+                self.ui.terrain.selected = false;
+                self.edit(Command::Select(Vec::new()));
+                if twice {
+                    self.nav_open_mesh(&id);
+                } else if self.ui.nav.open {
+                    self.nav_edit_on(On::Mesh(id.clone()));
+                }
+                self.ui.outline.mesh = Some(id);
             }
             Item::Object(ob) if menu => {
                 // The menu is for the chosen rows; an unchosen one is
@@ -711,6 +757,10 @@ mod tests {
             (seed >> 11) as usize % n
         };
         let obj = |text: &str| fio_json::parse(text).unwrap().as_object().unwrap().clone();
+        let hills = || Besides {
+            terrains: vec!["Hills".into()],
+            ..Besides::default()
+        };
         let mut w = World::new();
         let mut o = Outline::default();
         let (mut search, mut named, mut quiet) = ("", 0, 0);
@@ -795,13 +845,13 @@ mod tests {
                 (15, Some(b), Some(t)) if o.built.is_some() => {
                     w.set_brush_field(b, "note", Value::Int(step));
                     w.set_thing_property(t, "radius", Value::Int(step));
-                    o.refresh(&mut w, search, vec!["Hills".into()], false);
+                    o.refresh(&mut w, search, hills(), false);
                     assert_eq!(o.rebuilt, built, "{step}: nothing it shows");
                     quiet += 1;
                 }
                 _ => {}
             }
-            o.refresh(&mut w, search, vec!["Hills".into()], false);
+            o.refresh(&mut w, search, hills(), false);
             let found: Option<HashSet<ObjectRef>> = (!search.is_empty()).then(|| {
                 hierarchy::find(&w, search, o.whole_word)
                     .into_iter()
@@ -809,13 +859,7 @@ mod tests {
             });
             assert_eq!(
                 o.nodes,
-                tree::build(
-                    &Objects::read(&w),
-                    &w,
-                    o.sort,
-                    &["Hills".into()],
-                    found.as_ref()
-                ),
+                tree::build(&Objects::read(&w), &w, o.sort, &hills(), found.as_ref()),
                 "{step}"
             );
             // Which rows hold the chosen, looked for once.

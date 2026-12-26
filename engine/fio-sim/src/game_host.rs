@@ -335,6 +335,11 @@ impl PlaySession {
         self.game_run.memory = text.into();
     }
 
+    /// What the game remembers at the moment.
+    pub fn game_memory(&self) -> &Arc<str> {
+        &self.game_run.memory
+    }
+
     /// What the game has had Fio remember in this play, once; `None`:
     /// nothing new.
     pub fn take_game_memory(&mut self) -> Option<Arc<str>> {

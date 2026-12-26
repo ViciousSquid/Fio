@@ -369,6 +369,8 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "takes_health",
             "takes_ammo",
             "seeks_pickups",
+            "strays",
+            "careful_fire",
             "inventory_enabled",
             "inventory",
             "takes_keys",

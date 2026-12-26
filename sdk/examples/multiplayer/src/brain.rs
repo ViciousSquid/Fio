@@ -2,9 +2,16 @@
 //! what the job tells it, and speaks of bots and supplies by their places in
 //! the lists the game keeps.
 //!
-//! Nothing here is plainly so or not so: a bot is hurt, or an enemy near, to
-//! a degree from 0 to 1. Each thing it could do gets a worth from those, and
-//! it does what is worth most.
+//! It thinks in this order:
+//!
+//! 1. [`must`], a small tree of what is no question: the flag goes home, and
+//!    who cannot win a fight and knows where to mend gets out of it.
+//! 2. The rest is weighed ([`choose`]). Nothing there is plainly so or not
+//!    so: a bot is hurt, or an enemy near, to a degree from 0 to 1. Each thing
+//!    it could do gets a worth from those, and it does what is worth most.
+//!
+//! What its chances in a fight are ([`odds`]) is worked out, and counts in
+//! both. All it goes by is what that bot knows, sees or has heard.
 
 /// A bot that is alive, as it is now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -16,8 +23,15 @@ pub struct Bot {
     pub at: P3,
     pub health: f32,
     pub ammo: f32,
-    /// How far the nearest enemy it sees is, or [`f32::MAX`].
+    /// How far the nearest enemy it sees or hears is, or [`f32::MAX`].
     pub enemy: f32,
+    /// How far the place is where it last knew an enemy to be that it now
+    /// sees no more, or [`f32::MAX`].
+    pub trail: f32,
+    /// How much it has it in for the one of these two, 0 to 1.
+    pub grudge: f32,
+    /// The share of its shots that meet.
+    pub aim: f32,
     /// Enemies it sees, and friends.
     pub foes: u8,
     pub mates: u8,
@@ -71,7 +85,8 @@ impl Task {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Want {
-    /// To fight, or to go and find somebody to.
+    /// To fight; to look where an enemy was; or, with nothing to go by, to
+    /// look round.
     #[default]
     Fight,
     /// To do its task.
@@ -94,7 +109,7 @@ impl Kind {
     const ALL: [Kind; 4] = [Kind::Health, Kind::Ammo, Kind::Shotgun, Kind::Rockets];
 }
 
-/// A supply that is there to be taken.
+/// A supply the bot has come across and thinks is there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Supply {
     pub which: u8,
@@ -109,7 +124,7 @@ pub struct Supply {
 pub struct Busy {
     pub at: P3,
     pub heat: f32,
-    /// How well it may go there, 0 to 1 ([`crate::lessons`]).
+    /// How well it may go there for this bot, 0 to 1 ([`crate::lessons`]).
     pub chance: f32,
 }
 
@@ -172,19 +187,63 @@ fn power(bot: &Bot, far: f32) -> f32 {
         .max(with(ROCKETS, rockets(far)))
 }
 
+/// What a shot at `far` does with the best it has, and how often such a one
+/// meets who tries to get out of its way.
+fn blow(bot: &Bot, far: f32) -> (f32, f32) {
+    let has = |arm| bot.arms & arm != 0 && bot.ammo >= 1.0;
+    let mut best = (25.0, 1.0);
+    let other = [
+        (has(SHOTGUN), 75.0 * shotgun(far), 1.0),
+        // (In no hurry: seen coming, the more so from afar.)
+        (has(ROCKETS) && far > 200.0, 150.0, 0.5),
+    ];
+    for (_, damage, meets) in other.into_iter().filter(|o| o.0) {
+        if damage * meets > best.0 * best.1 {
+            best = (damage, meets);
+        }
+    }
+    best
+}
+
+/// What others are thought to have: something better than a pistol.
+const THEIRS: f32 = 40.0;
+
+/// The chance that it lands as many hits as it takes to win before as many
+/// have landed on it: the race to so many, as the dice have it.
+pub fn odds(bot: &Bot) -> f32 {
+    let (damage, meets) = blow(bot, bot.enemy);
+    let needs = (100.0 / damage).ceil() as u32;
+    let stands = (bot.health / THEIRS).ceil().max(1.0) as u32;
+    let mine = bot.aim * meets;
+    let sides = f32::from(bot.foes.max(1)) / (1.0 + f32::from(bot.mates));
+    let theirs = 0.7 * sides;
+    let next = f64::from(mine / (mine + theirs).max(1e-3));
+    fio_dice::probability::at_least(needs, needs + stands - 1, next) as f32
+}
+
+/// The odds it takes a fight at: a timid one wants better than even, a sure
+/// one far less, and who has it in for somebody less still.
+fn dares(bot: &Bot) -> f32 {
+    0.55 - 0.35 * bot.nerve - 0.15 * bot.grudge
+}
+
 fn fight(bot: &Bot) -> f32 {
     let hurt = hurt(bot);
-    let odds = rises(f32::from(bot.foes) - f32::from(bot.mates), 1.0, 3.0);
+    let bad = falls(odds(bot), 0.1, dares(bot).max(0.15) + 0.1);
     // Whoever is in reach of what it has is near: with rockets that is far.
     let reach = 900.0 + 400.0 * rises(power(bot, bot.enemy), 0.5, 0.9);
     let near = falls(bot.enemy, 350.0, reach);
     let strong = power(bot, bot.enemy);
+    // Somebody was there a moment ago.
+    let trail = falls(bot.trail, 300.0, 2500.0).min(1.0 - near);
+    let ill = 0.2 * bot.grudge;
     weigh(&[
-        (near.min(1.0 - hurt), 0.6 + 0.25 * strong),
-        (near.min(hurt), 0.2 + 0.3 * bot.nerve),
-        (near.min(odds), 0.3 * bot.nerve),
+        (near.min(1.0 - hurt), 0.6 + 0.25 * strong + ill),
+        (near.min(hurt), 0.2 + 0.3 * bot.nerve + ill),
+        (near.min(bad), 0.3 * bot.nerve + ill),
+        (trail.min(1.0 - hurt), 0.55 + 2.0 * ill),
         // (Nobody in sight. Where it is busy, there is more to find.)
-        (1.0 - near, 0.12),
+        (1.0 - near - trail, 0.12),
     ])
 }
 
@@ -192,7 +251,7 @@ fn task(bot: &Bot) -> f32 {
     let there = falls(bot.task_far, 150.0, 1200.0);
     match bot.task {
         Task::None => 0.0,
-        // Whatever comes: nobody else can.
+        // (No question: [`must`].)
         Task::Carry => 2.0,
         Task::Recover => 0.7 + 0.4 * there,
         Task::Chase => (if bot.guard { 0.6 } else { 0.45 }) + 0.2 * there,
@@ -203,7 +262,7 @@ fn task(bot: &Bot) -> f32 {
     }
 }
 
-fn supply(bot: &Bot, supply: &Supply, others: &[Bot]) -> f32 {
+fn supply(bot: &Bot, supply: &Supply, seen: &[P3]) -> f32 {
     // One for near and one for far go well together; either is a lot better
     // than the pistol.
     let wants = |this, other| match bot.arms {
@@ -220,10 +279,8 @@ fn supply(bot: &Bot, supply: &Supply, others: &[Bot]) -> f32 {
         Kind::Rockets => wants(ROCKETS, SHOTGUN),
     };
     let far = distance(bot.at, supply.at);
-    // Somebody else will be there first.
-    let late = others
-        .iter()
-        .any(|o| o.who != bot.who && distance(o.at, supply.at) < far * 0.7);
+    // Somebody it sees will be there first.
+    let late = seen.iter().any(|o| distance(*o, supply.at) < far * 0.7);
     // Where many pass is no place to mend, the less so for a timid one.
     let watched = supply.heat.min(hurt(bot)) * (0.5 - 0.3 * bot.nerve);
     let near = 0.3 + 0.7 * falls(far, 200.0, 2500.0);
@@ -232,29 +289,55 @@ fn supply(bot: &Bot, supply: &Supply, others: &[Bot]) -> f32 {
 
 /// Who sees nobody goes where somebody is likely to be. The bots learn that:
 /// at first no place is warm, and it is worth less than anything.
-fn prowl(bot: &Bot, busy: &Busy, others: &[Bot]) -> f32 {
+fn prowl(bot: &Bot, busy: &Busy, seen: &[P3]) -> f32 {
     let calm = rises(bot.enemy, 350.0, 900.0).min(1.0 - hurt(bot));
     let far = distance(bot.at, busy.at);
     // There, it goes on to another.
     let away = rises(far, 120.0, 500.0);
     // The hottest is for the sure ones.
     let likes = busy.heat.min(0.45 + 0.55 * bot.nerve);
-    // Somebody is there already: one place each.
-    let taken = others
-        .iter()
-        .any(|o| o.who != bot.who && distance(o.at, busy.at) < 300.0);
+    // Somebody is there already, it sees: one place each.
+    let taken = seen.iter().any(|o| distance(*o, busy.at) < 300.0);
     let near = 0.5 + 0.5 * falls(far, 400.0, 4000.0);
     let pays = 0.35 + 0.4 * busy.chance;
     calm.min(away) * likes * pays * near * if taken { 0.7 } else { 1.0 }
 }
 
-pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], others: &[Bot]) -> Want {
+/// What there is no weighing about; `None`: nothing now.
+fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
+    // It has their flag: home with it. Nobody else can.
+    if bot.task == Task::Carry {
+        return Some(Want::Task);
+    }
+    // The last few steps to a flag are run, whoever is about.
+    if matches!(bot.task, Task::Take | Task::Recover) && bot.task_far < 150.0 {
+        return Some(Want::Task);
+    }
+    // Neither side can win while both flags are away: after the thief.
+    if bot.task == Task::Break && bot.enemy > 600.0 {
+        return Some(Want::Task);
+    }
+    // It is hurt, would lose, and knows where to mend: out of it.
+    if bot.enemy < 900.0 && hurt(bot) > 0.35 && odds(bot) < dares(bot) {
+        let mends = supplies.iter().filter(|s| s.kind == Kind::Health);
+        let mends = mends.map(|s| (distance(bot.at, s.at), s.which));
+        let near = mends.min_by(|a, b| a.0.total_cmp(&b.0));
+        return near.filter(|n| n.0 < 1500.0).map(|n| Want::Supply(n.1));
+    }
+    None
+}
+
+/// `seen`: where those are that it sees or hears.
+pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3]) -> Want {
+    if let Some(want) = must(bot, supplies) {
+        return want;
+    }
     let own = [(fight(bot), Want::Fight), (task(bot), Want::Task)];
     let fetch = supplies
         .iter()
-        .map(|s| (supply(bot, s, others), Want::Supply(s.which)));
+        .map(|s| (supply(bot, s, seen), Want::Supply(s.which)));
     let roam = (0..).zip(busy);
-    let roam = roam.map(|(i, b)| (prowl(bot, b, others), Want::Prowl(i)));
+    let roam = roam.map(|(i, b)| (prowl(bot, b, seen), Want::Prowl(i)));
     let mut best = (0.0, Want::Fight);
     for (mut worth, want) in own.into_iter().chain(fetch).chain(roam) {
         if want == bot.wants {
@@ -269,10 +352,11 @@ pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], others: &[Bot]) -> 
 
 // The job and its answer, as bytes.
 
-const NUMBERS: usize = 8;
+const NUMBERS: usize = 11;
 const BOT: usize = 7 + 4 * NUMBERS;
 const SUPPLY: usize = 2 + 4 * 4;
 const BUSY: usize = 4 * 5;
+const SEEN: usize = 4 * 3;
 const FIGHT: u8 = u8::MAX;
 const TASK: u8 = u8::MAX - 1;
 /// So many busy places can be told of, and so many supplies.
@@ -304,83 +388,108 @@ fn numbers<const N: usize>(bytes: &[u8]) -> [f32; N] {
     std::array::from_fn(|i| f32::from_le_bytes(std::array::from_fn(|k| bytes[i * 4 + k])))
 }
 
-pub fn job(bots: &[Bot], supplies: &[Supply], busy: &[Busy]) -> Vec<u8> {
-    let mut job = vec![bots.len() as u8, supplies.len() as u8];
-    for b in bots {
+/// A bot, and what it knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Case {
+    pub bot: Bot,
+    pub supplies: Vec<Supply>,
+    pub busy: Vec<Busy>,
+    pub seen: Vec<P3>,
+}
+
+pub fn job(cases: &[Case]) -> Vec<u8> {
+    let mut job = Vec::new();
+    for c in cases {
+        let b = &c.bot;
+        let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
+        job.extend(sizes.map(|n| n as u8));
         job.extend([b.who, b.arms, b.foes, b.mates]);
         job.extend([b.guard.into(), b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
-        for n in [x, y, z, b.health, b.ammo, b.enemy, b.nerve, b.task_far] {
+        let more = [b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far];
+        for n in [x, y, z, b.health, b.ammo].iter().chain(&more) {
             job.extend(n.to_le_bytes());
         }
-    }
-    for s in supplies {
-        job.extend([s.which, s.kind as u8]);
-        let [x, y, z] = s.at;
-        job.extend([x, y, z, s.heat].iter().flat_map(|n| n.to_le_bytes()));
-    }
-    for b in busy {
-        let [x, y, z] = b.at;
-        job.extend(
-            [x, y, z, b.heat, b.chance]
-                .iter()
-                .flat_map(|n| n.to_le_bytes()),
-        );
+        for s in &c.supplies {
+            job.extend([s.which, s.kind as u8]);
+            let [x, y, z] = s.at;
+            job.extend([x, y, z, s.heat].iter().flat_map(|n| n.to_le_bytes()));
+        }
+        for b in &c.busy {
+            let [x, y, z] = b.at;
+            let all = [x, y, z, b.heat, b.chance];
+            job.extend(all.iter().flat_map(|n| n.to_le_bytes()));
+        }
+        for at in &c.seen {
+            job.extend(at.iter().flat_map(|n| n.to_le_bytes()));
+        }
     }
     job
 }
 
+/// The first case of a job, and the rest of it.
+fn case(job: &[u8]) -> (Case, &[u8]) {
+    let (sizes, rest) = job.split_at(3);
+    let [supplies, busy, seen] = [0, 1, 2].map(|i| usize::from(sizes[i]));
+    let (b, rest) = rest.split_at(BOT);
+    let (supplies, rest) = rest.split_at(supplies * SUPPLY);
+    let (busy, rest) = rest.split_at(busy * BUSY);
+    let (seen, rest) = rest.split_at(seen * SEEN);
+    let [x, y, z, health, ammo, enemy, trail, grudge, aim, nerve, task_far] = numbers(&b[7..]);
+    let bot = Bot {
+        who: b[0],
+        arms: b[1],
+        foes: b[2],
+        mates: b[3],
+        guard: b[4] != 0,
+        task: Task::ALL[usize::from(b[5])],
+        wants: Want::of(b[6]),
+        at: [x, y, z],
+        health,
+        ammo,
+        enemy,
+        trail,
+        grudge,
+        aim,
+        nerve,
+        task_far,
+    };
+    let supply = |s: &[u8]| {
+        let [x, y, z, heat] = numbers(&s[2..]);
+        Supply {
+            which: s[0],
+            kind: Kind::ALL[usize::from(s[1])],
+            at: [x, y, z],
+            heat,
+        }
+    };
+    let place = |b: &[u8]| {
+        let [x, y, z, heat, chance] = numbers(b);
+        Busy {
+            at: [x, y, z],
+            heat,
+            chance,
+        }
+    };
+    let case = Case {
+        bot,
+        supplies: supplies.chunks_exact(SUPPLY).map(supply).collect(),
+        busy: busy.chunks_exact(BUSY).map(place).collect(),
+        seen: seen.chunks_exact(SEEN).map(numbers).collect(),
+    };
+    (case, rest)
+}
+
 /// In the helper: who wants what, two bytes for each bot.
-pub fn think(job: &[u8]) -> Vec<u8> {
-    let (bots, rest) = job[2..].split_at(usize::from(job[0]) * BOT);
-    let (supplies, busy) = rest.split_at(usize::from(job[1]) * SUPPLY);
-    let bots: Vec<Bot> = bots
-        .chunks_exact(BOT)
-        .map(|b| {
-            let [x, y, z, health, ammo, enemy, nerve, task_far] = numbers(&b[7..]);
-            Bot {
-                who: b[0],
-                arms: b[1],
-                foes: b[2],
-                mates: b[3],
-                guard: b[4] != 0,
-                task: Task::ALL[usize::from(b[5])],
-                wants: Want::of(b[6]),
-                at: [x, y, z],
-                health,
-                ammo,
-                enemy,
-                nerve,
-                task_far,
-            }
-        })
-        .collect();
-    let supplies: Vec<Supply> = supplies
-        .chunks_exact(SUPPLY)
-        .map(|s| {
-            let [x, y, z, heat] = numbers(&s[2..]);
-            Supply {
-                which: s[0],
-                kind: Kind::ALL[usize::from(s[1])],
-                at: [x, y, z],
-                heat,
-            }
-        })
-        .collect();
-    let busy: Vec<Busy> = busy
-        .chunks_exact(BUSY)
-        .map(|b| {
-            let [x, y, z, heat, chance] = numbers(b);
-            Busy {
-                at: [x, y, z],
-                heat,
-                chance,
-            }
-        })
-        .collect();
-    bots.iter()
-        .flat_map(|b| [b.who, choose(b, &supplies, &busy, &bots).byte()])
-        .collect()
+pub fn think(mut job: &[u8]) -> Vec<u8> {
+    let mut answer = Vec::new();
+    while !job.is_empty() {
+        let (c, rest) = case(job);
+        let want = choose(&c.bot, &c.supplies, &c.busy, &c.seen);
+        answer.extend([c.bot.who, want.byte()]);
+        job = rest;
+    }
+    answer
 }
 
 pub fn answer(bytes: &[u8]) -> impl Iterator<Item = (usize, Want)> + '_ {
@@ -398,6 +507,8 @@ mod tests {
             health: 100.0,
             ammo: 20.0,
             enemy: f32::MAX,
+            trail: f32::MAX,
+            aim: 0.8,
             nerve: 0.5,
             arms: SHOTGUN,
             task_far: f32::MAX,
@@ -440,7 +551,12 @@ mod tests {
                 ..bot()
             },
         ];
-        let wants: Vec<_> = answer(&think(&job(&bots, &[HEALTH, WEAPON], &[]))).collect();
+        let cases = bots.map(|bot| Case {
+            bot,
+            supplies: vec![HEALTH, WEAPON],
+            ..Case::default()
+        });
+        let wants: Vec<_> = answer(&think(&job(&cases))).collect();
         assert_eq!(
             wants,
             [(0, Want::Supply(4)), (1, Want::Supply(9)), (2, Want::Fight)]
@@ -514,7 +630,7 @@ mod tests {
             foes,
             ..bot()
         };
-        let wants = |b: Bot| choose(&b, &[HEALTH, WEAPON], &[], &[b]);
+        let wants = |b: Bot| choose(&b, &[HEALTH, WEAPON], &[], &[]);
         assert_eq!(
             wants(Bot {
                 health: 10.0,
@@ -545,7 +661,7 @@ mod tests {
             heat,
             chance: 0.5,
         };
-        let wants = |b: Bot, busy: &[Busy]| choose(&b, &[], busy, &[b]);
+        let wants = |b: Bot, busy: &[Busy]| choose(&b, &[], busy, &[]);
         assert_eq!(wants(bot(), &[]), Want::Fight);
         assert_eq!(wants(bot(), &[place(1500.0, 0.1)]), Want::Fight, "cold yet");
         let known = [place(1500.0, 1.0), place(-900.0, 0.7)];
@@ -604,6 +720,101 @@ mod tests {
     }
 
     #[test]
+    fn it_reckons_its_chances() {
+        let fights = |arms, health, enemy, foes, mates| {
+            odds(&Bot {
+                arms,
+                health,
+                enemy,
+                foes,
+                mates,
+                ..bot()
+            })
+        };
+        let even = fights(SHOTGUN, 100.0, 250.0, 1, 0);
+        assert!(even > 0.6 && even < 0.95, "{even}");
+        // Weaker, hurt, outnumbered or out of its weapon's reach: worse.
+        for worse in [
+            fights(0, 100.0, 250.0, 1, 0),
+            fights(SHOTGUN, 30.0, 250.0, 1, 0),
+            fights(SHOTGUN, 100.0, 250.0, 3, 0),
+            fights(SHOTGUN, 100.0, 1000.0, 1, 0),
+        ] {
+            assert!(worse < even - 0.1, "{worse} {even}");
+        }
+        assert!(fights(SHOTGUN, 100.0, 250.0, 3, 2) > fights(SHOTGUN, 100.0, 250.0, 3, 0));
+        // Rockets are for afar.
+        assert!(fights(ROCKETS, 100.0, 800.0, 1, 0) > fights(SHOTGUN, 100.0, 800.0, 1, 0));
+        assert!(fights(ROCKETS, 100.0, 150.0, 1, 0) < even);
+        // A new one has worse odds than one who aims well.
+        let aims = |aim| {
+            odds(&Bot {
+                aim,
+                enemy: 250.0,
+                foes: 1,
+                ..bot()
+            })
+        };
+        assert!(aims(0.9) > aims(0.5) + 0.1);
+    }
+
+    #[test]
+    fn who_would_lose_and_knows_where_to_mend_gets_out() {
+        let b = Bot {
+            health: 30.0,
+            enemy: 300.0,
+            foes: 2,
+            ..bot()
+        };
+        assert_eq!(must(&b, &[HEALTH]), Some(Want::Supply(4)));
+        assert_eq!(must(&b, &[]), None, "nowhere it knows of");
+        assert_eq!(must(&Bot { health: 100.0, ..b }, &[HEALTH]), None);
+        // For one it hates it stays where it would have gone.
+        let even = Bot {
+            health: 55.0,
+            foes: 1,
+            nerve: 0.0,
+            arms: 0,
+            aim: 0.95,
+            ..b
+        };
+        assert!(
+            dares(&Bot {
+                grudge: 1.0,
+                ..even
+            }) < dares(&even)
+        );
+        assert!(
+            fight(&Bot {
+                grudge: 1.0,
+                ..even
+            }) > fight(&even)
+        );
+    }
+
+    #[test]
+    fn it_looks_where_somebody_was_and_sooner_for_one_it_hates() {
+        let place = Busy {
+            at: [1500.0, 0.0, 0.0],
+            heat: 1.0,
+            chance: 0.5,
+        };
+        let trail = |trail, grudge| {
+            let b = Bot {
+                trail,
+                grudge,
+                nerve: 1.0,
+                ..bot()
+            };
+            choose(&b, &[], &[place], &[])
+        };
+        assert_eq!(trail(f32::MAX, 0.0), Want::Prowl(0));
+        assert_eq!(trail(400.0, 0.0), Want::Fight);
+        assert_eq!(trail(2000.0, 0.0), Want::Prowl(0));
+        assert_eq!(trail(1200.0, 1.0), Want::Fight);
+    }
+
+    #[test]
     fn a_job_comes_out_as_it_went_in() {
         let b = Bot {
             who: 7,
@@ -618,12 +829,18 @@ mod tests {
             heat: 0.5,
             chance: 0.25,
         };
-        let one = job(&[b], &[HEALTH], &[busy]);
-        assert_eq!(one.len(), 2 + BOT + SUPPLY + BUSY);
-        assert_eq!(
-            answer(&think(&one)).collect::<Vec<_>>(),
-            [(7, choose(&b, &[HEALTH], &[busy], &[b]))]
-        );
+        let c = Case {
+            bot: b,
+            supplies: vec![HEALTH],
+            busy: vec![busy],
+            seen: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+        };
+        let one = job(&[c.clone(), c.clone()]);
+        assert_eq!(one.len(), 2 * (3 + BOT + SUPPLY + BUSY + 2 * SEEN));
+        assert_eq!(case(&one).0, c);
+        let want = choose(&b, &[HEALTH], &[busy], &c.seen);
+        let all: Vec<_> = answer(&think(&one)).collect();
+        assert_eq!(all, [(7, want); 2]);
         for w in [
             Want::Fight,
             Want::Task,

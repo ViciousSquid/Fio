@@ -4,33 +4,73 @@
 
 How the bots of **Multiplayer** think, and what they learn. A bot is an ordinary [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster) on an ordinary [navigation mesh](https://github.com/ViciousSquid/Fio/wiki/Navigation). The game's own code only tells it where to go. The code is in `sdk/examples/multiplayer/src`, and you may use it in your own game.
 
+**To see what they have learned:** **Debug > Bot Brains**. [More below](#look-inside-bot-brains)
+
 ## Who does what
 
 | | Does | Where |
 | :--- | :--- | :--- |
-| **The brain** | Chooses what the bot wants: fight, fetch something, do its job for the flag, look around | `brain.rs` |
-| **The lessons** | Keep what was learned while playing, for the next play too | `lessons.rs` |
-| **Fio's Monster AI** | Sees, hears, aims, shoots, picks the weapon for each shot, walks | Fio |
+| **The mind** | Keeps what this one bot knows: who it saw where, which pickups it has found, how good it is | `mind.rs` |
+| **The brain** | Chooses what the bot wants: fight, fetch something, do its job for the flag, look round | `brain.rs` |
+| **The lessons** | Keep what was learned for the next play | `lessons.rs` |
+| **Fio's Monster AI** | Aims, shoots, picks the weapon for each shot, walks | Fio |
 | **Fio's navigation** | Finds the way there, by the routes you made or recorded | **Tools > Navigation** |
 
 Example: the brain says "the health in the west". The navigation finds the way round the walls, the Monster AI walks it, and the bot picks up the health by walking over it.
 
+## What a bot can know
+
+Only what it could see or hear itself. It is never told where you are.
+
+| It notices | When |
+| :--- | :--- |
+| **Somebody it sees** | Within 1024 units, with no wall between, and no more than 60 degrees to either side of where it looks |
+| **Somebody walking near** | Within 250 units, on any side, with no wall between |
+| **A shot** | Within 1024 units, on any side, with no wall between |
+| **Who shot it** | Always: it was hit |
+| **A pickup, or that one is gone** | Within 800 units and in sight |
+| **A flag, or who has it** | One of its team sees it. That one tells the rest |
+
+- **Walls stop sound.** A fight behind a wall is not heard.
+- **It remembers where it last saw you**, for 10 seconds, and goes there to look. If you have left, it has lost you.
+- **It does not know when you took the health.** It finds the place empty, or sees you take it.
+
+### What a team shares
+
+Each arena has two [LogicStates](https://github.com/ViciousSquid/Fio/wiki/LogicState), `Red knows` and `Blue knows`. What one bot sees of the flags it writes there, with the place and the time, and its team reads it. Your own wires can read or write them too.
+
 ## How a bot decides
 
-Four times a second each bot gives everything it could do a score. It does what has the highest one.
+Four times a second, in two steps.
+
+### 1. A small decision tree
+
+Things there is nothing to weigh about. The first that is true is done:
+
+1. It has their flag: **home with it**.
+2. It is within 150 units of a flag it is after: **take it**, whoever is about.
+3. Both flags are away and no enemy is near: **after the thief**.
+4. It is hurt, would probably lose this fight, and knows where health is: **get out and fetch it**.
+
+**Would it lose?** It works out the chance as with [dice](https://github.com/ViciousSquid/Fio/wiki/LogicDice): how many of its shots it takes to kill, how many it can take itself, how often each side hits, and how many are on each side. Example, for a practised bot against one enemy: with a shotgun, near, and full health, 8 in 10. With a pistol and 20 health, 1 in 10.
+
+### 2. The rest is weighed
+
+Everything else gets a score. It does what has the highest one.
 
 | It could | The score goes up with | and down with |
 | :--- | :--- | :--- |
-| **Fight** the nearest enemy | a near enemy, good health, a weapon that is good at that distance | being hurt, being outnumbered |
-| Fetch **health** | how hurt it is | distance, another bot being nearer, a busy place |
-| Fetch **ammo** | how little it has left | distance, another bot being nearer. With only the pistol it hardly matters |
-| Fetch a **weapon** | having only the pistol; less so with one better weapon | distance, another bot being nearer |
+| **Fight** | a near enemy, a good chance to win, a grudge | being hurt, a bad chance |
+| **Look where an enemy was** | how near that is, a grudge | being hurt |
+| Fetch **health** | how hurt it is | distance, somebody nearer to it, a busy place |
+| Fetch **ammo** | how little it has left | distance, somebody nearer to it |
+| Fetch a **weapon** | having only the pistol | distance, somebody nearer to it |
 | Do its **job for the flag** | how close it is to doing it | |
-| **Visit a busy place** | how busy it is, how fights went there | distance, being hurt, a bot that is there already |
+| **Visit a busy place** | how busy it is, how its fights went there | distance, being hurt, a bot that is there already |
 
-- **Nothing is a sharp line.** This is fuzzy logic: "hurt" is not yes or no but anything from 0 to 1. So a bot does not turn round at exactly 50 health.
-- **It sticks to its choice.** What it is doing already counts for a fifth more, so it does not dither between two things that are worth the same.
-- **Carrying the flag** beats everything else.
+- **Nothing here is a sharp line.** This is fuzzy logic: "hurt" is not yes or no but anything from 0 to 1. So a bot does not turn round at exactly 50 health.
+- **It sticks to its choice.** What it is doing already counts for a fifth more, so it does not dither.
+- **With nothing to go by** it looks round: to a place it has not been to for a while.
 
 ### The jobs in Capture the Flag
 
@@ -43,52 +83,127 @@ Four times a second each bot gives everything it could do a score. It does what 
 | Chase | An enemy has its flag, and it is a guard |
 | Break | Both flags are carried. Nobody can win until one of the two falls, so the whole team goes after the thief |
 
-### Skill
+### It does not walk on rails
 
-| | Easy | Normal | Hard |
-| :--- | :--- | :--- | :--- |
-| Its shots do | 60 % | 100 % | 140 % |
-| Begins to mind being hurt at | 80 health | 65 health | 45 health |
+The navigation's route is something to stay near. Now and then a bot goes a stretch of its own, and comes back to the route when it is lost or stuck. A bot that is new to an arena wanders more. With the flag it keeps to the route. This is the Monster setting **Strays from its route**.
 
-Hard bots are also the ones that go to the busiest places. Skill does not change what they see or how much they learn.
-
-## What they know from the start
+## The weapons
 
 These are rules, not learned:
 
 - **The pistol** (`gun1`) never runs out, but is weak.
 - **The shotgun** (`gun2`) is best from near. Its pellets spread, so from afar it is a waste.
-- **The rocket launcher** (`gun3`) is the strongest from a distance. They never fire it from so near that the blast would hurt them.
-- What health, ammo and weapons are for.
-- The rules of the mode, and which side they are on.
+- **The rocket launcher** (`gun3`) is the strongest, but slow: seen coming, about half are dodged.
+
+With a rocket launcher they are careful. A bot shoots with something else when
+
+- the enemy is so near that the blast would hurt it too,
+- a friend is where the rocket would burst,
+- somebody of its side is about to walk into its way.
 
 ## What they learn from playing
 
-They begin knowing nothing about an arena. Everything here is counted while they play:
+A bot begins knowing nothing. Each has knowledge of its own: what one learns, the others do not know.
 
-| | How it is learned | What it changes |
+It is kept as **items in the bot's inventory**. So your wires can use it as they use any item: `CheckItem` asks for it, `GiveItem` teaches it, `TakeItem` makes the bot forget.
+
+| Item | How many | What it changes |
 | :--- | :--- | :--- |
-| **Where it is busy** | Fio counts each trip along each link of the navigation, by bots and players alike. This is the **Heat map** | A bot that sees nobody goes to a busy place |
-| **Where fights go well** | Each kill and each death is noted at the busy place it was near | Places that were won at are gone to more often |
-| **Where the pickups are** | A bot has to come within 800 units of one and see it | Only then is it something to fetch |
+| `experience` | Minutes played, in any arena | It aims better and reacts faster |
+| `visited courtyard` | Matches begun in that arena | It knows its way: a little faster, less lost |
+| `knowledge courtyard` | Minutes played there | The same |
+| `knows Health West` | How often it came across that pickup | It can go and fetch it. From 3 on it knows when it will be back |
+| `won near ...`, `lost near ...` | How its fights went at that place | It goes more to places where it wins |
+| `aggro Viper` | How often Viper killed it, less how often it paid them back | It goes for Viper rather than others |
+
+Example: `Door.CheckItem` with `knows Rocket Launcher` opens only for a bot that has found it.
+
+### Practice makes them better
+
+As with a player: quickly at first, then ever more slowly.
+
+| Played | Hits (of what its skill allows) | From seeing you to a shot that hits |
+| :--- | :--- | :--- |
+| Never | 60 % | 1.1 seconds |
+| 1 hour | 80 % | 0.6 seconds |
+| 10 hours | 96 % | 0.3 seconds |
+| 100 hours | nearly 100 % | 0.25 seconds |
+
+An arena it has never seen holds back even a good one: it reacts a fifth of a second later, walks slower and strays more, until it knows the place.
+
+### Busy places
+
+Fio counts each trip along each link of the navigation, by bots and players alike. This is the **Heat map**. A bot that sees nobody may go where it is busy.
 
 - **Busy is not best.** Heat is one of several things in a score. A hurt bot keeps away from busy places.
-- **They keep trying.** A place where they lost once is not given up. Each place gets a chance by its record: one with 8 wins and no losses gets a good chance nearly every time, one that was hardly tried gets anything from bad to good. This is called Thompson sampling.
-- **What one learns, all know.** No bot gains on another.
-- **Learning does not make them aim better.** It is about the arena, not about shooting.
+- **They keep trying.** A place where it lost once is not given up. Each place gets a chance by its record: one with 8 wins and no losses gets a good chance nearly every time, one that was hardly tried gets anything from bad to good. This is called Thompson sampling.
+
+### Grudges and revenge
+
+- **Who kills a bot gets one `aggro`** with it, up to 20. Killing them takes one away. It is carried over to the next match, and the next day.
+- **Revenge.** You take the health it was running to, or kill it when it was nearly there. Then it rolls a die, and if it succeeds it goes for you above all, for 20 seconds. The console shows the roll: `Diceroll: Rook wants revenge on You: 14 (need 9+): SUCCESS`. The nearer it was and the more it needed it, the likelier.
+- It has to have seen who took it.
+
+### Skill
+
+What you choose in the menu. It is the most a bot can get to; practice brings it there.
+
+| | Easy | Normal | Hard |
+| :--- | :--- | :--- | :--- |
+| Hits at most | 80 % | 92 % | 100 % |
+| Its shots do | 60 % | 100 % | 140 % |
+| Begins to mind being hurt at | 80 health | 65 health | 45 health |
+
+Hard bots also take fights with worse chances, and go to the busiest places.
 
 It is counting, not a neural network. So you can read what they know, it is the same on every computer, and it costs next to nothing.
 
-### They remember
+## Look inside: Bot Brains
 
-What they learned is kept when you leave, for each arena, so they know it better the longer it is played. It is in Fio's saves, in `game-Multiplayer-...-memory.json`. To have them forget, delete that file. Loading an older saved game takes nothing away.
+**Debug > Bot Brains** shows what they have learned, in Play or not.
+
+- **On the left** choose **Everyone** or one bot.
+- **What they know** has its experience, the pickups it has found, where it won and lost, whom it has it in for, and a map of the arena from above. A ring is a pickup it has not found yet.
+- **JSON** has the same as text. **Copy JSON** and **Save JSON...** take it out of Fio.
+
+It shows any game whose memory has this form:
+
+```json
+{
+  "about": { "experience": "Minutes played, in any arena" },
+  "minds": {
+    "Rook": {
+      "experience": 42,
+      "aggro": { "Viper": 3 },
+      "maps": {
+        "courtyard": {
+          "visited": 4,
+          "knowledge": 38,
+          "knows": { "Rocket Launcher": 12 },
+          "won near": { "Rocket Launcher": 5 },
+          "lost near": { "Health East": 2 }
+        }
+      }
+    }
+  }
+}
+```
+
+`about` is what each number is called and means. A game's code hands this to Fio with `remember` (see `sdk/README.md`).
+
+### Where it is kept, and how to have them forget
+
+In Fio's saves, in `game-Multiplayer-...-memory.json`. To have them forget everything, delete that file while the game is not being played. Loading an older saved game takes nothing away.
+
+The file stays small. It holds totals, not a list of what happened, so a thousand hours of play take no more room than a day. A bot remembers grudges against 16 names at most, and the bots' part of the file is never longer than 128 KB: past that (some twenty arenas) they forget the arena they have played least.
 
 ## To make them good in an arena of your own
 
 1. Make a navigation mesh for **People** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 2. Walk the routes you want them to use and record them, or let Fio suggest some. Bots use what you recorded.
-3. Put the pickups where somebody passes. One that no bot ever sees is never fetched.
-4. Play. The busy links turn yellow, then red.
+3. Put the pickups where somebody passes, and give each a name. One that no bot ever sees is never fetched.
+4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.
+5. Play. The busy links turn yellow, then red.
 
 ## What they cannot do yet
 

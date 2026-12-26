@@ -15,6 +15,7 @@ fio-physics = { path = "../fio-physics" }
 fio-par = { path = "../fio-par" }
 fio-prof = { path = "../fio-prof" }
 fio-nav = { path = "../fio-nav" }
+fio-dice = { path = "../fio-dice" }
 
 [dev-dependencies]
 # Only to load shipped maps through fio_world::load::load_map in tests.

@@ -223,3 +223,34 @@ fn it_says_when_it_runs_low() {
     s.fire_input(&mut w, "M", "GiveAmmo", "5");
     assert_eq!(get(&w, "M", "ammo"), None);
 }
+
+/// One off to fetch something goes on from a save as it went: to the same
+/// pickup, and looking for the next at the same moment.
+#[test]
+fn a_save_keeps_what_it_is_off_to_fetch() {
+    let more = r#","takes_health":true,"seeks_pickups":true"#;
+    let kit = |n: &str, at| pickup(n, at, r#""collect_type":"health","collect_value":5,"collect_respawns":true,"collect_respawn_time":4.3"#);
+    let things = [monster([600, 0], &format!("{CALM}{more}")), kit("A", [900, 200]), kit("B", [600, -500])];
+    let goes = |s: &mut PlaySession, w: &mut World| {
+        let mut tick = || {
+            run(s, w, fio_sim::session::TICK_DT);
+            let place = w.things.pos[w.things.row(at(w, "M")).unwrap()];
+            (place, collected(w, "A"), collected(w, "B"))
+        };
+        (0..400).map(|_| tick()).collect::<Vec<_>>()
+    };
+    // On its way, and between two looks.
+    for wait in [0.7, 4.0, 5.1, 6.2, 7.3, 8.4] {
+        let (mut w, mut s) = play(&things);
+        hurt(&mut s, &mut w, 20);
+        run(&mut s, &mut w, wait);
+        let save = s.capture_save(&w, "m.json", "2026-01-01T00:00:00");
+        let on = goes(&mut s, &mut w);
+        assert!(on.first() != on.last(), "it gets about after {wait} s");
+        let plan = fio_format::savegame::plan(save, None, "m.json", false).expect("accepted");
+        s.restore_save(&mut w, plan);
+        let again = goes(&mut s, &mut w);
+        let parts = on.iter().zip(&again).position(|(a, b)| a != b);
+        assert_eq!(parts, None, "from tick {parts:?} after {wait} s");
+    }
+}

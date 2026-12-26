@@ -837,9 +837,15 @@ impl PlaySession {
             }
         }
         put("fired_connections", m);
-        // A chase's way round an obstacle, a shove still pushing.
+        // A chase's way round an obstacle, a shove still pushing, a walk to
+        // a pickup.
         let (stuck, shoved) = self.monsters.ai.saved_moves();
-        for (key, rows) in [("chase_stuck", stuck), ("knockback", shoved)] {
+        let errands = self.monsters.ai.saved_errands(|h| thing_id(world, h));
+        for (key, rows) in [
+            ("chase_stuck", stuck),
+            ("knockback", shoved),
+            ("errands", errands),
+        ] {
             let mut m = Map::new();
             for (h, v) in rows {
                 let id = thing_id(world, h);
@@ -1533,6 +1539,9 @@ impl PlaySession {
         self.monsters
             .ai
             .restore_moves(moves("chase_stuck"), moves("knockback"));
+        self.monsters
+            .ai
+            .restore_errands(moves("errands"), |id| things.get(id).copied());
         for (id, target) in object(rust, "aggro").unwrap_or(&none).iter() {
             let target = target.as_str().and_then(|t| things.get(t));
             if let (Some(&h), Some(&t)) = (things.get(id.as_str()), target) {

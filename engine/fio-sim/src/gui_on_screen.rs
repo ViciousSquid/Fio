@@ -357,6 +357,12 @@ impl OnScreen {
             .map(|(at, _)| at)
     }
 
+    /// Whether some GUI is the game's own menu, up or not.
+    pub(crate) fn has_opener(&self) -> bool {
+        let asks = |f: &Face| f.read.as_ref().is_some_and(|r| r.1.escape_opens);
+        self.faces.iter().any(asks)
+    }
+
     /// Whether Escape opens a GUI for the player at `place` now.
     pub(crate) fn opens(&self, players: &Players, place: usize) -> bool {
         self.opener(id_at(players, place)).is_some()
