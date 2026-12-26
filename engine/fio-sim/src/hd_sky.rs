@@ -57,7 +57,7 @@ const fn f(key: &'static str, default: f64, low: f64, high: f64) -> Field {
 
 /// `hd_graphics.FIELDS`, in order (Levitate's `Environment` defaults).
 /// `hd_clouds` is Rust's own: Python's clouds are the procedural sky's alone.
-pub const FIELDS: [Field; 28] = [
+pub const FIELDS: [Field; 29] = [
     Field {
         key: "hd_sky",
         kind: Kind::Choice,
@@ -83,6 +83,8 @@ pub const FIELDS: [Field; 28] = [
     },
     f("hd_sun_intensity", 3.4, 0.0, 10.0),
     f("hd_shadow_strength", 1.0, 0.0, 1.0),
+    // (Not a field Python's has.)
+    f("hd_sun_classic", 0.0, 0.0, 4.0),
     f("hd_turbidity", 3.5, 1.0, 20.0),
     f("hd_rayleigh", 1.4, 0.0, 4.0),
     f("hd_mie", 0.005, 0.0, 0.1),
@@ -262,6 +264,8 @@ pub struct HdSky {
     pub sun_color: Option<[f64; 3]>,
     pub sun_intensity: f64,
     pub shadow_strength: f64,
+    /// The sun's strength in Classic; 0: Classic has none.
+    pub sun_classic: f64,
     pub turbidity: f64,
     pub rayleigh: f64,
     pub mie: f64,
@@ -314,7 +318,10 @@ impl HdSky {
         m.insert("rayleigh", n(self.rayleigh));
         m.insert("mie", n(self.mie));
         m.insert("mie_g", n(self.mie_g));
-        // (Not a key Python's has.)
+        // (Not keys Python's has.)
+        if self.sun_classic > 0.0 {
+            m.insert("sun_classic", n(self.sun_classic));
+        }
         if let Some(on) = self.clouds {
             m.insert("clouds", Value::Bool(on));
         }
@@ -390,6 +397,7 @@ pub fn sky_settings(props: &Map, sky_image: &str) -> HdSky {
         sun_color: col("hd_sun_color"),
         sun_intensity: num("hd_sun_intensity"),
         shadow_strength: num("hd_shadow_strength"),
+        sun_classic: num("hd_sun_classic"),
         turbidity: num("hd_turbidity"),
         rayleigh: num("hd_rayleigh"),
         mie: num("hd_mie"),

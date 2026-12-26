@@ -99,6 +99,16 @@ twice in every picture, even under a sun that stood still. How the sun moves in 
 **One sun, not two (owner, 2026-12-26):** a lamp that follows the sun is Classic's sun, and Advanced added it to its own, with
 its shadow maps, and made the exposure darker for it. Where Advanced's sun shines, such a lamp is now out in it, has no maps
 and does not count for the exposure (`Gfx::own_sun`, `there_is_one_sun_not_two`); a map whose brightness was set with both needs the sun's Intensity (HD Sky) or the exposure looked at.
+**A sun in Classic (owner, 2026-12-26: "add if faster"), Rust only:** the Player Start's `hd_sun_classic` (0, as ever: none) is
+how bright the HD sky's sun is in Classic, in display units (`hd::classic_sun`); lamps that follow the sun are then out there too.
+It is Advanced's sun map (`passes/sun_map.rs`), read by brushes, models, terrain, grass and fog. Never without its shadows: with
+them off, or on a card of fewer than 17 textures at once (`card::Classic::sun`), the lamps shine instead
+(`classic_has_a_sun_where_the_map_asks`). Measured here on the processor alone (llvmpipe; no card yet), 640 x 400: a plain
+room 10.0 ms a picture against 12.8 with the lamp, 14.5 against 32.4 with the maps drawn again; the office, which is nearly all
+triangles, the same while the sun stands (1,025 and 1,024) and 1,414 against 1,926 with the maps drawn again.
+**The sun's map draws what shows (2026-12-26):** it drew every model whole, 30.5 million triangles for the office. A model is now
+drawn with the shape whose cells are within a texel (`models.rs` `FAR`, `COARSE`), and not at all under one: 4.3 million, in
+Advanced as in Classic. Of three pictures of the office at most 0.2% of the pixels differ by more than 8 of 255.
 
 **Shadow maps that fit (2026-12-25), Rust only:** all lamps' shadow maps are one texture, each as wide as the widest lamp
 asks for. Six lamps of 4096 at once are more than the 2 GB many drivers allow, and the 3D view then stayed black. Now the

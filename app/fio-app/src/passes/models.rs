@@ -46,6 +46,8 @@ pub struct Models {
     /// Per model id: what it is drawn with from far off ([`FAR`]), where that
     /// is much less than the whole of it.
     far: Vec<[Option<FarMesh>; FAR.len()]>,
+    /// The same of [`COARSE`].
+    coarse: Vec<Option<FarMesh>>,
     /// Each mesh's sphere ([`ball_of`]) and each instance's, in the world:
     /// what is within the view distance ([`near_runs`]).
     balls: Vec<[f32; 4]>,
@@ -91,6 +93,11 @@ const LEVELS: usize = FAR.len() + 1;
 /// is some 8 million triangles of models in one view, nine in ten of them
 /// more than 1,024 units off, where a terminal of 28,766 is 60 pixels wide.)
 const FAR: [(f32, f32); 2] = [(7.0, 64.0), (18.5, 24.0)];
+
+/// ... and in the sun's map, whose texels are some units wide, one simpler
+/// still, of this many cells to the radius: a cup or a telephone is three of
+/// them across, and up to 7,000 triangles.
+const COARSE: f32 = 8.0;
 
 /// `FIO_FAR_MODELS=0` draws every model whole at any distance, to hold a
 /// picture or a frame's time against.
@@ -373,6 +380,7 @@ impl Models {
             inst_buf: instances(b.device, 4096),
             meshes: Vec::new(),
             far: Vec::new(),
+            coarse: Vec::new(),
             balls: Vec::new(),
             places: Vec::new(),
             lamp_places: Vec::new(),
@@ -662,13 +670,8 @@ impl ScenePass for Models {
                 // than half of what the shape before it has.
                 self.far.resize_with(self.meshes.len(), Default::default);
                 let (ball, mut most) = (self.balls[id], v.len() / 2);
-                let far = FAR.map(|(_, cells)| {
-                    let (far, kept) = far_of(&v, ball, cells);
-                    if far.is_empty() || far.len() > most {
-                        return None;
-                    }
-                    most = far.len() / 2;
-                    let data: &[u8] = bytemuck::cast_slice(&far);
+                let mut upload = |far: &[fio_app::model_obj::ModelVertex], kept: Vec<u32>| {
+                    let data: &[u8] = bytemuck::cast_slice(far);
                     let buf = s.device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("model, far"),
                         size: data.len() as u64,
@@ -677,9 +680,31 @@ impl ScenePass for Models {
                     });
                     s.queue.write_buffer(&buf, 0, data);
                     s.uploaded += data.len();
-                    Some(FarMesh { buf, kept })
+                    FarMesh { buf, kept }
+                };
+                let mut last = None;
+                self.far[id] = FAR.map(|(_, cells)| {
+                    let (far, kept) = far_of(&v, ball, cells);
+                    if far.is_empty() || far.len() > most {
+                        return None;
+                    }
+                    most = far.len() / 2;
+                    let shape = upload(&far, kept.clone());
+                    last = Some((far, kept));
+                    Some(shape)
                 });
-                self.far[id] = far;
+                // (Of the last of those, which is quicker than of the whole.)
+                let (from, before) = match &last {
+                    Some((far, kept)) => (far.as_slice(), Some(kept)),
+                    None => (v.as_slice(), None),
+                };
+                let (far, mut kept) = far_of(from, ball, COARSE);
+                if let Some(before) = before {
+                    kept = before.iter().map(|n| kept[*n as usize]).collect();
+                }
+                self.coarse.resize_with(self.meshes.len(), Default::default);
+                self.coarse[id] =
+                    (!far.is_empty() && far.len() <= most).then(|| upload(&far, kept));
                 self.key += 1;
             }
         }
@@ -838,19 +863,56 @@ impl ScenePass for Models {
     }
 
     /// The opaque groups of every row that does not fade, as Python's sun
-    /// map draws the models that cast (`_kept_shadow_models`).
-    fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// map draws the models that cast (`_kept_shadow_models`): each with the
+    /// shape whose cells ([`FAR`]) are within a texel of the map, and none
+    /// that is smaller than one. (Whole, a furnished office is 30 million
+    /// triangles, for a chair of 20 texels.)
+    fn draw_sun_casters(&self, pass: &mut wgpu::RenderPass<'_>, texel: f32) {
         pass.set_vertex_buffer(1, self.inst_buf.slice(..));
         for run in self
             .runs
             .iter()
             .filter(|r| r.class != FADING && !r.opaque.is_empty())
         {
-            let Some(Some(buf)) = self.meshes.get(run.model as usize) else {
+            let Some(Some(whole)) = self.meshes.get(run.model as usize) else {
                 continue;
             };
-            pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw_list(run.opaque.clone(), run.instances.clone());
+            // The shapes it has, the simplest first.
+            let shapes = far_models().then(|| {
+                let id = run.model as usize;
+                let coarse = self.coarse.get(id).and_then(Option::as_ref);
+                let mut out: Vec<_> = coarse.map(|f| (COARSE, f)).into_iter().collect();
+                for l in (0..FAR.len()).rev() {
+                    let far = self.far.get(id).and_then(|f| f[l].as_ref());
+                    out.extend(far.map(|f| (FAR[l].1, f)));
+                }
+                out
+            });
+            // Which of them; past the last, the whole. (None: too small to show.)
+            let level = |i: u32| {
+                let Some(shapes) = &shapes else { return Some(0) };
+                let r = self.places[i as usize][3];
+                let fits = |s: &(f32, &FarMesh)| r < s.0 * texel;
+                (2.0 * r >= texel)
+                    .then(|| shapes.iter().position(fits).unwrap_or(shapes.len()))
+            };
+            let mut next = run.instances.start;
+            while next < run.instances.end {
+                let (first, of) = (next, level(next));
+                next = (first + 1..run.instances.end)
+                    .find(|i| level(*i) != of)
+                    .unwrap_or(run.instances.end);
+                let Some(of) = of else { continue };
+                let shape = shapes.as_ref().and_then(|s| s.get(of));
+                let (buf, vertices) = match shape {
+                    Some((_, f)) => (&f.buf, f.of(&run.opaque)),
+                    None => (whole, run.opaque.clone()),
+                };
+                if !vertices.is_empty() {
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw_list(vertices, first..next);
+                }
+            }
         }
     }
 
@@ -1077,6 +1139,7 @@ fn model_lamps(cell_in: Cell, wp: vec3<f32>, norm: vec3<f32>, cookie_px: f32) ->
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
+        if (sun_instead(k)) { continue; }
         let a = lights.l[6 * k];
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
@@ -1138,7 +1201,7 @@ fn model_classic(i: MO) -> vec4<f32> {
     if (s.a < 0.0 || beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
-    r += model_lamps(cell, i.wp, normalize(i.n), cookie_px) * base;
+    r += (classic_sun(i.wp, normalize(i.n)) + model_lamps(cell, i.wp, normalize(i.n), cookie_px)) * base;
     r += m.emissive.rgb;
     return vec4<f32>(mix(r, u.fog_col.rgb, fog_amount(i.wp)), s.a);
 }

@@ -711,22 +711,12 @@ fn fog_lamps(uvw: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     if (len > 1e-6) { c = clamp(dot(rd, m) / len, -1.0, 1.0); }
     return light * phase_hg(c, FOG_G * len);
 }
-//#advanced
-// Advanced's sun, as much as reaches a point of fog (one compared tap of
-// the sun's shadow map, passes/sun_map.rs) scattered towards the eye.
+// The sun's light, as much as reaches a point of fog, scattered towards the
+// eye: Advanced's, and Classic's own.
 fn fog_sun(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     if (u.sun_col.r + u.sun_col.g + u.sun_col.b <= 0.0) { return vec3<f32>(0.0); }
-    var seen = 1.0;
-    if (u.sun_params.w > 0.0) {
-        let clip = u.sun_m * vec4<f32>(p, 1.0);
-        let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
-        if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0 && s.z < 1.0) {
-            seen = mix(1.0, textureSampleCompareLevel(sun_map, shadow_cmp, s.xy, s.z), u.sun_params.w);
-        }
-    }
-    return u.sun_col.rgb * seen * phase_hg(dot(rd, u.sun_dir.xyz), FOG_G);
+    return u.sun_col.rgb * sun_reaches(p) * phase_hg(dot(rd, u.sun_dir.xyz), FOG_G);
 }
-//#both
 // Drifting patches (0..1) at a world point: two octaves of the noise.
 fn fog_patches(p: vec3<f32>) -> f32 {
     let t = fog_clock.x;
@@ -784,9 +774,8 @@ fn fog_march(i: FogO, hd: bool) -> vec4<f32> {
         let alpha = 1.0 - exp(-sigma * rho * ds);
         let light = own + fog_lamps(uvw, rd) * tint * glow;
         let far = fog_at(t);
-//#advanced
-        if (hd) { sun += trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * 0.4; }
-//#both
+        let shaft = trans * alpha * (1.0 - far) * fog_sun(p, rd) * tint * 0.4;
+        if (hd) { sun += shaft; } else { colour += shaft; }
         colour += trans * alpha * mix(light, u.fog_col.rgb, far);
         trans *= 1.0 - alpha;
         if (trans < 0.01) { break; }

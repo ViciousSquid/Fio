@@ -566,6 +566,16 @@ fn played(
     renderer: Renderer,
     edit: impl Fn(&mut Vec<fio_json::Value>, &mut Vec<fio_json::Value>),
 ) -> Option<crate::App> {
+    played_on(open(None)?, tag, renderer, edit)
+}
+
+/// ... on this card.
+fn played_on(
+    gfx: Gfx,
+    tag: &str,
+    renderer: Renderer,
+    edit: impl Fn(&mut Vec<fio_json::Value>, &mut Vec<fio_json::Value>),
+) -> Option<crate::App> {
     use fio_json::Value;
     let dir = crate::console_tests::temp_root(tag);
     std::fs::create_dir_all(&dir).unwrap();
@@ -582,7 +592,7 @@ fn played(
     m.insert("things", Value::Array(things));
     let file = dir.join("map.json");
     std::fs::write(&file, fio_json::dumps_compact(&map)).unwrap();
-    let mut a = app(tag, file.with_extension("").to_str().unwrap(), open(None)?);
+    let mut a = app(tag, file.with_extension("").to_str().unwrap(), gfx);
     let g = a.gfx.as_mut().unwrap();
     g.hd_set.wait = true;
     g.set_renderer(renderer);
@@ -813,6 +823,166 @@ fn there_is_one_sun_not_two() {
     let classic = shot("one-sun-5", Renderer::Classic, Some(true), 0.0).unwrap();
     let other = shot("one-sun-6", Renderer::Classic, Some(false), 0.0).unwrap();
     assert!(classic == other && classic.1 == 1, "Classic has no other");
+}
+
+/// Classic has a sun of its own where the map says how bright: with it the
+/// lamps that stand in for it are out, and without its shadows, on a card
+/// with no room for them, or when it has gone out, they shine as ever.
+#[test]
+fn classic_has_a_sun_where_the_map_asks() {
+    let shot = |tag: &str, small: bool, follows: Option<bool>, strength: f64, of: f64, on: bool| {
+        let with = |_: &mut Vec<fio_json::Value>, things: &mut Vec<fio_json::Value>| {
+            things.remove(0);
+            if let Some(f) = follows {
+                let text = format!(
+                    r#"{{"type": "light", "pos": [-300, 200, 300], "properties": {{
+                    "type": "light", "name": "Sun", "intensity": 2.0, "radius": 3000.0,
+                    "state": "on", "casts_shadows": true, "follows_sun": {f},
+                    "id": "903958e5-f84a-47d1-b363-3ba597237e44"}}, "io_connections": []}}"#
+                );
+                things.push(fio_json::parse(&text).unwrap());
+            }
+        };
+        let limits = basic();
+        let mut a = played_on(
+            open(small.then_some(&limits))?,
+            tag,
+            Renderer::Classic,
+            with,
+        )?;
+        sun_from(&mut a, 100.0);
+        a.scene.look.classic_sun = strength;
+        a.scene.look.sun.as_mut().unwrap().rgb = [of; 3];
+        if !on {
+            a.gfx.as_mut().unwrap().shadows.set_settings(false, 512);
+        }
+        let view = Camera {
+            pos: [200.0, 200.0, 400.0],
+            yaw: 230f32.to_radians(),
+            pitch: -0.3,
+            ..crate::frame_camera(&a.scene).0
+        };
+        frame(&mut a, &[ViewJob::D3(view)]);
+        let g = a.gfx.as_ref().unwrap();
+        let maps = (g.shadows.with_maps(), g.shadows.sun.is_some());
+        Some((g.read_target(0).unwrap().rgba, maps))
+    };
+    let Some(dark) = shot("classic-sun-0", false, None, 0.0, 3.4, true) else {
+        return;
+    };
+    assert_eq!(dark.1, (0, false), "not asked for, nothing made");
+    let lamp = shot("classic-sun-1", false, Some(true), 0.0, 3.4, true).unwrap();
+    assert!(lamp.0 != dark.0 && lamp.1 == (1, false), "the lamp");
+    let sun = shot("classic-sun-2", false, None, 1.0, 3.4, true).unwrap();
+    assert!(sun.0 != dark.0 && sun.0 != lamp.0 && sun.1 == (0, true));
+    let one = shot("classic-sun-3", false, Some(true), 1.0, 3.4, true).unwrap();
+    assert!(one == sun, "one sun, not two");
+    let any = shot("classic-sun-4", false, Some(false), 1.0, 3.4, true).unwrap();
+    assert!(any.0 != sun.0 && any.1 == (1, true), "any other lamp shines");
+    let out = shot("classic-sun-5", false, Some(true), 1.0, 0.0, true).unwrap();
+    assert!(out == lamp, "it has gone out");
+    let bare = shot("classic-sun-6", false, Some(true), 0.0, 3.4, false).unwrap();
+    let off = shot("classic-sun-7", false, Some(true), 1.0, 3.4, false).unwrap();
+    assert!(off == bare && !off.1.1, "shadows are off: the lamp");
+    let small = shot("classic-sun-8", true, Some(true), 1.0, 3.4, true).unwrap();
+    let lamp = shot("classic-sun-9", true, Some(true), 0.0, 3.4, true).unwrap();
+    assert!(small == lamp && small.1 == (1, false), "no room for its map");
+}
+
+/// Classic's own sun beside a lamp that stands in for it: `SUN_MAP=...
+/// cargo test -p fio-app --bin fio-app a_sun_in_classic_timed -- --ignored
+/// --nocapture`, of a map with one lamp that follows the sun.
+#[test]
+#[ignore = "a measurement"]
+fn a_sun_in_classic_timed() {
+    let Some(g) = open(None) else { return };
+    let map = std::env::var("SUN_MAP").expect("SUN_MAP");
+    let mut a = app("classic-sun-timed", &map, g);
+    let base = crate::frame_camera(&a.scene).0;
+    let views = [
+        ("hall", [-262.0, 278.0, 1900.0], 300f32, -6f32),
+        ("corridor", [1098.0, 92.0, 1772.0], 88.0, -7.0),
+        ("roof", [-1800.0, 1800.0, 900.0], 45.0, -40.0),
+    ];
+    let frame = |a: &mut crate::App, cam: Camera, az: f64, sun: f64| {
+        a.sync_scene();
+        sun_from(a, az);
+        a.scene.look.classic_sun = sun;
+        a.sync_scene();
+        a.gfx.as_mut().unwrap().bench_3d(&[cam], 640, 400, false).0[0]
+    };
+    let lamp = (0..a.ed.world.things.len())
+        .find(|&r| {
+            let p = &a.ed.world.things.props[r];
+            p.get("follows_sun").is_some_and(fio_json::Value::truthy)
+        })
+        .map(|r| a.ed.world.things.handle(r));
+    let home = lamp.map(|h| a.ed.world.things.pos[a.ed.world.things.row(h).unwrap()]);
+    let cams = views.map(|(_, pos, yaw, pitch)| Camera {
+        pos,
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        ..base
+    });
+    for sun in [0.0, 1.0, 0.0, 1.0] {
+        frame(&mut a, cams[0], 235.0, sun);
+        a.scene.textures.as_mut().unwrap().wait();
+    }
+    // What each has drawn, still and moved, and how it looks.
+    for (v, cam) in cams.iter().enumerate() {
+        for sun in [0.0, 1.0] {
+            let mut drawn = Vec::new();
+            for az in [235.0, 235.0, 236.0] {
+                if let (Some(h), Some(home)) = (lamp, home) {
+                    let to = home + fio_math::DVec3::new(0.0, 0.0, az - 235.0);
+                    a.ed.world.set_thing_pos(h, to);
+                }
+                let before = fio_app::drawn::now();
+                frame(&mut a, *cam, az, sun);
+                let d = fio_app::drawn::now().since(before);
+                drawn.push(format!("{} draws {} tris", d.draws, d.tris));
+            }
+            println!("{} sun {sun}: {}", views[v].0, drawn.join(", "));
+            if let Ok(dir) = std::env::var("SUN_PICTURES") {
+                let g = a.gfx.as_mut().unwrap();
+                let p = g.bench_3d(&[*cam], 960, 600, true).1.unwrap();
+                let file = format!("{dir}/{}_{sun}.png", views[v].0);
+                image::save_buffer(file, &p.rgba, p.width, p.height, image::ColorType::Rgba8).unwrap();
+            }
+        }
+    }
+    let middle = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    eprintln!("open");
+    for (v, cam) in cams.iter().enumerate() {
+        // By turns, so that what else the computer does falls on both.
+        let mut took: [Vec<f64>; 4] = Default::default();
+        for round in 0..3 {
+            for (k, sun) in [0.0, 1.0].into_iter().enumerate() {
+                for i in 0..5 {
+                    let t = frame(&mut a, *cam, 235.0, sun);
+                    if i > 1 {
+                        took[k].push(t);
+                    }
+                }
+                for i in 0..3 {
+                    let gone = f64::from(round * 3 + i);
+                    if let (Some(h), Some(home)) = (lamp, home) {
+                        let to = home + fio_math::DVec3::new(0.0, 0.0, gone);
+                        a.ed.world.set_thing_pos(h, to);
+                    }
+                    took[2 + k].push(frame(&mut a, *cam, 235.0 + gone * 0.2, sun));
+                }
+            }
+        }
+        let [lamp, own, lamp_moved, own_moved] = took.map(middle);
+        println!(
+            "{}: the lamp {lamp:.2} ms, the sun {own:.2}; moved every picture {lamp_moved:.2}, {own_moved:.2}",
+            views[v].0
+        );
+    }
 }
 
 /// What a sun that moves costs and how smoothly its shadows go: `SUN_MAP=...

@@ -333,6 +333,7 @@ fn terrain_lamps(steps: f32, cell_in: Cell, wp: vec3<f32>, n: vec3<f32>, cookie_
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
+        if (sun_instead(k)) { continue; }
         let a = lights.l[6 * k];
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
@@ -391,6 +392,7 @@ fn terrain_classic(l: u32, base: vec3<f32>, wp: vec3<f32>, n: vec3<f32>, cell: C
         r += max(dot(n, normalize(vec3<f32>(-0.3, 0.2, -0.4))), 0.0) * 0.2 * SKY_COLOUR;
     } else {
         r = vec3<f32>(0.1) + u.ambient.xyz;
+        r += u.sun_col.rgb * stepped(steps, classic_sun_level(wp, n));
     }
     r += terrain_lamps(steps, cell, wp, n, cookie_px, fixed_light, shadows);
     r *= base;
@@ -1174,6 +1176,7 @@ fn grass_colour(i: GV) -> vec3<f32> {
         c = albedo * (vec3<f32>(0.1) + u.ambient.xyz) * occlusion;
         // Light Bands step the ground's light, not the blades'.
         c += albedo * terrain_lamps(0.0, cell, i.wp, lit, cookie_px, false, 0);
+        c += albedo * classic_sun(i.wp, lit) * occlusion;
     }
     return mix(c, u.fog_col.rgb, fog_amount(i.wp));
 }

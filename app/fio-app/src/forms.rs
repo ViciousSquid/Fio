@@ -2639,7 +2639,7 @@ pub const LIGHT: &[Field] = &[
         label: "Follows the sun",
         default: false,
         invert: false,
-        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it. Classic needs one, as it has\nno sun. Where the Player Start's own Sun shines in Advanced,\nthis light is out: else there would be two suns.",
+        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it. Classic needs one, unless\nthe Player Start's Sun in Classic is above 0. Where the Player\nStart's own Sun shines, this light is out: else there would be\ntwo suns.",
     },
     Field::When {
         cond: Cond::On("follows_sun", false),

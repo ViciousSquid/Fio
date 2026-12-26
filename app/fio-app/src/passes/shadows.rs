@@ -143,6 +143,8 @@ pub struct Shadows {
     pub faces_drawn_last: usize,
     /// Advanced's sun map (sun_map.rs), drawn from the same pool.
     pub sun: Option<super::sun_map::SunMap>,
+    /// ... and what is bound in its place while there is none.
+    no_sun: wgpu::TextureView,
     /// The casters' version the sun's framing box is of.
     sun_box_seen: Option<u64>,
     /// How many lights have a map at once, and the widest a map may be, on
@@ -474,6 +476,7 @@ impl Shadows {
             lit: [None; SHADOW_SLOTS],
             faces_drawn_last: 0,
             sun: None,
+            no_sun: super::sun_map::stand_in(device),
             most,
             widest: device.limits().max_texture_dimension_2d,
             sun_box_seen: None,
@@ -542,7 +545,12 @@ impl Shadows {
         }
     }
 
-    /// Advanced's sun map made, or let go.
+    /// The sun's map as the shaders see it.
+    pub fn sun_view(&self) -> &wgpu::TextureView {
+        self.sun.as_ref().map_or(&self.no_sun, |s| &s.view)
+    }
+
+    /// The sun's map made, or let go.
     pub fn sun_map(&mut self, sun: Option<super::sun_map::SunMap>) {
         self.sun = sun;
         self.sun_box_seen = None;

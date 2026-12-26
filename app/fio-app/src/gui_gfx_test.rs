@@ -86,7 +86,7 @@ fn setup() -> Option<Setup> {
     let env = crate::hd_env::HdEnv::new(&later, &queue, clouds);
     let cookies = crate::cookies::Cookies::new(&device);
     // Each renderer's: Classic's, then Advanced's.
-    let layouts = [false, true].map(|hd| light_layout(&device, hd));
+    let layouts = [false, true].map(|hd| light_layout(&device, hd, true));
     let light_binds = [false, true].map(|hd| {
         light_bind_group(
             &device,
@@ -97,11 +97,12 @@ fn setup() -> Option<Setup> {
             [&frame_colour, &frame_depth],
             &frame_samp,
             hd.then_some(&env),
+            true,
             &cookies,
         )
     });
     let rows = crate::gfx::light_rows(&device);
-    let preludes = [false, true].map(|hd| shader_3d(false, hd, rows));
+    let preludes = [false, true].map(|hd| shader_3d(false, hd, true, rows));
     let [classic, advanced] = [false, true].map(|hd| crate::passes::Build {
         device: &later,
         queue: &queue,

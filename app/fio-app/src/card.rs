@@ -139,7 +139,8 @@ pub fn advanced_unmet(adapter: &wgpu::Adapter, limits: &wgpu::Limits) -> Option<
 /// | layers than 48 | shadow maps for as many lights as fit, 6 layers each |
 /// | layers than a terrain's painted tiles | the tiles past them plain (as ever) |
 /// | texture width than a shadow map's, a view's, a sky's or a screen's | each no wider than that |
-/// | textures at once than 16 | water without the reflections of fires and explosions |
+/// | textures at once than 17 | no sun of Classic's own: the lamps that stand in for it shine |
+/// | than 16 | water without the reflections of fires and explosions |
 /// | than 15 | no fires, explosions, particles, blood |
 /// | than 13 | no fog volumes |
 /// | than 12 | (not run: [`CLASSIC`]) |
@@ -149,6 +150,8 @@ pub struct Classic {
     pub layers: u32,
     /// Lights with a shadow map at a time.
     pub shadows: u32,
+    /// The sun's shadow map (sun_map.rs), and so the sun.
+    pub sun: bool,
     pub water_fires: bool,
     pub effects: bool,
     pub fog: bool,
@@ -159,6 +162,7 @@ impl Classic {
     pub const ALL: Classic = Classic {
         layers: crate::textures::MAX_LAYERS,
         shadows: crate::shadow_maps::MAX_SHADOW_LIGHTS as u32,
+        sun: true,
         water_fires: true,
         effects: true,
         fog: true,
@@ -173,6 +177,7 @@ impl Classic {
         Classic {
             layers: layers.min(Classic::ALL.layers),
             shadows: (layers / 6).clamp(1, Classic::ALL.shadows),
+            sun: textures >= CLASSIC_TEXTURES + 7,
             water_fires: textures >= CLASSIC_TEXTURES + 6,
             effects: textures >= CLASSIC_TEXTURES + 5,
             fog: textures >= CLASSIC_TEXTURES + 3,
@@ -292,16 +297,19 @@ mod tests {
                 ..wgpu::Limits::downlevel_defaults()
             })
         };
-        // The basic card has everything.
+        // The basic card has everything but the sun, which is not said: a map
+        // that asks for one has its lamps.
         let basic = on(16, 256);
         assert_eq!(
             Classic {
                 layers: 2048,
+                sun: true,
                 ..basic
             },
             Classic::ALL
         );
         assert_eq!(basic.told(), None);
+        assert!(!basic.sun && on(17, 256).sun);
         let parts = |c: Classic| [c.water_fires, c.effects, c.fog];
         let mut had = 3;
         for textures in (12..=16).rev() {

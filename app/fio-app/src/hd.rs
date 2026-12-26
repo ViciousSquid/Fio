@@ -344,6 +344,14 @@ pub fn sun_radiance(hd: &fio_sim::hd_sky::HdSky) -> [f64; 3] {
     colour.map(|v| v * hd.sun_intensity)
 }
 
+/// Classic's light of `sun` on a surface that faces it, in display units as a
+/// lamp's is: its colour at `strength` when the sun's Intensity is the usual
+/// 3.4, and less or more as that is (a sky cycle's evening).
+pub fn classic_sun(sun: &Sun, strength: f64) -> [f32; 3] {
+    sun.rgb
+        .map(|v| ((v / 3.4).max(0.0).powf(1.0 / 2.2) * strength) as f32)
+}
+
 /// The finish a 3D view is drawn with: of the map's HD sky settings
 /// (`hd_graphics.sky_settings`, as `apply` hands them to the compose pass)
 /// the exposure compensation, white balance, saturation, contrast,
@@ -367,6 +375,8 @@ pub struct Look {
     /// The sun while the sky has one (`apply`: `sun_enabled`): toward it,
     /// and its radiance (`_env_sun_dir`, `_env_sun_rgb`).
     pub sun: Option<Sun>,
+    /// How bright that sun is in Classic (`hd_sun_classic`); 0: not there.
+    pub classic_sun: f64,
     /// Classic only, in Play with a sky cycle: the frame multiplied by it.
     pub classic_tint: Option<[f32; 3]>,
     /// The sky (`env.sky_mode`): what lights the world besides its lamps.
@@ -432,6 +442,7 @@ impl Default for Look {
             bloom: BLOOM,
             ao: AO,
             sun: None,
+            classic_sun: 0.0,
             classic_tint: None,
             sky: Sky::None,
             haze: 0.0,
@@ -461,6 +472,7 @@ impl Look {
             bloom: hd.bloom,
             ao: hd.ao,
             sun: (hd.sun && hd.sky != fio_sim::hd_sky::SKY_NONE).then_some(sun),
+            classic_sun: hd.sun_classic,
             classic_tint: classic_tint.map(|c| c.map(|v| v as f32)),
             sky: Sky::of(hd.sky),
             haze: if hd.sky != fio_sim::hd_sky::SKY_NONE {

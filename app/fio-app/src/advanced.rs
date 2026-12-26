@@ -381,9 +381,10 @@ impl Gfx {
         let prelude = shader_3d(
             self.device.features().contains(wgpu::Features::SUBGROUP),
             true,
+            true,
             crate::gfx::light_rows(&self.device),
         );
-        let light_layout = light_layout(&self.device, true);
+        let light_layout = light_layout(&self.device, true, true);
         let (view_layout, tex_layout) = (self.view_layout.clone(), self.tex_layout.clone());
         let queue = self.queue.clone();
         let b = crate::passes::Build {
@@ -434,6 +435,7 @@ impl Gfx {
             [&f.colour, &f.depth],
             &f.samp,
             Some(&env),
+            true,
             &self.cookies,
         );
         drop(b);

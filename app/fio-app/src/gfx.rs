@@ -120,9 +120,6 @@ struct Shadow { slot_of: array<vec4<i32>, 128>, face: array<vec4<f32>, 9>, from_
 @group(2) @binding(10) var sky_vol: texture_3d<f32>;
 @group(2) @binding(16) var bounce_vol: texture_3d<f32>;
 @group(2) @binding(11) var env_map: texture_2d<f32>;
-// Advanced's sun shadow map (passes/sun_map.rs), compared through
-// `shadow_cmp`.
-@group(2) @binding(13) var sun_map: texture_depth_2d;
 // The clouds' noise (`fio_app::clouds::noise`), for their shadows.
 @group(2) @binding(15) var cloud_tex: texture_2d<f32>;
 fn cloud_texel(uv: vec2<f32>, lod: f32) -> vec4<f32> { return textureSampleLevel(cloud_tex, samp, uv, lod); }
@@ -599,6 +596,7 @@ fn shade_classic(i: VO) -> vec4<f32> {
     let base = t.rgb * i.c;
     let norm = normalize(i.n);
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
+    if (i.unlit != 2u) { r += classic_sun(i.wp, norm) * base; }
     // This fragment's cell (above): only its lights are walked, lowest
     // first, so the sum is the full loop's with its zero terms left out.
     for (var word = 0u; word < LIGHT_WORDS; word++) {
@@ -606,6 +604,7 @@ fn shade_classic(i: VO) -> vec4<f32> {
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
+        if (sun_instead(k)) { continue; }
         let a = lights.l[6 * k];
         let b = lights.l[6 * k + 1];
         let shape = lights.l[6 * k + 3];
@@ -742,33 +741,6 @@ fn sky_visible(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
         sky_bounce *= clamp(min(rim.x, rim.y) * 6.0, 0.0, 1.0);
     }
     return open;
-}
-// fioSunShadow: 1 lit .. 0 shadowed, a 5x5 tent filter in nine bilinear
-// comparisons; the point moved off its surface by `sun_params.z`.
-fn sun_tap(base: vec2<f32>, a: f32, b: f32, z: f32) -> f32 {
-    return textureSampleCompareLevel(sun_map, shadow_cmp, base + vec2<f32>(a, b) * u.sun_params.x, z);
-}
-fn sun_shadow(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
-    if (u.sun_params.w <= 0.0) { return 1.0; }
-    let clip = u.sun_m * vec4<f32>(pos + ng * u.sun_params.z, 1.0);
-    let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
-    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 1.0) { return 1.0; }
-    let uv = s.xy * u.sun_params.y;
-    var base = floor(uv + 0.5);
-    let fx = uv.x + 0.5 - base.x;
-    let fy = uv.y + 0.5 - base.y;
-    base = (base - 0.5) * u.sun_params.x;
-    let uw = vec3<f32>(4.0 - 3.0 * fx, 7.0, 1.0 + 3.0 * fx);
-    let us = vec3<f32>((3.0 - 2.0 * fx) / uw.x - 2.0, (3.0 + fx) / uw.y, fx / uw.z + 2.0);
-    let vw = vec3<f32>(4.0 - 3.0 * fy, 7.0, 1.0 + 3.0 * fy);
-    let vs = vec3<f32>((3.0 - 2.0 * fy) / vw.x - 2.0, (3.0 + fy) / vw.y, fy / vw.z + 2.0);
-    var lit = 0.0;
-    for (var b = 0; b < 3; b++) {
-        for (var a = 0; a < 3; a++) {
-            lit += uw[a] * vw[b] * sun_tap(base, us[a], vs[b], s.z);
-        }
-    }
-    return mix(1.0, lit / 144.0, u.sun_params.w);
 }
 // fioShade's sun: behind the geometry's own horizon as well as the shadow
 // map's, its light half under the occlusion.
@@ -1029,9 +1001,80 @@ const TINT_SHADER: &str = r#"
 /// without, its own cell's.
 /// Advanced's has its own part, and its material maps and clouds; Classic's
 /// binds nothing it does not use (`passes::wgsl_for`).
-pub(crate) fn shader_3d(subgroups: bool, advanced: bool, rows: u32) -> String {
-    whole_shader(SHADER, subgroups, advanced, rows)
+/// (`sun`: Classic's with a sun of its own, [`fio_app::card::Classic::sun`].)
+pub(crate) fn shader_3d(subgroups: bool, advanced: bool, sun: bool, rows: u32) -> String {
+    whole_shader(SHADER, subgroups, advanced, sun, rows)
 }
+
+/// The sun's shadow map, compared through `shadow_cmp`: Advanced's, and
+/// Classic's on a card with room for it ([`fio_app::card::Classic::sun`]).
+const SUN_WGSL: &str = r#"
+@group(2) @binding(13) var sun_map: texture_depth_2d;
+// fioSunShadow: 1 lit .. 0 shadowed, a 5x5 tent filter in nine bilinear
+// comparisons; the point moved off its surface by `sun_params.z`.
+fn sun_tap(base: vec2<f32>, a: f32, b: f32, z: f32) -> f32 {
+    return textureSampleCompareLevel(sun_map, shadow_cmp, base + vec2<f32>(a, b) * u.sun_params.x, z);
+}
+fn sun_shadow(pos: vec3<f32>, ng: vec3<f32>) -> f32 {
+    if (u.sun_params.w <= 0.0) { return 1.0; }
+    let clip = u.sun_m * vec4<f32>(pos + ng * u.sun_params.z, 1.0);
+    let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 1.0) { return 1.0; }
+    let uv = s.xy * u.sun_params.y;
+    var base = floor(uv + 0.5);
+    let fx = uv.x + 0.5 - base.x;
+    let fy = uv.y + 0.5 - base.y;
+    base = (base - 0.5) * u.sun_params.x;
+    let uw = vec3<f32>(4.0 - 3.0 * fx, 7.0, 1.0 + 3.0 * fx);
+    let us = vec3<f32>((3.0 - 2.0 * fx) / uw.x - 2.0, (3.0 + fx) / uw.y, fx / uw.z + 2.0);
+    let vw = vec3<f32>(4.0 - 3.0 * fy, 7.0, 1.0 + 3.0 * fy);
+    let vs = vec3<f32>((3.0 - 2.0 * fy) / vw.x - 2.0, (3.0 + fy) / vw.y, fy / vw.z + 2.0);
+    var lit = 0.0;
+    for (var b = 0; b < 3; b++) {
+        for (var a = 0; a < 3; a++) {
+            lit += uw[a] * vw[b] * sun_tap(base, us[a], vs[b], s.z);
+        }
+    }
+    return mix(1.0, lit / 144.0, u.sun_params.w);
+}
+"#;
+/// ... and whether it reaches a point of the air (one compared tap).
+const SUN_REACHES_WGSL: &str = r#"
+fn sun_reaches(p: vec3<f32>) -> f32 {
+    if (u.sun_params.w <= 0.0) { return 1.0; }
+    let clip = u.sun_m * vec4<f32>(p, 1.0);
+    let s = vec3<f32>(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5, clip.z);
+    if (s.x <= 0.0 || s.x >= 1.0 || s.y <= 0.0 || s.y >= 1.0 || s.z >= 1.0) { return 1.0; }
+    return mix(1.0, textureSampleCompareLevel(sun_map, shadow_cmp, s.xy, s.z), u.sun_params.w);
+}
+"#;
+
+/// Classic's own sun, where the map asks for one (`Look::classic_sun`): its
+/// light at a place, in display units as a lamp's is; and whether a light is
+/// out because the sun it stands in for shines. (Advanced says so itself.)
+const CLASSIC_SUN_WGSL: &str = r#"
+fn sun_instead(k: i32) -> bool { return u.sun_dir.w > 0.0 && is_stand_in(k); }
+fn classic_sun_level(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (u.sun_dir.w <= 0.0) { return 0.0; }
+    let facing = dot(n, u.sun_dir.xyz);
+    if (facing <= 0.0) { return 0.0; }
+    return facing * sun_shadow(p, n);
+}
+fn classic_sun(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> { return u.sun_col.rgb * classic_sun_level(p, n); }
+"#;
+const NO_CLASSIC_SUN_WGSL: &str = r#"
+fn sun_instead(k: i32) -> bool { return false; }
+fn classic_sun_level(p: vec3<f32>, n: vec3<f32>) -> f32 { return 0.0; }
+fn classic_sun(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.0); }
+"#;
+
+/// ... on a card with no room for its map.
+const NO_SUN_WGSL: &str = r#"
+fn sun_reaches(p: vec3<f32>) -> f32 { return 0.0; }
+fn sun_instead(k: i32) -> bool { return false; }
+fn classic_sun_level(p: vec3<f32>, n: vec3<f32>) -> f32 { return 0.0; }
+fn classic_sun(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> { return vec3<f32>(0.0); }
+"#;
 
 /// The wgpu instance Fio draws with. A release build of wgpu checks every
 /// indirect draw's arguments in a compute pass of its own before it is drawn
@@ -1082,18 +1125,33 @@ pub(crate) fn light_rows_in(bytes: u64) -> u32 {
 }
 
 /// [`shader_3d`] with the world's surfaces at `samples` a pixel.
-pub(crate) fn shader_3d_many(subgroups: bool, advanced: bool, samples: u32, rows: u32) -> String {
+pub(crate) fn shader_3d_many(
+    subgroups: bool,
+    advanced: bool,
+    sun: bool,
+    samples: u32,
+    rows: u32,
+) -> String {
     let surfaces = crate::multisample::cut_out_shader(SHADER, samples);
-    whole_shader(&surfaces, subgroups, advanced, rows)
+    whole_shader(&surfaces, subgroups, advanced, sun, rows)
 }
 
-fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool, rows: u32) -> String {
+fn whole_shader(surfaces: &str, subgroups: bool, advanced: bool, sun: bool, rows: u32) -> String {
     let mut all = crate::passes::wgsl_for(advanced, surfaces) + &fio_app::mesh_table::wgsl();
     if advanced {
         all += crate::hd_material_gpu::WGSL;
         all += crate::passes::atmosphere::CLOUD_WGSL;
         all += crate::passes::atmosphere::CLOUD_SHADE_WGSL;
     }
+    if advanced || sun {
+        all += SUN_WGSL;
+        all += SUN_REACHES_WGSL;
+    }
+    all += match (advanced, sun) {
+        (false, true) => CLASSIC_SUN_WGSL,
+        (true, _) => NO_CLASSIC_SUN_WGSL,
+        (false, false) => NO_SUN_WGSL,
+    };
     let all = all
         .replace("LIGHT_ROWS_768", &(768 * rows).to_string())
         .replace("LIGHT_ROWS_N", &rows.to_string());
@@ -1785,6 +1843,8 @@ pub struct Gfx {
     /// them are Lights' and LightVolumes' (a bit each).
     light_rows: Vec<f32>,
     lamps: Vec<bool>,
+    /// What Classic has of the card.
+    card: fio_app::card::Classic,
     /// Rows of 128 lights the shaders take on this card ([`light_rows`]).
     lights_taken: u32,
     /// How much graphics memory is in use.
@@ -2270,6 +2330,7 @@ fn light_bind_group(
     frame: [&wgpu::TextureView; 2],
     frame_samp: &wgpu::Sampler,
     env: Option<&crate::hd_env::HdEnv>,
+    sun: bool,
     cookies: &crate::cookies::Cookies,
 ) -> wgpu::BindGroup {
     let [s2, s3, s4] = shadows.bind_entries();
@@ -2308,8 +2369,14 @@ fn light_bind_group(
             resource: wgpu::BindingResource::TextureView(&cookies.view),
         },
     ];
-    if let (Some(env), Some(sun)) = (env, &shadows.sun) {
-        // Advanced's environment (hd_env.rs) and sun shadow map.
+    if sun || env.is_some() {
+        entries.push(wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::TextureView(shadows.sun_view()),
+        });
+    }
+    if let Some(env) = env {
+        // Advanced's environment (hd_env.rs).
         let mut own = |binding, view| {
             entries.push(wgpu::BindGroupEntry {
                 binding,
@@ -2318,7 +2385,6 @@ fn light_bind_group(
         };
         own(10, &env.vol_view);
         own(11, env.reflections());
-        own(13, &sun.view);
         own(15, &env.clouds);
         own(16, &env.bounce_view);
     }
@@ -2330,8 +2396,8 @@ fn light_bind_group(
 }
 
 /// The lights' group (group 2) as one renderer has it: Advanced's with its
-/// environment.
-fn light_layout(device: &wgpu::Device, hd: bool) -> wgpu::BindGroupLayout {
+/// environment, and with the `sun`'s map in both on a card with room for it.
+fn light_layout(device: &wgpu::Device, hd: bool, sun: bool) -> wgpu::BindGroupLayout {
     let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -2373,6 +2439,8 @@ fn light_layout(device: &wgpu::Device, hd: bool) -> wgpu::BindGroupLayout {
     entries.extend(crate::cookies::layout_entries());
     if hd {
         entries.extend(crate::hd_env::layout_entries());
+    }
+    if hd || sun {
         entries.push(crate::passes::sun_map::layout_entry());
     }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2400,10 +2468,11 @@ fn world_pipe(
     };
     // At more samples a pixel, by a shader of its own (multisample.rs).
     let (device, hd) = (wgpu::Device::clone(b.device), b.hd);
-    let (subgroups, rows) = (b.subgroups(), light_rows(&device));
+    let (subgroups, rows, sun) = (b.subgroups(), light_rows(&device), b.card.sun);
     let many = move |samples| {
         let label = Some("map, multisampled");
-        let source = wgpu::ShaderSource::Wgsl(shader_3d_many(subgroups, hd, samples, rows).into());
+        let source = shader_3d_many(subgroups, hd, sun, samples, rows);
+        let source = wgpu::ShaderSource::Wgsl(source.into());
         crate::later::Device::new(&device)
             .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
     };
@@ -2869,7 +2938,7 @@ impl Gfx {
             wgpu::BufferUsages::UNIFORM,
         );
         let card = fio_app::card::Classic::on(&device.limits());
-        let light_layout = light_layout(&device, false);
+        let light_layout = light_layout(&device, false, card.sun);
         let cluster_buf = buffer(&device, 64, wgpu::BufferUsages::STORAGE);
         let cookies = crate::cookies::Cookies::new(&device);
         let cull = Cull::new(&device);
@@ -2897,11 +2966,13 @@ impl Gfx {
             [&frame_stand_in.colour, &frame_stand_in.depth],
             &frame_stand_in.samp,
             None,
+            card.sun,
             &cookies,
         );
         let prelude = shader_3d(
             device.features().contains(wgpu::Features::SUBGROUP),
             false,
+            card.sun,
             lights_taken,
         );
         let shader = later.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -3086,6 +3157,7 @@ impl Gfx {
             fault: Self::fault_asked(),
             gui,
             hd_preset: Default::default(),
+            card,
             preset_asked: Default::default(),
             graphics: Default::default(),
             antialias: Default::default(),
@@ -3621,14 +3693,17 @@ impl Gfx {
             use crate::passes::ScenePass;
             fio_prof::scope!("shadow maps");
             let _stage = fio_prof::tally::within("shadow maps");
-            // Advanced's sun casts its shadow map (`_env_sun_shadows`).
+            // The sun casts its shadow map (`_env_sun_shadows`).
             // (Not one that has gone out: its night costs no map.)
-            let sun = self.look.sun.filter(|s| {
-                s.rgb.iter().any(|v| *v > 0.0)
-                    && self.renderer == fio_app::renderers::Renderer::Advanced
+            let sun = self.look.sun.filter(|_| {
+                self.own_sun(advanced)
                     && self.look.shadow_strength > 0.0
                     && self.hd_preset.shadow_size > 0
             });
+            if sun.is_some() && self.shadows.sun.is_none() {
+                let map = crate::passes::sun_map::SunMap::new(&self.later, q, &self.tex_layout);
+                self.shadows.sun_map(Some(map));
+            }
             let want = sun.map(|s| crate::passes::sun_map::SunWant {
                 dir: s.dir,
                 size: self.hd_preset.shadow_size,
@@ -3795,9 +3870,14 @@ impl Gfx {
     }
 
     /// Whether a view (`hd`: Advanced's) has a sun of its own that shines.
+    /// (Classic's never without its shadows: it would shine through roofs.)
     fn own_sun(&self, hd: bool) -> bool {
         let shines = |s: &fio_app::hd::Sun| s.rgb.iter().any(|v| *v > 0.0);
-        hd && self.look.sun.as_ref().is_some_and(shines)
+        let classic = self.card.sun
+            && self.look.classic_sun > 0.0
+            && self.shadows.enabled()
+            && self.hd_preset.shadow_size > 0;
+        (hd || classic) && self.look.sun.as_ref().is_some_and(shines)
     }
 
     /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
@@ -4827,6 +4907,21 @@ impl Gfx {
             u.resize(u.len() + crate::hd_env::U_FLOATS - clouds.len(), 0.0);
             u.extend(clouds);
         }
+        // Classic's own: its light in display units.
+        if !self.shows_hd() {
+            let at = u.len() - crate::hd_env::U_FLOATS + 7 * 4;
+            let sun = self.look.sun.filter(|_| self.own_sun(false));
+            let (rows, light) = match (&self.shadows.sun, sun) {
+                (Some(map), Some(sun)) => (
+                    map.rows(Some(sun), self.look.shadow_strength),
+                    fio_app::hd::classic_sun(&sun, self.look.classic_sun),
+                ),
+                _ => ([0.0; 28], [0.0; 3]),
+            };
+            u[at..at + 28].copy_from_slice(&rows);
+            u[at + 3] = f32::from(sun.is_some());
+            u[at + 4..at + 7].copy_from_slice(&light);
+        }
         let clear = if self.display == Display::Wireframe {
             wgpu::Color::BLACK
         } else if self.shows_hd() {
@@ -4970,8 +5065,9 @@ impl Gfx {
                 });
                 pass.set_pipeline(&sun.mesh_pipe);
                 pass.set_bind_group(0, &sun.bind, &[]);
+                let texel = sun.frame.map_or(0.0, |f| f.texel as f32);
                 for p in &self.passes {
-                    p.draw_sun_casters(&mut pass);
+                    p.draw_sun_casters(&mut pass, texel);
                 }
             }
         }
@@ -5244,6 +5340,7 @@ impl Gfx {
             [colour, depth],
             &self.frame_stand_in.samp,
             adv.map(|a| &a.env),
+            self.card.sun,
             &self.cookies,
         );
         t.frame_bind = Some((key, bind));
@@ -5264,6 +5361,7 @@ impl Gfx {
                 [&f.colour, &f.depth],
                 &f.samp,
                 env,
+                self.card.sun,
                 &self.cookies,
             )
         };

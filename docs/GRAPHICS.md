@@ -71,7 +71,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | Ambient occlusion | `ambient_occlusion` | - | yes | 12 taps | | row; map `hd_ao` | 2 half-size passes |
 | Bloom | `bloom` | - | yes | on | | row off; map `hd_bloom` | 9 small passes |
 | Sun shafts | `sun_shafts` | - | yes | on | | row off; the sun on screen | 1 half-size pass |
-| Sun shadows | `sun_shadows` | - | yes | on | | row off; map `hd_shadow_strength` | 16 MB; the casters once when one moves |
+| Sun shadows | `sun_shadows` | where the map's `hd_sun_classic` is above 0; off, no sun | yes | on | | row off; map `hd_shadow_strength` | 16 MB; the casters once when one moves |
 | Screen reflections | `screen_reflections` | water, wet decals | also floors | on | off | row off; console `reflections`, map command | a chain of small copies; steps a shiny pixel |
 | Reflection probes | `reflection_probes` | water | water, shiny things | on | on | row off; the map's probes | 0.5 MB each; six views, once |
 | Mirrors | `mirrors` | yes | yes | 8 at once | 2 | row; brush's own Fade Distance | the world once more, each |
@@ -90,7 +90,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | **In the file alone** | | | | | | | |
 | Lamps' own shadow sizes, at most | `shadow_map_limit` | yes | yes | with Shadow quality | | file | the largest is every lamp's layer size |
 | Shadow edges | `shadow_edges` | 20 taps | 9 taps | with Shadow quality | | file; softness: light's own `shadow_softness` | taps a pixel a lamp |
-| Sun shadow size | `sun_shadow_size` | - | yes | with Shadow quality | | file | 4 n x n bytes |
+| Sun shadow size | `sun_shadow_size` | yes | yes | with Shadow quality | | file | 4 n x n bytes |
 | Cloud shadows | `cloud_shadows` | - | yes | on | | file; map `hd_cloud_shadows` | 2 reads a sunlit pixel (*r*) |
 | Surface relief | `material_maps` | - | yes | on | | file; textures' own maps, else generated | as much again as twice the textures |
 | Texture sharpness | `lodbias` | - | yes | 0 | | file; `r_lodbias` (-16 to 16) | memory read |

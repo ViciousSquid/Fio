@@ -48,7 +48,7 @@ pub struct Row {
 }
 
 /// `hd_graphics.FIELDS`, as the sections show them.
-pub const ROWS: [Row; 28] = [
+pub const ROWS: [Row; 29] = [
     Row { key: "hd_sky", label: "Sky", step: 0.01, decimals: 2, when: When::Always, needs_sun: false, tip: "What lights an HD frame from above. Default: Panorama when the map has a sky image, otherwise None." },
     Row { key: "hd_sun", label: "Sun", step: 0.01, decimals: 2, when: When::Lit, needs_sun: false, tip: "A directional sun with a shadow map. On by default for a procedural sky, off for a panorama (which has no known sun)." },
     Row { key: "hd_sun_azimuth", label: "Azimuth", step: 1.0, decimals: 1, when: When::Lit, needs_sun: true, tip: "Compass bearing of the sun in degrees: 0 is +Z, 90 is +X." },
@@ -56,6 +56,7 @@ pub const ROWS: [Row; 28] = [
     Row { key: "hd_sun_color", label: "Colour", step: 0.01, decimals: 2, when: When::Lit, needs_sun: true, tip: "Colour of sunlight. Blank takes it from the atmosphere." },
     Row { key: "hd_sun_intensity", label: "Intensity", step: 0.1, decimals: 1, when: When::Lit, needs_sun: true, tip: "" },
     Row { key: "hd_shadow_strength", label: "Shadow strength", step: 0.05, decimals: 2, when: When::Lit, needs_sun: true, tip: "" },
+    Row { key: "hd_sun_classic", label: "Sun in Classic", step: 0.1, decimals: 2, when: When::Lit, needs_sun: true, tip: "How bright this sun is in Classic. 0: Classic has no sun, and a big lamp with Follows the sun stands in for it. 1: as bright as a lamp of Intensity 1 close by; those lamps are then out, as in Advanced. For example: 1.2 for an office with sunlight through its windows. With shadows off, or on a card with too little room, the lamps shine instead." },
     Row { key: "hd_turbidity", label: "Turbidity", step: 0.1, decimals: 1, when: When::Procedural, needs_sun: false, tip: "" },
     Row { key: "hd_rayleigh", label: "Rayleigh", step: 0.05, decimals: 2, when: When::Procedural, needs_sun: false, tip: "" },
     Row { key: "hd_mie", label: "Mie", step: 0.001, decimals: 3, when: When::Procedural, needs_sun: false, tip: "" },

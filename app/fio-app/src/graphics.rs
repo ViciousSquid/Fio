@@ -328,8 +328,8 @@ rows! {
     SunShadows {
         label: "Sun shadows",
         key: "sun_shadows",
-        in_classic: false,
-        tip: "The shadows the sun casts, where the map has a sun. Its picture (16 MB) is drawn again when something in it moves.",
+        tip: "The shadows the sun casts, where the map has a sun. Its picture (16 MB) is drawn again when something in it moves.\n\
+              Classic has a sun where the Player Start's Sun in Classic says so. Off, lamps that follow the sun shine there instead.",
     }
     ScreenReflections {
         label: "Screen reflections",
@@ -492,7 +492,6 @@ rows! {
             to("4096", "4096", 4096.0),
         ],
         with_shadows: Some([1024.0, 1024.0, 2048.0, 4096.0]),
-        in_classic: false,
         tip: "The size of the sun's shadow picture. 2048 takes 16 MB, 4096 takes 64 MB.",
     }
     CloudShadows {

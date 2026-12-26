@@ -458,7 +458,7 @@ impl Build<'_> {
         let (subgroups, hd) = (self.subgroups(), self.hd);
         let rows = crate::gfx::light_rows(&device);
         move |_| {
-            let prelude = crate::gfx::shader_3d(subgroups, hd, rows);
+            let prelude = crate::gfx::shader_3d(subgroups, hd, true, rows);
             let wgsl = format!("{prelude}\n{}", wgsl_for(hd, &wgsl()));
             crate::later::Device::new(&device).create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -679,7 +679,7 @@ pub trait ScenePass: Send {
     /// sun's shadow, vertex buffer 0 a model's vertices
     /// (`model_obj::ModelVertex`), 1 its instances (`models::ModelInstance`);
     /// the pipeline and group 0 are bound. Nothing, the default.
-    fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>) {}
+    fn draw_sun_casters(&self, _pass: &mut wgpu::RenderPass<'_>, _texel: f32) {}
 
     /// How many objects `draw_sun_casters` draws.
     fn sun_casters(&self) -> usize {

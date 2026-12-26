@@ -1,4 +1,4 @@
-//! Advanced's sun shadow map (HD_High `_env_sun_shadows`,
+//! The sun's shadow map, Advanced's and Classic's own sun's (HD_High `_env_sun_shadows`,
 //! `_env_draw_shadow_map`): one orthographic depth map of every caster
 //! seen from the sun, read by `fioSunShadow` (`sun_shadow` in gfx.rs, a
 //! 5x5 tent in nine compared bilinear taps).
@@ -118,6 +118,11 @@ fn depth_tex(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureV
     });
     let view = tex.create_view(&Default::default());
     (tex, view)
+}
+
+/// What a shader reads where there is no map.
+pub fn stand_in(device: &wgpu::Device) -> wgpu::TextureView {
+    depth_tex(device, 1).1
 }
 
 /// How deep what need not be closed is drawn: both its sides are, pushed
