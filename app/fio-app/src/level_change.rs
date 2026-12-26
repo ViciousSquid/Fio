@@ -89,7 +89,7 @@ impl App {
     /// `_load_level` from Play: the level is read before the open one is
     /// touched, so one that cannot be gone to (no such file, not a map, no
     /// PlayerStart `spawn`) leaves Play where it is. The player keeps their
-    /// weapons and the LogicStates their stores, and unsaved edits are kept in the autosave file (Play is no
+    /// weapons and what is in their hands, and the LogicStates their stores, and unsaved edits are kept in the autosave file (Play is no
     /// moment to ask). `from_game`: a map asked, not the user, who may open
     /// a level nobody can start in. Returns whether it is open now, or
     /// being read.
@@ -133,6 +133,8 @@ impl App {
         let (game, carry, data) = (self.game_home(), self.game_leaves(), self.game_code.data.take());
         // Everyone goes along, armed as they are.
         let loadouts: Vec<_> = self.session.iter().flat_map(|s| s.players.iter().map(|p| p.arms.loadout())).collect();
+        // What they hold is in their hands there too.
+        let in_hands: Vec<_> = self.session.iter().flat_map(|s| s.in_hands(&self.ed.world)).collect();
         // And the LogicStates' stores, whatever Stop does with the world.
         let stores = self.session.as_ref().map(|s| s.kept_stores(&self.ed.world).to_next_world());
         let view = self.view_hold.take();
@@ -176,6 +178,11 @@ impl App {
             if let Some(s) = self.session.as_mut() {
                 for (p, l) in s.players.iter_mut().zip(loadouts) {
                     p.arms.restore_loadout(l);
+                }
+                for (place, had) in in_hands.into_iter().enumerate() {
+                    if let Some(Err(e)) = had.map(|had| s.puts_in_hand(&mut self.ed.world, place, had)) {
+                        self.ui.console.log("Warning", format!("What was held stayed behind: {e}"));
+                    }
                 }
             }
         }

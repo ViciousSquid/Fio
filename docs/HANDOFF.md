@@ -246,7 +246,7 @@ fails under platform-libm by design.
   version 4 and reads 4 and later (`asset_archive::{MARK, readable}`), the shipped archives
   included. `tools/pack_assets.py` (Python, not to be changed) writes none: after
   it, `echo "fiopak 4" | zip -z assets/NAME.fiopak`
-  (`every_pack_fio_ships_is_version_4` tells if forgotten).
+  (`every_pack_fio_ships_is_of_its_version` tells if forgotten).
   **A package holds nothing Fio ships with** (owner): `fio-format/shipped.txt`
   lists it; after changing anything in `assets/`, `FIO_WRITE_SHIPPED=1 cargo
   test -p fio-format --test shipped`. Once 4.0 is out never change or remove a

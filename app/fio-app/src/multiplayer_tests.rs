@@ -420,6 +420,47 @@ fn it_plays_from_the_packages_folder() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The pause menu has a slot of its own for it, before the three of
+/// everything else.
+#[test]
+fn a_match_is_saved_in_a_slot_of_its_own() {
+    use fio_app::pause_menu::{Act, PageKind, PauseMenu};
+    let _one = one_package();
+    let dir = folder("multiplayer-slot");
+    let mut a = package(&dir, "courtyard", &[]);
+    run(&mut a, 10);
+    press(&mut a, "Host");
+    press(&mut a, "Next");
+    press(&mut a, "Play");
+    run(&mut a, 60);
+    let slots = |a: &App, save| -> Vec<(String, bool)> {
+        let page = a.slots_page(save);
+        let rows = page.items.iter().map(|i| (i.label.clone(), i.enabled));
+        rows.collect()
+    };
+    let mut rows = vec![("Multiplayer    Empty".to_string(), true)];
+    rows.extend((1..=3).map(|n| (format!("Slot {n}    Empty"), true)));
+    assert_eq!(slots(&a, true), rows);
+    assert!(slots(&a, false).iter().all(|(_, on)| !on));
+    a.pause = Some(PauseMenu::new(a.slots_page(true)));
+    a.pause_act(Act::Open(PageKind::Save));
+    a.pause_act(Act::SaveSlot(0));
+    a.poll_saves(true);
+    assert_eq!(a.pause.take().unwrap().notice, "Saved to Multiplayer");
+    let saves = fio_app::user_paths::saves_dir(&a.root);
+    assert!(saves.join("slot-Multiplayer.fiosave").is_file());
+    let now = slots(&a, false);
+    assert!(now[0].1 && now[0].0.starts_with("Multiplayer    ") && now[0].0.contains(':'));
+    assert!(now[1..].iter().all(|(_, on)| !on));
+    let was = everything(&mut a);
+    run(&mut a, 3 * SECOND);
+    assert_ne!(everything(&mut a), was);
+    a.run_slot(0, false);
+    a.poll_saves(true);
+    assert_eq!(everything(&mut a), was);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The menu's row of that title: `Row3`.
 fn row_at(a: &mut App, title: &str) -> Option<String> {
     let mut rows = (1..=9).map(|n| format!("Row{n}"));

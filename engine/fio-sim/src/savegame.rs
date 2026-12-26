@@ -135,7 +135,7 @@ const FLAGS: [&str; 2] = ["hidden", "disabled"];
 
 /// Keys only the session or (in Python's saves) the streaming owns: never
 /// taken from a save. The [`FLAGS`] go by what they say.
-fn session_key(key: &str) -> bool {
+pub(crate) fn session_key(key: &str) -> bool {
     key == "_io_connections" || FLAGS.contains(&key) || is_streaming_key(key)
 }
 
@@ -1607,7 +1607,7 @@ impl PlaySession {
 /// One thing's properties as a whole record says (`complete=True`). Only
 /// what differs is written, so a thing the save does not change costs a
 /// comparison.
-fn overlay_thing(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) {
+pub(crate) fn overlay_thing(world: &mut World, log: &mut WriteLog, h: Handle, saved: &Map) {
     let Some(r) = world.things.row(h) else { return };
     let live = &world.things.props[r];
     let saved = &*plain(saved);

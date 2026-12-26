@@ -1558,12 +1558,20 @@ impl Pickups {
             return;
         };
         cx.parts.players.hud.hints_done |= Hint::PickUp as u8;
-        cx.parts.players.hands.held = Some(best);
+        self.takes(cx, best);
+        if let ObjectRef::Thing(h) = best {
+            cx.fire(h, "OnCarried");
+        }
+    }
+
+    /// The acting player has `o` in their hands from now on.
+    pub(crate) fn takes(&mut self, cx: &mut Cx<'_>, o: ObjectRef) {
+        cx.parts.players.hands.held = Some(o);
         let yaw = cx.parts.players.body.angle;
         cx.parts.players.hands.held_stuck = 0.0;
         cx.parts.players.hands.jammed = false;
         cx.parts.players.hands.hold_yaw = None;
-        let ObjectRef::Thing(h) = best else {
+        let ObjectRef::Thing(h) = o else {
             // A physics brush is a body held as one, taken in the first
             // `_carry`; it has no facing, no carried turn and no I/O.
             return;
@@ -1571,7 +1579,7 @@ impl Pickups {
         // The billboard's facing is locked at pickup.
         self.set_fixed_yaw(h, Some(yaw));
         self.falling.retain(|f| f.0 != h);
-        let holds = Self::holds(cx, best, cx.props(h).expect("candidate"));
+        let holds = Self::holds(cx, o, cx.props(h).expect("candidate"));
         if !holds {
             // Before its turn is remembered: taking a body over may turn
             // it (a barrel on its side is stood up in the hands). A body
@@ -1586,7 +1594,6 @@ impl Pickups {
                 _ => vec![Value::Float(0.0); 3],
             },
         });
-        cx.fire(h, "OnCarried");
     }
 
     /// `_carry(eye, forward, use_pressed, delta)`.

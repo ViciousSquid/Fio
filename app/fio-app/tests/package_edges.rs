@@ -139,7 +139,7 @@ fn an_asset_pack_of_an_older_version_is_not_used() {
 }
 
 #[test]
-fn every_pack_fio_ships_is_version_4() {
+fn every_pack_fio_ships_is_of_its_version() {
     let folder = |name| std::fs::read_dir(repo().join(name)).unwrap().flatten();
     // The extensions, played from there, and the packs of assets.
     let extensions: Vec<_> = folder("packages").map(|e| e.file_name()).collect();
@@ -148,16 +148,20 @@ fn every_pack_fio_ships_is_version_4() {
         "{extensions:?}"
     );
     let mut n = 0;
-    for e in folder("assets")
-        .chain(folder("packages"))
-        .filter(|e| e.path().extension().is_some_and(|x| x == "fiopak"))
-    {
-        let mut zip = ZipArchive::new(std::io::BufReader::new(
-            std::fs::File::open(e.path()).unwrap(),
-        ))
-        .unwrap();
-        assert_eq!(asset_archive::readable(&mut zip), Ok(4), "{:?}", e.path());
-        n += 1;
+    // (5: with code of its own, or it is a 4 as an asset pack is.)
+    for (dir, version) in [("assets", 4), ("packages", 5)] {
+        let packs = folder(dir).filter(|e| e.path().extension().is_some_and(|x| x == "fiopak"));
+        for e in packs {
+            let file = std::fs::File::open(e.path()).unwrap();
+            let mut zip = ZipArchive::new(std::io::BufReader::new(file)).unwrap();
+            assert_eq!(
+                asset_archive::readable(&mut zip),
+                Ok(version),
+                "{:?}",
+                e.path()
+            );
+            n += 1;
+        }
     }
     assert!(n >= 10);
 }

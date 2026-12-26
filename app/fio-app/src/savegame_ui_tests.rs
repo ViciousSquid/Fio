@@ -318,6 +318,8 @@ fn the_pause_menus_slots() {
         a.pause.as_ref().unwrap().page().items.iter().map(|i| (i.label.clone(), i.enabled)).collect()
     };
     assert_eq!(rows(&a)[1], ("Slot 2    Empty".to_string(), false));
+    // (Three and Back: Multiplayer's own is only there while that is played.)
+    assert_eq!(rows(&a).len(), 4);
     a.pause.as_mut().unwrap().back();
     a.pause_act(Act::Open(PageKind::Save));
     a.pause.as_mut().unwrap().select(1);

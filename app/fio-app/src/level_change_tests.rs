@@ -4,6 +4,7 @@ use crate::level_change::To;
 use crate::{headless_app, App};
 use fio_app::procedural::Params;
 use fio_editor::Editor;
+use fio_json::Value;
 use fio_sim::io_host::LevelChange;
 use std::path::PathBuf;
 
@@ -212,7 +213,7 @@ fn a_save_made_in_the_second_world_has_the_stores_it_has() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// As Python: the weapons and the stores go along, and nothing else does.
+/// The weapons, the stores and what is held go along, and nothing else does.
 #[test]
 fn health_keys_and_cheats_stay_behind() {
     let (mut a, dir) = app("fresh");
@@ -225,4 +226,121 @@ fn health_keys_and_cheats_stay_behind() {
     let v = &p.vitals;
     assert_eq!((v.health, v.armor, v.buddha_mode, v.notarget, p.keys.len()), (100.0, 0.0, false, false, 0));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `n` ticks of Play, the use key down in the first (`take`).
+fn ticks(a: &mut App, n: usize, take: bool) {
+    let s = a.session.as_mut().expect("in Play");
+    for i in 0..n {
+        let input = fio_sim::input::TickInput { use_key: take && i == 0, ..Default::default() };
+        s.step(&mut a.ed.world, &input);
+    }
+}
+
+/// The Props of that UUID: where each is from the player's eye, as far
+/// ahead, aside and up; the way it faces from there; its damage; and what it
+/// is called.
+fn props_of(a: &App, id: &str) -> Vec<([f64; 3], f64, i64, String)> {
+    let (t, p) = (&a.ed.world.things, &a.session.as_ref().unwrap().players.body);
+    let own = |r: &usize| t.props[*r].get("id").and_then(Value::as_str) == Some(id);
+    let of = |r: usize| {
+        let d = [t.pos[r].x - f64::from(p.pos[0]), t.pos[r].y - f64::from(p.pos[1]), t.pos[r].z - f64::from(p.pos[2])];
+        let (s, c) = p.angle.sin_cos();
+        let yaw = t.props[r].get("rotation").and_then(Value::as_vec3).unwrap()[1];
+        (
+            [d[0] * s + d[2] * c, d[0] * c - d[2] * s, d[1]].map(f64::round),
+            (yaw - p.angle.to_degrees()).rem_euclid(360.0).round(),
+            t.props[r].get("worn").and_then(Value::as_i64).unwrap_or(0),
+            t.props[r].get("name").and_then(Value::as_str).unwrap().into(),
+        )
+    };
+    (0..t.len()).filter(own).map(of).collect()
+}
+
+/// The owner: "if i am holding a prop and i change map, i should still be
+/// holding the same object with the same uuid".
+#[test]
+fn what_is_held_goes_along() {
+    const ID: &str = "0b5a6b0e-5d0e-4c0a-9a53-0c1d2e3f4a5b";
+    for physics in [false, true] {
+        let (mut a, dir) = app(&format!("held-{physics}"));
+        let start = |name: &str, at: [i32; 3], angle: i32| {
+            format!(r#"{{"type": "playerstart", "pos": {at:?}, "properties": {{"name": "{name}", "id": "{name}", "angle": {angle}}}}}"#)
+        };
+        let floor = r#"{"id": "floor", "name": "floor", "pos": [0, -32, 0], "size": [4096, 64, 4096]}"#;
+        let write = |map: &str, start: String, more: &str| {
+            let text = format!(r#"{{"brushes": [{floor}], "things": [{start}{more}]}}"#);
+            std::fs::write(dir.join(format!("maps/{map}.json")), text).unwrap();
+        };
+        let carried = format!(
+            r#", {{"type": "prop_physics", "pos": [0, 60, -90], "properties": {{"type": "prop_physics", "name": "Box", "id": "{ID}",
+            "render_mode": "model", "model_path": "none.obj", "collision_size": [16, 16, 16], "rotation": [0, 30, 0],
+            "physics_enabled": {physics}, "gravity": true, "carry_enabled": true}}}}"#
+        );
+        write("first", start("a", [0, 40, 0], 180), &carried);
+        write("next", start("b", [500, 40, 300], 90), "");
+        a.change_level(To::Read(a.find_map("maps/first.json")), "", false);
+        a.toggle_play();
+        ticks(&mut a, 2, false);
+        let turn = (0..8).find(|_| {
+            ticks(&mut a, 1, true);
+            let held = a.session.as_ref().unwrap().players.hands.held_thing().is_some();
+            if !held {
+                a.session.as_mut().unwrap().players.body.angle += std::f64::consts::FRAC_PI_4;
+                ticks(&mut a, 1, false);
+            }
+            held
+        });
+        assert!(turn.is_some(), "it is in the hands");
+        ticks(&mut a, 90, false);
+        let h = a.session.as_ref().unwrap().players.hands.held_thing().unwrap();
+        a.ed.world.set_thing_property(h, "worn", Value::Int(7));
+        let had = props_of(&a, ID);
+        assert_eq!((had.len(), had[0].2, &*had[0].3), (1, 7, "Box"), "{had:?}");
+
+        let same = |a: &mut App, wait: usize| {
+            ticks(a, wait, false);
+            let now = props_of(a, ID);
+            assert_eq!(now.len(), 1, "{now:?}");
+            let far = (0..3).map(|k| (now[0].0[k] - had[0].0[k]).abs()).fold(0.0, f64::max);
+            let turned = (now[0].1 - had[0].1 + 180.0).rem_euclid(360.0) - 180.0;
+            // (Players come down onto the floor in the first ticks.)
+            let near = if wait < 10 { 12.0 } else { 3.0 };
+            assert!(far <= near && turned.abs() <= 3.0, "{physics}, {wait}: {had:?}, {now:?}");
+            assert_eq!((now[0].2, &*now[0].3), (7, "Box"));
+            let s = a.session.as_ref().unwrap();
+            let row = a.ed.world.things.row(s.players.hands.held_thing().expect("held")).unwrap();
+            assert_eq!(a.ed.world.things.props[row].get("id").and_then(Value::as_str), Some(ID));
+        };
+        a.follow_level_change(to("next", ""));
+        same(&mut a, 1);
+        same(&mut a, 90);
+        // Back where it is from there is no second one.
+        a.follow_level_change(to("first", ""));
+        same(&mut a, 90);
+        a.follow_level_change(to("next", ""));
+        same(&mut a, 2);
+        // It is put down like any other, and a save has it.
+        ticks(&mut a, 1, true);
+        ticks(&mut a, 120, false);
+        assert!(a.session.as_ref().unwrap().players.hands.held.is_none());
+        let lies = props_of(&a, ID);
+        assert!(lies.len() == 1 && lies[0].0[2] < had[0].0[2], "{lies:?}");
+        a.console_submit("save box");
+        a.poll_saves(true);
+        a.console_submit("load box");
+        a.poll_saves(true);
+        assert_eq!(props_of(&a, ID), lies);
+        // The map has none of it.
+        a.toggle_play();
+        assert!(!a.ed.is_modified());
+        let ids = |a: &App| a.ed.world.things.props.iter().filter(|p| p.get("id").and_then(Value::as_str) == Some(ID)).count();
+        assert_eq!(ids(&a), 0);
+        // Nor has the one it is from changed.
+        assert!(a.change_level(To::Read(a.find_map("maps/first.json")), "", false));
+        assert_eq!(ids(&a), 1);
+        let r = a.ed.world.things.props.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(ID)).unwrap();
+        assert_eq!(a.ed.world.things.pos[r].to_array(), [0.0, 60.0, -90.0]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

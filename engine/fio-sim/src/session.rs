@@ -1414,6 +1414,19 @@ impl PlaySession {
         true
     }
 
+    /// The acting player has Prop `h` in their hands.
+    pub(crate) fn takes_in_hand(&mut self, world: &mut World, h: Handle) {
+        let mut cx = crate::pickups::Cx {
+            parts: parts!(self, world),
+            gameplay: &mut self.gameplay,
+            grid: &self.grid,
+            kill_height: self.kill_height,
+            physics: &mut self.props,
+            portals: None,
+        };
+        self.pickups.takes(&mut cx, fio_world::ObjectRef::Thing(h));
+    }
+
     /// The acting player puts down what they hold.
     fn let_go(&mut self, world: &mut World) {
         let mut cx = crate::pickups::Cx {
@@ -3078,8 +3091,14 @@ impl PlaySession {
 
     /// A thing for this session alone (Python's `add_session_thing`), with a
     /// body if it is a physics model.
-    fn add_session_body(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
+    pub(crate) fn add_session_body(&mut self, world: &mut World, rec: &fio_json::Map) -> Handle {
         let h = self.add_session_record(world, rec);
+        self.embodies(world, h);
+        h
+    }
+
+    /// `h` has a body from now on, if it is a physics model.
+    pub(crate) fn embodies(&mut self, world: &mut World, h: Handle) {
         if !world.physics_off {
             let mut parts = parts!(self, world);
             crate::explosions::BlastPush::sync_bodies(
@@ -3091,7 +3110,6 @@ impl PlaySession {
                 &[],
             );
         }
-        h
     }
 
     /// Take away things added for this session ([`PlaySession::clone_thing`]),

@@ -40,6 +40,10 @@ const MAX_MAP_WAITING: usize = MAX_GAME_SAVES;
 const MAX_MAP_HELD: usize = 1024;
 /// The pause menu's slots (`MainWindow.SAVE_SLOTS`).
 const SAVE_SLOTS: u8 = 3;
+/// And one more while the first official extension is played, that is only
+/// its own (owner, 2026-12-26).
+const OWN_SLOT: u8 = 0;
+const HAS_OWN_SLOT: &str = "Multiplayer";
 
 /// Who asked: the console (or map logic), or a slot of the pause menu.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -396,6 +400,21 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// The save that is slot `n` of the pause menu.
+fn slot_file(n: u8) -> String {
+    match n {
+        OWN_SLOT => format!("slot-{HAS_OWN_SLOT}"),
+        n => format!("slot{n}"),
+    }
+}
+
+fn slot_title(n: u8) -> String {
+    match n {
+        OWN_SLOT => HAS_OWN_SLOT.into(),
+        n => format!("Slot {n}"),
+    }
+}
+
 fn has_ext(name: &str) -> bool {
     name.to_lowercase().ends_with(SAVE_EXT)
 }
@@ -665,7 +684,7 @@ impl App {
                     Err(e) => self.log("Error", e),
                 }
                 if let Origin::Slot(n) = origin {
-                    self.refresh_slots(if ok { format!("Saved to Slot {n}") } else { "Save failed (see the console)".into() });
+                    self.refresh_slots(if ok { format!("Saved to {}", slot_title(n)) } else { "Save failed (see the console)".into() });
                 }
             }
             Done::Read { path, serial, result } => {
@@ -823,13 +842,17 @@ impl App {
     pub(crate) fn slots_page(&self, save: bool) -> Page {
         use fio_app::pause_menu::Act;
         let dir = saves_dir(&self.root);
-        let items = (1..=SAVE_SLOTS)
+        let own = matches!(self.game(), Some(Game::Package(p)) if p.title.trim() == HAS_OWN_SLOT);
+        let items = own
+            .then_some(OWN_SLOT)
+            .into_iter()
+            .chain(1..=SAVE_SLOTS)
             .map(|n| {
-                let file = dir.join(format!("slot{n}{SAVE_EXT}"));
+                let file = dir.join(slot_file(n) + SAVE_EXT);
                 let when = std::fs::metadata(file).and_then(|m| m.modified()).ok();
                 let label = when.map_or("Empty".to_string(), |t| local_time::local(t).slot());
                 let act = if save { Act::SaveSlot(n) } else { Act::LoadSlot(n) };
-                Item::act(format!("Slot {n}    {label}"), act).enabled(save || when.is_some())
+                Item::act(format!("{}    {label}", slot_title(n)), act).enabled(save || when.is_some())
             })
             .collect();
         Page::new(if save { "Save Game" } else { "Load Game" }, items)
@@ -841,7 +864,7 @@ impl App {
         if self.saves.loading() {
             return;
         }
-        let name = format!("slot{n}");
+        let name = slot_file(n);
         let began = if save {
             self.cmd_save(&name, false, Origin::Slot(n))
         } else {
