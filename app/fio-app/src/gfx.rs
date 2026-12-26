@@ -96,10 +96,12 @@ struct Lights { l: array<vec4<f32>, LIGHT_ROWS_768> };
 // Point-light shadows (passes/shadows.rs): every map in one depth array,
 // six layers a shadow slot (layer slot * 6 + cube face), each map in the
 // corner of its layers. `shadow.slot_of`: each packed light's slot, -1 for
-// none; `shadow.face[s]`: the face's width in texels, that over a layer's,
-// the light's softness and bias (0: the default).
+// none, -2 for one that does not shine here (`is_stand_in`).
+// `shadow.face[s]`: the face's width in texels, that over a layer's,
+// the light's softness and bias (0: the default). `shadow.from[s]`: from
+// where the light is to where it was when the slot's map was drawn.
 // `shadow.edges.x`: 2 soft, 1 less soft, 0 hard (Settings > Advanced).
-struct Shadow { slot_of: array<vec4<i32>, 128>, face: array<vec4<f32>, 8>, edges: vec4<f32> };
+struct Shadow { slot_of: array<vec4<i32>, 128>, face: array<vec4<f32>, 9>, from_: array<vec4<f32>, 9>, edges: vec4<f32> };
 @group(2) @binding(2) var<uniform> shadow: Shadow;
 @group(2) @binding(3) var shadow_maps: texture_depth_2d_array;
 @group(2) @binding(4) var shadow_cmp: sampler_comparison;
@@ -354,6 +356,8 @@ fn cookie_lit(k: i32, lit: f32) -> f32 {
     return max(lit, fract(code) * 2.0);
 }
 fn shadow_slot(k: i32) -> i32 { return shadow.slot_of[k >> 2u][k & 3]; }
+// Light `k` stands in for the sun, and this view has Advanced's own.
+fn is_stand_in(k: i32) -> bool { return shadow_slot(k) < -1; }
 // `_shadowFilter`: (softness, bias), 0 standing for the defaults.
 fn shadow_filter(s: i32) -> vec2<f32> {
     let f = shadow.face[s];
@@ -395,8 +399,9 @@ fn shadow_spread(s: i32, current: f32, ndotl: f32) -> vec3<f32> {
     return vec3<f32>(disk, (disk + (texel + disk) * (1.0 + slope)) * f.y, texel);
 }
 // Classic (`shaders.SHADOW_GLSL`): 0 lit .. 1 shadowed, twenty nearest
-// taps of the cube over the disk. `to_light`: the light less the fragment.
-fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+// taps of the cube over the disk. `to_it`: the light less the fragment.
+fn point_shadow(s: i32, to_it: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+    let to_light = to_it + shadow.from_[s].xyz;
     let current = length(to_light);
     if (current >= far) { return 0.0; }
     let look = -to_light;
@@ -437,7 +442,8 @@ fn point_shadow(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
 }
 // Advanced (`hd_high/lighting.POINT_SHADOW_GLSL`): the same disk and bias
 // in nine bilinear comparisons, kept on the lookup's face.
-fn point_shadow_hd(s: i32, to_light: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+fn point_shadow_hd(s: i32, to_it: vec3<f32>, far: f32, ndotl: f32) -> f32 {
+    let to_light = to_it + shadow.from_[s].xyz;
     let current = length(to_light);
     if (current >= far) { return 0.0; }
     let spread = shadow_spread(s, current, ndotl);
@@ -927,6 +933,7 @@ fn shade_hd(i: VO) -> vec4<f32> {
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
+        if (is_stand_in(k)) { continue; }
         let a = lights.l[6 * k];
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];
@@ -1737,6 +1744,8 @@ pub struct Gfx {
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
     fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), usize)>,
+    /// Whether Advanced's own sun shone then ([`Gfx::own_sun`]).
+    own_sun_seen: bool,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
     /// The Spotlights' cells, kept from one light grid to the next.
     grid_memory: fio_app::lightgrid::Memory,
@@ -3144,6 +3153,7 @@ impl Gfx {
             shadow_bind_seen: 0,
             lights_seen: None,
             fx_lights_seen: None,
+            own_sun_seen: false,
             reach_seen: None,
             grid_memory: Default::default(),
             light_count: 0,
@@ -3443,10 +3453,16 @@ impl Gfx {
             ),
             rockets.len(),
         );
-        if self.lights_seen != Some(scene.lights_version) || self.fx_lights_seen != Some(fx_seen) {
+        let own_sun = self.own_sun(true);
+        let sun_changed = std::mem::replace(&mut self.own_sun_seen, own_sun) != own_sun;
+        if sun_changed
+            || self.lights_seen != Some(scene.lights_version)
+            || self.fx_lights_seen != Some(fx_seen)
+        {
             // A rocket's light is a lamp while it flies (Python's session
             // Light thing is a row of `light_slots`).
-            let lamps_moved = self.lights_seen != Some(scene.lights_version)
+            let lamps_moved = sun_changed
+                || self.lights_seen != Some(scene.lights_version)
                 || self.fx_lights_seen.map(|f| (f.1 .0, f.1 .1, f.2 .2, f.3))
                     != Some((fx_seen.1 .0, fx_seen.1 .1, fx_seen.2 .2, fx_seen.3));
             self.lights_seen = Some(scene.lights_version);
@@ -3489,9 +3505,14 @@ impl Gfx {
                 // Advanced's indoor exposure, from every lamp of the map
                 // (`_env_lamps`: the light table's slots, the Effects' kept
                 // while their number and reach stand) and its ambient. (Not
-                // by a portal's light, which comes and goes with the view.)
+                // by a portal's light, which comes and goes with the view,
+                // nor by a lamp that stands in for the sun beside the sun.)
                 let own = |r: &&[f32; 16]| !fio_app::portal_lights::is_portal(r);
-                let lamps = scene.lights.iter().map(|l| &l.row).filter(own).map(|r| {
+                let shines = |l: &&fio_app::light_table::Light| {
+                    !(own_sun && scene.sun_lamps.contains(&l.slot))
+                };
+                let lamps = scene.lights.iter().filter(shines).map(|l| &l.row);
+                let lamps = lamps.filter(own).map(|r| {
                     let c = [r[4], r[5], r[6]].map(|v| (v.max(0.0) as f64).powf(2.2));
                     (r[3] as f64, r[7] as f64, c)
                 });
@@ -3612,7 +3633,7 @@ impl Gfx {
                 dir: s.dir,
                 size: self.hd_preset.shadow_size,
             });
-            self.shadows.set_sun(want);
+            self.shadows.set_sun(want, self.playing);
             self.shadows.sync(&mut s);
         }
         // The Lights' cookie images, loaded as they first appear.
@@ -3773,6 +3794,12 @@ impl Gfx {
         }
     }
 
+    /// Whether a view (`hd`: Advanced's) has a sun of its own that shines.
+    fn own_sun(&self, hd: bool) -> bool {
+        let shines = |s: &fio_app::hd::Sun| s.rgb.iter().any(|v| *v > 0.0);
+        hd && self.look.sun.as_ref().is_some_and(shines)
+    }
+
     /// Whether the 3D view is Advanced's: its Wireframe, Solid Lit and
     /// Overlay are Classic's (`render_scene`: `environment and not look`).
     fn shows_hd(&self) -> bool {
@@ -3787,7 +3814,8 @@ impl Gfx {
             .as_ref()
             .map(|a| &a.env)
             .filter(|_| self.renderer == fio_app::renderers::Renderer::Advanced);
-        env.is_some_and(|e| e.easing() || e.pending || e.window_moved(self.last_cam))
+        self.shadows.pending()
+            || env.is_some_and(|e| e.easing() || e.pending || e.window_moved(self.last_cam))
     }
 
     /// The egui texture view target `slot` renders into, sized `w`x`h`
@@ -4171,6 +4199,10 @@ impl Gfx {
         let _stage = fio_prof::tally::within("draw");
         self.views_drawn_last = 0;
         let before = drawn::now();
+        let both = views.iter().any(|j| matches!(j, ViewJob::Second(_)));
+        if let Some(sun) = &mut self.shadows.sun {
+            sun.for_view(false, both);
+        }
         if let Some(ViewJob::D3(cam)) = views.iter().find(|j| matches!(j, ViewJob::D3(_))) {
             while let Some(i) = self.probes.next() {
                 self.take_probe(enc, i, cam);
@@ -4230,6 +4262,7 @@ impl Gfx {
                         // The sun's map frames this view (around it in a
                         // wide world) before the key and the rows read it.
                         if let Some(sun) = &mut self.shadows.sun {
+                            sun.for_view(slot == SECOND_SLOT, both);
                             sun.update_frame(cam.pos.map(f64::from));
                         }
                         self.shadows.key().hash(&mut h);
@@ -4882,6 +4915,7 @@ impl Gfx {
             let view = crate::passes::View {
                 display: self.display,
                 hd,
+                own_sun: self.own_sun(hd),
                 cam,
                 seen_from,
                 probe,
@@ -4942,8 +4976,8 @@ impl Gfx {
             }
         }
         // A new shadow array: the light group is made again.
-        let bind_version = self.shadows.bind_version
-            + (self.shadows.sun.as_ref().map_or(0, |s| s.bind_version) << 32);
+        let bind_version =
+            self.shadows.bind_version + (self.shadows.sun.as_ref().map_or(0, |s| s.bound()) << 32);
         if bind_version != self.shadow_bind_seen {
             self.shadow_bind_seen = bind_version;
             self.rebind_lights();
@@ -4999,6 +5033,7 @@ impl Gfx {
         let view = crate::passes::View {
             display: self.display,
             hd,
+            own_sun: self.own_sun(hd),
             cam,
             seen_from,
             probe,

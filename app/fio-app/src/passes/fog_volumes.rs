@@ -38,8 +38,9 @@ const NOISE_SIDE: u32 = 32;
 const LIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// What a volume's lamps were baked from: the scene's light versions, the
-/// baked window of the volume (its bits).
-type LitKey = ((u64, u64, u64, [u64; 2]), [u32; 6]);
+/// baked window of the volume (its bits), and whether for a view with a sun
+/// of its own.
+type LitKey = ((u64, u64, u64, [u64; 2]), [u32; 6], bool);
 
 /// A volumetric volume's baked lamps.
 struct Lit {
@@ -549,6 +550,7 @@ impl ScenePass for FogVolumes {
             let key = (
                 self.lights_seen,
                 [l[0], l[1], l[2], s[0], s[1], s[2]].map(f32::to_bits),
+                view.own_sun,
             );
             if lit.key == Some(key) {
                 continue;
@@ -833,6 +835,7 @@ struct BakeOut {{ @location(0) light: vec4<f32>, @location(1) dir: vec4<f32> }};
       while (b != 0u) {{
         let k = i32(word * 32u + firstTrailingBit(b));
         b = b & (b - 1u);
+        if (is_stand_in(k)) {{ continue; }}
         let a = lights.l[6 * k];
         let r = lights.l[6 * k + 1];
         // Light volumes light surfaces, not the fog.

@@ -48,6 +48,9 @@ use fio_world::change_log::ChangeLog;
 
 /// `shaders.MAX_SHADOW_LIGHTS`.
 pub const MAX_SHADOW_LIGHTS: usize = 8;
+/// Their slots, and one more, for the map a lamp that follows the sun is
+/// about to have (`passes/shadows.rs`).
+pub const SHADOW_SLOTS: usize = MAX_SHADOW_LIGHTS + 1;
 /// `ForwardRenderer.SHADOW_MAP_SIZE`: `[Renderer] shadow_map_size`'s default.
 pub const SHADOW_MAP_SIZE: u32 = 1024;
 /// The range a Light's own `shadow_map_size` is clamped to.
@@ -304,6 +307,8 @@ pub struct ShadowLight {
     /// no light, so its shadow is not looked up there and its map need hold
     /// nothing there ([`ShadowLight::lit`]).
     pub cone: Option<Cone>,
+    /// It stands in for a sky cycle's sun (`fio_sim::sky_cycle::FOLLOWS_SUN`).
+    pub follows: bool,
 }
 
 /// The plane everything stands before.
@@ -545,7 +550,7 @@ impl Picked {
 /// it is picked; a newly picked light takes the first free one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SlotOwners {
-    pub owner: [Option<u32>; MAX_SHADOW_LIGHTS],
+    pub owner: [Option<u32>; SHADOW_SLOTS],
 }
 
 impl SlotOwners {
@@ -553,7 +558,7 @@ impl SlotOwners {
     /// free or newly taken (their maps hold nothing of their light).
     pub fn assign(&mut self, keys: &[u32]) -> (Vec<(u32, usize)>, Vec<usize>) {
         let mut fresh = Vec::new();
-        for s in 0..MAX_SHADOW_LIGHTS {
+        for s in 0..SHADOW_SLOTS {
             if let Some(k) = self.owner[s] {
                 if !keys.contains(&k) {
                     self.owner[s] = None;
@@ -583,7 +588,7 @@ impl SlotOwners {
     }
 
     pub fn clear(&mut self) {
-        self.owner = [None; MAX_SHADOW_LIGHTS];
+        self.owner = [None; SHADOW_SLOTS];
     }
 }
 
@@ -1304,6 +1309,7 @@ mod tests {
             filter: [0.0; 3],
             plane: ALL_OF_IT,
             cone: None,
+            follows: false,
         }
     }
 
@@ -1767,6 +1773,7 @@ mod tests {
             filter: [0.0; 3],
             plane: ALL_OF_IT,
             cone: None,
+            follows: false,
         };
         let lamps: Vec<_> = (0..12).map(lamp).collect();
         let mut p = Picked::default();

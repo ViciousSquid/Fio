@@ -89,6 +89,16 @@ comes through", with strength, reach and inputs, in Classic and Advanced (`fio-a
 from one to the next in Play, and its shadows and its bounced light with it. A lamp that stands in for the sun goes along when
 "Follows the sun" is ticked on it ("Shines at" is the point it goes round). The sun's shadow map is drawn again each
 0.07 degrees, no oftener (`the_shadows_go_with_the_sun`).
+**Paid for by the picture (2026-12-26):** the sun's steps come by the game's time, so a slow frame, or a fast day, had the maps
+drawn again in most pictures. While a game is played a map now lasts at least 6 pictures (`SUN_PICTURES`), and once the sun
+stands it is drawn for where it stands. A lamp that follows the sun has its next map drawn beside the one it shows, 2 faces a
+picture, and changes over when it is whole; one wider than 2048 has no second map and is drawn in one go, also every 6 pictures
+at most. In split screen in a world over 18,000 units wide each player has a sun map of their own: one map for both was drawn
+twice in every picture, even under a sun that stood still. How the sun moves in the game is as it was, at any frame rate
+(tests in `advanced_tests.rs`).
+**One sun, not two (owner, 2026-12-26):** a lamp that follows the sun is Classic's sun, and Advanced added it to its own, with
+its shadow maps, and made the exposure darker for it. Where Advanced's sun shines, such a lamp is now out in it, has no maps
+and does not count for the exposure (`Gfx::own_sun`, `there_is_one_sun_not_two`); a map whose brightness was set with both needs the sun's Intensity (HD Sky) or the exposure looked at.
 
 **Shadow maps that fit (2026-12-25), Rust only:** all lamps' shadow maps are one texture, each as wide as the widest lamp
 asks for. Six lamps of 4096 at once are more than the 2 GB many drivers allow, and the 3D view then stayed black. Now the

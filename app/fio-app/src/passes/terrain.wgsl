@@ -553,6 +553,7 @@ fn layer_normal(slot: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<
       while (bits != 0u) {
         let k = i32(word * 32u + firstTrailingBit(bits));
         bits = bits & (bits - 1u);
+        if (is_stand_in(k)) { continue; }
         let la = lights.l[6 * k];
         let shape = lights.l[6 * k + 3];
         let fit = lights.l[6 * k + 4];

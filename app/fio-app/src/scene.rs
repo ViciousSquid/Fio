@@ -854,6 +854,9 @@ pub struct Scene {
     /// The Lights' cookie images (`light_cookies.intern_cookie`): id = the
     /// index + 1, written into a light's row (`cookie_code`). Only grows.
     pub cookies: Vec<String>,
+    /// The thing slots of the lit lamps that stand in for the sun, a sky
+    /// cycle's (`fio_sim::sky_cycle::FOLLOWS_SUN`).
+    pub sun_lamps: std::collections::BTreeSet<u32>,
     /// The Effects' rows, scorch decals and lights (`effects`): synced by
     /// [`Scene::sync_effects`].
     pub effects: crate::effects::Effects,
@@ -1054,6 +1057,7 @@ impl Scene {
             portal_lights: Default::default(),
             portals_in_view: Vec::new(),
             cookies: Vec::new(),
+            sun_lamps: Default::default(),
             effects: Default::default(),
             placed: Default::default(),
             registry: None,
@@ -2043,6 +2047,15 @@ impl Scene {
             if self.lights.set(s, l.map(|l| (l, sh, lamp))) {
                 self.lights_version += 1;
             }
+            let follows = |(row, _): (usize, _)| {
+                let own = world.things.props[row].get(fio_sim::sky_cycle::FOLLOWS_SUN);
+                own.is_some_and(Value::truthy)
+            };
+            let news = match l.and(live).is_some_and(follows) {
+                true => self.sun_lamps.insert(s),
+                false => self.sun_lamps.remove(&s),
+            };
+            self.lights_version += u64::from(news);
             let s = s as usize;
             // A PlayerStart changed, came or went: the map's look may have.
             let start = live.is_some_and(|(row, _)| &*world.things.kind[row] == "playerstart");

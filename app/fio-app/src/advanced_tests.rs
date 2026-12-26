@@ -560,6 +560,261 @@ fn the_shadows_go_with_the_sun() {
     assert!(right && share > 0.01, "the picture: {share}");
 }
 
+/// [`MAP`] with `edit` made to it, being played, for `renderer`.
+fn played(
+    tag: &str,
+    renderer: Renderer,
+    edit: impl Fn(&mut Vec<fio_json::Value>, &mut Vec<fio_json::Value>),
+) -> Option<crate::App> {
+    use fio_json::Value;
+    let dir = crate::console_tests::temp_root(tag);
+    std::fs::create_dir_all(&dir).unwrap();
+    let from = fio_sim::assets::default_project_root().join("maps/dLight_Test.json");
+    let mut map = fio_json::parse(&std::fs::read_to_string(from).unwrap()).unwrap();
+    let Value::Object(m) = &mut map else { panic!() };
+    let list = |k: &str| match m.get(k) {
+        Some(Value::Array(l)) => l.clone(),
+        _ => panic!("{k}"),
+    };
+    let (mut brushes, mut things) = (list("brushes"), list("things"));
+    edit(&mut brushes, &mut things);
+    m.insert("brushes", Value::Array(brushes));
+    m.insert("things", Value::Array(things));
+    let file = dir.join("map.json");
+    std::fs::write(&file, fio_json::dumps_compact(&map)).unwrap();
+    let mut a = app(tag, file.with_extension("").to_str().unwrap(), open(None)?);
+    let g = a.gfx.as_mut().unwrap();
+    g.hd_set.wait = true;
+    g.set_renderer(renderer);
+    if renderer == Renderer::Advanced {
+        g.finish_advanced(true);
+    }
+    a.renderer = renderer;
+    picture(&mut a);
+    a.toggle_play();
+    assert!(a.playing());
+    picture(&mut a);
+    Some(a)
+}
+
+/// One picture of `views`, as a frame of the app makes it.
+fn frame(a: &mut crate::App, views: &[ViewJob]) {
+    a.sync_scene();
+    let g = a.gfx.as_mut().unwrap();
+    for v in views {
+        g.view_texture(v.slot(), 96, 64);
+    }
+    g.bench_views(views);
+}
+
+/// However far the sun goes between two pictures of a game, its map is drawn
+/// again for one in so many of them; and once it stands, it is right.
+#[test]
+fn a_moving_sun_is_drawn_by_the_pictures() {
+    use crate::passes::sun_map::SUN_PICTURES;
+    let Some(mut a) = played("sun-pictures", Renderer::Advanced, |_, _| {}) else {
+        return;
+    };
+    let mut at = |azimuth: f64| {
+        sun_from(&mut a, azimuth);
+        let view = crate::frame_camera(&a.scene).0;
+        frame(&mut a, &[ViewJob::D3(view)]);
+        let g = a.gfx.as_ref().unwrap();
+        assert!(g.playing);
+        let sun = g.shadows.sun.as_ref().unwrap();
+        let dir = fio_app::hd::sun_direction(azimuth, 30.0);
+        (sun.version, sun.want().unwrap().dir == dir, sun.pending())
+    };
+    at(100.0);
+    let (mut last, _, _) = at(100.0);
+    let mut draws = 0;
+    for i in 1..=60 {
+        let (now, _, _) = at(100.0 + 0.4 * f64::from(i));
+        draws += u32::from(now != last);
+        last = now;
+    }
+    assert!(
+        (8..=60 / SUN_PICTURES + 1).contains(&draws),
+        "{draws} of 60"
+    );
+    // It stands: a picture more is asked for till the map is of there.
+    let waited = (0..20).take_while(|_| at(124.0).2).count();
+    assert!(waited < SUN_PICTURES as usize, "{waited}");
+    assert!(at(124.0).1, "where it stands");
+    let settled = at(124.0).0;
+    assert_eq!(at(124.0).0, settled);
+    // Put elsewhere, not gone there: at once.
+    at(124.4);
+    assert!(at(200.0).1);
+}
+
+/// In a world too wide for one map each of two views has its own, and a sun
+/// that stands has neither drawn again; one view alone has one map.
+#[test]
+fn two_views_of_a_wide_world_have_a_sun_map_each() {
+    let wide = |brushes: &mut Vec<fio_json::Value>, _: &mut Vec<fio_json::Value>| {
+        let mut far = brushes[6].clone();
+        let fio_json::Value::Object(m) = &mut far else {
+            panic!()
+        };
+        let at = [30000.0, 16.0, 0.0].map(fio_json::Value::Float);
+        m.insert("pos", fio_json::Value::Array(at.to_vec()));
+        m.insert("id", "a8699259-69df-4a29-9ab2-dac3703377d0".into());
+        brushes.push(far);
+    };
+    let Some(mut a) = played("sun-two-views", Renderer::Advanced, wide) else {
+        return;
+    };
+    sun_from(&mut a, 100.0);
+    let one = Camera {
+        pos: [0.0, 100.0, 0.0],
+        ..crate::frame_camera(&a.scene).0
+    };
+    let two = Camera {
+        pos: [30000.0, 300.0, 300.0],
+        ..one
+    };
+    let both = [ViewJob::D3(one), ViewJob::Second(two)];
+    let version = |a: &crate::App| {
+        a.gfx
+            .as_ref()
+            .unwrap()
+            .shadows
+            .sun
+            .as_ref()
+            .unwrap()
+            .version
+    };
+    for _ in 0..3 {
+        frame(&mut a, &both);
+    }
+    let was = version(&a);
+    for _ in 0..5 {
+        frame(&mut a, &both);
+    }
+    assert_eq!(version(&a), was, "drawn again for nothing");
+    // Each view is as it is with nobody beside it.
+    let shot = |a: &crate::App, slot| a.gfx.as_ref().unwrap().read_target(slot).unwrap().rgba;
+    let together = [shot(&a, 0), shot(&a, SECOND_SLOT)];
+    frame(&mut a, &[ViewJob::D3(one)]);
+    frame(&mut a, &[ViewJob::D3(one)]);
+    assert!(shot(&a, 0) == together[0], "the first player's");
+    let g = a.gfx.as_ref().unwrap();
+    assert!(g.shadows.sun.as_ref().unwrap().one_alone());
+    frame(&mut a, &both);
+    assert!(shot(&a, SECOND_SLOT) == together[1], "the second's");
+}
+
+/// A lamp that stands in for the sun has its next map drawn a few faces a
+/// picture beside the one it shows, and seldom; once it stands, its shadows
+/// are those of a lamp that was always there.
+#[test]
+fn a_suns_lamp_is_drawn_a_few_faces_a_picture() {
+    let lamp = |follows: bool| {
+        move |_: &mut Vec<fio_json::Value>, things: &mut Vec<fio_json::Value>| {
+            things.remove(0);
+            let text = format!(
+                r#"{{"type": "light", "pos": [-300, 200, 300], "properties": {{
+                "type": "light", "name": "Sun", "intensity": 2.0, "radius": 3000.0,
+                "state": "on", "casts_shadows": true, "follows_sun": {follows},
+                "id": "903958e5-f84a-47d1-b363-3ba597237e44"}}, "io_connections": []}}"#
+            );
+            things.push(fio_json::parse(&text).unwrap());
+        }
+    };
+    let run = |tag: &str, follows: bool| {
+        let mut a = played(tag, Renderer::Classic, lamp(follows))?;
+        let row = (0..a.ed.world.things.len()).find(|&r| {
+            let name = a.ed.world.things.props[r].get("name");
+            name.and_then(fio_json::Value::as_str) == Some("Sun")
+        });
+        let h = a.ed.world.things.handle(row.unwrap());
+        let view = Camera {
+            pos: [200.0, 200.0, 400.0],
+            ..crate::frame_camera(&a.scene).0
+        };
+        let mut faces = Vec::new();
+        for i in 0..90 {
+            // (It stands from the sixtieth on.)
+            let z = 300.0 - 4.0 * f64::from(i.min(60));
+            let to = fio_math::DVec3::new(-300.0, 200.0, z);
+            a.ed.world.set_thing_pos(h, to);
+            frame(&mut a, &[ViewJob::D3(view)]);
+            faces.push(a.gfx.as_ref().unwrap().shadows.faces_drawn_last);
+        }
+        let g = a.gfx.as_ref().unwrap();
+        assert!(!g.shadows.pending(), "up to date");
+        let shot = g.read_target(0).unwrap().rgba;
+        Some((faces, shot))
+    };
+    let Some((faces, shot)) = run("sun-lamp", true) else {
+        return;
+    };
+    let (_, other) = run("any-lamp", false).unwrap();
+    let moving = &faces[2..60];
+    println!("faces a picture: {faces:?}");
+    assert!(moving.iter().all(|n| *n <= 2), "{faces:?}");
+    let all: usize = moving.iter().sum();
+    assert!((30..=66).contains(&all), "{all}");
+    assert_eq!(faces[80..].iter().sum::<usize>(), 0, "{faces:?}");
+    let off = shot.iter().zip(&other).filter(|(a, b)| a != b).count();
+    assert_eq!(off, 0, "its shadows where it stands");
+}
+
+/// A lamp that stands in for the sun is out where Advanced has a sun of its
+/// own that shines, with its shadow maps; not in Classic, nor when that sun
+/// is out.
+#[test]
+fn there_is_one_sun_not_two() {
+    let lamp = |things: &mut Vec<fio_json::Value>, follows: bool| {
+        let text = format!(
+            r#"{{"type": "light", "pos": [-300, 200, 300], "properties": {{
+            "type": "light", "name": "Sun", "intensity": 2.0, "radius": 3000.0,
+            "state": "on", "casts_shadows": true, "follows_sun": {follows},
+            "id": "903958e5-f84a-47d1-b363-3ba597237e44"}}, "io_connections": []}}"#
+        );
+        things.push(fio_json::parse(&text).unwrap());
+    };
+    // (`None`: no such lamp.) The picture, and the lamps with a map.
+    let shot = |tag: &str, renderer, follows: Option<bool>, sun: f64| {
+        let with = |_: &mut Vec<fio_json::Value>, things: &mut Vec<fio_json::Value>| {
+            things.remove(0);
+            if let Some(f) = follows {
+                lamp(things, f);
+            }
+        };
+        let mut a = played(tag, renderer, with)?;
+        if renderer == Renderer::Advanced {
+            sun_from(&mut a, 100.0);
+            let look = &mut a.scene.look;
+            look.sun.as_mut().unwrap().rgb = [sun; 3];
+        }
+        let view = Camera {
+            pos: [200.0, 200.0, 400.0],
+            // (That view goes by all there is, the lamp too.)
+            yaw: 230f32.to_radians(),
+            pitch: -0.3,
+            ..crate::frame_camera(&a.scene).0
+        };
+        frame(&mut a, &[ViewJob::D3(view)]);
+        let g = a.gfx.as_ref().unwrap();
+        Some((g.read_target(0).unwrap().rgba, g.shadows.with_maps()))
+    };
+    let Some(none) = shot("one-sun-0", Renderer::Advanced, None, 3.0) else {
+        return;
+    };
+    let stands_in = shot("one-sun-1", Renderer::Advanced, Some(true), 3.0).unwrap();
+    assert!(stands_in == none && none.1 == 0, "one sun");
+    let any = shot("one-sun-2", Renderer::Advanced, Some(false), 3.0).unwrap();
+    assert!(any.0 != none.0 && any.1 == 1, "any other lamp shines");
+    let alone = shot("one-sun-3", Renderer::Advanced, Some(true), 0.0).unwrap();
+    let other = shot("one-sun-4", Renderer::Advanced, Some(false), 0.0).unwrap();
+    assert!(alone == other && alone.1 == 1, "no sun: the lamp");
+    let classic = shot("one-sun-5", Renderer::Classic, Some(true), 0.0).unwrap();
+    let other = shot("one-sun-6", Renderer::Classic, Some(false), 0.0).unwrap();
+    assert!(classic == other && classic.1 == 1, "Classic has no other");
+}
+
 /// What a sun that moves costs and how smoothly its shadows go: `SUN_MAP=...
 /// cargo test --release -p fio-app --bin fio-app a_moving_sun_timed --
 /// --ignored --nocapture`.

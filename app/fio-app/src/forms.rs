@@ -2105,7 +2105,7 @@ pub const MONSTER_AI: &[Field] = &[
     Field::Heading("Inventory"),
     Field::Pairs(&[
         Field::Check { key: "inventory_enabled", label: "Inventory", default: false, invert: false, tip: "It can carry things: weapons, keys, or anything you name.\nThe inputs GiveItem, TakeItem and CheckItem work on them." },
-        Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::When { cond: Cond::Isnt("monster_type", "flying", "human"), fields: &[Field::Check { key: "uses_weapons", label: "Weapons", default: false, invert: false, tip: "Picks up weapons it walks over, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more." }] }, Field::When { cond: Cond::Isnt("monster_type", "flying", "human"), fields: &[Field::When { cond: Cond::On("uses_weapons", false), fields: &[Field::Check { key: "careful_fire", label: "Careful with rockets", default: false, invert: false, tip: "It shoots with something else while a friend is where a rocket\nwould burst, or somebody is about to walk into its way." }] }] }, Field::Check { key: "takes_keys", label: "Collects keys", default: false, invert: false, tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key." }, Field::Check { key: "drops_items", label: "Drops items", default: false, invert: false, tip: "When it dies, its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body." }] },
+        Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Check { key: "uses_weapons", label: "Weapons", default: false, invert: false, tip: "Picks up weapons it touches, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more.\nA flying one with none uses its mouth, which costs no ammo." }, Field::When { cond: Cond::On("uses_weapons", false), fields: &[Field::Check { key: "careful_fire", label: "Careful with rockets", default: false, invert: false, tip: "It shoots with something else while a friend is where a rocket\nwould burst, or somebody is about to walk into its way." }] }, Field::Check { key: "takes_keys", label: "Collects keys", default: false, invert: false, tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key." }, Field::Check { key: "drops_items", label: "Drops items", default: false, invert: false, tip: "When it dies, its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body." }] },
     ]),
     Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Inventory] },
 ];
@@ -2639,7 +2639,7 @@ pub const LIGHT: &[Field] = &[
         label: "Follows the sun",
         default: false,
         invert: false,
-        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it.",
+        tip: "In a map whose sky cycle moves the sun, this light stands in\nfor it: it goes round the point below on the sun's side, as far\noff as it is placed, and faces it. Classic needs one, as it has\nno sun. Where the Player Start's own Sun shines in Advanced,\nthis light is out: else there would be two suns.",
     },
     Field::When {
         cond: Cond::On("follows_sun", false),

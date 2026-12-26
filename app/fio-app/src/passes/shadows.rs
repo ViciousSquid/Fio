@@ -26,7 +26,7 @@ use super::{LampCaster, ScenePass, Stage, Sync, View};
 use fio_app::drawn::{Begin as _, Draw as _};
 use fio_app::shadow_maps::{
     self as sm, CasterPool, Drawn, Picked, PictureCorner, ShadowLight, SlotOwners, Spans,
-    MAX_SHADOW_LIGHTS,
+    SHADOW_SLOTS,
 };
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -34,9 +34,9 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const FACE_STRIDE: u64 = 256;
 /// The shader's light count (`gfx::MAX_LIGHTS`): the slot of each.
 const PACKED: usize = 512;
-/// `Shadow` in the shader: 128 `vec4<i32>` of slots, 8 `vec4<f32>` of faces,
-/// one `vec4<f32>` of how the edges are read.
-const BLOCK_BYTES: usize = PACKED * 4 + MAX_SHADOW_LIGHTS * 16 + 16;
+/// `Shadow` in the shader: 128 `vec4<i32>` of slots, 9 `vec4<f32>` of faces,
+/// 9 of where their maps were drawn from, one `vec4<f32>` of how the edges are read.
+const BLOCK_BYTES: usize = PACKED * 4 + SHADOW_SLOTS * 32 + 16;
 /// Where the last is.
 const EDGES_AT: usize = BLOCK_BYTES - 16;
 
@@ -81,6 +81,10 @@ pub struct Shadows {
     /// The lit lights that cast shadows, in the light list's order.
     lights: Vec<ShadowLight>,
     lights_version: u64,
+    /// The lamps that stand in for the sun: their places in the packed list,
+    /// whether or not they cast shadows. A view with a sun of its own has
+    /// neither their light nor their maps ([`View::own_sun`]).
+    stand_ins: Vec<usize>,
     picked: Picked,
     #[cfg(debug_assertions)]
     checks: fio_app::light_table::Checks,
@@ -88,14 +92,27 @@ pub struct Shadows {
     version: u64,
     owners: SlotOwners,
     /// What each slot's map holds, and the pool's version it has followed.
-    drawn: [Option<(Drawn, u64)>; MAX_SHADOW_LIGHTS],
+    drawn: [Option<(Drawn, u64)>; SHADOW_SLOTS],
     /// The same of the models ([`Shapes`]).
-    shapes: [Shapes; MAX_SHADOW_LIGHTS],
+    shapes: [Shapes; SHADOW_SLOTS],
     /// What of each slot's map is still to be drawn again ([`Stale`]).
-    stale: [Stale; MAX_SHADOW_LIGHTS],
+    stale: [Stale; SHADOW_SLOTS],
     /// How much smaller than it asks a lamp's map is, by its key, for how
     /// far off the lamp's light ends ([`smaller`]).
     smaller: fio_world::fasthash::FastMap<u32, u8>,
+    /// The lamps that follow the sun, by key: where each stood when the map
+    /// it shows was drawn, and the picture its last was begun in.
+    held: fio_world::fasthash::FastMap<u32, (ShadowLight, u64)>,
+    /// The one whose next map is being drawn, a few faces a picture, in a
+    /// slot of its own ([`MAKING`]): it is shown when it is whole.
+    making: Option<ShadowLight>,
+    /// The pictures, counted; how many faces of `making` this one drew.
+    picture: u64,
+    made: usize,
+    /// A game is being played (else no lamp waits).
+    playing: bool,
+    /// Some lamp stands elsewhere than its map was drawn from.
+    turning: bool,
     array: wgpu::Texture,
     array_size: u32,
     array_slots: u32,
@@ -116,7 +133,7 @@ pub struct Shadows {
     pub eye: [f64; 3],
     /// What of each slot's map its lamp's cone falls on, for the lamp and
     /// the size it was worked out for (`ShadowLight::lit_rects`).
-    lit: [Option<(ShadowLight, u32, Option<[Option<Rect>; 6]>)>; MAX_SHADOW_LIGHTS],
+    lit: [Option<(ShadowLight, u32, Option<[Option<Rect>; 6]>)>; SHADOW_SLOTS],
     /// Where the player stands to what each portal of this picture shows
     /// (`portal_views::plan`), set with `eye`.
     pub through: Vec<[f64; 3]>,
@@ -367,7 +384,7 @@ impl Shadows {
         let face_buf = buffer(
             device,
             "shadow faces",
-            FACE_STRIDE * (MAX_SHADOW_LIGHTS as u64) * 6,
+            FACE_STRIDE * (SHADOW_SLOTS as u64) * 6,
             wgpu::BufferUsages::UNIFORM,
         );
         let face_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -420,6 +437,7 @@ impl Shadows {
             fx_seen: Vec::new(),
             lights: Vec::new(),
             lights_version: 0,
+            stand_ins: Vec::new(),
             picked: Picked::default(),
             #[cfg(debug_assertions)]
             checks: Default::default(),
@@ -429,6 +447,12 @@ impl Shadows {
             shapes: Default::default(),
             stale: Default::default(),
             smaller: Default::default(),
+            held: Default::default(),
+            making: None,
+            picture: 0,
+            made: 0,
+            playing: false,
+            turning: false,
             array,
             array_size: 1,
             array_slots: 1,
@@ -447,7 +471,7 @@ impl Shadows {
             bind_version: 0,
             eye: [0.0; 3],
             through: Vec::new(),
-            lit: [None; MAX_SHADOW_LIGHTS],
+            lit: [None; SHADOW_SLOTS],
             faces_drawn_last: 0,
             sun: None,
             most,
@@ -512,7 +536,7 @@ impl Shadows {
         self.bind_version += 1;
         if !self.enabled {
             if let Some(sun) = &mut self.sun {
-                sun.set_want(None);
+                sun.set_want(None, false);
                 sun.let_go();
             }
         }
@@ -528,7 +552,8 @@ impl Shadows {
 
     /// Advanced's sun (`_env_sun_shadows`): its map while shadows are on
     /// and the sun has a strength (framed per view: `SunMap::update_frame`).
-    pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>) {
+    pub fn set_sun(&mut self, want: Option<super::sun_map::SunWant>, playing: bool) {
+        self.playing = playing;
         let Some(sun) = &mut self.sun else { return };
         let want = want
             .filter(|_| self.enabled)
@@ -536,9 +561,76 @@ impl Shadows {
                 size: w.size.clamp(512, 8192).min(self.widest),
                 ..w
             });
-        sun.set_want(want);
+        sun.set_want(want, playing);
         if let Some(sun) = self.sun.as_mut().filter(|s| s.want().is_none()) {
             sun.let_go();
+        }
+    }
+
+    /// How many lamps have a map now.
+    #[cfg(test)]
+    pub fn with_maps(&self) -> usize {
+        self.owners.owner.iter().flatten().count()
+    }
+
+    /// The sun, or a lamp that follows it, has gone on, and its map is drawn
+    /// again in a picture to come.
+    pub fn pending(&self) -> bool {
+        self.turning || self.sun.as_ref().is_some_and(|s| s.pending())
+    }
+
+    /// The lamps of `picked` that follow the sun put back to where their maps
+    /// were drawn from, while those will do; and the one that has waited
+    /// longest chosen to have its next drawn, once
+    /// [`super::sun_map::SUN_PICTURES`] have been since its last: beside the
+    /// one it has where there is `room`, else in its place. A `probe`'s
+    /// picture begins none.
+    fn hold(
+        &mut self,
+        picked: &mut [ShadowLight],
+        room: impl Fn(&ShadowLight) -> bool,
+        probe: bool,
+    ) {
+        let lights = &self.lights;
+        self.held
+            .retain(|k, _| lights.iter().any(|l| l.key == *k && l.follows));
+        let mut waits: Option<(u64, ShadowLight)> = None;
+        for l in picked.iter_mut().filter(|l| l.follows) {
+            let slot = self.owners.owner.iter().position(|o| *o == Some(l.key));
+            let drawn = slot.is_some_and(|s| self.drawn[s].is_some());
+            let old = self.held.get(&l.key).copied();
+            match old.filter(|(old, _)| self.playing && drawn && hardly_moved(old, l)) {
+                Some((old, begun)) => {
+                    let moved = (old.pos, old.cone) != (l.pos, l.cone);
+                    if moved && waits.is_none_or(|(b, _)| begun < b) {
+                        waits = Some((begun, *l));
+                    }
+                    (l.pos, l.cone) = (old.pos, old.cone);
+                }
+                None => {
+                    self.held.insert(l.key, (*l, self.picture));
+                    self.making = self.making.filter(|m| m.key != l.key);
+                }
+            }
+        }
+        let there = |m: &ShadowLight| picked.iter().any(|l| l.key == m.key && l.follows);
+        self.making = self.making.filter(there);
+        let Some((begun, next)) = waits.filter(|_| self.making.is_none() && !probe) else {
+            return;
+        };
+        if self.picture.saturating_sub(begun) < u64::from(super::sun_map::SUN_PICTURES) {
+            return;
+        }
+        if room(&next) {
+            self.held.entry(next.key).and_modify(|h| h.1 = self.picture);
+            self.making = Some(ShadowLight {
+                packed: None,
+                ..next
+            });
+        } else {
+            self.held.insert(next.key, (next, self.picture));
+            let l = picked.iter_mut().find(|l| l.key == next.key);
+            *l.expect("picked") = next;
         }
     }
 
@@ -646,10 +738,8 @@ fn initial_block() -> Vec<u8> {
     for _ in 0..PACKED {
         b.extend_from_slice(&(-1i32).to_le_bytes());
     }
-    for _ in 0..MAX_SHADOW_LIGHTS {
-        for v in [1.0f32, 1.0, 0.0, 0.0] {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
+    for v in [[1.0f32, 1.0, 0.0, 0.0], [0.0; 4]] {
+        (0..SHADOW_SLOTS).for_each(|_| b.extend_from_slice(bytemuck::bytes_of(&v)));
     }
     for v in [2.0f32, 0.0, 0.0, 0.0] {
         b.extend_from_slice(&v.to_le_bytes());
@@ -769,6 +859,27 @@ const MOST_PARTS: usize = 8;
 /// the others wait their turn, a frame or two behind what moved.
 const WHOLE_FACES_A_FRAME: usize = 2;
 
+/// Marks the slot of the map being drawn ([`Shadows::making`]): its lamp's
+/// key, and this.
+const MAKING: u32 = 1 << 31;
+
+/// The widest map a lamp that follows the sun has a second of, to draw while
+/// the first is shown (100 MB): a wider one is drawn in one go.
+const WIDEST_MADE: u32 = 2048;
+
+/// Whether the map of a lamp drawn when it was `old` will do for a little,
+/// now that the sun has taken it to `now`.
+fn hardly_moved(old: &ShadowLight, now: &ShadowLight) -> bool {
+    let kind = |l: &ShadowLight| (l.radius, l.filter, l.plane, l.cone.map(|c| c.cos));
+    let gone: f32 = (0..3).map(|i| (old.pos[i] - now.pos[i]).powi(2)).sum();
+    let leap = (super::sun_map::SUN_LEAP as f32).to_radians();
+    let turned = match (old.cone, now.cone) {
+        (Some(a), Some(b)) => (0..3).map(|i| a.way[i] * b.way[i]).sum::<f32>() < leap.cos(),
+        _ => false,
+    };
+    kind(old) == kind(now) && gone.sqrt() < now.radius * leap && !turned
+}
+
 /// What of a slot's map is still to be drawn again, face by face. A caster
 /// that came, went or moved has its part of the face wiped and drawn again
 /// with what else shows there, and the rest of the face stays as it is: a
@@ -877,6 +988,8 @@ struct Part {
     face: usize,
     /// The part of the face (wiped first); `None`: all of it, cleared.
     rect: Option<Rect>,
+    /// All of the face is cleared first, whatever the part.
+    clear: bool,
     /// The brushes' draws in the frame's indirect buffer: first and count,
     /// and their triangles.
     draws: (u32, u32, u64),
@@ -920,13 +1033,24 @@ impl Shadows {
         block[EDGES_AT..EDGES_AT + 4].copy_from_slice(&self.edges.to_le_bytes());
         block[EDGES_AT + 4..EDGES_AT + 8].copy_from_slice(&every_tap().to_le_bytes());
         block[EDGES_AT + 8..EDGES_AT + 12].copy_from_slice(&unlit_too().to_le_bytes());
+        if view.own_sun {
+            for k in &self.stand_ins {
+                block[k * 4..k * 4 + 4].copy_from_slice(&(-2i32).to_le_bytes());
+            }
+        }
         if !self.enabled {
+            self.turning = false;
             self.send_block(block);
             return;
         }
-        if self.lights.is_empty() {
+        let mut lights = std::borrow::Cow::Borrowed(&self.lights);
+        if view.own_sun && lights.iter().any(|l| l.follows) {
+            lights.to_mut().retain(|l| !l.follows);
+        }
+        if lights.is_empty() {
             self.owners.clear();
             self.drawn = Default::default();
+            (self.making, self.turning) = (None, false);
             self.send_block(block);
             return;
         }
@@ -947,14 +1071,9 @@ impl Shadows {
         if own_lamps() && !self.picked.held_back() {
             seen_by = vec![view.cam.pos.map(f64::from)];
         }
-        self.picked
-            .update_by(&self.lights, self.lights_version, &seen_by);
-        let picked = self.picked.lights.clone();
-        let keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
-        let (slots, fresh) = self.owners.assign(&keys);
-        for s in fresh {
-            self.drawn[s] = None;
-        }
+        let of = self.lights_version * 2 + u64::from(view.own_sun);
+        self.picked.update_by(&lights, of, &seen_by);
+        let mut picked = self.picked.lights.clone();
         let (default_size, limit) = (self.default_size, self.size_limit.min(self.widest));
         // A lamp whose light ends far from the player has a smaller map: by
         // the player's eye, whoever's view this is.
@@ -976,13 +1095,39 @@ impl Shadows {
             let by = halved.get(&l.key).copied().unwrap_or(0);
             (size.min(limit) >> by).max(256.min(size))
         };
-        let light_of = |key: u32| *picked.iter().find(|l| l.key == key).expect("picked");
+        let now = picked.clone();
+        // Room for one map more, `size` wide.
+        let one_more = now.len() as u32 + 1;
+        let most_layers = self.device.limits().max_texture_array_layers;
+        let array_size = self.array_size;
+        let room = |l: &ShadowLight| {
+            let size = size_of(l);
+            size <= WIDEST_MADE
+                && one_more * 6 <= most_layers
+                && fitting(size.max(array_size), one_more) >= size.max(array_size)
+        };
+        let spare = self.playing && now.iter().any(|l| l.follows && room(l));
+        self.hold(&mut picked, room, view.probe);
+        let making = self.making;
+        let mut keys: Vec<u32> = picked.iter().map(|l| l.key).collect();
+        keys.extend(making.map(|m| m.key | MAKING));
+        let (slots, fresh) = self.owners.assign(&keys);
+        for s in fresh {
+            self.drawn[s] = None;
+        }
+        let light_of = |key: u32| match making {
+            Some(m) if key & MAKING != 0 => m,
+            _ => *picked.iter().find(|l| l.key == key).expect("picked"),
+        };
         let size = slots
             .iter()
             .map(|&(k, _)| size_of(&light_of(k)))
             .max()
             .unwrap_or(1);
         let count = slots.iter().map(|&(_, s)| s as u32 + 1).max().unwrap_or(1);
+        // (Room for the next map of a sun's lamp from the first, not when it
+        // first moves: every map is drawn again when the array is made.)
+        let count = count.max(now.len() as u32 + u32::from(spare));
         if self.ensure_array(size, count) || redraw_every_frame() {
             self.drawn = Default::default();
         }
@@ -990,25 +1135,6 @@ impl Shadows {
         // there are many.)
         let widest = self.array_size;
         let size_of = |l: &ShadowLight| size_of(l).min(widest);
-        // The lit passes' block: each packed light's slot, each slot's face
-        // width, its share of a layer and its filter.
-        let layer = self.array_size as f32;
-        for &(k, s) in &slots {
-            let l = light_of(k);
-            if let Some(p) = l.packed {
-                block[p * 4..p * 4 + 4].copy_from_slice(&(s as i32).to_le_bytes());
-            }
-            let w = size_of(&l) as f32;
-            let at = PACKED * 4 + s * 16;
-            for (i, v) in [w, w / layer, l.filter[0], l.filter[1]]
-                .into_iter()
-                .enumerate()
-            {
-                block[at + i * 4..at + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
-            }
-        }
-        self.send_block(block);
-
         // The maps to draw. A slot whose light and size stand is told what
         // changed, and has those parts of its faces drawn again; one that is
         // new has its casters found afresh and all of it drawn. Of both,
@@ -1023,8 +1149,16 @@ impl Shadows {
             true => usize::MAX,
             false => WHOLE_FACES_A_FRAME,
         };
+        // (Of a map not shown yet, so many a picture, however many views.)
+        let mut made_left = whole_left.saturating_sub(self.made);
+        let mut made_whole = making.is_some();
         for &(k, s) in &slots {
             let l = light_of(k);
+            let unseen = k & MAKING != 0;
+            let left = match unseen {
+                true => &mut made_left,
+                false => &mut whole_left,
+            };
             let size = size_of(&l);
             // (A texel's width a unit from the lamp.)
             let texel = match whole_maps() {
@@ -1086,14 +1220,18 @@ impl Shadows {
                     rects
                 }
             };
-            let mut due: Vec<(usize, Option<Rect>)> = Vec::new();
+            let mut due: Vec<(usize, Option<Rect>, bool)> = Vec::new();
             for face in 0..6 {
                 if !stale.is_stale(face) {
                     continue;
                 }
                 let all = match lit.as_ref().map(|r| r[face]) {
-                    // (No part of this face is ever read.)
+                    // (No part of this face is ever read; or a little of it,
+                    // once the sun has taken its lamp on.)
                     Some(None) => {
+                        if l.follows && stale.unmade[face] {
+                            due.push((face, Some([0; 4]), true));
+                        }
                         (stale.unmade[face], stale.whole[face]) = (false, false);
                         stale.boxes[face].clear();
                         continue;
@@ -1125,16 +1263,20 @@ impl Shadows {
                         rects
                             .into_iter()
                             .filter_map(within)
-                            .map(|r| (face, Some(r))),
+                            .map(|r| (face, Some(r), false)),
                     ),
                     // (One never drawn would be read as it is.)
-                    None if stale.unmade[face] || little => due.push((face, all)),
-                    None if whole_left > 0 => {
-                        whole_left -= 1;
-                        due.push((face, all));
+                    None if !unseen && (stale.unmade[face] || little) => {
+                        due.push((face, all, l.follows && stale.unmade[face]))
+                    }
+                    None if *left > 0 => {
+                        *left -= 1;
+                        self.made += usize::from(unseen);
+                        due.push((face, all, l.follows && stale.unmade[face]));
                     }
                     None => {
                         stale.all_of(face);
+                        made_whole &= !unseen;
                         continue;
                     }
                 }
@@ -1157,7 +1299,7 @@ impl Shadows {
             let models = casters_of(passes, &l, texel, size);
             let (at, far) = (l.pos.map(f64::from), l.far() as f64);
             let mut parts = Vec::with_capacity(due.len());
-            for (face, rect) in due {
+            for (face, rect, clear) in due {
                 // What shows in the part: all that the slot holds, for a face.
                 let shows = |b: &Bounds| match rect {
                     None => true,
@@ -1193,6 +1335,7 @@ impl Shadows {
                 parts.push(Part {
                     face,
                     rect,
+                    clear,
                     draws: solids,
                     pictures,
                     models,
@@ -1205,6 +1348,44 @@ impl Shadows {
                 parts,
             });
         }
+        // The next map of a sun's lamp is whole: it is shown from now on.
+        let mut slots = slots;
+        if let Some(m) = making.filter(|_| made_whole) {
+            let at = |k: u32| slots.iter().position(|(o, _)| *o == k);
+            if let (Some(old), Some(new)) = (at(m.key), at(m.key | MAKING)) {
+                let (was, is) = (slots[old].1, slots[new].1);
+                self.owners.owner[is] = Some(m.key);
+                self.owners.owner[was] = None;
+                self.drawn[was] = None;
+                slots[old].1 = is;
+                self.held.entry(m.key).and_modify(|h| h.0 = m);
+                self.making = None;
+            }
+        }
+        // The lit passes' block: each packed light's slot, each slot's face
+        // width, its share of a layer and its filter, and from where the
+        // light is to where its map was drawn from.
+        let layer = self.array_size as f32;
+        self.turning = self.making.is_some();
+        for l in &now {
+            let Some(&(_, s)) = slots.iter().find(|(k, _)| *k == l.key) else {
+                continue;
+            };
+            if let Some(p) = l.packed {
+                block[p * 4..p * 4 + 4].copy_from_slice(&(s as i32).to_le_bytes());
+            }
+            let w = size_of(l) as f32;
+            let at = PACKED * 4 + s * 16;
+            let row = [w, w / layer, l.filter[0], l.filter[1]];
+            block[at..at + 16].copy_from_slice(bytemuck::bytes_of(&row));
+            if let Some((h, _)) = self.held.get(&l.key).filter(|_| l.follows) {
+                let [x, y, z] = [0, 1, 2].map(|i| h.pos[i] - l.pos[i]);
+                let at = at + SHADOW_SLOTS * 16;
+                block[at..at + 16].copy_from_slice(bytemuck::bytes_of(&[x, y, z, 0.0f32]));
+                self.turning |= (h.pos, h.cone) != (l.pos, l.cone);
+            }
+        }
+        self.send_block(block);
         if jobs.is_empty() {
             return;
         }
@@ -1258,8 +1439,9 @@ impl Shadows {
             for part in &job.parts {
                 let face = part.face;
                 // (A face counts once, in however many parts.)
-                self.faces_drawn_last += usize::from(last.replace(face) != Some(face));
-                let load = match part.rect {
+                let nothing = part.rect == Some([0; 4]);
+                self.faces_drawn_last += usize::from(!nothing && last.replace(face) != Some(face));
+                let load = match part.rect.filter(|_| !part.clear) {
                     None => wgpu::LoadOp::Clear(1.0),
                     Some(_) => wgpu::LoadOp::Load,
                 };
@@ -1276,15 +1458,20 @@ impl Shadows {
                     }),
                     ..Default::default()
                 });
+                if nothing {
+                    continue;
+                }
                 let group = [(FACE_STRIDE * (job.slot * 6 + face) as u64) as u32];
                 pass.set_viewport(0.0, 0.0, job.size as f32, job.size as f32, 0.0, 1.0);
                 match part.rect {
                     None => pass.set_scissor_rect(0, 0, job.size, job.size),
                     Some([x0, y0, x1, y1]) => {
                         pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                        pass.set_pipeline(&self.wipe_pipeline);
-                        pass.set_bind_group(0, &self.face_bind, &group);
-                        pass.draw_list(0..3, 0..1);
+                        if !part.clear {
+                            pass.set_pipeline(&self.wipe_pipeline);
+                            pass.set_bind_group(0, &self.face_bind, &group);
+                            pass.draw_list(0..3, 0..1);
+                        }
                     }
                 }
                 pass.set_pipeline(&self.pipeline);
@@ -1324,6 +1511,10 @@ impl ScenePass for Shadows {
     /// that changed (as the scene and the entity table say), while shadows
     /// are on and some light casts them.
     fn sync(&mut self, s: &mut Sync<'_>) {
+        (self.picture, self.made) = (self.picture + 1, 0);
+        // (Views that would stand are drawn on till the lamps' maps are up
+        // to date.)
+        self.version += u64::from(self.turning);
         let scene = &*s.scene;
         // The Effects' lights are packed among the entities' by thing slot
         // (`Gfx::sync_scene`): which there are moves the places after them.
@@ -1337,8 +1528,13 @@ impl ScenePass for Shadows {
             self.lights_seen = Some(scene.lights_version);
             self.fx_seen = fx.iter().map(|(s, _)| *s as usize).collect();
             self.lights.clear();
+            self.stand_ins.clear();
             for (packed, l) in scene.lights.packed().enumerate() {
                 let k = sm::packed_place(packed, &self.fx_seen, l.slot as usize);
+                let follows = scene.sun_lamps.contains(&l.slot);
+                if follows && k < PACKED {
+                    self.stand_ins.push(k);
+                }
                 let Some(filter) = l.shadow else { continue };
                 self.lights.push(ShadowLight {
                     key: l.slot,
@@ -1348,6 +1544,7 @@ impl ScenePass for Shadows {
                     filter,
                     plane: fio_app::portal_lights::plane(&l.row).unwrap_or(sm::ALL_OF_IT),
                     cone: fio_app::lightgrid::spot_cone(&l.row),
+                    follows,
                 });
             }
             self.lights_version += 1;
@@ -1525,6 +1722,7 @@ mod tests {
             filter: [0.0; 3],
             plane: sm::ALL_OF_IT,
             cone: None,
+            follows: false,
         };
         let at = |y: f32, z: f32| ([95.0, y - 5.0, z - 5.0], [105.0, y + 5.0, z + 5.0]);
         let mut stale = Stale::default();

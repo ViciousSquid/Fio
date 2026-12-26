@@ -34,6 +34,10 @@ pub struct SunMap {
     device: wgpu::Device,
     queue: crate::uploads::Queue,
     want: Option<SunWant>,
+    /// Pictures since `want` was last another ([`SUN_PICTURES`]), and whether
+    /// the sun has gone on since.
+    waited: u32,
+    pending: bool,
     tex: wgpu::Texture,
     pub view: wgpu::TextureView,
     size: u32,
@@ -43,6 +47,7 @@ pub struct SunMap {
     pub mesh_pipe: crate::later::RenderPipeline,
     pub bind: wgpu::BindGroup,
     ubuf: wgpu::Buffer,
+    layout: wgpu::BindGroupLayout,
     /// The standing casters' box (whole units), with the scene it is of.
     pub frame_box: Option<([f64; 3], [f64; 3])>,
     pub frame: Option<SunFrame>,
@@ -55,6 +60,45 @@ pub struct SunMap {
     pub bind_version: u64,
     /// Bumped when what the map holds changes (the view key).
     pub version: u64,
+    /// In split screen in a world too wide for one map each view has its own:
+    /// the one of the view that is not being drawn, and whether that being
+    /// drawn is the second's ([`SunMap::for_view`]).
+    other: Option<Box<Place>>,
+    second: bool,
+}
+
+/// What one view's map is: [`SunMap`]'s fields of the same names.
+struct Place {
+    tex: wgpu::Texture,
+    view: wgpu::TextureView,
+    size: u32,
+    bind: wgpu::BindGroup,
+    ubuf: wgpu::Buffer,
+    frame: Option<SunFrame>,
+    drawn: Option<(([u32; 16], u32), u64)>,
+    models_seen: Option<u64>,
+}
+
+/// The buffer of a map's matrix, and its group.
+fn matrix_of(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+) -> (wgpu::Buffer, wgpu::BindGroup) {
+    let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("sun matrix"),
+        size: 64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("sun matrix"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: ubuf.as_entire_binding(),
+        }],
+    });
+    (ubuf, bind)
 }
 
 fn depth_tex(device: &wgpu::Device, size: u32) -> (wgpu::Texture, wgpu::TextureView) {
@@ -106,14 +150,19 @@ pub fn layout_entry() -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// `new`, or `old` while the sun has hardly moved from it.
-fn held(old: Option<SunWant>, new: Option<SunWant>) -> Option<SunWant> {
+/// `new`, or `old` while the sun has hardly moved from it, or has moved so
+/// soon (`waits`) that it can wait: and whether that is why.
+fn held(old: Option<SunWant>, new: Option<SunWant>, waits: bool) -> (Option<SunWant>, bool) {
     let (Some(o), Some(n)) = (old, new) else {
-        return new;
+        return (new, false);
     };
     let gone: f64 = (0..3).map(|i| (o.dir[i] - n.dir[i]).powi(2)).sum();
-    let near = gone.sqrt() < SUN_STEP.to_radians();
-    Some(if near && o.size == n.size { o } else { n })
+    let within = |degrees: f64| gone.sqrt() < degrees.to_radians() && o.size == n.size;
+    match (within(SUN_STEP), waits && within(SUN_LEAP)) {
+        (true, _) => (old, false),
+        (_, true) => (old, true),
+        _ => (new, false),
+    }
 }
 
 /// Whether a box about `centre` may show in the map drawn with `frame`: it
@@ -133,16 +182,82 @@ pub fn reaches(frame: &[f32; 16], centre: [f32; 3], half: [f32; 3]) -> bool {
 /// (The shadow of a thing 1,000 units away moves by a unit or two: under half
 /// a texel of a map over the 1970s office.)
 pub const SUN_STEP: f64 = 0.07;
+/// How many pictures of a game being played a map lasts at least while the
+/// sun moves. The cycle's steps come by the game's time, so that the slower
+/// the pictures came, the more of them drew the map again, which made them
+/// slower still.
+pub const SUN_PICTURES: u32 = 6;
+/// A sun this far from where its map was drawn, in degrees, has not gone
+/// there but been put there: that does not wait.
+pub const SUN_LEAP: f64 = 10.0;
 
 impl SunMap {
-    /// The sun that casts from now on. One that has moved less than
-    /// [`SUN_STEP`] since its map was drawn keeps that map.
-    pub fn set_want(&mut self, want: Option<SunWant>) {
-        self.want = held(self.want, want);
+    /// The sun that casts from now on, told once a picture. One that has moved
+    /// less than [`SUN_STEP`] since its map was drawn keeps that map, and
+    /// `playing` one keeps it for [`SUN_PICTURES`].
+    pub fn set_want(&mut self, want: Option<SunWant>, playing: bool) {
+        self.waited = self.waited.saturating_add(1);
+        let now;
+        (now, self.pending) = held(self.want, want, playing && self.waited < SUN_PICTURES);
+        if now != self.want {
+            (self.want, self.waited) = (now, 0);
+        }
+    }
+
+    /// The sun has gone on, and its map is drawn again in a picture to come.
+    pub fn pending(&self) -> bool {
+        self.pending
+    }
+
+    /// The view drawn next is the first player's, or the `second`'s; `both`
+    /// are drawn in this picture.
+    pub fn for_view(&mut self, second: bool, both: bool) {
+        let wide = |b: ([f64; 3], [f64; 3])| fio_app::hd::sun_follows(b.0, b.1);
+        let own = both && self.want.is_some() && self.frame_box.is_some_and(wide);
+        if self.second != (second && own) {
+            let mut o = self.other.take().unwrap_or_else(|| {
+                let (tex, view) = depth_tex(&self.device, 1);
+                let (ubuf, bind) = matrix_of(&self.device, &self.layout);
+                Box::new(Place {
+                    tex,
+                    view,
+                    size: 1,
+                    bind,
+                    ubuf,
+                    frame: None,
+                    drawn: None,
+                    models_seen: None,
+                })
+            });
+            std::mem::swap(&mut self.tex, &mut o.tex);
+            std::mem::swap(&mut self.view, &mut o.view);
+            std::mem::swap(&mut self.size, &mut o.size);
+            std::mem::swap(&mut self.bind, &mut o.bind);
+            std::mem::swap(&mut self.ubuf, &mut o.ubuf);
+            std::mem::swap(&mut self.frame, &mut o.frame);
+            std::mem::swap(&mut self.drawn, &mut o.drawn);
+            std::mem::swap(&mut self.models_seen, &mut o.models_seen);
+            (self.other, self.second) = (Some(o), !self.second);
+        }
+        if !own {
+            self.other = None;
+        }
+    }
+
+    /// There is one map, not one for each of two views.
+    #[cfg(test)]
+    pub fn one_alone(&self) -> bool {
+        self.other.is_none() && !self.second
+    }
+
+    /// Another number for each texture the light group may have to hold.
+    pub fn bound(&self) -> u64 {
+        self.bind_version * 2 + u64::from(self.second)
     }
 
     /// No sun casts a shadow: its map's memory is given back.
     pub fn let_go(&mut self) {
+        self.other = None;
         if self.size > 1 {
             (self.tex, self.view) = depth_tex(&self.device, 1);
             self.size = 1;
@@ -275,25 +390,14 @@ impl SunMap {
             multiview_mask: None,
             cache: None,
         });
-        let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sun matrix"),
-            size: 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sun matrix"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ubuf.as_entire_binding(),
-            }],
-        });
+        let (ubuf, bind) = matrix_of(device, &layout);
         let (tex, view) = depth_tex(device, 1);
         SunMap {
             device: wgpu::Device::clone(device),
             queue: queue.clone(),
             want: None,
+            waited: SUN_PICTURES,
+            pending: false,
             tex,
             view,
             size: 1,
@@ -302,12 +406,15 @@ impl SunMap {
             mesh_pipe,
             ubuf,
             bind,
+            layout,
             frame_box: None,
             frame: None,
             drawn: None,
             models_seen: None,
             bind_version: 0,
             version: 0,
+            other: None,
+            second: false,
         }
     }
 

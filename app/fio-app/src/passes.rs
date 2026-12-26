@@ -559,6 +559,9 @@ pub struct View<'a> {
     pub display: Display,
     /// Advanced (the HDR target) or Classic (the scene target).
     pub hd: bool,
+    /// Advanced's own sun shines on it: the lamps that stand in for the sun
+    /// ("Follows the sun") do not.
+    pub own_sun: bool,
     pub cam: &'a Camera,
     /// The view is a mirror's or a portal's picture: which list of
     /// `Sprites::mirrored` (the mirrors' `nodes`, then `portal_views`).

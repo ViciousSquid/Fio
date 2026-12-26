@@ -496,6 +496,12 @@ pub struct SunFrame {
     pub texel: f64,
 }
 
+/// Whether the world between `low` and `high` is too wide for one sun map:
+/// [`sun_frame`] then goes with the view point.
+pub fn sun_follows(low: [f64; 3], high: [f64; 3]) -> bool {
+    (high[0] - low[0]).max(high[2] - low[2]) > 2.0 * SHADOW_RANGE
+}
+
 /// `_env_sun_frame`: an orthographic box around `low`..`high` (the
 /// standing casters, whole units) seen from `dir`, or around the view
 /// point when the world is wider than [`SHADOW_RANGE`] twice, moved in
@@ -511,7 +517,7 @@ pub fn sun_frame(
 ) -> SunFrame {
     let (mut low, mut high) = (low, high);
     let reach = SHADOW_RANGE;
-    let follow = (high[0] - low[0]).max(high[2] - low[2]) > 2.0 * reach && camera.is_some();
+    let follow = sun_follows(low, high) && camera.is_some();
     if let (true, Some(c)) = (follow, camera) {
         let step = 2.0 * reach * SHADOW_FOLLOW_STEP;
         let cx = (c[0] / step + 0.5).floor() * step;
