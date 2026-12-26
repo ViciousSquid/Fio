@@ -1,0 +1,186 @@
+//! The settings a game's own menu can show: a GUI button with an `option`
+//! (`music more`), and `{options.music}` in its text. Only the player's own
+//! press counts (`fio_sim::gui_runtime`): a game cannot press one, so what
+//! is the user's alone stays so. Each is saved as Settings save it.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::App;
+
+/// Offered besides the monitor's own size: wide ones first by height.
+const SIZES: [(u32, u32); 12] = [
+    (800, 600),
+    (1024, 768),
+    (1280, 720),
+    (1280, 800),
+    (1366, 768),
+    (1600, 900),
+    (1920, 1080),
+    (1920, 1200),
+    (2560, 1080),
+    (2560, 1440),
+    (3440, 1440),
+    (3840, 2160),
+];
+/// What a press changes a volume by, in percent.
+const STEP: i32 = 5;
+
+/// The size after `now` of those that fit `most`, or the one before; the
+/// last and the first stay where they are.
+fn next_size(now: (u32, u32), most: (u32, u32), on: bool) -> (u32, u32) {
+    let mut all: Vec<_> = SIZES.into_iter().chain([most]).collect();
+    all.retain(|s| s.0 <= most.0 && s.1 <= most.1);
+    all.sort_unstable();
+    all.dedup();
+    let next = match on {
+        true => all.iter().find(|s| **s > now),
+        false => all.iter().rev().find(|s| **s < now),
+    };
+    next.or(if on { all.last() } else { all.first() })
+        .copied()
+        .unwrap_or(now)
+}
+
+impl App {
+    fn screen_size(&self) -> (u32, u32) {
+        let m = self.window.as_ref().and_then(|w| w.current_monitor());
+        m.map_or((u32::MAX, u32::MAX), |m| m.size().into())
+    }
+
+    /// What the options are, for the GUIs of the Play that runs.
+    pub(crate) fn tell_options(&mut self) {
+        let s = &self.ui.settings;
+        let yes = |on: bool| if on { "On" } else { "Off" }.to_string();
+        let full = s.kiosk_window_mode() != "Windowed";
+        // (All of the screen is as large as the screen.)
+        let (w, h) = match self
+            .window
+            .as_ref()
+            .and_then(|w| w.current_monitor())
+            .filter(|_| full)
+        {
+            Some(m) => m.size().into(),
+            None => crate::kiosk::resolution(&s.read_text()),
+        };
+        let size = format!("{w} x {h}");
+        let percent = |key| format!("{} %", s.audio_volume(key));
+        let all: BTreeMap<&'static str, String> = [
+            ("renderer", self.renderer.name().to_string()),
+            ("resolution", size),
+            ("fullscreen", yes(full)),
+            ("shadows", yes(s.dynamic_shadows())),
+            ("sound", percent("sound_volume")),
+            ("music", percent("music_volume")),
+        ]
+        .into();
+        let all = Arc::new(all);
+        if let Some(play) = self.session.as_mut() {
+            for p in play.players.iter_mut() {
+                p.gui.options = all.clone();
+            }
+        }
+    }
+
+    /// The options the players at this machine have pressed since.
+    pub(crate) fn take_options(&mut self) {
+        let Some(play) = self.session.as_mut() else {
+            return;
+        };
+        let pressed: Vec<String> = play
+            .players
+            .iter_mut()
+            .flat_map(|p| std::mem::take(&mut p.gui.options_pressed))
+            .collect();
+        let told = play.players.iter().all(|p| !p.gui.options.is_empty());
+        if pressed.is_empty() && told {
+            return;
+        }
+        for press in &pressed {
+            self.press_option(press);
+        }
+        self.tell_options();
+    }
+
+    fn press_option(&mut self, press: &str) {
+        let (what, way) = press
+            .trim()
+            .split_once(' ')
+            .unwrap_or((press.trim(), "more"));
+        let on = !way.trim().eq_ignore_ascii_case("less");
+        let mut saved = Ok(());
+        match what.to_lowercase().as_str() {
+            "networking" => self.net_wish(crate::net_ui::Wish::Window),
+            "host" => {
+                if let Some((_, place)) = press.trim().split_once(' ') {
+                    self.set_net_internet(place.eq_ignore_ascii_case("internet"));
+                }
+                self.net_wish(crate::net_ui::Wish::Host)
+            }
+            "join" => self.net_wish(crate::net_ui::Wish::Join),
+            "renderer" => {
+                use fio_app::renderers::Renderer;
+                self.choose_renderer(match self.renderer {
+                    Renderer::Classic => Renderer::Advanced,
+                    Renderer::Advanced => Renderer::Classic,
+                });
+            }
+            "resolution" => {
+                let text = self.ui.settings.read_text();
+                if self.ui.settings.kiosk_window_mode() != "Windowed" {
+                    return;
+                }
+                let (w, h) = next_size(crate::kiosk::resolution(&text), self.screen_size(), on);
+                saved = self.ui.settings.save_key("Kiosk", "res_width", &w.to_string());
+                saved = saved.and(self.ui.settings.save_key("Kiosk", "res_height", &h.to_string()));
+                self.apply_kiosk_window();
+            }
+            "fullscreen" => {
+                let full = self.ui.settings.kiosk_window_mode() != "Windowed";
+                self.set_kiosk_mode(if full { "Windowed" } else { "Fullscreen" });
+            }
+            "shadows" => {
+                let on = !self.ui.settings.dynamic_shadows();
+                saved = self.ui.settings.save_key("Renderer", "shadows_enabled", if on { "True" } else { "False" });
+                if let Some(g) = self.gfx_home() {
+                    g.toggle_shadows(on);
+                }
+                self.request_redraw();
+            }
+            what @ ("sound" | "music") => {
+                let key = format!("{what}_volume");
+                let now = self.ui.settings.audio_volume(&key);
+                saved = self.ui.settings.set_audio_volume(&key, now + if on { STEP } else { -STEP });
+                self.apply_audio_volumes();
+            }
+            _ => self.log("Warning", format!("A GUI button's option is '{press}': renderer, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host or join")),
+        }
+        if let Err(e) = saved {
+            self.ui.status = format!("Could not save the settings: {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_goes_up_to_the_screen_s_own_and_down_to_the_smallest() {
+        let most = (1680, 1050);
+        let mut size = (1280, 720);
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            size = next_size(size, most, true);
+            seen.push(size);
+        }
+        assert_eq!(
+            seen,
+            [(1280, 800), (1366, 768), (1600, 900), most, most, most]
+        );
+        // One typed in Settings that is in no list, and one too large.
+        assert_eq!(next_size((1300, 700), most, false), (1280, 800));
+        assert_eq!(next_size((3840, 2160), most, false), most);
+        assert_eq!(next_size((800, 600), most, false), (800, 600));
+    }
+}

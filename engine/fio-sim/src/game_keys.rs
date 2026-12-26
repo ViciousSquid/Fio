@@ -169,10 +169,14 @@ impl PlaySession {
     /// Whether players' shots and blasts hurt the other players: the primary
     /// Player Start's [`FRIENDLY_FIRE`], as it is now.
     pub(crate) fn players_hurt_each_other(&self, world: &World) -> bool {
-        let start = self.keys_giver(world).and_then(|h| world.things.row(h));
-        start.map(|r| &world.things.props[r]).is_some_and(|p| {
+        self.first_start(world).is_some_and(|p| {
             p.get(FRIENDLY_FIRE).is_some_and(|v| *v != Value::Null) && crate::hud::switched_on(p, FRIENDLY_FIRE)
         })
+    }
+
+    /// The primary Player Start's properties, as they are now.
+    pub(crate) fn first_start<'w>(&self, world: &'w World) -> Option<&'w Map> {
+        self.keys_giver(world).and_then(|h| world.things.row(h)).map(|r| &world.things.props[r])
     }
 
     fn keys_giver(&self, world: &World) -> Option<fio_world::Handle> {

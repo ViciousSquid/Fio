@@ -80,6 +80,7 @@ The column has two tabs.
 | **List** | Rows of text; the selected row is lit | Choosing a row selects it and fires `On<Name>Select`, with the row's text as the value; a row may go to a page. **Output per row** gives each row an output of its own as well |
 | **Split-flap board** | Rows of letters on turning flaps, like an old departures board. `SetGuiText` turns every cell round to its new letter, with a clatter | Yes |
 | **Dice** | *New in 4.0.* An Image of `@dice`: the rolls of a LogicDice fall here. See [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) | No |
+| **Character** | *New in 4.0.* A button that shows a character. See [Characters](#characters) | As a button |
 | **Bar** | *New in 4.0.* A number as a length: health, ammunition, progress. See [Bars](#bars) | No |
 
 *New in 4.0:* an image or a background may be an animated **GIF**, which plays on the screen. An image whose file is missing shows the dark screen's picture in its place.
@@ -141,6 +142,30 @@ Two more stores are built in:
 | `blink` | The element flashes on and off | Times per second |
 
 Scrolling `@arrow_up` arrows with **Visible if** `lift.busy == true` make a lift's "moving" indicator.
+
+## Characters
+
+*New in 4.0.* A button with **Shows character** set is a picture to choose by, as in **Settings > Appearance**: the chosen one is framed and walks, the others are faint. Pressing one takes the frame from the others on its page. The names are those of a [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters), and `Player` or `Player 2`: as in Settings.
+
+A character that is moved to another button slides there and changes to its size. So a row of buttons, the middle one the largest, is a carousel: on each press, tell every button its next character with `SetGuiCharacter`.
+
+## The player's own settings
+
+*New in 4.0.* A game's menu can have the player's settings on it. Give a button a **Player's option**, and show the value in a text:
+
+| Player's option | Text | |
+| :--- | :--- | :--- |
+| `resolution less`, `resolution more` | `{options.resolution}` | The window's size, when Fullscreen is off |
+| `renderer more` | `{options.renderer}` | Classic or Advanced |
+| `fullscreen more` | `{options.fullscreen}` | On or Off |
+| `shadows more` | `{options.shadows}` | Dynamic shadows |
+| `music less`, `music more` | `{options.music}` | In steps of 5 % |
+| `sound less`, `sound more` | `{options.sound}` | In steps of 5 % |
+| `networking` | | Opens the [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking) window |
+| `host local`, `host internet` | | Hosts this game, on the player's own network or over the Internet |
+| `join` | | Opens the page to join a friend |
+
+They are saved as if changed in Settings. Only the player's own press changes one: `PressElement`, the console and game code do not.
 
 ## Pages
 
@@ -265,6 +290,9 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `EnableElement` / `DisableElement` | element name | Lets a button or list be used, or greys it out |
 | `SetGuiBackground` | a texture, or empty | The screen's background image |
 | `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
+| `SetGuiCharacter` | `button,character` | *New in 4.0.* Has a button show a character: `Left,Marine, #c62828` |
+| `ChooseCharacter` | `button` | *New in 4.0.* Makes a button's character the chosen one of its page |
+| `HighlightElement` | `element,#rrggbb` | *New in 4.0.* Shows an element's text in another colour. It fades back when 2 seconds go by without another: for a value that is being changed |
 | `SetGuiParam` | `name=value` | Sets a parameter |
 | `SetGuiPage` | page name | Shows that page |
 | `ShowGuiImage` | a texture | *New in 4.0.* Fills the screen with an image or GIF |

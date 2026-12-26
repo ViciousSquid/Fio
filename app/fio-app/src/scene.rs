@@ -2478,7 +2478,10 @@ impl Scene {
         // The players: as the camera shows them, then as each mirror and
         // each portal's view does.
         let now = session.map_or(0.0, |s| s.render_clock());
-        let looks = self.looks;
+        let looks = [0, 1].map(|p| {
+            let said = session.and_then(|s| s.character(world, p));
+            said.map_or(self.looks[p], |c| crate::monster_looks::Look::of(&c))
+        });
         let figure = |player: usize, body: Body| Figure {
             player: player as u32,
             body,

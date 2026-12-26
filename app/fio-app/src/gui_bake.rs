@@ -16,6 +16,7 @@
 //! elements as a still; [`Baker::pictures`] gives each its own picture. A
 //! split-flap board is its text at rest (its flaps: `gui_flap`).
 
+use crate::look_tile;
 use crate::gui_film::{Entry, Images, Playing, Shown};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -336,6 +337,9 @@ impl Picture {
 
 /// The fonts, pictures and assets the bakes read.
 pub struct Baker {
+    /// The characters to choose by are left out: they are drawn over the
+    /// picture, walking ([`crate::look_tile`]).
+    pub alive: bool,
     assets: Assets,
     fonts: HashMap<String, Option<FontArc>>,
     /// The set of archives `fonts` is of: a package played brings its own.
@@ -392,6 +396,28 @@ pub fn flap_colours(e: &Map) -> ([u8; 3], [u8; 3]) {
     (colour(e.get("flap_colour"), FLAP), colour(e.get("ink"), FLAP_INK))
 }
 
+/// The line under a terminal's character, for its name.
+pub const TILE_LINE: f32 = 26.0;
+
+/// A terminal's colour, as egui has colours.
+pub fn ink_of(layout: &Map) -> egui::Color32 {
+    let [r, g, b] = Baker::phosphor(layout).0;
+    egui::Color32::from_rgb(r, g, b)
+}
+
+/// A button's border, as egui has colours.
+pub fn border_of(e: &Map) -> egui::Color32 {
+    let [r, g, b] = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
+    egui::Color32::from_rgb(r, g, b)
+}
+
+fn terminal_font(layout: &Map) -> String {
+    match layout.get("terminal_font") {
+        Some(v) if v.truthy() => fio_geometry::py::py_str(v),
+        _ => TERMINAL_FONT.to_string(),
+    }
+}
+
 /// The colour behind a GUI, as see-through as the layout has it.
 pub fn backdrop(layout: &Map) -> Rgba {
     let c = colour(layout.get("background_colour"), DEFAULT_BACKGROUND);
@@ -410,7 +436,7 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { assets: Assets::new(root), fonts: HashMap::new(), fonts_of: 0, images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
+        Baker { alive: false, assets: Assets::new(root), fonts: HashMap::new(), fonts_of: 0, images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
     }
 
     /// Another baker of this project, with the same images.
@@ -695,6 +721,7 @@ impl Baker {
                 let align = if align.is_empty() { "center".to_string() } else { align };
                 self.draw_text(pic, r, &v.text, &font, size, rgba(colour(e.get("colour"), DEFAULT_TEXT_COLOUR)), &align, false);
             }
+            "button" if gui::character_of(e).is_some() => self.character(pic, e, v, scale, r, true),
             "button" => {
                 let mut fill = colour(e.get("fill"), DEFAULT_BUTTON_FILL);
                 let mut border = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
@@ -755,6 +782,58 @@ impl Baker {
             }
             _ => {}
         }
+    }
+
+    /// A character's name in its button's font, white; on a terminal in the
+    /// terminal's font and colour. `high` pixels high.
+    pub fn tile_name(&mut self, layout: &Map, e: &Map, text: &str, high: u32) -> Picture {
+        let (font, ink) = match gui::is_terminal(layout) {
+            true => (terminal_font(layout), Self::phosphor(layout).0),
+            false => (text_of(e, "font"), [255; 3]),
+        };
+        let size = high as f32 * 0.95;
+        let wide = self.font(&font).map_or(0.0, |f| Self::layout_line(&f, Self::scale(&f, size.round().max(4.0)), text).width);
+        let mut pic = Picture::new(wide.ceil() as u32 + 4, high.max(1), [0, 0, 0, 0]);
+        let r = (0.0, 0.0, pic.w as f32, pic.h as f32);
+        self.term_text(&mut pic, r, text, &font, size, rgba(ink), "center", true);
+        pic
+    }
+
+    /// A character to choose by, standing still: as [`look_tile::paint`] has it.
+    fn character(&mut self, pic: &mut Picture, e: &Map, v: &ElementView, scale: f32, (x0, y0, x1, y1): (f32, f32, f32, f32), named: bool) {
+        if self.alive {
+            return;
+        }
+        let (w, h) = (x1 - x0, y1 - y0);
+        let [r, g, b] = look_tile::BACK;
+        let mut tile = Picture::new(w as u32, h as u32, [r, g, b, 255]);
+        let [round, mut under] = look_tile::ROOM.map(|s| s * scale);
+        if !named {
+            under = round;
+        }
+        let who = crate::monster_looks::Look::named(gui::character_of(e).unwrap_or_default());
+        let (aw, ah) = (w - 2.0 * round, h - round - under);
+        if let Some(img) = who.portrait(self.assets.root(), "idle", look_tile::PORTRAIT, false) {
+            let src = Picture { w: img.width(), h: img.height(), px: img.into_raw() };
+            let fit = (aw / src.w as f32).min(ah / src.h as f32);
+            let (pw, ph) = (src.w as f32 * fit, src.h as f32 * fit);
+            if pw >= 1.0 && ph >= 1.0 {
+                let at = |room: f32, of: f32| (round + (room - of) * 0.5).round() as i32;
+                tile.composite(&src.resized(pw as u32, ph as u32), at(aw, pw), at(ah, ph));
+            }
+        }
+        let font = text_of(e, "font");
+        let size = num(e.get("size"), 24.0, 4.0, 512.0) * scale;
+        let text = if named { &*v.text } else { "" };
+        self.draw_text(&mut tile, (0.0, h - under, w, h - 2.0 * scale), text, &font, size, [255; 4], "center", false);
+        let chosen = gui::flag(e, gui::CHOSEN, false);
+        let frame = if chosen { colour(e.get("border"), DEFAULT_BUTTON_BORDER) } else { [70, 80, 98] };
+        let line = if chosen { 3.0 } else { 2.0 };
+        tile.stroke_rect(0.0, 0.0, w - 1.0, h - 1.0, rgba(frame), (line * scale).round().max(1.0));
+        if !chosen {
+            tile.fade(look_tile::FAINT[0]);
+        }
+        pic.composite(&tile, x0.round() as i32, y0.round() as i32);
     }
 
     /// Where dice will fall, in the editor. In Play they are drawn over the
@@ -994,10 +1073,7 @@ impl Baker {
         let line = (1.5 * scale).round().max(1.0);
         let char_w = gui::terminal_size(layout) as f32 * scale * gui::TERMINAL_ADVANCE as f32;
         let pad = char_w * 0.6;
-        let font = match layout.get("terminal_font") {
-            Some(v) if v.truthy() => fio_geometry::py::py_str(v),
-            _ => TERMINAL_FONT.to_string(),
-        };
+        let font = terminal_font(layout);
         let size = gui::text_size(layout, e) as f32 * scale;
         let align = |d: &str| {
             let a = text_of(e, "align");
@@ -1050,6 +1126,15 @@ impl Baker {
                 let single = !v.text.contains('\n')
                     && self.font(&font).is_some_and(|f| Self::layout_line(&f, Self::scale(&f, size.round().max(4.0)), &v.text).width <= b.2 - b.0);
                 self.term_text(pic, b, &v.text, &font, size, fill, &align("left"), single);
+            }
+            "button" if gui::character_of(e).is_some() => {
+                let under = TILE_LINE * scale;
+                self.character(pic, e, v, scale, (x0, y0, x1, y1 - under), false);
+                if !self.alive {
+                    let name = self.tile_name(layout, e, &v.text, under as u32);
+                    let x = (x0 + x1 - name.w as f32) * 0.5;
+                    pic.composite(&name, x.round() as i32, (y1 - under).round() as i32);
+                }
             }
             "button" => {
                 let fill = Self::ink(layout, e, "colour", if v.enabled { 1.0 } else { 0.38 });

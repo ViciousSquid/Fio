@@ -251,7 +251,7 @@ looked at in both. Closed then:
   all of the 1970s: six maps and what were six packs, the IBM 1052, reels, CRT and swivel chair of `models_office` and a
   loose texture. Python 3.6 on this branch sees its assets but not its maps. `theme_*.fiopak` is not counted as shipped
   (`shipped.rs`), so an exported package takes what it uses of one. In the Asset
-  Browser bold italics mark what is in a pack (`mark_packs`), and each pack has a checkbox (`[AssetBrowser] hidden_packs`,
+  Browser bold italics mark what is in a pack (`mark_packs`), and each pack has a checkbox (`[AssetBrowser] hidden_packs`; `theme_1970s` is unticked at first,
   `without_packs`): this replaces Python's `HideFiopakTextures` and `HideFiopakModels`, which Rust no longer reads. Relief maps in it are rounded by up to 4 of 255.
 * **Files:** a `settings.ini` with a byte-order mark; a damaged one set aside as `.corrupt`; a native crash on Windows
   written to `fio_fault.log` (one stack, not every thread's).
@@ -1064,7 +1064,7 @@ Python had three. Fio 4 has none, and nothing that hosts one (owner,
 * **Tidy** became two entities of Fio's own: "Goals and receptacles".
 * **Big World** is the entity Big World Settings: `enabled` off makes the
   whole map active; the debug overlay (counts, cells round the player) shows
-  when the map's settings ask for it. One a map: a second is refused, from
+  when the map's settings ask for it. It is "BigWorld" in the 2D view's right-click menu, and the first there (owner). One a map: a second is refused, from
   the console and by pasting too, and the one there is selected. Its globe is
   not drawn in Play (Python hangs it in the played map); the overlay has no
   Visual Horizon and Terrain Chunks rows and has On Disk.

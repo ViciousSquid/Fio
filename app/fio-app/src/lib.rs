@@ -65,6 +65,7 @@ pub mod lightgrid;
 pub mod local_time;
 pub mod logic_graph;
 pub mod logic_wizard;
+pub mod look_tile;
 pub mod machine;
 pub mod map_reports;
 pub mod mapview;

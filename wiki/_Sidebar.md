@@ -88,6 +88,7 @@
 - [Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs)
 - [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)
 - [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen)
+- [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
 
 </details>
 

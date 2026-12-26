@@ -293,6 +293,14 @@ fn a_theme_packs_maps_come_and_go_with_it() {
         "never hidden"
     );
     assert!(ab::hidden_packs("[AssetBrowser]\nhidden_packs = editor_tools.fiopak\n").is_empty());
+    // The 1970s are unticked at first, and stay ticked once they are.
+    assert_eq!(
+        ab::hidden_packs("[AssetBrowser]\n")
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["theme_1970s.fiopak"]
+    );
+    assert!(ab::hidden_packs("[AssetBrowser]\nhidden_packs = \n").is_empty());
     std::fs::remove_file(dir.join("assets/editor_tools.fiopak")).unwrap();
 
     // Opened by its name, and led to in Play.

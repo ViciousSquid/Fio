@@ -20,7 +20,7 @@ mod spots;
 use brain::{Bot, Kind, Supply, Task, Want};
 use fio_game_sdk::{game, Fio, Game, Hit, Near, Object};
 use flags::{At, Event, Flag, Toucher};
-use settings::{Arena, Mode, Settings, Skill};
+use settings::{Arena, Mode, Settings, Skill, With};
 use spots::Spot;
 use std::borrow::Cow;
 
@@ -35,6 +35,52 @@ const FEED: usize = 5;
 const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
 const GOING: u32 = 600;
+/// Those to choose from without teams: `Player` is as in Settings.
+const CHARACTERS: [(&str, &str); 8] = [
+    ("Yours", "Player"),
+    ("Marine", "Marine, Helmet"),
+    ("No helmet", "Marine, No helmet"),
+    ("Hood", "Marine, Hood"),
+    ("Brute", "Brute"),
+    ("Hazmat", "Hazmat"),
+    ("Red flyer", "Red flyer"),
+    ("Blue flyer", "Blue flyer"),
+];
+/// With teams: the Marine in the team's colour, and the team's own flyer.
+const UNIFORMS: [(&str, &str); 4] = [
+    ("Marine", "Marine, Helmet"),
+    ("No helmet", "Marine, No helmet"),
+    ("Hood", "Marine, Hood"),
+    ("Flyer", "flyer"),
+];
+/// The rows of the settings page: Fio changes them, for the player.
+const OPTIONS: [&str; 6] = [
+    "Renderer",
+    "Resolution",
+    "Fullscreen",
+    "Shadows",
+    "Music",
+    "Sound",
+];
+/// The colour of what has just been changed in the menu.
+const CHANGED: &str = "#46be64";
+/// The menu's rows for a match, `Row1` and on: as many as there can be.
+pub const ROWS: usize = 9;
+/// The carousel's tiles; the chosen one is in the middle.
+const TILES: usize = 5;
+
+/// How many there are to choose from.
+pub fn looks(teams: bool) -> usize {
+    if teams {
+        UNIFORMS.len()
+    } else {
+        CHARACTERS.len()
+    }
+}
+
+/// The teams' colours, and of who has a flag, as a character has them.
+const SUITS: [&str; 2] = ["#d73c32", "#3c73e1"];
+const GOLD_SUIT: &str = "#ffc828";
 pub const TEAMS: [(&str, &str); 2] = [("Red", "[215, 60, 50]"), ("Blue", "[60, 115, 225]")];
 /// How high the middle of a bot, a player, a supply and a flag is over the
 /// floor it is on.
@@ -96,6 +142,12 @@ impl Fighter {
         !self.out && self.away.is_none()
     }
 
+    /// Which of the players it is, from 0.
+    fn place(&self) -> usize {
+        let n = self.id.trim_start_matches("!player").parse::<usize>();
+        n.map_or(0, |n| n.saturating_sub(1))
+    }
+
     fn floor(&self) -> [f64; 3] {
         lower(self.at, if self.bot { BOT_UP } else { PLAYER_UP })
     }
@@ -116,6 +168,8 @@ struct Multiplayer {
     flags: [Flag; 2],
     /// The first player flies about and is in no match.
     watching: bool,
+    /// The player whose character the menu is about.
+    whose: usize,
     /// The next match begins in so many ticks: when the second player has
     /// come, or in the next arena.
     going: Option<u32>,
@@ -125,6 +179,8 @@ struct Multiplayer {
     spots: Vec<(Object, Spot)>,
     flag_props: [Object; 2],
     state: Object,
+    /// The primary Player Start: it says who the players are.
+    start: Object,
     screens: [Object; 5],
     // Kept from tick to tick, so that a tick makes no new lists.
     near: Vec<Near>,
@@ -187,6 +243,9 @@ impl Multiplayer {
             fio.listen(Object::NONE, output);
         }
         self.state = needed(fio, "logic_state", "Match");
+        let first = |who: &Object| fio.property(*who, "primary").as_deref() == Some("true");
+        let starts = fio.find("playerstart");
+        self.start = starts.into_iter().find(first).unwrap_or(Object::NONE);
         self.screens = SCREENS.map(|name| needed(fio, "brush", name));
         self.flag_props =
             TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
@@ -350,11 +409,38 @@ impl Multiplayer {
         }
     }
 
+    /// The character `look` is, for a team.
+    fn character(look: usize, team: Option<usize>, gold: bool) -> String {
+        let look = look.min(looks(team.is_some()) - 1);
+        let Some(team) = team else {
+            return CHARACTERS[look].1.into();
+        };
+        match UNIFORMS[look] {
+            ("Flyer", _) => format!("{} flyer", TEAMS[team].0),
+            (_, suit) => format!("{suit}, {}", if gold { GOLD_SUIT } else { SUITS[team] }),
+        }
+    }
+
     /// The colour of `i`: gold with a flag, else its team's, else its own.
     fn dress(&self, fio: &Fio, i: usize) {
         let f = &self.fighters[i];
-        if f.bot {
-            let carries = self.flags.iter().any(|flag| flag.at == At::With(i));
+        let carries = self.flags.iter().any(|flag| flag.at == At::With(i));
+        if !f.bot {
+            let team = self.settings.teams().then_some(f.team);
+            let place = f.place();
+            let look = self.settings.look(place);
+            let key = match place {
+                0 => "character".into(),
+                n => format!("character_{}", n + 1),
+            };
+            let who = match (Self::character(look, team, carries), place) {
+                (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
+                (who, _) => who,
+            };
+            if fio.property(self.start, &key).as_deref() != Some(&*who) {
+                fio.set_property(self.start, &key, &who);
+            }
+        } else {
             let tint = match (carries, self.settings.teams()) {
                 (true, _) => GOLD,
                 (_, true) => TEAMS[f.team].1,
@@ -398,6 +484,8 @@ impl Multiplayer {
         for (supply, _) in &self.supplies {
             fio.input(*supply, "Respawn", "");
         }
+        // (M shows the match again, not where the menu began or ended.)
+        fio.input(self.screens[MENU], "SetGuiPage", "Match");
         for (screen, on) in [(MENU, false), (BOARD, false), (CLOCK, true)] {
             self.show(fio, screen, on);
         }
@@ -731,14 +819,100 @@ impl Multiplayer {
     }
 
     fn show_menu(&self, fio: &Fio) {
-        for (row, text) in self.chosen.rows(&self.arenas) {
-            self.write(fio, MENU, row, &text);
+        let menu = self.screens[MENU];
+        let shown = |on: bool, element: &str| {
+            fio.input(
+                menu,
+                if on { "ShowElement" } else { "HideElement" },
+                element,
+            );
+        };
+        let rows = self.chosen.rows(&self.arenas);
+        for i in 0..ROWS {
+            let row = format!("Row{}", i + 1);
+            if let Some((_, title, text)) = rows.get(i) {
+                self.write(fio, MENU, &format!("{row}Label"), title);
+                self.write(fio, MENU, &row, text);
+            }
+            for part in ["Label", "Less", "", "More"] {
+                shown(i < rows.len(), &format!("{row}{part}"));
+            }
         }
+        // One NEXT for each: Fio hosts by the player's own press of it.
+        let game = self.chosen.game;
+        for (next, of) in [
+            ("Next", With::Single),
+            ("NextLocal", With::Local),
+            ("NextInternet", With::Internet),
+        ] {
+            shown(game == of, next);
+        }
+        // (Whoever watches can always come back.)
+        let watch = game == With::Single || self.watching;
+        shown(watch, "Watch");
+        shown(!watch, "Networking");
         self.write(
             fio,
             MENU,
             "Watch",
-            if self.watching { "JOIN" } else { "WATCH" },
+            if self.watching { "PLAY" } else { "WATCH" },
+        );
+        self.show_characters(fio);
+    }
+
+    /// The page of the characters, for the player it is about.
+    fn show_characters(&self, fio: &Fio) {
+        let (menu, chosen) = (self.screens[MENU], &self.chosen);
+        let team = chosen.teams().then_some(chosen.side);
+        let names: &[(&str, &str)] = if team.is_some() {
+            &UNIFORMS
+        } else {
+            &CHARACTERS
+        };
+        let (look, middle) = (chosen.look(self.whose), TILES / 2);
+        for tile in 0..TILES {
+            let i = (look + names.len() + tile - middle) % names.len();
+            let button = format!("Look{}", tile + 1);
+            // (Nobody is there twice.)
+            let there = tile.abs_diff(middle) * 2 < names.len();
+            fio.input(
+                menu,
+                if there { "ShowElement" } else { "HideElement" },
+                &button,
+            );
+            let who = match (Self::character(i, team, false), self.whose) {
+                (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
+                (who, _) => who,
+            };
+            let title = match (names[i].0, team) {
+                ("Flyer", Some(team)) => format!("{} flyer", TEAMS[team].0),
+                (name, _) => name.to_string(),
+            };
+            fio.input(menu, "SetGuiCharacter", &format!("{button},{who}"));
+            self.write(fio, MENU, &button, &title);
+        }
+        fio.input(menu, "ChooseCharacter", &format!("Look{}", middle + 1));
+        let mut whose = match team {
+            Some(team) => format!("{} team", TEAMS[team].0),
+            None => "Free for All".into(),
+        };
+        let two = chosen.two();
+        if two {
+            whose = format!("Player {}: {whose}", self.whose + 1);
+        }
+        self.write(fio, MENU, "Whose", &whose);
+        let hint = match names[look].0 {
+            "Flyer" | "Red flyer" | "Blue flyer" => "Look where you want to go. Space up, C down.",
+            "Yours" => "As in Settings > Appearance.",
+            _ => "",
+        };
+        self.write(fio, MENU, "Hint", hint);
+        let other = format!("PLAYER {}'S FIGHTER", 2 - self.whose);
+        self.write(fio, MENU, "Other", &other);
+        fio.input(
+            menu,
+            if two { "ShowElement" } else { "HideElement" },
+            "Other",
         );
     }
 
@@ -747,6 +921,8 @@ impl Multiplayer {
     fn pressed(&mut self, fio: &Fio, button: &str) {
         match button {
             "Play" => return self.go(fio),
+            "Other" => self.whose = 1 - self.whose,
+            "Next" | "NextLocal" | "NextInternet" => self.whose = 0,
             "Watch" => {
                 self.show(fio, MENU, false);
                 self.watch(fio, !self.watching);
@@ -757,9 +933,38 @@ impl Multiplayer {
             }
             _ => {}
         }
+        let by = match button.strip_prefix("Look") {
+            Some("Less") => -1,
+            Some("More") => 1,
+            tile => {
+                let tile = tile.and_then(|n| n.parse::<isize>().ok());
+                tile.map_or(0, |n| n - 1 - (TILES / 2) as isize)
+            }
+        };
+        if button.starts_with("Look") {
+            self.chosen.turn_look(self.whose, by);
+            return self.show_menu(fio);
+        }
         for (end, on) in [("Less", false), ("More", true)] {
             if let Some(row) = button.strip_suffix(end) {
-                self.chosen.change(row, on, &self.arenas);
+                let light = |row: &str, colour: &str| {
+                    let lit = format!("{row},{colour}");
+                    fio.input(self.screens[MENU], "HighlightElement", &lit);
+                };
+                if OPTIONS.contains(&row) {
+                    light(row, CHANGED);
+                } else if let Some(at) = row.strip_prefix("Row").and_then(|n| n.parse().ok()) {
+                    let rows = self.chosen.rows(&self.arenas);
+                    let Some(&(name, ..)) = rows.get(usize::wrapping_sub(at, 1)) else {
+                        continue;
+                    };
+                    self.chosen.change(name, on, &self.arenas);
+                    if self.chosen.rows(&self.arenas).len() != rows.len() {
+                        // (Those below have moved: none is lit for another.)
+                        (at + 1..=ROWS).for_each(|n| light(&format!("Row{n}"), ""));
+                    }
+                    light(row, CHANGED);
+                }
             }
         }
         self.show_menu(fio);
@@ -771,7 +976,7 @@ impl Multiplayer {
         self.show(fio, MENU, false);
         let two = fio.find("player").len() > 1;
         self.going = Some(2);
-        if two != (self.chosen.humans > 1) {
+        if two != self.chosen.two() {
             if self.watching {
                 self.watch(fio, false);
             }

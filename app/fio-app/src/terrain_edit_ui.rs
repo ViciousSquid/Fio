@@ -1865,7 +1865,7 @@ fn place_tab(f: &mut Form, s: &Shown, managed: bool) {
     let was = keys.map(|k| number(&s.rec, k) as i64);
     let mut now = was;
     if managed {
-        f.note("Big World's “Fill world with terrain” sets the size. Turn it off on the Big World Settings entity to set it here.");
+        f.note("Big World's “Fill world with terrain” sets the size. Turn it off on the BigWorld entity to set it here.");
     } else {
         let reach = [0, 1, 2, 3, 5];
         let r = f.row("Size", "In chunks");

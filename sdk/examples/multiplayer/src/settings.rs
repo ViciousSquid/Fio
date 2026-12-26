@@ -5,6 +5,8 @@ pub const RULES: &str = "match.txt";
 pub const ARENAS: &str = "arenas.txt";
 /// The bots each map has: the most there can be.
 pub const MOST_BOTS: usize = 8;
+/// The most players Fio has.
+pub const PLAYERS: usize = 8;
 
 /// One of a few, that the menu goes through and a file has by a word.
 macro_rules! choice {
@@ -32,6 +34,10 @@ macro_rules! choice {
 }
 
 choice!(Mode { Free "free" "Deathmatch", Teams "teams" "Team Deathmatch", Flags "flags" "Capture the Flag" });
+choice!(
+    /// Whom it is played with.
+    With { Single "single" "Single Player", Local "local" "Local", Internet "internet" "Internet" }
+);
 choice!(
     /// How good the bots are.
     Skill { Mixed "mixed" "Mixed", Easy "easy" "Easy", Normal "normal" "Normal", Hard "hard" "Hard" }
@@ -77,6 +83,7 @@ pub struct Arena {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    pub game: With,
     pub mode: Mode,
     /// Its place in the list; past its end: the map that is open, which is
     /// in no list.
@@ -91,6 +98,8 @@ pub struct Settings {
     pub side: usize,
     /// How many play at this computer.
     pub humans: usize,
+    /// Each player's character, without teams and with them.
+    pub looks: [[usize; PLAYERS]; 2],
     // Not in the menu.
     pub respawn: f64,
     /// How long nothing hurts a fighter who has just come back.
@@ -104,6 +113,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            game: With::Single,
             mode: Mode::Free,
             arena: 0,
             bots: 4,
@@ -112,6 +122,7 @@ impl Default for Settings {
             time_limit: 300,
             side: 0,
             humans: 1,
+            looks: Default::default(),
             respawn: 3.0,
             protection: 1.5,
             flag_return: 40.0,
@@ -196,6 +207,7 @@ impl Settings {
             _ => None,
         };
         match name {
+            "game" => self.game = With::of(value)?,
             "mode" => self.mode = Mode::of(value)?,
             "arena" => self.arena = number()? as usize,
             "bots" => self.bots = value.parse().ok().filter(|n| *n <= MOST_BOTS)?,
@@ -206,6 +218,13 @@ impl Settings {
             "time_limit" => self.time_limit = number()? as u32,
             "side" => self.side = usize::from(number()? as usize == 1),
             "humans" => self.humans = (number()? as usize).clamp(1, 2),
+            "looks" | "team_looks" => {
+                let teams = name == "team_looks";
+                let all = &mut self.looks[usize::from(teams)];
+                for (look, word) in all.iter_mut().zip(value.split(' ')) {
+                    *look = word.parse().ok().filter(|n| *n < crate::looks(teams))?;
+                }
+            }
             "respawn" => self.respawn = number()?,
             "protection" => self.protection = number()?,
             "flag_return" => self.flag_return = number()?,
@@ -220,9 +239,13 @@ impl Settings {
     /// What the menu can change, as [`Settings::read`] reads it.
     pub fn kept(&self) -> String {
         let [frags, team, captures] = self.limits;
+        let looks = |of: [usize; PLAYERS]| of.map(|n| n.to_string()).join(" ");
+        let [free, teams] = self.looks.map(looks);
         format!(
-            "mode {}\narena {}\nbots {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
-             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n",
+            "game {}\nmode {}\narena {}\nbots {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
+             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n\
+             looks {free}\nteam_looks {teams}\n",
+            self.game.word(),
             self.mode.word(),
             self.arena,
             self.bots,
@@ -239,8 +262,25 @@ impl Settings {
         self.set(name, value)
     }
 
+    /// Two at this computer: only a local game is for them.
+    pub fn two(&self) -> bool {
+        self.game == With::Local && self.humans > 1
+    }
+
     pub fn teams(&self) -> bool {
         self.mode != Mode::Free
+    }
+
+    /// Which of the characters the player at `place` is.
+    pub fn look(&self, place: usize) -> usize {
+        self.looks[usize::from(self.teams())][place.min(PLAYERS - 1)]
+    }
+
+    /// They are the character `by` further on, round and round.
+    pub fn turn_look(&mut self, place: usize, by: isize) {
+        let teams = self.teams();
+        let look = &mut self.looks[usize::from(teams)][place.min(PLAYERS - 1)];
+        *look = (*look as isize + by).rem_euclid(crate::looks(teams) as isize) as usize;
     }
 
     pub fn limit(&self) -> i32 {
@@ -250,6 +290,7 @@ impl Settings {
     /// The menu's row `row` goes on by one, or back. False: no such row.
     pub fn change(&mut self, row: &str, on: bool, arenas: &[Arena]) -> bool {
         match row {
+            "Game" => self.game = turn(With::ALL, self.game, on),
             "Mode" => self.mode = turn(Mode::ALL, self.mode, on),
             "Arena" if arenas.is_empty() => {}
             "Arena" => {
@@ -281,8 +322,10 @@ impl Settings {
         true
     }
 
-    /// The menu's rows, and what each shows.
-    pub fn rows(&self, arenas: &[Arena]) -> [(&'static str, String); 8] {
+    /// The menu's rows that mean something as it is set: each one's name,
+    /// what the menu calls it, and what it shows. A row changes only what is
+    /// below it, so that none moves away from under the pointer.
+    pub fn rows(&self, arenas: &[Arena]) -> Vec<(&'static str, &'static str, String)> {
         let limit = match (self.limit(), self.mode) {
             (0, _) => "None".into(),
             (1, Mode::Flags) => "1 capture".into(),
@@ -294,21 +337,24 @@ impl Settings {
             s if s % 60 == 0 => format!("{} minutes", s / 60),
             s => format!("{}:{:02}", s / 60, s % 60),
         };
-        let side = match self.teams() {
-            true => crate::TEAMS[self.side].0.into(),
-            false => "Free for All".into(),
-        };
         let arena = arenas.get(self.arena).map_or("This map", |a| &a.title);
-        [
-            ("Mode", self.mode.title().into()),
-            ("Arena", arena.into()),
-            ("Bots", self.bots.to_string()),
-            ("Skill", self.skill.title().into()),
-            ("Limit", limit),
-            ("Time", time),
-            ("Side", side),
-            ("Humans", ["1", "2, split screen"][self.humans - 1].into()),
-        ]
+        let mut rows = vec![("Game", "GAME", self.game.title().to_string())];
+        if self.game == With::Local {
+            let humans = ["1", "2, split screen"][self.humans - 1];
+            rows.push(("Humans", "PLAYERS HERE", humans.into()));
+        }
+        rows.push(("Arena", "ARENA", arena.into()));
+        rows.push(("Mode", "MODE", self.mode.title().into()));
+        if self.teams() {
+            rows.push(("Side", "YOUR TEAM", crate::TEAMS[self.side].0.into()));
+        }
+        rows.push(("Bots", "BOTS", self.bots.to_string()));
+        if self.bots > 0 {
+            rows.push(("Skill", "SKILL", self.skill.title().into()));
+        }
+        rows.push(("Limit", "SCORE TO WIN", limit));
+        rows.push(("Time", "TIME LIMIT", time));
+        rows
     }
 }
 
@@ -340,24 +386,47 @@ mod tests {
     #[test]
     fn every_row_goes_round_both_ways_and_is_kept() {
         let arenas = shipped();
-        for (row, _) in Settings::default().rows(&arenas) {
-            let mut s = Settings {
-                time_limit: 100,
-                ..Settings::default()
-            };
+        let all = Settings {
+            game: With::Local,
+            mode: Mode::Teams,
+            time_limit: 100,
+            ..Settings::default()
+        };
+        assert_eq!(all.rows(&arenas).len(), crate::ROWS);
+        for (row, ..) in all.rows(&arenas) {
+            let mut s = all.clone();
             let mut seen = Vec::new();
             for on in [[true; 12], [false; 12]].concat() {
                 assert!(s.change(row, on, &arenas));
                 let mut back = Settings::default();
                 s.kept().lines().for_each(|l| back.give_back(l).unwrap());
                 assert_eq!(back, s);
-                seen.push(s.rows(&arenas).into_iter().find(|r| r.0 == row).unwrap().1);
+                let shown = s.rows(&arenas).into_iter().find(|r| r.0 == row);
+                seen.extend(shown.map(|r| r.2));
             }
             seen.sort();
             seen.dedup();
-            assert!(seen.len() > 1 || row == "Side", "{row}: {seen:?}");
+            assert!(seen.len() > 1, "{row}: {seen:?}");
         }
         assert!(!Settings::default().change("What", true, &arenas));
+        // Only what means something: no team without teams, no skill without
+        // bots, no second player but in a local game.
+        let mut s = Settings {
+            bots: 0,
+            humans: 2,
+            ..Settings::default()
+        };
+        let names = |s: &Settings| s.rows(&arenas).iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(
+            names(&s),
+            ["Game", "Arena", "Mode", "Bots", "Limit", "Time"]
+        );
+        assert!(!s.two());
+        s.change("Game", true, &arenas);
+        assert_eq!(names(&s)[..3], ["Game", "Humans", "Arena"]);
+        assert!(s.two());
+        s.change("Game", true, &arenas);
+        assert!(!s.two() && !names(&s).contains(&"Humans"));
         // An arena brings what it is best with.
         let mut s = Settings::default();
         s.change("Arena", true, &arenas);

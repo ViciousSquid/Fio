@@ -688,6 +688,15 @@ fn element_fields(
             }
         }
         if kind == "button" {
+            let names = [&[""], &fio_sim::character::CHARACTERS.map(|c| c.0)[..]].concat();
+            let choices: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            if let Some(t) = f.open_combo("Shows character", &choices, &text_of(e, gui::CHARACTER)) {
+                f.out.push(Set::Element(gui::CHARACTER, s(t.trim())));
+            }
+            if gui::character_of(e).is_some() {
+                f.e_check("Chosen at the start", gui::CHOSEN, on(e, gui::CHOSEN, false));
+                f.note("A picture to choose by; the chosen one walks. Pressing one takes it from the others on this page. More can follow a comma: Marine, No helmet, #c62828.");
+            }
             // A keypad key: types its value, clears, or enters the code
             // (the screen's parameter `code`).
             let plain = "(output only)";
@@ -699,6 +708,8 @@ fn element_fields(
                 f.out
                     .push(Set::Element("action", s(if v == plain { "" } else { &v })));
             }
+            f.e_text("Player's option", gui::OPTION, e, "", false);
+            f.note("A setting the player's own press changes: renderer, resolution, fullscreen, shadows, sound or music, then less or more; or networking, host local, host internet or join. Example: music more. A text shows it: {options.music}.");
             if action == "type" {
                 f.e_text("Value", "value", e, "", false);
             }

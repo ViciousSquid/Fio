@@ -1,9 +1,11 @@
 # What the menu begins with, and the rules it does not show: a name and a value
 # on each line.
 #
+# game is `single`, `local` or `internet`: whom it is played with.
 # mode is `free` (free for all), `teams` or `flags` (capture the flag).
 # skill is `easy`, `normal`, `hard` or `mixed` (each bot its own, from the map).
 # A limit of 0 is none. The times are in seconds.
+game           single
 mode           free
 bots           4
 skill          mixed

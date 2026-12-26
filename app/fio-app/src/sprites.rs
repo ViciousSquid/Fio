@@ -570,7 +570,11 @@ fn body_images(look: &Look, pose: Pose) -> Vec<String> {
             .chain((1..=4).map(|n| format!("top_unarmed_walk_{n}")))
             .collect(),
     };
-    names.iter().map(|n| look.picture(n)).collect()
+    let mut paths: Vec<String> = names.iter().map(|n| look.picture(n)).collect();
+    // (A flyer's are few, each for several of those.)
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 /// The picture of the player's body seen from `eye`, on its `walk`th step
@@ -840,12 +844,18 @@ impl Sprites {
                 continue;
             };
             let tint = f.look.colour();
+            // (A flyer is as wide as high.)
+            let size = if f.look.flies() {
+                [b.size[1]; 2]
+            } else {
+                b.size
+            };
             out.push(SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
                 spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, BODY],
                 edge: tint.unwrap_or_default(),
-                ..SpriteInstance::billboard(b.pos.map(|v| v as f32), b.size.map(|v| v as f32), tex)
+                ..SpriteInstance::billboard(b.pos.map(|v| v as f32), size.map(|v| v as f32), tex)
             });
         }
         out

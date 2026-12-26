@@ -139,6 +139,7 @@ most of the drawing steps.
 - `model_glb.rs`: glTF models, ready to be drawn.
 - `model_obj.rs`: OBJ models, ready to be drawn.
 - `models.rs`: which models are drawn, where and with what material.
+- `look_tile.rs`: draws a character to choose by, in Settings and on GUIs; one that moves on slides.
 - `monster_looks.rs`: puts together the pictures of human monsters.
 - `placed_decals.rs`: the map's decals, ready to be drawn.
 - `resample.rs`: scales pictures, quickly.
@@ -285,6 +286,8 @@ most of the drawing steps.
 - `pause_menu.rs`: the pages of the pause menu.
 - `pick_ui.rs`: picking an object in Play with the console's `pick`.
 - `play.rs`: keeps an older name for the session of `fio-sim`.
+- `player_options.rs`: the player's own settings on a game's GUI.
+- `net_ui.rs`: the Networking window, over `fio-net`, and the question before a package may use the network.
 - `play_ui.rs`: the pause menu on screen, and looking round with the mouse.
 - `savegame_ui.rs`: saves and loads games from the console and the pause menu.
 - `sound.rs`: plays the simulation's sounds.

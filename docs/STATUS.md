@@ -3908,3 +3908,31 @@ Play; parked; visgroups).
 Tests: `fio-app/src/multiplayer_tests.rs` (every arena and mode played by bots; flags taken, dropped, returned and captured; the menu
 by its buttons; from arena to arena; two players; watching; a saved match goes on the same on 1 and 8 workers; every
 place can be reached by the navigation), `fio-sim/tests/players.rs`, and `cargo test` in the example.
+
+## Characters, and Multiplayer's menu (2026-12-25)
+
+- `fio_sim::character`: who a player is by the primary Player Start's `character` / `character_2` (a name, then what differs), read every
+  tick as `friendly_fire` is, so a game sets it with `set_property` and a saved game keeps it. The two flyers are the flying monster's
+  pictures (`Look::flies`); `fio_physics::Player::flies` is their way of moving: no gravity, the walls and water as ever. Dead, they fall.
+- `look_tile.rs` draws a character to choose by, for Settings > Appearance and for a GUI's buttons alike. `Slides` lets one glide to
+  the button it is on now: that is all there is to a carousel. It is only drawn; the simulation knows nothing of it.
+- A GUI's button with an `option` changes a setting of the player's own (`player_options.rs`). The session only notes the press of the
+  pointer (`GuiHand::options_pressed`); `PressElement` and game code cannot, so what is the user's alone stays so. `{options.x}` is
+  shown from what the app told; do not put it in a condition, for it is not the same on every machine.
+- `HighlightElement` keeps a count beside the colour; the 2 seconds and the fade are the drawing's.
+- Multiplayer: a first page of START and JOIN with a cog for the settings, the match, then the carousel. The match page has rows
+  `Row1` and on, which the game fills with those that mean something for Single Player, Local or Internet (`Settings::rows`).
+
+Tests: `fio-sim/tests/characters.rs`, `look_tile::tests`, `player_options::tests`, `gui::tests::one_character_of_a_page_is_chosen`,
+and in `multiplayer_tests.rs` the choosing for each player and the settings page.
+
+## Networking (2026-12-25)
+
+- `engine/fio-net` is the party: friend codes, UDP, STUN, UPnP, looking on the own network. `fio-app/src/net_ui.rs` is its window, the
+  question before a package may use it, and `[Network]` in `settings.ini`.
+- A game asks by a button's `option` only (`networking`, `host local`, `host internet`, `join`): the player's own press. Its code sees
+  no address and no connection.
+- **Not built: one match together.** `Do::Send` and `Event::Message` carry bytes both ways, and nothing uses them yet. The way to
+  go is shared inputs: each machine runs the same session, which is deterministic, and sends its player's `PlayerInput` for each tick;
+  who joins starts from a saved state; a digest now and then tells whether they still agree.
+- Tried with two processes on one machine, by code, with a stand-in for the STUN server. Not tried through real routers.

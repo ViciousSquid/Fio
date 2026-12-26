@@ -12,6 +12,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
 | `assets/sprites/multiplayer` | The flags |
+| `assets/textures/multiplayer` | The menu's frame and cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
 | `src/spots.rs` | Where somebody comes back |
@@ -19,13 +20,17 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `src/settings.rs` | Reads the two tables; the rows of the menu |
 | `game/game.wasm` | `src`, built |
 
-A match begins with a menu: mode, arena, bots, how good they are, limits, sides. **M** brings it up again, **Tab** shows
+The menu begins with **START** and **JOIN**, and a cog for the player's own settings. START sets up the match (mode, arena, bots, how
+good they are, limits, sides) and then lets each player choose a character: with teams the marine in the team's colour or the
+team's flying monster. The game is for a single player, local, or over the Internet, and
+only the rows that matter for it show. JOIN, and a local or Internet game, connect the machines; playing one match
+together over the connection is still to come in Fio. **M** brings the match up again, **Tab** shows
 the scores, **R** begins again and **V** leaves the match to watch it, and comes back into it. **F9** adds a second player.
 
 ## To play it
 
 Export it (**Tools > Export Game Package**) or play it in Fio: copy this folder to a place outside Fio's own, and
-`assets/sprites/multiplayer` into the same place in Fio's `assets`; then open `maps/courtyard.json` and press F5. The package
+`assets/sprites/multiplayer` and `assets/textures/multiplayer` into the same places in Fio's `assets`; then open `maps/courtyard.json` and press F5. The package
 has all three arenas, whichever it is made from.
 
 ## Rules worth knowing

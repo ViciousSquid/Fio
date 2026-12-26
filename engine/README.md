@@ -24,6 +24,7 @@ lists its files.
 | `fio-sim/` | Plays a map: the session that ticks everything else, 60 times a second. |
 | `fio-physics/` | Collision, player movement and moving bodies. |
 | `fio-logic/` | Connections between objects, timers, triggers and stored values. |
+| `fio-net/` | Machines connected by a friend code, an address or the own network. |
 | `fio-dice/` | Random numbers from a seed, dice in words (`2d6+3`) and the odds of a roll. |
 | `fio-ai/` | What monsters perceive, decide and do. |
 | `fio-nav/` | Navigation meshes and the routes monsters take over them. |

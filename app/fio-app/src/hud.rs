@@ -747,6 +747,8 @@ pub(crate) struct PlayHud {
     /// As of the last hand-off.
     pub(crate) state: fio_sim::hud::Hud,
     items: [Option<ItemLook>; 5],
+    /// A flyer: there are no hands to hold a weapon.
+    no_hands: bool,
     clock: Instant,
     health: HealthFade,
     cinematic: CinematicFade,
@@ -780,6 +782,7 @@ impl Default for PlayHud {
             packaged: false,
             state: Default::default(),
             items: Default::default(),
+            no_hands: false,
             clock: Instant::now(),
             health: HealthFade::default(),
             cinematic: CinematicFade::default(),
@@ -876,6 +879,7 @@ impl PlayHud {
         if !self.state.read_of(world, s, place) {
             return;
         }
+        self.no_hands = s.players.get(place).is_some_and(|p| p.body.flies);
         let now = self.now();
         if self.state.switch_serial != self.switch_seen {
             self.switch_seen = self.state.switch_serial;
@@ -1211,7 +1215,7 @@ impl PlayHud {
             0.0
         };
         if let (Some(_), Some(_), Some(item)) = (active, shown_slot, shown.as_ref()) {
-            if drop < 1.0 && mode == CameraMode::FirstPerson {
+            if drop < 1.0 && mode == CameraMode::FirstPerson && !self.no_hands {
                 if let Some([pw, ph]) = self.pictures.size(root, &item.hud_sprite) {
                     let target_h = (item.hud_height * h as f64 / 600.0) as i64;
                     let target_w = if ph > 0 {

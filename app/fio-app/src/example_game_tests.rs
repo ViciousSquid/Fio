@@ -199,7 +199,7 @@ pub(crate) fn on_screen(a: &mut App, brush: &str, element: &str) -> Option<Strin
     let gui = guis.iter().find(|g| named(g.carrier))?;
     let elements = gui.layout.get("elements")?.as_array()?;
     let i = elements.iter().position(|e| e.get("name").and_then(|n| n.as_str()) == Some(element))?;
-    Some(gui.views[i].text.clone())
+    gui.views[i].shown.then(|| gui.views[i].text.clone())
 }
 
 const ASH: &str = "52567769-6cbf-5018-af68-ae9e502dfeab";

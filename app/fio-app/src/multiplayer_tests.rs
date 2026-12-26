@@ -8,6 +8,7 @@ use crate::example_game_tests::{
     command, everything, example, folder, key, on_screen, package_of, play, run, said, state,
 };
 use crate::files_tests::one_package;
+use crate::net_ui::Wish;
 use crate::App;
 use fio_format::package_session::PackageSession;
 use fio_world::ObjectRef;
@@ -61,16 +62,13 @@ fn package(dir: &Path, map: &str, rules: &[(&str, &str)]) -> App {
 }
 
 fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
-    let (from, to) = (
-        "assets/sprites/multiplayer",
-        dir.join("Fio/assets/sprites/multiplayer"),
-    );
-    std::fs::create_dir_all(&to).unwrap();
-    for f in std::fs::read_dir(example("multiplayer").join(from))
-        .unwrap()
-        .flatten()
-    {
-        std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+    for from in ["assets/sprites/multiplayer", "assets/textures/multiplayer"] {
+        let to = dir.join("Fio").join(from);
+        std::fs::create_dir_all(&to).unwrap();
+        let files = std::fs::read_dir(example("multiplayer").join(from)).unwrap();
+        for f in files.flatten() {
+            std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+        }
     }
     package_of(dir, "multiplayer", map, rules)
 }
@@ -186,6 +184,7 @@ fn the_package_has_every_arena_and_what_it_needs() {
         }
         for file in [
             "game/game.wasm",
+            "assets/textures/multiplayer/frame.png",
             "game/data/match.txt",
             "game/data/arenas.txt",
         ] {
@@ -283,6 +282,23 @@ fn bots_can_get_everywhere_in_every_arena() {
     }
 }
 
+/// The menu's row of that title: `Row3`.
+fn row_at(a: &mut App, title: &str) -> Option<String> {
+    let mut rows = (1..=9).map(|n| format!("Row{n}"));
+    rows.find(|r| on_screen(a, "Menu", &format!("{r}Label")).as_deref() == Some(title))
+}
+
+/// What it shows, if it is there.
+fn set_to(a: &mut App, title: &str) -> Option<String> {
+    let at = row_at(a, title)?;
+    on_screen(a, "Menu", &at)
+}
+
+fn turn(a: &mut App, title: &str, way: &str) {
+    let at = row_at(a, title).unwrap_or_else(|| panic!("no row {title}"));
+    press(a, &format!("{at}{way}"));
+}
+
 /// The menu comes first; what it is set to is what is played.
 #[test]
 fn a_match_is_set_up_in_the_menu() {
@@ -294,41 +310,33 @@ fn a_match_is_set_up_in_the_menu() {
         rows(&mut a).iter().all(|r| !r.bot || r.out),
         "nobody fights before the match"
     );
-    assert_eq!(
-        on_screen(&mut a, "Menu", "Play").as_deref(),
-        Some("NEW GAME")
-    );
-    assert_eq!(
-        on_screen(&mut a, "Menu", "Side").as_deref(),
-        Some("Free for All")
-    );
+    assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
+    assert_eq!(on_screen(&mut a, "Menu", "Join").as_deref(), Some("JOIN"));
+    press(&mut a, "Host");
+    // Only what means something for one player without teams.
+    assert_eq!(set_to(&mut a, "GAME").as_deref(), Some("Single Player"));
+    assert_eq!(set_to(&mut a, "YOUR TEAM"), None);
+    assert_eq!(set_to(&mut a, "PLAYERS HERE"), None);
+    assert_eq!(on_screen(&mut a, "Menu", "Networking"), None);
     // The line that says how things are does not show behind it.
     assert_eq!(on_screen(&mut a, "Status", "status"), None);
-    assert_eq!(
-        on_screen(&mut a, "Menu", "Mode").as_deref(),
-        Some("Deathmatch")
-    );
-    assert_eq!(
-        on_screen(&mut a, "Menu", "Arena").as_deref(),
-        Some("Courtyard")
-    );
-    press(&mut a, "ModeMore");
-    assert_eq!(
-        on_screen(&mut a, "Menu", "Mode").as_deref(),
-        Some("Team Deathmatch")
-    );
-    press(&mut a, "BotsLess");
-    press(&mut a, "BotsLess");
-    press(&mut a, "SideMore");
-    press(&mut a, "LimitLess");
-    press(&mut a, "SkillLess");
-    let shown: Vec<_> = ["Bots", "Side", "Limit", "Skill"]
-        .map(|e| on_screen(&mut a, "Menu", e).unwrap())
+    assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("Deathmatch"));
+    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("Courtyard"));
+    turn(&mut a, "MODE", "More");
+    assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("Team Deathmatch"));
+    turn(&mut a, "BOTS", "Less");
+    turn(&mut a, "BOTS", "Less");
+    turn(&mut a, "YOUR TEAM", "More");
+    turn(&mut a, "SCORE TO WIN", "Less");
+    turn(&mut a, "SKILL", "Less");
+    let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "SKILL"]
+        .map(|r| set_to(&mut a, r).unwrap())
         .into();
     assert_eq!(shown, ["2", "Blue", "15 frags", "Hard"]);
+    press(&mut a, "Next");
     press(&mut a, "Play");
     run(&mut a, 5);
-    assert_eq!(on_screen(&mut a, "Menu", "Mode"), None);
+    assert_eq!(set_to(&mut a, "MODE"), None);
     let here: Vec<(bool, usize)> = rows(&mut a)
         .iter()
         .filter(|r| !r.out)
@@ -342,9 +350,9 @@ fn a_match_is_set_up_in_the_menu() {
 
     // M brings it up again, over the match, and takes it away.
     tap(&mut a, KeyCode::KeyM);
-    assert_eq!(on_screen(&mut a, "Menu", "Bots").as_deref(), Some("2"));
+    assert_eq!(set_to(&mut a, "BOTS").as_deref(), Some("2"));
     tap(&mut a, KeyCode::KeyM);
-    assert_eq!(on_screen(&mut a, "Menu", "Bots"), None);
+    assert_eq!(set_to(&mut a, "BOTS"), None);
 
     // The scores while Tab is down.
     key(&mut a, KeyCode::Tab, true);
@@ -356,6 +364,180 @@ fn a_match_is_set_up_in_the_menu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The cog's page changes the player's own settings, by the player's own
+/// press; the game, and the console, press its buttons in vain.
+#[test]
+fn the_settings_page_is_the_player_s_alone() {
+    let _one = one_package();
+    let dir = folder("multiplayer-settings");
+    let mut a = package(&dir, "courtyard", &[]);
+    run(&mut a, 10);
+    a.take_options();
+    press(&mut a, "Settings");
+    let shown = |a: &mut App| {
+        a.take_options();
+        run(a, 2);
+        ["Renderer", "Music", "Sound", "Shadows", "Fullscreen"]
+            .map(|e| on_screen(a, "Menu", e).unwrap())
+    };
+    assert_eq!(shown(&mut a), ["Classic", "100 %", "100 %", "On", "On"]);
+    for button in [
+        "RendererMore",
+        "MusicLess",
+        "MusicLess",
+        "SoundLess",
+        "ShadowsMore",
+    ] {
+        press(&mut a, button);
+    }
+    assert_eq!(shown(&mut a), ["Advanced", "90 %", "95 %", "Off", "On"]);
+    assert_eq!(a.ui.settings.audio_volume("music_volume"), 90);
+    assert!(!a.ui.settings.dynamic_shadows());
+    command(&mut a, "fire Menu PressElement MusicLess");
+    run(&mut a, 5);
+    assert_eq!(shown(&mut a), ["Advanced", "90 %", "95 %", "Off", "On"]);
+    press(&mut a, "SettingsBack");
+    assert_eq!(on_screen(&mut a, "Menu", "Host").as_deref(), Some("START"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The game may ask for the network: whoever plays it is asked first, and
+/// until they allow it no port is open.
+#[test]
+fn the_network_is_the_player_s_to_allow() {
+    let _one = one_package();
+    let dir = folder("multiplayer-network");
+    let mut a = package(&dir, "courtyard", &[]);
+    run(&mut a, 10);
+    a.take_options();
+    let on = |a: &mut App, button: &str| {
+        press(a, button);
+        a.take_options();
+        run(a, 2);
+    };
+    on(&mut a, "Host");
+    assert_eq!(set_to(&mut a, "GAME").as_deref(), Some("Single Player"));
+    // One who plays alone is asked nothing.
+    on(&mut a, "Next");
+    assert_eq!(a.net.asks, None);
+    on(&mut a, "CharacterBack");
+    turn(&mut a, "GAME", "Less");
+    assert_eq!(set_to(&mut a, "GAME").as_deref(), Some("Internet"));
+    assert_eq!(on_screen(&mut a, "Menu", "Watch"), None);
+    for (button, wish) in [("Networking", Wish::Window), ("NextInternet", Wish::Host)] {
+        on(&mut a, button);
+        assert_eq!(a.net.asks, Some(wish));
+        assert!(a.typing_over_play());
+        a.answer_network(None);
+        assert!(!a.net.open && a.net.net.is_none() && a.want_grab);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn character(a: &App, key: &str) -> String {
+    let t = &a.ed.world.things;
+    let first = |r: &usize| {
+        t.props[*r]
+            .get("primary")
+            .is_some_and(|v| *v == fio_json::Value::Bool(true))
+    };
+    let r = (0..t.len()).find(first).unwrap();
+    t.props[r]
+        .get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .into()
+}
+
+/// The tiles of the character page, by name, with whom each shows; a star on
+/// the chosen one.
+fn tiles(a: &mut App) -> Vec<String> {
+    let carrier = named(a, "Menu");
+    let s = a.session.as_mut().unwrap();
+    let guis = s.screen_guis(&a.ed.world, 0);
+    let g = guis.iter().find(|g| g.carrier == carrier).unwrap();
+    let all = g.layout.get("elements").and_then(|e| e.as_array()).unwrap();
+    let of = |(e, v): (&fio_json::Value, &fio_sim::gui::ElementView)| {
+        let e = e.as_object().unwrap();
+        let who = fio_sim::gui::character_of(e).filter(|_| v.shown)?;
+        let star = if fio_sim::gui::flag(e, fio_sim::gui::CHOSEN, false) {
+            "*"
+        } else {
+            ""
+        };
+        Some(format!("{star}{}: {who}", v.text))
+    };
+    all.iter().zip(g.views.iter()).filter_map(of).collect()
+}
+
+/// Each player chooses who to be: with teams the Marine in the team's colour
+/// or the team's flyer, else whoever they like.
+#[test]
+fn a_character_is_chosen_for_each_player() {
+    let _one = one_package();
+    let dir = folder("multiplayer-who");
+    let mut a = package(&dir, "courtyard", &[]);
+    run(&mut a, 10);
+    press(&mut a, "Host");
+    press(&mut a, "Next");
+    let red = "Red flyer: Red flyer";
+    let blue = "Blue flyer: Blue flyer";
+    let (marine, bare) = ("Marine: Marine, Helmet", "No helmet: Marine, No helmet");
+    assert_eq!(tiles(&mut a), [red, blue, "*Yours: Player", marine, bare]);
+    press(&mut a, "LookLess");
+    assert_eq!(
+        tiles(&mut a),
+        [
+            "Hazmat: Hazmat",
+            red,
+            &format!("*{blue}"),
+            "Yours: Player",
+            marine
+        ]
+    );
+    press(&mut a, "Look5");
+    assert_eq!(tiles(&mut a)[2], format!("*{marine}"));
+    press(&mut a, "CharacterBack");
+    turn(&mut a, "MODE", "More");
+    turn(&mut a, "BOTS", "Less");
+    turn(&mut a, "YOUR TEAM", "More");
+    turn(&mut a, "GAME", "More");
+    turn(&mut a, "PLAYERS HERE", "More");
+    press(&mut a, "NextLocal");
+    // Four, of whom the one behind is not seen.
+    let first = [
+        "Blue flyer: Blue flyer",
+        "*Marine: Marine, Helmet, #3c73e1",
+        "No helmet: Marine, No helmet, #3c73e1",
+    ];
+    assert_eq!(tiles(&mut a), first);
+    press(&mut a, "Look2");
+    assert_eq!(tiles(&mut a)[1], "*Blue flyer: Blue flyer");
+    press(&mut a, "Other");
+    assert_eq!(
+        tiles(&mut a),
+        first,
+        "the other player has chosen nothing yet"
+    );
+    press(&mut a, "LookMore");
+    press(&mut a, "LookMore");
+    press(&mut a, "Play");
+    run(&mut a, 20);
+    let who = |a: &App| ["character", "character_2"].map(|k| character(a, k));
+    assert_eq!(who(&a), ["Blue flyer", "Marine, Hood, #3c73e1"]);
+    let s = a.session.as_ref().unwrap();
+    assert_eq!([0, 1].map(|p| s.players[p].body.flies), [true, false]);
+    // M shows the match again; with other teams they are others.
+    tap(&mut a, KeyCode::KeyM);
+    turn(&mut a, "YOUR TEAM", "More");
+    press(&mut a, "Next");
+    assert_eq!(tiles(&mut a)[1], "*Red flyer: Red flyer");
+    press(&mut a, "Play");
+    run(&mut a, 20);
+    assert_eq!(who(&a), ["Red flyer", "Marine, Hood, #d73c32"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Another arena is another map: what was chosen goes along.
 #[test]
 fn another_arena_goes_on_with_what_was_chosen() {
@@ -363,19 +545,21 @@ fn another_arena_goes_on_with_what_was_chosen() {
     let dir = folder("multiplayer-on");
     let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, 10);
-    press(&mut a, "SkillMore");
-    press(&mut a, "ArenaLess");
-    let shown: Vec<_> = ["Arena", "Mode", "Bots"]
-        .map(|e| on_screen(&mut a, "Menu", e).unwrap())
+    press(&mut a, "Host");
+    turn(&mut a, "SKILL", "More");
+    turn(&mut a, "ARENA", "Less");
+    let shown: Vec<_> = ["ARENA", "MODE", "BOTS"]
+        .map(|r| set_to(&mut a, r).unwrap())
         .into();
     assert_eq!(shown, ["Fortress", "Capture the Flag", "7"]);
-    press(&mut a, "BotsLess");
+    turn(&mut a, "BOTS", "Less");
+    press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
     run(&mut a, 30);
     assert!(a.playing(), "{}", a.ui.status);
     assert_eq!(arena(&a), "fortress");
-    assert_eq!(on_screen(&mut a, "Menu", "Mode"), None);
+    assert_eq!(set_to(&mut a, "MODE"), None);
     assert_eq!(
         on_screen(&mut a, "Clock", "leader").as_deref(),
         Some("Red 0 : 0 Blue, of 3")
@@ -390,7 +574,8 @@ fn another_arena_goes_on_with_what_was_chosen() {
     tap(&mut a, KeyCode::KeyR);
     assert_eq!(arena(&a), "fortress");
     tap(&mut a, KeyCode::KeyM);
-    press(&mut a, "ArenaMore");
+    turn(&mut a, "ARENA", "More");
+    press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
     run(&mut a, 30);

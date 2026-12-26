@@ -136,7 +136,7 @@ impl App {
     fn play_has_keys(&self) -> bool {
         self.grabbed
             && !self.world_paused()
-            && !self.ui.console_overlay
+            && !self.typing_over_play()
             && !self.gui_play.holds
             && self.play_hud.state.level_complete.is_none()
     }

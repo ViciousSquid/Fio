@@ -53,7 +53,8 @@ pub struct RenderThread {
     thread: Option<std::thread::JoinHandle<()>>,
     away: bool,
     /// The frame sent last, drawn and not collected yet.
-    drawn: Option<Done>,
+    /// (Boxed: the renderer is large, and the slot is in every `App`.)
+    drawn: Option<Box<Done>>,
 }
 
 const _: () = {
@@ -120,7 +121,7 @@ impl RenderThread {
         if self.away && self.drawn.is_none() {
             use std::sync::mpsc::RecvTimeoutError::Timeout;
             match self.done.recv_timeout(longest) {
-                Ok(done) => self.drawn = Some(done),
+                Ok(done) => self.drawn = Some(Box::new(done)),
                 Err(e) => return e != Timeout, // (`collect` says what is wrong)
             }
         }
@@ -135,7 +136,7 @@ impl RenderThread {
         }
         self.away = false;
         if let Some(done) = self.drawn.take() {
-            return Some(done);
+            return Some(*done);
         }
         Some(
             self.done

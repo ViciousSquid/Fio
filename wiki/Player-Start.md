@@ -19,6 +19,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `death_screen` | bool | `true` | *New in 4.0.* On the primary start only: **Death screen**, whether Fio's is shown (see [below](#the-death-screen)). |
 | `death_title`, `death_line` | string | absent | *New in 4.0.* On the primary start only: the death screen's words. Empty: Fio's own. |
 | `friendly_fire` | bool | `false` | *New in 4.0.* On the primary start only: **Players hurt each other**, whether one player's shots and explosions hurt the other in split screen. Off, they do no harm. It can be changed while playing: `set Start friendly_fire true`. |
+| `character`, `character_2` | string | absent | *New in 4.0.* On the primary start only: **Player 1 is** and **Player 2 is**, who the players are in this map (see [below](#characters)). Empty: as chosen in Settings. |
 | `random_seed` | string | absent | *New in 4.0.* On the primary start only: **Random seed**, what this world's [LogicDice](https://github.com/ViciousSquid/Fio/wiki/LogicDice) rolls come from, so that every Play rolls the same. Empty: each Play is different. |
 | `hd_*` | | absent | On the primary start only: the world's **HD Sky** settings (see below). |
 
@@ -61,6 +62,18 @@ Start.OnKeyUp    → Board.GuiOff
 ```
 
 `Board` is a [GUI on the player's screen](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen).
+
+## Characters
+
+*New in 4.0.* **Player 1 is** and **Player 2 is**, on the primary start, say who the players are in this map, whatever is chosen in Settings.
+
+| Write | For |
+| --- | --- |
+| `Marine` | The marine. After commas: `No helmet`, `Helmet` or `Hood`, and the colour of the suit: `Marine, No helmet, #c62828` |
+| `Brute`, `Hazmat` | The other two of Settings |
+| `Red flyer`, `Blue flyer` | A flying monster. It **flies**: look where you want to go; jump goes up, crouch goes down. It holds the weapons it has, but no hands are shown. When it dies it falls |
+
+It can be changed while playing, and saved games keep it: `set Start character Blue flyer`. A name Fio does not know is reported by **Validate All Connections**. To let the player choose, see [characters on a GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#characters).
 
 ## The death screen
 

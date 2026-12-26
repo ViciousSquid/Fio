@@ -26,6 +26,8 @@ use crate::dice_draw::{self, Pen, Throw};
 use crate::gui_bake::{self, Baker, Picture};
 use crate::gui_film::{Films, Shown as Pictures};
 use crate::gui_flap;
+use crate::look_tile::{self, Portraits, Slides};
+use crate::monster_looks::Look;
 use crate::gui_screens::{self, PictureKey, ScreenUniform};
 
 /// The longest a GUI's picture is baked, in pixels (a texture's least limit
@@ -49,6 +51,8 @@ fn around(whole: Rect, h: Rect) -> Vec<Rect> {
 /// The GUIs of all players' screens.
 #[derive(Default)]
 pub struct GuiOver {
+    /// The players as they are in Settings.
+    pub yours: [Look; 2],
     tools: Option<Tools>,
     held: HashMap<PictureKey, Held>,
     /// By player: what is shown, and where the pointer is.
@@ -66,6 +70,12 @@ struct Tools {
     /// Split-flap characters, by colours: `None` while they are drawn.
     atlases: HashMap<PictureKey, Option<TextureHandle>>,
     pen: Pen,
+    portraits: Portraits,
+    slides: Slides,
+    /// The names of characters, by their font and height.
+    names: HashMap<(String, String, u32), TextureHandle>,
+    /// The players as they are in Settings.
+    yours: [Look; 2],
 }
 
 /// One GUI's pictures.
@@ -85,6 +95,18 @@ struct Held {
     began: (Option<i64>, f64),
     /// Its dice, by element.
     throws: HashMap<usize, Throw>,
+    /// Its elements in another colour for a while, by element.
+    marked: HashMap<usize, Marked>,
+}
+
+struct Marked {
+    serial: i64,
+    since: f64,
+    /// What it was baked of, and for how large a screen.
+    text: String,
+    size: [u32; 2],
+    /// `None`: it has its own colour again.
+    picture: Option<TextureHandle>,
 }
 
 fn texture(ctx: &egui::Context, name: &str, p: &Picture, wrap: bool) -> TextureHandle {
@@ -208,9 +230,11 @@ impl GuiOver {
             return;
         }
         let tools = self.tools.get_or_insert_with(|| {
-            let baker = Baker::new(root);
-            Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new(), pen: Pen::default() }
+            let mut baker = Baker::new(root);
+            baker.alive = true;
+            Tools { films: Films::new(baker.sharing()), baker, atlases: HashMap::new(), pen: Pen::default(), portraits: Default::default(), slides: Default::default(), names: HashMap::new(), yours: self.yours }
         });
+        tools.yours = self.yours;
         let ctx = painter.ctx();
         for (k, p) in tools.films.collect() {
             tools.atlases.insert(k, Some(texture(ctx, "gui_flaps", &p, false)));
@@ -228,9 +252,10 @@ impl GuiOver {
             let baked = bring(self.held.remove(&k), g, &k, size, tools, ctx, now);
             self.bakes += u64::from(baked.1);
             let mut held = baked.0;
-            draw_one(&painter, rect, at, g, &mut held, tools, root, now);
+            draw_one(&painter, place, rect, at, g, &mut held, tools, root, now);
             self.held.insert(k, held);
         }
+        tools.slides.end(place, ctx.input(|i| i.time));
         if let Some((x, y)) = *pointer {
             let c = pos2(rect.center().x + x as f32 * high, rect.min.y + y as f32 * high);
             let r = POINTER * high;
@@ -258,7 +283,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
     // (A full image's GIF plays from when it was shown.)
     let film_now = if serial.is_some() { now - began.1 } else { now };
     let same = |h: &Held| Arc::ptr_eq(&h.source, &g.layout) && Arc::ptr_eq(&h.views, &g.views) && h.size == pixels;
-    let mut throws = HashMap::new();
+    let (mut throws, mut marked) = (HashMap::new(), HashMap::new());
     if let Some(mut h) = held {
         if same(&h) {
             h.began = began;
@@ -267,7 +292,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
             }
             return (h, false);
         }
-        throws = h.throws;
+        (throws, marked) = (h.throws, h.marked);
     }
     let layout = match image {
         Some(i) => Arc::new(gui::full_image_screen(&g.layout, i)),
@@ -292,6 +317,7 @@ fn bring(held: Option<Held>, g: &ScreenGui, key: &PictureKey, size: egui::Vec2, 
         lit: None,
         began,
         throws,
+        marked,
     };
     h.show(ctx, drawn);
     (h, true)
@@ -329,7 +355,7 @@ fn element_rect(layout: &Map, i: u32) -> Option<Rect> {
     Some(Rect::from_min_size(pos2(x as f32 / cw, y as f32 / ch), vec2(w as f32 / cw, h as f32 / ch)))
 }
 
-fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools, root: &std::path::Path, now: f64) {
+fn draw_one(painter: &egui::Painter, place: usize, view: Rect, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools, root: &std::path::Path, now: f64) {
     if flat::anchor_of(&g.layout) == flat::FILL {
         // The rest of the view, in its background's colour.
         let [r, gr, b, a] = gui_bake::backdrop(&held.layout);
@@ -366,8 +392,124 @@ fn draw_one(painter: &egui::Painter, view: Rect, at: Rect, g: &ScreenGui, held: 
         }
     }
     if gui::full_image(&g.layout).is_none() {
+        draw_highlights(painter, at, g, held, tools);
+        draw_characters(painter, (at, place), g, tools, root);
         draw_boards(painter, at, g, tools, now);
         draw_dice(painter, at, g, held, tools, root, now);
+    }
+}
+
+/// The characters to choose by, as Settings > Appearance has them; on a
+/// terminal with its letters and its colour round them. One that has gone to
+/// another tile slides there.
+fn draw_characters(painter: &egui::Painter, (at, place): (Rect, usize), g: &ScreenGui, tools: &mut Tools, root: &std::path::Path) {
+    let ctx = painter.ctx().clone();
+    let scale = at.height() / gui::canvas_size(&g.layout).1 as f32;
+    let time = ctx.input(|i| i.time);
+    let mut tiles = Vec::new();
+    for (i, v) in g.views.iter().enumerate().filter(|(_, v)| v.shown) {
+        let (Some(e), Some(part)) = (element(&g.layout, i as u32), element_rect(&g.layout, i as u32)) else { continue };
+        if let Some(who) = gui::character_of(e) {
+            tiles.push((i, e, who, v, part_of(at, part)));
+        }
+    }
+    // The larger in front.
+    tiles.sort_by(|a, b| a.4.area().total_cmp(&b.4.area()));
+    let terminal = gui::is_terminal(&g.layout);
+    for (i, e, who, v, to) in tiles {
+        let yours = fio_sim::character::in_settings(who).and_then(|p| tools.yours.get(p));
+        let look = yours.copied().unwrap_or_else(|| Look::named(who));
+        let chosen = gui::flag(e, gui::CHOSEN, false);
+        let (step, wait) = look_tile::step(time);
+        let (pose, lift) = look_tile::pose(&look, chosen.then_some(step));
+        if chosen {
+            ctx.request_repaint_after(wait);
+        }
+        let (r, strength, moves) = tools.slides.place(place, &format!("{}\n{who}", v.text), to, time);
+        if moves {
+            ctx.request_repaint();
+        }
+        let hovered = g.focus.as_ref().is_some_and(|f| f.hit.is_some_and(|h| h.0 == i));
+        let family = if chosen { egui::FontFamily::Name("bold".into()) } else { egui::FontFamily::Proportional };
+        let size = e.get("size").and_then(gui::float_of).unwrap_or(24.0) as f32 * scale;
+        let ink = gui_bake::ink_of(&g.layout);
+        let style = look_tile::Style {
+            mark: look.mark().unwrap_or_else(|| if terminal { ink } else { gui_bake::border_of(e) }),
+            hover: if terminal { ink } else { Color32::from_rgb(0x35, 0x3e, 0x4f) },
+            border: if terminal { ink.gamma_multiply(0.4) } else { Color32::TRANSPARENT },
+            font: egui::FontId::new(size, family),
+            scale,
+            under: if terminal { look_tile::ROOM[0] } else { look_tile::ROOM[1] },
+            strength,
+        };
+        let picture = tools.portraits.get(&ctx, root, &look, &pose);
+        let font = e.get("font").and_then(|f| f.as_str()).unwrap_or_default();
+        if !terminal && matches!(font, "" | "Fio UI" | "Fio UI Bold") {
+            look_tile::paint(painter, r, picture.as_ref(), lift, &v.text, [chosen, hovered], &style);
+            continue;
+        }
+        // Its name in a font the interface has not: under it on a terminal,
+        // else where Settings have it.
+        let (high, tile) = match terminal {
+            true => (gui_bake::TILE_LINE * scale, Rect::from_min_max(r.min, r.max - vec2(0.0, gui_bake::TILE_LINE * scale))),
+            false => (size, r),
+        };
+        look_tile::paint(painter, tile, picture.as_ref(), lift, "", [chosen, hovered], &style);
+        let ppp = ctx.pixels_per_point();
+        let key = (v.text.clone(), font.to_string(), (high * ppp).round() as u32);
+        if !tools.names.contains_key(&key) {
+            let p = tools.baker.tile_name(&g.layout, e, &v.text, key.2);
+            tools.names.insert(key.clone(), texture(&ctx, "gui_name", &p, false));
+        }
+        let t = &tools.names[&key];
+        let line = if terminal { high * 0.5 } else { (look_tile::ROOM[1] - 9.0) * scale };
+        let on = Rect::from_center_size(pos2(r.center().x, r.max.y - line), t.resolution_vec2() / ppp);
+        let level = strength * if chosen || hovered { 1.0 } else { look_tile::FAINT[0] };
+        painter.with_clip_rect(r.intersect(painter.clip_rect())).image(t.id(), on, WHOLE, Color32::WHITE.gamma_multiply(level));
+    }
+}
+
+/// How long an element stays in the colour of `HighlightElement`, and how
+/// long it takes back to its own, in seconds.
+const LIT_FOR: f64 = 2.0;
+const LIT_BACK: f64 = 0.5;
+
+/// The elements in the colour `HighlightElement` gave them, over themselves.
+fn draw_highlights(painter: &egui::Painter, at: Rect, g: &ScreenGui, held: &mut Held, tools: &mut Tools) {
+    let ctx = painter.ctx().clone();
+    let time = ctx.input(|i| i.time);
+    for (i, v) in g.views.iter().enumerate().filter(|(_, v)| v.shown) {
+        let (Some(e), Some(part)) = (element(&g.layout, i as u32), element_rect(&g.layout, i as u32)) else { continue };
+        let Some((colour, serial)) = gui::highlight_of(e) else { continue };
+        let old = held.marked.get(&i).filter(|m| m.serial == serial);
+        let since = old.map_or(time, |m| m.since);
+        let left = (LIT_FOR + LIT_BACK - (time - since)) / LIT_BACK;
+        if left <= 0.0 {
+            // (Known, so that it does not begin again.)
+            held.marked.entry(i).and_modify(|m| m.picture = None);
+            continue;
+        }
+        let wide = held.size;
+        let fits = old.is_some_and(|m| m.text == v.text && m.size == wide && m.picture.is_some());
+        if !fits {
+            let mut lit = e.clone();
+            lit.insert("colour", fio_sim::gui_edit::rgb(colour));
+            let mut layout = (*g.layout).clone();
+            if let Some(all) = gui::elements_mut(&mut layout) {
+                all[i] = fio_json::Value::Object(lit);
+            }
+            let p = tools.baker.bake_element(&layout, i, v);
+            let picture = p.map(|p| texture(&ctx, "gui_highlight", &p, false));
+            held.marked.insert(i, Marked { serial, since, text: v.text.clone(), size: wide, picture });
+        }
+        if let Some(t) = &held.marked[&i].picture {
+            let fade = Color32::WHITE.gamma_multiply(left.min(1.0) as f32);
+            let ppp = ctx.pixels_per_point();
+            let min = (part_of(at, part).min.to_vec2() * ppp).round() / ppp;
+            painter.image(t.id(), Rect::from_min_size(min.to_pos2(), t.resolution_vec2() / ppp), WHOLE, fade);
+        }
+        let wait = if left > 1.0 { (left - 1.0) * LIT_BACK } else { 0.0 };
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
     }
 }
 

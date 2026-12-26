@@ -194,6 +194,9 @@ fn capture_player(p: &fio_physics::Player) -> Value {
     if let Some(frame) = &p.gravity_frame {
         m.insert("gravity_down", floats(frame.down));
     }
+    if p.flies {
+        m.insert("flies", Value::Bool(true));
+    }
     if p.speed_scale != 1.0 {
         m.insert("speed_scale", Value::Float(p.speed_scale));
     }
@@ -305,6 +308,7 @@ fn apply_player(p: &mut fio_physics::Player, data: &Map) {
     p.pitch = number(data, "pitch").unwrap_or(p.pitch);
     p.speed_scale =
         number(data, "speed_scale").map_or(1.0, |v| v.clamp(0.0, fio_ai::props::MOST_SPEED));
+    p.flies = truthy(data, "flies");
     // The saved position is the centre of whichever hull was in use; a
     // saved standing eye height becomes the one ducking scales from.
     let ducked = truthy(data, "ducked");

@@ -371,6 +371,11 @@ impl LiveValues for Live<'_> {
         let last = self.rolls.and_then(|r| r.last_of(by));
         last.map_or(gui::Shown::Nothing, |r| gui::Shown::Roll(r.clone()))
     }
+    fn option(&self, key: &str) -> Option<StateValue> {
+        let all = &self.player?.gui.options;
+        all.get(&*key.trim().to_lowercase())
+            .map(|v| StateValue::Str(v.clone()))
+    }
     /// `player_value(key)`.
     fn player(&self, key: &str) -> Option<StateValue> {
         let player = self.player?;
@@ -422,6 +427,11 @@ pub struct GuiHand {
     pub focus: Option<Focus>,
     pressed_until: f64,
     pressed_hit: Option<(ObjectRef, String, Option<Hit>)>,
+    /// What the settings of whoever plays here are, by the app's word, and
+    /// those they have pressed a button for ([`gui::OPTION`]) that the app
+    /// has not taken yet. No part of the game: not saved, and only shown.
+    pub options: std::sync::Arc<std::collections::BTreeMap<&'static str, String>>,
+    pub options_pressed: Vec<String>,
     /// A Zoom screen aimed at and not engaged, or a lock screen whose key
     /// the player has: the HUD's use prompt.
     pub(crate) prompt: Option<&'static str>,
@@ -1392,7 +1402,17 @@ impl GuiRuntime {
             return true;
         };
         let before = layout.clone();
+        let option = gui::elements(&layout)
+            .get(index)
+            .and_then(|e| e.get(gui::OPTION));
+        let option = option
+            .and_then(Value::as_str)
+            .filter(|o| !o.trim().is_empty())
+            .map(String::from);
         let fired = cx.with_lookup(|lk| gui::press_element(&mut layout, index, row, lk));
+        if let Some(option) = option.filter(|_| !fired.is_empty()) {
+            cx.players.gui.options_pressed.push(option);
+        }
         if layout != before {
             cx.write_layout(f.carrier, &f.face, layout);
         }

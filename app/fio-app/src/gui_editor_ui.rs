@@ -1313,6 +1313,7 @@ impl App {
                 ("Split-flap board", "flapboard"),
                 ("Bar", gui::BAR),
                 ("Dice", gui::DICE),
+                ("Character", gui::CHARACTER),
             ] {
                 if item(ui, edits, label) {
                     w.design.add(kind);

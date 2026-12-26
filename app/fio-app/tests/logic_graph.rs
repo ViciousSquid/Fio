@@ -29,6 +29,10 @@ fn names(v: &Value, k: &str) -> Vec<String> {
     list(v, k).iter().map(|s| s.as_str().unwrap().to_string()).collect()
 }
 
+/// Inputs of a GUI that Python has not (Rust only): left out of what is
+/// compared.
+const RUST_ONLY: [&str; 3] = ["SetGuiCharacter", "ChooseCharacter", "HighlightElement"];
+
 fn check(step: &str, g: &Graph, w: &World, want: &Value) {
     let nodes = list(want, "nodes");
     assert_eq!(g.nodes.len(), nodes.len(), "{step}");
@@ -65,8 +69,11 @@ fn a_session_with_the_graph_is_pythons() {
     let m = f.get("metrics").unwrap();
     let metrics = Metrics { pin_r: num(m, "pin_r"), nw: num(m, "nw"), nh_hdr: num(m, "nh_hdr"), nh_pin: num(m, "nh_pin"), nh_pad: num(m, "nh_pad") };
     let widths = f.get("widths").unwrap();
-    let measure = |face: Face, t: &str| num(widths.get(&format!("{face:?}")).unwrap(), t);
+    let measure = |face: Face, t: &str| if RUST_ONLY.contains(&t) { 0.0 } else { num(widths.get(&format!("{face:?}")).unwrap(), t) };
     let mut g = Graph::build(&w, metrics, &measure);
+    for n in &mut g.nodes {
+        n.inputs.retain(|i| !RUST_ONLY.contains(&i.as_str()));
+    }
     for (i, s) in list(&f, "steps").iter().enumerate() {
         let what = text(s, "do");
         let node = |g: &Graph, k: &str| g.nodes.iter().position(|n| n.id == text(s, k)).unwrap();

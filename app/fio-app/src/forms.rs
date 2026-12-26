@@ -2125,6 +2125,10 @@ const COLLECTED_BY: &[(&str, &str)] = &[
     ("monsters", "monsters only"),
 ];
 
+const CHARACTER_TIP: &str = "Who the player is in this map, whatever is chosen in Settings.\n\
+    Marine, Brute, Hazmat, Red flyer or Blue flyer. The flyers fly: look where you want to go.\n\
+    After a comma: No helmet, Helmet or Hood, and the colour of the Marine's suit.\n\
+    Example: Marine, No helmet, #c62828";
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
 
 /// What a path node's cable is like, while it has one.
@@ -3005,6 +3009,23 @@ pub const PLAYER_START: &[Field] = &[
                   Off: they go through, and only monsters and hazards can hurt a player.\n\
                   Example: tick it for a duel, leave it off for two playing together.",
         }],
+    },
+    Field::When {
+        cond: Cond::On("primary", false),
+        fields: &[
+            Field::Text {
+                key: fio_sim::character::CHARACTER,
+                label: "Player 1 is",
+                placeholder: "As chosen in Settings",
+                tip: CHARACTER_TIP,
+            },
+            Field::Text {
+                key: "character_2",
+                label: "Player 2 is",
+                placeholder: "As chosen in Settings",
+                tip: CHARACTER_TIP,
+            },
+        ],
     },
     Field::When {
         cond: Cond::On("primary", false),

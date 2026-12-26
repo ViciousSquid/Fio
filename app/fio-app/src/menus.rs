@@ -74,6 +74,7 @@ pub(super) enum A {
     HdPreview,
     SysMon,
     Dice,
+    Networking,
     ConnectionLinks,
     /// View > Camera > Editor > Streaming: on, or the whole world.
     EditorStreaming(bool),
@@ -289,7 +290,7 @@ const CAMERA: &[Item] = &[
 ];
 const EDITOR_CAMERA: &[Item] = &[Item::Sub("Streaming", EDITOR_STREAMING)];
 const STREAMING_TIP: &str =
-    "For a map with Big World Settings: the 3D view holds what is near its camera, as Play does near the player.";
+    "For a map with a BigWorld: the 3D view holds what is near its camera, as Play does near the player.";
 const EDITOR_STREAMING: &[Item] = &[
     check("On (Default)", "", A::EditorStreaming(true), STREAMING_TIP),
     check(
@@ -551,6 +552,7 @@ const TOOLS: &[Item] = &[
     Item::Sep,
     act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
     act("Cutscenes...", "Ctrl+Shift+C", A::Cutscenes, "Author a camera-and-actor cutscene from the 3D view"),
+    check("Networking", "", A::Networking, "Play with other machines: friend codes, addresses, and who is connected"),
     act("Navigation", "", A::Navigation, "How monsters find their way: meshes of nodes and links, patrols and mover paths"),
     act("Custom Items…", "", A::CustomItems, "Define the two custom item slots: weapons or pickups, with their sprites"),
     act("Logic Graph Editor…", "Ctrl+L", A::LogicGraph, "Open the visual I/O node graph editor"),
@@ -847,6 +849,7 @@ impl App {
             }
             A::SysMon
             | A::Dice
+            | A::Networking
             | A::ConnectionLinks
             | A::Renderer(_)
             | A::Display(_)
@@ -887,6 +890,7 @@ impl App {
             A::SurfaceInspector => self.ui.surface.open,
             A::SysMon => self.sysmon.on,
             A::Dice => self.dice.window,
+            A::Networking => self.net.open,
             A::MonsterDebug => self.ai_debug.monsters,
             A::BotDebug => self.ai_debug.bots,
             A::DecalTool => self.ui.decal.active,
@@ -946,6 +950,7 @@ impl App {
             A::HdPreview => self.ui.hd_preview = !self.ui.hd_preview,
             A::SysMon => self.toggle_sysmon(),
             A::Dice => self.toggle_dice_window(),
+            A::Networking => self.toggle_networking(),
             A::ConnectionLinks => self.toggle_connection_links(),
             A::EditorStreaming(on) => self.editor_stream.choose(on),
             A::NewMap => self.guard_unsaved(Pending::New),

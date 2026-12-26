@@ -20,9 +20,11 @@
 //! `human/no_pack/<picture>`, their helmets' folders too.
 
 use fio_entities::core_types::{helmets_of, HELMETS};
+use fio_sim::character::{Character, BLUE_FLYER, RED_FLYER};
 use image::RgbaImage;
 
 const HUMAN: &str = "assets/sprites/monsters/human/";
+const MONSTERS: &str = "assets/sprites/monsters/";
 /// The folder of the default human, whose suit takes a colour.
 const SUIT: &str = "custom";
 /// His suit's colour until one is picked: the green soldier's.
@@ -199,6 +201,48 @@ impl Look {
         }
     }
 
+    /// Who the map or its game says (`fio_sim::character`): a Marine's suit
+    /// without a colour of its own is the usual one.
+    pub fn of(who: &Character) -> Look {
+        if who.flies() {
+            return Look {
+                variant: who.variant,
+                helmet: "",
+                tint: GREEN,
+            };
+        }
+        let look = Look::new(who.variant, who.helmet.unwrap_or(""), "");
+        Look {
+            tint: who.tint.unwrap_or(look.tint),
+            ..look
+        }
+    }
+
+    /// By the word of a map; one it does not know is the default.
+    pub fn named(text: &str) -> Look {
+        Character::read(text)
+            .ok()
+            .flatten()
+            .map_or_else(Look::default, |c| Look::of(&c))
+    }
+
+    /// The frame round it when it is chosen, if it has a colour to give one.
+    pub fn mark(&self) -> Option<egui::Color32> {
+        match self.variant {
+            RED_FLYER => Some(egui::Color32::from_rgb(215, 60, 50)),
+            BLUE_FLYER => Some(egui::Color32::from_rgb(60, 115, 225)),
+            _ => (self.colour().is_some() && self.tint != GREEN).then(|| {
+                let [r, g, b] = self.tint;
+                egui::Color32::from_rgb(r, g, b)
+            }),
+        }
+    }
+
+    /// A flying monster's: it has no legs, no helmet and no suit.
+    pub fn flies(&self) -> bool {
+        matches!(self.variant, RED_FLYER | BLUE_FLYER)
+    }
+
     /// The settings' keys for a player (0: the first), in `[Appearance]`.
     pub fn keys(player: usize) -> [&'static str; 3] {
         if player == 0 {
@@ -226,6 +270,22 @@ impl Look {
 
     /// The path of one of the look's pictures.
     pub fn picture(&self, name: &str) -> String {
+        if self.flies() {
+            // It does not walk, and nothing is in its hands.
+            let (top, rest) = name
+                .strip_prefix("top_")
+                .map_or(("", name), |r| ("top_", r));
+            let view = rest
+                .rsplit('_')
+                .next()
+                .filter(|v| top.is_empty() && v.parse::<u8>().is_ok());
+            let does = ["dead", "shoot"]
+                .into_iter()
+                .find(|d| rest.contains(d))
+                .unwrap_or("idle");
+            let view = view.map(|v| format!("_{v}")).unwrap_or_default();
+            return format!("{MONSTERS}{}/{top}{does}{view}.png", self.variant);
+        }
         let mut p = HUMAN.to_string();
         if self.variant != "<None>" {
             p = p + self.variant + "/";
@@ -281,10 +341,11 @@ impl Look {
         if head_only {
             img = image::imageops::crop_imm(&img, 58, 0, 140, 130).to_image();
         }
+        let [wide, high] = if self.flies() { [size[0]; 2] } else { size };
         Some(image::imageops::resize(
             &img,
-            size[0],
-            size[1],
+            wide,
+            high,
             image::imageops::FilterType::Triangle,
         ))
     }

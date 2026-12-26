@@ -322,6 +322,9 @@ pub struct Player {
     /// How much faster than usual it walks and swims (Rust only: the
     /// console's `speed`).
     pub speed_scale: f64,
+    /// It flies, as a flying monster does (Rust only): the way it looks,
+    /// with nothing pulling it down. Walls, water and the rest are as ever.
+    pub flies: bool,
     /// What comes against the player's side throws them down or up as Python
     /// had it, through a floor too, and a sharp edge is met from afar
     /// ([`Player::beside`]): only to compare with its recordings.
@@ -345,6 +348,9 @@ pub const MOVER_ROOM: f64 = 80.0;
 /// From this many movers and doors the broad phase runs (`MOVER_NEAR_FROM`).
 pub const MOVER_NEAR_FROM: usize = 3;
 pub const DUCK_VIEW_TIME: f64 = 0.5;
+/// How soon a flyer goes the way it wants to: this share of what is missing,
+/// a second.
+const FLIGHT_DRAG: f64 = 6.0;
 pub const KILL_HEIGHT_DEFAULT: f64 = -2000.0;
 pub const RESPAWN_DEFAULT: [f64; 3] = [0.0, 100.0, 0.0];
 
@@ -396,6 +402,7 @@ impl Player {
             respawn_point: None,
             push_velocity: Vec3::ZERO,
             speed_scale: 1.0,
+            flies: false,
             boxes_throw: false,
             gravity_frame: None,
             view_up: None,
@@ -935,9 +942,14 @@ impl Player {
                 full(&mut cover, &mut g);
             }
         }
-        self.check_duck(input.crouch, &g, &models);
+        // (A flyer has no legs to bend: the key takes it down.)
+        let flying = self.flies && !swimming;
+        self.check_duck(input.crouch && !flying, &g, &models);
 
-        if scene.zero_g && !swimming {
+        if flying {
+            let speed = py_min(CL_FORWARDSPEED * run, PM_MAXSPEED) * self.speed_scale;
+            self.apply_flight(delta, input, right_vec, speed);
+        } else if scene.zero_g && !swimming {
             self.apply_zero_g_physics(delta, input, right_vec);
         } else if swimming {
             self.apply_swim_physics(delta, input, right_vec);
@@ -954,7 +966,7 @@ impl Player {
         }
 
         // --- 2. jumping and gravity ------------------------------------------
-        if scene.zero_g && !swimming {
+        if (scene.zero_g || flying) && !swimming {
             // floating: no jump, no fall
         } else if !swimming {
             self.check_jump(input.jump);
@@ -1225,6 +1237,25 @@ impl Player {
         }
         self.on_ground = false;
         self.ground_object = None;
+    }
+
+    fn apply_flight(&mut self, delta: f64, input: MoveInput, right_vec: Vec3, speed: f64) {
+        let cos_p = det::cos(self.pitch);
+        let ahead = v3(
+            det::sin(self.angle) * cos_p,
+            det::sin(self.pitch),
+            det::cos(self.angle) * cos_p,
+        );
+        let mut wish = vmul(ahead, rd(input.z)) + vmul(right_vec, rd(input.x));
+        let up = f64::from(u8::from(input.jump)) - f64::from(u8::from(input.crouch));
+        wish.y = st(rd(wish.y) + up);
+        let length = rd(glm_length(wish));
+        if length > 1.0 {
+            wish = vdiv(wish, length);
+        }
+        let k = py_min(1.0, FLIGHT_DRAG * delta);
+        self.velocity += vmul(vmul(wish, speed) - self.velocity, k);
+        self.jump_held = input.jump;
     }
 
     fn apply_zero_g_physics(&mut self, delta: f64, input: MoveInput, right_vec: Vec3) {

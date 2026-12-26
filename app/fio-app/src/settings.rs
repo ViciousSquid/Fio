@@ -483,6 +483,13 @@ impl Settings {
             .clamp(0, 100)
     }
 
+    /// `[Renderer] shadows_enabled`: Enable Dynamic Shadows (on when absent).
+    pub fn dynamic_shadows(&self) -> bool {
+        get_ini(&self.read_text(), "Renderer", "shadows_enabled")
+            .and_then(|v| parse_bool(&v))
+            .unwrap_or(true)
+    }
+
     /// `_set_audio_volume`.
     pub fn set_audio_volume(&self, key: &str, percent: i32) -> std::io::Result<()> {
         self.save_key("Audio", key, &percent.clamp(0, 100).to_string())

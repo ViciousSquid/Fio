@@ -42,7 +42,7 @@
 - [Fio Runtime Architecture](https://github.com/ViciousSquid/Fio/wiki/Fio-Runtime-Architecture) — one world, edited and run
 - [Logic Thread](https://github.com/ViciousSquid/Fio/wiki/Logic-Thread) · [Monster AI Thread](https://github.com/ViciousSquid/Fio/wiki/Monster-AI-Thread) · [Physics](https://github.com/ViciousSquid/Fio/wiki/Physics)
 - [Stable UUIDs](https://github.com/ViciousSquid/Fio/wiki/Stable-UUIDs) · [Spatial Grid](https://github.com/ViciousSquid/Fio/wiki/Spatial-Grid) · [Save Games](https://github.com/ViciousSquid/Fio/wiki/Save-Games)
-- [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen)
+- [Split‐Screen](https://github.com/ViciousSquid/Fio/wiki/Split%E2%80%90Screen) · [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking)
 - [Collision and Tool Textures](https://github.com/ViciousSquid/Fio/wiki/Collision-and-Tool-Textures) · [Change Journal](https://github.com/ViciousSquid/Fio/wiki/Change-Journal)
 
 ## Renderer

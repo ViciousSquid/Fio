@@ -502,6 +502,7 @@ impl App {
             .layer_painter(egui::LayerId::background())
             .rect_filled(screen, 0.0, crate::qt::p().backdrop);
         self.report_status();
+        self.net_frame();
         if self.kiosk.on && self.playing() {
             // The game has the window (`enter_kiosk_mode`): no bars, no
             // docks, and none of the editor's work for them.
@@ -515,6 +516,7 @@ impl App {
             self.dialogs(ui.ctx());
             self.pos_window(ui.ctx());
             self.dice_window(ui.ctx());
+            self.networking_window(ui.ctx());
             return;
         }
         let bar = |panel: egui::Panel| panel.frame(crate::qt::bar_frame());
@@ -544,6 +546,7 @@ impl App {
         self.export_window(ui.ctx());
         self.pos_window(ui.ctx());
         self.dice_window(ui.ctx());
+        self.networking_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
@@ -1278,6 +1281,7 @@ impl App {
                 }
                 // The game's own GUIs over it (none over a finished level).
                 if self.play_hud.state.level_complete.is_none() {
+                    self.gui_over.yours = self.scene.looks;
                     self.gui_over.draw(&painter, 0, one, &self.root);
                     if let Some((_, half)) = two {
                         self.gui_over.draw(&painter, 1, half, &self.root);
@@ -1300,7 +1304,7 @@ impl App {
             if self.pause.is_none() && clicked {
                 if self.console_pick.is_some() {
                     self.console_pick_click(point, one);
-                } else if !self.ui.console_overlay {
+                } else if !self.typing_over_play() {
                     // The mouse was freed (focus went elsewhere): take it back.
                     self.want_grab = true;
                 } else if self.console_held() {
@@ -1768,6 +1772,8 @@ impl App {
         // (`CONTEXT_MENU_STYLE`). (label, class.)
         const PORTAL_PAIR: &str = "portal pair";
         const THINGS: [(&str, Option<&str>); 14] = [
+            // (First, by the owner's word.)
+            ("BigWorld", Some("BigWorld")),
             ("Light", Some("Light")),
             ("Effect", Some("Effect")),
             ("PlayerStart", Some("PlayerStart")),
@@ -1782,7 +1788,6 @@ impl App {
             // (Python has these three under its plugins' names.)
             ("Goal", Some("Goal")),
             ("Receptacle", Some("Receptacle")),
-            ("Big World Settings", Some("BigWorld")),
         ];
         const SUBMENUS: [(&str, &[(&str, Option<&str>)]); 3] = [
             (

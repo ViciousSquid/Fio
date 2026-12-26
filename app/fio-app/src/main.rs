@@ -157,6 +157,7 @@ mod nav_panel;
 mod nav_play;
 mod nav_show;
 mod nav_ui;
+mod net_ui;
 #[cfg(test)]
 mod nav_ui_tests;
 mod no_window;
@@ -173,6 +174,7 @@ mod panel_windows;
 mod passes;
 mod pick_ui;
 mod play_ui;
+mod player_options;
 mod portal_gfx;
 mod preview_ui;
 mod probe_gfx;
@@ -281,6 +283,7 @@ pub(crate) struct App {
     pub(crate) ed: Editor,
     pub(crate) achievements: achievements::Achievements,
     pub(crate) dice: dice_ui::DiceTable,
+    pub(crate) net: net_ui::NetWin,
     pub(crate) root: PathBuf,
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
@@ -803,6 +806,7 @@ impl App {
         self.play_hud.packaged = self.package.is_some() && self.kiosk.on;
         self.play_hud.read(&self.ed.world, s);
         self.play_hud.images.read(s, &self.root);
+        self.take_options();
         self.gui_over.read(self.session.as_mut(), &self.ed.world);
         // A LogicCamera's lines (`consume_cinematic_messages`).
         let lines = self.session.as_mut().unwrap().cutscene.consume_messages();
@@ -2041,7 +2045,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(true) => {
-                if self.playing() && self.pause.is_none() && !self.ui.console_overlay {
+                if self.playing() && self.pause.is_none() && !self.typing_over_play() {
                     self.want_grab = true;
                     window.request_redraw();
                 }
@@ -2155,6 +2159,17 @@ impl App {
         if self.playing() && self.ui.console_overlay {
             if k == KeyCode::Escape {
                 self.close_console_overlay();
+                return true;
+            }
+            return false;
+        }
+        if self.playing() && self.typing_over_play() {
+            // (Networking, or its question to a package.)
+            if k == KeyCode::Escape {
+                match self.net.open {
+                    true => self.close_networking(),
+                    false => self.answer_network(None),
+                }
                 return true;
             }
             return false;
@@ -2411,6 +2426,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     App {
         ed,
         achievements: Default::default(),
+        net: Default::default(),
         dice: Default::default(),
         root,
         next_spawn: None,
@@ -3056,6 +3072,7 @@ fn main() {
     let mut app = App {
         ed,
         achievements: Default::default(),
+        net: Default::default(),
         // A script's Play is the same each time, a person's is not.
         dice: dice_ui::DiceTable::new(seeding.unwrap_or(match scripted {
             true => fio_dice::Seeding::Same,

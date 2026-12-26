@@ -1,0 +1,91 @@
+//! Who a player is by the map's word (`fio_sim::character`), and how a flyer
+//! moves. A floor with a ceiling 600 over it.
+
+use fio_json::Value;
+use fio_sim::input::{Action, PlayerInput};
+use fio_sim::session::PlaySession;
+use fio_world::World;
+
+fn play(who: &str) -> (World, PlaySession) {
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}},{{"pos":[0,608,0],"size":[8192,16,8192],"id":"top"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":90,"character":"{who}"}}}}]}}"#
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let s = PlaySession::start(&mut w).unwrap();
+    (w, s)
+}
+
+fn run(w: &mut World, s: &mut PlaySession, ticks: usize, does: Option<Action>, ahead: f64) {
+    for _ in 0..ticks {
+        let mut held = PlayerInput {
+            move_z: ahead,
+            ..Default::default()
+        };
+        if let Some(a) = does {
+            held.actions.set(a, true);
+        }
+        s.set_input(0, held);
+        s.tick_on(w);
+    }
+}
+
+fn height(s: &PlaySession) -> f64 {
+    f64::from(s.players[0].body.pos.y)
+}
+
+fn say(w: &mut World, who: &str) {
+    let h = w.things.handle(0);
+    w.set_thing_property(h, "character", Value::Str(who.into()));
+}
+
+#[test]
+fn a_flyer_goes_where_it_looks_and_stays_there() {
+    let (mut w, mut s) = play("Red flyer");
+    let floor = height(&s);
+    run(&mut w, &mut s, 60, Some(Action::Jump), 0.0);
+    run(&mut w, &mut s, 120, None, 0.0);
+    let up = height(&s);
+    assert!(up > floor + 100.0, "{up}");
+    run(&mut w, &mut s, 120, None, 0.0);
+    assert!((height(&s) - up).abs() < 1.0, "nothing pulls it down");
+    // Looking down and going forward takes it down; the floor stops it.
+    s.players[0].body.pitch = -0.7;
+    run(&mut w, &mut s, 30, None, 1.0);
+    assert!(height(&s) < up - 10.0);
+    s.players[0].body.pitch = 1.2;
+    run(&mut w, &mut s, 900, None, 1.0);
+    assert!(height(&s) < 600.0, "the ceiling stops it");
+}
+
+#[test]
+fn it_falls_when_it_is_no_flyer_any_more_or_dead() {
+    for dead in [false, true] {
+        let (mut w, mut s) = play("Blue flyer");
+        let floor = height(&s);
+        run(&mut w, &mut s, 60, Some(Action::Jump), 0.0);
+        assert!(s.players[0].body.flies && height(&s) > floor + 60.0);
+        match dead {
+            true => s.players[0].vitals.dead = true,
+            false => say(&mut w, "Marine"),
+        }
+        run(&mut w, &mut s, 5, None, 0.0);
+        assert!(!s.players[0].body.flies);
+        if !dead {
+            run(&mut w, &mut s, 240, None, 0.0);
+            assert!((height(&s) - floor).abs() < 4.0, "{} {floor}", height(&s));
+        }
+    }
+}
+
+/// Whoever is no flyer walks as before.
+#[test]
+fn the_others_walk() {
+    let mut at = Vec::new();
+    for who in ["", "Brute", "Marine, Hood, #c62828", "Nobody"] {
+        let (mut w, mut s) = play(who);
+        run(&mut w, &mut s, 20, Some(Action::Jump), 0.0);
+        run(&mut w, &mut s, 60, None, 1.0);
+        at.push(s.players[0].body.pos.to_array());
+    }
+    assert!(at.iter().all(|p| *p == at[0]), "{at:?}");
+}

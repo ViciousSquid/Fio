@@ -10,6 +10,7 @@ rust-version = "1.80"
 
 [workspace.dependencies]
 fio-dice = { path = "engine/fio-dice" }
+fio-net = { path = "engine/fio-net" }
 fio-json = { path = "engine/fio-json" }
 fio-math = { path = "engine/fio-math" }
 

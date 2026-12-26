@@ -11,6 +11,7 @@ use crate::qt::{self, columns, group_frame, halves, Rows, GROUP_BOTTOM, GROUP_LE
 use crate::sysmon_ui::SysMon;
 use crate::App;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
+use fio_app::look_tile;
 use fio_app::monster_looks::{Look, CHARACTERS};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
 use fio_entities::core_types::{helmets_of, HELMETS};
@@ -844,39 +845,17 @@ fn look_choice(
     mark: Color32,
 ) -> bool {
     let resp = ui.interact(r, id, Sense::click());
-    let mut p = ui.painter().clone();
-    if !chosen {
-        p.multiply_opacity(if resp.hovered() { 0.85 } else { 0.65 });
-    }
-    p.rect_filled(r, 0.0, Color32::from_rgb(0x55, 0x56, 0x60));
-    let area = Rect::from_min_max(r.min + vec2(4.0, 4.0), r.max - vec2(4.0, 20.0));
-    if let Some(t) = picture {
-        let size = t.resolution_vec2();
-        let k = (area.width() / size.x).min(area.height() / size.y);
-        let img = Rect::from_center_size(area.center(), size * k);
-        p.image(
-            t.id(),
-            img,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
-    let font = if chosen { qt::bold(ui) } else { qt::font(ui) };
-    p.text(
-        pos2(r.center().x, r.max.y - 11.0),
-        egui::Align2::CENTER_CENTER,
-        name,
-        font,
-        Color32::WHITE,
-    );
-    let (w, c) = if chosen {
-        (3.0, mark)
-    } else if resp.hovered() {
-        (2.0, qt::p().off_hover)
-    } else {
-        (2.0, qt::p().border)
+    let style = look_tile::Style {
+        mark,
+        hover: qt::p().off_hover,
+        border: qt::p().border,
+        font: if chosen { qt::bold(ui) } else { qt::font(ui) },
+        scale: 1.0,
+        under: look_tile::ROOM[1],
+        strength: 1.0,
     };
-    p.rect_stroke(r, 0.0, Stroke::new(w, c), StrokeKind::Inside);
+    let state = [chosen, resp.hovered()];
+    look_tile::paint(ui.painter(), r, picture, 0.0, name, state, &style);
     resp.clicked()
 }
 
@@ -920,17 +899,8 @@ fn character_group(
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];
         if slot.as_ref().is_none_or(|(was, _)| *was != shown) {
-            *slot = shown
-                .portrait(root, pose, size, size[0] == size[1])
-                .map(|img| {
-                    let size = [img.width() as usize, img.height() as usize];
-                    let img = egui::ColorImage::from_rgba_unmultiplied(size, &img);
-                    (
-                        shown,
-                        ui.ctx()
-                            .load_texture("character", img, egui::TextureOptions::LINEAR),
-                    )
-                });
+            let made = look_tile::portrait(ui.ctx(), root, &shown, pose, size);
+            *slot = made.map(|t| (shown, t));
         }
         slot.as_ref().map(|(_, t)| t.clone())
     };
@@ -942,18 +912,17 @@ fn character_group(
         tint: look.tint,
         ..Look::new(who(i), "", "")
     };
-    let at = ui.input(|i| i.time) * fio_sim::play_camera::WALK_FPS;
-    let step = at as usize % 4;
+    let (step, wait) = look_tile::step(ui.input(|i| i.time));
     let men: Vec<_> = (0..CHARACTERS.len())
         .map(|i| match who(i) == look.variant {
-            true => picture(7 + step, look, &format!("walk_{}", step + 1), [160, 240]),
-            false => picture(i, shown(i), "idle", [160, 240]),
+            true => {
+                let (pose, _) = look_tile::pose(&look, Some(step));
+                picture(7 + step, look, &pose, look_tile::PORTRAIT)
+            }
+            false => picture(i, shown(i), "idle", look_tile::PORTRAIT),
         })
         .collect();
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_secs_f64(
-            ((1.0 - at.fract()) / fio_sim::play_camera::WALK_FPS).max(0.01),
-        ));
+    ui.ctx().request_repaint_after(wait);
     let can = helmets_of(look.variant);
     let cells2 = columns(
         r.row(92.0),

@@ -279,10 +279,16 @@ pub fn validate(w: &World) -> Validation {
         if giver != Some(r) && !text.trim().is_empty() {
             wrong.push("does nothing: only the primary Player Start's Game keys are used.".into());
         }
+        let is = |place| p.get(&fio_sim::character::key(place)).and_then(Value::as_str);
+        for text in [0, 1].into_iter().filter_map(is) {
+            if let Err(word) = fio_sim::character::Character::read(text) {
+                wrong.push(format!("'{word}' is no character: Marine, Brute, Hazmat, Red flyer or Blue flyer."));
+            }
+        }
         let object = ObjectRef::Thing(w.things.handle(r));
         for message in wrong {
             out.total += 1;
-            out.problems.push(Problem { object, name: shown(object), what: "Game keys".into(), code: INVALID_GAME_KEY, message });
+            out.problems.push(Problem { object, name: shown(object), what: "Player Start".into(), code: INVALID_GAME_KEY, message });
         }
     }
     // A reference to nothing is a broken map; an unknown input is mostly a

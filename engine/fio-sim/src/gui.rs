@@ -82,7 +82,7 @@ pub const TERMINAL_LINE: f64 = 1.0;
 pub const STYLES: [&str; 2] = ["modern", "terminal"];
 
 /// `GUI_INPUTS`: `(name, description, takes a parameter)`.
-pub const GUI_INPUTS: [(&str, &str, bool); 19] = [
+pub const GUI_INPUTS: [(&str, &str, bool); 22] = [
     ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line)", true),
     ("ShowElement", "Show an element (param: element name)", true),
     ("HideElement", "Hide an element (param: element name)", true),
@@ -102,6 +102,9 @@ pub const GUI_INPUTS: [(&str, &str, bool); 19] = [
     ("SetListItems", "Replace a list's rows (param: \"list,row|row|row\"; a row may end \"=> Page\")", true),
     ("AddListItem", "Add a row to the end of a list (param: \"list,text\")", true),
     ("ClearList", "Remove every row of a list (param: list name)", true),
+    ("SetGuiCharacter", "Have a button show a character (param: \"button,character\", such as \"Left,Marine, #c62828\"; none: a plain button)", true),
+    ("ChooseCharacter", "Mark a button's character as the chosen one of its page (param: button name)", true),
+    ("HighlightElement", "Show an element's text in another colour, which fades back when 2 seconds go by without another (param: \"element,#rrggbb\")", true),
 ];
 
 /// `GUI_COMMON_OUTPUTS`.
@@ -183,7 +186,7 @@ pub fn colour(v: Option<&Value>, default: [u8; 3]) -> [u8; 3] {
 }
 
 /// Python truthiness of `layout.get(key, default)`.
-fn flag(m: &Map, key: &str, default: bool) -> bool {
+pub fn flag(m: &Map, key: &str, default: bool) -> bool {
     m.get(key).map_or(default, Value::truthy)
 }
 
@@ -603,6 +606,63 @@ pub const DICE: &str = "@dice";
 pub fn is_dice(e: &Map) -> bool {
     let picture = e.get("image").and_then(Value::as_str);
     kind_of(e) == "image" && picture.is_some_and(|p| p.trim() == DICE)
+}
+
+/// Whom a button shows, if a character: a picture to choose by (Rust only),
+/// as those in Settings > Appearance are.
+pub fn character_of(e: &Map) -> Option<&str> {
+    let who = e.get(CHARACTER).and_then(Value::as_str).map(str::trim);
+    who.filter(|w| kind_of(e) == "button" && !w.is_empty())
+}
+
+pub use crate::character::CHARACTER;
+/// On the one of a page's characters that is chosen.
+pub const CHOSEN: &str = "chosen";
+
+/// On a button: the setting of the player's own that it changes, and which
+/// way (`music more`). Only the player's press does (Rust only).
+pub const OPTION: &str = "option";
+
+/// What `HighlightElement` last gave an element: the colour and which time it
+/// was, so that the same colour again is told from the one before.
+pub const HIGHLIGHT: &str = "highlight";
+const HIGHLIGHT_SERIAL: &str = "highlight_serial";
+
+pub fn highlight_of(e: &Map) -> Option<([u8; 3], i64)> {
+    let hex = e.get(HIGHLIGHT)?.as_str()?.trim().strip_prefix('#')?;
+    let c = u32::from_str_radix(hex, 16)
+        .ok()
+        .filter(|_| hex.len() == 6)?;
+    let serial = e.get(HIGHLIGHT_SERIAL).and_then(Value::as_i64).unwrap_or(0);
+    Some(([(c >> 16) as u8, (c >> 8) as u8, c as u8], serial))
+}
+
+/// Element `index` is the chosen one of the characters on its page. Whether
+/// that is news.
+fn choose_character(layout: &mut Map, index: usize) -> bool {
+    let of = |v: &Value| {
+        let e = v.as_object()?;
+        character_of(e).map(|_| text_of(e.get("page")).to_lowercase())
+    };
+    let Some(all) = elements_mut(layout) else {
+        return false;
+    };
+    let Some(page) = all.get(index).and_then(of) else {
+        return false;
+    };
+    let mut news = false;
+    for (i, v) in all.iter_mut().enumerate() {
+        if of(v).as_ref() != Some(&page) {
+            continue;
+        }
+        if let Value::Object(e) = v {
+            if flag(e, CHOSEN, false) != (i == index) {
+                e.insert(CHOSEN, Value::Bool(i == index));
+                news = true;
+            }
+        }
+    }
+    news
 }
 
 /// No values at all (`lookup=None`).
@@ -1218,6 +1278,7 @@ pub fn press_element(layout: &mut Map, index: usize, row: i64, lookup: &dyn Look
     let goto;
     match kind_of(&element) {
         "button" => {
+            choose_character(layout, index);
             fired.push((button_output(&text_of(element.get("name"))), None));
             fired.extend(keypad_press(layout, &element));
             goto = text_of(element.get("goto"));
@@ -1381,6 +1442,31 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
                         changed = true;
                     }
                 }
+            }
+        }
+        "setguicharacter" => {
+            let (target, who) = split_param(param);
+            if let Some(i) = find_element(layout, &target) {
+                if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(i)) {
+                    changed = e.get(CHARACTER).and_then(Value::as_str).unwrap_or("") != who;
+                    e.insert(CHARACTER, Value::Str(who));
+                }
+            }
+        }
+        "highlightelement" => {
+            let (target, colour) = split_param(param);
+            if let Some(i) = find_element(layout, &target) {
+                if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(i)) {
+                    let n = e.get(HIGHLIGHT_SERIAL).and_then(Value::as_i64).unwrap_or(0);
+                    e.insert(HIGHLIGHT, Value::Str(colour));
+                    e.insert(HIGHLIGHT_SERIAL, Value::Int(n.wrapping_add(1)));
+                    changed = true;
+                }
+            }
+        }
+        "choosecharacter" => {
+            if let Some(i) = find_element(layout, param) {
+                changed = choose_character(layout, i);
             }
         }
         "togglegui" => {
@@ -1877,6 +1963,10 @@ pub trait LiveValues {
     fn roll(&self, _by: &str) -> Shown {
         Shown::Sample
     }
+    /// `{options.key}`: a setting of the player's own ([`OPTION`]).
+    fn option(&self, _key: &str) -> Option<StateValue> {
+        None
+    }
     /// `{player.key}` (`player_value`); `None` outside play.
     fn player(&self, _key: &str) -> Option<StateValue> {
         None
@@ -2125,6 +2215,11 @@ impl Lookup for WorldLookup<'_> {
         if store.trim().to_lowercase() == "player" {
             return self.live.player(key);
         }
+        if store.trim().eq_ignore_ascii_case("options") {
+            if let Some(v) = self.live.option(key) {
+                return Some(v);
+            }
+        }
         let obj = self.find(store)?;
         let w = self.world;
         match obj {
@@ -2183,6 +2278,62 @@ mod tests {
                 .find(|(a, b, _)| *a == s && *b == k)
                 .map(|(_, _, v)| v.clone())
         }
+    }
+
+    #[test]
+    fn one_character_of_a_page_is_chosen() {
+        let tile = |name: &str, page: &str, more: &str| {
+            format!(
+                r#"{{"type":"button","name":"{name}","page":"{page}","character":"Marine"{more}}}"#
+            )
+        };
+        let all = [
+            tile("A", "One", r#","chosen":true"#),
+            tile("B", "one", ""),
+            tile("C", "Two", r#","chosen":true"#),
+        ];
+        let mut l = obj(&format!(
+            r#"{{"pages":["One","Two"],"elements":[{},{{"type":"button","name":"Ok","page":"One"}}]}}"#,
+            all.join(",")
+        ));
+        let chosen = |l: &Map| -> Vec<bool> {
+            elements(l)
+                .iter()
+                .map(|e| flag(el(e), CHOSEN, false))
+                .collect()
+        };
+        assert_eq!(press_named(&mut l, "B", &NoLookup)[0].0, "OnB");
+        assert_eq!(chosen(&l), [false, true, true, false]);
+        // A plain button chooses nothing.
+        press_named(&mut l, "Ok", &NoLookup);
+        assert!(!apply_input(&mut l, "choosecharacter", "Ok"));
+        assert_eq!(chosen(&l), [false, true, true, false]);
+        assert!(apply_input(&mut l, "choosecharacter", "a"));
+        assert_eq!(chosen(&l), [true, false, true, false]);
+        assert!(apply_input(
+            &mut l,
+            "setguicharacter",
+            "A,Marine, Hood, #c62828"
+        ));
+        assert_eq!(
+            character_of(el(&elements(&l)[0])),
+            Some("Marine, Hood, #c62828")
+        );
+        assert!(!apply_input(
+            &mut l,
+            "setguicharacter",
+            "A,Marine, Hood, #c62828"
+        ));
+        // The same colour again is another highlight.
+        for n in 1..3 {
+            assert!(apply_input(&mut l, "highlightelement", "Ok,#46be64"));
+            assert_eq!(
+                highlight_of(el(&elements(&l)[3])),
+                Some(([0x46, 0xbe, 0x64], n))
+            );
+        }
+        apply_input(&mut l, "highlightelement", "Ok,green");
+        assert_eq!(highlight_of(el(&elements(&l)[3])), None);
     }
 
     #[test]

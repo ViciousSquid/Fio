@@ -1,0 +1,12 @@
+[package]
+name = "fio-net"
+description = "Play with other machines: friend codes, a party of machines, and messages between them over UDP."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fio-json.workspace = true
+# What a friend code lets in with must not be guessed.
+getrandom = "0.4"

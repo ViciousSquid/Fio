@@ -128,7 +128,7 @@ impl App {
     fn retake_mouse(&mut self) {
         if self.playing()
             && self.pause.is_none()
-            && !self.ui.console_overlay
+            && !self.typing_over_play()
             && self.console_pick.is_none()
         {
             self.want_grab = true;

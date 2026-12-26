@@ -440,10 +440,13 @@ pub fn always_shown(pack: &str) -> bool {
     pack.eq_ignore_ascii_case("editor_tools.fiopak")
 }
 
+/// Unticked until the user ticks or unticks any (owner).
+pub const HIDDEN_AT_FIRST: &str = "theme_1970s.fiopak";
+
 /// `[AssetBrowser] hidden_packs`: file names with `|` between, which no
-/// Windows file's name has.
+/// Windows file's name has. Empty: the user hides none.
 pub fn hidden_packs(text: &str) -> HiddenPacks {
-    let list = crate::settings::get_ini(text, SECTION, HIDDEN_PACKS_KEY).unwrap_or_default();
+    let list = crate::settings::get_ini(text, SECTION, HIDDEN_PACKS_KEY).unwrap_or(HIDDEN_AT_FIRST.into());
     list.split('|').map(str::trim).filter(|n| !n.is_empty() && !always_shown(n)).map(str::to_string).collect()
 }
 

@@ -864,6 +864,7 @@ dependencies = [
  "fio-logic",
  "fio-math",
  "fio-nav",
+ "fio-net",
  "fio-par",
  "fio-physics",
  "fio-prof",
@@ -1012,6 +1013,14 @@ dependencies = [
  "fio-math",
  "fio-physics",
  "fio-world",
+]
+
+[[package]]
+name = "fio-net"
+version = "0.1.0"
+dependencies = [
+ "fio-json",
+ "getrandom",
 ]
 
 [[package]]
