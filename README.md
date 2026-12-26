@@ -12,6 +12,8 @@ Fio 4.0, written in Rust. Unstable, work in progress.
 cargo run --release -p fio-app -- --map maps/_SHOWCASE.json
 ```
 
+`packages/Multiplayer.fiopak` is a game made with Fio: **Tools > Play Game Package**.
+
 The maps are in `maps/`; `Office_1970s`, the Big World demonstration, is in
 `assets/theme_1970s.fiopak` and is opened from inside Fio.
 

@@ -346,6 +346,9 @@ fn audio_and_maps_as_python() {
     assert_eq!(got, maps);
     let packages: Vec<&str> = arr(f.get("packages").unwrap()).iter().map(s).collect();
     let mut got = ab::packages_list(&root().join("packages"));
+    // (Rust only: Python's had none.)
+    assert_eq!(got, ["Multiplayer.fiopak"]);
+    got.retain(|p| p != "Multiplayer.fiopak");
     if got.is_empty() {
         got.push("No packages found".into());
     }

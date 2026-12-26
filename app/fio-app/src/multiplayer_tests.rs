@@ -282,6 +282,26 @@ fn bots_can_get_everywhere_in_every_arena() {
     }
 }
 
+/// `packages/Multiplayer.fiopak` is what the example is now: when this fails,
+/// export it again.
+#[test]
+fn the_package_in_packages_is_up_to_date() {
+    let _one = one_package();
+    let dir = folder("multiplayer-shipped");
+    let new = PackageSession::open(&whole(&dir, "courtyard", &[])).unwrap();
+    let shipped = fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak");
+    let shipped = PackageSession::open(&shipped).unwrap();
+    assert_eq!(shipped.names, new.names);
+    for name in new.names.iter().filter(|n| *n != "metadata.json") {
+        let same = shipped.read(name).unwrap() == new.read(name).unwrap();
+        assert!(
+            same,
+            "{name} is another: export packages/Multiplayer.fiopak again"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The menu's row of that title: `Row3`.
 fn row_at(a: &mut App, title: &str) -> Option<String> {
     let mut rows = (1..=9).map(|n| format!("Row{n}"));
