@@ -1517,6 +1517,16 @@ fn who_watches_flies_about_unseen_and_comes_back() {
     };
     assert_eq!(me(&a), (true, false, 100.0));
     assert!(row(&mut a, "You").out);
+    // It begins where the arena's camera is, looking as that does.
+    let ObjectRef::Thing(camera) = named(&a, "Overlook") else { panic!() };
+    let t = &a.ed.world.things;
+    let r = t.row(camera).unwrap();
+    let there = fio_sim::views::eye(t.pos[r].to_array(), &t.props[r]);
+    let seen = a.session.as_ref().unwrap().eye_now();
+    let far = fio_math::DVec3::from(seen.pos).distance(there.pos.into());
+    assert!(far < 1.0, "{:?} {:?}", seen.pos, there.pos);
+    let along = fio_math::DVec3::from(seen.dir()).dot(there.dir().into());
+    assert!(along > 0.9999, "{along}");
     go(&mut a, "!player", [0.0, 400.0, 0.0]);
     run(&mut a, 40 * SECOND);
     assert!(
@@ -1534,6 +1544,30 @@ fn who_watches_flies_about_unseen_and_comes_back() {
     run(&mut a, 30);
     assert_eq!(me(&a), (false, true, 100.0));
     assert!(!row(&mut a, "You").out && a.session.as_ref().unwrap().players[0].body.pos.y < 120.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A match that is over is seen from the arena's camera, behind the scores;
+/// the next one, and a saved one gone back to, as each is.
+#[test]
+fn a_match_that_is_over_is_seen_from_the_arenas_camera() {
+    let _one = one_package();
+    let dir = folder("multiplayer-end");
+    for arena in ["courtyard", "crossfire", "fortress"] {
+        let rules = [("menu", "no"), ("bots", "2"), ("time_limit", "3")];
+        let mut a = package(&dir, arena, &rules);
+        run(&mut a, SECOND);
+        let seen = |a: &App| a.session.as_ref().unwrap().cutscene.views.camera();
+        assert_eq!(seen(&a), None);
+        run(&mut a, 3 * SECOND);
+        let ObjectRef::Thing(camera) = named(&a, "Overlook") else { panic!() };
+        assert_eq!(seen(&a), Some(camera), "{arena}");
+        assert!(a.session.as_ref().unwrap().cutscene.takes_view());
+        // (`R` begins again.)
+        tap(&mut a, KeyCode::KeyR);
+        run(&mut a, 5);
+        assert_eq!(seen(&a), None, "{arena}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -312,6 +312,9 @@ struct Multiplayer {
     /// What the bots of a team tell each other: the LogicStates `Red knows`
     /// and `Blue knows`.
     told: [Object; 2],
+    /// The LogicCameras whose view stands behind the scores of a match that is
+    /// over (**Show when it ends**).
+    ends: Vec<Object>,
     flag_props: [Object; 2],
     state: Object,
     /// The primary Player Start: it says who the players are.
@@ -467,6 +470,15 @@ impl Multiplayer {
         self.told = TEAMS.map(|(team, _)| named(fio, "logic_state", &format!("{team} knows")));
         self.settings.arena = place.unwrap_or(self.arenas.len());
         self.chosen = self.settings.clone();
+        // (One that plays a cutscene or follows a path is no such view.)
+        let says = |c: Object, key: &str| fio.property(c, key).unwrap_or_default();
+        self.ends = fio.find("logic_camera");
+        self.ends.retain(|&c| {
+            says(c, "view_at_end").eq_ignore_ascii_case("true")
+                && ["cutscene_file", "path_target"]
+                    .iter()
+                    .all(|key| says(c, key).trim().is_empty())
+        });
     }
 
     /// The map as it is before anybody has touched it.
@@ -743,6 +755,11 @@ impl Multiplayer {
     }
 
     fn begin_match(&mut self, fio: &Fio) {
+        if self.phase == Phase::Over {
+            for &camera in &self.ends {
+                fio.input(camera, "EndView", "");
+            }
+        }
         for i in 0..self.fighters.len() {
             self.calm(fio, i);
         }
@@ -823,6 +840,20 @@ impl Multiplayer {
         self.show_clock(fio);
         fio.log(&format!("The match is over. {}", self.leader()));
         self.show(fio, BOARD, true);
+        self.show_end(fio);
+    }
+
+    /// Everybody sees the arena behind the scores. Of several cameras the
+    /// match itself says which: the same after a saved game is loaded.
+    fn show_end(&self, fio: &Fio) {
+        let number = self
+            .fighters
+            .iter()
+            .map(|f| i64::from(f.frags) + i64::from(f.deaths));
+        let number = number.sum::<i64>().unsigned_abs() as usize;
+        if let Some(&camera) = self.ends.get(number % self.ends.len().max(1)) {
+            fio.input(camera, "ShowView", "");
+        }
     }
 
     fn bring_back(&mut self, fio: &Fio, i: usize) {
@@ -1438,6 +1469,10 @@ impl Multiplayer {
             }
         }
         fio.command(if on { "physics off" } else { "physics on" });
+        if on {
+            // At a LogicCamera for spectators, where the arena has one.
+            fio.command("respawn !player !spectator");
+        }
         fio.command("notarget");
         match (me, on) {
             (Some(i), true) => {
@@ -2395,7 +2430,12 @@ impl Game for Multiplayer {
         game.begin(fio);
         let text = std::str::from_utf8(state).unwrap_or_default();
         match game.give_back(fio, text) {
-            Some(true) => *self = game,
+            Some(true) => {
+                *self = game;
+                if self.phase == Phase::Over {
+                    self.show_end(fio);
+                }
+            }
             Some(false) => {
                 if self.fighters.is_empty() {
                     self.start(fio);

@@ -923,6 +923,12 @@ impl Ctx<'_> {
             let v = [(x * 35.0) as f32, 0.0, (z * 35.0) as f32];
             m.vector(v, c, 2.0, 8.0, 15.0, ALL_VIEWS);
         }
+        // A LogicCamera's, up and down too, and out of its own picture.
+        if class.is(isa::LOGIC_CAMERA) {
+            let way = fio_sim::views::eye([0.0; 3], props).dir();
+            let v = way.map(|k| (k * 64.0) as f32);
+            m.vector(v, c8(255, 128, 0, 255), 2.0, 10.0, 36.0, ALL_VIEWS);
+        }
         if m.selected {
             let (centre, half, px) = frame;
             // An icon's frame is its picture's, which need not be square.

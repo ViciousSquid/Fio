@@ -5456,6 +5456,28 @@
     "initial_data": {}
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_camera",
+   "pos": [
+    0.0,
+    345.0,
+    -1040.0
+   ],
+   "properties": {
+    "type": "logic_camera",
+    "name": "Overlook",
+    "id": "7f375815-588d-51d1-b369-6cba1131dabc",
+    "io_enabled": true,
+    "view_for_spectators": true,
+    "view_at_end": true,
+    "rotation": [
+     -17.4,
+     90.0,
+     0.0
+    ]
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-25T12:00:00"

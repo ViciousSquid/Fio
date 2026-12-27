@@ -159,6 +159,9 @@ pub(crate) struct UiState {
     pub(crate) flash: Option<(std::time::Instant, Vec<fio_world::Handle>)>,
     /// Ctrl+K's drag.
     pub(crate) link: Option<crate::view2d_tools::LinkTool>,
+    /// A LogicCamera being aimed, and one the 3D view is seen through.
+    pub(crate) aim: Option<crate::camera_aim::Aim>,
+    pub(crate) through: Option<crate::camera_aim::Through>,
     /// What the left button holds in the 3D view.
     pub(crate) press3: Option<crate::view3d_tools::Press3>,
     /// The wires of what `pick` selected in Play.
@@ -327,6 +330,8 @@ impl UiState {
             windows: Default::default(),
             csg: Default::default(),
             previews: Default::default(),
+            aim: None,
+            through: None,
             ground_grid: true,
             world_size: 2048,
             hd_preview: true,
@@ -942,6 +947,7 @@ impl App {
         self.scene.sky = sky;
         self.scene.looks = self.player_looks();
         self.ui.filtered_seen = None;
+        (self.ui.aim, self.ui.through) = (None, None);
         self.cam = start_camera(&self.ed, self.ui.settings.prefs.camera_at_start);
         // A person sees it from there: what that shows is loaded first, as
         // when Fio starts (`App::load_rest` has the rest).
@@ -1218,6 +1224,11 @@ impl App {
                     egui::FontId::proportional(13.0),
                 );
             }
+            if let Some(through) = self.through_label() {
+                let at = below.min + vec2(8.0, 6.0);
+                let font = egui::FontId::proportional(13.0);
+                crate::qt::view_label(&painter, at, &through, font);
+            }
             self.section_names(&painter, rect);
             self.play_hud.edit_fps(&painter, below);
             self.dice_boxes(&painter, below);
@@ -1324,7 +1335,8 @@ impl App {
         }
         // A right drag in the view looks about while the button is held
         // (`_editor_right_mouse_held`); WASD, Space and C then move.
-        let holding = self.ui.press3.is_some() || self.ui.link.is_some();
+        let holding =
+            self.ui.press3.is_some() || self.ui.link.is_some() || self.ui.aim.is_some();
         if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look && !holding {
             self.rmb_look = true;
             self.sync_look();
@@ -1334,6 +1346,7 @@ impl App {
             // The wheel is the lens (`wheelEvent`), Qt's 120 a notch.
             let notches = crate::view2d_tools::wheel_notches(ui);
             if notches != 0.0 {
+                self.end_look_through();
                 self.cam.fov_y = (self.cam.fov_y - notches * 6.0).clamp(30.0, 120.0);
             }
         }
@@ -1716,6 +1729,22 @@ impl App {
         }
         // A selected decal's edge in hand owns the mouse until it is let go.
         let resizing = self.decal_resize(idx, ptr.map(to_w), down);
+        // Shift on a LogicCamera drags the way it looks out of it.
+        let free = pressed
+            && hovered
+            && self.ui.pressing.is_none()
+            && !resizing
+            && !linking
+            && !curves_press
+            && !self.carrying();
+        let aiming = self.aim_2d(kind, ptr.map(|p| (p, to_w(p))), free, down, mods, zoom);
+        if let Some(ends) = self.aim_arrow() {
+            let ends = ends.map(|p| p.to_array()).map(|p| to_s([p[a1], p[a2]]));
+            let mut out = Vec::new();
+            self.draw_aim(ui.ctx(), &mut out, rect, ends, Some(kind));
+            painter.extend(out);
+        }
+        let resizing = resizing || aiming;
         let fresh = pressed
             && hovered
             && self.ui.pressing.is_none()

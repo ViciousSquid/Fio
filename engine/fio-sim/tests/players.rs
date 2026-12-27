@@ -422,6 +422,27 @@ fn each_works_screens_by_their_own_aim_and_key() {
     }
 }
 
+/// Who watches begins with their eye at a camera for spectators, looking as it
+/// does; a map without one has no such place.
+#[test]
+fn who_watches_begins_at_a_camera_for_spectators() {
+    let camera = |tick: bool| {
+        format!(
+            r#"{{"type":"LogicCamera","pos":[40,300,-60],"properties":{{"type":"logic_camera","name":"c","view_for_spectators":{tick},"rotation":[-30.0,45.0,0.0]}}}}"#
+        )
+    };
+    let (w, s) = play(1, &[], &[&camera(false)]);
+    assert_eq!(s.camera_for_spectators(&w), None);
+    let (w, mut s) = play(1, &[], &[&camera(true)]);
+    let c = s.camera_for_spectators(&w).unwrap();
+    assert!(s.respawn_player(&w, 0, Some(([40.0, 300.0, -60.0], Some(c)))));
+    let eye = s.eye_now();
+    let off = fio_math::DVec3::from(eye.pos).distance(fio_math::DVec3::new(40.0, 300.0, -60.0));
+    assert!(off < 1e-3, "{:?}", eye.pos);
+    let [x, y, z] = eye.dir();
+    assert!((y + 0.5).abs() < 1e-4 && (x - z).abs() < 1e-4 && x > 0.0, "{:?}", eye.dir());
+}
+
 /// Own weapons, own ammunition, own shots; a dead one's trigger is dead.
 #[test]
 fn each_fires_their_own_weapon() {

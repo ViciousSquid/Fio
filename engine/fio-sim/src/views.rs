@@ -101,7 +101,7 @@ pub fn eye(pos: [f64; 3], props: &Map) -> Eye {
 }
 
 /// Its field of view, if it has its own.
-fn own_fov(props: &Map) -> Option<f64> {
+pub fn own_fov(props: &Map) -> Option<f64> {
     let v = props.get("fov_override").and_then(py_float_of)?;
     (v > 0.0).then_some(v)
 }
@@ -216,7 +216,8 @@ impl Views {
     }
 }
 
-/// Where who watches the game begins: a camera's place and look.
+/// Where who watches the game begins: a camera's place and look
+/// (`respawn !player !spectator`).
 pub fn for_spectators(world: &World, number: u64) -> Option<Handle> {
     one(&all(world, TO_SPECTATORS), number)
 }

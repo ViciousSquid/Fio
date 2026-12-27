@@ -94,6 +94,9 @@ pub(crate) struct FormState {
     /// The eye beside a reach is on, and it was pressed.
     pub eye: bool,
     pub eye_action: Option<bool>,
+    /// The 3D view is this camera's, and its eye was pressed.
+    pub through: bool,
+    pub through_action: bool,
     /// The fire spawner's name and its fire, and what a flames row asked for.
     pub flames: Option<(String, String)>,
     pub flames_action: Option<forms::Flames>,
@@ -1129,6 +1132,40 @@ fn row(
                 if out != v {
                     put(st.thing, b, key, forms::floats(out), refused);
                 }
+            }
+        }
+        Field::Degrees {
+            key,
+            index,
+            label,
+            most,
+            tip: t,
+        } => {
+            label_cell(ui, label, enabled);
+            let own = fio_sim::views::rotation(b);
+            let mut v = own[index];
+            let r = ui.add_enabled(
+                enabled,
+                egui::DragValue::new(&mut v)
+                    .range(-most..=most)
+                    .speed(0.5)
+                    .fixed_decimals(1)
+                    .suffix("°"),
+            );
+            if tip(r, t).changed() {
+                let mut out = own;
+                out[index] = (v * 10.0).round() / 10.0;
+                put(st.thing, b, key, forms::floats(out), refused);
+                st.component = Some((key, index));
+            }
+        }
+        Field::LookThrough => {
+            label_cell(ui, "Look through it", enabled);
+            let t = "See in the 3D view what this camera sees, for 5 seconds. Esc, or this again, goes back sooner.\n\
+                     The angles can be changed meanwhile.\n\
+                     Example: press it to see whether the whole arena is in the picture.";
+            if eye(ui, st.through, [0x42, 0xA5, 0xF5], t).clicked() && enabled {
+                st.through_action = true;
             }
         }
         Field::Colour {

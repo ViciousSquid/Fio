@@ -174,7 +174,9 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
     ("levelchanger", &["changelevel", "trigger"]),
     (
         "logic_camera",
-        &["start", "stop", "pause", "resume", "setspeed", "lookat"],
+        &[
+            "start", "stop", "pause", "resume", "setspeed", "lookat", "showview", "endview",
+        ],
     ),
     ("logic_spawner", &["spawn", "setspawntype"]),
     ("shake", &["shake", "stop"]),

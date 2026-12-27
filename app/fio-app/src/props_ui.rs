@@ -180,6 +180,7 @@ impl App {
             _ => None,
         };
         self.page.form.eye = matches!(o, ObjectRef::Thing(h) if self.ui.previews.eye == Some(h));
+        self.page.form.through = matches!(o, ObjectRef::Thing(h) if self.seen_through() == Some(h));
         self.page.form.cycle_at = self.beside_3d(ui.ctx(), crate::forms_ui::CYCLE_SIZE);
         match (o, tab) {
             (ObjectRef::Brush(_), "General") => {
@@ -319,6 +320,9 @@ impl App {
         if let ObjectRef::Thing(h) = o {
             if let Some(on) = self.page.form.eye_action.take() {
                 self.ui.previews.eye = on.then_some(h);
+            }
+            if std::mem::take(&mut self.page.form.through_action) {
+                self.look_through(h);
             }
             if let Some(what) = self.page.form.flames_action.take() {
                 self.flames_action(h, what);

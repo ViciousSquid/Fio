@@ -552,3 +552,25 @@ fn a_section_is_made_unmade_and_undone() {
     assert!(ed.undo());
     assert_eq!(ed.world.brushes.sections(), 1);
 }
+
+/// A LogicCamera put down by hand is a view in all three moments; one made
+/// for a cutscene, or by code, in none.
+#[test]
+fn a_camera_placed_by_hand_is_a_view_and_one_made_is_not() {
+    let mut ed = base();
+    let before = level(&ed);
+    let h = ed
+        .place_entity("LogicCamera", ViewKind::Top, [64.0, 0.0])
+        .unwrap();
+    let ticks = ["view_at_start", "view_for_spectators", "view_at_end"];
+    let own = &ed.world.things.props[ed.world.things.row(h).unwrap()];
+    for tick in ticks {
+        assert_eq!(own.get(tick), Some(&Value::Bool(true)), "{tick}");
+    }
+    assert!(ed.undo());
+    assert_eq!(level(&ed), before);
+    let at = fio_json::parse("[0, 0, 0]").unwrap();
+    let made = Value::Object(ed.new_thing_record("LogicCamera", &at).unwrap());
+    let text = fio_json::dumps_compact(&made);
+    assert!(ticks.iter().all(|t| !text.contains(t)), "{text}");
+}

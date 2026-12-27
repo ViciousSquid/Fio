@@ -92,7 +92,12 @@ impl App {
         if !esc || self.looking() {
             return;
         }
-        let used = if self.ui.link.take().is_some() || self.drop_terrain_pull() || self.drop_parts() {
+        let used = if self.ui.aim.take().is_some() {
+            true
+        } else if self.seen_through().is_some() {
+            self.end_look_through();
+            true
+        } else if self.ui.link.take().is_some() || self.drop_terrain_pull() || self.drop_parts() {
             true
         } else if self.ed.held().is_some() {
             self.edit(Command::CancelHeld);
