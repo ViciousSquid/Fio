@@ -420,7 +420,8 @@ impl Win {
                 let on = Rect::from_center_size(on.center(), on.size().max(vec2(3.0, 3.0)));
                 pts = vec![on.left_top(), on.right_top(), on.right_bottom(), on.left_bottom()];
             }
-            ui.painter().add(egui::Shape::convex_polygon(pts, CLIP, line));
+            // (Seen through: one may lie over a whole room.)
+            ui.painter().add(egui::Shape::convex_polygon(pts, CLIP.gamma_multiply(0.45), line));
         }
     }
 
@@ -470,7 +471,10 @@ impl Win {
                 true => "The map's shape appears here, seen from the side",
                 false => "The map's shape appears here, seen from above",
             };
-            ui.painter().text(all.center(), at, text, f, qt::p().dim);
+            // (In as many lines as it needs.)
+            let job = |ui: &Ui| ui.painter().layout(text.to_string(), f, qt::p().dim, size.x - 32.0);
+            let text = job(ui);
+            ui.painter().galley(at.anchor_size(all.center(), text.size()).min, text, qt::p().dim);
         }
     }
 
@@ -486,7 +490,7 @@ impl Win {
                 };
                 note(ui, what);
                 ui.add_space(6.0);
-                ui.checkbox(&mut self.ticks.give_back, "Give nodraw faces of the inside a texture back").on_hover_text(
+                ui.checkbox(&mut self.ticks.give_back, "Give inside faces a texture back").on_hover_text(
                     "A face that has nodraw already but looks at the inside gets the texture most of its brush has, \
                      for example a floor that was hidden by mistake. Brushes with nodraw all over stay as they are.",
                 );
@@ -736,9 +740,8 @@ fn clipping(ui: &mut Ui, r: &ClipReport, done: bool) {
         note(ui, "Nothing to simplify: no small brushes stand close enough together.");
         return;
     }
-    let one = if done { "clip brush stands for" } else { "clip brush would stand for" };
-    let many = if done { "clip brushes stand for" } else { "clip brushes would stand for" };
-    let what = format!("{} {}", if r.made == 1 { one } else { many }, count(r.covered, "small brush", "small brushes"));
+    let what = if r.made == 1 { "clip brush for" } else { "clip brushes for" };
+    let what = format!("{what} {}", count(r.covered, "small brush", "small brushes"));
     line(ui, r.made, qt::p().text, &what);
     let text = format!(
         "Solid brushes: {} before, {} {}. Ways checked: {}, changed: {}.",

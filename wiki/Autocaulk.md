@@ -19,8 +19,8 @@ All of it is one undo step. **Undo** in the window and Ctrl+Z take it back.
 
 ## The two ticks
 
-- **Give nodraw faces of the inside a texture back** (on). A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
-- **Add collision clip brushes** (off). Small brushes that stand close together get one plain clip brush over them and no longer have a collision of their own. Example: five pipes along a wall become one box to walk into. The clip brushes are drawn in blue over the shape, one by one, before you apply anything.
+- **Give inside faces a texture back** (on). A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
+- **Add collision clip brushes** (off). Small brushes that stand close together get one plain clip brush over them and no longer have a collision of their own. Example: five pipes along a wall become one box to walk into. The clip brushes are drawn in see-through blue over the shape, one by one, before you apply anything.
 
 With clip brushes, players and monsters are stopped as before. Fio walks through the whole map again and says how many places it checked and how many changed. A clip brush that would shut a way is not made. Shots go through clip brushes, so walls and big blocks keep their own collision. Curved patches and models are left alone. The clip brushes are an undo step of their own; **Undo** in the window takes back both.
 
