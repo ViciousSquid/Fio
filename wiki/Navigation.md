@@ -62,7 +62,7 @@ A flyer's node is a **bubble** of open air. It is as big as the space round it, 
 
 ## Send a scout
 
-**Scout** makes a mesh for you. Somebody of the mesh's size goes wherever their body fits, from every Player Start, monster and pickup, and leaves nodes and links behind. **Stop scout** keeps what it has found. It is one step to undo, and what you had stays.
+**Scout** makes a mesh for you. Somebody of the mesh's size goes wherever their body fits, from every Player Start, monster and pickup, and leaves nodes and links behind. **Stop scout** keeps what it has found so far. It is one step to undo, and what you had stays.
 
 A scout:
 
@@ -71,6 +71,15 @@ A scout:
 - opens doors, and goes through portals and down ledges;
 - finds the floors a lift goes to, by following the wires of its buttons;
 - walks on walls and ceilings where a gravity volume makes them the floor.
+
+### Watch it go
+
+The nodes and links are there as soon as the scout is done, often in less than a second. Then Fio shows you the way it went, in the 3D and the 2D views. Example: you see it cross the ground floor, step into the lift, and go up with it.
+
+- A lift that the scout rides moves with it, along its real way. This is only a picture: nothing in your map changes, and the lift is back in its place afterwards.
+- It takes 25 seconds or so at most. In a large map the scout goes faster, and you may see only a part of its way.
+- It does not walk far back over ground you have seen. It goes on where new ground begins.
+- You need not wait for it. Press **Stop scout** or Esc, press Play, or change something in the map, and it ends at once.
 
 ### What it did not reach
 

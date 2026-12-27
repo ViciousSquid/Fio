@@ -198,6 +198,29 @@ pub(crate) fn gdot(a: Vec3, b: Vec3) -> f32 {
     (a.x * b.x + a.y * b.y) + a.z * b.z
 }
 
+/// Whether one that stands nearer to a wall already, at `from`, than
+/// [`MONSTER_WALL_MARGIN`] may step to `to`: if that is no nearer. It fell
+/// there, or was put there, and every step would be too near for it. (So it
+/// gets into no place narrower than the one it is in, and through no wall.)
+fn leaves(grid: &SpatialGrid, from: Vec3, to: Vec3) -> bool {
+    let near = |v: Vec3, margin: f64| {
+        let [x, y, z] = [v.x, v.y, v.z].map(f64::from);
+        grid.overlaps_wall(x, y, z, margin, PASS_MONSTERS)
+    };
+    if !near(from, MONSTER_WALL_MARGIN) || near(to, 0.0) {
+        return false;
+    }
+    // How much room there is about it where it stands.
+    let (mut room, mut half) = (0.0, MONSTER_WALL_MARGIN / 2.0);
+    for _ in 0..8 {
+        if !near(from, room + half) {
+            room += half;
+        }
+        half /= 2.0;
+    }
+    !near(to, room)
+}
+
 /// `_flatten_to_ground(direction)`.
 pub(crate) fn flatten_to_ground(d: Vec3) -> Option<Vec3> {
     let flat = Vec3::new(d.x, 0.0, d.z);
@@ -1427,6 +1450,23 @@ impl MonsterAi {
                     for (&j, stop) in ask.iter().zip(stopped) {
                         blocked[c * km + j] = stop;
                     }
+                }
+            }
+            // One that is too near a wall where it stands gets away from it.
+            for j in 0..km {
+                if !(0..3).all(|c| blocked[c * km + j]) || refused.binary_search(&j).is_ok() {
+                    continue;
+                }
+                let from = Vec3::from_array(p32[m[j]]);
+                let half = self.table.sprite_height[rows[m[j]]] / 2.0;
+                let steep = cx.grid.monster_terrain().is_some();
+                let out = |c: &usize| {
+                    let to = Vec3::from_array(cand[j][*c]);
+                    !(steep && terrain::too_steep(cx.grid, half, from, to))
+                        && leaves(cx.grid, from, to)
+                };
+                if let Some(c) = (0..3).find(out) {
+                    blocked[c * km + j] = false;
                 }
             }
             let mut progressed = vec![false; km];
@@ -2911,7 +2951,10 @@ impl MonsterAi {
         if !self.way_blocked(cx, thing, pos, slide_z) {
             return (Some(slide_z), wall.refused);
         }
-        (None, wall.refused)
+        let out = |to: &Vec3| !self.hill_stops(cx, thing, pos, *to) && leaves(cx.grid, pos, *to);
+        let way = [new_pos, slide_x, slide_z];
+        let way = way.into_iter().filter(|_| !wall.refused).find(out);
+        (way, wall.refused)
     }
 
     /// `_stuck_step(store, key, pos, direction, factors, flyer, dist)` with

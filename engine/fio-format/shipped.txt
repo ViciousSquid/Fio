@@ -1945,6 +1945,7 @@ d2c9ae3b assets/textures/map2/bronze_satin.webp
 2f57e017 assets/textures/map2/carpet_pile_sage.webp
 5e7a94f2 assets/textures/map2/carpet_pile_sage_m.webp
 338e5fbf assets/textures/map2/carpet_pile_sage_n.webp
+1f962612 assets/textures/map2/ceiling_grid.webp
 a5ba084f assets/textures/map2/ceiling_mineral.webp
 3fc1548d assets/textures/map2/ceiling_mineral_m.webp
 c73f5ea6 assets/textures/map2/ceiling_mineral_n.webp
@@ -1966,6 +1967,9 @@ a0248ea4 assets/textures/map2/concrete_boards.webp
 8c8e2fbe assets/textures/map2/concrete_boards_m.webp
 3776e547 assets/textures/map2/concrete_boards_n.webp
 e0aaa625 assets/textures/map2/drape_sheet.webp
+f4ef9103 assets/textures/map2/duct_foil.webp
+94bc7fad assets/textures/map2/duct_foil_m.webp
+0e906386 assets/textures/map2/duct_foil_n.webp
 4ca72822 assets/textures/map2/fabric_orange.webp
 f5501b45 assets/textures/map2/fabric_orange_m.webp
 1c120e61 assets/textures/map2/fabric_orange_n.webp
@@ -2006,6 +2010,8 @@ eb4057c1 assets/textures/map2/pic/sign_stairs.webp
 71d3244a assets/textures/map2/pic/switch.webp
 58b10a12 assets/textures/map2/pic/switch_grille.webp
 e97d0308 assets/textures/map2/pic/wall_graphic.webp
+7563813d assets/textures/map2/pipe_red.webp
+d1842e2e assets/textures/map2/pipe_red_m.webp
 a8b07089 assets/textures/map2/plaster_float.webp
 0ab46f7c assets/textures/map2/plaster_float_m.webp
 705170b7 assets/textures/map2/plaster_float_n.webp

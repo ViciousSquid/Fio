@@ -662,6 +662,16 @@ group). `fio_ai::inventory` is the one way to what a monster carries.
   `OnItemGiven`, `OnItemTaken`, `OnHasItem`, `OnItemMissing`.
 * Tests: `fio-sim/tests/monster_inventory.rs`.
 
+## A monster too near a wall (Rust-only)
+
+A monster keeps 100 units from a wall, and its step is refused if it ends
+nearer. One that is nearer already (it fell off a ledge beside a desk, was
+thrown there, or the map has it there) could so not make any step at all, and
+stood there for good. It may step now to where it is no nearer than it is
+(`fio_ai::ai::leaves`), and so walks away or along. It gets into no place
+narrower than the one it is in by that, and through no wall.
+Tests: `fio-sim/tests/monster_wedged.rs`.
+
 ## The player's team, and "Wake when sees enemy" (Rust-only)
 
 A monster of team `player` is the player's ally. In Python it is a team like
@@ -669,8 +679,9 @@ A monster of team `player` is the player's ally. In Python it is a team like
 Every monster of another team, or of none, does as in Python.
 
 * `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
-  the monsters of every other team and of none, never one that is
-  `non_hostile`. Every search for an enemy goes by it.
+  the monsters of every other team, `non_hostile` or not (as between any two
+  teams), and those of none that are not `non_hostile`. Every search for an
+  enemy goes by it.
 * It never targets, chases, shoots at, hunts or shouts about the player, and
   fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
   player's own noises (shots, splashes, portals) or shots that land near it;
@@ -1526,13 +1537,17 @@ plays as before.
 * **The scout** (`scout.rs`) keeps clear of the box of each solid model that stays put (`Scene::furnish`, given by
   `fio-sim/src/model_collision.rs`); what can be pushed is left out. What it did not reach, and why: `missed.rs`. That looks at brushes under
   ordinary gravity only, not at terrain.
+* **A scout is watched after it is back** (`fio-nav/src/replay.rs`, `fio-app/src/nav_watch.rs`): its mesh is put in at once, and then its way over
+  that mesh is shown, new ground first, 25 s at most. A lift it rides is drawn where it takes it, with its brush group and Lights
+  (`preview::Carried`, a `MoverRuntime` as a mover's preview is): the World is never written. Props, decals and doors of the lift stay.
+  Who is seen is drawn by `nav_draw_one` alone. Nothing of it at Play.
 * **A map without a mesh** gets one while it is played (`fio-nav/src/scouted.rs`, `PlaySession::{nav_order, give_meshes}`, `fio-app/src/nav_itself.rs`).
   The same map gives the same mesh, UUIDs too; the tick it comes at is an input to the play, like a key, and a save has the mesh. With
   no window, and with `--ticks`, it is there before the first tick; benches have none. The mark `scouted` goes with a promotion or an edit by
   hand; `stamp` is a hash of what is solid, for making it anew. At most 75,000 places, and no map of over 60,000 objects.
 * **Flyers' nodes** have `air`, the radius of open air round them (640 at most): a flyer cuts corners in it, and strays in it.
 * **Gravity volumes**: a node keeps the way up it is for; routes, bots and lifts work in that frame (`turn.rs`).
-* Not done: scouts drawn as monsters, lifts that move in the editor, platforms that never stop, turntables. The recorder does not link jumps:
+* Not done: scouts drawn as monsters, platforms that never stop, turntables. The recorder does not link jumps:
   monsters cannot.
 * No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move.
 

@@ -107,6 +107,16 @@ impl Solid {
         all
     }
 
+    /// The way its centre goes from one of its stops to another, with the
+    /// seconds from each place to the next: along its line, else straight, as
+    /// when it is sent for.
+    pub fn way(&self, from: P3, to: P3) -> Vec<(P3, f64)> {
+        self.line.way(from, to).unwrap_or_else(|| {
+            let speed = self.service.as_ref().map_or(64.0, |s| s.speed).max(1.0);
+            vec![(from, 0.0), (to, crate::distance(from, to) / speed)]
+        })
+    }
+
     /// Its box touches that one.
     fn touches(&self, lo: P3, hi: P3) -> bool {
         (0..3).all(|k| self.lo[k] <= hi[k] && self.hi[k] >= lo[k])
@@ -775,6 +785,25 @@ impl Scene {
             };
             Some(trip?.cost)
         })
+    }
+
+    /// The two stops of the ride that [`Scene::ride`] tells the cost of: where
+    /// one gets on and where one gets off.
+    pub fn ridden(&self, mesh: &Mesh, mover: &Solid, a: Foot, b: Foot) -> Option<(P3, P3)> {
+        if a.up != b.up {
+            return None;
+        }
+        let near = |p: Foot| move |stop: P3| mover.beside(stop, p, reach(mesh.wide), mesh.step_up);
+        if let Some((from, to, _)) = mover.line.between(near(a), near(b)) {
+            return Some((from, to));
+        }
+        let lift = mover.service.as_ref().filter(|s| !s.calls.is_empty())?;
+        let own = |p: P3| turn::local(a.up, p);
+        let trip = match a.up {
+            0 => lift.trip(self, mesh, a.at, b.at),
+            up => lift.turned(up).trip(&Turned { walls: self, up }, mesh, own(a.at), own(b.at)),
+        }?;
+        Some((lift.stops[trip.from], lift.stops[trip.to]))
     }
 
     /// Whether somebody of `mesh` gets straight from `foot` on to the mover

@@ -177,7 +177,7 @@ impl Net {
 
 /// What the views are drawn from: the navigation held, and how often the
 /// map's brushes and things were seen to change.
-type Seen = (Option<usize>, u64);
+pub(crate) type Seen = (Option<usize>, u64);
 
 /// The left button is down on it.
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +287,8 @@ pub(crate) struct NavUi {
     pub ask_delete: bool,
     /// A scout is on its way over the map.
     pub scout: Option<crate::nav_scout::Walk>,
+    /// Those that are back, and are seen to go their way.
+    pub watch: crate::nav_watch::Watch,
     work: Option<Receiver<Vec<Suggestion>>>,
     /// What `advice` was worked out from, and since when that has changed.
     advised: Option<Seen>,
@@ -572,6 +574,7 @@ impl App {
     pub(crate) fn open_navigation(&mut self, open: bool) {
         let nav = &mut self.ui.nav;
         (nav.open, nav.tab) = (open, open);
+        nav.watch = Default::default();
         nav.tool = Tool::Select;
         nav.quiet = false;
         (nav.hold, nav.menu, nav.join, nav.route) = (None, None, None, None);
@@ -738,6 +741,7 @@ impl App {
             self.ui.nav.seen = Some(seen);
         }
         self.nav_face_picked();
+        self.nav_watch_on(seen, now, ctx);
         self.nav_scout_on(now, ctx);
         self.advise(seen, now, ctx);
     }

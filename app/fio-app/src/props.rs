@@ -258,7 +258,7 @@ pub fn has_unported_groups(_class: Class) -> bool {
     false
 }
 
-const MONSTER_ONLY: [&str; 15] = [
+const MONSTER_ONLY: [&str; 16] = [
     "awake",
     "damage",
     "health",
@@ -269,6 +269,7 @@ const MONSTER_ONLY: [&str; 15] = [
     "can_hear",
     "dead",
     "non_hostile",
+    "lit_by_world",
     "portal_aware",
     "sight",
     "patrol",
@@ -356,6 +357,7 @@ pub fn skipped(class: Class, key: &str) -> bool {
     }
     match class {
         Class::Monster => any(&[
+            "lit_by_world",
             // Drawn above Monster Type.
             "awake",
             "triggered",
@@ -376,7 +378,6 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "takes_ammo",
             "seeks_pickups",
             "strays",
-            "lit_by_world",
             "calls_lifts",
             "careful_fire",
             "inventory_enabled",

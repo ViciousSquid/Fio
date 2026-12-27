@@ -90,6 +90,24 @@ impl Line {
         found
     }
 
+    /// The way from the stop at `from` to the one at `to`, over those between
+    /// them: each with the seconds from the one before. `None`: one of the
+    /// two is no stop of the line, or it does not go that way.
+    pub fn way(&self, from: P3, to: P3) -> Option<Vec<(P3, f64)>> {
+        let is = |p: P3| move |s: &P3| distance(*s, p) <= 1.0;
+        let i = self.stops.iter().position(is(from))?;
+        let there: Vec<bool> = self.stops.iter().map(is(to)).collect();
+        let (_, j) = self.trip(i, &there, f64::INFINITY)?;
+        let mut way = vec![(self.stops[i], 0.0)];
+        let mut at = i;
+        while at != j {
+            let next = if at + 1 < self.stops.len() { at + 1 } else { self.back_to? };
+            way.push((self.stops[next], self.secs[at]));
+            at = next;
+        }
+        Some(way)
+    }
+
     /// The same as one sees it who stands `up`.
     pub fn turned(&self, up: u8) -> Line {
         Line { stops: self.stops.iter().map(|p| crate::turn::local(up, *p)).collect(), ..self.clone() }

@@ -127,6 +127,20 @@ fn likely(pts: &[DVec3], dice: &mut Dice) -> DVec3 {
     (a + (b - a) * along).lerp(p, near(dice.next()).max(1e-4))
 }
 
+/// Somebody at a place, or anywhere so far about it and so high over it.
+#[derive(Clone, Copy)]
+pub struct Stood {
+    pub at: DVec3,
+    pub wide: f64,
+    pub high: f64,
+}
+
+impl Stood {
+    fn top(&self) -> DVec3 {
+        self.at + DVec3::new(0.0, self.high, 0.0)
+    }
+}
+
 /// Up to `looks` looks from a face (`out` is its normal): toward the
 /// `places`, toward the openings the void is seen through (`holes`: their
 /// corners), and anywhere. The first that meets somebody who sees a hidden
@@ -139,25 +153,38 @@ pub fn from_a_face(
     room: &Room,
     solid: &Sight,
     sight: &Sight,
-    places: &[DVec3],
+    places: &[Stood],
     holes: &[&[DVec3]],
     looks: usize,
     dice: &mut Dice,
 ) -> (Option<(DVec3, DVec3)>, usize) {
+    // Only who is before a face sees it: over the top of a wall that may be
+    // the few who stand on something high.
+    let d = pts[0].dot(out) + 0.02;
+    let before = |s: &Stood| s.top().dot(out) > d || s.at.dot(out) > d || s.wide > 0.0 && s.at.dot(out) + s.wide > d;
+    let places: Vec<&Stood> = places.iter().filter(|s| before(s)).collect();
     for n in 0..looks {
         let from = likely(pts, dice) + out * 0.02;
         let one = |list: usize, dice: &mut Dice| (dice.next() * list as f64) as usize;
-        let to = match n % 4 {
+        let to = match n % 5 {
             0 | 1 if !holes.is_empty() => {
                 let hole = one(holes.len(), dice);
                 likely(holes[hole], dice)
             }
-            0..=2 if !places.is_empty() => places[one(places.len(), dice)],
+            0..=3 if !places.is_empty() => {
+                let s = places[one(places.len(), dice)];
+                let to = |dice: &mut Dice| {
+                    let mut aside = || (2.0 * dice.next() - 1.0) * s.wide;
+                    s.at + DVec3::new(aside(), 0.0, aside()) + DVec3::new(0.0, s.high * dice.next(), 0.0)
+                };
+                // (A few throws for one that is before it.)
+                (0..4).map(|_| to(dice)).find(|p| p.dot(out) > d).unwrap_or(s.at)
+            }
             _ => from + dice.way(),
         };
         let mut dir = (to - from).normalize_or_zero();
         let toward = dir.dot(out);
-        if n % 4 == 3 && toward < 0.0 {
+        if n % 5 == 4 && toward < 0.0 {
             dir = -dir;
         } else if toward < 1e-4 {
             continue;

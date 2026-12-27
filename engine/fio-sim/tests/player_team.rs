@@ -206,3 +206,18 @@ fn a_non_hostile_monster_of_no_team_is_left_alone() {
     assert!(apart(from, pos(&w, "N")) > 60.0);
     assert_eq!(s.players.vitals.health, 100.0);
 }
+
+/// One of an enemy team that only runs, as with a flag in its hand, is an
+/// enemy still: to an ally as to anybody else.
+#[test]
+fn an_ally_does_not_let_a_running_enemy_pass() {
+    for (runner, guard) in [(r#","team":"1""#, ALLY), (ALLY, r#","team":"1""#)] {
+        let run_on = format!(r#"{runner},"non_hostile":true,"walk_to":"3000 0 1200""#);
+        let (mut w, mut s) = play(&[
+            monster("R", [-600, 1200], &run_on),
+            monster("G", [300, 1700], guard),
+        ]);
+        run(&mut s, &mut w, 400);
+        assert!(health(&w, "R") < 100, "{guard}");
+    }
+}

@@ -27,15 +27,19 @@ pub(crate) struct Previews {
 }
 
 impl App {
-    /// A previewed mover or door in a 2D view, where the preview carries it
+    /// A previewed mover or door, or a lift that a scout is seen to ride, in a 2D view, where the preview carries it
     /// (its own outline stays where it was made).
     pub(crate) fn preview_2d(&self, painter: &egui::Painter, i1: usize, i2: usize, to_s: &dyn Fn([f64; 2]) -> egui::Pos2) {
         use fio_physics::MoverRuntime;
-        let Some(p) = self.ui.previews.brush() else { return };
-        let (Some(rec), Some(now)) = (self.ed.world.brushes.record(p.brush), p.runtime(p.brush)) else { return };
+        let own = self.ui.previews.brush().and_then(|p| Some((p.brush, p.runtime(p.brush)?)));
+        // (Or the lift a scout is on, with what is attached to it.)
+        let lifts = self.ui.nav.watch.lifts().into_iter().flat_map(|l| l.away());
         let pen = egui::Stroke::new(2.0, crate::qt::p().accent);
-        for (a, b) in fio_app::preview::carried_edges(rec, &now) {
-            painter.line_segment([to_s([a[i1], a[i2]]), to_s([b[i1], b[i2]])], pen);
+        for (brush, now) in own.into_iter().chain(lifts) {
+            let Some(rec) = self.ed.world.brushes.record(brush) else { continue };
+            for (a, b) in fio_app::preview::carried_edges(rec, &now) {
+                painter.line_segment([to_s([a[i1], a[i2]]), to_s([b[i1], b[i2]])], pen);
+            }
         }
     }
 }

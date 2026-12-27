@@ -239,6 +239,10 @@ pub fn compose(body: &[u8], head: Option<(&[u8], u32)>, marks: Option<u8>) -> Op
 /// The lowest alpha that marks what takes the colour in the files of a
 /// picture; `None`: it takes none.
 pub fn marks_of(path: &str) -> Option<u8> {
+    // (An Angel's, as they are drawn, have the marks in their colours.)
+    if own_flyer(path).is_some() {
+        return None;
+    }
     match flyer(path) {
         Some(_) => Some(PALEST),
         None => takes_colour(path).then_some(CLOTH),
@@ -668,6 +672,16 @@ mod tests {
         };
         let (plain, dyed) = (at(angel), at(red));
         assert_eq!(plain.0, dyed.0);
+        // Its wings do not: in a team's colour they are that colour, and so
+        // they are as a game's menu asks for it.
+        let menu = at(Look::named("Angel, #d73c32"));
+        for (name, wing) in [("red", dyed.1), ("menu", menu.1)] {
+            let [r, g, b, _] = wing.0;
+            assert!(
+                r > g.saturating_add(60) && r > b.saturating_add(60),
+                "{name}: {wing:?}"
+            );
+        }
     }
 
     /// Red and blue are one white monster, and the hazmat man has a white

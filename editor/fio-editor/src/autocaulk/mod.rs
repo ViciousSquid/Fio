@@ -71,7 +71,7 @@ use crate::editor::Editor;
 use crate::face_texture::settle_clip;
 use picture::{Before, Picture, Span};
 use sight::{Look, Shape, Sight};
-use stare::{Dice, Room};
+use stare::{Dice, Room, Stood};
 
 /// Where the void comes in to the players.
 #[derive(Clone, Debug, PartialEq)]
@@ -708,14 +708,14 @@ const ROUND: usize = 320;
 const ROUNDS: usize = 12;
 /// How many long looks from the hidden faces a round has (`stare`), and how
 /// many each of them gets at the least and at the most.
-const LOOKS: usize = 3_000_000;
-const EACH: [usize; 2] = [2_000, 12_000];
+const LOOKS: usize = 6_000_000;
+const EACH: [usize; 2] = [4_000, 24_000];
 /// And through each opening it has a way to, so many; no more than these.
-const THROUGH: usize = 200;
-const MOST: usize = 24_000;
-/// A map with more faces than this has more slits to look through: that many
-/// times the looks.
-const LARGE: (usize, usize) = (12_000, 4);
+const THROUGH: usize = 400;
+const MOST: usize = 48_000;
+/// A map with more faces than this has more slits to look through: twice the
+/// looks.
+const LARGE: usize = 12_000;
 /// What is so near a face that was seen is likely to be seen as well.
 const NEAR: f64 = 400.0;
 
@@ -1615,7 +1615,12 @@ impl Check {
         let mut from = places(&plan.space, &plan.from, &plan.seeds, &sight);
         from.extend(thin(&plan.ledges, PLACES));
         let eyes = [plan.feet.as_slice(), &plan.ledges].concat();
-        let room = Room::of(&plan.space, &plan.from, &plan.air, &eyes, STRIDE * 0.5, [16.0 - EYES, JUMP]);
+        let (wide, high) = (STRIDE * 0.5, [16.0 - EYES, JUMP]);
+        let room = Room::of(&plan.space, &plan.from, &plan.air, &eyes, wide, high);
+        // Who may see a face: from those places, and wherever one stands.
+        let stood = |at: &DVec3| Stood { at: *at + DVec3::new(0.0, high[0], 0.0), wide, high: high[1] - high[0] };
+        let just = |at: &DVec3| Stood { at: *at, wide: 0.0, high: 0.0 };
+        let stood: Vec<Stood> = from.iter().map(just).chain(eyes.iter().map(stood)).collect();
         // (Every face whole, but what is looked through already.)
         let mut whole = sight.shapes.clone();
         for (s, open) in whole.iter_mut().zip(&plan.opened) {
@@ -1669,7 +1674,7 @@ impl Check {
         // Until two whole rounds of new looks, from new places, find nothing.
         let mut quiet = 0;
         let faces: usize = items.iter().map(|i| i.faces.len()).sum();
-        let times = if faces > LARGE.0 { LARGE.1 } else { 1 };
+        let times = if faces > LARGE { 2 } else { 1 };
         for round in 0..=ROUNDS {
             // (A face that comes back only hides more, or bares what is
             // behind it to a look that ended there.)
@@ -1730,7 +1735,7 @@ impl Check {
                 };
                 let mid = mid - plan.space.lo + face.at.n;
                 let mut dice = Dice(start(mid, round as u64));
-                stare::from_a_face(&face.pts, face.at.n, &room, &whole, &sight, &from, to, each, &mut dice)
+                stare::from_a_face(&face.pts, face.at.n, &room, &whole, &sight, &stood, to, each, &mut dice)
             });
             report.looks += found.iter().map(|f| f.1).sum::<usize>();
             rays = found.into_iter().filter_map(|f| f.0).collect();
