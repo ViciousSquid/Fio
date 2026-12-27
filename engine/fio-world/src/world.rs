@@ -50,6 +50,9 @@ pub struct World {
     pub log_io: bool,
     /// Where the random numbers of the Play that starts next begin.
     pub seeding: fio_dice::Seeding,
+    /// What the dice of the map's variations are thrown from in the Play that
+    /// starts next (`fio_sim::variations`); `None`: the map as it was made.
+    pub play_roll: Option<u64>,
     /// Bumped by any structural change (add/remove), for cheap staleness checks.
     pub epoch: u64,
     /// Bumped whenever a thing is added or removed. A count of things cannot

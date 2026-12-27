@@ -655,6 +655,7 @@ impl PlaySession {
         // move are entered as movers before anything reads the brushes
         // (the physics brushes, the grid, the mover rows).
         let mut write_log = WriteLog::default();
+        crate::variations::start(world, &mut write_log);
         let groups = crate::groups::Groups::attach(world, &mut write_log, &solver);
         write_log.flush(world);
         drop(stage);

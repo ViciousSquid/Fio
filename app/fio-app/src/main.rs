@@ -1055,6 +1055,7 @@ impl App {
             // The logic's `debug_log` lines go to the console.
             self.ed.world.log_io = true;
             self.ed.world.seeding = self.dice.seeding;
+            self.ed.world.play_roll = Some(self.play_roll());
             self.dice.play_starts();
             // A Play the user starts is a new game, where Stop restores the
             // world; one that goes on in another world never is.
@@ -2643,6 +2644,7 @@ fn main() {
     let mut play = false;
     let mut kiosk = false;
     let mut blood_demo: Option<usize> = None;
+    let mut play_roll: Option<u64> = None;
     let mut screenshot = None;
     let mut view_shot = None;
     let mut film = None;
@@ -2816,6 +2818,11 @@ fn main() {
             "--gui-editor" => gui_editor = args.next(),
             "--console" => console_lines.push(args.next().expect("--console needs a command line")),
             // Console lines run once Play has started (`--play`), e.g. `ent_fire Door Open`.
+            // The variations of the map as this throw has them.
+            "--play-roll" => {
+                let roll = args.next().and_then(|v| v.parse().ok());
+                play_roll = Some(roll.expect("--play-roll needs a number"));
+            }
             "--play-console" => {
                 play_console.push(args.next().expect("--play-console needs a command line"))
             }
@@ -3037,6 +3044,7 @@ fn main() {
 
     if let Some(n) = ticks {
         ed.world.seeding = seeding.unwrap_or_default();
+        ed.world.play_roll = play_roll;
         let Some(mut s) = PlaySession::start(&mut ed.world) else {
             eprintln!("fio-app: --ticks needs a map with a PlayerStart");
             std::process::exit(1)

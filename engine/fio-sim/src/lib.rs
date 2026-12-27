@@ -84,6 +84,7 @@ pub mod sky_cycle;
 pub mod sounds;
 pub mod splitflap;
 pub mod texture_light;
+pub mod variations;
 pub mod views;
 pub mod watch;
 pub mod writes;

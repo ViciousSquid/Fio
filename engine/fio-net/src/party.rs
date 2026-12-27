@@ -116,6 +116,8 @@ pub enum CodeIs {
 /// What there is to show.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
+    /// One number for all who are together, another each time one hosts.
+    pub roll: u32,
     pub stage: Stage,
     pub internet: bool,
     pub port: u16,
@@ -406,6 +408,7 @@ impl Party {
                     return;
                 }
                 (self.shown.stage, self.me, self.invitation) = (Stage::Host, 0, code::invitation());
+                self.shown.roll = code::invitation();
                 if internet {
                     self.find_code();
                     if router {
@@ -536,7 +539,11 @@ impl Party {
         self.door.retain(|d| d.0 != peer);
         self.let_in.retain(|l| l.0.ip() != at.ip());
         self.members.push(Member { peer, id, name });
-        let welcome = object([("you", Value::Int(id.into())), ("host", s(&self.my_name()))]);
+        let welcome = object([
+            ("you", Value::Int(id.into())),
+            ("host", s(&self.my_name())),
+            ("roll", Value::Int(self.shown.roll.into())),
+        ]);
         self.endpoint
             .as_mut()?
             .send(peer, &control(&object([("welcome", welcome)])));
@@ -574,6 +581,7 @@ impl Party {
         }
         if let Some(Value::Object(w)) = m.get("welcome") {
             self.shown.stage = Stage::Joined;
+            self.shown.roll = int(w.get("roll")).clamp(0, u32::MAX.into()) as u32;
             self.me = int(w.get("you")).clamp(1, MOST as i64 - 1) as u8;
             return Some(Event::In(self.me));
         }

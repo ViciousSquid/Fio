@@ -1831,6 +1831,9 @@ b8f3f390 assets/textures/decals/staindecal01_n.webp
 3c421a51 assets/textures/decals/staindecal02.png
 eda80d7e assets/textures/decals/staindecal02_m.webp
 614dd433 assets/textures/decals/staindecal02_n.webp
+39665473 assets/textures/decals/ts_arrow.webp
+f742cf28 assets/textures/decals/ts_plan.webp
+27bd012c assets/textures/decals/ts_shift.webp
 c26da831 assets/textures/decals/vent.jpg
 0d3f8c0c assets/textures/decals/vent.mat.json
 37810833 assets/textures/decals/vent_m.webp

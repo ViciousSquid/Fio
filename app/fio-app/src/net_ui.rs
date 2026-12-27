@@ -225,6 +225,16 @@ impl App {
         self.net_act(Do::Playing(game));
     }
 
+    /// What the variations of a map are thrown from (`fio_sim::variations`):
+    /// the same for all who are together, else another each time.
+    pub(crate) fn play_roll(&self) -> u64 {
+        let with = self.net.net.as_ref().map(|n| n.shown());
+        match with.filter(|s| matches!(s.stage, Stage::Host | Stage::Joined)) {
+            Some(s) => s.roll.into(),
+            None => fio_dice::fresh_seed(),
+        }
+    }
+
     /// What it is at now, not a frame ago.
     fn net_stage(&self) -> Stage {
         self.net.net.as_ref().map_or(Stage::Off, |n| n.shown().stage)
