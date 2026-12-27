@@ -140,3 +140,51 @@ fn dm_retro_hangs_one_of_its_three_buntings() {
     }
     assert_eq!(seen.len(), 3, "{seen:?}");
 }
+
+/// Its carpets, its squid, its lift doors and its screens are orange together
+/// or avocado together, at three times of day.
+#[test]
+fn dm_retro_is_of_one_colour_throughout() {
+    let root = fio_sim::assets::default_project_root();
+    let text = std::fs::read_to_string(root.join("maps/DM_Retro.json")).unwrap();
+    let made = fio_json::parse(&text).unwrap();
+    let mut w = World::from_level(&made).unwrap();
+    let (mut looks, mut skies) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    for roll in 0..12 {
+        w.play_roll = Some(roll);
+        let s = PlaySession::start(&mut w).unwrap();
+        let mut now = String::new();
+        for b in &w.brushes.records {
+            now += &fio_json::dumps_compact(b.get("geometry").unwrap_or(&fio_json::Value::Null));
+        }
+        let mut squids = std::collections::BTreeSet::new();
+        for p in &w.things.props {
+            let is = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            if is("texture").starts_with("tt_medal") {
+                squids.insert(is("texture").contains("green"));
+            }
+            if is("name").starts_with("Terminal ") {
+                let faces = fio_json::dumps_compact(p.get("gui_faces").unwrap());
+                squids.insert(faces.contains("\"green\""));
+            }
+            if p.get("hd_sun_azimuth").is_some() {
+                skies.insert(is("sky_image").to_string());
+            }
+        }
+        let orange = now.contains("carpet_pile_orange") || now.contains("steel_orange");
+        let green = now.contains("carpet_pile_avocado") && now.contains("steel_avocado");
+        assert_ne!(orange, green, "{roll}");
+        assert_eq!(squids, [green].into(), "{roll}");
+        looks.insert(green);
+        s.stop(&mut w);
+    }
+    assert_eq!((looks.len(), skies.len()), (2, 3), "{skies:?}");
+    let back = |w: &World| {
+        let all = w.brushes.records.iter().filter_map(|b| b.get("geometry"));
+        all.map(fio_json::dumps_compact).collect::<String>()
+    };
+    assert_eq!(back(&w), back(&World::from_level(&made).unwrap()));
+}

@@ -1,0 +1,15 @@
+newmtl rim
+Kd 0.1 0.075 0.055
+Ks .1 .1 .1
+Pr 0.35
+Pm 0
+illum 2
+
+newmtl face
+Kd 1 1 1
+Ks .1 .1 .1
+Pr 0.3
+Pm 0
+illum 2
+map_Kd map2/clock_0333.webp
+

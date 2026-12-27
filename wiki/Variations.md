@@ -20,6 +20,8 @@ There is no panel for it in the editor yet: write it in the map file, as one mor
 - A side holds the properties that change. An empty side, `{}`, leaves the object as you made it.
 - `{"hidden": true}` takes the object away for that game. It then costs nothing.
 - `{"gui_phosphor": "green"}` changes the colour of the object's terminal screens.
+- `{"repaint": {"carpet_orange.webp": "carpet_green.webp"}}` changes a texture on the faces of a brush. Example: an office with orange carpets in one game and green ones in the next.
+- The first Player Start holds the sky and the sun, so a die on it can change the time of day.
 
 ### Dealing
 

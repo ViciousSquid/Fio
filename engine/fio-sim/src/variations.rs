@@ -4,7 +4,9 @@
 //! - `{"dice": "Bunting", "sides": [{...}, {...}, {...}]}`: a die of so many
 //!   sides, and what of the object is otherwise on each (an empty side: as it
 //!   was made). All objects that name a die go by one throw of it. A side's
-//!   `gui_phosphor` is the colour of the object's terminal screens.
+//!   `gui_phosphor` is the colour of the object's terminal screens, and
+//!   `repaint` (`{"red.webp": "green.webp"}`) changes the textures of a
+//!   brush's faces.
 //! - `{"dice": "Mail", "deal": ["gui_faces"]}`: the objects that name it hand
 //!   these of their properties round among themselves; none is lost and none
 //!   there twice.
@@ -38,6 +40,20 @@ fn each(v: &Value) -> Vec<&Map> {
         Value::Object(m) => vec![m],
         Value::Array(a) => a.iter().filter_map(Value::as_object).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// The faces of a brush in other textures: from what to what.
+fn repaint(shape: &mut Map, to: &Value) {
+    let Some(Value::Array(planes)) = shape.get_mut("planes") else {
+        return;
+    };
+    for face in planes.iter_mut() {
+        let Value::Object(face) = face else { continue };
+        let new = face.get("texture").and_then(Value::as_str);
+        if let Some(new) = new.and_then(|now| to.get(now)).cloned() {
+            face.insert("texture", new);
+        }
     }
 }
 
@@ -108,14 +124,22 @@ pub fn start(world: &mut World, log: &mut WriteLog) {
     }
     for (o, side) in sides {
         let mut keys: Vec<&str> = side.keys().map(|k| k.as_str()).collect();
-        keys.iter_mut()
-            .filter(|k| **k == "gui_phosphor")
-            .for_each(|k| *k = "gui_faces");
+        for k in &mut keys {
+            match *k {
+                "gui_phosphor" => *k = "gui_faces",
+                "repaint" => *k = "geometry",
+                _ => {}
+            }
+        }
         log.write_keys(world, o, &keys, false, |rec| {
             for (k, v) in side.iter() {
                 if k.as_str() == "gui_phosphor" {
                     if let Some(faces) = rec.get_mut("gui_faces") {
                         screens_in(faces, v);
+                    }
+                } else if k.as_str() == "repaint" {
+                    if let Some(Value::Object(shape)) = rec.get_mut("geometry") {
+                        repaint(shape, v);
                     }
                 } else {
                     rec.insert(k.clone(), v.clone());

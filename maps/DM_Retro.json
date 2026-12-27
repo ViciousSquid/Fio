@@ -2637,7 +2637,18 @@
      }
     ]
    },
-   "_geo_epoch": 1847
+   "_geo_epoch": 1847,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "2e08e647-2644-58f0-b7b9-2540df467786",
@@ -2829,7 +2840,18 @@
      }
     ]
    },
-   "_geo_epoch": 1416
+   "_geo_epoch": 1416,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "09cd22e2-40d9-5010-a330-6becccaaf2fc",
@@ -3021,7 +3043,18 @@
      }
     ]
    },
-   "_geo_epoch": 663
+   "_geo_epoch": 663,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "4471558b-da63-5e00-8f07-86dbf0a676ab",
@@ -3240,7 +3273,18 @@
      }
     ]
    },
-   "_geo_epoch": 669
+   "_geo_epoch": 669,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "11a7c256-12f7-5c64-b5b2-2c965d4cd61d",
@@ -19955,7 +19999,18 @@
      }
     ]
    },
-   "_geo_epoch": 484
+   "_geo_epoch": 484,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "36fcdbc7-bc4f-5dca-a439-f582369f532f",
@@ -20175,7 +20230,18 @@
      }
     ]
    },
-   "_geo_epoch": 407
+   "_geo_epoch": 407,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "a5d54310-9bba-53e3-b794-2813462afcb5",
@@ -20422,7 +20488,18 @@
      }
     ]
    },
-   "_geo_epoch": 2715
+   "_geo_epoch": 2715,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "0de13862-e559-5151-8b0d-c6e07a2acc94",
@@ -20585,7 +20662,18 @@
      }
     ]
    },
-   "_geo_epoch": 1852
+   "_geo_epoch": 1852,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "731582e4-f80f-513c-b377-3aa864573de2",
@@ -20804,7 +20892,18 @@
      }
     ]
    },
-   "_geo_epoch": 928
+   "_geo_epoch": 928,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "1f0e3df1-71ee-56b4-bd06-c49668c358c0",
@@ -21024,7 +21123,18 @@
      }
     ]
    },
-   "_geo_epoch": 694
+   "_geo_epoch": 694,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "18740ce0-bf12-52a5-932f-5b50abc7786f",
@@ -21245,7 +21355,18 @@
      }
     ]
    },
-   "_geo_epoch": 699
+   "_geo_epoch": 699,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "0f3a8e97-4337-5dff-b68b-431721880db7",
@@ -21465,7 +21586,18 @@
      }
     ]
    },
-   "_geo_epoch": 2482
+   "_geo_epoch": 2482,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "8ecbb23b-43db-57e8-9745-ba2e001ffba5",
@@ -21656,7 +21788,18 @@
      }
     ]
    },
-   "_geo_epoch": 280
+   "_geo_epoch": 280,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "7794ea51-82f4-5ba4-b81c-212ecc010d9f",
@@ -21876,7 +22019,18 @@
      }
     ]
    },
-   "_geo_epoch": 1699
+   "_geo_epoch": 1699,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "814ae3e5-1a1c-52ba-9390-7e115c9d242b",
@@ -22068,7 +22222,18 @@
      }
     ]
    },
-   "_geo_epoch": 767
+   "_geo_epoch": 767,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "90c3f92c-0449-5f86-8cb3-a288b614845f",
@@ -22315,7 +22480,18 @@
      }
     ]
    },
-   "_geo_epoch": 787
+   "_geo_epoch": 787,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "9fce28aa-9d6b-5310-a70d-b45c3487a1e0",
@@ -22507,7 +22683,18 @@
      }
     ]
    },
-   "_geo_epoch": 457
+   "_geo_epoch": 457,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "b1de76ee-36b8-5c57-8b19-ad3ef51c2696",
@@ -22726,7 +22913,18 @@
      }
     ]
    },
-   "_geo_epoch": 1423
+   "_geo_epoch": 1423,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "4104cbe8-8b79-5d19-88b8-5c8a20ae2301",
@@ -22917,7 +23115,18 @@
      }
     ]
    },
-   "_geo_epoch": 907
+   "_geo_epoch": 907,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "a7f0807d-c8d1-5e55-8ded-d7e740dc7a3d",
@@ -23109,7 +23318,18 @@
      }
     ]
    },
-   "_geo_epoch": 1854
+   "_geo_epoch": 1854,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "62db4df9-6d6e-5a52-bad0-d45997cc7c01",
@@ -23298,7 +23518,18 @@
      }
     ]
    },
-   "_geo_epoch": 640
+   "_geo_epoch": 640,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "979ee5c9-2ac7-5da9-a167-6d9e7d6c5cfd",
@@ -96347,7 +96578,18 @@
      }
     ]
    },
-   "_geo_epoch": 898
+   "_geo_epoch": 898,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "1130af23-75c9-570c-a966-43709e0fd6ee",
@@ -96539,7 +96781,18 @@
      }
     ]
    },
-   "_geo_epoch": 868
+   "_geo_epoch": 868,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "aa9152dd-1e38-56aa-9074-62ec362b180c",
@@ -96728,7 +96981,18 @@
      }
     ]
    },
-   "_geo_epoch": 871
+   "_geo_epoch": 871,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "983367c3-caa5-558a-bd22-7a860f63ce22",
@@ -96920,7 +97184,18 @@
      }
     ]
    },
-   "_geo_epoch": 1484
+   "_geo_epoch": 1484,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "6161badf-b222-55a2-be02-7640c91010f8",
@@ -97112,7 +97387,18 @@
      }
     ]
    },
-   "_geo_epoch": 1664
+   "_geo_epoch": 1664,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "75760b7b-e185-5934-8885-020b6f049639",
@@ -97301,7 +97587,18 @@
      }
     ]
    },
-   "_geo_epoch": 1614
+   "_geo_epoch": 1614,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "b3bcbc62-5c34-59c9-b016-e1f0cefba3c1",
@@ -97493,7 +97790,18 @@
      }
     ]
    },
-   "_geo_epoch": 1513
+   "_geo_epoch": 1513,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "50cc2892-8edf-5769-8674-61c9ca529bca",
@@ -97685,7 +97993,18 @@
      }
     ]
    },
-   "_geo_epoch": 1662
+   "_geo_epoch": 1662,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "f98b9b7e-6415-58a1-8749-41ae842db15d",
@@ -97874,7 +98193,18 @@
      }
     ]
    },
-   "_geo_epoch": 1611
+   "_geo_epoch": 1611,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "75367523-b2ce-5a3f-bc4d-2cae66851686",
@@ -98066,7 +98396,18 @@
      }
     ]
    },
-   "_geo_epoch": 832
+   "_geo_epoch": 832,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "6ac2a63e-3d04-539a-b1cd-a8e0982c8a5e",
@@ -98258,7 +98599,18 @@
      }
     ]
    },
-   "_geo_epoch": 824
+   "_geo_epoch": 824,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "c2501423-2766-5103-b39b-4b18b5af88a4",
@@ -98447,7 +98799,18 @@
      }
     ]
    },
-   "_geo_epoch": 822
+   "_geo_epoch": 822,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "ff482a3a-f8fd-54af-9261-6cea75d33572",
@@ -98639,7 +99002,18 @@
      }
     ]
    },
-   "_geo_epoch": 2085
+   "_geo_epoch": 2085,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "aeecacef-fa04-539c-82c1-4d4c058be419",
@@ -98831,7 +99205,18 @@
      }
     ]
    },
-   "_geo_epoch": 2057
+   "_geo_epoch": 2057,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "dcaaf736-09c9-541a-b49d-389380685c46",
@@ -99020,7 +99405,18 @@
      }
     ]
    },
-   "_geo_epoch": 2060
+   "_geo_epoch": 2060,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/fabric_orange.webp": "map2/fabric_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "1e69f47d-5298-59a1-b257-1d9f08e092cb",
@@ -106232,7 +106628,18 @@
      "fire_once": false,
      "target_id": "09342667-b541-56bb-82e6-c67e629d90ce"
     }
-   ]
+   ],
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "13984e23-6007-58fe-9172-e06cab6f1026",
@@ -106432,7 +106839,18 @@
    "door_speed": 128.0,
    "door_locked": true,
    "open_time": 3.0,
-   "door_link": "Elevator_Doors_1"
+   "door_link": "Elevator_Doors_1",
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "29b039f2-ed13-5615-8f6d-69412ba5d66e",
@@ -106652,7 +107070,18 @@
      "fire_once": false,
      "target_id": "8ce150a5-fda2-5ae5-aeb2-ff67df31c4af"
     }
-   ]
+   ],
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "1cf7754e-6c32-5f46-83b7-45a85c782772",
@@ -106852,7 +107281,18 @@
    "door_speed": 128.0,
    "door_locked": true,
    "open_time": 3.0,
-   "door_link": "Elevator_Doors_1"
+   "door_link": "Elevator_Doors_1",
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "72d2560a-9576-5ba0-92cd-2162d368152b",
@@ -108046,7 +108486,18 @@
      "fire_once": false,
      "target_id": "3a5af6ed-9193-52ff-814e-fdfcab7c7074"
     }
-   ]
+   ],
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "57f03b19-c5fb-55b2-be6c-2fd51cdcf037",
@@ -108246,7 +108697,18 @@
    "door_speed": 128.0,
    "door_locked": true,
    "open_time": 3.0,
-   "door_link": "Elevator_Doors_2"
+   "door_link": "Elevator_Doors_2",
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "c10b8f12-b1cc-5236-973a-af5f0ce5e1d0",
@@ -108466,7 +108928,18 @@
      "fire_once": false,
      "target_id": "8ce150a5-fda2-5ae5-aeb2-ff67df31c4af"
     }
-   ]
+   ],
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "2f320e6b-7550-596c-ab7e-b67a1dad9493",
@@ -108666,7 +109139,18 @@
    "door_speed": 128.0,
    "door_locked": true,
    "open_time": 3.0,
-   "door_link": "Elevator_Doors_2"
+   "door_link": "Elevator_Doors_2",
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "1970s_halls/steel_orange.png": "map2/steel_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "8a1003f5-ec45-5d40-addb-d4f5ac8e366a",
@@ -126628,7 +127112,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2256
+   "_geo_epoch": 2256,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "070e7e51-ee4a-5725-be7c-3541fbfdfc81",
@@ -126822,7 +127317,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2253
+   "_geo_epoch": 2253,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "f253ad28-1cec-5211-ac0f-a27a8a8eb5f8",
@@ -127015,7 +127521,18 @@
      }
     ]
    },
-   "no_collision": true
+   "no_collision": true,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "e2ac54d3-df0d-55fa-813f-5865d77e9e58",
@@ -127209,7 +127726,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2257
+   "_geo_epoch": 2257,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "f7d89a64-8873-51ff-b84a-6f187837774b",
@@ -127403,7 +127931,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2254
+   "_geo_epoch": 2254,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "18f14bf9-9f53-53db-a53b-8244458694e4",
@@ -127596,7 +128135,18 @@
      }
     ]
    },
-   "no_collision": true
+   "no_collision": true,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "93babd91-83b7-5b0c-a4a6-c6524bd10b84",
@@ -127983,7 +128533,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2258
+   "_geo_epoch": 2258,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "377440ca-7a6b-561b-ac70-f0a8f96d0ef5",
@@ -128177,7 +128738,18 @@
     ]
    },
    "no_collision": true,
-   "_geo_epoch": 2255
+   "_geo_epoch": 2255,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "4712339c-510f-51d8-aacf-e6f51ed7a646",
@@ -128370,7 +128942,18 @@
      }
     ]
    },
-   "no_collision": true
+   "no_collision": true,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/vinyl_orange.webp": "map2/vinyl_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "ff710032-c1c1-5fa5-b218-6d45a6e7910f",
@@ -170408,7 +170991,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 1050
+   "_geo_epoch": 1050,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "8889acf9-d001-56b3-85fc-7be6fe8d8601",
@@ -171401,7 +171995,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 982
+   "_geo_epoch": 982,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "1fe0d89b-c370-5818-999a-60b9a9969315",
@@ -175009,7 +175614,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 303
+   "_geo_epoch": 303,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "ee47e8d0-e0bf-51c5-aa15-b466484be0f0",
@@ -178944,7 +179560,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 1625
+   "_geo_epoch": 1625,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "5af1d625-b3ac-54c0-aa45-13095e21ccbc",
@@ -179716,7 +180343,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 1632
+   "_geo_epoch": 1632,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "2f424296-a7ba-5d39-8d89-1a905b162042",
@@ -183429,7 +184067,18 @@
     ]
    },
    "operation": "add",
-   "_geo_epoch": 2189
+   "_geo_epoch": 2189,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "9c29d3dc-6e62-54a3-96d0-7a2df3e46d39",
@@ -214241,7 +214890,35 @@
     "hd_grain": 0.01,
     "hd_haze": 5e-05,
     "hd_haze_falloff": 0.0008,
-    "radiosity": true
+    "radiosity": true,
+    "variations": {
+     "dice": "Hour",
+     "sides": [
+      {},
+      {
+       "sky_image": "assets/backgrounds/city_late_afternoon_panorama.webp",
+       "hd_sun_azimuth": 58.0,
+       "hd_sun_elevation": 36.0,
+       "hd_sun_color": [
+        255,
+        228,
+        196
+       ],
+       "hd_sun_intensity": 5.4
+      },
+      {
+       "sky_image": "assets/backgrounds/city_golden_hour_panorama.webp",
+       "hd_sun_azimuth": 102.0,
+       "hd_sun_elevation": 27.0,
+       "hd_sun_color": [
+        255,
+        186,
+        118
+       ],
+       "hd_sun_intensity": 5.6
+      }
+     ]
+    }
    },
    "io_connections": [
     {
@@ -219478,7 +220155,7 @@
     "id": "4722766e-361b-5231-a94c-ebfac731ef0e",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_orange.obj",
     "rotation": [
      0,
      1400,
@@ -219509,20 +220186,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -219569,7 +220255,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -219727,7 +220419,7 @@
     "id": "28ccd3db-59a1-549f-b3ce-27b8a6b84ab2",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_orange.obj",
     "rotation": [
      0,
      1480,
@@ -219758,20 +220450,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -219818,7 +220519,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -219865,7 +220572,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -219976,7 +220689,7 @@
     "id": "30946082-63dd-5f7d-943c-ce28ba0f3c4d",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_cream.obj",
     "rotation": [
      0,
      1600,
@@ -220006,21 +220719,7 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      }
-     ]
-    }
+    "rotate_autostart": false
    },
    "io_connections": []
   },
@@ -220067,7 +220766,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -220178,7 +220883,7 @@
     "id": "b0b63450-334b-5800-a013-12667a61f31c",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_orange.obj",
     "rotation": [
      0,
      1680,
@@ -220209,20 +220914,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -220269,7 +220983,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -220316,7 +221036,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -220363,7 +221089,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -220410,7 +221142,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the office",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -220803,7 +221541,7 @@
     "id": "a16b2707-10db-5a90-a8c6-0c9ea8b26e36",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj",
     "rotation": [
      0,
      90,
@@ -220834,20 +221572,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Cabinets/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Cabinets/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -220911,7 +221658,7 @@
     "id": "2a8ceaf4-d44c-56ce-8776-2287105241a8",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj",
     "rotation": [
      0,
      90,
@@ -220942,20 +221689,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Cabinets/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Cabinets/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -221002,7 +221758,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Small plants",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221049,7 +221811,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Small plants",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221066,7 +221834,7 @@
     "id": "b6371cca-caf8-5965-b7d8-47de936b5b74",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Phone_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Phone_1976_orange.obj",
     "rotation": [
      0,
      200,
@@ -221097,20 +221865,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/North corridor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Phone_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Phone_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Phone_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Phone_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Phone_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Phone_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -221204,7 +221981,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the corridors",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221251,7 +222034,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the corridors",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221298,7 +222087,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the corridors",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221345,7 +222140,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the corridors",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -221785,7 +222586,7 @@
     "id": "49d6cef2-397f-5cea-9609-7c238954eab9",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_cream.obj",
     "rotation": [
      0,
      2520,
@@ -221815,21 +222616,7 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      }
-     ]
-    }
+    "rotate_autostart": false
    },
    "io_connections": []
   },
@@ -221940,7 +222727,7 @@
     "id": "e342c8ef-e7f0-50e8-adc9-dc37b99acbe1",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_orange.obj",
     "rotation": [
      0,
      2560,
@@ -221971,20 +222758,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -222142,7 +222938,7 @@
     "id": "ea8000a3-84f1-5fe8-89de-c88274c54a17",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Bin_1976_orange.obj",
     "rotation": [
      0,
      2600,
@@ -222173,20 +222969,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Bin_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -222233,7 +223038,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -222280,7 +223091,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -222327,7 +223144,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -222374,7 +223197,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -222421,7 +223250,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -222767,7 +223602,7 @@
     "id": "30962726-c5da-5165-a2cf-bc61efb65b88",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      240,
@@ -222798,20 +223633,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/North corridor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -223234,7 +224078,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants in the corridors",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223281,7 +224131,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Plants upstairs",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223345,7 +224201,7 @@
     "id": "00cf8390-371a-5ac4-85fc-787faa1f025b",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj",
     "rotation": [
      0,
      0,
@@ -223376,20 +224232,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Cabinets/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Cabinets/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -223483,7 +224348,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Small plants",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223547,7 +224418,7 @@
     "id": "8c6b1828-d1ce-5aa8-8e53-968fd0ff0ec8",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Cabinet_1976_cream.obj",
     "rotation": [
      0,
      -90,
@@ -223577,21 +224448,7 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "variations": {
-     "dice": "Cabinets/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Cabinet_1976_avocado.obj"
-      }
-     ]
-    }
+    "rotate_autostart": false
    },
    "io_connections": []
   },
@@ -223638,7 +224495,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Small plants",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223685,7 +224548,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Small plants",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223796,7 +224665,7 @@
     "id": "efa201ab-0d92-5775-a6c0-c354f9db5500",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      70,
@@ -223827,20 +224696,29 @@
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
     "rotate_autostart": false,
-    "variations": {
-     "dice": "Desks/North corridor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -223887,7 +224765,16 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Theme",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Pendant_1976_avocado.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223934,7 +224821,16 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Theme",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Pendant_1976_avocado.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -223981,7 +224877,16 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Theme",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Pendant_1976_avocado.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -224169,7 +225074,25 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Clocks",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0333.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0817.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_1200.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0455.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -224216,7 +225139,25 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Clocks",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0333.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0817.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_1200.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0455.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -224263,7 +225204,25 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Clocks",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0333.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0817.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_1200.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0455.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -224310,7 +225269,25 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Clocks",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0333.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0817.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_1200.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0455.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -224357,7 +225334,25 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Clocks",
+     "sides": [
+      {},
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0333.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0817.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_1200.obj"
+      },
+      {
+       "model_path": "assets/models/map2/lite/Wall_Clock_0455.obj"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -226096,7 +227091,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Posters",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {
+        "rotation": [
+         0,
+         -90,
+         -3
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -226143,7 +227168,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Posters",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {
+        "rotation": [
+         0,
+         180,
+         4
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -226190,7 +227245,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Posters",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         90,
+         -3
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -226237,7 +227322,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Posters",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         0,
+         4
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -226284,7 +227399,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Posters",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         -90,
+         -3
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -227835,7 +228980,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Prints",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         180,
+         4
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -227882,7 +229057,29 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Crooked",
+     "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+       "rotation": [
+        0,
+        -90,
+        -3
+       ]
+      },
+      {},
+      {},
+      {},
+      {}
+     ]
+    }
    },
    "io_connections": []
   },
@@ -227929,7 +229126,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Prints",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         90,
+         4
+        ]
+       },
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -227976,7 +229203,29 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Crooked",
+     "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+       "rotation": [
+        0,
+        -90,
+        -3
+       ]
+      },
+      {},
+      {}
+     ]
+    }
    },
    "io_connections": []
   },
@@ -228070,7 +229319,29 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Crooked",
+     "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+       "rotation": [
+        0,
+        180,
+        4
+       ]
+      },
+      {}
+     ]
+    }
    },
    "io_connections": []
   },
@@ -228399,7 +229670,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Hangings",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -228446,7 +229723,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Hangings",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -228493,7 +229776,13 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": {
+     "dice": "Hangings",
+     "deal": [
+      "model_path"
+     ]
+    }
    },
    "io_connections": []
   },
@@ -229245,7 +230534,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Photos",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0,
+         90,
+         -3
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -229292,7 +230611,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Photos",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {
+        "rotation": [
+         0,
+         90,
+         4
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -229339,7 +230688,37 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "variations": [
+     {
+      "dice": "Photos",
+      "deal": [
+       "model_path"
+      ]
+     },
+     {
+      "dice": "Crooked",
+      "sides": [
+       {},
+       {
+        "rotation": [
+         0,
+         0,
+         -3
+        ]
+       },
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {}
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -230351,12 +231730,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -231347,12 +232722,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -232343,12 +233714,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -233339,12 +234706,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -234335,12 +235698,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -235331,12 +236690,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -236327,12 +237682,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -237323,12 +238674,8 @@
       ]
      },
      {
-      "dice": "Screens",
+      "dice": "Theme",
       "sides": [
-       {},
-       {},
-       {},
-       {},
        {},
        {
         "gui_phosphor": "green"
@@ -244644,7 +245991,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.984,
      0.968,
@@ -244712,20 +246059,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         271.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -244812,16 +246199,33 @@
     "collect_custom_sprite": "",
     "collect_lit": true,
     "variations": {
-     "dice": "Seats/West corridor",
+     "dice": "Chairs",
      "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
       {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_avocado.webp"
+       "rotation": [
+        0.0,
+        268.0,
+        0.0
+       ]
       }
      ]
     }
@@ -244842,7 +246246,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      1,
      0.998,
@@ -244910,20 +246314,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         271.5,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -244941,7 +246385,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.916,
      0.924,
@@ -245009,20 +246453,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         284.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245040,7 +246524,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.93,
      0.923,
@@ -245108,20 +246592,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         267.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245207,20 +246731,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         272.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245307,16 +246871,33 @@
     "collect_custom_sprite": "",
     "collect_lit": true,
     "variations": {
-     "dice": "Seats/West corridor",
+     "dice": "Chairs",
      "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
       {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_avocado.webp"
+       "rotation": [
+        0.0,
+        269.0,
+        0.0
+       ]
       }
      ]
     }
@@ -245337,7 +246918,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.936,
      0.952,
@@ -245405,20 +246986,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         92.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245436,7 +247057,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.972,
      0.966,
@@ -245504,20 +247125,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         86.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245535,7 +247196,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.97,
      0.978,
@@ -245603,20 +247264,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/West corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/West corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         89.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245634,7 +247335,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.945,
      0.927,
@@ -245702,20 +247403,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/North corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         179.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245733,7 +247474,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_orange.webp",
+    "texture": "map2/chair_cream.webp",
     "tint": [
      0.965,
      0.972,
@@ -245802,16 +247543,33 @@
     "collect_custom_sprite": "",
     "collect_lit": true,
     "variations": {
-     "dice": "Seats/North corridor",
+     "dice": "Chairs",
      "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
       {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_avocado.webp"
+       "rotation": [
+        0.0,
+        182.0,
+        0.0
+       ]
       }
      ]
     }
@@ -245832,7 +247590,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.938,
      0.927,
@@ -245900,20 +247658,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/North corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         178.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -245931,7 +247729,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.993,
      0.991,
@@ -245999,20 +247797,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/North corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         163.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246030,7 +247868,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.958,
      0.961,
@@ -246098,20 +247936,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/North corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         361.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246129,7 +248007,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.93,
      0.947,
@@ -246197,20 +248075,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/North corridor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/North corridor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         355.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246228,7 +248146,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_cream.webp",
     "tint": [
      0.98,
      0.967,
@@ -246297,16 +248215,33 @@
     "collect_custom_sprite": "",
     "collect_lit": true,
     "variations": {
-     "dice": "Seats/Upper floor",
+     "dice": "Chairs",
      "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
       {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_avocado.webp"
+       "rotation": [
+        0.0,
+        272.0,
+        0.0
+       ]
       }
      ]
     }
@@ -246327,7 +248262,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.917,
      0.926,
@@ -246395,20 +248330,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Upper floor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         269.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246426,7 +248401,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      1,
      0.998,
@@ -246494,20 +248469,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Upper floor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         281.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246593,20 +248608,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Waiting",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Waiting",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         271.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246624,7 +248679,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_avocado.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.969,
      0.952,
@@ -246692,20 +248747,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Waiting",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Waiting",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         268.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246792,16 +248887,33 @@
     "collect_custom_sprite": "",
     "collect_lit": true,
     "variations": {
-     "dice": "Seats/Waiting",
+     "dice": "Chairs",
      "sides": [
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
       {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      },
-      {
-       "texture": "map2/chair_avocado.webp"
+       "rotation": [
+        0.0,
+        273.0,
+        0.0
+       ]
       }
      ]
     }
@@ -246822,7 +248934,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      1,
      0.988,
@@ -246890,20 +249002,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Upper floor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         182.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -246921,7 +249073,7 @@
     "io_enabled": true,
     "render_mode": "model",
     "model_path": "assets/models/map2/Chair_1976.obj",
-    "texture": "map2/chair_cream.webp",
+    "texture": "map2/chair_orange.webp",
     "tint": [
      0.929,
      0.922,
@@ -246989,20 +249141,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Upper floor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         172.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -247088,20 +249280,60 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "variations": {
-     "dice": "Seats/Upper floor",
-     "sides": [
-      {
-       "texture": "map2/chair_avocado.webp"
-      },
-      {
-       "texture": "map2/chair_cream.webp"
-      },
-      {
-       "texture": "map2/chair_orange.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "texture": "map2/chair_orange.webp"
+       },
+       {
+        "texture": "map2/chair_avocado.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Seats/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "texture": "map2/chair_cream.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Chairs",
+      "sides": [
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {},
+       {
+        "rotation": [
+         0.0,
+         181.0,
+         0.0
+        ]
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250270,7 +252502,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250308,15 +252540,31 @@
      1,
      1
     ],
-    "variations": {
-     "dice": "Logo",
-     "sides": [
-      {},
-      {
-       "texture": "tt_mural_green.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_mural_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250347,15 +252595,31 @@
      1,
      1
     ],
-    "variations": {
-     "dice": "Logo",
-     "sides": [
-      {},
-      {
-       "texture": "tt_banner_green.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_banner_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250387,7 +252651,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250425,15 +252689,31 @@
      1,
      1
     ],
-    "variations": {
-     "dice": "Logo",
-     "sides": [
-      {},
-      {
-       "texture": "tt_award1_green.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award1_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250464,15 +252744,31 @@
      1,
      1
     ],
-    "variations": {
-     "dice": "Logo",
-     "sides": [
-      {},
-      {
-       "texture": "tt_award2_green.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award2_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250503,15 +252799,31 @@
      1,
      1
     ],
-    "variations": {
-     "dice": "Logo",
-     "sides": [
-      {},
-      {
-       "texture": "tt_award3_green.webp"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award3_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250573,7 +252885,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250612,7 +252924,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250651,7 +252963,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250690,7 +253002,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250729,7 +253041,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250768,7 +253080,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250807,7 +253119,7 @@
      1
     ],
     "variations": {
-     "dice": "Logo",
+     "dice": "Theme",
      "sides": [
       {},
       {
@@ -250831,7 +253143,7 @@
     "id": "ef89dfea-a3c4-5444-81aa-537722180cab",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      0,
@@ -250844,20 +253156,29 @@
     ],
     "collision_shape": "auto",
     "no_collision": true,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250874,7 +253195,7 @@
     "id": "8af3853c-784e-523e-8538-664d8db12325",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_cream.obj",
     "rotation": [
      0,
      40,
@@ -250886,21 +253207,7 @@
      1.0
     ],
     "collision_shape": "auto",
-    "no_collision": true,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      }
-     ]
-    }
+    "no_collision": true
    },
    "io_connections": []
   },
@@ -250917,7 +253224,7 @@
     "id": "1184643f-d0a7-5622-a577-3ff5a88bbf49",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      80,
@@ -250930,20 +253237,29 @@
     ],
     "collision_shape": "auto",
     "no_collision": true,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -250960,7 +253276,7 @@
     "id": "d2cd4a64-5af5-596a-9f6b-ea5cbdeee0c0",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      120,
@@ -250973,20 +253289,29 @@
     ],
     "collision_shape": "auto",
     "no_collision": true,
-    "variations": {
-     "dice": "Desks/Office",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Office",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -251003,7 +253328,7 @@
     "id": "cde01d6b-7c19-5857-8839-9c44e031be77",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_cream.obj",
     "rotation": [
      0,
      160,
@@ -251015,21 +253340,7 @@
      1.0
     ],
     "collision_shape": "auto",
-    "no_collision": true,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      }
-     ]
-    }
+    "no_collision": true
    },
    "io_connections": []
   },
@@ -251046,7 +253357,7 @@
     "id": "311646b6-759e-59dc-b0ed-3d563ca203f7",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      200,
@@ -251059,20 +253370,29 @@
     ],
     "collision_shape": "auto",
     "no_collision": true,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -251089,7 +253409,7 @@
     "id": "cacbeb45-9e0c-518a-9d55-a7413b1354e1",
     "io_enabled": true,
     "render_mode": "model",
-    "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj",
+    "model_path": "assets/models/map2/lite/Mug_1976_orange.obj",
     "rotation": [
      0,
      240,
@@ -251102,20 +253422,29 @@
     ],
     "collision_shape": "auto",
     "no_collision": true,
-    "variations": {
-     "dice": "Desks/Upper floor",
-     "sides": [
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
-      },
-      {
-       "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_avocado.obj"
+       }
+      ]
+     },
+     {
+      "dice": "Desks/Upper floor",
+      "sides": [
+       {},
+       {},
+       {
+        "model_path": "assets/models/map2/lite/Mug_1976_cream.obj"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -251277,7 +253606,7 @@
       ]
      },
      {
-      "dice": "Logo",
+      "dice": "Theme",
       "sides": [
        {},
        {
@@ -251741,7 +254070,7 @@
       ]
      },
      {
-      "dice": "Logo",
+      "dice": "Theme",
       "sides": [
        {},
        {
@@ -251924,6 +254253,566 @@
       }
      ]
     },
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -16.0,
+    800.0,
+    -184.0
+   ],
+   "properties": {
+    "texture": "tt_mural_b.webp",
+    "width": 330.0,
+    "height": 216.0,
+    "depth": 40.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 0.95,
+    "name": "Detail/Company mark 2 b",
+    "id": "92b07b9a-2932-5758-b658-5e679462790c",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_mural_b_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -16.0,
+    800.0,
+    -184.0
+   ],
+   "properties": {
+    "texture": "tt_mural_c.webp",
+    "width": 330.0,
+    "height": 216.0,
+    "depth": 40.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 0.95,
+    "name": "Detail/Company mark 2 c",
+    "id": "1bea4ae1-bca7-582a-9c66-ac854835248f",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_mural_c_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    518.0,
+    748.0,
+    -864.0
+   ],
+   "properties": {
+    "texture": "tt_banner_b.webp",
+    "width": 300.0,
+    "height": 62.0,
+    "depth": 40.0,
+    "yaw": 90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 3 b",
+    "id": "e83145e8-42db-5ccc-bfa0-781515d37adc",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_banner_b_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    518.0,
+    748.0,
+    -864.0
+   ],
+   "properties": {
+    "texture": "tt_banner_c.webp",
+    "width": 300.0,
+    "height": 62.0,
+    "depth": 40.0,
+    "yaw": 90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 3 c",
+    "id": "995c1ddc-771d-56b4-88af-435642b2cd6b",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_banner_c_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Words",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    404.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award1_b.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 5 b",
+    "id": "c5c2f9ff-6f8a-5eb7-b680-a47bfe94d8be",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award1_b_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    404.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award1_c.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 5 c",
+    "id": "1c0f8f27-08d3-5cf1-a931-2a2cc7451b26",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award1_c_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    440.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award2_b.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 6 b",
+    "id": "4c4999aa-e70d-5e5a-84c0-fa6bf2da35fc",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award2_b_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    440.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award2_c.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 6 c",
+    "id": "03699f00-20ee-5b04-a185-d2c6ff07a2db",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award2_c_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    476.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award3_b.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 7 b",
+    "id": "be516961-8561-52f6-8893-49627c6c3449",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award3_b_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     }
+    ],
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    476.0,
+    146.0,
+    -896.0
+   ],
+   "properties": {
+    "texture": "tt_award3_c.webp",
+    "width": 30.0,
+    "height": 24.0,
+    "depth": 8.0,
+    "yaw": -90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Company mark 7 c",
+    "id": "6a0d382c-8cc8-5f40-9318-bcdd31886045",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {},
+       {
+        "texture": "tt_award3_c_green.webp"
+       }
+      ]
+     },
+     {
+      "dice": "Awards",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     }
+    ],
     "hidden": true
    },
    "io_connections": []
