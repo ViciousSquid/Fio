@@ -417,6 +417,14 @@ pub fn border_of(e: &Map) -> egui::Color32 {
 /// What the picture of a map begins with, as a GUI's background.
 const MAPS: &str = "maps/";
 
+/// The picture beside a map in `folder`, where the person keeps their own, by
+/// what it would be called in Fio's: `maps/hall.png`.
+fn own_picture(folder: &std::path::Path, name: &str) -> Option<Vec<u8>> {
+    let file = name.strip_prefix(MAPS).filter(|f| fio_format::user_files::inside(f))?;
+    let picture = fio_format::package::MAP_PICTURES.iter().any(|end| file.ends_with(end));
+    picture.then(|| std::fs::read(folder.join(file)).ok()).flatten()
+}
+
 /// The middle of `p`, as large as it can be in the shape of `w` by `h`, that
 /// large.
 fn covering(p: &Picture, w: u32, h: u32) -> Picture {
@@ -532,7 +540,7 @@ impl Baker {
         let sprite = sprite.or_else(|| name.starts_with(MAPS).then(|| name.to_string()));
         let found = sprite
             .or_else(|| crate::textures::asset_path(name))
-            .and_then(|p| self.assets.bytes(&p))
+            .and_then(|p| self.assets.bytes(&p).or_else(|| own_picture(&crate::user_paths::user_maps_dir(), &p)))
             .and_then(|b| {
                 let i = fio_sim::pictures::load(&b).ok()?.into_rgba8();
                 let held = Arc::new(fio_sim::pictures::hold(i.len())?);
@@ -1473,6 +1481,21 @@ mod tests {
 
     fn layout(json: &str) -> Map {
         fio_json::parse(json).unwrap().as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_map_of_ones_own_has_the_picture_beside_it() {
+        let dir = std::env::temp_dir().join(format!("fio-own-picture-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("maps")).unwrap();
+        for name in ["hall.png", "hall.json", "../out.png"] {
+            std::fs::write(dir.join("maps").join(name), name).unwrap();
+        }
+        let of = |name: &str| own_picture(&dir.join("maps"), name);
+        assert_eq!(of("maps/hall.png").as_deref(), Some(&b"hall.png"[..]));
+        for not in ["maps/hall.json", "maps/hall.jpg", "maps/../out.png", "assets/hall.png"] {
+            assert_eq!(of(not), None, "{not}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

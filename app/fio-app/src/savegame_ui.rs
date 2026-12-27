@@ -154,6 +154,8 @@ pub(crate) struct Saves {
     in_game: Option<(Whose, Origin)>,
     /// The member of the played package that is open.
     pub(crate) world: Option<String>,
+    /// The person's own map that is open in it instead.
+    pub(crate) guest: Option<crate::guest_map::Guest>,
 }
 
 impl Saves {
@@ -611,7 +613,7 @@ impl App {
             return self.load_failed(refused("was made in another game's world"), origin);
         }
         let name = data.get("map").filter(|m| m.truthy()).map(py_str).unwrap_or_default();
-        let world = self.game().and_then(|g| g.world(&name));
+        let world = self.game().and_then(|g| self.world_of(&g, &name));
         match world.filter(|_| whose != Whose::Map) {
             Some(world) if !self.is_open_world(&world) => {
                 let save = ReadSave { path, data: Arc::new(data), in_play: true, by_map: whose != Whose::Mine };
@@ -764,10 +766,10 @@ impl App {
             self.log("Warning", "load: save has no map reference; using the currently loaded world.");
             return self.play_save(save, false);
         };
-        let named = self.game().and_then(|g| g.world(&map));
+        let named = self.game().and_then(|g| self.world_of(&g, &map));
         let source = named.unwrap_or_else(|| self.find_map(&format!("maps/{}", base_name(&map))));
         // A save on a played package's map: that package, still open.
-        if matches!(source, Source::Package(..)) && self.is_open_world(&source) {
+        if matches!(source, Source::Package(..) | Source::Guest(..)) && self.is_open_world(&source) {
             return self.play_save(save, false);
         }
         if source.there() {

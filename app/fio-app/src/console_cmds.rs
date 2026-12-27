@@ -566,7 +566,12 @@ impl App {
 
     fn cmd_map(&mut self, a: &str) {
         if a.is_empty() {
-            return self.log("Warning", "Usage: map <mapname>");
+            return self.log("Warning", "Usage: map <mapname>, or in a game: map <mapname> with <kit>");
+        }
+        match self.guest(a) {
+            Some(Ok(source)) => return self.map_found(source),
+            Some(Err(why)) => return self.log("Error", format!("map: {why}")),
+            None => {}
         }
         let mut name = a.to_string();
         if !name.ends_with(".json") {
@@ -584,7 +589,10 @@ impl App {
         // The played package's maps come first, then the user's own.
         let source = match self.find_map(&format!("maps/{name}")) {
             Source::File(p) if p == path => Source::File(path.clone()),
-            other => return self.map_found(other),
+            other => {
+                let next = if self.map_command { self.still_guest(other) } else { other };
+                return self.map_found(next);
+            }
         };
         // (By a link in it, too.)
         let packed = || fio_format::pack_maps::pack_of(&path).is_some();
@@ -593,7 +601,8 @@ impl App {
         if !inside {
             return self.log("Error", format!("map: '{name}' not found"));
         }
-        self.map_found(source);
+        let next = if self.map_command { self.still_guest(source) } else { source };
+        self.map_found(next);
     }
 
     fn map_found(&mut self, source: Source) {

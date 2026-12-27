@@ -12,6 +12,9 @@
 //! own navigation. What is done here is what makes them bots: what each of
 //! them sees and hears, and no more than that (`mind.rs`), what it has
 //! learned (`lessons.rs`), what it wants (`brain.rs`), and orders.
+//!
+//! A map of the player's own has none of that: Fio puts what is in
+//! `maps/kit.json` into it (`map <name> with kit`).
 
 mod brain;
 mod flags;
@@ -76,6 +79,15 @@ const FEED: usize = 5;
 const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
 const GOING: u32 = 600;
+/// To a map of the player's own: it may be none, and is read by the next tick.
+const GOING_OUT: u32 = 60;
+/// A supply that is not back once it is taken (no arena of ours has one).
+const NEVER: u32 = u32::MAX / 8;
+/// What such a map is played with.
+const KIT: &str = "kit";
+/// It is to have so many places to come back at.
+const PLACES: usize = 8;
+const FEW: usize = 6;
 /// Those to choose from without teams: `Player` is as in Settings.
 const CHARACTERS: [(&str, &str); 8] = [
     ("Yours", "Player"),
@@ -133,8 +145,8 @@ const OPTIONS: [&str; 6] = [
 /// The colour of what has just been changed in the menu.
 const CHANGED: &str = "#46be64";
 /// The menu's rows for a match, from the top.
-pub const ROWS: [&str; 10] = [
-    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
+pub const ROWS: [&str; 11] = [
+    "Game", "Humans", "Arena", "Map", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
 ];
 /// The menu has room for as many arenas; the others come as one goes along.
 pub const ARENAS_SHOWN: usize = 3;
@@ -142,7 +154,7 @@ pub const ARENAS_SHOWN: usize = 3;
 /// it.
 fn parts(name: &str) -> (bool, usize) {
     match name {
-        "Bots" | "Limit" | "Time" => (true, 0),
+        "Map" | "Bots" | "Limit" | "Time" => (true, 0),
         "Mode" => (false, 5),
         "Skill" => (false, 3),
         "Side" | "Humans" | "Kinds" => (false, 2),
@@ -297,6 +309,10 @@ struct Multiplayer {
     /// The arena's name, as the book has it.
     arena: String,
     supplies: Vec<Lies>,
+    /// It is a map of the player's own, with the kit in it; and those of its
+    /// monsters that were put away: they take no part.
+    guest: bool,
+    idle: Vec<Object>,
     /// What each bot knows of every arena, as Fio remembers it.
     book: Book,
     /// It is being written for Fio.
@@ -309,6 +325,9 @@ struct Multiplayer {
     busy: Vec<([f64; 3], f32)>,
     warm: Vec<f32>,
     spots: Vec<(Object, String, Spot)>,
+    /// The places on the floor that were found besides the Player Starts, in
+    /// a map with few: they are the last of `spots`, with no object.
+    found: Vec<[f64; 3]>,
     /// What the bots of a team tell each other: the LogicStates `Red knows`
     /// and `Blue knows`.
     told: [Object; 2],
@@ -340,10 +359,11 @@ fn ticks(seconds: f64) -> u32 {
     (seconds * TICKS) as u32
 }
 
-/// The object of a type that has this name. (Fio finds one by its UUID.)
+/// The object of a type that has this name: the last, for what the kit has
+/// comes after the map's own. (Fio finds one by its UUID.)
 fn named(fio: &Fio, kind: &str, name: &str) -> Object {
     let is = |who: &Object| fio.property(*who, "name").as_deref() == Some(name);
-    let found = fio.find(kind).into_iter().find(is);
+    let found = fio.find(kind).into_iter().rfind(is);
     found.unwrap_or(Object::NONE)
 }
 
@@ -354,6 +374,39 @@ fn needed(fio: &Fio, kind: &str, name: &str) -> Object {
         fio.log(&format!("The map has no {kind} named {name}"));
     }
     found
+}
+
+/// Everybody there is.
+fn bodies(fio: &Fio) -> Vec<Object> {
+    let mut all = fio.find("monster");
+    all.extend(["!player", "!player2"].map(|id| fio.object(id)));
+    all
+}
+
+/// What of the map a line meets first, whoever of `bodies` stands in it.
+fn built(fio: &Fio, bodies: &[Object], from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
+    let (mut at, mut past) = (from, Object::NONE);
+    // (Two who stand in each other are left bit by bit: their feet are on the
+    // ground, which is not to be missed.)
+    for _ in 0..200 {
+        let hit = fio.ray(at, to, past)?;
+        if !bodies.contains(&hit.what) {
+            return Some(hit.at);
+        }
+        let left = f64::from(apart(hit.at, to));
+        let on = if past.is_none() || hit.distance > 0.0 { 0.0 } else { 1.0 };
+        if left <= on {
+            return None;
+        }
+        at = [0, 1, 2].map(|k| hit.at[k] + (to[k] - hit.at[k]) * on / left);
+        past = hit.what;
+    }
+    None
+}
+
+/// Whether monster `who` is one the kit has for a bot.
+fn from_kit(fio: &Fio, who: Object) -> bool {
+    fio.property(who, "bot").as_deref() == Some("true")
 }
 
 fn lower([x, y, z]: [f64; 3], by: f64) -> [f64; 3] {
@@ -376,6 +429,9 @@ impl Multiplayer {
             Settings::read(&fio.data_text(settings::RULES).unwrap_or_default());
         let (arenas, more) = settings::arenas(&fio.data_text(settings::ARENAS).unwrap_or_default());
         wrong.extend(more);
+        let mut arenas = arenas;
+        let own = fio.data_text(settings::OWN_MAPS).unwrap_or_default();
+        arenas.extend(settings::own_maps(&own));
         self.rules[0] = Rules::default();
         for (n, file) in [rules::BRAIN, rules::RIVAL].into_iter().enumerate() {
             let said = fio.data_text(file).unwrap_or_default();
@@ -397,6 +453,7 @@ impl Multiplayer {
             "OnGuiPress",
             "OnGuiShown",
             "OnGuiHidden",
+            "OnMapChange",
             "OnBotsChange",
             "OnLimitChange",
             "OnTimeChange",
@@ -407,6 +464,8 @@ impl Multiplayer {
         let first = |who: &Object| fio.property(*who, "primary").as_deref() == Some("true");
         let starts = fio.find("playerstart");
         self.start = starts.into_iter().find(first).unwrap_or(Object::NONE);
+        self.put_value(fio, "maps", &self.arenas.len().saturating_sub(1).to_string());
+        self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
         self.screens = SCREENS.map(|name| needed(fio, "brush", name));
         self.flag_props =
             TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
@@ -421,7 +480,7 @@ impl Multiplayer {
                 who,
                 fio.property(who, "name").unwrap_or_default(),
                 Spot {
-                    at: fio.position(who)?,
+                    at: self.stands(fio, fio.position(who)?),
                     team: team_of(who),
                 },
             ))
@@ -452,7 +511,10 @@ impl Multiplayer {
                 kind,
                 name: says("name"),
                 at: fio.position(*who)?,
-                wait: ticks(says("collect_respawn_time").parse().unwrap_or(20.0)),
+                wait: match says("collect_respawns").as_str() {
+                    "true" => ticks(says("collect_respawn_time").parse().unwrap_or(20.0)),
+                    _ => NEVER,
+                },
                 due: 0,
             })
         };
@@ -467,6 +529,10 @@ impl Multiplayer {
         let file = fio.property(self.state, "arena").unwrap_or_default();
         let place = self.arenas.iter().position(|a| a.file == file);
         self.arena = file;
+        if self.guest {
+            // (A copy of a map has the same Player Start.)
+            self.world += &format!(" {}", self.arena);
+        }
         self.told = TEAMS.map(|(team, _)| named(fio, "logic_state", &format!("{team} knows")));
         self.settings.arena = place.unwrap_or(self.arenas.len());
         self.chosen = self.settings.clone();
@@ -489,7 +555,11 @@ impl Multiplayer {
                 at: At::Home,
             };
         }
-        for who in fio.find("monster").into_iter().take(settings::MOST_BOTS) {
+        let mut bots = fio.find("monster");
+        if self.guest {
+            bots.retain(|&m| from_kit(fio, m));
+        }
+        for who in bots.into_iter().take(settings::MOST_BOTS) {
             let Some(id) = fio.name(who) else { continue };
             let title = fio.property(who, "name").unwrap_or_default();
             self.fighters.push(Fighter {
@@ -507,6 +577,47 @@ impl Multiplayer {
                 ..Fighter::default()
             });
         }
+        self.put_away(fio);
+        if self.guest && self.spots.len() < FEW {
+            let starts: Vec<[f64; 3]> = self.spots.iter().map(|s| s.2.at).collect();
+            let bodies = bodies(fio);
+            let meets = |a, b| built(fio, &bodies, a, b);
+            let found = spots::more(&starts, PLACES - starts.len(), &meets);
+            found.into_iter().for_each(|at| self.add_place(at));
+        }
+    }
+
+    /// The map's own monsters take no part, nor does one that comes later
+    /// (from a LogicSpawner).
+    fn put_away(&mut self, fio: &Fio) {
+        if !self.guest {
+            return;
+        }
+        for who in fio.find("monster") {
+            if self.place_of(who).is_none() && !self.idle.contains(&who) {
+                fio.input(who, "Disable", "");
+                fio.input(who, "Hide", "");
+                self.idle.push(who);
+            }
+        }
+    }
+
+    /// Where a player's middle is who stands at the Player Start at `at`: in a
+    /// map of ours it is there.
+    fn stands(&self, fio: &Fio, at: [f64; 3]) -> [f64; 3] {
+        if !self.guest {
+            return at;
+        }
+        let bodies = bodies(fio);
+        let meets = |a, b| built(fio, &bodies, a, b);
+        spots::floor(at, &meets).map_or(at, |floor| lower(floor, -PLAYER_UP))
+    }
+
+    /// A place on the floor to come back at, with no Player Start.
+    fn add_place(&mut self, floor: [f64; 3]) {
+        self.found.push(floor);
+        let (name, at) = (format!("Place {}", self.found.len()), lower(floor, -PLAYER_UP));
+        self.spots.push((Object::NONE, name, Spot { at, team: None }));
     }
 
     fn place_of(&self, who: Object) -> Option<usize> {
@@ -880,8 +991,16 @@ impl Multiplayer {
             return;
         };
         f.at = spot.at;
-        let start = fio.name(*start).unwrap_or_default();
-        fio.command(&format!("respawn {} {start}", f.id));
+        let to = match fio.name(*start) {
+            Some(start) if !self.guest || !f.bot => start,
+            // (A Player Start may be too low for a bot, which is taller.)
+            _ => {
+                let up = if f.bot { BOT_UP - PLAYER_UP } else { 0.0 };
+                let [x, y, z] = lower(spot.at, -up);
+                format!("{x} {y} {z}")
+            }
+        };
+        fio.command(&format!("respawn {} {to}", f.id));
         if !f.bot {
             // With a pistol, not with what one died with: a flyer has its
             // mouth. (One who is it in Settings alone has both, in one slot,
@@ -1446,8 +1565,12 @@ impl Multiplayer {
         if let Some(arena) = self.arenas.get(self.chosen.arena) {
             if self.chosen.arena != self.settings.arena {
                 // (What `save` keeps goes along, and begins the match there.)
-                fio.command(&format!("map {}", arena.file));
-                self.going = Some(GOING);
+                let (with, wait) = match arena.own {
+                    true => (format!(" with {KIT}"), GOING_OUT),
+                    false => (String::new(), GOING),
+                };
+                fio.command(&format!("map {}{with}", arena.file));
+                self.going = Some(wait);
             }
         }
     }
@@ -1710,6 +1833,7 @@ impl Multiplayer {
             let gone = fio.property(lies.who, "collect_collected").as_deref() == Some("true");
             let (name, wait, due) = (lies.name.clone(), lies.wait, lies.due);
             let counts = gone
+                && wait != NEVER
                 && fio
                     .property(lies.who, "respawn_timer")
                     .is_none_or(|on| on != "false");
@@ -2102,6 +2226,13 @@ impl Multiplayer {
                 text += &format!("{of}\t{line}\n");
             }
         }
+        // (By its name: the next time there may be other maps.)
+        if let Some(arena) = self.arenas.get(self.chosen.arena) {
+            text += &format!("arena\t{}\n", arena.file);
+        }
+        for [x, y, z] in &self.found {
+            text += &format!("place\t{x}\t{y}\t{z}\n");
+        }
         let (watching, going) = (u8::from(self.watching), self.going.map_or(-1, i64::from));
         text += &format!("match\t{phase}\t{}\t{watching}\t{going}\n", self.ticks);
         for Flag {
@@ -2157,6 +2288,7 @@ impl Multiplayer {
     /// Whether it is this world's.
     fn give_back(&mut self, fio: &Fio, text: &str) -> Option<bool> {
         let mut flags = 0;
+        let here = self.settings.arena;
         for line in text.lines() {
             let (what, rest) = line.split_once('\t')?;
             let mut words = rest.split('\t');
@@ -2171,6 +2303,11 @@ impl Multiplayer {
                 // (Which arena this is, is known.)
                 "now" => self.settings.give_back(rest)?,
                 "chosen" => self.chosen.give_back(rest)?,
+                "arena" => {
+                    let place = self.arenas.iter().position(|a| a.file == rest);
+                    self.chosen.arena = place.unwrap_or(here);
+                }
+                "place" => self.add_place([next!(), next!(), next!()]),
                 "match" => {
                     self.phase = match next!() {
                         0 => Phase::Waiting,
@@ -2235,6 +2372,7 @@ impl Multiplayer {
                 _ => self.fighters.last_mut()?.mind.give_back(what, rest)?,
             }
         }
+        self.settings.arena = here;
         let (all, spots, supplies) = (self.fighters.len(), self.spots.len(), self.supplies.len());
         let sound = |f: &Fighter| f.mind.fits(all, supplies, spots);
         if !self.fighters.iter().all(sound) {
@@ -2282,7 +2420,7 @@ impl Game for Multiplayer {
         if let Some(left) = &mut self.going {
             *left -= 1;
             if *left == 0 {
-                // (Still here: there is no way to that arena.)
+                // (Still here: there is no way to that arena. Fio says why.)
                 self.chosen.arena = self.settings.arena;
                 self.begin_match(fio);
                 return;
@@ -2290,6 +2428,7 @@ impl Game for Multiplayer {
         }
         if self.ticks % TICKS as u32 == 0 {
             self.join(fio);
+            self.put_away(fio);
             if self.phase != Phase::Waiting {
                 self.show_clock(fio);
             }
@@ -2364,7 +2503,9 @@ impl Game for Multiplayer {
                 }
             }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
-            "OnBotsChange" | "OnLimitChange" | "OnTimeChange" if source == self.screens[MENU] => {
+            "OnMapChange" | "OnBotsChange" | "OnLimitChange" | "OnTimeChange"
+                if source == self.screens[MENU] =>
+            {
                 self.slid(fio, &output[2..output.len() - "Change".len()], value);
             }
             // The menu lies over the line that says how things are.

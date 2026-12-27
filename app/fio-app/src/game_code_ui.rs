@@ -71,7 +71,7 @@ impl App {
             Then::Level { .. } => self.playing(),
         };
         let home = match source {
-            Source::Package(p, _) => Some(Home::Package(p.clone())),
+            Source::Package(p, _) | Source::Guest(p, _) => Some(Home::Package(p.clone())),
             Source::File(map) => self.project_home(map),
         };
         home.filter(|_| plays && self.ui.settings.prefs.run_game_code)
@@ -143,7 +143,10 @@ impl App {
         }
         let data = match data.filter(|(of, _)| *of == home) {
             Some((_, data)) => Ok(data),
-            None => home.data().map(|data| {
+            None => home.data().map(|mut data| {
+                if let Home::Package(p) = &home {
+                    data.add(crate::guest_map::LIST, self.guests_listed(p));
+                }
                 if !data.warnings.is_empty() {
                     let text = format!("The game's data: {} left out", data.warnings.len());
                     self.ui.console.group("Warning", text, data.warnings.clone());
@@ -184,7 +187,7 @@ impl App {
 
     /// The console and its toasts are out of sight in Play: a line of 50
     /// characters at most, over the game.
-    fn over_the_game(&mut self, line: &str) {
+    pub(crate) fn over_the_game(&mut self, line: &str) {
         let now = self.play_hud.now();
         self.play_hud.messages.show(1, line, now);
     }

@@ -16,6 +16,7 @@ use fio_app::console::ToastLevel;
 use fio_editor::Editor;
 use fio_format::package_session::PackageSession;
 
+use crate::guest_map::Guest;
 use crate::savegame_ui::ReadSave;
 use crate::App;
 
@@ -25,6 +26,8 @@ pub(crate) enum Source {
     File(PathBuf),
     /// A map in a game package.
     Package(Arc<PackageSession>, String),
+    /// A person's own map, played in a package's game.
+    Guest(Arc<PackageSession>, Guest),
 }
 
 impl Source {
@@ -32,6 +35,7 @@ impl Source {
         match self {
             Source::File(p) => fio_format::pack_maps::is_file(p),
             Source::Package(..) => true,
+            Source::Guest(_, g) => fio_format::pack_maps::is_file(&g.map),
         }
     }
 
@@ -40,6 +44,7 @@ impl Source {
         match self {
             Source::File(p) => p.file_name().unwrap_or_default().to_string_lossy().into(),
             Source::Package(_, member) => member.rsplit('/').next().unwrap_or(member).into(),
+            Source::Guest(_, g) => g.name().into(),
         }
     }
 }
@@ -114,12 +119,17 @@ pub(crate) fn warm_screens<'a>(
 fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
     let registry = fio_editor::default_registry(Some(root));
     let cx = crate::new_context();
-    let size = match source {
-        Source::File(p) => fio_format::pack_maps::size_and_time(p)
+    let file = match source {
+        Source::File(p) => Some(p),
+        Source::Guest(_, g) => Some(&g.map),
+        Source::Package(..) => None,
+    };
+    let size = match file {
+        Some(p) => fio_format::pack_maps::size_and_time(p)
             .map_or(String::new(), |(len, _)| {
                 format!(" ({} KB)", len.div_ceil(1024))
             }),
-        Source::Package(..) => String::new(),
+        None => String::new(),
     };
     say(format!("Reading {}{size}", source.name()));
     match source {
@@ -138,6 +148,7 @@ fn read_map(source: &Source, root: &Path, say: &impl Fn(String)) -> Read {
             ed.take_mended(Some(ids));
             Ok(ed)
         }
+        Source::Guest(package, g) => g.read(package, root, |s| say(s.into())),
     }
 }
 
@@ -154,7 +165,7 @@ fn ed_counts(read: Option<&Read>) -> String {
 }
 
 /// An error as it is told.
-fn said(e: &fio_editor::EditorError) -> String {
+pub(crate) fn said(e: &fio_editor::EditorError) -> String {
     match e {
         fio_editor::EditorError::Io(s) | fio_editor::EditorError::Load(s) => s.clone(),
         e => format!("{e:?}"),
@@ -373,6 +384,9 @@ impl App {
                 let text = format!("Failed to load world: {e}");
                 self.ui.console.log("Error", text.clone());
                 self.say(ToastLevel::Error, text);
+                if self.playing() {
+                    self.over_the_game("That map could not be read");
+                }
                 return false;
             }
         };
@@ -445,7 +459,7 @@ impl App {
                 }
                 self.ui.status = format!("Opened {}", path.display());
             }
-            Source::Package(session, _) => self.ui.status = format!("Opened {}", session.title),
+            Source::Package(session, _) | Source::Guest(session, _) => self.ui.status = format!("Opened {}", session.title),
         }
     }
 

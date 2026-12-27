@@ -48,6 +48,12 @@ pub fn load(root: &Path, map: impl AsRef<Path>) -> Result<Option<Navigation>, St
         }
         return read(package_session::load_json(&package, &name), &name).map(Some);
     }
+    load_of_project(root, map)
+}
+
+/// [`load`], though a package is played: of a person's own map in its game.
+pub fn load_of_project(root: &Path, map: impl AsRef<Path>) -> Result<Option<Navigation>, String> {
+    let Some(name) = path_for(&map) else { return Ok(None) };
     let theirs = user_files::other_project(root, map.as_ref()).map(|p| user_files::in_project(&p, &name));
     let file = theirs.filter(|f| f.is_file()).unwrap_or_else(|| user_files::find(root, &name));
     if !file.is_file() {
