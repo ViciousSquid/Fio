@@ -15,3 +15,9 @@ fio-entities = { path = "../../engine/fio-entities" }
 fio-physics = { path = "../../engine/fio-physics" }
 fio-logic = { path = "../../engine/fio-logic" }
 fio-nav = { path = "../../engine/fio-nav" }
+fio-par = { path = "../../engine/fio-par" }
+fio-inside = { path = "../../engine/fio-inside" }
+
+[dev-dependencies]
+# The Procedural Map Generator's dice (tests/autocaulk_made_maps.rs).
+fio-ai = { path = "../../engine/fio-ai" }
