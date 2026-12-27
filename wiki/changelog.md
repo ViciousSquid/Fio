@@ -5,6 +5,14 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Multiplayer's menu is clearer.** The map is chosen from a list with a picture of each. **BACK** is always at the bottom left and the page's main button at the right. Every map can be played in every mode. Example: choose CTF Tunnel for a Deathmatch. The bots are **Mixed** at first: half of them fly.
+- **Who killed you.** In Multiplayer the camera follows your killer when you die, and says who did it with what. Example: "Killed by Gooch with Rocket Launcher". Turn the view with the mouse; the left button brings you back.
+- **Damage over heads.** In Multiplayer a hit shows its damage in red over who was hit, such as -14, for two seconds.
+- **Rocket jumps.** A rocket at your feet throws you up, and costs you health. Bots do it to reach a ledge.
+- **Bots clear their way.** A bot that a Prop stands in the way of goes round it, or picks it up and throws it aside. One with 20 health or less looks for a health pickup first.
+- **New Oil Barrels.** Photographs of real drums, in Blue, Orange, Avocado, Black and White. White takes any colour. A barrel that explodes is always red, and no other is. **Variant** is a row of the Prop's properties. A full drum weighs 190 kg unless you set another mass.
+- **Fio's logo covers a game package while it starts**, until the game's own menu is up.
+- **An Image on a GUI can change in Play.** `SetGuiText` with `picture,maps/DM_Retro` shows the picture of that map.
 - A map can have things in more than one way, told by a die at each Play: an object's `variations` names a die and what is otherwise on each of its sides, or what several objects hand round among themselves (see the wiki page Variations). A side can also repaint a brush's faces or change the time of day. Example: DM_Retro is an orange office in one game and an avocado one in the next. Nothing changes in a map without it, Stop puts everything back, and all who play together see the same throw.
 - **Autocaulk finds the inside of your map.** **Tools > Autocaulk...** has a button, **Analyse map**, that draws the map's shape as it works it out, the inside green and the outside orange, and then says what it would hide. It does angled brushes and every face that looks out into the void, holes in the map do not matter, and it checks that no hidden face can be seen. Example: a closed room of six slabs keeps 6 of its 36 faces. Faces that were hidden by mistake get a texture back. If you tick it, small brushes that stand together get one plain collision clip brush. [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
 - **Navigation.** Monsters find their way round walls, through doors and portals, and up in lifts. Walk the map and Fio draws the mesh behind you. `N`, `[` and `]` show it in Play. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)

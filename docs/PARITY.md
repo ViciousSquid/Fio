@@ -1607,6 +1607,8 @@ plays as before.
 
 ## Barrels
 
+The Oil Barrel's looks are Rust's own (`fio-entities::prop`): Blue, Orange, Avocado, Black, White (tinted by the Prop's colour), and Red for those that explode and only those; Python's grey one is shown Blue. The preset weighs 190 kg (Python: 20). Textures are made from CC0 photographs of Poly Haven (rusty_metal_03/04/05, rust_coarse_01, green_metal_rust).
+
 * A physics object dropped, thrown or struck at more than 450 units a second is damaged, and at 950 goes off at once.
   Impact damage, unticked, stops it.
 
@@ -1648,6 +1650,8 @@ plays as before.
 * A lamp's shadow map is drawn again in the parts a change shows in; faces nobody is near enough to see by wait; a lamp whose light
   ends far from the player has a smaller map (half from 512 units, a quarter from 1,536); a model under a texel across in a map is
   left out of it; a model that moves less than 0.05 units is as it was to the lamps (STATUS.md, "Lamps' shadow maps, drawn in parts").
+- **The death camera** (`watching.rs`, `deathcam <killer> | <text>`; Rust only): the killer is followed from behind at once, DEAD and the text fade after 3 s and the killer's name after 8 s; a click is the game's (Mouse1). `damage_numbers` (`hurt_numbers.rs`: three lines at most, 2 s) and `alert_marks` are off and on by default; Multiplayer sets both.
+- **The curtain** (`curtain.rs`; Rust only): a package played alone shows the splash on black until its own menu (**Escape opens it**) is up, for 20 s at most; without such a menu there is none.
 - **Spectating** (`watching.rs`, `spectate <who> ...`; Rust only): a camera in the eyes of a monster, or behind it with the player's third-person distances, instead of the player's own; the HUD reads that monster's stock. The game's code says who. The one looked through is left out of the picture.
 - **always_run** (`PlaySession::always_run`; Rust only, off): Shift turned about. **Rockets** (Rust only, owner): the blast is 300 far with force 750 (160 and 500 in 3.6); a monster fires one from as far as its blast.
 - **Corpses remain** (Settings > Play Modes, on; Rust only): whoever comes back to life in Play leaves their body where it fell, 500 at most, drawn alone (`Sprites::leave`): nothing in the simulation or a saved game knows of them. Loading a game clears them.
