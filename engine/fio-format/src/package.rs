@@ -221,7 +221,8 @@ pub fn wire_maps(doc: &Map) -> Vec<String> {
         Told::Command(line) => {
             // (`each player map x` is no command.)
             if let Some(("map", name)) = line.split_once(' ') {
-                add(name);
+                // (Of `map hall with kit` the kit is the game's.)
+                add(name.rsplit_once(" with ").map_or(name, |(_, kit)| kit));
             }
         }
     });

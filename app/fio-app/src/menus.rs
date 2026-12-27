@@ -551,7 +551,12 @@ const TOOLS: &[Item] = &[
         "Open the GUI Editor for the current GUI face, or bring an open GUI Editor to the front",
     ),
     Item::Sep,
-    act("Autocaulk", "", A::Autocaulk, "Apply nodraw to all invisible brush faces"),
+    act(
+        "Autocaulk...",
+        "",
+        A::Autocaulk,
+        "Find the faces nobody can see, for example the back of a wall that looks out into the void, and stop drawing them",
+    ),
     act("Cutscenes...", "Ctrl+Shift+C", A::Cutscenes, "Author a camera-and-actor cutscene from the 3D view"),
     check("Networking", "", A::Networking, "Play with other machines: friend codes, addresses, and who is connected"),
     act("Navigation", "", A::Navigation, "How monsters find their way: meshes of nodes and links, patrols and mover paths"),
@@ -1027,7 +1032,7 @@ impl App {
             }
             A::Area(op) => self.area_select(op),
             A::SurfaceInspector => self.toggle_surface_inspector(),
-            A::Autocaulk => self.edit(fio_editor::Command::Autocaulk),
+            A::Autocaulk => self.open_autocaulk(),
             A::DecalTool => self.set_decal_tool(!self.ui.decal.active),
             A::OpaqueTriggers => self.ui.opaque_triggers = !self.ui.opaque_triggers,
             A::AssetBrowser => self.toggle_asset_browser(),

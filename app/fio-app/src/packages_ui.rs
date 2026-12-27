@@ -284,10 +284,15 @@ impl App {
     pub(crate) fn settle_package(&mut self, source: &Source) {
         self.saves.world = match source {
             Source::Package(_, member) => Some(member.clone()),
+            Source::Guest(_, g) => Some(g.world()),
             Source::File(_) => None,
         };
+        self.saves.guest = match source {
+            Source::Guest(_, g) => Some(g.clone()),
+            _ => None,
+        };
         self.set_package(match source {
-            Source::Package(p, _) => Some(p.clone()),
+            Source::Package(p, _) | Source::Guest(p, _) => Some(p.clone()),
             Source::File(_) => None,
         });
     }

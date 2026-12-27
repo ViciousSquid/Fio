@@ -531,10 +531,9 @@ fn mover_set_path_target(_io: &mut IoManager, host: &mut dyn IoHost, e: EntityRe
 // ===========================================================================
 
 fn trigger_touch_test(io: &mut IoManager, host: &mut dyn IoHost, e: EntityRef, _p: &str) -> R {
-    let Some(inside) = host.player_inside_trigger(e) else {
-        return Ok(());
-    };
-    if inside {
+    // (Fio 3.6 asks for the player only. A monster or a Prop that the trigger
+    // is for counts as well: a lift takes along whoever stands in it.)
+    if host.player_inside_trigger(e) == Some(true) || io.triggers.touched_by_thing(e) {
         let pr = props(host, e)?.clone();
         if !io.triggers.claim_once(e, &pr) {
             return Ok(());

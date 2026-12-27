@@ -76,7 +76,7 @@ A scout:
 
 Fio shades the floors the scout did not get to in red, and lists them in **Suggestions** with the reason. Example: *Floor 2: no way up found*. Click one to go there. Mend it (a stair, a wider door, a wire for the lift) and send the scout again, or add nodes there yourself.
 
-Roofs and the tops of walls are in one line at the end: mostly nobody is to get there.
+Roofs and the tops of walls inside the map are in one line at the end: mostly nobody is to get there. Floors outside the map, for example the upper side of the roof over a closed room, are not listed. In a map without a roof Fio cannot tell, and lists them all.
 
 ### Maps without a mesh
 
@@ -104,6 +104,8 @@ Fio reads each mover from the map: where it stops, what calls it, and where to s
 
 - A platform that **runs by itself** is ridden by every monster that has a mesh: it waits, steps on, and gets off.
 - A lift that **has to be called** is for monsters with **Calls lifts** ticked (**AI** tab of the [Monster](https://github.com/ViciousSquid/Fio/wiki/Monster)). They go to the button, press it, wait, step in, choose the floor, ride, and get off. It is off by default, and on for the bots of Multiplayer.
+
+If the lift has a trigger brush inside (one that starts it when somebody steps in), tick **Monsters** on that trigger beside **Player**, and make it reach at least 96 units above the floor: a trigger feels a monster's middle, not its feet.
 
 If somebody is in the lift already, a monster waits and does not call it away. If the lift does not come, it gives up after 25 seconds and looks for another way.
 
@@ -146,6 +148,9 @@ A map's navigation is in `navigation/<map name>.json`, beside the project's own 
 
 - Platforms that never stop, and turntables, are not ridden.
 - What a scout did not reach is not told of terrain, nor of walls and ceilings under a gravity volume.
+- Stairs may be as steep as 45°. A monster steps up at most 18 units at a time, so a higher step stops it.
+- On a ramp a monster stands on the slope itself.
+- Monsters go through portals in slanted and turned walls, too.
 - Monsters can't jump, so the recorder leaves a jump unlinked and says so. Give them another way: stairs, a lift or a portal.
 - Eight monsters at most look for a new way in one tick. The others wait a tick.
 - On a mesh of 2,000 nodes or more, monsters may take up to half a second to notice a door or link that was switched, and a little longer to find a long way.

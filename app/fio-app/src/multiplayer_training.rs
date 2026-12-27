@@ -284,7 +284,7 @@ fn places() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Each arena as long as the next, in the mode it is best with and another.
-const PRACTICE: [(&str, &str); 9] = [
+const PRACTICE: [(&str, &str); 14] = [
     ("courtyard", "free"),
     ("crossfire", "flags"),
     ("fortress", "flags"),
@@ -294,6 +294,11 @@ const PRACTICE: [(&str, &str); 9] = [
     ("courtyard", "flying"),
     ("crossfire", "flying_flags"),
     ("fortress", "flying_flags"),
+    ("CTF_Tunnel", "flags"),
+    ("CTF_Tunnel", "flying_flags"),
+    ("DM_Retro", "free"),
+    ("DM_Retro", "teams"),
+    ("DM_Retro", "flying"),
 ];
 
 /// `a` against `b`, both ways round, `rounds` times everywhere.

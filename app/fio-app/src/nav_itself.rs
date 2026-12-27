@@ -181,7 +181,10 @@ impl App {
 
     /// One is there: to the play, if it goes on, and to the map.
     fn nav_itself_made(&mut self, made: Made, took: f64) {
-        let Made { mesh, left, places, missed } = made;
+        let Made { mut mesh, left, places, missed } = made;
+        // (In a game played with a person's own map its bots learn, as in the
+        // game's own arenas.)
+        mesh.learns = self.saves.guest.is_some();
         let who = whom(Kinds { walkers: !mesh.flies(), flyers: mesh.flies() });
         if mesh.nodes.is_empty() {
             self.ui.console.log(CATEGORY, format!("Scouted the map for {who}: there is nowhere to start from"));

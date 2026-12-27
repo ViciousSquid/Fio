@@ -893,7 +893,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["tip"], "\"[KEY] words\" - Show a key tip: the keycap with the words beside it"),
         (&["message2"], "\"text\" - Show a timed message on the second play-view line"),
         (&["message3"], "\"text\" - Show a timed Rushford-font message on the third play-view line"),
-        (&["map"], "<name> - Load a different map"),
+        (&["map"], "<name> [with <kit>] - Load a different map; in a game, a map of yours with what the game needs"),
         (&["achievements"], "[clear] - The achievements the player has in this map or game; clear forgets them, so that each can be given again"),
         (&["dice", "diceroll"], "[2d6+3 [target] [advantage|disadvantage]] [silent|text|console|window [view|NAME]] [scale N] [size WxH] [speed N] [hold S] [times N] [for WORDS] [seed N] - Roll dice (alone: the Dice window); dice help, dice odds 2d6+3 10, dice results, dice clear"),
         (&["random"], "[low high] - A random number, 1 to 100 unless told otherwise"),

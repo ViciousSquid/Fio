@@ -924,13 +924,16 @@ dependencies = [
 name = "fio-editor"
 version = "0.1.0"
 dependencies = [
+ "fio-ai",
  "fio-entities",
  "fio-format",
  "fio-geometry",
+ "fio-inside",
  "fio-json",
  "fio-logic",
  "fio-math",
  "fio-nav",
+ "fio-par",
  "fio-physics",
  "fio-world",
 ]
@@ -978,6 +981,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fio-inside"
+version = "0.1.0"
+dependencies = [
+ "fio-math",
+ "fio-par",
+]
+
+[[package]]
 name = "fio-json"
 version = "0.1.0"
 dependencies = [
@@ -1008,6 +1019,7 @@ version = "0.1.0"
 dependencies = [
  "fio-format",
  "fio-geometry",
+ "fio-inside",
  "fio-json",
  "fio-math",
  "fio-physics",

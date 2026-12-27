@@ -270,7 +270,7 @@ pub fn brush_mesh(
     let glow = rec.get("shader").and_then(fio_json::Value::as_str) == Some("Glow")
         && !rec.get("glow_off").is_some_and(fio_json::Value::truthy);
     let neon = glow && rec.get("emissive").is_some_and(fio_json::Value::truthy);
-    let textured = !glow && faces::is_textured(rec);
+    let textured = !glow && faces::wears_texture(rec);
     let mut col = if textured {
         texture_tint(rec)
     } else {
@@ -311,6 +311,8 @@ pub fn brush_mesh(
             continue;
         }
         let nodraw = faces::is_nodraw_texture(name);
+        // (Nodraw is its picture while editing, whatever the rest is.)
+        let textured = textured || (nodraw && !glow);
         if !nodraw && faces::is_tool_texture(name) {
             continue;
         }

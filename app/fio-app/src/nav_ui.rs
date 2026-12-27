@@ -604,6 +604,9 @@ impl App {
     /// What the open map's navigation goes by: its file, or its name in a
     /// package.
     pub(crate) fn nav_map_key(&self) -> Option<PathBuf> {
+        if let Some(g) = &self.saves.guest {
+            return Some(g.map.clone());
+        }
         let member = self
             .package
             .as_ref()
@@ -629,7 +632,11 @@ impl App {
             return;
         };
         self.ui.nav.stuck = self.ui.nav.stuck_in.get(&path).cloned().unwrap_or_default();
-        match fio_nav::load(&self.root, &path) {
+        let read = match self.saves.guest {
+            Some(_) => fio_nav::load_of_project(&self.root, &path),
+            None => fio_nav::load(&self.root, &path),
+        };
+        match read {
             Ok(nav) => {
                 // (An old file had a mesh for everybody, whoever there was.)
                 let kinds = Kinds::of(&self.ed.world);

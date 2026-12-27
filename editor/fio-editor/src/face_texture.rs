@@ -1,19 +1,18 @@
 //! Reading and writing one brush face's texture transform
 //! (`editor/face_texture.py`), and what the main window does with it: the
-//! Surface Inspector's Fit, Natural, Axial, Flip and Match Grid, the
-//! Page Up / Page Down turn, and Tools > Autocaulk.
+//! Surface Inspector's Fit, Natural, Axial, Flip and Match Grid, and the
+//! Page Up / Page Down turn.
 //!
 //! Every function works on a brush's record: the caller makes the undo step
 //! (`Command::SetBrushRecord`, `Command::Burst`). A face has one material
 //! record (`fio_geometry::faces`), which the renderer draws, so the
 //! inspector and the picture cannot disagree.
 
-use crate::editor::Editor;
 use fio_geometry::brush::{self, Solve};
 use fio_geometry::convex::{face_uv_projection_of, natural_repeats};
 use fio_geometry::faces::{self, MaterialEdit};
 use fio_geometry::py::pval;
-use fio_geometry::{kinds, py, tool_textures};
+use fio_geometry::{kinds, py};
 use fio_json::{Map, Value};
 
 /// The texture size a face is measured with when its image cannot be read
@@ -263,148 +262,4 @@ pub fn settle_clip(rec: &mut Map) -> Option<String> {
         if name.is_empty() { "Brush" } else { name },
         dropped.join(", ")
     ))
-}
-
-/// A brush as the occlusion test sees it: its `pos` and `size`.
-struct Slab {
-    pos: [f64; 3],
-    size: [f64; 3],
-}
-
-impl Slab {
-    fn of(rec: &Map) -> Slab {
-        let (p, s) = (py::pos_of(rec), py::size_of(rec));
-        Slab {
-            pos: [p.x, p.y, p.z],
-            size: [s.x, s.y, s.z],
-        }
-    }
-
-    /// The sample point of `_is_face_occluded`: a unit off the face's middle.
-    fn outside(&self, tag: &str) -> [f64; 3] {
-        let (axis, sign) = match tag {
-            "north" => (2, 1.0),
-            "south" => (2, -1.0),
-            "east" => (0, 1.0),
-            "west" => (0, -1.0),
-            "top" => (1, 1.0),
-            _ => (1, -1.0),
-        };
-        let mut p = self.pos;
-        p[axis] += sign * self.size[axis] / 2.0 + sign;
-        p
-    }
-
-    fn holds(&self, p: [f64; 3]) -> bool {
-        (0..3).all(|k| {
-            let half = self.size[k] / 2.0;
-            self.pos[k] - half - 1.0 <= p[k] && p[k] <= self.pos[k] + half + 1.0
-        })
-    }
-}
-
-impl Editor {
-    /// `autocaulk`: nodraw on every box face whose middle another solid
-    /// brush covers, as one undo step. How many faces it changed.
-    pub fn autocaulk(&mut self) -> usize {
-        let records = &self.world.brushes.records;
-        let solid: Vec<usize> = (0..records.len())
-            .filter(|&r| {
-                let b = &records[r];
-                b.get("operation").and_then(Value::as_str) != Some("subtract")
-                    && ![
-                        "is_trigger",
-                        "is_fog",
-                        "is_gravity_volume",
-                        kinds::SECTION_FLAG,
-                    ]
-                    .iter()
-                    .any(|k| py::truthy(b, k))
-            })
-            .collect();
-        let slabs: Vec<Slab> = solid.iter().map(|&r| Slab::of(&records[r])).collect();
-        let index = Columns::new(&slabs);
-        let mut edits: Vec<(usize, Map)> = Vec::new();
-        let mut caulked = 0;
-        for (i, &row) in solid.iter().enumerate() {
-            let rec = &records[row];
-            if kinds::has_behaviour(rec) || kinds::has_shader(rec) || faces::has_geometry(rec) {
-                continue;
-            }
-            let mut out: Option<Map> = None;
-            for tag in faces::FACE_TAGS {
-                let texture = faces::box_record(rec, tag).texture;
-                if texture.as_deref().is_some_and(faces::is_nodraw_texture) {
-                    continue;
-                }
-                let p = slabs[i].outside(tag);
-                if index.near(p).any(|j| j != i && slabs[j].holds(p)) {
-                    let edit = MaterialEdit::default().texture(tool_textures::NODRAW);
-                    faces::set_face_material(out.get_or_insert_with(|| rec.clone()), tag, &edit);
-                    caulked += 1;
-                }
-            }
-            if let Some(mut rec) = out {
-                // Buried on every side: a plain nodraw brush now.
-                settle_clip(&mut rec);
-                edits.push((row, rec));
-            }
-        }
-        self.begin("Autocaulk");
-        for (row, rec) in edits {
-            let h = self.world.brushes.handle(row);
-            self.edit_brush(h, |r| *r = rec);
-        }
-        self.commit();
-        caulked
-    }
-}
-
-/// The brushes by the x-z cell they lie in, so that Autocaulk on a large map
-/// tests each sample against its neighbours and not against every brush
-/// (Python's loop is quadratic). The answers are the same.
-struct Columns {
-    cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
-    /// Brushes too large to list in every cell they cover.
-    wide: Vec<usize>,
-}
-
-impl Columns {
-    const CELL: f64 = 256.0;
-
-    fn cell(v: f64) -> i64 {
-        (v / Self::CELL).floor() as i64
-    }
-
-    fn new(slabs: &[Slab]) -> Columns {
-        let mut c = Columns {
-            cells: Default::default(),
-            wide: Vec::new(),
-        };
-        for (i, s) in slabs.iter().enumerate() {
-            let span = |k: usize| {
-                let half = s.size[k] / 2.0 + 1.0;
-                (Self::cell(s.pos[k] - half), Self::cell(s.pos[k] + half))
-            };
-            let ((x0, x1), (z0, z1)) = (span(0), span(2));
-            if (x1.saturating_sub(x0)).saturating_mul(z1.saturating_sub(z0)) > 256
-                || x1.saturating_sub(x0) > 256
-                || z1.saturating_sub(z0) > 256
-            {
-                c.wide.push(i);
-                continue;
-            }
-            for x in x0..=x1 {
-                for z in z0..=z1 {
-                    c.cells.entry((x, z)).or_default().push(i);
-                }
-            }
-        }
-        c
-    }
-
-    fn near(&self, p: [f64; 3]) -> impl Iterator<Item = usize> + '_ {
-        let cell = self.cells.get(&(Self::cell(p[0]), Self::cell(p[2])));
-        cell.into_iter().flatten().chain(&self.wide).copied()
-    }
 }

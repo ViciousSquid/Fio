@@ -1501,8 +1501,10 @@ c69f53ef assets/sprites/monsters/human/walk_4_8.png
 cd5bcbf5 assets/sprites/monsters/monster_flesh_eye.png
 998966d4 assets/sprites/monsters/projectile.png
 47306c95 assets/sprites/multiplayer/blue_flag.webp
+485639bc assets/sprites/multiplayer/blue_flag_stand.webp
 4e0635f8 assets/sprites/multiplayer/haste.webp
 7f4705de assets/sprites/multiplayer/red_flag.webp
+129d8f7b assets/sprites/multiplayer/red_flag_stand.webp
 8365d44a assets/sprites/pickup.png
 a7f3a869 assets/sprites/player.png
 998966d4 assets/sprites/projectile.png

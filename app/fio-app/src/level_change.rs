@@ -35,7 +35,7 @@ impl App {
             To::Generated(Params::from_value(given.as_ref()))
         } else {
             match change.target_map.filter(|m| !m.is_empty()) {
-                Some(map) => To::Read(self.find_map(&map)),
+                Some(map) => To::Read(self.still_guest(self.find_map(&map))),
                 None => return,
             }
         };
@@ -124,6 +124,9 @@ impl App {
         if let Some(text) = refused {
             self.ui.console.log("Error", text.clone());
             self.say(ToastLevel::Error, text);
+            if self.playing() && spawn.is_none() {
+                self.over_the_game("Not played: that map has no Player Start");
+            }
             return false;
         }
         let can_start = start.is_some();
@@ -147,7 +150,7 @@ impl App {
         }
         match &source {
             Some(s) => self.settle_package(s),
-            None => self.saves.world = None,
+            None => (self.saves.world, self.saves.guest) = (None, None),
         }
         self.ed = next;
         self.after_load();

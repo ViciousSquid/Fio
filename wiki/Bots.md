@@ -79,7 +79,7 @@ Everything else gets a score. It does what has the highest one.
 | :--- | :--- |
 | Take | The enemy's flag is at home, or lies somewhere |
 | Carry | It has the flag: home with it |
-| Guard | It is one of the team's guards (every third bot), or a friend carries the flag |
+| Guard | It is one of the team's guards (every third bot), or a friend carries the flag. A guard goes to and fro between its flag and the pickups near it |
 | Recover | Its own flag lies somewhere |
 | Chase | An enemy has its flag, and it is a guard |
 | Break | Both flags are carried. Nobody can win until one of the two falls, so the whole team goes after the thief |

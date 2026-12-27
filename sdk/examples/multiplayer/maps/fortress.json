@@ -8854,6 +8854,84 @@
       },
       {
        "type": "text",
+       "name": "MapLabel",
+       "rect": [
+        100,
+        436,
+        210,
+        44
+       ],
+       "text": "ALL MAPS",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Map",
+       "rect": [
+        310,
+        441,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "{match.maps}",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MapValue",
+       "rect": [
+        850,
+        436,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
        "name": "BotsLabel",
        "rect": [
         100,

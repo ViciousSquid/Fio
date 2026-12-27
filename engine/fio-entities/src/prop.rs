@@ -928,6 +928,21 @@ mod model_tests {
     }
 
     #[test]
+    fn a_pickup_counts_down_unless_told_not_to() {
+        let mut p = Map::new();
+        assert!(shows_respawn_timer(&p));
+        for (v, shows) in [
+            (Value::Bool(false), false),
+            (s("off"), false),
+            (Value::Bool(true), true),
+            (Value::Null, true),
+        ] {
+            p.insert("respawn_timer", v);
+            assert_eq!(shows_respawn_timer(&p), shows, "{p:?}");
+        }
+    }
+
+    #[test]
     fn explosion_settings_read_as_engine_explosions_does() {
         let mut p = Map::new();
         assert_eq!(

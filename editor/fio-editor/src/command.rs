@@ -768,10 +768,7 @@ impl Editor {
                 self.hollow(*brush, *thickness)
                     .map(|_| format!("Hollowed with {thickness} unit walls"))
             }),
-            C::Autocaulk => Outcome::Toast(Ok(match self.autocaulk() {
-                0 => "Autocaulk: no occluded faces found".into(),
-                n => format!("Autocaulk applied: caulked {n} face(s)"),
-            })),
+            C::Autocaulk => Outcome::Toast(Ok(self.autocaulk().text())),
             C::SetThingProperty { thing, key, value } => Outcome::Changed(
                 self.set_thing_property(*thing, key, value.clone())
                     .then(String::new),

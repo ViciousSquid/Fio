@@ -335,6 +335,33 @@ fn it_waits_for_a_lift_rides_and_gets_off() {
     assert!(s.take_nav().stuck.is_empty());
 }
 
+/// Put somewhere else while it waits for the lift or rides it (a bot that dies
+/// starts anew), it looks for its way from there. It does not push on through
+/// the walls towards the lift.
+#[test]
+fn it_looks_anew_from_where_it_was_put() {
+    use LinkKind::{Mover, Walk};
+    let nodes = [[-300.0, 0.0, 0.0], [-96.0, 0.0, 0.0], [160.0, 200.0, 0.0], [500.0, 200.0, 0.0], [-700.0, 0.0, -900.0], [-96.0, 0.0, -900.0]];
+    let nav = mesh(&nodes, &[(0, 1, Walk, ""), (1, 2, Mover, "lift"), (2, 3, Walk, ""), (4, 5, Walk, ""), (5, 1, Walk, "")]);
+    let mut all = ledge();
+    all.push(brush("wall", [-2000.0, 0.0, -508.0], [-160.0, 256.0, -500.0], ""));
+    for rides in [false, true] {
+        let mut w = world(FAR, &all, &[person("m", [-400.0, 0.0, 0.0], UP)]);
+        let mut s = play(&mut w, Some(&nav));
+        while !(if rides { feet(&w, "m")[1] > 60.0 } else { feet(&w, "m")[0] > -110.0 }) {
+            run(&mut s, &mut w, 0.1);
+            assert!(s.ticks < 3000, "it gets there");
+        }
+        let m = at(&w, "m");
+        s.write_log_mut().set_thing_pos(&mut w, m, fio_math::DVec3::new(-700.0, 96.0, -1000.0), false);
+        run(&mut s, &mut w, 5.0);
+        let p = feet(&w, "m");
+        assert!(p[0] > -450.0 && p[2] < -700.0, "{rides}: along the wall, not up to it: {p:?}");
+        run(&mut s, &mut w, 40.0);
+        assert!(near(feet(&w, "m"), [600.0, 200.0, 0.0], 40.0), "{rides}: {:?}", feet(&w, "m"));
+    }
+}
+
 /// Saved while it rides, and put back into a new session: it goes on.
 #[test]
 fn a_save_keeps_a_ride() {

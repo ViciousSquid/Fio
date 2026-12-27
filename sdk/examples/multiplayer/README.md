@@ -8,10 +8,12 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `maps/courtyard.json` | Open, for everyone against everyone |
 | `maps/crossfire.json` | Small, with a flag at each end |
 | `maps/fortress.json` | Two keeps with an upper floor, a flag in each |
+| `maps/kit.json` | What the game needs in a map of the player's own: the screens, the LogicStates and eight bots. No rooms |
 | `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
+| `game/data/maps.txt` | Empty: Fio puts the names of the player's own maps in it |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
 | `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste and its numbers |
@@ -63,6 +65,21 @@ has all five arenas, whichever it is made from.
 * In the flying modes everybody has only their mouth to begin with, whose slow ball never runs out, and picks up weapons as ever. A
   flag that a flyer drops falls to the floor.
 * Two players at one computer are foes in Deathmatch, and may choose a side together in the other two.
+
+## In any map
+
+**ALL MAPS** in the menu goes along every arena, and then along the maps in Fio's `maps` folder and in the player's own (`own_maps` in
+`src/settings.rs`). They need nothing but a Player Start. Fio puts `maps/kit.json` into the map as it reads it; no file is changed.
+
+* The map's own monsters are put away and take no part. Its pickups are supplies; one that does not respawn is gone until the next match.
+* A map with fewer than six Player Starts gets more places to come back at, up to eight (`more` in `src/spots.rs`): on the floor, where one can
+  walk to from a Player Start, far from each other.
+* Without navigation of its own, a scout goes over the map as the match begins.
+* A picture beside the map is its picture in the menu: `maps/<name>.png`.
+* Capture the Flag needs the props `Red flag` and `Blue flag`; without them it is a Team Deathmatch.
+* The console does the same: `map MonsterTest with kit`.
+
+If the screens of the arenas change, change them in `maps/kit.json` as well.
 
 ## An arena of one's own
 
@@ -125,7 +142,6 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
 | `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `courtyard free, fortress flags` |
 | `FIO_TRAIN_ARENAS` | A folder with `maps` and `navigation` (and `assets`) of arenas that are not in the package |
-| `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from `practice.json` instead of from nothing |
 | `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from what they know already, not from nothing |
 | `FIO_TRAIN_PLAYERS` | Matches at once (4) |
 | `FIO_TRAIN_SECONDS` | How long a match is |

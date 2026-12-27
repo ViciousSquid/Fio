@@ -372,8 +372,8 @@ impl Textures {
 
     /// A model row's own `texture` (`_manual_model_texture_id`): one that is
     /// in no folder of the assets but is a project path
-    /// (`plugins/mine/assets/cover.png`) is that file; any other
-    /// is a face's texture of that name.
+    /// (`assets/sprites/red_flag.png`) is that file; any other is a face's
+    /// texture of that name.
     pub fn resolve_manual(&mut self, name: &str) -> u32 {
         let name = name.trim().trim_matches('"');
         let in_assets = ["textures", "models"]
@@ -381,8 +381,7 @@ impl Textures {
             .filter_map(|folder| crate::model_obj::join_confined(&["assets", folder, name]))
             .any(|p| self.has(&p));
         if !in_assets {
-            let path = crate::model_obj::project_path(name)
-                .filter(|p| !p.starts_with("assets") && self.has(p));
+            let path = crate::model_obj::project_path(name).filter(|p| self.has(p));
             if let Some((id, p)) = path.and_then(|p| Some((self.resolve_path(&p)?, p))) {
                 self.note_model(id, &p, None);
                 return id;
@@ -858,6 +857,16 @@ impl Textures {
         self.holes.get(id as usize).copied().flatten()
     }
 
+    /// Whether the picture a face calls `name` has holes: it is looked at
+    /// here if it was not yet.
+    pub fn has_holes(&mut self, name: &str) -> bool {
+        let known = self.lookup(name).and_then(|(id, _)| self.holes(id));
+        known.unwrap_or_else(|| {
+            let bytes = asset_path(name).and_then(|p| self.assets.bytes(&p));
+            bytes.is_some_and(|b| sees_through(&b))
+        })
+    }
+
     /// Whether any texture of the brushes' has: another answer only when
     /// `holes_version` has moved.
     pub fn brush_holes(&self) -> bool {
@@ -1028,6 +1037,15 @@ impl Textures {
     }
 }
 
+/// Whether an image has holes ([`Textures::holes`]).
+pub fn sees_through(bytes: &[u8]) -> bool {
+    // (A JPEG has none, and need not be decoded for that.)
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    image::load_from_memory(bytes).is_ok_and(|i| i.to_rgba8().pixels().any(|p| p.0[3] < HOLE))
+}
+
 /// An image's pixel size from its header, without decoding it.
 pub(crate) fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -1196,6 +1214,28 @@ mod tests {
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
         png
+    }
+
+    /// A model's own picture may lie anywhere in the project, not only with
+    /// the textures (the flags on their stands, whom a Player Start is for).
+    #[test]
+    fn a_models_own_picture_is_found_by_its_path() {
+        let root = std::env::temp_dir().join(format!("fio-own-picture-{}", std::process::id()));
+        for (folder, seed) in [("sprites", 1), ("models", 2), ("textures", 3)] {
+            let dir = root.join("assets").join(folder);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{folder}.png")), png(8, seed)).unwrap();
+        }
+        let mut t = Textures::new(&root);
+        let paths = ["assets/sprites/sprites.png", "assets/models/models.png"];
+        for name in paths
+            .into_iter()
+            .chain(["textures.png", "assets/textures/textures.png"])
+        {
+            assert_ne!(t.resolve_manual(name), MISSING, "{name}");
+        }
+        assert_eq!(t.resolve_manual("assets/sprites/none.png"), MISSING);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A map of many large pictures does not take all the memory: those past

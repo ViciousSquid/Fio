@@ -87,9 +87,31 @@ jobs:
         with:
           workspaces: . -> target
 
+      # Lavapipe supplies a primary wgpu backend for the headless postfx
+      # test; the OpenGL GLSL translator cannot textureLoad depth attachments.
+      - name: Install audio and software Vulkan headers/drivers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev pkg-config mesa-vulkan-drivers xvfb \
+            libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+
+      - name: Compile every crate, target and test target
+        run: cargo check --workspace --all-targets
+
+      # The simulation's digests among them (fio-diff/tests/portable.rs): the
+      # same here as on the macOS and Windows runners below.
+      - name: Run every workspace test
+        run: cargo test --workspace --all-targets --no-fail-fast
+
       # Many files are laid out by hand and stay so (docs/HANDOFF.md). A new
-      # file must be formatted, and one that was formatted must stay so.
+      # file must be formatted, and one that was formatted must stay so. Last, so
+      # that a file out of shape does not keep the tests from being run.
       - name: Check formatting of changed Rust files
+        if: ${{ !cancelled() }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -115,26 +137,6 @@ jobs:
             fi
           done <<< "$(git diff --name-status --find-renames -l 9999 --diff-filter=AMR "$base" "$GITHUB_SHA" -- '*.rs')"
           exit $failed
-
-      # Lavapipe supplies a primary wgpu backend for the headless postfx
-      # test; the OpenGL GLSL translator cannot textureLoad depth attachments.
-      - name: Install audio and software Vulkan headers/drivers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev pkg-config mesa-vulkan-drivers xvfb \
-            libgl1 libglx0 libopengl0 libgl1-mesa-dri libglx-mesa0 libegl1 \
-            libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
-            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
-
-      - name: Compile every crate, target and test target
-        run: cargo check --workspace --all-targets
-
-      # The simulation's digests among them (fio-diff/tests/portable.rs): the
-      # same here as on the macOS and Windows runners below.
-      - name: Run every workspace test
-        run: cargo test --workspace --all-targets --no-fail-fast
 
   portable:
     name: Same simulation on ${{ matrix.os }}

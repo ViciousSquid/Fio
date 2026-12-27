@@ -18,18 +18,18 @@ use winit::keyboard::{KeyCode, ModifiersState};
 const SECOND: usize = 60;
 
 #[derive(Clone, Debug, PartialEq)]
-struct Row {
-    name: String,
-    bot: bool,
+pub(crate) struct Row {
+    pub name: String,
+    pub bot: bool,
     team: usize,
     frags: i32,
-    deaths: i32,
+    pub deaths: i32,
     captures: i32,
-    out: bool,
-    at: [f64; 3],
+    pub out: bool,
+    pub at: [f64; 3],
 }
 
-fn rows(a: &mut App) -> Vec<Row> {
+pub(crate) fn rows(a: &mut App) -> Vec<Row> {
     let state = state(a);
     let row = |l: &str| {
         let w: Vec<&str> = l.split('\t').collect();
@@ -71,7 +71,7 @@ fn shipped() -> PathBuf {
     fio_sim::assets::default_project_root().join("packages/Multiplayer.fiopak")
 }
 
-fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
     for from in ["assets/sprites/multiplayer", "assets/sprites/multiplayer/count", "assets/textures/multiplayer"] {
         let to = dir.join("Fio").join(from);
         std::fs::create_dir_all(&to).unwrap();
@@ -116,7 +116,7 @@ fn thing(a: &App, name: &str) -> ([f64; 3], bool) {
 }
 
 /// Which arena this is, by its own word.
-fn arena(a: &App) -> String {
+pub(crate) fn arena(a: &App) -> String {
     let ObjectRef::Thing(h) = named(a, "Match") else {
         panic!()
     };
@@ -214,12 +214,12 @@ fn fios_menu_is_a_tab_on_the_games() {
 }
 
 /// The pointer goes to a button of the menu, and presses it.
-fn press(a: &mut App, button: &str) {
+pub(crate) fn press(a: &mut App, button: &str) {
     press_at(a, button, 0.5);
 }
 
 /// The same `along` its width: 0 is its left end, and 1 its right.
-fn press_at(a: &mut App, button: &str, along: f64) {
+pub(crate) fn press_at(a: &mut App, button: &str, along: f64) {
     let carrier = named(a, "Menu");
     let w = &a.ed.world;
     let s = a.session.as_mut().unwrap();
@@ -257,7 +257,7 @@ fn press_at(a: &mut App, button: &str, along: f64) {
     run(a, 3);
 }
 
-fn tap(a: &mut App, k: KeyCode) {
+pub(crate) fn tap(a: &mut App, k: KeyCode) {
     key(a, k, true);
     key(a, k, false);
 }
@@ -430,19 +430,18 @@ fn it_plays_from_the_packages_folder() {
         panic!()
     };
     assert_eq!(d.begins_in(), packages);
-    // A double click in the list, as the mouse does it.
+    // The button above the list shows the packages, and a double click in
+    // the list plays one, as the mouse does it.
     a.ui.dialog = crate::ui::Dialog::None;
-    a.ui.assets.maps_packages = true;
-    a.ui.assets.maps_changed();
+    assert!(!a.ui.assets.maps_packages, "it begins with the maps");
     let ctx = egui::Context::default();
     let rest = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 200.0));
-    // (Its button is above the list.)
-    let pos = egui::pos2(40.0, 42.0);
-    for (n, pressed) in [None, None, Some(true), Some(false), Some(true), Some(false)]
-        .into_iter()
-        .enumerate()
-    {
+    let (switch, row) = (egui::pos2(40.0, 10.0), egui::pos2(40.0, 42.0));
+    let presses = [None, None, Some(true), Some(false)].map(|p| (switch, p));
+    let twice = [None, Some(true), Some(false), Some(true), Some(false)].map(|p| (row, p));
+    for (n, (pos, pressed)) in presses.into_iter().chain(twice).enumerate() {
         assert!(a.package.is_none(), "only by the second click");
+        assert_eq!(a.ui.assets.maps_packages, n >= presses.len());
         let button = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -451,7 +450,8 @@ fn it_plays_from_the_packages_folder() {
         };
         let input = egui::RawInput {
             screen_rect: Some(rest),
-            time: Some(n as f64 * 0.05),
+            // (The first click is not one of the two.)
+            time: Some(n as f64 * 0.05 + if n < presses.len() { 0.0 } else { 2.0 }),
             events: std::iter::once(egui::Event::PointerMoved(pos))
                 .chain(pressed.map(button))
                 .collect(),
@@ -553,7 +553,7 @@ fn along(a: &mut App, name: &str) -> Option<f64> {
 }
 
 /// What it shows, if it is there.
-fn set_to(a: &mut App, title: &str) -> Option<String> {
+pub(crate) fn set_to(a: &mut App, title: &str) -> Option<String> {
     let row = row_at(a, title)?;
     if let Some(slider) = on_screen(a, "Menu", &format!("{row}Value")) {
         return Some(slider);

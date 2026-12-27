@@ -145,6 +145,18 @@ every system; anything else is `None`, and so is `..` or a path from the root. T
 `save`: read what they need beforehand. Fio holds only the last file read, so read a file once, in `start` and `load`,
 and keep what is wanted of it.
 
+**The player's own maps.** Put an empty file `game/data/maps.txt` in your game, and in its package Fio fills it: with the
+names of the maps in Fio's own `maps` folder and in the player's, one to a line, sorted, without `.json` and without
+those the package has itself. No other file of the player's is told of. To go to one, ask for it with a *kit*, a map of
+your package that has no rooms, only what your game needs in every map: screens, LogicStates, monsters.
+
+    fio.command("map MonsterTest with kit");        // MonsterTest, and all of the package's maps/kit.json
+
+The kit stands round the map's Player Start, which is 0, 0, 0 in the kit. A property of it that is exactly `$map` is the
+map's name. A Player Start in the kit is no place: what it says (keys, death screen) counts for the map's own. If the
+map cannot be read or has no Player Start, the game stays where it is. For the package to have the kit, one of its maps
+needs a LogicCommand that says `map <name> with <kit>`.
+
 ## Limits
 
 The ones a game may meet; `engine/fio-game/src/sandbox/limits.rs` has them all, with the reasons. Going over the first

@@ -48,6 +48,7 @@ A [`logic_command`](https://github.com/ViciousSquid/Fio/wiki/LogicCommand) entit
 | `bind` | none | Opens the dialog to bind a key: press the key, then type the command. |
 | `fps` | none | Shows or hides the FPS counter. Saved as `[Display] show_fps`, unless run by map logic. |
 | `map` | `<name>` | Opens `maps/<name>.json` (`.json` is added if missing). The file must be inside `maps/`; anything else is refused with `map: '<name>' is outside the maps folder`. In the editor the unsaved-changes question applies. In Play the world changes without leaving Play; a world that cannot be opened, or that has no PlayerStart, leaves you where you are and says why. |
+| `map` | `<name> with <kit>` | *New in 4.0.* While a game package is played: one of your own maps, with what the game needs in it. The map is looked for in Fio's `maps` folder, then in your own maps folder; nowhere else. The kit is a map of the package that has only what its game needs: screens, LogicStates, bots. It stands round your map's Player Start, and no file is changed. The game goes on there, and saves work. Example: `map MonsterTest with kit` in Multiplayer. A map of yours that leads on to another keeps the kit. |
 | `quit` | none | Closes Fio at once, without asking about unsaved changes. User-only. |
 | `pos` | none | Shows the camera position over the 3D view, live. `pos` again hides it. In Play it is the player's view. |
 

@@ -3,7 +3,7 @@
 
 use fio_editor::decal_edit::{self, Frame, HandleId};
 use fio_editor::face_texture::{self as ft, Steps};
-use fio_editor::{Command, Editor, Outcome, ViewKind};
+use fio_editor::{Command, Editor, ViewKind};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 
@@ -64,7 +64,7 @@ fn a_faces_mapping_is_read_and_changed() {
         ((-1.0, 1.0), none, 0.0, false)
     );
     assert_eq!(
-        after(&|b| drop(ft::turn(b, "east", -90.0))),
+        after(&|b| _ = ft::turn(b, "east", -90.0)),
         ((1.0, 1.0), none, 270.0, false)
     );
     let steps = Steps {
@@ -104,23 +104,21 @@ const ROW: &str = r#"[
     {"id": "b", "pos": [64, 64, 0], "size": [64, 128, 64], "textures": {"east": "a.jpg", "west": "a.jpg", "top": "a.jpg"}},
     {"id": "t", "pos": [0, 96, 0], "size": [64, 64, 64], "is_trigger": true}]"#;
 
+/// What it hides is in `autocaulk.rs`.
 #[test]
-fn autocaulk_hides_the_faces_a_solid_covers_in_one_step() {
+fn autocaulk_is_one_step() {
     let mut ed = editor(&fio_json::parse(ROW).unwrap());
     let before = ed.world.brushes.records.clone();
-    let said = ed.apply(&Command::Autocaulk);
-    // The short one's east face; the tall one's west face, whose middle is
-    // at the short one's edge. Not the top, where only a trigger is.
-    assert_eq!(
-        said,
-        Outcome::Toast(Ok("Autocaulk applied: caulked 2 face(s)".into()))
-    );
+    let r = ed.autocaulk();
+    assert!(r.applied() >= 1 && r.seen == 0, "{}", r.text());
     let hidden = |row: usize, tag: &str| {
         let r = fio_geometry::faces::box_record(&ed.world.brushes.records[row], tag);
         r.texture
             .is_some_and(|t| fio_geometry::faces::is_nodraw_texture(&t))
     };
-    assert!(hidden(0, "east") && hidden(1, "west"));
+    // The short one's side against the tall one; not its top, where only a
+    // trigger is, nor what is out in the open.
+    assert!(hidden(0, "east"));
     assert!(!hidden(0, "west") && !hidden(0, "top") && !hidden(1, "east"));
     assert_eq!(ed.history.undo_len(), 1);
     ed.undo();

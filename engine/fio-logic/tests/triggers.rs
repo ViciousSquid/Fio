@@ -490,6 +490,24 @@ fn touch_test_is_a_once_triggers_one_firing() {
     assert_eq!(fired(&host), ["OnTrigger"]);
 }
 
+/// A monster in it counts as the player does (Rust only), where the trigger
+/// is for monsters: a lift goes with whoever stands in it.
+#[test]
+fn a_touch_test_feels_a_monster() {
+    for (filters, fires) in [(["player", "monsters"], 1), (["player", "props"], 0)] {
+        let filters = Value::Array(filters.map(s).to_vec());
+        let more = [("trigger_filters", filters), ("trigger_type", s("Multiple"))];
+        let (mut io, mut host, trig) = filters_logic([900.0, 0.0, 0.0], &[], &[[0.0, 0.0, 0.0]], &more);
+        register_all_input_handlers(&mut io);
+        io.poll_triggers(&mut host, false, None);
+        let name = host.name(trig);
+        let count = |host: &MockHost| host.outputs_of(&name).iter().filter(|o| *o == "OnTrigger").count();
+        let before = count(&host);
+        send(&mut io, &mut host, trig, "TouchTest", "");
+        assert_eq!(count(&host) - before, fires);
+    }
+}
+
 #[test]
 fn hurt_triggers() {
     // test_a_once_hurt_trigger_hurts_once

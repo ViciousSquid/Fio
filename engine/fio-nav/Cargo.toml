@@ -12,4 +12,5 @@ fio-math = { workspace = true }
 fio-format = { path = "../fio-format" }
 fio-world = { path = "../fio-world" }
 fio-geometry = { path = "../fio-geometry" }
+fio-inside = { path = "../fio-inside" }
 fio-physics = { path = "../fio-physics" }

@@ -13,6 +13,7 @@ use egui::{
 use fio_app::minds::{Mind, Minds, Page, Plan};
 use fio_app::user_paths::saves_dir;
 
+use crate::guest_map::Guest;
 use crate::loading::Source;
 use crate::qt::{self, ShowDialog, PALETTE};
 use crate::App;
@@ -146,10 +147,13 @@ impl App {
         let world = self
             .game()
             .filter(|_| own.as_ref() == Some(&file))
-            .and_then(|g| g.world(&format!("{map}.json")));
+            .and_then(|g| {
+                let own = g.world(&format!("{map}.json"));
+                own.or_else(|| self.own_map(&map))
+            });
         let read = |s| match s {
             Source::Package(p, member) => p.load_map(&member).ok().map(|m| Plan::read(&m.0)),
-            Source::File(f) => fio_json::parse_bytes(&std::fs::read(f).ok()?)
+            Source::File(f) | Source::Guest(_, Guest { map: f, .. }) => fio_json::parse_bytes(&fio_format::pack_maps::read(&f).ok()?)
                 .ok()?
                 .as_object()
                 .map(Plan::read),
