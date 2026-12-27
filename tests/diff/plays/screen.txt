@@ -1,0 +1,49 @@
+1: Panel_B.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_B's east, 0 -1
+11: Panel_B.OnGuiBlur(); Panel_A.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 1 -1
+14: Panel_A.OnDoor(); Door_A.OnOpen(); Panel_A.OnGuiPress(Door); aimed at: Panel_A's north, 1 -1, pressed
+15: sound door_slide.wav at 1.00, 900 far
+24: aimed at: Panel_A's north, 1 -1
+29: aimed at: Panel_A's north
+30: aimed at: Panel_A's north, pressed
+34: aimed at: Panel_A's north, 2 -1
+35: aimed at: Panel_A's north, 2 -1, pressed
+42: aimed at: Panel_A's north
+43: aimed at: Panel_A's north, pressed
+46: Panel_A.OnCorner(); Panel_A.OnGuiPress(Corner); sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 3 -1, pressed
+50: aimed at: Panel_A's north, 4 0
+51: Panel_A.OnFloorsSelect(Lobby); Panel_A.OnFloorsLobby(Lobby); Panel_A.OnGuiPress(Floors); aimed at: Panel_A's north, 4 0, pressed
+54: Panel_A.OnFloorsSelect(Roof); Panel_A.OnFloorsRoof(Roof); Panel_A.OnGuiPress(Floors); aimed at: Panel_A's north, 4 2, pressed
+57: aimed at: Panel_A's north, 4 -1
+58: aimed at: Panel_A's north, 4 -1, pressed
+    the player: (0.0 50.0 240.0) looking 3 -0
+    Door_A (10): (-600.0 140.7 -600.0)
+61: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 5 -1
+62: Panel_A.OnKey4(); Panel_A.OnGuiPress(Key4); aimed at: Panel_A's north, 5 -1, pressed
+64: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 6 -1
+65: Panel_A.OnKey2(); Panel_A.OnGuiPress(Key2); aimed at: Panel_A's north, 6 -1, pressed
+67: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 7 -1
+68: Panel_A.OnEnter(); Panel_A.OnCodeCorrect(42); Panel_A.OnGuiPress(Enter); aimed at: Panel_A's north, 7 -1, pressed
+70: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 5 -1
+71: Panel_A.OnKey4(); Panel_A.OnGuiPress(Key4); aimed at: Panel_A's north, 5 -1, pressed
+73: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 7 -1
+74: Door_A.OnFullyOpen(); Panel_A.OnEnter(); Panel_A.OnCodeWrong(4); Panel_A.OnGuiPress(Enter); aimed at: Panel_A's north, 7 -1, pressed
+76: aimed at: Panel_A's north, 4 1
+77: Panel_A.OnFloorsSelect(Floor 2); Panel_A.OnFloorsFloor2(Floor 2); Panel_A.OnGuiPress(Floors); Panel_A.OnGuiPage(Two); aimed at: Panel_A's north, 4 1, pressed
+80: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 9 -1
+81: Panel_A.OnBack(); Panel_A.OnGuiPress(Back); Panel_A.OnGuiPage(Main); aimed at: Panel_A's north, 9 -1, pressed
+82: sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 8 -1
+85: Panel_A.OnLamp(); Panel_A.OnGuiPress(Lamp); aimed at: Panel_A's north, 8 -1, pressed
+88: Panel_A.OnGuiBlur(); Panel_B.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_B's east, 0 -1
+90: Panel_B.OnPing(); Panel_B.OnGuiPress(Ping); aimed at: Panel_B's east, 0 -1, pressed
+93: Panel_B.OnPong(); Panel_B.OnGuiPress(Pong); sound gui_beep.wav at 0.50; aimed at: Panel_B's east, 1 -1, pressed
+96: Panel_B.OnGuiBlur(); aimed at: no screen
+103: Panel_C.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_C's west, 0 -1
+105: Panel_C.OnWake(); Panel_C.OnGuiPress(Wake); aimed at: Panel_C's west, 0 -1, pressed
+107: Panel_C.OnGuiBlur(); aimed at: no screen
+114: Panel_A.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 1 -1
+115: Panel_A.OnGuiBlur(); aimed at: no screen
+117: Panel_A.OnGuiFocus(); sound gui_beep.wav at 0.50; aimed at: Panel_A's north, 1 -1
+    the player: (0.2 50.0 240.5) looking 4 0
+    Door_A (10): (-600.0 164.0 -600.0)
+131: Panel_A.OnGuiBlur(); aimed at: no screen
+    the player: (50.7 50.0 363.6) looking 4 0

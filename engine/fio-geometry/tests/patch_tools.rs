@@ -1,253 +1,311 @@
-//! The curves' tessellation, seams, tools and corner texturing against
-//! Python's (`diff/python/emit_curve_tool_fixtures.py`).
-
-use std::collections::BTreeMap;
+//! The curves' tools: more and fewer sections, caps, thickening, bending,
+//! shared edges and a corner's texture. Each is held to what it is for.
 
 use fio_geometry::patch::{self, Grid};
-use fio_geometry::patch_mesh::{cage_lines, mesh_of, wire_grid};
-use fio_geometry::patch_seams::{seam_meshes, shared_edges, SeamCurve};
+use fio_geometry::patch_corner::{corner_mapping, face_maps};
+use fio_geometry::patch_mesh::mesh_of;
+use fio_geometry::patch_seams::{find_seams, seam_meshes, shared_edges, SeamCurve};
 use fio_geometry::patch_tools::{self as pt, Along, CapKind};
-use fio_geometry::{patch_corner, patch_seams};
-use fio_json::{Map, Value};
+use fio_json::Map;
 use fio_math::DVec3;
 
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap_or_else(|| panic!("a number: {v:?}"))
-}
-fn v3(v: &Value) -> DVec3 {
-    let a = v.as_array().unwrap();
-    DVec3::new(num(&a[0]), num(&a[1]), num(&a[2]))
-}
-fn f3(v: DVec3) -> Value {
-    Value::Array(vec![Value::Float(v.x), Value::Float(v.y), Value::Float(v.z)])
-}
-fn list(v: impl IntoIterator<Item = Value>) -> Value {
-    Value::Array(v.into_iter().collect())
-}
-fn grid_in(v: &Value) -> Grid {
-    let rows: Vec<Vec<DVec3>> = v
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r.as_array().unwrap().iter().map(v3).collect())
-        .collect();
-    Grid::from_rows(&rows)
-}
-fn rows_out(width: usize, points: &[DVec3]) -> Value {
-    list(points.chunks(width).map(|r| list(r.iter().map(|p| f3(*p)))))
-}
-fn grid_out(g: &Grid) -> Value {
-    rows_out(g.width, &g.points)
-}
-fn vecs(v: &[DVec3]) -> Value {
-    list(v.iter().map(|p| f3(*p)))
-}
-fn obj(items: Vec<(&str, Value)>) -> Value {
-    let mut m = Map::new();
-    for (k, v) in items {
-        m.insert(k, v);
-    }
-    Value::Object(m)
-}
-fn int(n: usize) -> Value {
-    Value::Int(n as i64)
-}
-fn brush_out(mut b: Map) -> Value {
-    b.remove("id");
-    let runtime: Vec<_> = b.keys().filter(|k| k.starts_with('_')).cloned().collect();
-    for k in runtime {
-        b.remove(&k);
-    }
-    Value::Object(b)
-}
-fn along(s: &str) -> Along {
-    match s {
-        "row" | "rows" | "intermediate_rows" => Along::Rows,
-        _ => Along::Columns,
-    }
+fn v(x: f64, y: f64, z: f64) -> DVec3 {
+    DVec3::new(x, y, z)
 }
 
-/// Where `got` is not `want`, numbers to within `tol` of their size.
-fn differs(got: &Value, want: &Value, tol: f64, at: &str) -> Option<String> {
-    let nums = (got.as_f64(), want.as_f64());
-    if let (Some(a), Some(b)) = nums {
-        return ((a - b).abs() > tol * a.abs().max(b.abs()).max(1.0)).then(|| format!("{at}: {a} for {b}"));
-    }
-    match (got, want) {
-        (Value::Array(a), Value::Array(b)) => {
-            if a.len() != b.len() {
-                return Some(format!("{at}: {} items for {}", a.len(), b.len()));
-            }
-            a.iter().zip(b).enumerate().find_map(|(i, (a, b))| differs(a, b, tol, &format!("{at}[{i}]")))
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            let keys = |m: &Map| -> Vec<String> { m.keys().map(|k| k.to_string()).collect() };
-            if keys(a) != keys(b) {
-                return Some(format!("{at}: keys {:?} for {:?}", keys(a), keys(b)));
-            }
-            b.iter().find_map(|(k, v)| differs(a.get(k.as_str()).unwrap(), v, tol, &format!("{at}.{k}")))
-        }
-        _ => (got != want).then(|| format!("{at}: {got:?} for {want:?}")),
-    }
+fn shape(kind: &str, lo: DVec3, hi: DVec3, size: (usize, usize)) -> Map {
+    pt::shape_curve("i".into(), kind, lo, hi, "rock.png", size).unwrap()
 }
 
-fn run(op: &str, c: &Map) -> Result<Value, String> {
-    let get = |k: &str| c.get(k).unwrap_or_else(|| panic!("{op}: {k}"));
-    let brush = || get("brush").as_object().unwrap();
-    let grid = || grid_in(get("grid"));
-    let text = |k: &str| get(k).as_str().unwrap();
-    let flag = |k: &str| get(k).truthy();
-    let id = || "123e4567-e89b-12d3-a456-426614174000".to_string();
-    let many = |r: Result<Vec<Map>, String>| r.map(|v| list(v.into_iter().map(brush_out)));
-    Ok(match op {
-        "shape" => {
-            let size = (num(get("width")) as usize, num(get("height")) as usize);
-            brush_out(pt::shape_curve(id(), text("kind"), v3(get("lo")), v3(get("hi")), "rock.png", size)?)
+fn grid(b: &Map) -> Grid {
+    patch::world_grid(b).unwrap()
+}
+
+/// Where a curve's own points are in the world.
+fn place(b: &Map) -> DVec3 {
+    grid(b).points[0] - patch::grid(b.get("patch").unwrap().as_object().unwrap()).unwrap().points[0]
+}
+
+fn near(a: &[DVec3], b: &[DVec3], by: f64) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (*a - *b).length() < by)
+}
+
+/// A flat strip along x: 3 across (z), `2 * n + 1` along.
+fn strip(n: usize, length: f64) -> Grid {
+    let last = 2 * n;
+    let points = (0..=last).flat_map(|r| {
+        (0..3).map(move |c| v(length * r as f64 / last as f64, 0.0, 16.0 * c as f64 - 16.0))
+    });
+    Grid { width: 3, height: last + 1, points: points.collect() }
+}
+
+/// How long the middle line of `g` is, and which way it goes at its end.
+fn middle(g: &Grid) -> (f64, DVec3) {
+    let (rows, cols, p) = patch::surface(g, 1, 64);
+    let (rows, cols, at): (usize, usize, Box<dyn Fn(usize) -> DVec3>) = if rows > cols {
+        (rows, cols, Box::new(|r| p[r * cols + cols / 2]))
+    } else {
+        let (rows, cols, p) = patch::surface(g, 64, 1);
+        (rows, cols, Box::new(move |r| p[r * cols + cols / 2]))
+    };
+    assert!(rows > cols);
+    let line: Vec<DVec3> = (0..rows).map(at).collect();
+    let length = line.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+    let end = line[rows - 1] - line[rows - 2];
+    (length, end / end.length())
+}
+
+/// A section more is two points more and the same surface; taken out again,
+/// the grid is the old one; and it never leaves 3 to 31 points.
+#[test]
+fn a_section_more_keeps_the_surface() {
+    let b = shape("cylinder", DVec3::ZERO, DVec3::splat(128.0), (3, 3));
+    let g = grid(&b);
+    for (rows, cols) in [(1, 0), (0, 1), (1, 1)] {
+        for at in [None, Some(0)] {
+            let more = pt::resize_grid(&g, rows, cols, at).unwrap();
+            assert_eq!(more.height as i32, g.height as i32 + 2 * rows);
+            assert_eq!(more.width as i32, g.width as i32 + 2 * cols);
+            // The ends stay, and no point leaves the box of the old ones.
+            assert!((more.at(0, 0) - g.at(0, 0)).length() < 1e-9);
+            let ((lo, hi), (a, b)) = (g.bounds(), more.bounds());
+            assert!((a - lo).min_element() > -1e-9 && (hi - b).min_element() > -1e-9);
+            let back = pt::resize_grid(&more, -rows, -cols, at).unwrap();
+            assert!(near(&back.points, &g.points, 1e-6), "{rows} {cols} {at:?}");
         }
-        "preset" => brush_out(pt::make_curve(id(), text("kind"), v3(get("base")), "rock.png", None)?),
-        "from_brush" => brush_out(pt::curve_from_brush(id(), text("kind"), brush(), None, None)?),
-        "mesh" => {
-            let m = mesh_of(brush()).unwrap();
-            assert_eq!(m.triangles().count(), m.triangle_count());
-            obj(vec![
-                ("positions", vecs(&m.positions)),
-                ("normals", vecs(&m.normals)),
-                ("uvs", list(m.uvs.iter().map(|u| list(u.map(Value::Float))))),
-                ("indices", list(m.triangles().map(|t| list(t.map(|i| int(i as usize)))))),
-                ("rows", int(m.rows)),
-                ("cols", int(m.cols)),
-                ("extent", list([m.extent.0, m.extent.1].map(Value::Float))),
-            ])
-        }
-        "wire" => {
-            let (_, cols, p) = wire_grid(brush()).unwrap();
-            rows_out(cols, &p)
-        }
-        "cage" => {
-            let g = patch::grid(brush().get("patch").unwrap().as_object().unwrap()).unwrap();
-            list(cage_lines(g.width, g.height).map(|(a, b)| list([f3(g.points[a]), f3(g.points[b])])))
-        }
-        "rays" => {
-            let m = mesh_of(brush()).unwrap();
-            list(get("rays").as_array().unwrap().iter().map(|r| {
-                let r = r.as_array().unwrap();
-                m.ray_hit(v3(&r[0]), v3(&r[1])).map_or(Value::Null, Value::Float)
-            }))
-        }
-        "resize" => {
-            let n = |k: &str| num(get(k)) as i32;
-            let at = get("at").as_f64().map(|v| v as i64);
-            pt::resize_grid(&grid(), n("rows"), n("cols"), at).map_or(Value::Null, |g| grid_out(&g))
-        }
-        "normals" => rows_out(grid().width, &pt::control_normals(&grid(), flag("inverted"))),
-        "facing" => f3(pt::mean_facing(&grid())),
-        "transpose" => grid_out(&pt::transpose(&grid())),
-        "even" => grid_out(&pt::space_evenly(&grid(), along(text("which")))),
-        "redisperse" => {
-            let mode = text("mode");
-            grid_out(&pt::redisperse(&grid(), along(mode), mode.starts_with("inter")))
-        }
-        "cap" => {
-            let kind = get("kind").as_str().map(|k| match k {
-                "bevel" => CapKind::Bevel,
-                "endcap" => CapKind::EndCap,
-                "inverted_bevel" => CapKind::InvertedBevel,
-                "inverted_endcap" => CapKind::InvertedEndCap,
-                k => panic!("{k}"),
-            });
-            many(pt::cap(brush(), kind, &mut { id }))?
-        }
-        "thicken" => many(pt::thicken(brush(), num(get("amount")), flag("seams"), &mut { id }))?,
-        "axes" => list(pt::bend_axes(&grid()).into_iter().map(|(l, i)| {
-            list([Value::Str(if l == Along::Rows { "row" } else { "column" }.into()), int(i)])
-        })),
-        "bend" => {
-            let n = |k: &str| num(get(k)) as usize;
-            let line = along(text("line"));
-            let (angle, axis) = (num(get("angle")), v3(get("axis")));
-            grid_out(&pt::bend(&grid(), line, n("index"), n("pivot"), flag("upper"), angle, axis)?)
-        }
-        "frame" => {
-            let f = pt::bend_frame(&grid(), v3(get("axis")), None)?;
-            obj(vec![
-                ("along", Value::Str(if f.along == Along::Rows { "rows" } else { "columns" }.into())),
-                ("start", f3(f.start)),
-                ("dir", f3(f.dir)),
-                ("side", f3(f.side)),
-                ("length", Value::Float(f.length)),
-                ("radius", Value::Float(f.radius)),
-            ])
-        }
-        "wrap" => grid_out(&pt::wrap_bend(&grid(), v3(get("axis")), v3(get("centre")), num(get("angle")), None)?),
-        "edges" => {
-            // Python numbers every brush; here only the curves are given.
-            let brushes = get("brushes").as_array().unwrap();
-            let curves: Vec<(usize, SeamCurve)> = brushes
-                .iter()
-                .enumerate()
-                .filter_map(|(i, b)| Some((i, SeamCurve::new(b.as_object().unwrap())?)))
-                .collect();
-            let refs: Vec<&SeamCurve> = curves.iter().map(|c| &c.1).collect();
-            list(shared_edges(&refs).into_iter().map(|(i, a, j, b, rev)| {
-                list([int(curves[i].0), int(a), int(curves[j].0), int(b), Value::Bool(rev)])
-            }))
-        }
-        "seams" => {
-            let brushes: Vec<Map> =
-                get("brushes").as_array().unwrap().iter().map(|b| b.as_object().unwrap().clone()).collect();
-            let mut curves: Vec<Option<SeamCurve>> = brushes.iter().map(SeamCurve::new).collect();
-            let mut some: Vec<&mut SeamCurve> = curves.iter_mut().flatten().collect();
-            let mut seams = patch_seams::find_seams(&mut some).into_iter();
-            list(seam_meshes(&brushes).into_iter().map(|m| {
-                let Some((m, Some(s))) = m.map(|m| (m, seams.next().unwrap())) else { return Value::Null };
-                obj(vec![
-                    ("sub", list([int(s.sub.0), int(s.sub.1)])),
-                    ("edge", list(s.normals.iter().map(|n| int(n.0 as usize)))),
-                    ("normals", vecs(&m.normals)),
-                ])
-            }))
-        }
-        "corner" => {
-            let sizes = get("sizes").as_object().unwrap().clone();
-            let size = |name: &str| {
-                sizes.get(name).and_then(Value::as_array).map_or((128.0, 128.0), |a| (num(&a[0]), num(&a[1])))
-            };
-            let walls: Vec<Map> =
-                get("walls").as_array().unwrap().iter().map(|b| b.as_object().unwrap().clone()).collect();
-            patch_corner::corner_mapping(brush(), walls.iter(), &size).map_or(Value::Null, |m| {
-                let pair = |p: (f64, f64)| list([Value::Float(p.0), Value::Float(p.1)]);
-                list([Value::Str(m.texture), pair(m.scale), pair(m.shift), Value::Float(m.angle)])
-            })
-        }
-        op => panic!("no operation {op}"),
-    })
+    }
+    assert!(pt::resize_grid(&strip(1, 64.0), -1, 0, None).is_none());
+    assert!(pt::resize_grid(&strip(15, 64.0), 1, 0, None).is_none());
 }
 
 #[test]
-fn the_curve_tools_match_python() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/diff/fixtures/curves/tools.json");
-    let cases = fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap();
-    let mut wrong = Vec::new();
-    let mut count: BTreeMap<String, usize> = BTreeMap::new();
-    for (i, c) in cases.as_array().unwrap().iter().enumerate() {
-        let c = c.as_object().unwrap();
-        let op = c.get("op").unwrap().as_str().unwrap();
-        *count.entry(op.to_string()).or_default() += 1;
-        let bad = match (run(op, c), c.get("error").and_then(Value::as_str)) {
-            (Err(e), Some(want)) => (e != want).then(|| format!("refused with {e:?} for {want:?}")),
-            (Err(e), None) => Some(format!("refused: {e}")),
-            (Ok(_), Some(want)) => Some(format!("not refused: {want}")),
-            // A closed surface's facing is nothing but what its parts leave.
-            (Ok(got), None) => differs(&got, c.get("out").unwrap(), if op == "facing" { 1e-7 } else { 1e-9 }, ""),
-        };
-        if let Some(bad) = bad {
-            wrong.push(format!("case {i} {op}: {bad}"));
-        }
-    }
-    assert!(count.len() >= 22, "every operation is there: {count:?}");
-    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+fn a_transposed_curve_faces_the_same_way() {
+    let g = grid(&shape("cylinder", DVec3::ZERO, v(128.0, 64.0, 128.0), (3, 3)));
+    let t = pt::transpose(&g);
+    assert_eq!((t.width, t.height), (g.height, g.width));
+    let out = |g: &Grid| {
+        let c = v(64.0, 32.0, 64.0);
+        let n = pt::control_normals(g, false);
+        g.points.iter().zip(n).map(|(p, n)| (*p - c).dot(n)).sum::<f64>()
+    };
+    assert!(out(&g) * out(&t) > 0.0, "{} {}", out(&g), out(&t));
+    assert!((pt::mean_facing(&strip(2, 64.0)) - pt::mean_facing(&pt::transpose(&strip(2, 64.0)))).length() < 1e-9);
 }
 
+#[test]
+fn rows_are_spaced_evenly_between_their_ends() {
+    let mut g = strip(2, 64.0);
+    for r in 1..4 {
+        for c in 0..3 {
+            g.points[r * 3 + c].x = [0.0, 3.0, 9.0, 20.0][r];
+        }
+    }
+    let even = strip(2, 64.0);
+    assert!(near(&pt::redisperse(&g, Along::Rows, false).points, &even.points, 1e-9));
+    assert!(near(&pt::space_evenly(&g, Along::Rows).points, &even.points, 1e-2));
+    // Between: only the middle row of each section moves.
+    let half = pt::redisperse(&g, Along::Rows, true);
+    let x: Vec<f64> = (0..5).map(|r| half.at(r, 1).x).collect();
+    assert_eq!(x, [0.0, 4.5, 9.0, 36.5, 64.0]);
+    // Across, a strip is even already.
+    assert!(near(&pt::space_evenly(&g, Along::Columns).points, &g.points, 1e-9));
+}
+
+fn ids() -> impl FnMut() -> String {
+    let mut n = 0;
+    move || {
+        n += 1;
+        format!("cap {n}")
+    }
+}
+
+/// A cylinder's caps close it: flat, on its two rims, facing out.
+#[test]
+fn a_cylinder_is_capped_top_and_bottom() {
+    let b = shape("cylinder", DVec3::ZERO, v(128.0, 64.0, 128.0), (3, 3));
+    assert!(!pt::needs_cap_kind(&b));
+    let caps = pt::cap(&b, None, &mut ids()).unwrap();
+    assert_eq!(caps.len(), 2);
+    let mut heights = Vec::new();
+    for cap in &caps {
+        let m = mesh_of(cap).unwrap();
+        let at = place(cap);
+        let y = m.positions[0].y + at.y;
+        assert!(m.positions.iter().all(|p| (p.y + at.y - y).abs() < 1e-6), "flat");
+        let up = if y > 32.0 { 1.0 } else { -1.0 };
+        assert!(m.normals.iter().all(|n| n.y * up > 0.999), "outward");
+        let (lo, hi) = grid(cap).bounds();
+        assert!((hi - lo - v(128.0, 0.0, 128.0)).length() < 1e-6);
+        assert!(cap.get("id").unwrap().as_str().unwrap().starts_with("cap "));
+        heights.push(y.round() as i32);
+    }
+    heights.sort_unstable();
+    assert_eq!(heights, [0, 64]);
+}
+
+/// An open curve asks what cap it is to have, and only the fitting ones do.
+#[test]
+fn an_open_curves_cap_is_chosen() {
+    let b = shape("bevel", DVec3::ZERO, DVec3::splat(64.0), (3, 3));
+    assert!(pt::needs_cap_kind(&b));
+    assert!(pt::cap(&b, None, &mut ids()).unwrap_err().contains("choose a cap"));
+    assert!(pt::cap(&b, Some(CapKind::EndCap), &mut ids()).unwrap_err().contains("5 points across"));
+    for kind in [CapKind::Bevel, CapKind::InvertedBevel] {
+        let caps = pt::cap(&b, Some(kind), &mut ids()).unwrap();
+        assert_eq!(caps.len(), 2);
+        for (cap, row) in caps.iter().zip([0, 2]) {
+            // The cap has the curve's end on its own edge.
+            let (cap, end) = (grid(cap), grid(&b).row(row));
+            assert!(end.iter().all(|p| cap.points.iter().any(|q| (*q - *p).length() < 1e-9)), "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn a_thickened_curve_has_a_back_and_closed_edges() {
+    let b = shape("bevel", DVec3::ZERO, DVec3::splat(64.0), (3, 3));
+    let parts = pt::thicken(&b, 8.0, true, &mut ids()).unwrap();
+    // The back, and a strip for each of the four open edges.
+    assert_eq!(parts.len(), 5);
+    let (front, back) = (grid(&b), grid(&parts[0]));
+    for (p, q) in front.points.iter().zip(&back.points) {
+        assert!(((*p - *q).length() - 8.0).abs() < 1e-6);
+    }
+    for strip in &parts[1..] {
+        let s = grid(strip);
+        let on = |g: &Grid| s.points.iter().filter(|p| g.points.iter().any(|q| (**p - *q).length() < 1e-6)).count();
+        assert_eq!((on(&front), on(&back)), (3, 3), "one edge of each");
+    }
+    assert_eq!(pt::thicken(&b, 8.0, false, &mut ids()).unwrap().len(), 1);
+    assert!(pt::thicken(&b, 0.0, true, &mut ids()).is_err());
+    // A closed tube has only its two ends open.
+    let tube = shape("cylinder", DVec3::ZERO, DVec3::splat(64.0), (3, 3));
+    assert_eq!(pt::thicken(&tube, 4.0, true, &mut ids()).unwrap().len(), 3);
+}
+
+/// Wrapped round a circle, a strip stays as long as it was and ends turned
+/// by the angle; the part before the circle does not move.
+#[test]
+fn a_bend_turns_the_end_and_keeps_the_length() {
+    let g = strip(4, 400.0);
+    let axis = v(0.0, 0.0, 1.0);
+    for angle in [45.0f64, 90.0, 180.0] {
+        let bent = pt::wrap_bend(&g, axis, v(100.0, 80.0, 0.0), angle, None).unwrap();
+        let (length, end) = middle(&bent);
+        // Quadratic sections are not quite a circle.
+        assert!((length - 400.0).abs() < 1.0, "{angle}: {length}");
+        let a = angle.to_radians();
+        assert!((end - v(a.cos(), a.sin(), 0.0)).length() < 0.02, "{angle}: {end:?}");
+        assert!(bent.points.iter().filter(|p| p.x <= 0.0 && p.y < 1.0).count() >= 3);
+    }
+    assert_eq!(pt::wrap_bend(&g, axis, v(100.0, 80.0, 0.0), 0.0, None).unwrap().points, g.points);
+    // Nothing to bend about on the strip's own middle.
+    assert!(pt::wrap_bend(&g, axis, v(100.0, 0.0, 0.0), 90.0, None).is_err());
+}
+
+#[test]
+fn a_row_bends_about_its_point() {
+    let g = strip(2, 64.0);
+    let axes = pt::bend_axes(&g);
+    assert_eq!(axes, [(Along::Rows, 1), (Along::Rows, 3), (Along::Columns, 1)]);
+    let b = pt::bend(&g, Along::Rows, 1, 1, true, 90.0, v(0.0, 0.0, 1.0)).unwrap();
+    assert_eq!(b.points[..6], g.points[..6]);
+    // What was 16, 32, 48 beyond the row stands on it.
+    for r in 2..5 {
+        assert!((b.at(r, 1) - v(16.0, 16.0 * (r - 1) as f64, 0.0)).length() < 1e-9);
+    }
+    assert!(pt::bend(&g, Along::Rows, 9, 0, true, 90.0, v(0.0, 0.0, 1.0)).is_err());
+    assert!(pt::bend(&g, Along::Rows, 1, 0, true, 90.0, DVec3::ZERO).is_err());
+}
+
+/// Two bevels end to end share an edge, are cut alike along it and are lit
+/// as one: no line shows between them.
+#[test]
+fn curves_that_touch_are_one_surface() {
+    let mut a = shape("bevel", DVec3::ZERO, DVec3::splat(64.0), (3, 3));
+    let b = shape("bevel", v(0.0, 64.0, 0.0), v(64.0, 128.0, 64.0), (3, 3));
+    let far = shape("bevel", v(500.0, 0.0, 0.0), v(564.0, 64.0, 64.0), (3, 3));
+    let four = [fio_json::Value::Int(4), fio_json::Value::Int(4)];
+    assert!(patch::set_subdivisions(&mut a, &four));
+    let brushes = [a, b, far];
+    let mut curves: Vec<SeamCurve> = brushes.iter().map(|b| SeamCurve::new(b).unwrap()).collect();
+    assert_eq!(shared_edges(&curves.iter().collect::<Vec<_>>()).len(), 1);
+    let seams = find_seams(&mut curves.iter_mut().collect::<Vec<_>>());
+    assert_eq!(seams.iter().map(Option::is_some).collect::<Vec<_>>(), [true, true, false]);
+    let meshes: Vec<_> = seam_meshes(&brushes).into_iter().flatten().collect();
+    assert_eq!(meshes.len(), 3);
+    let rim = |k: usize| {
+        let m = &meshes[k];
+        let here = place(&brushes[k]);
+        let all = m.positions.iter().map(|p| *p + here).zip(m.normals.iter().copied());
+        let mut at: Vec<_> = all.filter(|(p, _)| (p.y - 64.0).abs() < 1e-6).collect();
+        at.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.z.total_cmp(&b.0.z)));
+        at
+    };
+    let (one, two) = (rim(0), rim(1));
+    assert!(one.len() >= 9 && one.len() == two.len(), "{} {}", one.len(), two.len());
+    for (p, q) in one.iter().zip(&two) {
+        assert!((p.0 - q.0).length() < 1e-6 && (p.1 - q.1).length() < 1e-6);
+    }
+}
+
+/// A bevel in a corner has its texture run on from the one wall and arrive
+/// on the other.
+#[test]
+fn a_bevel_takes_its_corners_texture() {
+    let curve = shape("bevel", DVec3::ZERO, v(64.0, 128.0, 64.0), (3, 3));
+    let g = grid(&curve);
+    let (a, c, b) = (g.at(0, 0), g.at(0, 1), g.at(0, 2));
+    // A wall behind each end, along the end's own direction.
+    let wall = |end: DVec3, texture: &str| {
+        let along = (c - end) / (c - end).length();
+        let inward = if end == a { b - c } else { a - c };
+        let back = inward / inward.length() * -16.0;
+        let corners = [end - along * 64.0, c, end + back, v(end.x, 128.0, end.z)];
+        let lo = corners.iter().fold(corners[0], |l, p| l.min(*p));
+        let hi = corners.iter().fold(corners[0], |h, p| h.max(*p));
+        let mut b = Map::new();
+        b.insert("pos", fio_json::Value::vec3(((lo + hi) * 0.5).to_array()));
+        b.insert("size", fio_json::Value::vec3((hi - lo).to_array()));
+        b.insert("texture", texture.into());
+        let mut t = Map::new();
+        for face in ["north", "south", "east", "west", "top", "down"] {
+            t.insert(face, texture.into());
+        }
+        b.insert("textures", fio_json::Value::Object(t));
+        b
+    };
+    let size = |_: &str| (128.0, 128.0);
+    let walls = [wall(a, "brick.png"), wall(b, "brick.png")];
+    let m = corner_mapping(&curve, walls.iter(), &size).unwrap();
+    assert_eq!(m.texture, "brick.png");
+    // The curve's own 0..1 coordinates, as the shader turns them.
+    let (mesh, here) = (mesh_of(&curve).unwrap(), place(&curve));
+    let drawn = |p: DVec3| {
+        let i = (0..mesh.positions.len()).find(|&i| (mesh.positions[i] + here - p).length() < 1e-6).unwrap();
+        let (u, w) = (mesh.uvs[i][0] - 0.5, mesh.uvs[i][1] - 0.5);
+        let (s, c) = m.angle.to_radians().sin_cos();
+        [m.scale.0 * (u * c - w * s + 0.5) + m.shift.0, m.scale.1 * (u * s + w * c + 0.5) + m.shift.1]
+    };
+    let whole = |d: f64| (d - d.round()).abs() < 1e-6;
+    let mut met = 0;
+    for (wall, end) in walls.iter().zip([a, b]) {
+        let top = v(end.x, 128.0, end.z);
+        for f in face_maps(wall, &size) {
+            let on = |p: DVec3| f.m.iter().zip(f.c).map(|(m, c)| m.dot(p) + c).collect::<Vec<_>>();
+            if (f.normal.dot(end) - f.offset).abs() < 1e-6 && f.normal.y.abs() < 0.5 {
+                let same = [end, top].iter().all(|p| (0..2).all(|k| whole(drawn(*p)[k] - on(*p)[k])));
+                met += usize::from(same);
+            }
+        }
+    }
+    assert!(met >= 1, "the texture runs on from a wall");
+    // Walls of two textures lend it none, nor does one that is no surface.
+    let two = [wall(a, "brick.png"), wall(b, "rock.png")];
+    assert!(corner_mapping(&curve, two.iter(), &size).is_none());
+    let caulk = [wall(a, "caulk.png"), wall(b, "caulk.png")];
+    assert!(corner_mapping(&curve, caulk.iter(), &size).is_none());
+}
 /// A normal map's axes are how the surface really moves with its texture.
 #[test]
 fn a_meshs_axes_follow_its_texture_coordinates() {

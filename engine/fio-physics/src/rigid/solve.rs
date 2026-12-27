@@ -64,8 +64,7 @@ pub const SEPARATE_VECTOR_FROM: usize = 56;
 
 /// `np.maximum(n, 1) ** 0.75` where NumPy's AVX-512 `power` differs from
 /// libm's `pow(n, 0.75)`, for `n` up to 1024 (measured with NumPy 2.5 on
-/// an AVX-512 machine: `diff/python/emit_rigid_solver_fixtures.py` checks
-/// this table against the NumPy it runs).
+/// an AVX-512 machine).
 pub const NUMPY_POW_075: [(u32, u64); 54] = [
     (10, 0x40167e600b234625),
     (26, 0x4027073829f09824),

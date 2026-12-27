@@ -1209,6 +1209,72 @@ mod tests {
         }
     }
 
+    /// Who draws an entity: the model pass, the sprite pass, or nobody.
+    #[test]
+    fn an_entity_is_drawn_by_one_pass_or_none() {
+        let model = ENT_HAS_MODEL | ENT_MODE_MODEL;
+        let billboard = ENT_MODE_BILLBOARD | ENT_HAS_SPRITE;
+        for (what, bits, play, edit) in [
+            ("a plain entity", 0, 0, KIND_SPRITE),
+            ("one with a picture", billboard, KIND_SPRITE, KIND_SPRITE),
+            (
+                "one to be a picture, with none",
+                ENT_MODE_BILLBOARD,
+                0,
+                KIND_SPRITE,
+            ),
+            ("one with a model", model, KIND_MODEL, KIND_MODEL),
+            (
+                "a prop with a model",
+                ENT_PROP | model,
+                KIND_MODEL,
+                KIND_MODEL,
+            ),
+            (
+                "a prop with a picture",
+                ENT_PROP | billboard,
+                KIND_SPRITE,
+                KIND_SPRITE,
+            ),
+            ("a prop with neither", ENT_PROP, 0, 0),
+            ("a path node", ENT_SKIP | model, 0, 0),
+            ("an effect", ENT_EFFECT | billboard, 0, 0),
+            (
+                "a monster or a portal",
+                ENT_ALWAYS_SPRITE | model,
+                KIND_SPRITE,
+                KIND_SPRITE,
+            ),
+            (
+                "a world changer",
+                ENT_ENTITY_SPRITE,
+                KIND_SPRITE,
+                KIND_SPRITE,
+            ),
+            (
+                "the editor's own model",
+                ENT_EDITOR_MODEL | model,
+                0,
+                KIND_MODEL,
+            ),
+        ] {
+            assert_eq!(render_kind(bits, false, false), play, "{what} in Play");
+            assert_eq!(render_kind(bits, false, true), edit, "{what} in the editor");
+        }
+        // Hidden, a model is nowhere, in the editor either.
+        assert_eq!(render_kind(model, true, true), 0);
+        assert_eq!(render_kind(ENT_PROP | model, true, true), 0);
+        // Whatever an entity is, no two passes draw it.
+        for bits in 0..=u16::MAX {
+            for (hidden, show) in [(false, false), (false, true), (true, false), (true, true)] {
+                assert!(
+                    render_kind(bits & CLASSIFY_BITS, hidden, show) < 3,
+                    "{bits:#x}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn asset_paths_split_like_os_path() {
         assert_eq!(

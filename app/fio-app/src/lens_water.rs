@@ -360,43 +360,30 @@ mod tests {
         l
     }
 
-    /// `diff/python/emit_lens_water_fixtures.py`: speeds, slips, wanders,
-    /// and drops advanced without a bead (what chance has no part in).
+    /// A small drop hangs, a big one runs; left alone they run down the
+    /// glass, and a thin one is gone.
     #[test]
-    fn drops_run_as_pythons_do() {
-        let text = include_str!("../../../tests/diff/fixtures/water/lens.json");
-        let v: fio_json::Value = fio_json::parse(text).unwrap();
-        let list = |v: &fio_json::Value| -> Vec<f64> {
-            v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()
-        };
-        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} {b}");
-        for r in v.get("functions").unwrap().as_array().unwrap() {
-            let r = list(r);
-            near(run_speed(r[0]), r[1]);
-            near(slip(r[0] * 100.0), r[2]);
-            near(wander(r[0], r[0] * 50.0), r[3]);
-        }
+    fn drops_run_by_their_size() {
+        assert!(run_speed(0.002) < 0.01 && run_speed(0.02) < 0.1);
+        assert!((run_speed(0.045) - 0.55).abs() < 1e-9 && (run_speed(0.2) - 0.9).abs() < 1e-9);
+        assert!((0..100).all(|i| run_speed(0.001 * i as f64) <= run_speed(0.001 * (i + 1) as f64)));
         let mut l = LensWater::default();
-        for d in v.get("start").unwrap().as_array().unwrap() {
-            let d = list(d);
-            let mut n = l.drop(d[0], d[1], d[2], d[5]);
-            (n.phase, n.seed, n.gap) = (d[3], d[4], 1.0e9);
-            l.drops.push(n);
+        for (x, radius) in [(0.2, 0.005), (0.5, 0.045)] {
+            let mut d = l.drop(x, 0.1, radius, 2.0);
+            // (No beads left behind, which chance has a part in.)
+            d.gap = 1.0e9;
+            l.drops.push(d);
         }
-        for step in v.get("steps").unwrap().as_array().unwrap() {
-            l.update(0.05, [0.6, -1.4]);
-            let want = step.as_array().unwrap();
-            let rows: Vec<_> = l.rows().collect();
-            assert_eq!(rows.len(), want.len());
-            for (row, want) in rows.iter().zip(want) {
-                let want = list(want);
-                near(f64::from(row[0] - want[0] as f32), 0.0);
-                near(f64::from(row[1] - (1.0 - want[1]) as f32), 0.0);
-                for k in 2..5 {
-                    near(f64::from(row[k] - want[k] as f32), 0.0);
-                }
-            }
+        let at = |l: &LensWater| l.rows().map(|r| (r[0], 1.0 - r[1])).collect::<Vec<_>>();
+        let before = at(&l);
+        for _ in 0..10 {
+            l.update(0.05, [0.0; 2]);
         }
+        let after = at(&l);
+        assert_eq!(after.len(), 2);
+        let down = |i: usize| after[i].1 - before[i].1;
+        assert!(down(1) > 0.05 && down(1) > 5.0 * down(0).abs(), "{before:?} {after:?}");
+        assert!(after.iter().zip(&before).all(|(a, b)| (a.0 - b.0).abs() < 0.05));
     }
 
     #[test]

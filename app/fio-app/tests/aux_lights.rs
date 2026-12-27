@@ -1,172 +1,99 @@
-//! The emissive brushes' and screens' lights against Python's
-//! (`tests/diff/fixtures/aux_lights`, written by
-//! `diff/python/emit_aux_light_fixtures.py`).
+//! The lights of emissive brushes and of screens.
 
 use fio_app::aux_lights::{
     auto_radius, colour_class, group, light_colour, shape, AuxLights, ColourClass, Screen, Shows,
 };
 use fio_app::gui_screens::{GuiScreens, GUI_DRAW_DISTANCE};
-use fio_app::scene::LightRow;
-use fio_json::Value;
 
-fn fixture() -> Value {
-    let p = fio_diff::workspace_root().join("tests/diff/fixtures/aux_lights/cases.json");
-    fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap()
+#[test]
+fn colours_and_their_bins() {
+    // As bright as it is, by its own strongest part.
+    assert_eq!(light_colour([255.0; 3]), [1.0; 3]);
+    let blue = light_colour([50.0, 100.0, 200.0]);
+    assert!(
+        blue[2] == 1.0 && blue[0] < blue[1] && blue[1] < blue[2],
+        "{blue:?}"
+    );
+    let dim = light_colour([0.4, 6.8, 52.4]);
+    assert!(dim[2] < 1.0 && dim[2] > 0.5, "{dim:?}");
+    assert_eq!(colour_class([0.01; 3]), ColourClass::Dark);
+    assert!(matches!(
+        colour_class([69.0, 68.5, 62.5]),
+        ColourClass::Grey(_)
+    ));
+    let (red, green) = (
+        colour_class([200.0, 10.0, 10.0]),
+        colour_class([10.0, 200.0, 10.0]),
+    );
+    assert!(
+        matches!(red, ColourClass::Hue(..))
+            && matches!(green, ColourClass::Hue(..))
+            && red != green
+    );
 }
 
-fn list(v: &Value) -> &[Value] {
-    v.as_array().unwrap()
-}
-
-fn num(v: &Value) -> f64 {
-    v.as_f64().unwrap()
-}
-
-fn nums<const N: usize>(v: &Value) -> [f64; N] {
-    std::array::from_fn(|i| num(&list(v)[i]))
-}
-
-/// A row as Python has it: position, colour, intensity, radius, size,
-/// volume, offset.
-fn flat(v: &Value) -> Vec<f64> {
-    list(v)
-        .iter()
-        .flat_map(|v| match v {
-            Value::Array(a) => a.iter().map(num).collect(),
-            v => vec![num(v)],
-        })
-        .collect()
-}
-
-fn ours((r, size): &(LightRow, f32)) -> Vec<f64> {
-    let r = r.map(f64::from);
-    let volume = r[15] > 0.0;
-    let offset = [0, 1, 2].map(|k| if volume { r[k] - r[8 + k] } else { 0.0 });
-    let mut out = vec![
-        r[0],
-        r[1],
-        r[2],
-        r[4],
-        r[5],
-        r[6],
-        r[3],
-        r[7],
-        f64::from(*size),
-    ];
-    out.extend(&r[12..]);
-    out.extend(offset);
-    out
-}
-
-/// The same lights in any order; `colour`: how far a colour may be off.
-fn compare(got: &[(LightRow, f32)], want: &[Value], colour: f64, at: &str) {
-    assert_eq!(got.len(), want.len(), "{at}");
-    let mut left: Vec<Vec<f64>> = want.iter().map(flat).collect();
-    for g in got {
-        let g = ours(g);
-        let near = |w: &Vec<f64>| {
-            g.iter().zip(w).enumerate().all(|(i, (a, b))| {
-                let most = if (3..6).contains(&i) {
-                    colour
-                } else {
-                    1e-3 + b.abs() * 1e-5
-                };
-                (a - b).abs() <= most
-            })
-        };
-        let i = left
-            .iter()
-            .position(near)
-            .unwrap_or_else(|| panic!("{at}: {g:?} not in {left:#?}"));
-        left.swap_remove(i);
+fn screen(x: f64, mean: [f64; 3]) -> Screen {
+    let (width, height) = (40.0, 30.0);
+    Screen {
+        centre: [x, 60.0, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        right: [1.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0],
+        width,
+        height,
+        intensity: 1.0,
+        radius: auto_radius(width * height),
+        shows: Shows::Still(mean),
     }
 }
 
 #[test]
-fn colours_and_their_bins_as_pythons() {
-    for c in list(fixture().get("colours").unwrap()) {
-        let c = list(c);
-        let mean = nums::<3>(&c[0]);
-        let (got, want) = (light_colour(mean), nums::<3>(&c[1]));
-        assert!((0..3).all(|k| (got[k] - want[k]).abs() < 1e-9), "{c:?}");
-        let bin = list(&c[2]);
-        let n = |i: usize| bin[i].as_i64().unwrap();
-        let want = match bin[0].as_str().unwrap() {
-            "dark" => ColourClass::Dark,
-            "grey" => ColourClass::Grey(n(1)),
-            _ => ColourClass::Hue(n(1), n(2)),
-        };
-        assert_eq!(colour_class(mean), want, "{c:?}");
-    }
+fn screens_side_by_side_share_a_light() {
+    let (green, red) = ([70.0, 190.0, 65.0], [220.0, 40.0, 30.0]);
+    let lights = |s: &[Screen]| -> Vec<_> { group(s).iter().map(|g| shape(s, g, 0.0)).collect() };
+    let one = lights(&[screen(0.0, green)]);
+    assert_eq!(one.len(), 1);
+    // In front of it, in its colour.
+    let row = one[0].0;
+    assert!(
+        row[2] > 0.0 && row[5] > row[4] && row[5] > row[6],
+        "{row:?}"
+    );
+    // A row of them is one, between them, and a wider one.
+    let two = lights(&[screen(0.0, green), screen(44.0, green)]);
+    assert_eq!(two.len(), 1);
+    assert!(
+        (two[0].0[0] - 22.0).abs() < 1.0 && two[0].0[7] > row[7],
+        "{two:?}"
+    );
+    // Not of another colour, and not across the room.
+    assert_eq!(lights(&[screen(0.0, green), screen(44.0, red)]).len(), 2);
+    assert_eq!(lights(&[screen(0.0, green), screen(900.0, green)]).len(), 2);
 }
 
-#[test]
-fn screens_share_lights_as_pythons() {
-    for (i, case) in list(fixture().get("groups").unwrap()).iter().enumerate() {
-        let case = list(case);
-        let screens: Vec<Screen> = list(&case[0])
-            .iter()
-            .map(|s| {
-                let s = list(s);
-                let a = num(&s[1]).to_radians();
-                let (width, height, setting) = (num(&s[2]), num(&s[3]), num(&s[5]));
-                Screen {
-                    centre: nums(&s[0]),
-                    normal: [a.sin(), 0.0, a.cos()],
-                    right: [a.cos(), 0.0, -a.sin()],
-                    up: [0.0, 1.0, 0.0],
-                    width,
-                    height,
-                    intensity: num(&s[4]),
-                    radius: if setting > 0.0 {
-                        setting
-                    } else {
-                        auto_radius(width * height)
-                    },
-                    shows: Shows::Still(nums(&s[6])),
-                }
-            })
-            .collect();
-        let got: Vec<_> = group(&screens)
-            .iter()
-            .map(|g| shape(&screens, g, 0.0))
-            .collect();
-        compare(&got, list(&case[1]), 1e-5, &format!("case {i}"));
-    }
-}
+/// Brushes of a glow, a tint, a strength and a radius; put out, hidden and of
+/// no strength; and one lit by its moving pictures.
+const MAP: &str = r#"{"version": 5, "things": [], "brushes": [
+    {"id": "b0", "pos": [0, 40, 0], "size": [64, 16, 24], "emissive": true, "shader": "Glow", "tint": [255, 40, 0]},
+    {"id": "b1", "pos": [200, 40, 0], "size": [64, 16, 24], "emissive": true, "shader": "Glow", "colour": [0.2, 0.4, 0.9], "emissive_intensity": 2.5, "emissive_radius": 90},
+    {"id": "b2", "pos": [400, 40, 0], "size": [64, 16, 24], "emissive": true, "shader": "Glow", "glow_off": true},
+    {"id": "b3", "pos": [600, 40, 0], "size": [64, 16, 24], "emissive": true, "shader": "Glow", "emissive_intensity": 0},
+    {"id": "b4", "pos": [800, 40, 0], "size": [64, 16, 24], "emissive": true, "is_water": true, "water_tint": [0.1, 0.9, 0.5]},
+    {"id": "b5", "pos": [1000, 40, 0], "size": [64, 16, 24], "emissive": true, "shader": "Glow", "hidden": true},
+    {"id": "b6", "pos": [1200, 40, 0], "size": [64, 16, 24], "shader": "Glow"},
+    {"id": "b7", "pos": [1800, 40, 0], "size": [64, 16, 24], "emissive": true, "emissive_intensity": 3, "emissive_radius": 100,
+     "textures": {"north": "effects/fire01.gif"}}]}"#;
 
-/// Shipped maps' lights as the editor shows them. The bakes are Rust's own
-/// (its text is not Pillow's to the pixel), so a screen's colour may differ a
-/// little.
 #[test]
-fn shipped_maps_are_lit_as_pythons() {
-    let doc = fixture();
+fn a_maps_glowing_brushes_light_it() {
     let root = fio_sim::assets::default_project_root();
     // Measure at once.
     fio_app::clock::set_scripted(0.0);
-    for (name, want) in doc.get("maps").unwrap().as_object().unwrap().iter() {
-        let map = if &**name == "made" {
-            doc.get("made").unwrap().clone()
-        } else {
-            fio_json::parse_bytes(
-                &fio_format::pack_maps::read(&fio_diff::map_file(
-                    &root.join(format!("maps/{}.json", &**name)),
-                ))
-                .unwrap(),
-            )
-            .unwrap()
-        };
-        let mut world = fio_editor::Editor::load_doc(
-            &map,
-            fio_editor::default_registry(None),
-            fio_entities::EntityContext::deterministic(),
-            || "2026-01-01T00:00:00".into(),
-        )
-        .unwrap()
-        .world;
-        let mut screens = GuiScreens::new(&root);
-        let mut lights = AuxLights::new();
-        screens.sync(&mut world, None, [0.0; 3], GUI_DRAW_DISTANCE, 0.0);
+    let mut world = fio_app::mapview::load_doc(&fio_json::parse(MAP).unwrap()).unwrap();
+    let mut screens = GuiScreens::new(&root);
+    let mut lights = AuxLights::new();
+    let mut sync = |lights: &mut AuxLights, eye: f64, now: f64| {
+        screens.sync(&mut world, None, [eye; 3], GUI_DRAW_DISTANCE, now);
         lights.sync(
             &root,
             &mut world,
@@ -175,29 +102,34 @@ fn shipped_maps_are_lit_as_pythons() {
             screens.emitters_version,
             0.0,
         );
-        let version = lights.version;
-        let want = list(want);
-        let brushes = list(&want[0]).len();
-        let got: Vec<_> = lights
-            .rows
-            .iter()
-            .copied()
-            .zip(lights.sizes.iter().copied())
-            .collect();
-        println!("{} {} {}", &**name, brushes, got.len());
-        assert_eq!(got.len(), brushes + list(&want[1]).len(), "{}", &**name);
-        compare(&got[..brushes], list(&want[0]), 1e-5, name);
-        compare(&got[brushes..], list(&want[1]), 0.15, name);
-        // Nothing changed: nothing to pack again.
-        screens.sync(&mut world, None, [50.0; 3], GUI_DRAW_DISTANCE, 0.1);
-        lights.sync(
-            &root,
-            &mut world,
-            None,
-            &screens.emitters,
-            screens.emitters_version,
-            0.0,
-        );
-        assert_eq!(lights.version, version, "{}", &**name);
+    };
+    sync(&mut lights, 0.0, 0.0);
+    // Where, colour, strength and radius.
+    let got: Vec<([f32; 3], [f32; 3], f32, f32)> = lights
+        .rows
+        .iter()
+        .map(|r| ([r[0], r[1], r[2]], [r[4], r[5], r[6]], r[3], r[7]))
+        .collect();
+    for want in [
+        ([0.0, 40.0, 0.0], [1.0, 40.0 / 255.0, 0.0], 1.0, 256.0),
+        ([200.0, 40.0, 0.0], [0.2, 0.4, 0.9], 2.5, 90.0),
+        // Water, at its surface.
+        ([800.0, 48.0, 0.0], [0.1, 0.9, 0.5], 1.0, 256.0),
+    ] {
+        assert!(got.contains(&want), "{want:?} in {got:?}");
     }
+    assert!(
+        !got.iter()
+            .any(|r| [400.0, 600.0, 1000.0, 1200.0].contains(&r.0[0])),
+        "{got:?}"
+    );
+    let fire = got
+        .iter()
+        .find(|r| r.0[0] > 1700.0)
+        .expect("the picture lights");
+    assert!(fire.1[0] > fire.1[1] && fire.1[1] > fire.1[2], "{fire:?}");
+    // Nothing changed: nothing to pack again.
+    let version = lights.version;
+    sync(&mut lights, 50.0, 0.1);
+    assert_eq!(lights.version, version);
 }

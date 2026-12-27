@@ -1,12 +1,12 @@
-//! The Terrain Editor's edits against Python's own
-//! (`diff/python/emit_terrain_edit_fixtures.py`): the record after every
-//! control, the sculpt after every dab, the paint after every stamp.
+//! The Terrain Editor's edits: what each control does to a terrain's record,
+//! the sculpt after dabs, the paint of stamps, and sides that are pulled.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fio_diff::workspace_root;
+use fio_diff::check_digests;
 use fio_json::{Map, Value};
+use fio_sim::sha256::Sha256;
 use fio_sim::terrain::edit::{self, GrassEdit};
 use fio_sim::terrain::paint::Paint;
 use fio_sim::terrain::sculpt::{self, Cells, Tool};
@@ -16,109 +16,115 @@ use fio_sim::terrain::Terrain;
 /// `Terrain.sculpt_grid_resolution` of a new terrain.
 const SCULPT_RESOLUTION: f64 = 4.0;
 
-fn fixture() -> Value {
-    let path = workspace_root().join("tests/diff/fixtures/terrain/edit.json");
-    fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap()
-}
-
-fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
-    v.get(key).and_then(Value::as_array).unwrap()
-}
-
-fn f(v: &Value) -> f64 {
-    v.as_f64().unwrap()
-}
-
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key).and_then(Value::as_str).unwrap()
-}
-
-fn rgb(v: &Value) -> [f64; 3] {
-    let a = v.as_array().unwrap();
-    [f(&a[0]), f(&a[1]), f(&a[2])]
-}
-
-/// The first place two values differ (`200` and `200.0` are one number).
-fn differ(at: &str, a: &Value, b: &Value) -> Option<String> {
-    match (a, b) {
-        (Value::Object(x), Value::Object(y)) => {
-            let (kx, ky): (Vec<_>, Vec<_>) = (
-                x.iter().map(|e| e.0.as_str().to_string()).collect(),
-                y.iter().map(|e| e.0.as_str().to_string()).collect(),
-            );
-            if kx != ky {
-                return Some(format!("{at}: keys {kx:?} != {ky:?}"));
-            }
-            x.iter()
-                .find_map(|(k, v)| differ(&format!("{at}.{}", k.as_str()), v, y.get(k.as_str())?))
-        }
-        (Value::Array(x), Value::Array(y)) => {
-            if x.len() != y.len() {
-                return Some(format!("{at}: {} != {} items", x.len(), y.len()));
-            }
-            (x.iter().zip(y).enumerate())
-                .find_map(|(i, (p, q))| differ(&format!("{at}[{i}]"), p, q))
-        }
-        _ => {
-            let same = match (a.as_f64(), b.as_f64()) {
-                (Some(p), Some(q)) => p == q,
-                _ => a == b,
-            };
-            (!same).then(|| format!("{at}: {a:?} != {b:?}"))
-        }
-    }
-}
-
 const ID: &str = "0123456789abcdef0123456789abcdef";
 
-#[test]
-fn every_control_leaves_the_record_python_does() {
-    let doc = fixture();
-    let mut rec = edit::new_terrain(ID);
-    for (i, e) in list(&doc, "edits").iter().enumerate() {
-        let op = text(e, "op");
-        let args = list(e, "args");
-        match op {
-            "biome" => edit::set_biome(&mut rec, args[0].as_str().unwrap()),
-            "look" => edit::apply_look(&mut rec, args[0].as_str().unwrap()),
-            "palette_color" => {
-                edit::set_palette_color(&mut rec, args[0].as_i64().unwrap() as usize, rgb(&args[1]))
-            }
-            "resize_palette" => edit::resize_palette(&mut rec, args[0].as_i64().unwrap() as usize),
-            "mesh_scale" => edit::set_mesh_scale(&mut rec, f(&args[0])),
-            "biome_value" => {
-                edit::set_biome_value(&mut rec, args[0].as_str().unwrap(), args[1].clone())
-            }
-            "appearance" => {
-                let m = args[0].as_object().unwrap();
-                let options = m.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
-                edit::set_appearance(&mut rec, options);
-            }
-            "grass" => {
-                for (k, v) in args[0].as_object().unwrap().iter() {
-                    let auto = v.as_str().is_some();
-                    edit::set_grass(
-                        &mut rec,
-                        match k.as_str() {
-                            "density" => GrassEdit::Density(f(v)),
-                            "height" => GrassEdit::Height(f(v)),
-                            "color" => GrassEdit::Color((!auto).then(|| rgb(v))),
-                            "tip_color" => GrassEdit::Tip((!auto).then(|| rgb(v))),
-                            _ => GrassEdit::Range((!auto).then(|| {
-                                let a = v.as_array().unwrap();
-                                [f(&a[0]), f(&a[1])]
-                            })),
-                        },
-                    );
-                }
-            }
-            other => panic!("{other}"),
-        }
-        let want = e.get("record").unwrap();
-        if let Some(d) = differ("", &Value::Object(rec.clone()), want) {
-            panic!("edit {i} ({op} {args:?}): {d}");
-        }
+/// `rec` has these: `{"appearance.preset": "custom", ...}`.
+fn has(what: &str, rec: &Map, wanted: &str) {
+    let wanted = fio_json::parse(wanted).unwrap();
+    for (path, want) in wanted.as_object().unwrap().iter() {
+        let mut keys = path.split('.');
+        let first = rec.get(keys.next().unwrap());
+        let got = keys.fold(first, |v, k| v?.get(k));
+        assert_eq!(got, Some(want), "{what}: {path}");
     }
+}
+
+fn options(text: &str) -> Map {
+    fio_json::parse(text).unwrap().as_object().unwrap().clone()
+}
+
+/// Each control sets what it says and what goes with it, within its limits.
+#[test]
+fn every_control_leaves_a_whole_record() {
+    let mut rec = edit::new_terrain(ID);
+    edit::set_biome(&mut rec, "desert_mesas");
+    let look = |rec: &mut Map, set: &str, wanted: &str| {
+        let set_to = options(set);
+        let list = set_to.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+        edit::set_appearance(rec, list);
+        has(set, rec, wanted);
+    };
+    look(
+        &mut rec,
+        r#"{"layer_blend": 0.12, "layer_heights": [0.6, 0.2, 0.4]}"#,
+        r#"{"appearance.preset": "natural", "appearance.layer_blend": 0.12,
+            "appearance.layer_heights": [0.2, 0.4, 0.6]}"#,
+    );
+    look(
+        &mut rec,
+        r#"{"terrace_mode": "smooth", "terrace_step": 500.0, "strata_layers": 200}"#,
+        r#"{"appearance.preset": "custom", "appearance.terrace_mode": "smooth",
+            "appearance.terrace_step": 200.0, "appearance.strata_layers": 80}"#,
+    );
+    edit::apply_look(&mut rec, "retro_tiles");
+    has(
+        "a look",
+        &rec,
+        r#"{"appearance.preset": "retro_tiles", "appearance.terrace_mode": "sharp",
+            "appearance.palette": "dusty_tiles", "appearance.dither_levels": 12,
+            "appearance.layer_heights": [0.2, 0.4, 0.6], "appearance.strata_layers": 80}"#,
+    );
+    look(
+        &mut rec,
+        r#"{"light_steps": 5}"#,
+        r#"{"appearance.preset": "custom", "appearance.light_steps": 5}"#,
+    );
+
+    // A colour changed makes the palette the terrain's own; it has two at
+    // least, and new ones are of its middle.
+    edit::set_palette_color(&mut rec, 2, [0.1, 1.5, -0.2]);
+    has(
+        "a colour",
+        &rec,
+        r#"{"appearance.palette": "custom", "appearance.custom_palette":
+            [[0.66, 0.5, 0.28], [0.76, 0.6, 0.35], [0.1, 1.0, 0.0], [0.9, 0.77, 0.5],
+             [0.95, 0.84, 0.58]]}"#,
+    );
+    edit::resize_palette(&mut rec, 8);
+    let colours = edit::palette_colors(rec.get("appearance").unwrap().as_object().unwrap());
+    assert_eq!((colours.len(), colours[7]), (8, [0.76, 0.6, 0.35]));
+    edit::resize_palette(&mut rec, 1);
+    has(
+        "two colours",
+        &rec,
+        r#"{"appearance.custom_palette": [[0.66, 0.5, 0.28], [0.76, 0.6, 0.35]]}"#,
+    );
+    edit::apply_look(&mut rec, "voxel_blocks");
+    has(
+        "another look",
+        &rec,
+        r#"{"appearance.palette": "forest_tiles", "appearance.custom_palette": null}"#,
+    );
+
+    edit::set_biome_value(&mut rec, "hills_scale", Value::Float(0.012));
+    has("a value", &rec, r#"{"custom_biome.hills_scale": 0.012}"#);
+    edit::set_grass(&mut rec, GrassEdit::Density(9.0));
+    edit::set_grass(&mut rec, GrassEdit::Height(1000.0));
+    edit::set_grass(&mut rec, GrassEdit::Color(Some([0.2, 0.9, 3.0])));
+    edit::set_grass(&mut rec, GrassEdit::Range(Some([0.8, 0.2])));
+    has(
+        "grass",
+        &rec,
+        r#"{"grass_density": 0.24, "grass_height": 256.0, "grass_color": [0.2, 0.9, 1.0],
+            "grass_color_custom": true, "grass_height_range": [0.2, 0.8]}"#,
+    );
+    // Another biome has its own layers; grass coloured by hand stays so until
+    // it is told to be as the ground.
+    edit::set_biome(&mut rec, "alpine_forest");
+    has(
+        "a biome",
+        &rec,
+        r#"{"biome": "Alpine Forest", "custom_biome.hills_scale": 0.004,
+            "appearance.layer_heights": null, "grass_color": [0.2, 0.9, 1.0]}"#,
+    );
+    edit::set_grass(&mut rec, GrassEdit::Color(None));
+    has(
+        "grass as the ground",
+        &rec,
+        r#"{"grass_color": [0.18, 0.35, 0.15], "grass_color_custom": false}"#,
+    );
+    edit::set_mesh_scale(&mut rec, 4.0);
+    has("scale", &rec, r#"{"chunk_size": 1024.0, "mesh_scale": 4.0}"#);
 }
 
 #[test]
@@ -129,153 +135,145 @@ fn a_saved_look_reads_back_whole() {
         let mut rec = Map::new();
         rec.insert("appearance", Value::Object(look.record.clone()));
         let back = Value::Object(edit::appearance(&rec));
-        let d = differ(&look.key, &back, &Value::Object(look.record.clone()));
-        assert_eq!(d, None);
+        assert_eq!(back, Value::Object(look.record.clone()), "{}", look.key);
     }
 }
 
+/// The last bits of a sculpt and of paint are the same on every system
+/// (`tests/diff/portable_digests.json`).
 #[test]
-fn dabs_sculpt_as_python_and_save_as_it_reads() {
-    let doc = fixture();
-    let s = doc.get("sculpt").unwrap();
+fn sculpt_and_paint_are_what_they_were() {
     let mut cells = Cells::new();
     let mut rec = edit::new_terrain(ID);
-    for (i, d) in list(s, "dabs").iter().enumerate() {
-        let at = list(d, "at");
-        let tool = match text(d, "tool") {
-            "raise" => Tool::Raise,
-            "lower" => Tool::Lower,
-            "smooth" => Tool::Smooth,
-            _ => Tool::Flatten,
-        };
-        let (radius, strength) = (f(d.get("radius").unwrap()), f(d.get("strength").unwrap()));
-        let reached = sculpt::dab(
-            &mut cells,
-            SCULPT_RESOLUTION,
-            tool,
-            [f(&at[0]), f(&at[1])],
-            radius,
-            strength,
-        );
+    for (tool, at, radius, strength) in [
+        (Tool::Raise, [10.0, -7.5], 32.0, 20.0),
+        (Tool::Lower, [-30.0, -7.5], 25.6, 13.0),
+        (Tool::Smooth, [12.0, 0.0], 64.0, 1.0),
+        (Tool::Flatten, [0.0, 0.0], 40.0, 0.9),
+        (Tool::Raise, [-500.0, 480.0], 256.0, 1.0),
+    ] {
+        let reached = sculpt::dab(&mut cells, SCULPT_RESOLUTION, tool, at, radius, strength);
         // Each dab saved by itself: the tiles it reached, no others.
         let touched: BTreeSet<_> = sculpt::tiles_of(reached).collect();
         sculpt::write(&mut rec, &cells, SCULPT_RESOLUTION, &touched);
-        assert_eq!(cells.len() as f64, f(d.get("cells").unwrap()), "dab {i}");
-        for c in list(d, "some") {
-            let c = c.as_array().unwrap();
-            let key = (c[0].as_i64().unwrap(), c[1].as_i64().unwrap());
-            assert_eq!(cells.get(&key), Some(&f(&c[2])), "dab {i} {key:?}");
-        }
     }
-    // What was written reads back as the cells, and as Python's file does.
+    // What was written reads back as the cells.
     let back = Terrain::from_dict(&rec).unwrap();
     assert!(**back.sculpt_cells() == cells);
-    let mut theirs = edit::new_terrain(ID);
-    theirs.insert("sculpt_tiles", s.get("tiles").unwrap().clone());
-    let theirs = Terrain::from_dict(&theirs).unwrap();
-    assert!(**theirs.sculpt_cells() == cells);
-    // Tiles in Python's order.
-    let order =
-        |v: &[Value]| -> Vec<Value> { v.iter().map(|t| t.get("tile").unwrap().clone()).collect() };
-    assert_eq!(
-        order(rec.get("sculpt_tiles").and_then(Value::as_array).unwrap()),
-        order(list(s, "tiles"))
-    );
-}
-
-fn images(doc: &Value) -> Images {
-    list(doc, "images")
-        .iter()
-        .map(|i| {
-            let i = i.as_array().unwrap();
-            let bytes = i[3].as_array().unwrap();
-            let image = Image {
-                w: i[1].as_i64().unwrap() as usize,
-                h: i[2].as_i64().unwrap() as usize,
-                rgba: bytes.iter().map(|b| b.as_i64().unwrap() as u8).collect(),
-            };
-            (i[0].as_str().unwrap().to_string(), Some(Arc::new(image)))
-        })
-        .collect()
-}
-
-/// Python's saved paint, decoded.
-fn theirs(entries: &Value) -> Paint {
-    let mut m = Map::new();
-    m.insert("texture_paint_resolution", Value::Int(256));
-    let entries = entries.as_array().unwrap().iter().map(|e| {
-        let e = e.as_array().unwrap();
-        let mut o = Map::new();
-        o.insert("coord", e[0].clone());
-        o.insert("data", e[1].clone());
-        Value::Object(o)
-    });
-    m.insert("texture_paint", Value::Array(entries.collect()));
-    Paint::from_dict(&m, None)
-}
-
-fn same_paint(what: &str, ours: &Paint, theirs: &Paint) {
-    let keys = |p: &Paint| p.tiles.keys().copied().collect::<BTreeSet<_>>();
-    assert_eq!(keys(ours), keys(theirs), "{what}");
-    for (key, t) in &theirs.tiles {
-        let o = &ours.tiles[key];
-        let off = (o.rgba.iter().zip(&t.rgba)).filter(|(a, b)| a != b).count();
-        let far = (o.rgba.iter().zip(&t.rgba))
-            .map(|(a, b)| a.abs_diff(*b))
-            .max();
-        assert_eq!((off, far), (0, Some(0)), "{what}: tile {key:?}");
+    let mut digest = Sha256::new();
+    let mut sorted: Vec<_> = cells.iter().collect();
+    sorted.sort_by_key(|c| *c.0);
+    for ((x, z), h) in sorted {
+        digest.update(&x.to_le_bytes());
+        digest.update(&z.to_le_bytes());
+        digest.update(&h.to_le_bytes());
     }
+    let sculpted = digest.hexdigest();
+
+    let (mut rec, t, stamps) = stamped();
+    let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
+    assert_eq!(p.merge(&rec, stamps, &images()), 2);
+    p.write(&mut rec);
+    let mut digest = Sha256::new();
+    for ((x, z), tile) in Paint::from_dict(&rec, None).tiles.iter().collect::<std::collections::BTreeMap<_, _>>() {
+        digest.update(&x.to_le_bytes());
+        digest.update(&z.to_le_bytes());
+        digest.update(&tile.rgba);
+    }
+    check_digests(&[
+        ("terrain sculpt".into(), sculpted),
+        ("terrain paint".into(), digest.hexdigest()),
+    ]);
 }
 
-fn stamped(doc: &Value, case: &Value) -> (Map, Terrain, Vec<Stamp>, Images) {
-    let mut rec = edit::new_terrain(ID);
-    edit::set_mesh_scale(&mut rec, f(case.get("chunk_size").unwrap()) / 256.0);
-    let o = list(case, "offset");
-    rec.insert("offset_x", o[0].clone());
-    rec.insert("offset_z", o[1].clone());
-    let t = Terrain::from_dict(&rec).unwrap();
-    let stamps = list(case, "stamps")
-        .iter()
-        .map(|s| Stamp::from_value(s, || unreachable!()).unwrap())
-        .collect();
-    (rec, t, stamps, images(doc))
-}
-
+/// A raised place is highest where the brush is and no wider than it; what
+/// is flattened is at one height.
 #[test]
-fn stamps_paint_what_python_paints() {
-    let doc = fixture();
-    for case in list(&doc, "stamps") {
-        let name = text(case, "name");
-        let (mut rec, t, stamps, images) = stamped(&doc, case);
-        let first = (
-            stamps[0].id.clone(),
-            [stamps[0].x + 7.0, stamps[0].z - 12.5],
-        );
-        for s in stamps {
-            // Each its own edit of the record, as clicks are.
-            let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
-            assert!(p.add(&rec, s, &images), "{name}");
-            p.write(&mut rec);
-        }
-        let ours = Paint::from_dict(&rec, None);
-        same_paint(name, &ours, &theirs(case.get("paint").unwrap()));
-        let mut p = PaintEdit::open(&rec, &t, Some(&ours), &mut || unreachable!());
-        p.place(&rec, &[first], &images);
-        same_paint(name, &p.paint, &theirs(case.get("moved").unwrap()));
-        p.write(&mut rec);
-        // The tiles the view holds are the ones the record is read as.
-        let back = Paint::from_dict(&rec, Some(&p.paint));
-        for (key, t) in &back.tiles {
-            assert!(Arc::ptr_eq(t, &p.paint.tiles[key]), "{name}: {key:?}");
-        }
+fn a_dab_reaches_as_far_as_its_brush() {
+    let mut cells = Cells::new();
+    let mut dab = |tool, radius, strength| {
+        let r = sculpt::dab(&mut cells, SCULPT_RESOLUTION, tool, [0.0, 0.0], radius, strength);
+        let at = |x: i64, z: i64| cells.get(&(x, z)).copied().unwrap_or(0.0);
+        let _ = r;
+        [at(0, 0), at(4, 0), at(7, 0), at(9, 0)]
+    };
+    let up = dab(Tool::Raise, 32.0, 20.0);
+    assert!((up[0] - 20.0).abs() < 1e-9 && up[0] > up[1] && up[1] > up[2] && up[2] > 0.0, "{up:?}");
+    assert_eq!(up[3], 0.0);
+    let down = dab(Tool::Lower, 32.0, 20.0);
+    assert!(down.iter().all(|v| v.abs() < 1e-9), "{down:?}");
+}
+
+/// Two pictures: squares of two colours, and stripes one can see through.
+fn images() -> Images {
+    let image = |w: usize, h: usize, at: &dyn Fn(usize, usize) -> [u8; 4]| {
+        let rgba = (0..w * h).flat_map(|i| at(i % w, i / w)).collect();
+        Some(Arc::new(Image { w, h, rgba }))
+    };
+    let squares = image(64, 64, &|x, y| match (x / 8 + y / 8) % 2 {
+        0 => [200, 40, (x * 4) as u8, 255],
+        _ => [20, 160, (y * 4) as u8, 255],
+    });
+    let stripes = image(48, 20, &|x, _| [250, 240, 90, if x % 6 < 3 { 255 } else { 60 }]);
+    [("a.png".to_string(), squares), ("b.png".to_string(), stripes)].into_iter().collect()
+}
+
+fn same_paint(what: &str, a: &Paint, b: &Paint) {
+    let keys = |p: &Paint| p.tiles.keys().copied().collect::<BTreeSet<_>>();
+    assert_eq!(keys(a), keys(b), "{what}");
+    for (key, tile) in &b.tiles {
+        assert!(a.tiles[key].rgba == tile.rgba, "{what}: tile {key:?}");
     }
+}
+
+/// A terrain, and two stamps for it that lie over each other.
+fn stamped() -> (Map, Terrain, Vec<Stamp>) {
+    let rec = edit::new_terrain(ID);
+    let t = Terrain::from_dict(&rec).unwrap();
+    let stamps = [
+        r#"{"id": "00000000000000000000000000000000", "texture": "a.png", "x": 30.0, "z": 20.0,
+            "radius": 24.0, "angle": 0.0, "feather": 0.5, "opacity": 0.6, "tiled": true}"#,
+        r#"{"id": "00000000000000000000000000000001", "texture": "b.png", "x": 40.0, "z": 28.0,
+            "radius": 20.0, "angle": 0.4, "feather": 0.25, "opacity": 0.8, "tiled": false}"#,
+    ];
+    let stamps = stamps.map(|s| Stamp::from_value(&fio_json::parse(s).unwrap(), || unreachable!()).unwrap());
+    (rec, t, stamps.to_vec())
+}
+
+/// Stamps put down one by one are those put down at once, and one that is
+/// moved leaves nothing where it was.
+#[test]
+fn a_stamp_is_moved_with_all_it_painted() {
+    let images = images();
+    let (mut rec, t, stamps) = stamped();
+    for s in &stamps {
+        let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
+        assert!(p.add(&rec, s.clone(), &images));
+        p.write(&mut rec);
+    }
+    let one_by_one = Paint::from_dict(&rec, None);
+    assert!(!one_by_one.tiles.is_empty());
+    let place = [stamps[0].x + 7.0, stamps[0].z - 12.5];
+    let mut p = PaintEdit::open(&rec, &t, Some(&one_by_one), &mut || unreachable!());
+    p.place(&rec, &[(stamps[0].id.clone(), place)], &images);
+    p.write(&mut rec);
+    // The tiles the view holds are the ones the record is read as.
+    let back = Paint::from_dict(&rec, Some(&p.paint));
+    for (key, t) in &back.tiles {
+        assert!(Arc::ptr_eq(t, &p.paint.tiles[key]), "{key:?}");
+    }
+    let (mut fresh, t, mut there) = stamped();
+    [there[0].x, there[0].z] = place;
+    let mut q = PaintEdit::open(&fresh, &t, None, &mut || unreachable!());
+    assert_eq!(q.merge(&fresh, there, &images), 2);
+    q.write(&mut fresh);
+    same_paint("moved", &back, &Paint::from_dict(&fresh, None));
 }
 
 #[test]
 fn paint_from_before_the_stamps_stays_under_them() {
-    let doc = fixture();
-    let case = &list(&doc, "stamps")[2];
-    let (mut rec, t, stamps, images) = stamped(&doc, case);
+    let images = images();
+    let (mut rec, t, stamps) = stamped();
     // A map whose paint no stamp made.
     let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
     assert!(p.add(&rec, stamps[0].clone(), &images));
@@ -295,21 +293,16 @@ fn paint_from_before_the_stamps_stays_under_them() {
     p.remove(&rec, &[stamps[1].id.clone()], &images);
     p.write(&mut rec);
     same_paint("uncovered", &Paint::from_dict(&rec, None), &plain);
-    assert_eq!(
-        differ("", &Value::Object(rec), &Value::Object(before)),
-        None
-    );
+    assert!(rec == before);
 }
 
 #[test]
 fn painting_is_the_same_on_any_number_of_cores() {
-    let doc = fixture();
-    let case = &list(&doc, "stamps")[2];
     let run = |n: usize| {
         fio_par::with_threads(n, || {
-            let (mut rec, t, stamps, images) = stamped(&doc, case);
+            let (mut rec, t, stamps) = stamped();
             let mut p = PaintEdit::open(&rec, &t, None, &mut || unreachable!());
-            assert_eq!(p.merge(&rec, stamps, &images), 2);
+            assert_eq!(p.merge(&rec, stamps, &images()), 2);
             p.write(&mut rec);
             let mut cells = Cells::new();
             let r = sculpt::dab(&mut cells, 4.0, Tool::Raise, [3.0, 5.0], 256.0, 20.0);
@@ -320,69 +313,90 @@ fn painting_is_the_same_on_any_number_of_cores() {
     assert!(run(1) == run(4));
 }
 
+/// A terrain fitted to a box has as many whole chunks as cover it, in its
+/// middle, and one moved near another's edge meets it.
 #[test]
 fn a_terrain_fits_a_box_and_meets_its_neighbour() {
-    let doc = fixture();
-    for (i, c) in list(&doc, "fits").iter().enumerate() {
+    for (lo, hi, size) in [
+        ([0.0, 0.0, 0.0], [700.0, 64.0, 300.0], [768.0, 256.0]),
+        ([-900.5, -32.0, 10.0], [-380.0, 200.0, 700.0], [512.0, 768.0]),
+        ([0.0, 16.0, 0.0], [8.0, 24.0, 8.0], [256.0, 256.0]),
+        ([0.0, 0.0, 0.0], [384.0, 64.0, 640.0], [512.0, 512.0]),
+    ] {
         let mut rec = edit::new_terrain(ID);
-        let (lo, hi) = (c.get("lo").unwrap(), c.get("hi").unwrap());
-        let size = edit::fit_to_box(&mut rec, rgb(lo), rgb(hi)).unwrap();
-        let want = list(c, "size");
-        assert_eq!(size, [f(&want[0]), f(&want[1])], "fit {i}");
-        let d = differ("", &Value::Object(rec), c.get("record").unwrap());
-        assert_eq!(d, None, "fit {i}");
+        assert_eq!(edit::fit_to_box(&mut rec, lo, hi), Some(size), "{lo:?} {hi:?}");
+        let [x0, x1, z0, z1] = Terrain::from_dict(&rec).unwrap().rect();
+        assert_eq!([x1 - x0, z1 - z0], size);
+        for (middle, k) in [((x0 + x1) / 2.0, 0), ((z0 + z1) / 2.0, 2)] {
+            assert!((middle - (lo[k] + hi[k]) / 2.0).abs() <= 0.5, "{lo:?} {hi:?}");
+        }
     }
     let fixed = Terrain::from_dict(&edit::new_terrain(ID)).unwrap();
-    for c in list(&doc, "snaps") {
-        let o = list(c, "offset");
+    for (offset, by) in [
+        ([1290.0, 0.0], [-10.0, 0.0]),
+        ([1250.0, 25.0], [30.0, -25.0]),
+        ([1330.0, 0.0], [0.0, 0.0]),
+        ([-1300.0, -31.0], [20.0, 31.0]),
+    ] {
         let mut rec = edit::new_terrain(ID);
-        rec.insert("offset_x", o[0].clone());
-        rec.insert("offset_z", o[1].clone());
-        let by = edit::snap_offset(
-            &Terrain::from_dict(&rec).unwrap(),
-            std::slice::from_ref(&fixed),
-        );
-        let want = list(c, "by");
-        assert_eq!(by, [f(&want[0]), f(&want[1])], "{o:?}");
+        rec.insert("offset_x", Value::Float(offset[0]));
+        rec.insert("offset_z", Value::Float(offset[1]));
+        let moving = Terrain::from_dict(&rec).unwrap();
+        let snapped = edit::snap_offset(&moving, std::slice::from_ref(&fixed));
+        assert_eq!(snapped, by, "{offset:?}");
     }
 }
 
-/// The 2D views' handles: whole chunks on a side, the sculpt carried out
-/// over what grows, heights scaled and raised.
+/// Three chunks by two, sculpted across the edge it is pulled at.
+fn hilly() -> Map {
+    let mut rec = edit::new_terrain(ID);
+    edit::set_bounds(&mut rec, [-1, 1, -1, 0]);
+    let mut cells = Cells::new();
+    let edge = Terrain::from_dict(&rec).unwrap().rect()[1];
+    let r = sculpt::dab(&mut cells, 4.0, Tool::Raise, [edge - 40.0, 0.0], 96.0, 20.0);
+    sculpt::write(&mut rec, &cells, 4.0, &sculpt::tiles_of(r).collect());
+    rec
+}
+
+/// Whole chunks on a side, the sculpt cut off with what goes; heights scaled
+/// about a floor, and raised.
 #[test]
-fn a_resized_terrain_is_the_one_python_resizes() {
-    let doc = fixture();
-    let steps = list(&doc, "resizes");
-    let mut rec = steps[0].get("record").unwrap().as_object().unwrap().clone();
-    for (i, s) in steps[1..].iter().enumerate() {
-        let a: Vec<f64> = list(s, "args").iter().map(f).collect();
-        let did = match text(s, "op") {
-            "chunks" => edit::resize_chunks(&mut rec, std::array::from_fn(|k| a[k] as i64)),
-            "scale" => edit::scale_heights(&mut rec, a[0], a[1]),
-            _ => edit::raise_heights(&mut rec, a[0]),
-        };
-        assert_eq!(Some(did), s.get("did").and_then(Value::as_bool), "step {i}");
-        let t = Terrain::from_dict(&rec).unwrap();
-        let cells = t.sculpt_cells();
-        assert_eq!(cells.len() as f64, f(s.get("cells").unwrap()), "step {i}");
-        for c in list(s, "some") {
-            let c = c.as_array().unwrap();
-            let key = (c[0].as_i64().unwrap(), c[1].as_i64().unwrap());
-            assert_eq!(cells.get(&key), Some(&f(&c[2])), "step {i} {key:?}");
-        }
-        let mut plain = rec.clone();
-        plain.remove("sculpt_tiles");
-        let d = differ("", &Value::Object(plain), s.get("record").unwrap());
-        assert_eq!(d, None, "step {i}");
-    }
+fn a_terrain_is_resized_by_its_sides() {
+    let mut rec = hilly();
+    let bounds = |rec: &Map| {
+        let of = |k: &str| rec.get(k).and_then(Value::as_i64).unwrap();
+        [of("min_chunk_x"), of("max_chunk_x"), of("min_chunk_z"), of("max_chunk_z")]
+    };
+    let rect = |rec: &Map| Terrain::from_dict(rec).unwrap().rect();
+    let before = rect(&rec);
+    assert!(edit::resize_chunks(&mut rec, [0, 2, 0, 1]));
+    let chunk = 256.0;
+    let [x0, x1, z0, z1] = before;
+    assert_eq!(rect(&rec), [x0, x1 + 2.0 * chunk, z0, z1 + chunk]);
+    assert!(!edit::resize_chunks(&mut rec, [0; 4]), "by nothing");
+    let sculpted = |rec: &Map| Terrain::from_dict(rec).unwrap().sculpt_cells().len();
+    assert!(sculpted(&rec) > 100);
+    // Never less than one chunk; the hill is gone with its side.
+    assert!(edit::resize_chunks(&mut rec, [0, -9, 0, 0]));
+    let b = bounds(&rec);
+    assert_eq!(b[0], b[1]);
+    assert_eq!(sculpted(&rec), 0);
+
+    let mut rec = hilly();
+    let height = |rec: &Map| Terrain::from_dict(rec).unwrap().height_scalar(100.0, -40.0);
+    let was = height(&rec);
+    assert!(edit::raise_heights(&mut rec, 24.0));
+    assert!((height(&rec) - was - 24.0).abs() < 1e-3);
+    assert!(edit::scale_heights(&mut rec, 0.5, 10.0));
+    let (now, want) = (height(&rec), 10.0 + (was + 24.0 - 10.0) * 0.5);
+    assert!((now - want).abs() < 0.1, "{now} for {want}");
 }
 
 /// A drag over and back leaves the ground as it was, and an edge stops at
 /// a neighbour's.
 #[test]
 fn a_terrains_edge_stops_at_its_neighbours() {
-    let doc = fixture();
-    let one = list(&doc, "resizes")[0].get("record").unwrap().as_object().unwrap().clone();
+    let one = hilly();
     let own = Terrain::from_dict(&one).unwrap();
     let mut two = edit::new_terrain("b");
     edit::set_bounds(&mut two, [0, 0, -1, 0]);

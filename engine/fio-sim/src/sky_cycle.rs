@@ -1354,9 +1354,6 @@ pub fn py_g(x: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! Ports of `tests/engine/test_sky_cycle.py`; exact parity with the
-    //! Python runtime is `fio-diff/tests/sky_cycle.rs` and
-    //! `tests/sky_cycle_maths.rs`.
     use super::*;
 
     const DAY: &str = "assets/backgrounds/city_day_panorama.webp";
@@ -1468,6 +1465,92 @@ mod tests {
             0.5,
         );
         assert_eq!((colour, intensity), ([132.5, 110.0, 90.0], 3.0));
+    }
+
+    /// The place in a cycle as a stage and back, and when a stage begins.
+    #[test]
+    fn a_stage_has_its_time_and_a_time_its_stage() {
+        let c = cycle(r#""ease": "linear","#);
+        assert_eq!((transitions(&c), duration(&c)), (2, 200.0));
+        for (clock, stage) in [
+            (0.0, 0.0),
+            (50.0, 0.5),
+            (100.0, 1.0),
+            (150.0, 1.5),
+            (200.0, 2.0),
+        ] {
+            assert_eq!(stage_of(&c, clock), stage);
+            assert_eq!(clock_at_stage(&c, stage), clock);
+        }
+        assert_eq!((stage_of(&c, 999.0), clock_at_stage(&c, 7.0)), (2.0, 200.0));
+        let c = cycle(r#""loop": true, "ease": "linear","#);
+        assert_eq!((transitions(&c), duration(&c)), (3, 300.0));
+        assert_eq!((stage_of(&c, 450.0), clock_at_stage(&c, 4.5)), (4.5, 450.0));
+        assert_eq!(position(&c, 250.0), (2, 0, 0.5));
+        // The night has no sky of its own: the one before it stays.
+        assert_eq!(keyframe_skies(&c, "map.webp"), [DAY, DUSK, DUSK]);
+    }
+
+    /// What the editor says of a cycle that is wrong, word for word.
+    #[test]
+    fn what_is_wrong_with_a_cycle_is_said() {
+        assert!(problems(&value("")).is_empty());
+        let said = |text: &str| problems_text(text);
+        assert_eq!(
+            said(
+                r#"{"ease": "fast", "keyframes": [3, {"hd": {"exposure": 1, "hd_bloom": 2}},
+                {"classic": {"tint": "red"}, "lights": [{"match": "A"}, {"match": "A", "intensity": 1}]}]}"#
+            ),
+            [
+                "Keyframe 1 is not an object.",
+                "Keyframe 2: \"exposure\" is not an hd_* property.",
+                "Keyframe 3: \"classic\" is {\"tint\": [r, g, b], \"strength\": 0..1}.",
+                "Keyframe 3: a light entry needs a \"match\" and a colour or an intensity.",
+                "\"ease\" is \"smooth\" or \"linear\".",
+            ]
+        );
+        assert_eq!(
+            said(r#"{"keyframes": []}"#),
+            ["\"keyframes\" must be a list of at least one keyframe."]
+        );
+        assert_eq!(
+            said("[1, 2]"),
+            ["The cycle is an object with a \"keyframes\" list."]
+        );
+        assert!(said("{")[0].starts_with("Not JSON: "));
+        // And such a one does not run.
+        for text in [
+            "",
+            "{not json",
+            r#"{"keyframes": []}"#,
+            r#"{"keyframes": [1, "x"]}"#,
+        ] {
+            assert!(parse(Some(&Value::Str(text.into()))).is_none(), "{text}");
+        }
+        assert!(parse(None).is_none());
+    }
+
+    #[test]
+    fn a_pattern_names_lights() {
+        for (pattern, yes, no) in [
+            ("*", &["", "Sun_1"][..], &[][..]),
+            ("Sun_*", &["Sun_1", "Sun_"], &["sun_1", "A Sun_1"]),
+            ("Lamp?", &["Lamp1", "LampX"], &["Lamp", "Lamp12"]),
+            ("Lamp[0-9]", &["Lamp1"], &["LampX"]),
+            ("[!S]*", &["Lamp"], &["Sun_1", ""]),
+            (
+                "Rooms/Conf_*_0",
+                &["Rooms/Conf_Fill_0"],
+                &["Rooms/Conf_Fill_1"],
+            ),
+            ("a*b*c", &["aXbYc", "abc"], &["acb"]),
+            // A bracket that never closes is itself.
+            ("a[", &["a["], &["a"]),
+        ] {
+            let p = Pattern::new(pattern);
+            assert!(yes.iter().all(|n| p.matches(n)), "{pattern} {yes:?}");
+            assert!(!no.iter().any(|n| p.matches(n)), "{pattern} {no:?}");
+        }
     }
 
     #[test]

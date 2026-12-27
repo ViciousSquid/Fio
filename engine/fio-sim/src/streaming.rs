@@ -450,9 +450,6 @@ pub struct Cells {
     thing_epoch: Option<u64>,
     /// The cutscene's own, passed over then.
     unfiled: Vec<Handle>,
-    /// A light volume is filed in the one cell of its middle, as Python
-    /// files it: for what Python recorded ([`resident_rows`]).
-    volumes_as_points: bool,
 }
 
 /// Where the players are, in order.
@@ -539,7 +536,6 @@ impl Cells {
             player_cells: Vec::new(),
             thing_epoch: None,
             unfiled: Vec::new(),
-            volumes_as_points: false,
         }
     }
 
@@ -575,9 +571,7 @@ impl Cells {
     pub fn index_world(&mut self, world: &World, solver: &dyn Solver, persistent_types: &[&str]) {
         fio_prof::scope!("cell index");
         let (activation, deactivation) = (self.activation_radius, self.deactivation_radius);
-        let as_points = self.volumes_as_points;
         *self = Cells::new(activation, deactivation);
-        self.volumes_as_points = as_points;
         let cs = self.cell_size;
         // Each row on its own, on every core; then filed in row order.
         let ranges = fio_par::map(&world.brushes.records, INDEX_PARALLEL_MIN, |rec| {
@@ -587,7 +581,7 @@ impl Cells {
             self.file_brush(world.brushes.handle(r), range);
         }
         let filed = fio_par::map_range(world.things.len(), INDEX_PARALLEL_MIN, |r| {
-            Self::filing_of(world, r, persistent_types, cs, as_points)
+            Self::filing_of(world, r, persistent_types, cs)
         });
         for (r, filed) in filed.into_iter().enumerate() {
             self.file(world, r, filed);
@@ -670,20 +664,14 @@ impl Cells {
     }
 
     /// The thing at `r`'s filing, and a light's radius.
-    fn filing_of(
-        world: &World,
-        r: usize,
-        persistent_types: &[&str],
-        cs: f64,
-        volumes_as_points: bool,
-    ) -> (Filing, f64) {
+    fn filing_of(world: &World, r: usize, persistent_types: &[&str], cs: f64) -> (Filing, f64) {
         let props = &world.things.props[r];
         let kind = type_of(world, r);
         if props.get("bw_persistent").is_some_and(Value::truthy)
             || persistent_types.iter().any(|t| is_type(kind, t))
         {
             (Filing::Persistent, 0.0)
-        } else if is_type(kind, "light") || !volumes_as_points && is_type(kind, LIGHT_VOLUME) {
+        } else if is_type(kind, "light") || is_type(kind, LIGHT_VOLUME) {
             // A light volume is filed as a light is (Rust only: Python files
             // it in the one cell of its middle, so a hall its box lights went
             // dark while the hall was still live and in view).
@@ -710,9 +698,7 @@ impl Cells {
         if self.thing_handle(slot) != Some(world.things.handle(row)) {
             return false;
         }
-        let as_points = self.volumes_as_points;
-        let (filing, radius) =
-            Self::filing_of(world, row, &PERSISTENT_TYPES, self.cell_size, as_points);
+        let (filing, radius) = Self::filing_of(world, row, &PERSISTENT_TYPES, self.cell_size);
         let pos = world.things.pos[row];
         let cell = cell_of_point(pos.x, pos.z, self.cell_size);
         self.filing[slot as usize] == filing
@@ -842,7 +828,7 @@ impl Cells {
                 self.unfiled.push(h);
                 continue;
             }
-            let filed = Self::filing_of(world, r, persistent_types, cs, self.volumes_as_points);
+            let filed = Self::filing_of(world, r, persistent_types, cs);
             self.file(world, r, filed);
             registered.push(slot);
             delta.changed = true;
@@ -1454,8 +1440,6 @@ pub fn resident_rows(world: &World, solver: &dyn Solver) -> Option<(Vec<usize>, 
     // `resolve_start_record(level)`'s place, else `[0, 150, 400]`.
     let position = crate::session::pick_start(world).map_or([0.0, 150.0, 400.0], |s| s.pos);
     let mut cells = Cells::new(config.activation_radius, config.deactivation_radius);
-    // (What Python's editor held, which the fixtures are of.)
-    cells.volumes_as_points = true;
     let mut persistent: Vec<&str> = PERSISTENT_TYPES.to_vec();
     persistent.extend(["playerstart", SWITCH_TYPE, LEGACY_SWITCH_TYPE]);
     cells.index_world(world, solver, &persistent);

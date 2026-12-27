@@ -2810,9 +2810,8 @@ fn main() {
                 camera = Some(n);
             }
             // Debug Tables' Export (`fio-debug-tables-v1`). Without
-            // `--frames`: headless, after `--play-ticks N` ticks of
-            // `tools/trace_play.py`'s input (0: Edit), as
-            // `diff/python/export_debug_tables.py` drives Python.
+            // `--frames`: headless, after `--play-ticks N` ticks of the
+            // tests' walk (`TickInput::trace_play`; 0: Edit).
             "--debug-tables-export" => {
                 dt_export = Some(PathBuf::from(
                     args.next().expect("--debug-tables-export needs a path"),

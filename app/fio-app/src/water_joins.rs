@@ -382,14 +382,8 @@ pub fn nearest_probe(centre: [f64; 3], probes: &[Probe]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fio_json::Value;
 
-    fn floats(v: &Value) -> Vec<f64> {
-        let a = v.as_array().expect("a list");
-        a.iter().map(|v| v.as_f64().expect("a number")).collect()
-    }
-
-    /// What `find_joins` gives of [`contacts`]: per side the partner of
+    /// Of [`contacts`], per side the partner of
     /// the longest stretch (the first of equals), in the unit box.
     fn find_joins(boxes: &[WaterBox]) -> Vec<[Option<(usize, f64, f64)>; 4]> {
         let mut out = vec![[None; 4]; boxes.len()];
@@ -406,67 +400,26 @@ mod tests {
         out
     }
 
-    /// `diff/python/emit_water_fixtures.py`: scattered boxes, their joins,
-    /// bodies and the probes the bodies reflect.
+    /// Which side of which box meets which, and along how much of it.
     #[test]
-    fn finds_what_python_finds() {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/diff/fixtures/water/joins.json");
-        let f = fio_json::parse(&std::fs::read_to_string(p).unwrap()).unwrap();
-        let mut met = 0;
-        for case in f.as_array().unwrap() {
-            let get = |k: &str| case.get(k).and_then(Value::as_array).expect(k);
-            let boxes: Vec<WaterBox> = get("boxes")
-                .iter()
-                .map(|b| {
-                    let b = floats(b);
-                    WaterBox {
-                        centre: [b[0], b[1], b[2]],
-                        half: [b[3], b[4], b[5]],
-                        boxy: b[6] != 0.0,
-                    }
-                })
-                .collect();
-            let joins = find_joins(&boxes);
-            for (i, want) in get("joins").iter().enumerate() {
-                for (s, want) in want.as_array().unwrap().iter().enumerate() {
-                    let want = floats(want);
-                    match joins[i][s] {
-                        None => assert_eq!(want[0], -1.0, "{i} {s}"),
-                        Some((partner, lo, hi)) => {
-                            met += 1;
-                            assert_eq!(partner as f64, want[0], "{i} {s}");
-                            assert!((lo - want[1]).abs() < 1e-12 && (hi - want[2]).abs() < 1e-12);
-                        }
-                    }
-                }
-            }
-            let probes: Vec<Probe> = get("probes")
-                .iter()
-                .map(|p| {
-                    let p = floats(p);
-                    Probe {
-                        pos: [p[0], p[1], p[2]],
-                        radius: p[3],
-                    }
-                })
-                .collect();
-            let pairs = joins.iter().enumerate().flat_map(|(a, s)| {
-                s.iter().flatten().map(move |j| (a, j.0))
-            });
-            let found = bodies(&boxes, pairs);
-            let want = get("bodies");
-            assert_eq!(found.len(), want.len());
-            for (body, want) in found.iter().zip(want) {
-                let of = |k: &str| floats(want.get(k).expect(k));
-                assert_eq!(body.brushes, of("brushes").iter().map(|v| *v as usize).collect::<Vec<_>>());
-                assert_eq!((body.lo.to_vec(), body.hi.to_vec()), (of("lo"), of("hi")));
-                let probe = want.get("probe").and_then(Value::as_f64).unwrap();
-                let got = body_probe(body.lo, body.hi, &probes).map_or(-1.0, |i| i as f64);
-                assert_eq!(got, probe);
-            }
-        }
-        assert!(met > 50, "the scatter makes joins");
+    fn boxes_that_touch_are_joined() {
+        let y = [-100.0, 0.0];
+        let boxes = [
+            at([0.0, 100.0], [0.0, 100.0], y),
+            // Half as long, against the first's far x side.
+            at([100.0, 200.0], [0.0, 50.0], y),
+            at([500.0, 600.0], [0.0, 100.0], y),
+            // Beside the first, a pool lower down.
+            at([-100.0, 0.0], [0.0, 100.0], [-100.0, -60.0]),
+        ];
+        let joins = find_joins(&boxes);
+        let met: Vec<_> = joins[0].iter().flatten().collect();
+        assert_eq!(met, [&(1, -0.5, 0.0)]);
+        let met: Vec<_> = joins[1].iter().flatten().collect();
+        assert_eq!(met, [&(0, -0.5, 0.5)]);
+        assert!(joins[2..].iter().flatten().all(Option::is_none));
+        let found = bodies(&boxes, contacts(&boxes).iter().map(|c| (c.a, c.b)));
+        assert_eq!(found[0].brushes, [0, 1]);
     }
 
     fn at(x: [f64; 2], z: [f64; 2], y: [f64; 2]) -> WaterBox {

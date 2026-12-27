@@ -263,3 +263,86 @@ pub fn image_rect(placement: &str, size: f64, image: [u32; 2], view: [u32; 2]) -
     }
     [x.min(vw - w).max(0), y.min(vh - h).max(0), w, h]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(text: &str) -> Map {
+        let v = fio_json::parse(text).unwrap();
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn an_image_keeps_its_proportions_and_stays_in_the_view() {
+        let view = [1280, 720];
+        // The whole view as far as its shape allows, in the middle.
+        let full = |image| image_rect("fullscreen", 0.5, image, view);
+        assert_eq!(full([640, 480]), [160, 0, 960, 720]);
+        assert_eq!(full([1001, 3]), [0, 358, 1280, 4]);
+        // Half as high as the view, a margin of a 25th of it from the edge.
+        let at = |placement| image_rect(placement, 0.5, [640, 480], view);
+        assert_eq!(at("center"), [400, 180, 480, 360]);
+        assert_eq!(at("top_left"), [29, 29, 480, 360]);
+        assert_eq!(at("bottom_right"), [771, 331, 480, 360]);
+        assert_eq!(at("bottom"), [400, 331, 480, 360]);
+        // One too wide is as wide as the view, and no margin pushes it out.
+        let wide = image_rect("left", 1.0, [4000, 100], view);
+        assert_eq!(wide, [0, 344, 1280, 32]);
+        assert_eq!(
+            image_rect("top", 0.5, [0, 0], [0, 0]),
+            [0, 0, 1, 1],
+            "nothing in nothing"
+        );
+    }
+
+    #[test]
+    fn it_fades_in_and_out() {
+        let e = ImageEvent::of(&event(
+            r#"{"time": 2, "duration": 4, "fade_in": 1, "fade_out": 2}"#,
+        ));
+        for (elapsed, shows) in [
+            (1.9, 0.0),
+            (2.0, 0.0),
+            (2.5, 0.5),
+            (3.5, 1.0),
+            (5.0, 0.5),
+            (6.0, 0.0),
+        ] {
+            assert_eq!(e.opacity(elapsed), shows, "at {elapsed}");
+        }
+    }
+
+    #[test]
+    fn only_an_image_of_the_assets_is_shown() {
+        let root = std::env::temp_dir();
+        let read = |text: &str| image_event(&event(text), &root, &mut |p| p == "assets/a/b.png");
+        for path in [
+            "",
+            "assets/none.png",
+            "assets/a/b.txt",
+            "maps/a.png",
+            "assets/../a.png",
+            "/assets/a/b.png",
+            "C:/a.png",
+            "http://a/b.png",
+            "//there/assets/a/b.png",
+        ] {
+            assert!(
+                read(&format!(r#"{{"image": "{path}"}}"#)).is_err(),
+                "{path}"
+            );
+        }
+        assert!(read(r#"{"image": 3}"#).is_err());
+        // What is odd is put right: fades longer than it lasts, a place there
+        // is not, a size beyond the view.
+        let e = read(
+            r#"{"image": " assets\\a/./b.png ", "time": -1, "duration": 2,
+                "fade_in": 3, "fade_out": 1, "placement": "Middle", "size": 9}"#,
+        );
+        let e = ImageEvent::of(&e.unwrap());
+        assert_eq!((e.image.as_str(), e.time), ("assets/a/b.png", 0.0));
+        assert_eq!((e.duration, e.fade_in, e.fade_out), (2.0, 1.5, 0.5));
+        assert_eq!((e.placement.as_str(), e.size), ("center", 1.0));
+    }
+}

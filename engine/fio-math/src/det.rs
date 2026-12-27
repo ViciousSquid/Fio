@@ -7,7 +7,7 @@
 //! Windows, and these round differently in the last bit for a fraction of
 //! arguments (glibc even picks its code by CPU). One differing bit in a
 //! physics step grows, tick by tick, into a different game: replays,
-//! savegames and the parity tests would differ by machine.
+//! savegames and the tests' recordings would differ by machine.
 //!
 //! These functions are **correctly rounded**: each returns the `f64` (or
 //! `f32`) nearest the exact mathematical value, so there is only one right
@@ -17,12 +17,6 @@
 //! give the same bits. This module's tests check values against 200-bit
 //! references on the machine that runs them, and
 //! `fio-diff/tests/portable.rs` whole Play sessions on each CI OS.
-//!
-//! The Python reference runs on glibc, whose results are not always
-//! correctly rounded (`sin` about 0.15% of arguments in the last bit,
-//! `log10` 3%, `log1p` 7%, `tanh` 11%, measured on glibc 2.39). Where they
-//! differ, these functions give the correct value and Python's glibc the
-//! other one.
 //!
 //! What is already portable and needs no wrapper: `+ - * /`, `sqrt`,
 //! `mul_add`, `abs`, `floor`, `ceil`, `round`, `trunc`, `%`, `min`, `max`,
@@ -36,11 +30,6 @@
 //! `fio-math/tests/portable_calls.rs` refuses the platform methods in the
 //! simulation crates; `fio-diff/tests/portable.rs` checks whole Play
 //! sessions give the same digests on every OS (CI runs it on each).
-//!
-//! Python parity: the fixtures carry glibc's rounding, so the parity tests
-//! that depend on it run with the `platform-libm` feature on Linux
-//! (`--features fio-diff/platform-libm`), where `det` calls the platform's
-//! libm as Python did. A game built with that feature is not portable.
 
 /// The float types the functions take: `f64` and `f32`.
 pub trait Float: Copy + private::Sealed {
@@ -90,7 +79,6 @@ mod private {
     impl Sealed for f32 {}
 }
 
-#[cfg(not(feature = "platform-libm"))]
 macro_rules! float_impl {
     ($t:ty, $sin:ident, $cos:ident, $tan:ident, $asin:ident, $acos:ident, $atan:ident,
      $atan2:ident, $exp:ident, $ln:ident, $log2:ident, $log10:ident, $ln1p:ident,
@@ -173,85 +161,14 @@ macro_rules! float_impl {
     };
 }
 
-#[cfg(not(feature = "platform-libm"))]
 float_impl!(
     f64, f_sin, f_cos, f_tan, f_asin, f_acos, f_atan, f_atan2, f_exp, f_log, f_log2, f_log10,
     f_log1p, f_pow, f_hypot, f_tanh, f_cbrt
 );
-#[cfg(not(feature = "platform-libm"))]
 float_impl!(
     f32, f_sinf, f_cosf, f_tanf, f_asinf, f_acosf, f_atanf, f_atan2f, f_expf, f_logf, f_log2f,
     f_log10f, f_log1pf, f_powf, f_hypotf, f_tanhf, f_cbrtf
 );
-
-/// The platform's libm (the `platform-libm` feature, for experiments).
-#[cfg(feature = "platform-libm")]
-macro_rules! float_impl {
-    ($t:ty) => {
-        #[allow(clippy::disallowed_methods)]
-        impl Float for $t {
-            fn sin_(self) -> Self {
-                self.sin()
-            }
-            fn cos_(self) -> Self {
-                self.cos()
-            }
-            fn tan_(self) -> Self {
-                self.tan()
-            }
-            fn asin_(self) -> Self {
-                self.asin()
-            }
-            fn acos_(self) -> Self {
-                self.acos()
-            }
-            fn atan_(self) -> Self {
-                self.atan()
-            }
-            fn atan2_(self, x: Self) -> Self {
-                self.atan2(x)
-            }
-            fn exp_(self) -> Self {
-                self.exp()
-            }
-            fn ln_(self) -> Self {
-                self.ln()
-            }
-            fn log2_(self) -> Self {
-                self.log2()
-            }
-            fn log10_(self) -> Self {
-                self.log10()
-            }
-            fn ln_1p_(self) -> Self {
-                self.ln_1p()
-            }
-            fn powf_(self, e: Self) -> Self {
-                self.powf(e)
-            }
-            fn hypot_(self, o: Self) -> Self {
-                self.hypot(o)
-            }
-            fn tanh_(self) -> Self {
-                self.tanh()
-            }
-            fn cbrt_(self) -> Self {
-                self.cbrt()
-            }
-            const ONE: Self = 1.0;
-            fn mul_(self, o: Self) -> Self {
-                self * o
-            }
-            fn div_(self, o: Self) -> Self {
-                self / o
-            }
-        }
-    };
-}
-#[cfg(feature = "platform-libm")]
-float_impl!(f64);
-#[cfg(feature = "platform-libm")]
-float_impl!(f32);
 
 /// `x.sin()`, correctly rounded.
 #[inline]
@@ -375,7 +292,6 @@ mod tests {
     /// glibc 2.39 rounds the other way (its value in the last column), so
     /// this also shows the platform libm is not the one called.
     #[test]
-    #[cfg(not(feature = "platform-libm"))]
     fn correctly_rounded_where_glibc_is_not() {
         let b = f64::from_bits;
         #[rustfmt::skip]

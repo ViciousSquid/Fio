@@ -1832,9 +1832,7 @@ fn segment_crosses_aperture(r: &PortalRow, prev: P3, cur: P3) -> Option<P3> {
 mod tests {
     //! Ports of `tests/engine/test_portal_transform.py` and the group cases
     //! of `tests/editor/test_portal_links.py`, with the runtime's own
-    //! crossing, auto-open and fade checks. The player's transit itself is
-    //! held against the Python oracle tick by tick in
-    //! `fio-diff/tests/portal_transit.rs`.
+    //! crossing, auto-open and fade checks.
     use super::*;
 
     fn close(a: P3, b: P3, tol: f64) -> bool {

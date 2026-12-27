@@ -57,7 +57,7 @@ fn scene(name: &str, triggers: usize, monsters: usize) -> Value {
         let bytes = fio_format::pack_maps::read(map.expect("the office map")).unwrap();
         return fio_json::parse_bytes(&bytes).unwrap();
     }
-    let map = workspace_root().join("tests/diff/fixtures/maps/BigWorld_streaming_test.json");
+    let map = workspace_root().join("tests/diff/maps/BigWorld_streaming_test.json");
     let mut doc = fio_json::parse_bytes(&std::fs::read(map).unwrap()).unwrap();
     let at = |i: usize, n: usize| {
         let cols = (n as f64).sqrt().ceil() as usize;

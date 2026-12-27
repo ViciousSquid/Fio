@@ -1,48 +1,47 @@
-//! The scan for missing files at map load and Play start against
-//! `engine/missing_scan.py` (`diff/python/emit_missing_scan_fixtures.py`):
-//! the same files of the same kinds, wanted by the same things.
+//! The scan for missing files at map load and Play start: which files, of
+//! which kind, and what wants them.
 
 use fio_app::asset_index::AssetIndex;
 use fio_app::missing::MissingFiles;
 use fio_app::missing_scan::wants;
-use fio_json::Value;
 use fio_world::World;
 
+/// A map that wants a file of every kind that is not there, and some that
+/// are, or that no scan should look for (outside the assets, another host).
 #[test]
-fn the_scan_finds_what_pythons_does() {
-    let root = fio_sim::assets::default_project_root();
-    let read = |p: &str| fio_json::parse_bytes(&std::fs::read(root.join(p)).unwrap()).unwrap();
-    let fixture = read("tests/diff/fixtures/missing_scan.json");
-    let index = AssetIndex::scan(&root);
-    for (name, expected) in fixture
-        .get("maps")
-        .and_then(Value::as_object)
-        .unwrap()
-        .iter()
-    {
-        let world = match name.as_str() {
-            "made" => World::from_level(fixture.get("made").unwrap()).unwrap(),
-            map => fio_app::mapview::load_doc(&read(map)).unwrap(),
-        };
-        let mut list = MissingFiles::default();
-        for (path, kind, by) in wants(&world).look(&index, None, &Default::default()) {
-            list.report(&path, Some(kind), &by);
-        }
-        let text = |s: &str| Value::Str(s.to_string());
-        let mut found: Vec<Value> = (list.list().iter())
-            .map(|m| {
-                Value::Array(vec![
-                    text(&m.kind),
-                    text(&m.path),
-                    Value::Array(m.wanted_by.iter().map(|w| text(w)).collect()),
-                ])
-            })
-            .collect();
-        let mut expected = expected.as_array().unwrap().clone();
-        found.sort_by_key(|v| format!("{v:?}"));
-        expected.sort_by_key(|v| format!("{v:?}"));
-        assert_eq!(found, expected, "{name}");
+fn the_scan_finds_every_kind_of_missing_file() {
+    let doc = fio_json::parse(include_str!("maps/missing_files.json")).unwrap();
+    let world = World::from_level(&doc).unwrap();
+    let index = AssetIndex::scan(&fio_sim::assets::default_project_root());
+    let mut list = MissingFiles::default();
+    for (path, kind, by) in wants(&world).look(&index, None, &Default::default()) {
+        list.report(&path, Some(kind), &by);
     }
+    let mut found: Vec<String> = list.list().iter().map(|m| format!("{}: {} for {}", m.kind, m.path, m.wanted_by.join(", "))).collect();
+    found.sort();
+    let want = [
+        "HUD sprite: assets/sprites/zap_hud.png for item custom1 (Zap)",
+        "cutscene: cutscenes/none.json for logic_camera 'film'",
+        "decal image: assets/textures/decals/no_sign.png for decal 'sign'",
+        "effect texture: assets/effects/none.gif for effect 'gif'",
+        "light cookie: assets/cookies/none.png for light 'lamp'",
+        "map: maps/nowhere.json for levelchanger 'exit'",
+        "model: assets/models/nope.obj for prop 'crate'",
+        "model: assets/models/nope_too.glb for prop 'bare'",
+        "music: assets/music/nothing.ogg for speaker 'band'",
+        "sky image: assets/backgrounds/no_day.webp for playerstart 'spawn'",
+        "sky image: assets/backgrounds/none.webp for playerstart 'spawn'",
+        "sound: assets/sounds/nothing.wav for speaker 'horn'",
+        "sound: assets/sounds/whoosh_none.wav for portal 'door'",
+        "sprite: assets/sprites/monsters/lost.png for monster 'odd'",
+        "sprite: assets/sprites/none.png for prop 'flat'",
+        "sprite: assets/sprites/zap.png for item custom1 (Zap)",
+        "texture: assets/textures/gone/a.jpg for brush wall (north, south), brush 901af83f (north)",
+        "texture: assets/textures/gone/b.jpg for brush 901af83f (west)",
+        "texture: assets/textures/gone/colours.png for light 'follow'",
+        "texture: assets/textures/no_paint.png for prop 'painted'",
+    ];
+    assert_eq!(found, want);
 }
 
 #[test]

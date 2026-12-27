@@ -49,7 +49,7 @@ pub fn dot(a: DVec3, b: DVec3) -> f64 {
 /// through OpenBLAS `ddot` on an FMA machine: the scalar tail loop
 /// `dot += x[i] * y[i]`, contracted to one fused multiply-add per term.
 /// Measured against the oracle's NumPy (scipy-openblas 0.3.34, x86-64 with
-/// FMA; `diff/python/blas_dot_model.py`): exact on every sample.
+/// FMA): exact on every sample.
 #[inline]
 pub fn dot_ddot(a: DVec3, b: DVec3) -> f64 {
     a.z.mul_add(b.z, a.y.mul_add(b.y, a.x * b.x))
@@ -303,7 +303,7 @@ pub fn mat_vec_gemv(r: &[[f64; 3]; 3], v: DVec3) -> DVec3 {
 mod blas_dot_tests {
     use super::*;
 
-    /// Values NumPy gives on the oracle machine (`diff/python/blas_dot_model.py`):
+    /// Values NumPy gives on the oracle machine:
     /// `V @ n` for a two-row `V`, and `V[0] @ n`, which differ in the last bit.
     #[test]
     fn dot_forms_match_numpy() {

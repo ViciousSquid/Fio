@@ -1,0 +1,22 @@
+    the player: (-115.1 50.0 0.0) looking 2 0
+96: EastZone.OnPlayerEnter()
+    the player: (157.1 65.8 0.0) looking 2 -2
+    the player: (462.0 102.6 0.0) looking 2 -2
+    the player: (462.0 211.5 7.0) looking 1 -2
+    the player: (457.7 287.6 20.9) looking 1 -2
+350: EastZone.OnGravityChanged(up)
+    the player: (462.0 287.6 20.9) looking 1 -2
+    the player: (462.0 462.0 20.3) looking 2 -0
+    the player: (465.0 462.0 -156.8) looking 2 -0
+500: EastZone.OnGravityChanged(down)
+    the player: (465.1 421.9 -159.8) looking 2 0
+560: EastZone.OnGravityChanged(west)
+    the player: (399.0 28.2 -159.8) looking 2 2
+640: EastZone.OnGravityChanged(north)
+658: EastZone.OnPlayerLeave()
+    the player: (-196.3 52.9 -109.8) looking 2 0
+680: EastZone.OnGravityChanged(north)
+    the player: (-399.4 50.0 -63.7) looking 2 0
+740: EastZone.OnGravityChanged(north)
+    the player: (-486.9 50.0 -56.5) looking 2 0
+800: EastZone.OnDisabled()

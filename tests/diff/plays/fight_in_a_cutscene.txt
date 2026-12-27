@@ -1,0 +1,21 @@
+    the player: (0.0 50.0 -300.0) looking 5 0
+    Red [1]: (-113.8 96.0 325.9)
+    Blue [2]: (113.8 96.0 394.1)
+    Bystander [5]: (811.7 96.0 882.3)
+89: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 295.0; Blue's health: 285.0; Fly's health: 295.0
+    Red [1]: (-39.1 96.0 348.3)
+    Blue [2]: (39.1 96.0 371.7)
+    Bystander [5]: (723.5 96.0 864.7)
+179: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 290.0; Blue's health: 270.0; Fly's health: 290.0
+    Bystander [5]: (635.2 96.0 847.0)
+    Bystander [5]: (547.0 96.0 829.4)
+269: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 285.0; Blue's health: 255.0; Fly's health: 285.0
+    Bystander [5]: (458.7 96.0 811.7)
+359: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 280.0; Blue's health: 240.0; Fly's health: 280.0
+    Bystander [5]: (399.9 96.0 800.0)
+449: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 275.0; Blue's health: 225.0; Fly's health: 275.0
+539: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 270.0; Blue's health: 210.0; Fly's health: 270.0
+629: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 265.0; Blue's health: 195.0; Fly's health: 265.0
+719: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 260.0; Blue's health: 180.0; Fly's health: 260.0
+809: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 255.0; Blue's health: 165.0; Fly's health: 255.0
+899: Blue.OnDamaged(20000000-0000-4000-8000-000000000003); Red.OnAttack(); Red.OnDamaged(20000000-0000-4000-8000-000000000004); Blue.OnAttack(); Fly.OnDamaged(20000000-0000-4000-8000-000000000007); Bystander.OnAttack(); sound shoot.wav of Red at 0.60; sound shoot.wav of Blue at 0.60; sound shoot.wav of Bystander at 0.60; Red's health: 250.0; Blue's health: 150.0; Fly's health: 250.0

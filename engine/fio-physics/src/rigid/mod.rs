@@ -251,10 +251,9 @@ pub fn extent(kind: u8, half: [f64; 3], rotation: &Mat3, n: [f64; 3]) -> f64 {
 mod tests {
     use super::*;
 
-    /// Values printed by `diff/python/debug_soma.py maps/_SHOWCASE.json`
-    /// (`rows.orientation` of the bodies turned 104, 90 and 200 degrees).
+    /// Bodies turned 104, 90 and 200 degrees.
     #[test]
-    fn quat_from_rotation_matches_python() {
+    fn a_turn_becomes_the_same_quaternion_everywhere() {
         assert_eq!(
             quat_from_rotation([0.0, 104.0, 0.0]),
             [0.6156614753256583, 0.0, 0.788010753606722, 0.0]

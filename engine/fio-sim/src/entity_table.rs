@@ -26,8 +26,8 @@
 //! What follows from a row's class and [`SPRITE_INPUTS`] alone is a
 //! [`Look`], held once for all the rows that share it.
 //!
-//! The bytes the Python oracle hashes are made from these rows by the parity
-//! harness (`fio_diff::numpy`), and only there.
+//! The bytes of a digest are made from these rows by the tests
+//! (`fio_diff::columns`), and only there.
 //!
 //! ## How it follows Python
 //!

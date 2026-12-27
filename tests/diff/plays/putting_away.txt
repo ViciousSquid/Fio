@@ -1,0 +1,82 @@
+1: hud: "Tidied: 0/4   Tidied: 0/2"
+18: book1.OnRest(); book2.OnRest(); book3.OnRest(); cup.OnRest(); drum.OnRest()
+38: hud: "[RMB] Pick up"
+    the player: (0.0 50.0 0.0) looking 1 -1
+    book1 [1]: (48.0 10.0 57.0)
+    book2 [2]: (75.0 10.0 0.0)
+    book3 [3]: (48.0 10.0 -57.0)
+    cup [4]: (-48.0 10.0 57.0)
+    drum [5]: (-75.0 10.0 0.0)
+96: book1.OnCarried(); hud: "[RMB] Put away (bin)"; held: book1
+100: hud: "[RMB] Drop"
+    the player: (0.0 50.0 0.0) looking 2 0
+    book1 [1]: (58.0 82.9 -23.9)
+126: hud: "[RMB] Put away (shelf)"
+167: book1.OnPutAway(); shelf.OnObjectPlaced(1); all.OnProgress(1/4); books.OnProgress(1/2); hud: "Tidied: 1/4   Tidied: 1/2"; held: nothing
+    the player: (0.0 50.0 0.0) looking 3 0
+    book1 [1]: (-30.0 96.0 -129.0)
+    the player: (0.0 50.0 0.0) looking 2 -1
+249: book2.OnCarried(); held: book2
+    the player: (0.0 50.0 0.0) looking 3 0
+    book2 [2]: (-0.2 84.0 -62.0)
+320: book2.OnDropped(); held: nothing
+358: book2.OnRest()
+    the player: (0.0 50.0 0.0) looking 3 -1
+    book2 [2]: (0.0 10.0 -62.0)
+402: book2.OnCarried(); hud: "[RMB] Put away (shelf)"; held: book2
+    the player: (0.0 50.0 0.0) looking 3 -0
+    book2 [2]: (0.0 87.4 -63.9)
+473: book2.OnPutAway(); shelf.OnObjectPlaced(2); shelf.OnFull(); lamp.OnTurnedOff(); all.OnProgress(2/4); books.OnProgress(2/2); books.OnComplete(); hud: "Tidied: 2/4   Tidied: 2/2  — All done!"; held: nothing
+    the player: (0.0 50.0 0.0) looking 3 0
+    book2 [2]: (0.0 96.0 -129.0)
+    the player: (0.0 50.0 0.0) looking 2 -1
+554: book3.OnCarried(); held: book3
+    the player: (0.0 50.0 0.0) looking 3 0
+    book3 [3]: (0.0 84.0 -62.0)
+625: book3.OnDropped(); held: nothing
+    the player: (0.0 50.0 0.0) looking 3 -1
+    book3 [3]: (0.0 9.6 -62.0)
+664: book3.OnRest()
+706: book3.OnCarried(); held: book3
+    the player: (0.0 50.0 0.0) looking 4 -0
+    book3 [3]: (-39.0 67.2 -48.6)
+749: hud: "[RMB] Put away (bin)"
+777: book3.OnPutAway(); bin.OnObjectPlaced(1); all.OnProgress(3/4); hud: "Tidied: 3/4   Tidied: 2/2  — All done!"; held: nothing
+    the player: (0.0 50.0 0.0) looking 6 -0
+    book3 [3]: (-14.0 80.0 130.0)
+793: all.OnProgress(2/4); hud: "Tidied: 2/4   Tidied: 2/2  — All done!"
+810: book1.OnRest()
+834: hud: "Tidied: 2/4"
+    the player: (0.0 50.0 0.0) looking 7 -0
+    book1 [1]: (48.0 10.0 57.0)
+899: book1.OnCarried(); hud: "[RMB] Put away (bin)"; held: book1
+    the player: (0.0 50.0 0.0) looking 7 -1
+    book1 [1]: (46.1 13.4 54.3)
+903: hud: "Tidied: 2/4"
+929: hud: "[RMB] Put away (shelf)"
+    the player: (0.0 50.0 0.0) looking 9 0
+    book1 [1]: (-0.9 84.0 -62.1)
+970: book1.OnPutAway(); shelf.OnObjectPlaced(2); shelf.OnFull(); lamp.OnTurnedOff(); all.OnProgress(3/4); hud: "Tidied: 3/4"; held: nothing
+    the player: (0.0 50.0 0.0) looking 11 -1
+    book1 [1]: (-30.0 96.0 -129.0)
+1051: cup.OnCarried(); hud: "[RMB] Put away (bin)"; held: cup
+    the player: (0.0 50.0 0.0) looking 13 -0
+    cup [4]: (0.3 79.9 62.0)
+1122: cup.OnPutAway(); bin.OnObjectPlaced(2); all.OnProgress(4/4); all.OnComplete(); hud: "Tidied: 4/4  — All done!"; held: nothing
+1138: hud: ""
+    book1 [1]: (48.0 9.5 57.0)
+    book2 [2]: (75.0 9.5 0.0)
+    cup [4]: (14.0 80.0 130.0)
+1154: book1.OnRest(); book2.OnRest()
+1179: hud: "Tidied: 4/4  — All done!"
+1196: book3.OnRest(); cup.OnRest()
+    book1 [1]: (48.0 10.0 57.0)
+    book2 [2]: (75.0 10.0 0.0)
+    book3 [3]: (48.0 10.0 -57.0)
+    cup [4]: (-48.0 10.0 57.0)
+    the player: (0.0 50.0 0.0) looking 11 -1
+1265: drum.OnCarried(); held: drum
+    the player: (0.0 50.0 0.0) looking 13 -0
+    drum [5]: (0.1 79.2 61.8)
+1336: drum.OnDropped(); held: nothing
+    drum [5]: (0.0 47.5 61.8)

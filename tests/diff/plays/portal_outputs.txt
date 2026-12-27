@@ -1,0 +1,8 @@
+1: In.OnEnabled(); In: open; Out: open
+58: In.OnTeleport(); In.OnPlayerEnter(); the player goes from In to Out; InTheWay is pushed out of the way by (200.0 0.0 0.0)
+    the player: (-891.7 50.0 -300.0) looking 2 0
+    InTheWay [3]: (-873.3 96.0 -300.0)
+89: Out.OnDisabled(); In.OnEnabled()
+    the player: (-869.2 50.0 -300.0) looking 2 0
+    InTheWay [3]: (-844.4 96.0 -300.0)
+200: In.OnEnabled()

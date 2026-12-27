@@ -1,56 +1,39 @@
-//! The Scene Hierarchy's names, orders and search against Python's
-//! (`tests/diff/fixtures/editor_windows/hierarchy.json`, written by
-//! `diff/python/emit_editor_window_fixtures.py`).
+//! The Scene Hierarchy's names, orders and search.
 
 use fio_app::hierarchy::{self, Sort};
-use fio_app::mapview::{load_doc, load_world};
-use fio_json::Value;
+use fio_app::mapview::load_doc;
 use fio_world::{ObjectRef, World};
 
-fn fixture(name: &str) -> Value {
-    let p = fio_diff::workspace_root().join("tests/diff/fixtures/editor_windows").join(name);
-    fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap()
-}
-
-fn map(name: &str) -> World {
-    let maps = fio_diff::workspace_root().join("maps");
-    load_world(maps.join(name).to_str().unwrap()).unwrap()
-}
-
-fn text(v: &Value) -> &str {
-    v.as_str().unwrap()
+fn row(w: &World, o: ObjectRef) -> (char, usize) {
+    match o {
+        ObjectRef::Brush(h) => ('b', w.brushes.row(h).unwrap()),
+        ObjectRef::Thing(h) => ('t', w.things.row(h).unwrap()),
+    }
 }
 
 #[test]
-fn the_hierarchy_lists_sorts_and_finds_as_python() {
-    let broken = fixture("reports.json");
-    for (name, want) in fixture("hierarchy.json").as_object().unwrap().iter() {
-        let w = if name.is_empty() { load_doc(broken.get("broken").unwrap()).unwrap() } else { map(name) };
-        let row = |o: ObjectRef| match o {
-            ObjectRef::Brush(h) => ("b", w.brushes.row(h).unwrap() as i64),
-            ObjectRef::Thing(h) => ("t", w.things.row(h).unwrap() as i64),
-        };
-        let numbers = |v: &Value| v.as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect::<Vec<_>>();
-        for (sort, want) in Sort::ALL.into_iter().zip(want.get("orders").unwrap().as_array().unwrap()) {
-            let rows = hierarchy::build(&w, sort);
-            for (ours, want) in [&rows.brushes, &rows.curves, &rows.things].into_iter().zip(want.as_array().unwrap()) {
-                let ours: Vec<i64> = ours.iter().map(|r| row(r.object).1).collect();
-                assert_eq!(ours, numbers(want), "{name}: {sort:?}");
-            }
-        }
-        for (i, l) in want.get("labels").unwrap().as_array().unwrap().iter().enumerate() {
-            assert_eq!(hierarchy::brush_label(&w.brushes.records[i], i), text(l), "{name}");
-        }
-        for (needle, want) in want.get("search").unwrap().as_object().unwrap().iter() {
-            let (words, whole) = needle.strip_suffix("|word").map_or((&needle[..], false), |n| (n, true));
-            let ours: Vec<(&str, i64)> = hierarchy::find(&w, words, whole).into_iter().map(row).collect();
-            let want: Vec<(&str, i64)> = want
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|p| (text(&p.as_array().unwrap()[0]), p.as_array().unwrap()[1].as_i64().unwrap()))
-                .collect();
-            assert_eq!(ours, want, "{name}: '{needle}'");
-        }
+fn the_hierarchy_names_sorts_and_finds() {
+    let w = load_doc(&fio_json::parse(include_str!("maps/broken.json")).unwrap()).unwrap();
+    let labels: Vec<String> = w.brushes.records.iter().enumerate().map(|(i, r)| hierarchy::brush_label(r, i)).collect();
+    // One without a name says what it is, or its number.
+    assert_eq!(labels, ["Door_Main", "Trig", "Clip_1", "Brush 4", "alpha", "Gravity Volume 6", "Zulu"]);
+    // By the scene (a group's together), by name, by kind.
+    let orders: [([usize; 7], [usize; 11]); 3] = [
+        ([0, 3, 1, 2, 4, 5, 6], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        ([4, 3, 0, 2, 5, 1, 6], [10, 8, 7, 0, 1, 2, 3, 4, 5, 6, 9]),
+        ([4, 2, 0, 3, 5, 1, 6], [10, 0, 1, 2, 7, 3, 4, 5, 6, 8, 9]),
+    ];
+    for (sort, (brushes, things)) in Sort::ALL.into_iter().zip(orders) {
+        let rows = hierarchy::build(&w, sort);
+        let of = |l: &[hierarchy::Row]| l.iter().map(|r| row(&w, r.object).1).collect::<Vec<_>>();
+        assert_eq!((of(&rows.brushes), of(&rows.things)), (brushes.to_vec(), things.to_vec()), "{sort:?}");
+        assert!(rows.curves.is_empty());
     }
+    let find = |text: &str, whole| hierarchy::find(&w, text, whole).into_iter().map(|o| row(&w, o)).collect::<Vec<_>>();
+    assert_eq!(find("lamp", false), [('t', 0), ('t', 1), ('t', 2)]);
+    assert_eq!(find("LAMP", true), []);
+    assert_eq!(find("_1", false), [('b', 2), ('t', 0), ('t', 3)]);
+    // By kind too.
+    assert_eq!(find("trigger", true), [('b', 1)]);
+    assert_eq!(find("monster", false), [('t', 7)]);
 }

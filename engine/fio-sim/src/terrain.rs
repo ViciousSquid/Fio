@@ -1548,8 +1548,6 @@ mod svml {
 
 #[cfg(test)]
 mod tests {
-    //! The values are held against Python bit for bit in
-    //! `tests/terrain_fixtures.rs`; these are the port's own invariants.
     use super::*;
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
@@ -1572,6 +1570,41 @@ mod tests {
         let v = n.noise2d(0.37, 12.81);
         assert!(v.abs() <= 2.0 && v != 0.0);
         assert_eq!(n.fbm(0.37, 12.81, 1, 0.5, 2.0), v);
+    }
+
+    /// The ground of every map lies where its seed and biome put it: were it
+    /// to move, everything built on it would float or be buried.
+    #[test]
+    fn the_ground_stays_where_it_was() {
+        assert_eq!(
+            PerlinNoise::new(0).permutation()[..6],
+            [158, 83, 170, 101, 150, 200]
+        );
+        assert_eq!(
+            PerlinNoise::new(42).permutation()[..6],
+            [228, 6, 79, 206, 117, 185]
+        );
+        for (biome, seed, want) in [
+            ("alpine_forest", 7, 120.955997002),
+            ("coastal_cliffs", 8, 50.563543913),
+            ("dark_cliffs", 9, 200.683586141),
+            ("desert", 10, 56.546588386),
+            ("desert_canyon", 11, 111.397789389),
+            ("desert_mesas", 12, 88.289507506),
+            ("gentle_meadow", 13, 39.937488392),
+            ("grassy_hills", 14, 74.580962203),
+            ("jagged_peaks", 15, 362.846276208),
+            ("low_poly_valley", 16, 125.244827726),
+            ("mountains", 17, 307.906949525),
+            ("rocky_mountains", 18, 174.858193450),
+            ("rolling_highlands", 19, 77.744135354),
+        ] {
+            let t =
+                Terrain::from_dict(&obj(&[("biome", biome.into()), ("seed", Value::Int(seed))]))
+                    .unwrap();
+            let is = t.height_at_safe(123.0, -345.0).unwrap();
+            assert!((is - want).abs() < 1e-6, "{biome}: {is}");
+        }
     }
 
     #[test]

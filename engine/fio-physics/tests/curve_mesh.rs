@@ -1,86 +1,75 @@
-//! Solid curves' collision triangles against Python's
-//! (`engine/patch_geometry.py::collision_triangles`, as
-//! `LogicCollision.build_curve_collision_brushes` files them), bit for bit.
-//!
-//! `tests/diff/fixtures/curves/collision.json` is written by
-//! `diff/python/emit_curve_fixtures.py`: per map, per solid curve in brush
-//! order, the world-space vertices and normal of each triangle.
-
-use std::path::PathBuf;
+//! What a body meets of a solid curve: its own surface, triangle by triangle.
 
 use fio_entities::{EntityContext, EntityEnv, Registry};
 use fio_format::ids::OsUuids;
 use fio_json::Value;
+use fio_math::DVec3;
 use fio_physics::MeshWorld;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn row(v: &Value) -> [u64; 3] {
-    let a = v.as_array().unwrap();
-    [
-        a[0].as_f64().unwrap().to_bits(),
-        a[1].as_f64().unwrap().to_bits(),
-        a[2].as_f64().unwrap().to_bits(),
-    ]
-}
-
 #[test]
-fn curve_collision_triangles_match_python() {
-    let path = root().join("tests/diff/fixtures/curves/collision.json");
-    let fx = fio_json::parse_bytes(&std::fs::read(&path).unwrap()).unwrap();
-    let mut curves = 0;
-    for (map, want) in fx.as_object().unwrap().iter() {
-        let bytes = fio_format::pack_maps::read(&root().join(map.as_str())).unwrap();
-        let doc = fio_json::parse_bytes(&bytes).unwrap();
-        let reg = Registry::core(EntityEnv::default());
-        let mut cx = EntityContext::deterministic();
-        let mut ids = OsUuids;
-        let (world, _) = fio_world::load::load_map(&doc, &reg, &mut cx, &mut ids, || {
-            "1970-01-01T00:00:00".into()
-        })
-        .unwrap();
-        let meshes = MeshWorld::from_curves(&world, 256.0);
-        let want = want.as_array().unwrap();
-        assert_eq!(meshes.proxies.len(), want.len(), "{map}: solid curves");
-        for (proxy, w) in meshes.proxies.iter().zip(want) {
-            let brush = w.get("brush").and_then(Value::as_f64).unwrap() as usize;
-            assert_eq!(
-                world.brushes.row(proxy.source),
-                Some(brush),
-                "{map}: which brush"
-            );
-            let (verts, normals) = (
-                w.get("verts").unwrap().as_array().unwrap(),
-                w.get("normals").unwrap().as_array().unwrap(),
-            );
-            assert_eq!(
-                proxy.triangles.len(),
-                verts.len(),
-                "{map} brush {brush}: triangles"
-            );
-            for (i, (tri, n)) in proxy.triangles.iter().enumerate() {
-                let tv = verts[i].as_array().unwrap();
-                for k in 0..3 {
-                    assert_eq!(
-                        tri[k].map(f64::to_bits),
-                        row(&tv[k]),
-                        "{map} brush {brush} triangle {i} vertex {k}: {:?}",
-                        tri[k]
-                    );
-                }
-                assert_eq!(
-                    n.map(f64::to_bits),
-                    row(&normals[i]),
-                    "{map} brush {brush} triangle {i} normal: {n:?}"
-                );
-            }
-            curves += 1;
-        }
-    }
-    assert!(
-        curves >= 2,
-        "the fixture holds Portal_Test's two solid curves"
+fn a_solid_curve_is_met_where_it_is() {
+    // Two walls of a quarter of a cylinder about (0, 0), one of them solid.
+    let wall = |solid: bool, y: f64| {
+        let points: Vec<Value> = [-64.0, 0.0, 64.0]
+            .iter()
+            .flat_map(|&h| [[100.0, h, 0.0], [100.0, h, 100.0], [0.0, h, 100.0]])
+            .map(|[x, h, z]| Value::vec3([x - 50.0, h, z - 50.0]))
+            .collect();
+        let grid = fio_geometry::patch::Grid {
+            width: 3,
+            height: 3,
+            points: points
+                .iter()
+                .map(|p| {
+                    let a = p.as_array().unwrap();
+                    DVec3::from_array(std::array::from_fn(|k| a[k].as_f64().unwrap()))
+                })
+                .collect(),
+        };
+        let mut b = fio_json::Map::new();
+        b.insert("pos", Value::vec3([50.0, y, 50.0]));
+        let patch = fio_geometry::patch::make_patch(&grid, "wall", solid, None, false, false);
+        b.insert("patch", Value::Object(patch.unwrap()));
+        assert!(fio_geometry::patch::commit(
+            &mut b,
+            None,
+            Some("rock.png".into())
+        ));
+        Value::Object(b)
+    };
+    let mut doc = fio_json::Map::new();
+    doc.insert("version", Value::Int(5));
+    doc.insert("things", Value::Array(Vec::new()));
+    doc.insert(
+        "brushes",
+        Value::Array(vec![wall(false, 0.0), wall(true, 300.0)]),
     );
+    let reg = Registry::core(EntityEnv::default());
+    let mut cx = EntityContext::deterministic();
+    let now = || "1970-01-01T00:00:00".to_string();
+    let (world, _) =
+        fio_world::load::load_map(&Value::Object(doc), &reg, &mut cx, &mut OsUuids, now).unwrap();
+    let meshes = MeshWorld::from_curves(&world, 256.0);
+    assert_eq!(meshes.proxies.len(), 1, "one is no solid");
+    let proxy = &meshes.proxies[0];
+    assert_eq!(world.brushes.row(proxy.source), Some(1));
+    // Curved one way only: a strip of panels, two triangles to each.
+    assert_eq!(proxy.triangles.len(), 2 * 4);
+    let mut area = 0.0;
+    for (tri, n) in &proxy.triangles {
+        let [a, b, c] = tri.map(DVec3::from_array);
+        let n = DVec3::from_array(*n);
+        assert!((n.length() - 1.0).abs() < 1e-9 && n.y.abs() < 1e-9);
+        for p in [a, b, c] {
+            assert!((236.0..=364.0).contains(&p.y), "{p:?}");
+            // A quadratic arc is within a few units of the circle.
+            let r = (p.x * p.x + p.z * p.z).sqrt();
+            assert!((99.0..107.0).contains(&r), "{p:?}: {r}");
+        }
+        assert!((a - b).dot(n).abs() < 1e-6 && (a - c).dot(n).abs() < 1e-6);
+        area += (b - a).cross(c - a).length() * 0.5;
+    }
+    // A quarter of the way round, 128 high.
+    let arc = std::f64::consts::FRAC_PI_2 * 103.0 * 128.0;
+    assert!((area - arc).abs() < 0.03 * arc, "{area} for {arc}");
 }

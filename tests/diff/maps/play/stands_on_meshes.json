@@ -1,0 +1,694 @@
+{
+ "mass_unit": "kg",
+ "brushes": [
+  {
+   "id": "feb071f2-dba2-58c1-81c7-f877c556b583",
+   "name": "floor",
+   "pos": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "b7650be7-ccdc-5671-9ee0-e85eede80bda",
+   "name": "ceiling",
+   "pos": [
+    0.0,
+    272.0,
+    0.0
+   ],
+   "size": [
+    1600.0,
+    32.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "d6d03636-e844-5d13-a0b0-58e26241d0a0",
+   "name": "north_wall",
+   "pos": [
+    0.0,
+    128.0,
+    816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "bd178891-d211-5667-848a-5c396342dd76",
+   "name": "south_wall",
+   "pos": [
+    0.0,
+    128.0,
+    -816.0
+   ],
+   "size": [
+    1600.0,
+    256.0,
+    32.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "674c91a7-2ed0-52db-b513-d16145dfc7d7",
+   "name": "east_wall",
+   "pos": [
+    816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "5dcc782e-2e53-5b31-88ca-706b01ad16f2",
+   "name": "west_wall",
+   "pos": [
+    -816.0,
+    128.0,
+    0.0
+   ],
+   "size": [
+    32.0,
+    256.0,
+    1600.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   }
+  },
+  {
+   "id": "89e3bdad-18f6-5c49-8e81-fc63e43b8636",
+   "name": "lift",
+   "pos": [
+    0.0,
+    16.0,
+    500.0
+   ],
+   "size": [
+    160.0,
+    32.0,
+    160.0
+   ],
+   "textures": {
+    "east": "Dev/512.jpg",
+    "west": "Dev/512.jpg",
+    "top": "Dev/512.jpg",
+    "down": "Dev/512.jpg",
+    "north": "Dev/512.jpg",
+    "south": "Dev/512.jpg"
+   },
+   "is_mover": true,
+   "start_on": true,
+   "speed": 96.0,
+   "distance": 160.0,
+   "direction": [
+    0,
+    1,
+    0
+   ],
+   "io_enabled": true,
+   "brush_group": "g1"
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    40.0,
+    -400.0
+   ],
+   "properties": {
+    "io_enabled": true,
+    "name": "spawn",
+    "id": "bb793384-2468-51e7-a184-916795ee8b0d",
+    "type": "playerstart",
+    "angle": 0.0,
+    "primary": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "render_mode": "model",
+    "model_path": "Coffee_Table.obj",
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "scale": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "io_enabled": true,
+    "name": "table",
+    "id": "57cb257c-22c5-596d-8ef5-9d0e3fde0bfc",
+    "type": "prop",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    -300.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "render_mode": "model",
+    "model_path": "1970s/breakroom/Sofa_Lime_70s.obj",
+    "no_collision": false,
+    "collision_shape": "simple",
+    "io_enabled": true,
+    "name": "sofa",
+    "id": "b4d1d865-a053-57cb-9317-9aacddf7875d",
+    "type": "prop",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    300.0,
+    40.0,
+    0.0
+   ],
+   "properties": {
+    "render_mode": "model",
+    "model_path": "Coffee_Table.obj",
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "scale": [
+     2.0,
+     2.0,
+     2.0
+    ],
+    "rotate_enabled": true,
+    "rotate_autostart": true,
+    "rotate_speed": 30.0,
+    "rotate_axis": "y",
+    "io_enabled": true,
+    "name": "wheel",
+    "id": "321f5621-e13b-5bbf-9d73-6ec5eb1778e9",
+    "type": "prop",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_mode": "continuous",
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotation": [
+     0,
+     0,
+     0
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop",
+   "pos": [
+    0.0,
+    32.0,
+    500.0
+   ],
+   "properties": {
+    "render_mode": "model",
+    "model_path": "Coffee_Table.obj",
+    "no_collision": false,
+    "collision_shape": "mesh",
+    "io_enabled": true,
+    "name": "riding",
+    "id": "23c6ef2e-dc3f-54fc-8ee7-3951b3870379",
+    "type": "prop",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "brush_group": "g1"
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    5.0,
+    160.0,
+    3.0
+   ],
+   "properties": {
+    "physics_enabled": true,
+    "carry_enabled": false,
+    "collect_enabled": false,
+    "no_collision": false,
+    "render_mode": "model",
+    "model_path": "Oil_Drum.obj",
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "io_enabled": true,
+    "name": "on_table",
+    "id": "d93b820b-6ad3-548d-ac38-d72097ea40c1",
+    "type": "prop_physics",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collision_shape": "simple",
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -290.0,
+    160.0,
+    -4.0
+   ],
+   "properties": {
+    "physics_enabled": true,
+    "carry_enabled": false,
+    "collect_enabled": false,
+    "no_collision": false,
+    "render_mode": "model",
+    "model_path": "Oil_Drum.obj",
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "io_enabled": true,
+    "name": "on_sofa",
+    "id": "4732988b-7ed9-5249-9eff-cf07c31d8fd0",
+    "type": "prop_physics",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collision_shape": "simple",
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    320.0,
+    200.0,
+    10.0
+   ],
+   "properties": {
+    "physics_enabled": true,
+    "carry_enabled": false,
+    "collect_enabled": false,
+    "no_collision": false,
+    "render_mode": "model",
+    "model_path": "Oil_Drum.obj",
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "io_enabled": true,
+    "name": "on_wheel",
+    "id": "1d1b22de-f989-5b0d-a1c3-529a2c39f483",
+    "type": "prop_physics",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collision_shape": "simple",
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    4.0,
+    180.0,
+    505.0
+   ],
+   "properties": {
+    "physics_enabled": true,
+    "carry_enabled": false,
+    "collect_enabled": false,
+    "no_collision": false,
+    "render_mode": "model",
+    "model_path": "Oil_Drum.obj",
+    "scale": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "io_enabled": true,
+    "name": "on_riding",
+    "id": "7d9301d9-c473-5e2d-8293-5860e48840d5",
+    "type": "prop_physics",
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collision_shape": "simple",
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  }
+ ]
+}

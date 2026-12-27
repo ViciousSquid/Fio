@@ -1,397 +1,254 @@
-//! The Asset Browser against Python's (`tests/diff/fixtures/asset_browser`,
-//! made by `diff/python/emit_asset_browser_fixtures.py`): what each tab
-//! lists, in what order and shape, the folder panel, the grid's packing,
-//! the small rules, audio lengths, image thumbnail sizes, and the shaded
-//! model thumbnails pixel for pixel.
+//! The Asset Browser: what the tabs list, the grid's packing, the small
+//! rules, audio lengths and the shaded model thumbnails.
 
-use fio_app::asset_browser::{self as ab, Filters, FolderNode, Item, Spec, TabKind};
+use fio_app::asset_browser::{self as ab, Filters, FolderNode, Spec, TabKind};
 use fio_app::asset_index::AssetIndex;
 use fio_app::asset_thumbs;
-use fio_json::Value;
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
-}
-
-fn fixture() -> Value {
-    let p = root().join("tests/diff/fixtures/asset_browser/asset_browser.json");
-    fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap()
-}
-
-fn arr(v: &Value) -> &Vec<Value> {
-    v.as_array().unwrap()
-}
-fn s(v: &Value) -> &str {
-    v.as_str().unwrap()
-}
-/// What came to the assets after the recording.
-fn newer(path: &str) -> bool {
-    let folders = [
-        "assets/textures/1970s",
-        "assets/textures/books",
-        "assets/models/1970s",
-    ];
-    let files = [
-        "assets/models/book.obj",
-        "assets/models/tidy_object.obj",
-        "assets/textures/astroturf.png",
-    ];
-    files.contains(&path)
-        || folders
-            .iter()
-            .any(|f| path == *f || path.starts_with(&format!("{f}/")))
-}
-fn arr_has(want: &[Value], path: &str) -> bool {
-    want.iter()
-        .any(|w| w.get("path").and_then(Value::as_str) == Some(path))
-}
-fn u(v: &Value) -> u32 {
-    v.as_i64().unwrap() as u32
+    fio_sim::assets::default_project_root()
 }
 
 #[test]
-fn pack_tiles_as_python() {
-    let f = fixture();
-    let cases = arr(f.get("pack_tiles").unwrap());
-    assert!(cases.len() > 30);
-    for c in cases {
-        let spans: Vec<(u32, u32)> = arr(c.get("spans").unwrap())
-            .iter()
-            .map(|p| (u(&arr(p)[0]), u(&arr(p)[1])))
-            .collect();
-        let columns = c.get("columns").unwrap().as_i64().unwrap() as usize;
+fn tiles_are_packed_without_overlap() {
+    let spans = [
+        (1, 1),
+        (2, 1),
+        (1, 2),
+        (1, 1),
+        (2, 1),
+        (1, 1),
+        (1, 2),
+        (2, 1),
+        (1, 1),
+    ];
+    for columns in 1..7 {
         let (places, rows) = ab::pack_tiles(&spans, columns);
-        let want: Vec<(usize, usize)> = arr(c.get("places").unwrap())
-            .iter()
-            .map(|p| (u(&arr(p)[0]) as usize, u(&arr(p)[1]) as usize))
-            .collect();
-        assert_eq!(places, want, "{} tiles over {columns}", spans.len());
-        assert_eq!(rows as i64, c.get("rows").unwrap().as_i64().unwrap());
-    }
-}
-
-#[test]
-fn small_rules_as_python() {
-    let f = fixture();
-    for c in arr(f.get("spans").unwrap()) {
-        let c = arr(c);
-        let want = arr(&c[2]);
-        assert_eq!(
-            ab::spans(c[0].as_i64().unwrap(), c[1].as_i64().unwrap()),
-            (u(&want[0]), u(&want[1])),
-            "{c:?}"
-        );
-    }
-    let order = f.get("browser_order").unwrap();
-    let mut names: Vec<String> = arr(order.get("input").unwrap())
-        .iter()
-        .map(|v| s(v).to_string())
-        .collect();
-    names.sort_by_cached_key(|n| ab::browser_order(n));
-    let want: Vec<String> = arr(order.get("sorted").unwrap())
-        .iter()
-        .map(|v| s(v).to_string())
-        .collect();
-    assert_eq!(names, want);
-    for c in arr(f.get("texture_name").unwrap()) {
-        let c = arr(c);
-        assert_eq!(ab::texture_name(s(&c[0])), s(&c[1]));
-    }
-    for c in arr(f.get("format_length").unwrap()) {
-        let c = arr(c);
-        assert_eq!(ab::format_length(c[0].as_f64()), s(&c[1]), "{:?}", c[0]);
-    }
-    for c in arr(f.get("speaker_sound_path").unwrap()) {
-        let c = arr(c);
-        assert_eq!(
-            ab::speaker_sound_path(s(&c[0])).as_deref(),
-            c[1].as_str(),
-            "{:?}",
-            c[0]
-        );
-    }
-    let gameplay: Vec<&str> = arr(f.get("gameplay_sounds").unwrap())
-        .iter()
-        .map(s)
-        .collect();
-    assert_eq!(gameplay, ab::GAMEPLAY_SOUNDS.to_vec());
-    for c in arr(f.get("never_listed").unwrap()) {
-        let c = arr(c);
-        assert_eq!(
-            ab::never_listed(s(&c[0])),
-            c[1] == Value::Bool(true),
-            "{}",
-            s(&c[0])
-        );
-    }
-}
-
-/// The fixture's view entries against a listing; image sizes, slots,
-/// tooltips and thumbnail sizes too.
-fn check_view(index: &AssetIndex, label: &str, items: &[Item], want: &Value) {
-    let want = arr(want);
-    let got: Vec<(&str, &str)> = items
-        .iter()
-        .filter(|i| !newer(&i.path) || arr_has(want, &i.path))
-        .map(|i| (i.name.as_str(), i.path.as_str()))
-        .collect();
-    let exp: Vec<(&str, &str)> = want
-        .iter()
-        .map(|w| (s(w.get("name").unwrap()), s(w.get("path").unwrap())))
-        .collect();
-    assert_eq!(got, exp, "{label}");
-    for w in want {
-        let Some(size) = w.get("size") else { continue };
-        let path = s(w.get("path").unwrap());
-        let (sw, sh) = (u(&arr(size)[0]), u(&arr(size)[1]));
-        assert_eq!(asset_thumbs::read_size(index, path), (sw, sh), "{path}");
-        let span = arr(w.get("span").unwrap());
-        assert_eq!(ab::spans(sw as i64, sh as i64), (u(&span[0]), u(&span[1])));
-        let bytes = index.bytes(path).unwrap();
-        let animated =
-            path.to_lowercase().ends_with(".gif") && asset_thumbs::is_animated_gif(&bytes);
-        assert_eq!(
-            animated,
-            w.get("animated") == Some(&Value::Bool(true)),
-            "{path}"
-        );
-        assert_eq!(
-            ab::texture_info(path, Some((sw, sh)), animated),
-            s(w.get("info").unwrap()),
-            "{path}"
-        );
-        let thumb = arr(w.get("thumb").unwrap());
-        let pic = asset_thumbs::decode_image(index, path, ab::THUMBNAIL_EDGE).unwrap();
-        assert_eq!(
-            (pic.w, pic.h),
-            (u(&thumb[0]), u(&thumb[1])),
-            "{path} thumbnail"
-        );
-    }
-}
-
-fn check_tree(got: &[FolderNode], want: &Value, label: &str) {
-    let want = arr(want);
-    let got: Vec<&FolderNode> = got
-        .iter()
-        .filter(|n| n.pack.is_some() || !newer(&n.path))
-        .collect();
-    let names: Vec<(&str, &str, Option<&str>)> = got
-        .iter()
-        .map(|n| (n.name.as_str(), n.path.as_str(), n.pack.as_deref()))
-        .collect();
-    let exp: Vec<(&str, &str, Option<&str>)> = want
-        .iter()
-        .map(|w| {
-            (
-                s(w.get("name").unwrap()),
-                s(w.get("path").unwrap()),
-                w.get("pack").and_then(Value::as_str),
-            )
-        })
-        .collect();
-    assert_eq!(names, exp, "{label}");
-    for (g, w) in got.iter().zip(want) {
-        check_tree(
-            &g.children,
-            w.get("children").unwrap(),
-            &format!("{label}/{}", g.name),
-        );
-    }
-}
-
-#[test]
-fn tabs_list_as_python() {
-    let f = fixture();
-    let index = AssetIndex::scan(&root());
-    let tabs = f.get("tabs").unwrap();
-    let mut views = 0;
-    for (name, kind) in [("textures", TabKind::Textures), ("models", TabKind::Models)] {
-        let spec = Spec::new(kind);
-        let t = tabs.get("default").unwrap().get(name).unwrap();
-        let packs: Vec<String> = ab::packs(&index, &spec.root, kind.extensions())
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-        let want: Vec<&str> = arr(t.get("packs").unwrap()).iter().map(s).collect();
-        assert_eq!(packs, want, "{name} packs");
-        check_tree(
-            &ab::folder_tree(&index, &spec.root, kind.extensions(), true),
-            t.get("tree").unwrap(),
-            name,
-        );
-        for (key, want) in t.get("views").unwrap().as_object().unwrap().iter() {
-            let items = if key == "home" {
-                ab::list(&index, &spec, &spec.root, None, false, Filters::default())
-            } else {
-                let (pack, path) = key.split_once('|').unwrap();
-                let pack = (!pack.is_empty()).then_some(pack);
-                ab::list(
-                    &index,
-                    &spec,
-                    path,
-                    pack,
-                    pack.is_none(),
-                    Filters::default(),
-                )
-            };
-            check_view(&index, &format!("{name} {key}"), &items, want);
-            views += 1;
+        assert_eq!(places.len(), spans.len());
+        let mut taken = std::collections::HashSet::new();
+        let mut last = 0;
+        for (&(a, b), &(w, h)) in places.iter().zip(&spans) {
+            // (A wide tile has no more than there is.)
+            let (w, h) = ((w as usize).min(columns), h as usize);
+            assert!(a + w <= columns, "{columns} columns: {places:?}");
+            for (i, j) in (0..w).flat_map(|i| (0..h).map(move |j| (i, j))) {
+                assert!(
+                    taken.insert((a + i, b + j)),
+                    "{columns} columns: {places:?}"
+                );
+            }
+            last = last.max(b + h);
         }
-        // Packs shown in the home view.
-        let shown = tabs
-            .get("show_packs")
-            .unwrap()
-            .get(name)
-            .unwrap()
-            .get("views")
-            .unwrap()
-            .get("home")
-            .unwrap();
-        let filters = Filters {
-            hide_pack_textures: false,
-            hide_pack_models: false,
-        };
-        check_view(
-            &index,
-            &format!("{name} home with packs"),
-            &ab::list(&index, &spec, &spec.root, None, false, filters),
-            shown,
-        );
+        assert_eq!(rows, last);
     }
-    let decals = tabs
-        .get("default")
-        .unwrap()
-        .get("textures")
-        .unwrap()
-        .get("decals")
-        .unwrap();
-    let spec = Spec::new(TabKind::Textures);
-    check_view(
-        &index,
-        "decals",
-        &ab::list(
-            &index,
-            &spec,
-            "assets/textures/decals",
+}
+
+#[test]
+fn small_rules() {
+    for (w, h, want) in [
+        (0, 0, (1, 1)),
+        (128, 64, (2, 1)),
+        (127, 85, (1, 1)),
+        (300, 200, (2, 1)),
+        (299, 200, (1, 1)),
+        (64, 128, (1, 2)),
+        (85, 127, (1, 1)),
+    ] {
+        assert_eq!(ab::spans(w, h), want, "{w} x {h}");
+    }
+    let mut names = [
+        "b.png",
+        "A.png",
+        "blood_1.png",
+        "Blood_2.png",
+        "a.PNG",
+        "c",
+        "10.png",
+        "9.png",
+        "_x.png",
+        "Zeta.jpg",
+    ];
+    names.sort_by_cached_key(|n| ab::browser_order(n));
+    // Small and capital letters alike; the blood last.
+    assert_eq!(
+        names,
+        [
+            "10.png",
+            "9.png",
+            "_x.png",
+            "A.png",
+            "a.PNG",
+            "b.png",
+            "c",
+            "Zeta.jpg",
+            "blood_1.png",
+            "Blood_2.png"
+        ]
+    );
+    assert_eq!(
+        ab::texture_name("/x/ASSETS/Textures/Dev/c.jpg"),
+        "Dev/c.jpg"
+    );
+    assert_eq!(ab::texture_name("/y/other/d.png"), "d.png");
+    for (s, want) in [
+        (None, ""),
+        (Some(0.05), "0.1s"),
+        (Some(0.96), "1.0s"),
+        (Some(1.0), "0:01"),
+        (Some(59.5), "1:00"),
+        (Some(3599.6), "60:00"),
+    ] {
+        assert_eq!(ab::format_length(s), want, "{s:?}");
+    }
+    for (given, want) in [
+        ("x.wav", Some("assets/sounds/x.wav")),
+        ("music/a.ogg", Some("assets/music/a.ogg")),
+        ("sounds\\c.WAV", Some("assets/sounds/c.WAV")),
+        ("assets/sounds/sub/b.mp3", Some("assets/sounds/sub/b.mp3")),
+        ("assets/textures/a.wav", None),
+        ("../x.wav", None),
+        ("/abs.wav", None),
+        ("C:/x.wav", None),
+        ("a.txt", None),
+        ("", None),
+    ] {
+        assert_eq!(ab::speaker_sound_path(given).as_deref(), want, "{given}");
+    }
+    for (path, never) in [
+        ("assets/textures/Effects/orb/x.png", true),
+        ("assets/textures/tools/gravity.jpg", true),
+        ("assets/textures/tools/clip.jpg", false),
+        ("assets/models/x.obj", false),
+    ] {
+        assert_eq!(ab::never_listed(path), never, "{path}");
+    }
+    let index = AssetIndex::scan(&root());
+    let sounds = index.list_dir("assets/sounds");
+    let sounds: Vec<String> = sounds.iter().map(|n| n.to_lowercase()).collect();
+    for f in ab::GAMEPLAY_SOUNDS {
+        let name = f.strip_prefix("assets/sounds/").unwrap();
+        assert!(sounds.iter().any(|n| n == name), "{f}");
+    }
+}
+
+fn folders(tree: &[FolderNode], out: &mut Vec<(String, Option<String>)>) {
+    for n in tree {
+        out.push((n.path.clone(), n.pack.clone()));
+        folders(&n.children, out);
+    }
+}
+
+/// Every folder of the tree lists what lies in it: files that are there, each
+/// once, none that is never listed; the packs' stay out of the home view.
+#[test]
+fn the_tabs_list_what_there_is() {
+    let index = AssetIndex::scan(&root());
+    for kind in [TabKind::Textures, TabKind::Models] {
+        let spec = Spec::new(kind);
+        let list = |folder: &str, pack: Option<&str>, loose, filters| {
+            ab::list(&index, &spec, folder, pack, loose, filters)
+        };
+        let mut nodes = Vec::new();
+        folders(
+            &ab::folder_tree(&index, &spec.root, kind.extensions(), true),
+            &mut nodes,
+        );
+        assert!(nodes.len() >= 3, "{nodes:?}");
+        for (path, pack) in &nodes {
+            let items = list(path, pack.as_deref(), pack.is_none(), Filters::default());
+            let mut paths: Vec<&str> = items.iter().map(|i| i.path.as_str()).collect();
+            assert!(
+                paths
+                    .iter()
+                    .all(|p| index.exists(p) && !ab::never_listed(p)),
+                "{path}"
+            );
+            if pack.is_none() {
+                assert!(paths.iter().all(|p| p.starts_with(path.as_str())), "{path}");
+            }
+            let n = paths.len();
+            paths.sort_unstable();
+            paths.dedup();
+            assert_eq!(paths.len(), n, "{path}: one listed twice");
+        }
+        let home = list(&spec.root, None, false, Filters::default());
+        let packs = ab::packs(&index, &spec.root, kind.extensions());
+        let shown = list(
+            &spec.root,
             None,
             false,
-            Filters::default(),
-        ),
-        decals,
-    );
-    assert!(views > 10, "{views} views");
+            Filters {
+                hide_pack_textures: false,
+                hide_pack_models: false,
+            },
+        );
+        assert!(home.len() > 20 && !packs.is_empty() && shown.len() > home.len());
+    }
 }
 
 #[test]
-fn audio_and_maps_as_python() {
-    let f = fixture();
+fn sounds_have_their_lengths_and_the_maps_tab_its_maps() {
     let index = AssetIndex::scan(&root());
     for mode in ["sounds", "music"] {
-        let a = f.get("audio").unwrap().get(mode).unwrap();
         let spec = Spec::audio(mode);
         let items = ab::list(&index, &spec, &spec.root, None, false, Filters::default());
-        let want = arr(a.get("items").unwrap());
-        let got: Vec<&str> = items.iter().map(|i| i.path.as_str()).collect();
-        let exp: Vec<&str> = want.iter().map(|w| s(w.get("path").unwrap())).collect();
-        assert_eq!(got, exp, "{mode}");
-        for (it, w) in items.iter().zip(want) {
-            assert_eq!(it.name, s(w.get("name").unwrap()));
-            assert_eq!(
-                ab::audio_shown_path(&it.path, &it.name),
-                s(w.get("shown").unwrap())
-            );
-            let len = ab::audio_length(&it.path, &index.bytes(&it.path).unwrap());
-            match w.get("length").and_then(Value::as_f64) {
-                Some(l) => assert!((len.unwrap() - l).abs() < 1e-6, "{} {len:?} {l}", it.path),
-                None => assert_eq!(len, None, "{}", it.path),
-            }
-            assert_eq!(
-                ab::format_length(len),
-                s(w.get("text").unwrap()),
-                "{}",
-                it.path
+        // (Fio comes with no music.)
+        assert!(mode == "music" || !items.is_empty());
+        for i in &items {
+            let len = ab::audio_length(&i.path, &index.bytes(&i.path).unwrap());
+            assert!(
+                len.is_some_and(|l| l > 0.0 && l < 3600.0),
+                "{}: {len:?}",
+                i.path
             );
         }
-        let shown = a.get("tree_enabled") == Some(&Value::Bool(true));
-        assert_eq!(
-            shown,
-            spec.audio_archive(&index).is_none()
-                || !ab::packs(&index, &spec.root, &ab::AUDIO_EXTENSIONS).is_empty(),
-            "{mode} panel"
-        );
-        let packs: Vec<String> = ab::packs(&index, &spec.root, &ab::AUDIO_EXTENSIONS)
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-        let want: Vec<&str> = arr(a.get("packs").unwrap()).iter().map(s).collect();
-        assert_eq!(packs, want, "{mode} packs");
     }
-    let maps: Vec<&str> = arr(f.get("maps").unwrap()).iter().map(s).collect();
-    let mut got = ab::maps_list(&root().join("maps"));
-    // Python takes no notice of the maps in packs.
-    let all = got.len();
-    got.retain(|m| fio_format::pack_maps::pack_of(&root().join("maps").join(m)).is_none());
-    assert_eq!(all - got.len(), 6, "the 1970s pack's");
-    // (It lay with the Tidy plugin's files, and is listed now.)
-    got.retain(|m| m != "Receptacle_Test.json");
-    assert_eq!(all - got.len(), 7);
-    if got.is_empty() {
-        got.push("No maps found".into());
-    }
-    assert_eq!(got, maps);
+    let length = |p: &str| ab::audio_length(p, &index.bytes(p).unwrap()).unwrap();
+    assert!((length("assets/sounds/Ambient_Loop01.wav") - 6.4).abs() < 1e-6);
     assert_eq!(
-        ab::packages_list(&root().join("packages")),
-        ["Multiplayer.fiopak"]
+        ab::audio_shown_path("assets/sounds/a.wav", "a.wav"),
+        "sounds/a.wav"
+    );
+    let maps = ab::maps_list(&root().join("maps"));
+    assert!(
+        maps.iter().any(|m| m == "Simple_Map_Test.json")
+            && maps.iter().all(|m| m.ends_with(".json")),
+        "{maps:?}"
     );
 }
 
-/// The shaded model thumbnails against Python's, channel by channel: the
-/// same rasteriser, so nearly every pixel matches exactly.
+/// Every model is drawn whole: something in the middle, nothing cut off at
+/// the edge.
 #[test]
-fn model_thumbnails_as_python() {
-    let f = fixture();
+fn models_have_thumbnails() {
     let index = AssetIndex::scan(&root());
-    let dir = root().join("tests/diff/fixtures/asset_browser/models");
-    let mut report = Vec::new();
-    let mut compared = 0;
-    let mut shares = Vec::new();
-    for m in arr(f.get("models").unwrap()) {
-        let path = s(m.get("path").unwrap());
-        let got = asset_thumbs::render_model(&index, path, ab::THUMBNAIL_EDGE);
-        let Some(png) = m.get("png").and_then(Value::as_str) else {
-            assert!(got.is_none(), "{path}: Python drew nothing");
-            continue;
-        };
-        let want = image::open(dir.join(png)).unwrap().to_rgba8();
-        let got = got.unwrap_or_else(|| panic!("{path}: not drawn"));
-        assert_eq!((got.w, got.h), want.dimensions());
-        let (mut off, mut worst) = (0usize, 0u8);
-        for (a, b) in got.rgba.chunks_exact(4).zip(want.as_raw().chunks_exact(4)) {
-            let d = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap();
-            if d > 1 {
-                off += 1;
-            }
-            worst = worst.max(d);
-        }
-        let share = off as f64 / (got.w * got.h) as f64;
-        report.push(format!(
-            "{path}: {share:.4} of pixels off by more than 1 (worst {worst})"
-        ));
-        shares.push(share);
-        compared += 1;
+    let mut drawn = [0; 2];
+    let models = ab::files_under(&index, "assets/models", TabKind::Models.extensions(), true);
+    for path in models
+        .iter()
+        .filter(|p| p.ends_with(".glb"))
+        .chain(models.iter().filter(|p| p.ends_with(".obj")).step_by(8))
+    {
+        let path = &format!("assets/models/{path}");
+        let pic = asset_thumbs::render_model(&index, path, ab::THUMBNAIL_EDGE)
+            .unwrap_or_else(|| panic!("{path}: not drawn"));
+        let clear = |p: &[u8]| p[3] == 0;
+        let px: Vec<&[u8]> = pic.rgba.chunks_exact(4).collect();
+        let solid = px.iter().filter(|p| !clear(p)).count();
+        assert!(
+            solid * 100 > px.len() && solid < px.len(),
+            "{path}: {solid} of {} pixels",
+            px.len()
+        );
+        let (w, h) = (pic.w as usize, pic.h as usize);
+        assert!(
+            (0..w).all(|x| clear(px[x]) && clear(px[(h - 1) * w + x])),
+            "{path}: cut off"
+        );
+        drawn[usize::from(path.ends_with(".glb"))] += 1;
     }
-    eprintln!("{}", report.join("\n"));
-    // A few edge pixels where two faces tie in depth may go either way
-    // (the corners are transformed in another order than NumPy's).
-    assert!(shares.iter().all(|s| *s < 0.01), "too many pixels differ");
-    let mean = shares.iter().sum::<f64>() / shares.len().max(1) as f64;
-    assert!(mean < 0.002, "{mean:.4} of pixels differ on average");
-    assert!(compared >= 10, "{compared} models compared");
+    assert!(drawn[0] >= 5 && drawn[1] >= 5, "{drawn:?}");
 }
 
 /// The flags of a cable's Bunting are chosen in the cable's form, and are not

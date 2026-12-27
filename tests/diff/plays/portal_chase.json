@@ -1,0 +1,8 @@
+{"about":"Monsters see, shoot and follow the player through portals.",
+"map":"tests/diff/maps/portal_monsters_chase.json",
+"ticks":600,
+"do":[
+ [151,"input","A","Disable",""],
+ [201,"heal",100],
+ [211,"input","A","Enable",""],
+ [401,"heal",100]]}

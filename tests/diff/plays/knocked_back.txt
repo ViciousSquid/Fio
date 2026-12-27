@@ -1,0 +1,24 @@
+24: Dead: dead
+    the player: (5000.0 50.0 5000.0) looking 5 0
+    Wall [1]: (-300.0 96.0 172.6)
+    Corner [2]: (497.7 96.0 184.4)
+    Slide [3]: (97.5 96.0 171.3)
+    Ledge [4]: (-757.2 196.0 428.6)
+    Fast [5]: (-300.0 96.0 153.3)
+    Twice [6]: (290.9 96.0 963.6)
+    Sleeper [7]: (71.5 96.0 1300.0)
+    Hit [11]: (921.7 96.0 913.8)
+    Hitter [12]: (901.1 96.0 1310.0)
+89: Hitter.OnDamaged(20000000-0000-4000-8000-000000000016); Hit.OnAttack(); Hit.OnDamaged(20000000-0000-4000-8000-000000000017); Hitter.OnAttack(); sound shoot.wav of Hit at 0.60; sound shoot.wav of Hitter at 0.60; Hit's health: 295.0; Hitter's health: 295.0
+    Corner [2]: (496.2 96.0 184.6)
+    Ledge [4]: (-756.9 196.0 428.6)
+    Twice [6]: (290.8 96.0 963.8)
+    Sleeper [7]: (72.2 96.0 1300.0)
+    Fly [10]: (-592.0 80.0 400.0)
+    Hit [11]: (919.7 96.0 993.1)
+    Hitter [12]: (906.3 96.0 1220.2)
+179: Hitter.OnDamaged(20000000-0000-4000-8000-000000000016); Hit.OnAttack(); Hit.OnDamaged(20000000-0000-4000-8000-000000000017); Hitter.OnAttack(); sound shoot.wav of Hit at 0.60; sound shoot.wav of Hitter at 0.60; Hit's health: 290.0; Hitter's health: 290.0
+    Hit [11]: (915.5 96.0 1065.0)
+    Hitter [12]: (910.6 96.0 1148.3)
+269: Hitter.OnDamaged(20000000-0000-4000-8000-000000000016); Hit.OnAttack(); Hit.OnDamaged(20000000-0000-4000-8000-000000000017); Hitter.OnAttack(); sound shoot.wav of Hit at 0.60; sound shoot.wav of Hitter at 0.60; Hit's health: 285.0; Hitter's health: 285.0
+359: Hitter.OnDamaged(20000000-0000-4000-8000-000000000016); Hit.OnAttack(); Hit.OnDamaged(20000000-0000-4000-8000-000000000017); Hitter.OnAttack(); sound shoot.wav of Hit at 0.60; sound shoot.wav of Hitter at 0.60; Hit's health: 280.0; Hitter's health: 280.0

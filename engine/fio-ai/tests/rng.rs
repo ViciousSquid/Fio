@@ -3,8 +3,7 @@
 //!
 //! The values below are the published outputs of those libraries for the
 //! seeds shown (CPython 3.x `random`, NumPy >= 1.17 legacy seeding, which
-//! never changed). `diff/python/test_emit_ai_fixtures.py` writes longer
-//! sequences; `tests/fixtures.rs` compares them when generated.
+//! never changed).
 
 use fio_ai::rng::{pain_sound_index, NpRandomState, PyRandom, PAIN_SOUNDS};
 

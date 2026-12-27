@@ -1,0 +1,802 @@
+## area_select
+> {"op":"load"}
+selected:
+> {"op":"select","objects":[["brush",0]]}
+selected: brush 0
+> {"op":"area","kind":"touching","view":"top"}
+selected: brush 0 brush 1 brush 2 brush 3 brush 4
+> {"op":"select","objects":[["brush",0]]}
+selected: brush 0
+> {"op":"area","kind":"inside","view":"top"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+> {"op":"undo"}
+selected: brush 0
++ brushes {"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
+> {"op":"select","objects":[["brush",1]]}
+selected: brush 1
+> {"op":"area","kind":"partial_tall","view":"top"}
+selected: brush 0 brush 2 brush 3 brush 4 brush 5 brush 6
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+> {"op":"undo"}
+selected: brush 1
++ brushes {"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","is_trigger":false,"pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
+> {"op":"select","objects":[["brush",1]]}
+selected: brush 1
+> {"op":"area","kind":"complete_tall","view":"front"}
+selected: brush 5 brush 6 brush 7 thing 0 thing 1 thing 2
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+> {"op":"undo"}
+selected: brush 1
++ brushes {"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","is_trigger":false,"pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
+> {"op":"select","objects":[["brush",2]]}
+selected: brush 2
+> {"op":"area","kind":"partial_tall","view":"side"}
+selected: brush 0 brush 2 brush 3 brush 4
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
+> {"op":"select","objects":[["brush",0],["brush",1]]}
+selected: brush 0 brush 1
+> {"op":"area","kind":"inside","view":"top"}
+selected: brush 0 brush 1
+## clip_and_split
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-480.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"clip","view":"top","a":[-608.0,-608.0],"b":[-480.0,-480.0],"keep":[-600.0,-500.0]}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":64.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":0.0,"n":[0.707107,0.0,-0.707107],"texture":"default.png"}]},"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128.0,128.0]}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"clip","view":"top","a":[-544.0,-640.0],"b":[-544.0,-400.0],"keep":[-500.0,-500.0]}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":32.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":96.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":32.0,"n":[-1.0,0.0,0.0],"texture":"default.png"}]},"id":"#1","pos":[-512.0,0.0,-544.0],"size":[64.0,128.0,128.0]}
+> {"op":"clip","view":"front","a":[-700.0,32.0],"b":[-400.0,32.0],"keep":[-500.0,50.0],"split":true}
+selected: brush 9 brush 10
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":32.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":96.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":16.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":112.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":32.0,"n":[-1.0,0.0,0.0],"texture":"default.png"},{"d":16.0,"n":[0.0,-1.0,0.0],"texture":"default.png"}]},"id":"#1","pos":[-512.0,48.0,-544.0],"size":[64.0,32.0,128.0]}
++ brushes {"geometry":{"planes":[{"d":32.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":96.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":80.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":48.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":32.0,"n":[-1.0,0.0,0.0],"texture":"default.png"},{"d":48.0,"n":[0.0,1.0,0.0],"texture":"default.png"}]},"id":"#2","pos":[-512.0,-16.0,-544.0],"size":[64.0,96.0,128.0]}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
+- brushes #2
++ brushes {"geometry":{"planes":[{"d":32.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":96.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":32.0,"n":[-1.0,0.0,0.0],"texture":"default.png"}]},"id":"#1","pos":[-512.0,0.0,-544.0],"size":[64.0,128.0,128.0]}
+## clone_copy_paste_delete
+> {"op":"load"}
+selected:
+> {"op":"select","objects":[["brush",0],["brush",2],["thing",0]]}
+selected: brush 0 brush 2 thing 0
+> {"op":"clone","view":"top"}
+selected: brush 9 brush 10 thing 3
++ brushes {"id":"#1","is_trigger":false,"pos":[16.0,416.0,32.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"id":"#2","is_trigger":false,"pos":[40.0,192.0,400.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
++ things {"io_connections":[],"pos":[48.0,160.0,0.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#3","intensity":1.0,"io_enabled":true,"name":"Light_2 (copy)","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"clone","view":"side"}
+selected: brush 11 brush 12 thing 4
++ brushes {"id":"#4","is_trigger":false,"pos":[16.0,432.0,48.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"id":"#5","is_trigger":false,"pos":[40.0,208.0,416.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
++ things {"io_connections":[],"pos":[48.0,176.0,16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#6","intensity":1.0,"io_enabled":true,"name":"Light_2 (copy) (copy)","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"select","objects":[["brush",1]]}
+selected: brush 1
+> {"op":"clone","view":"front"}
+selected: brush 13
++ brushes {"id":"#7","is_trigger":false,"pos":[32.0,208.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
+> {"op":"copy"}
+selected: brush 13
+> {"op":"paste"}
+selected: brush 14
++ brushes {"id":"#8","is_trigger":false,"name":"Brush (copy)","pos":[48.0,208.0,-352.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
+> {"op":"paste"}
+selected: brush 15
++ brushes {"id":"#9","is_trigger":false,"name":"Brush (copy 2)","pos":[48.0,208.0,-352.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
+> {"op":"select","objects":[["brush",3],["thing",1],["brush",0]]}
+selected: brush 3 thing 1 brush 0
+> {"op":"delete"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- brushes 28efe594-a7bb-44f9-95df-1b6803ef600e
+- things e107abe6-ff24-4ac6-bf74-264baeb3e5bf
+> {"op":"undo"}
+selected: brush 3 thing 1 brush 0
++ brushes {"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"id":"28efe594-a7bb-44f9-95df-1b6803ef600e","is_trigger":false,"pos":[-440.0,192.0,16.0],"size":[112.0,512.0,832.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{}}
++ things {"io_connections":[],"pos":[0.0,40,-160.0],"properties":{"angle":0.0,"creation_index":0,"id":"e107abe6-ff24-4ac6-bf74-264baeb3e5bf","io_enabled":true,"name":"PlayerStart_1","primary":true,"type":"playerstart"},"type":"playerstart"}
+> {"op":"redo"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- brushes 28efe594-a7bb-44f9-95df-1b6803ef600e
+- things e107abe6-ff24-4ac6-bf74-264baeb3e5bf
+> {"op":"undo"}
+selected: brush 3 thing 1 brush 0
++ brushes {"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"id":"28efe594-a7bb-44f9-95df-1b6803ef600e","is_trigger":false,"pos":[-440.0,192.0,16.0],"size":[112.0,512.0,832.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{}}
++ things {"io_connections":[],"pos":[0.0,40,-160.0],"properties":{"angle":0.0,"creation_index":0,"id":"e107abe6-ff24-4ac6-bf74-264baeb3e5bf","io_enabled":true,"name":"PlayerStart_1","primary":true,"type":"playerstart"},"type":"playerstart"}
+> {"op":"undo"}
+selected: brush 14
+- brushes #9
+## component_edit
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-480.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"cmode","mode":"vertex"}
+selected: brush 9
+> {"op":"gesture","view":"top","from":[-480.0,-480.0],"path":[[-448.0,-448.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":62.757163,"n":[0.980581,0.0,-0.196116],"texture":"default.png"},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":62.08912,"n":[0.970143,0.242536,0.0],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,0.970143],"texture":"default.png"},{"d":62.757163,"n":[-0.196116,0.0,0.980581],"texture":"default.png"},{"d":80.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":80.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]}]},"id":"#1","pos":[-528.0,0.0,-528.0],"size":[160.0,128.0,160.0],"textures":{"east":"default.png","north":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"gesture","view":"top","from":[-544.0,-608.0],"path":[[-544.0,-640.0]],"ctrl":true}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":64.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":80.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":71.554175,"n":[0.447214,0.0,-0.894427],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,-0.970143],"texture":"default.png"},{"d":64.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":71.554175,"n":[-0.447214,0.0,-0.894427],"texture":"default.png"}]},"id":"#1","pos":[-544.0,0.0,-560.0],"size":[128.0,128.0,160.0],"textures":{"south":"default.png"}}
+> {"op":"cmode","mode":"edge"}
+selected: brush 9
+> {"op":"gesture","view":"top","from":[-608.0,-480.0],"path":[[-640.0,-480.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":79.195959,"n":[0.942809,0.235702,0.235702],"texture":"default.png"},{"d":80.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":80.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":78.709593,"n":[0.447214,0.0,-0.894427],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,-0.970143],"texture":"default.png"},{"d":64.398758,"n":[-0.447214,0.0,-0.894427],"texture":"default.png"},{"d":62.08912,"n":[-0.970143,-0.242536,0.0],"texture":"default.png"},{"d":58.20855,"n":[-0.970143,0.0,-0.242536],"texture":"default.png"}]},"id":"#1","pos":[-560.0,0.0,-560.0],"size":[160.0,128.0,160.0],"textures":{"south":"default.png"}}
+> {"op":"cmode","mode":"face"}
+selected: brush 9
+> {"op":"gesture","view":"top","from":[-480.0,-544.0],"path":[[-416.0,-544.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":65.78712,"n":[0.942809,0.235702,0.235702],"texture":"default.png"},{"d":80.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":129.777778,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":72.349222,"n":[0.447214,0.0,-0.894427],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,-0.970143],"texture":"default.png"},{"d":70.759129,"n":[-0.447214,0.0,-0.894427],"texture":"default.png"},{"d":75.886702,"n":[-0.970143,-0.242536,0.0],"texture":"default.png"},{"d":72.006132,"n":[-0.970143,0.0,-0.242536],"texture":"default.png"}]},"id":"#1","pos":[-545.777778,0.0,-560.0],"size":[188.444444,128.0,160.0],"textures":{"south":"default.png"}}
+> {"op":"cmode","mode":"object"}
+selected: brush 9
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":79.195959,"n":[0.942809,0.235702,0.235702],"texture":"default.png"},{"d":80.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":80.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":78.709593,"n":[0.447214,0.0,-0.894427],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,-0.970143],"texture":"default.png"},{"d":64.398758,"n":[-0.447214,0.0,-0.894427],"texture":"default.png"},{"d":62.08912,"n":[-0.970143,-0.242536,0.0],"texture":"default.png"},{"d":58.20855,"n":[-0.970143,0.0,-0.242536],"texture":"default.png"}]},"id":"#1","pos":[-560.0,0.0,-560.0],"size":[160.0,128.0,160.0],"textures":{"south":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":64.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":80.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":71.554175,"n":[0.447214,0.0,-0.894427],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":62.08912,"n":[0.0,0.242536,-0.970143],"texture":"default.png"},{"d":64.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":71.554175,"n":[-0.447214,0.0,-0.894427],"texture":"default.png"}]},"id":"#1","pos":[-544.0,0.0,-560.0],"size":[128.0,128.0,160.0],"textures":{"south":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+## conversions
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-480.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"tool","mode":"select"}
+selected: brush 9
+> {"op":"gravity","brushes":[9,1]}
+selected: brush 9 brush 1
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+- brushes #1
++ brushes {"gravity_affects_monsters":true,"gravity_affects_physics":true,"gravity_affects_player":true,"gravity_blend_time":0.5,"gravity_direction":"down","gravity_enabled":true,"gravity_reorient":true,"gravity_strength":1.0,"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","is_gravity_volume":true,"plain_face_textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"tools/gravity.jpg","east":"tools/gravity.jpg","north":"tools/gravity.jpg","south":"tools/gravity.jpg","top":"tools/gravity.jpg","west":"tools/gravity.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
++ brushes {"gravity_affects_monsters":true,"gravity_affects_physics":true,"gravity_affects_player":true,"gravity_blend_time":0.5,"gravity_direction":"down","gravity_enabled":true,"gravity_reorient":true,"gravity_strength":1.0,"id":"#1","is_gravity_volume":true,"plain_face_textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"},"pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"tools/gravity.jpg","east":"tools/gravity.jpg","north":"tools/gravity.jpg","south":"tools/gravity.jpg","top":"tools/gravity.jpg","west":"tools/gravity.jpg"}}
+> {"op":"gravity","brushes":[9,1]}
+selected: brush 9 brush 1
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+- brushes #1
++ brushes {"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"undo"}
+selected: brush 9 brush 1
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+- brushes #1
++ brushes {"gravity_affects_monsters":true,"gravity_affects_physics":true,"gravity_affects_player":true,"gravity_blend_time":0.5,"gravity_direction":"down","gravity_enabled":true,"gravity_reorient":true,"gravity_strength":1.0,"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","is_gravity_volume":true,"plain_face_textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"tools/gravity.jpg","east":"tools/gravity.jpg","north":"tools/gravity.jpg","south":"tools/gravity.jpg","top":"tools/gravity.jpg","west":"tools/gravity.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
++ brushes {"gravity_affects_monsters":true,"gravity_affects_physics":true,"gravity_affects_player":true,"gravity_blend_time":0.5,"gravity_direction":"down","gravity_enabled":true,"gravity_reorient":true,"gravity_strength":1.0,"id":"#1","is_gravity_volume":true,"plain_face_textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"},"pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"tools/gravity.jpg","east":"tools/gravity.jpg","north":"tools/gravity.jpg","south":"tools/gravity.jpg","top":"tools/gravity.jpg","west":"tools/gravity.jpg"}}
+> {"op":"gravity","brushes":[9,2]}
+selected: brush 9 brush 2
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
++ brushes {"gravity_affects_monsters":true,"gravity_affects_physics":true,"gravity_affects_player":true,"gravity_blend_time":0.5,"gravity_direction":"down","gravity_enabled":true,"gravity_reorient":true,"gravity_strength":1.0,"id":"d37d97b9-84b3-4d92-b2be-6d49e733cf62","is_gravity_volume":true,"plain_face_textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"pos":[24.0,192.0,384.0],"size":[816.0,512.0,96.0],"textures":{"down":"tools/gravity.jpg","east":"tools/gravity.jpg","north":"tools/gravity.jpg","south":"tools/gravity.jpg","top":"tools/gravity.jpg","west":"tools/gravity.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
+> {"op":"undo"}
+selected: brush 9 brush 1
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
++ brushes {"id":"d37d97b9-84b3-4d92-b2be-6d49e733cf62","is_trigger":false,"pos":[24.0,192.0,384.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
+> {"op":"undo"}
+selected: brush 9
+- brushes e5f0c8d3-946e-42c6-897c-8a2a1e634bcd
+- brushes #1
++ brushes {"id":"e5f0c8d3-946e-42c6-897c-8a2a1e634bcd","is_trigger":false,"pos":[16.0,192.0,-368.0],"size":[800.0,512.0,48.0],"textures":{"down":"Dev/256.jpg","east":"Dev/256.jpg","north":"Dev/256.jpg","south":"Dev/256.jpg","top":"Dev/256.jpg","west":"Dev/256.jpg"},"uv_scale":{"down":[3.125,0.1875],"east":[0.1875,2.0],"north":[3.125,2.0],"south":[3.125,2.0],"top":[3.125,0.1875],"west":[0.1875,2.0]}}
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"light_volume","brush":9}
+selected: thing 3
+- brushes #1
++ things {"io_connections":[],"pos":[-544.0,0.0,-544.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"falloff":"round","id":"#2","intensity":1.0,"io_enabled":true,"name":"LightVolume_1","shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"source_offset":[0.0,0.0,0.0],"state":"on","type":"light_volume","volume_size":[128.0,128.0,128.0]},"type":"light_volume"}
+> {"op":"gesture","view":"top","from":[-480.0,-544.0],"path":[[-448.0,-544.0]]}
+selected: thing 3
+- things #2
++ things {"io_connections":[],"pos":[-528.0,0.0,-544.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"falloff":"round","id":"#2","intensity":1.0,"io_enabled":true,"name":"LightVolume_1","shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"source_offset":[-16.0,0.0,0.0],"state":"on","type":"light_volume","volume_size":[160.0,128.0,128.0]},"type":"light_volume"}
+> {"op":"gesture","view":"top","from":[-544.0,-544.0],"path":[[-560.0,-560.0]]}
+selected: thing 3
+- things #2
++ things {"io_connections":[],"pos":[-528.0,0.0,-544.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"falloff":"round","id":"#2","intensity":1.0,"io_enabled":true,"name":"LightVolume_1","shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"source_offset":[-32.0,0.0,-16.0],"state":"on","type":"light_volume","volume_size":[160.0,128.0,128.0]},"type":"light_volume"}
+> {"op":"undo"}
+selected: thing 3
+- things #2
++ things {"io_connections":[],"pos":[-528.0,0.0,-544.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"falloff":"round","id":"#2","intensity":1.0,"io_enabled":true,"name":"LightVolume_1","shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"source_offset":[-16.0,0.0,0.0],"state":"on","type":"light_volume","volume_size":[160.0,128.0,128.0]},"type":"light_volume"}
+> {"op":"draw","view":"top","a":[-1200.0,-1200.0],"b":[1200.0,1200.0]}
+selected: brush 9
++ brushes {"id":"#3","pos":[0.0,0,0.0],"size":[2400.0,128,2400.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"inside","view":"top","brush":9}
+selected: brush 0 brush 1 brush 2 brush 3 brush 4 brush 5 brush 6 brush 7 brush 8 thing 0 thing 1 thing 2 thing 3
+- brushes #3
+> {"op":"undo"}
+selected: brush 9
++ brushes {"id":"#3","pos":[0.0,0,0.0],"size":[2400.0,128,2400.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"inside","view":"front","brush":9}
+selected: brush 6 brush 7 brush 8 thing 1 thing 3
+- brushes #3
+## delete_corner
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-480.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"cmode","mode":"vertex"}
+selected: brush 9
+> {"op":"gesture","view":"top","from":[-480.0,-480.0],"path":[[-480.0,-480.0]]}
+selected: brush 9
+> {"op":"delete"}
+selected: brush 9
+- brushes #1
++ brushes {"geometry":{"planes":[{"d":64.0,"face":"east","n":[1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]},{"d":64.0,"face":"south","n":[0.0,0.0,-1.0],"texture":"default.png"},{"d":36.950417,"n":[0.57735,-0.57735,0.57735],"texture":"default.png"},{"d":64.0,"face":"down","n":[0.0,-1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"top","n":[0.0,1.0,0.0],"texture":"default.png"},{"d":64.0,"face":"north","n":[0.0,0.0,1.0],"texture":"default.png"},{"d":64.0,"face":"west","n":[-1.0,0.0,0.0],"texture":"default.png","uv_u":[0.0,1.0,0.0],"uv_v":[0.0,0.0,-1.0]}]},"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128.0,128.0]}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-544.0,0,-544.0],"size":[128.0,128,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+## drag_nudge
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-544.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-576.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"tool","mode":"select"}
+selected: brush 9
+> {"op":"drag","view":"top","from":[-550.0,-580.0],"path":[[-540.0,-575.0],[-500.0,-560.0],[-430.0,-520.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-416.0,0,-512.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"nudge","view":"top","key":"right","shift":false}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,0,-512.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"nudge","view":"front","key":"up","shift":true}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-512.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"nudge","view":"side","key":"left","shift":false}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-528.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"grid","size":8}
+selected: brush 9
+> {"op":"nudge","view":"top","key":"down","shift":false}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-520.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-528.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"drag","view":"front","from":[-470.0,0.0],"path":[[-450.0,30.0],[-401.0,77.0]]}
+selected: brush 3
+- brushes 28efe594-a7bb-44f9-95df-1b6803ef600e
++ brushes {"id":"28efe594-a7bb-44f9-95df-1b6803ef600e","is_trigger":false,"pos":[-368.0,272.0,16.0],"size":[112.0,512.0,832.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{}}
+> {"op":"undo"}
+selected: brush 3
+- brushes 28efe594-a7bb-44f9-95df-1b6803ef600e
++ brushes {"id":"28efe594-a7bb-44f9-95df-1b6803ef600e","is_trigger":false,"pos":[-440.0,192.0,16.0],"size":[112.0,512.0,832.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-512.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"redo"}
+selected: brush 3
+- brushes #1
++ brushes {"id":"#1","pos":[-400.0,80,-528.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+## draw_and_undo
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-600.0,-600.0],"b":[-470.0,-530.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-536.0,0,-568.0],"size":[144.0,128,80.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"draw","view":"front","a":[600.0,300.0],"b":[700.0,420.0]}
+selected: brush 10
++ brushes {"id":"#2","pos":[656.0,360.0,0],"size":[96.0,112.0,16],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"draw","view":"side","a":[-900.0,500.0],"b":[-860.0,640.0]}
+selected: brush 11
++ brushes {"id":"#3","pos":[0,568.0,-880.0],"size":[16,144.0,32.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"draw","view":"top","a":[900.0,900.0],"b":[905.0,990.0]}
+selected: brush 12
++ brushes {"id":"#4","pos":[904.0,0,944.0],"size":[16.0,128,96.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"undo"}
+selected:
+- brushes #4
+> {"op":"undo"}
+selected:
+- brushes #3
+> {"op":"redo"}
+selected:
++ brushes {"id":"#3","pos":[0,568.0,-880.0],"size":[16,144.0,32.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"grid","size":64}
+selected:
+> {"op":"draw","view":"top","a":[1000.0,1000.0],"b":[1300.0,1100.0]}
+selected: brush 12
++ brushes {"id":"#5","pos":[1152.0,0,1056.0],"size":[256.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+## hide_unhide
+> {"op":"load"}
+selected:
+> {"op":"select","objects":[["brush",0],["thing",0]]}
+selected: brush 0 thing 0
+> {"op":"hide"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
++ brushes {"hidden":true,"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ things {"io_connections":[],"pos":[32.0,160.0,-16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","hidden":true,"id":"53e6fc4d-aef0-4109-98cf-7695c304ee85","intensity":1.0,"io_enabled":true,"name":"Light_2","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"undo"}
+selected: brush 0 thing 0
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
++ brushes {"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ things {"io_connections":[],"pos":[32.0,160.0,-16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"53e6fc4d-aef0-4109-98cf-7695c304ee85","intensity":1.0,"io_enabled":true,"name":"Light_2","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"redo"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
++ brushes {"hidden":true,"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ things {"io_connections":[],"pos":[32.0,160.0,-16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","hidden":true,"id":"53e6fc4d-aef0-4109-98cf-7695c304ee85","intensity":1.0,"io_enabled":true,"name":"Light_2","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"select","objects":[["brush",2]]}
+selected: brush 2
+> {"op":"hide"}
+selected:
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
++ brushes {"hidden":true,"id":"d37d97b9-84b3-4d92-b2be-6d49e733cf62","is_trigger":false,"pos":[24.0,192.0,384.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
+> {"op":"hide"}
+selected:
+> {"op":"unhide"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
++ brushes {"hidden":false,"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"hidden":false,"id":"d37d97b9-84b3-4d92-b2be-6d49e733cf62","is_trigger":false,"pos":[24.0,192.0,384.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
++ things {"io_connections":[],"pos":[32.0,160.0,-16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","hidden":false,"id":"53e6fc4d-aef0-4109-98cf-7695c304ee85","intensity":1.0,"io_enabled":true,"name":"Light_2","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"unhide"}
+selected:
+> {"op":"undo"}
+selected:
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- brushes d37d97b9-84b3-4d92-b2be-6d49e733cf62
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
++ brushes {"hidden":true,"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ brushes {"hidden":true,"id":"d37d97b9-84b3-4d92-b2be-6d49e733cf62","is_trigger":false,"pos":[24.0,192.0,384.0],"size":[816.0,512.0,96.0],"textures":{"down":"Dev/128.jpg","east":"Dev/128.jpg","north":"Dev/128.jpg","south":"Dev/128.jpg","top":"Dev/128.jpg","west":"Dev/128.jpg"},"uv_scale":{"down":[6.375,0.75],"east":[0.75,4.0],"north":[6.375,4.0],"south":[6.375,4.0],"top":[6.375,0.75],"west":[0.75,4.0]}}
++ things {"io_connections":[],"pos":[32.0,160.0,-16.0],"properties":{"casts_shadows":false,"color":[255,255,200],"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","hidden":true,"id":"53e6fc4d-aef0-4109-98cf-7695c304ee85","intensity":1.0,"io_enabled":true,"name":"Light_2","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+## io_copies
+> {"op":"load"}
+selected:
+> {"op":"select","objects":[["brush",0],["brush",1],["thing",1],["thing",2]]}
+selected: brush 0 brush 1 thing 1 thing 2
+> {"op":"clone","view":"top"}
+selected: brush 8 brush 9 thing 13 thing 14
++ brushes {"door_distance":64,"id":"#6","io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnOpen","parameter":"","target":"Lamp","target_id":"lamp-1"},{"delay":0.0,"fire_once":false,"input":"Trigger","output":"OnOpen","parameter":"","target":"Relay"},{"delay":0.5,"fire_once":true,"input":"Toggle","output":"OnClose","parameter":"x","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"crew"},{"delay":0.0,"fire_once":false,"input":"Show","output":"OnFullyOpen","parameter":"","target":"Old crew name","target_id":"aaaaaaaa-0000-4000-8000-000000000001"}],"is_door":true,"is_trigger":false,"name":"Door (copy)","pos":[-496,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy)","direction":[0,1,0],"distance":64,"id":"#7","io_connections":[{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"Plate","target_id":"dup"},{"delay":0.0,"fire_once":false,"input":"Open","output":"OnFullyOpen","parameter":"","target":"Door","target_id":"door-1"}],"is_mover":true,"is_trigger":false,"name":"Lift (copy)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnTrigger","parameter":"","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Disable","output":"OnTrigger","parameter":"","target":"Relay","target_id":"relay-1"},{"delay":1.25,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"{value}","target":"Lamp","target_id":"lamp-1"}],"pos":[-284.0,40.0,316.0],"properties":{"disabled":false,"fire_once":false,"id":"#8","io_enabled":true,"name":"Relay (copy)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[-134.0,40.0,316.0],"properties":{"brush_group":"crew (copy)","casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#9","intensity":1.0,"io_enabled":true,"name":"Lamp (copy)","parent_mover":"Lift","parent_offset":[0,10,0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"clone","view":"top"}
+selected: brush 10 brush 11 thing 15 thing 16
++ brushes {"door_distance":64,"id":"#10","io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnOpen","parameter":"","target":"Lamp","target_id":"lamp-1"},{"delay":0.0,"fire_once":false,"input":"Trigger","output":"OnOpen","parameter":"","target":"Relay"},{"delay":0.5,"fire_once":true,"input":"Toggle","output":"OnClose","parameter":"x","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"crew"},{"delay":0.0,"fire_once":false,"input":"Show","output":"OnFullyOpen","parameter":"","target":"Old crew name","target_id":"aaaaaaaa-0000-4000-8000-000000000001"}],"is_door":true,"is_trigger":false,"name":"Door (copy) (copy)","pos":[-480,32.0,32],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy) (copy)","direction":[0,1,0],"distance":64,"id":"#11","io_connections":[{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"Plate","target_id":"dup"},{"delay":0.0,"fire_once":false,"input":"Open","output":"OnFullyOpen","parameter":"","target":"Door","target_id":"door-1"}],"is_mover":true,"is_trigger":false,"name":"Lift (copy) (copy)","pos":[-352,32.0,32],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnTrigger","parameter":"","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Disable","output":"OnTrigger","parameter":"","target":"Relay","target_id":"relay-1"},{"delay":1.25,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"{value}","target":"Lamp","target_id":"lamp-1"}],"pos":[-268.0,40.0,332.0],"properties":{"disabled":false,"fire_once":false,"id":"#12","io_enabled":true,"name":"Relay (copy) (copy)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[-118.0,40.0,332.0],"properties":{"brush_group":"crew (copy) (copy)","casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#13","intensity":1.0,"io_enabled":true,"name":"Lamp (copy) (copy)","parent_mover":"Lift","parent_offset":[0,10,0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"undo"}
+selected: brush 8 brush 9 thing 13 thing 14
+- brushes #10
+- brushes #11
+- things #12
+- things #13
+> {"op":"undo"}
+selected: brush 0 brush 1 thing 1 thing 2
+- brushes #6
+- brushes #7
+- things #8
+- things #9
+> {"op":"redo"}
+selected: brush 8 brush 9 thing 13 thing 14
++ brushes {"door_distance":64,"id":"#6","io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnOpen","parameter":"","target":"Lamp","target_id":"lamp-1"},{"delay":0.0,"fire_once":false,"input":"Trigger","output":"OnOpen","parameter":"","target":"Relay"},{"delay":0.5,"fire_once":true,"input":"Toggle","output":"OnClose","parameter":"x","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"crew"},{"delay":0.0,"fire_once":false,"input":"Show","output":"OnFullyOpen","parameter":"","target":"Old crew name","target_id":"aaaaaaaa-0000-4000-8000-000000000001"}],"is_door":true,"is_trigger":false,"name":"Door (copy)","pos":[-496,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy)","direction":[0,1,0],"distance":64,"id":"#7","io_connections":[{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"Plate","target_id":"dup"},{"delay":0.0,"fire_once":false,"input":"Open","output":"OnFullyOpen","parameter":"","target":"Door","target_id":"door-1"}],"is_mover":true,"is_trigger":false,"name":"Lift (copy)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnTrigger","parameter":"","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Disable","output":"OnTrigger","parameter":"","target":"Relay","target_id":"relay-1"},{"delay":1.25,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"{value}","target":"Lamp","target_id":"lamp-1"}],"pos":[-284.0,40.0,316.0],"properties":{"disabled":false,"fire_once":false,"id":"#8","io_enabled":true,"name":"Relay (copy)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[-134.0,40.0,316.0],"properties":{"brush_group":"crew (copy)","casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#9","intensity":1.0,"io_enabled":true,"name":"Lamp (copy)","parent_mover":"Lift","parent_offset":[0,10,0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"select","objects":[["brush",1],["brush",2],["brush",6],["thing",1],["thing",9],["thing",12]]}
+selected: brush 1 brush 2 brush 6 thing 1 thing 9 thing 12
+> {"op":"copy"}
+selected: brush 1 brush 2 brush 6 thing 1 thing 9 thing 12
+> {"op":"paste"}
+selected: brush 10 brush 11 brush 12 thing 15 thing 16 thing 17
++ brushes {"brush_group":"crew (copy 2)","direction":[0,1,0],"distance":64,"id":"#14","is_mover":true,"is_trigger":false,"name":"Lift (copy 2)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 2)","id":"#15","is_trigger":false,"name":"Plate (copy)","pos":[-240,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#16","is_trigger":true,"name":"Odd (copy)","pos":[272,32.0,16],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-284,40.0,316],"properties":{"disabled":false,"fire_once":false,"id":"#17","io_enabled":true,"name":"Relay (copy 2)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[916,40.0,316],"properties":{"id":"#18","interval":1.0,"io_enabled":true,"name":"Timer (copy)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1366,40.0,316],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#19","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"nudge","view":"top","key":"up","shift":false}
+selected: brush 10 brush 11 brush 12 thing 15 thing 16 thing 17
+- brushes #14
+- brushes #15
+- brushes #16
+- things #17
+- things #18
+- things #19
++ brushes {"brush_group":"crew (copy 2)","direction":[0,1,0],"distance":64,"id":"#14","is_mover":true,"is_trigger":false,"name":"Lift (copy 2)","pos":[-368,32.0,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 2)","id":"#15","is_trigger":false,"name":"Plate (copy)","pos":[-240,32.0,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#16","is_trigger":true,"name":"Odd (copy)","pos":[272,32.0,0],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-284.0,40.0,300.0],"properties":{"disabled":false,"fire_once":false,"id":"#17","io_enabled":true,"name":"Relay (copy 2)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[916.0,40.0,300.0],"properties":{"id":"#18","interval":1.0,"io_enabled":true,"name":"Timer (copy)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1366.0,40.0,300.0],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#19","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"paste"}
+selected: brush 13 brush 14 brush 15 thing 18 thing 19 thing 20
++ brushes {"brush_group":"crew (copy 3)","direction":[0,1,0],"distance":64,"id":"#20","is_mover":true,"is_trigger":false,"name":"Lift (copy 3)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 3)","id":"#21","is_trigger":false,"name":"Plate (copy 2)","pos":[-240,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#22","is_trigger":true,"name":"Odd (copy 2)","pos":[272,32.0,16],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-284,40.0,316],"properties":{"disabled":false,"fire_once":false,"id":"#23","io_enabled":true,"name":"Relay (copy 3)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[916,40.0,316],"properties":{"id":"#24","interval":1.0,"io_enabled":true,"name":"Timer (copy 2)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1366,40.0,316],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#25","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy 2)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"undo"}
+selected: brush 10 brush 11 brush 12 thing 15 thing 16 thing 17
+- brushes #20
+- brushes #21
+- brushes #22
+- things #23
+- things #24
+- things #25
+> {"op":"redo"}
+selected: brush 13 brush 14 brush 15 thing 18 thing 19 thing 20
++ brushes {"brush_group":"crew (copy 3)","direction":[0,1,0],"distance":64,"id":"#20","is_mover":true,"is_trigger":false,"name":"Lift (copy 3)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 3)","id":"#21","is_trigger":false,"name":"Plate (copy 2)","pos":[-240,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#22","is_trigger":true,"name":"Odd (copy 2)","pos":[272,32.0,16],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-284,40.0,316],"properties":{"disabled":false,"fire_once":false,"id":"#23","io_enabled":true,"name":"Relay (copy 3)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[916,40.0,316],"properties":{"id":"#24","interval":1.0,"io_enabled":true,"name":"Timer (copy 2)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1366,40.0,316],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#25","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy 2)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"clone","view":"front"}
+selected: brush 16 brush 17 brush 18 thing 21 thing 22 thing 23
++ brushes {"brush_group":"crew (copy 3) (copy)","direction":[0,1,0],"distance":64,"id":"#26","is_mover":true,"is_trigger":false,"name":"Lift (copy 3) (copy)","pos":[-352,48.0,16.0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 3) (copy)","id":"#27","is_trigger":false,"name":"Plate (copy 2) (copy)","pos":[-224,48.0,16.0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#28","is_trigger":true,"name":"Odd (copy 2) (copy)","pos":[288,48.0,16.0],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-268.0,56.0,316.0],"properties":{"disabled":false,"fire_once":false,"id":"#29","io_enabled":true,"name":"Relay (copy 3) (copy)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[932.0,56.0,316.0],"properties":{"id":"#30","interval":1.0,"io_enabled":true,"name":"Timer (copy 2) (copy)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1382.0,56.0,316.0],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#31","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy 2) (copy)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"undo"}
+selected: brush 13 brush 14 brush 15 thing 18 thing 19 thing 20
+- brushes #26
+- brushes #27
+- brushes #28
+- things #29
+- things #30
+- things #31
+> {"op":"undo"}
+selected: brush 10 brush 11 brush 12 thing 15 thing 16 thing 17
+- brushes #20
+- brushes #21
+- brushes #22
+- things #23
+- things #24
+- things #25
+> {"op":"undo"}
+selected: brush 10 brush 11 brush 12 thing 15 thing 16 thing 17
+- brushes #14
+- brushes #15
+- brushes #16
+- things #17
+- things #18
+- things #19
++ brushes {"brush_group":"crew (copy 2)","direction":[0,1,0],"distance":64,"id":"#14","is_mover":true,"is_trigger":false,"name":"Lift (copy 2)","pos":[-368,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"brush_group":"crew (copy 2)","id":"#15","is_trigger":false,"name":"Plate (copy)","pos":[-240,32.0,16],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#16","is_trigger":true,"name":"Odd (copy)","pos":[272,32.0,16],"size":[64,64,64],"target_node":"N1","textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"trigger_type":"Once"}
++ things {"io_connections":[],"pos":[-284,40.0,316],"properties":{"disabled":false,"fire_once":false,"id":"#17","io_enabled":true,"name":"Relay (copy 2)","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[916,40.0,316],"properties":{"id":"#18","interval":1.0,"io_enabled":true,"name":"Timer (copy)","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
++ things {"io_connections":[],"pos":[1366,40.0,316],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"#19","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard (copy)","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"undo"}
+selected: brush 1 brush 2 brush 6 thing 1 thing 9 thing 12
+- brushes #14
+- brushes #15
+- brushes #16
+- things #17
+- things #18
+- things #19
+## io_edits
+> {"op":"load"}
+selected:
+> {"op":"select","objects":[["brush",3],["brush",4],["brush",5]]}
+selected: brush 3 brush 4 brush 5
+> {"op":"nudge","view":"top","key":"left","shift":false}
+selected: brush 3 brush 4 brush 5
+- brushes #2
+- brushes 
+- brushes #3
++ brushes {"id":"#2","is_trigger":false,"name":"Nameless id","pos":[-144,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"","is_trigger":false,"name":"Empty id","pos":[-16,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#3","is_trigger":false,"name":"Empty id 2","pos":[112,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
+> {"op":"select","objects":[["brush",4]]}
+selected: brush 4
+> {"op":"undo"}
+selected: brush 3 brush 4 brush 5
+- brushes #2
+- brushes 
+- brushes #3
++ brushes {"id":"#2","is_trigger":false,"name":"Nameless id","pos":[-128,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"","is_trigger":false,"name":"Empty id","pos":[0,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#3","is_trigger":false,"name":"Empty id 2","pos":[128,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
+> {"op":"redo"}
+selected: brush 4
+- brushes #2
+- brushes 
+- brushes #3
++ brushes {"id":"#2","is_trigger":false,"name":"Nameless id","pos":[-144,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"","is_trigger":false,"name":"Empty id","pos":[-16,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ brushes {"id":"#3","is_trigger":false,"name":"Empty id 2","pos":[112,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
+> {"op":"select","objects":[["brush",0],["thing",1],["thing",5]]}
+selected: brush 0 thing 1 thing 5
+> {"op":"delete"}
+selected:
+- brushes door-1
+- things relay-1
+- things n2
+> {"op":"undo"}
+selected: brush 0 thing 1 thing 5
++ brushes {"door_distance":64,"id":"door-1","io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnOpen","parameter":"","target":"Lamp","target_id":"lamp-1"},{"delay":0.0,"fire_once":false,"input":"Trigger","output":"OnOpen","parameter":"","target":"Relay"},{"delay":0.5,"fire_once":true,"input":"Toggle","output":"OnClose","parameter":"x","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"crew"},{"delay":0.0,"fire_once":false,"input":"Show","output":"OnFullyOpen","parameter":"","target":"Old crew name","target_id":"aaaaaaaa-0000-4000-8000-000000000001"}],"is_door":true,"is_trigger":false,"name":"Door","pos":[-512,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnTrigger","parameter":"","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Disable","output":"OnTrigger","parameter":"","target":"Relay","target_id":"relay-1"},{"delay":1.25,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"{value}","target":"Lamp","target_id":"lamp-1"}],"pos":[-300,40,300],"properties":{"disabled":false,"fire_once":false,"id":"relay-1","io_enabled":true,"name":"Relay","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[300,40,300],"properties":{"affects_type":"both","id":"n2","io_enabled":true,"name":"N2","next_node":"","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"redo"}
+selected:
+- brushes door-1
+- things relay-1
+- things n2
+> {"op":"undo"}
+selected: brush 0 thing 1 thing 5
++ brushes {"door_distance":64,"id":"door-1","io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnOpen","parameter":"","target":"Lamp","target_id":"lamp-1"},{"delay":0.0,"fire_once":false,"input":"Trigger","output":"OnOpen","parameter":"","target":"Relay"},{"delay":0.5,"fire_once":true,"input":"Toggle","output":"OnClose","parameter":"x","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"crew"},{"delay":0.0,"fire_once":false,"input":"Show","output":"OnFullyOpen","parameter":"","target":"Old crew name","target_id":"aaaaaaaa-0000-4000-8000-000000000001"}],"is_door":true,"is_trigger":false,"name":"Door","pos":[-512,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnTrigger","parameter":"","target":"Door","target_id":"door-1"},{"delay":0.0,"fire_once":false,"input":"Disable","output":"OnTrigger","parameter":"","target":"Relay","target_id":"relay-1"},{"delay":1.25,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"{value}","target":"Lamp","target_id":"lamp-1"}],"pos":[-300,40,300],"properties":{"disabled":false,"fire_once":false,"id":"relay-1","io_enabled":true,"name":"Relay","type":"logic_relay"},"type":"logic_relay"}
++ things {"io_connections":[],"pos":[300,40,300],"properties":{"affects_type":"both","id":"n2","io_enabled":true,"name":"N2","next_node":"","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"select","objects":[["brush",7],["thing",12]]}
+selected: brush 7 thing 12
+> {"op":"delete"}
+selected:
+- brushes vis-1
+- things guard-1
+> {"op":"undo"}
+selected: brush 7 thing 12
++ brushes {"id":"vis-1","is_trigger":false,"name":"Hidden in set","pos":[384,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"Open","output":"OnDeath","parameter":"","target":"Door"}],"pos":[1350,40,300],"properties":{"angle":0.0,"awake":false,"damage":10,"health":100,"id":"guard-1","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Guard","patrol":true,"patrol_mode":"loop","patrol_target":"N1","portal_aware":false,"sprite_height":192,"sprite_width":128,"triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"select","objects":[["brush",1]]}
+selected: brush 1
+> {"op":"hide"}
+selected:
+- brushes dup
++ brushes {"brush_group":"crew","direction":[0,1,0],"distance":64,"hidden":true,"id":"dup","io_connections":[{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"Plate","target_id":"dup"},{"delay":0.0,"fire_once":false,"input":"Open","output":"OnFullyOpen","parameter":"","target":"Door","target_id":"door-1"}],"is_mover":true,"is_trigger":false,"name":"Lift","pos":[-384,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
+> {"op":"unhide"}
+selected:
+- brushes dup
++ brushes {"brush_group":"crew","direction":[0,1,0],"distance":64,"hidden":false,"id":"dup","io_connections":[{"delay":0.0,"fire_once":false,"input":"Hide","output":"OnFullyOpen","parameter":"","target":"Plate","target_id":"dup"},{"delay":0.0,"fire_once":false,"input":"Open","output":"OnFullyOpen","parameter":"","target":"Door","target_id":"door-1"}],"is_mover":true,"is_trigger":false,"name":"Lift","pos":[-384,32,0],"size":[64,64,64],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"}}
+> {"op":"select","objects":[["thing",6],["thing",7]]}
+selected: thing 6 thing 7
+> {"op":"clone","view":"top"}
+selected: thing 13 thing 14
++ things {"io_connections":[],"pos":[466.0,40.0,316.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#6","io_enabled":true,"name":"PA (copy)","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"PB","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
++ things {"io_connections":[],"pos":[616.0,40.0,316.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#7","io_enabled":true,"name":"PB (copy)","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"PA","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"select","objects":[["thing",8]]}
+selected: thing 8
+> {"op":"clone","view":"top"}
+selected: thing 15
++ things {"io_connections":[],"pos":[766.0,40.0,316.0],"properties":{"collision_shape":"aabb","collision_size":[0.0,0.0,0.0],"disabled":false,"id":"#8","io_enabled":true,"model_path":"assets/models/Oil_Drum.obj","name":"Statue (copy)","no_collision":false,"render_mode":"model","rotate_angle":90.0,"rotate_autostart":false,"rotate_axis":"auto","rotate_ease":0.6,"rotate_enabled":false,"rotate_mode":"continuous","rotate_speed":90.0,"rotation":[0,0,0],"scale":[1,1,1],"sprite_path":"assets/sprites/pickup.png","sprite_size":[32.0,32.0],"type":"prop"},"type":"prop"}
+> {"op":"delete"}
+selected:
+- things #8
+> {"op":"select","objects":[["thing",11]]}
+selected: thing 11
+> {"op":"clone","view":"top"}
+selected: thing 15
++ things {"extra":7,"io_connections":[{"delay":1,"output":"OnZap","why":[]}],"pos":[1216.0,40.0,316.0],"properties":{"deep":{"a":[1,null]},"id":"#9","name":"Later (copy)","type":"futuristicthing"},"type":"futuristicthing"}
+## link_entities
+> {"op":"load"}
+selected:
+> {"op":"place","class":"LogicRelay","view":"top","at":[-704.0,-704.0]}
+selected: thing 3
++ things {"io_connections":[],"pos":[-704.0,40,-704.0],"properties":{"disabled":false,"fire_once":false,"id":"#1","io_enabled":true,"name":"LogicRelay_1","type":"logic_relay"},"type":"logic_relay"}
+> {"op":"place","class":"Light","view":"top","at":[-800.0,-704.0]}
+selected: thing 4
++ things {"io_connections":[],"pos":[-800.0,40,-704.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#2","intensity":1.0,"io_enabled":true,"name":"Light_3","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"place","class":"PathNode","view":"top","at":[-896.0,-704.0]}
+selected: thing 5
++ things {"io_connections":[],"pos":[-896.0,40,-704.0],"properties":{"affects_type":"both","id":"#3","io_enabled":true,"name":"PathNode_1","next_node":"","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"place","class":"PathNode","view":"top","at":[-992.0,-704.0]}
+selected: thing 6
++ things {"io_connections":[],"pos":[-992.0,40,-704.0],"properties":{"affects_type":"both","id":"#4","io_enabled":true,"name":"PathNode_2","next_node":"","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"place","class":"Portal","view":"top","at":[-1104.0,-704.0]}
+selected: thing 7
++ things {"io_connections":[],"pos":[-1104.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#5","io_enabled":true,"name":"Portal_1","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"place","class":"Portal","view":"top","at":[-1504.0,-704.0]}
+selected: thing 8
++ things {"io_connections":[],"pos":[-1504.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#6","io_enabled":true,"name":"Portal_2","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"place","class":"Monster","view":"top","at":[-1696.0,-704.0]}
+selected: thing 9
++ things {"io_connections":[],"pos":[-1696.0,96.0,-704.0],"properties":{"angle":0.0,"awake":false,"can_hear":false,"damage":10,"dead":false,"health":100,"id":"#7","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Monster_1","non_hostile":false,"patrol":false,"patrol_mode":"loop","patrol_target":"","portal_aware":false,"sight":512,"sprite_height":192,"sprite_width":128,"team":"","triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"link","from":["thing",3],"to":["thing",4]}
+selected: thing 9
+- things #1
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnTrigger","parameter":"","target":"Light_3","target_id":"#2"}],"pos":[-704.0,40,-704.0],"properties":{"disabled":false,"fire_once":false,"id":"#1","io_enabled":true,"name":"LogicRelay_1","type":"logic_relay"},"type":"logic_relay"}
+> {"op":"link","from":["thing",3],"to":["thing",4]}
+selected: thing 9
+> {"op":"link","from":["thing",3],"to":["brush",0]}
+selected: thing 9
+- brushes 5a216649-7267-4de6-9584-d704d0bddc00
+- things #1
++ brushes {"id":"5a216649-7267-4de6-9584-d704d0bddc00","is_trigger":false,"name":"brush_1","pos":[0.0,416.0,16.0],"size":[832.0,64.0,800.0],"textures":{"down":"Dev/512.jpg","east":"Dev/512.jpg","north":"Dev/512.jpg","south":"Dev/512.jpg","top":"Dev/512.jpg","west":"Dev/512.jpg"},"uv_scale":{"down":[1.625,1.5625],"east":[1.5625,0.125],"north":[1.625,0.125],"south":[1.625,0.125],"top":[1.625,1.5625],"west":[1.5625,0.125]}}
++ things {"io_connections":[{"delay":0.0,"fire_once":false,"input":"TurnOn","output":"OnTrigger","parameter":"","target":"Light_3","target_id":"#2"},{"delay":0.0,"fire_once":false,"input":"Toggle","output":"OnTrigger","parameter":"","target":"brush_1","target_id":"5a216649-7267-4de6-9584-d704d0bddc00"}],"pos":[-704.0,40,-704.0],"properties":{"disabled":false,"fire_once":false,"id":"#1","io_enabled":true,"name":"LogicRelay_1","type":"logic_relay"},"type":"logic_relay"}
+> {"op":"link","from":["brush",1],"to":["thing",4]}
+selected: thing 9
+> {"op":"link","from":["thing",5],"to":["thing",6]}
+selected: thing 9
+- things #3
++ things {"io_connections":[],"pos":[-896.0,40,-704.0],"properties":{"affects_type":"both","id":"#3","io_enabled":true,"name":"PathNode_1","next_node":"PathNode_2","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"link","from":["thing",7],"to":["thing",8]}
+selected: thing 9
+- things #5
++ things {"io_connections":[],"pos":[-1104.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#5","io_enabled":true,"name":"Portal_1","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"Portal_2","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"link","from":["thing",9],"to":["thing",5]}
+selected: thing 9
+- things #7
++ things {"io_connections":[],"pos":[-1696.0,96.0,-704.0],"properties":{"angle":0.0,"awake":false,"can_hear":false,"damage":10,"dead":false,"health":100,"id":"#7","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Monster_1","non_hostile":false,"patrol":true,"patrol_mode":"loop","patrol_target":"PathNode_1","portal_aware":false,"sight":512,"sprite_height":192,"sprite_width":128,"team":"","triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"undo"}
+selected: thing 9
+- things #7
++ things {"io_connections":[],"pos":[-1696.0,96.0,-704.0],"properties":{"angle":0.0,"awake":false,"can_hear":false,"damage":10,"dead":false,"health":100,"id":"#7","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Monster_1","non_hostile":false,"patrol":false,"patrol_mode":"loop","patrol_target":"","portal_aware":false,"sight":512,"sprite_height":192,"sprite_width":128,"team":"","triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"undo"}
+selected: thing 9
+- things #5
++ things {"io_connections":[],"pos":[-1104.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#5","io_enabled":true,"name":"Portal_1","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+## place_entities
+> {"op":"load"}
+selected:
+> {"op":"place","class":"Light","view":"top","at":[-704.0,-704.0]}
+selected: thing 3
++ things {"io_connections":[],"pos":[-704.0,40,-704.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#1","intensity":1.0,"io_enabled":true,"name":"Light_3","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"place","class":"LogicRelay","view":"front","at":[-704.0,304.0]}
+selected: thing 4
++ things {"io_connections":[],"pos":[-704.0,304.0,0],"properties":{"disabled":false,"fire_once":false,"id":"#2","io_enabled":true,"name":"LogicRelay_1","type":"logic_relay"},"type":"logic_relay"}
+> {"op":"place","class":"PlayerStart","view":"side","at":[-704.0,400.0]}
+selected: thing 5
++ things {"io_connections":[],"pos":[0,450.0,-704.0],"properties":{"angle":0.0,"creation_index":1,"id":"#3","io_enabled":true,"name":"PlayerStart_2","primary":false,"type":"playerstart"},"type":"playerstart"}
+> {"op":"place","class":"Monster","view":"top","at":[-848.0,-704.0]}
+selected: thing 6
++ things {"io_connections":[],"pos":[-848.0,96.0,-704.0],"properties":{"angle":0.0,"awake":false,"can_hear":false,"damage":10,"dead":false,"health":100,"id":"#4","io_enabled":true,"monster_id":0,"monster_type":"human","name":"Monster_1","non_hostile":false,"patrol":false,"patrol_mode":"loop","patrol_target":"","portal_aware":false,"sight":512,"sprite_height":192,"sprite_width":128,"team":"","triggered":false,"type":"monster","variant":"<None>","wake_on_sight":true},"type":"monster"}
+> {"op":"place","class":"LogicGate","view":"top","at":[-992.0,-704.0]}
+selected: thing 7
++ things {"io_connections":[],"pos":[-992.0,40,-704.0],"properties":{"id":"#5","initial_state":"off","io_enabled":true,"logic_type":"AND","name":"LogicGate_1","type":"logic_gate"},"type":"logic_gate"}
+> {"op":"place","class":"LogicState","view":"top","at":[-1152.0,-704.0]}
+selected: thing 8
++ things {"io_connections":[],"pos":[-1152.0,40,-704.0],"properties":{"id":"#6","initial_data":{},"io_enabled":true,"name":"LogicState_1","store_name":"LogicState_1","type":"logic_state"},"runtime_data":{},"type":"logic_state"}
+> {"op":"place","class":"Portal","view":"top","at":[-1296.0,-704.0]}
+selected: thing 9
++ things {"io_connections":[],"pos":[-1296.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#7","io_enabled":true,"name":"Portal_1","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"place","class":"LevelChanger","view":"top","at":[-1504.0,-704.0]}
+selected: thing 10
++ things {"io_connections":[],"pos":[-1504.0,40,-704.0],"properties":{"delay":0.0,"destination_spawn":"","fade_time":0.5,"generate_level":false,"id":"#8","io_enabled":true,"name":"WorldChanger_1","radius":128.0,"show_radius":false,"target_map":"","type":"levelchanger","usable":false},"type":"levelchanger"}
+> {"op":"place","class":"PathNode","view":"front","at":[-1648.0,16.0]}
+selected: thing 11
++ things {"io_connections":[],"pos":[-1648.0,16.0,0],"properties":{"affects_type":"both","id":"#9","io_enabled":true,"name":"PathNode_1","next_node":"","radius":256.0,"show_radius":false,"speed":1.0,"type":"path_node","wait_time":0.0},"type":"path_node"}
+> {"op":"place","class":"Light","view":"top","at":[-1792.0,-704.0]}
+selected: thing 12
++ things {"io_connections":[],"pos":[-1792.0,40,-704.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#10","intensity":1.0,"io_enabled":true,"name":"Light_4","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"undo"}
+selected: thing 11
+- things #10
+> {"op":"place","class":"Speaker","view":"top","at":[-1952.0,-704.0]}
+selected: thing 12
++ things {"io_connections":[],"pos":[-1952.0,40,-704.0],"properties":{"global":false,"id":"#11","io_enabled":true,"looping":false,"name":"Speaker_1","play_on_start":false,"radius":512.0,"show_radius":false,"sound_file":"","state":"off","type":"speaker","volume":1.0},"type":"speaker"}
+> {"op":"select","objects":[["thing",3]]}
+selected: thing 3
+> {"op":"clone","view":"top"}
+selected: thing 13
++ things {"io_connections":[],"pos":[-688.0,40.0,-688.0],"properties":{"casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#12","intensity":1.0,"io_enabled":true,"name":"Light_3 (copy)","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"select","objects":[["thing",0]]}
+selected: thing 0
+> {"op":"delete"}
+selected:
+- things 53e6fc4d-aef0-4109-98cf-7695c304ee85
+## place_in_solid
+> {"op":"load"}
+selected:
+> {"op":"place","class":"Light","view":"front","at":[0.0,-16.0]}
+selected: thing 3
++ things {"io_connections":[],"pos":[0.0,-16.0,0],"properties":{"casts_shadows":false,"colour":[255,255,255],"cookie_enabled":false,"cookie_shadow_floor":0.15,"cookie_texture":"","id":"#1","intensity":1.0,"io_enabled":true,"name":"Light_3","parent_mover":"","parent_offset":[0.0,0.0,0.0],"path_speed":64.0,"path_start_on":true,"path_target":"","radius":512.0,"shadow_bias":1.0,"shadow_map_size":0,"shadow_softness":1.25,"show_radius":false,"state":"on","type":"light"},"type":"light"}
+> {"op":"place","class":"PlayerStart","view":"front","at":[64.0,-16.0]}
+selected: thing 4
++ things {"io_connections":[],"pos":[64.0,34.0,0],"properties":{"angle":0.0,"creation_index":1,"id":"#2","io_enabled":true,"name":"PlayerStart_2","primary":false,"type":"playerstart"},"type":"playerstart"}
+> {"op":"place","class":"LogicTimer","view":"side","at":[-32.0,0.0]}
+selected: thing 5
++ things {"io_connections":[],"pos":[0,0.0,-32.0],"properties":{"id":"#3","interval":1.0,"io_enabled":true,"name":"LogicTimer_1","one_shot":false,"screen_text":"","show_on_screen":false,"start_on":false,"timer_enabled":false,"type":"logic_timer"},"type":"logic_timer"}
+## place_pair_and_physics
+> {"op":"load"}
+selected:
+> {"op":"place","class":"PropPhysics","view":"top","at":[-704.0,-704.0]}
+selected: thing 3
++ things {"io_connections":[],"pos":[-704.0,40,-704.0],"properties":{"angular_damping":0.12,"carry_distance":55.0,"carry_enabled":true,"carry_offset":[0.0,-6.0,0.0],"carry_reach":110.0,"collect_activation":"walk_over","collect_collected":false,"collect_custom_sprite":"","collect_enabled":false,"collect_item":"gun1","collect_key_name":"blue_key","collect_lit":true,"collect_respawn_time":20.0,"collect_respawns":false,"collect_type":"item","collect_value":25,"collision_shape":"simple","collision_size":[0.0,0.0,0.0],"disabled":false,"drop_angular_velocity":[0.0,0.0,0.0],"drop_velocity":0.0,"friction":0.55,"gravity":true,"id":"#1","io_enabled":true,"linear_damping":0.08,"mass":20.0,"model_path":"assets/models/Oil_Drum.obj","name":"prop_physics_1","no_collision":false,"physics_enabled":true,"render_mode":"model","rotate_angle":90.0,"rotate_autostart":false,"rotate_axis":"auto","rotate_ease":0.6,"rotate_enabled":false,"rotate_mode":"continuous","rotate_speed":90.0,"rotation":[0,0,0],"scale":[1,1,1],"sprite_path":"assets/sprites/pickup.png","sprite_size":[32.0,32.0],"topples":true,"type":"prop_physics"},"type":"prop_physics"}
+> {"op":"place","class":"PortalPair","view":"top","at":[-1296.0,-704.0]}
+selected: thing 5
++ things {"io_connections":[],"pos":[-1040.0,40,-704.0],"properties":{"active":true,"angle":180.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#2","io_enabled":true,"name":"Portal_2","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"Portal_1","rotation":[180.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
++ things {"io_connections":[],"pos":[-1296.0,40,-704.0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#3","io_enabled":true,"name":"Portal_1","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"Portal_2","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+> {"op":"place","class":"PortalPair","view":"front","at":[-1296.0,304.0]}
+selected: thing 7
++ things {"io_connections":[],"pos":[-1040.0,304.0,0],"properties":{"active":true,"angle":180.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#4","io_enabled":true,"name":"Portal_4","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"Portal_3","rotation":[180.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
++ things {"io_connections":[],"pos":[-1296.0,304.0,0],"properties":{"active":true,"angle":0.0,"auto_open":false,"auto_open_distance":512.0,"color":[255,255,255],"fade_distance":2048.0,"glasses":false,"height":256.0,"id":"#5","io_enabled":true,"name":"Portal_3","parent_local_pos":null,"parent_local_yaw":0.0,"parent_mover":"","parent_offset":[0.0,0.0,0.0],"portal_direction":"both","portal_target":"Portal_4","rotation":[0.0,0.0,0.0],"shimmer":"feather","shimmer_pulse":true,"show_rim":true,"transit_sound":"","type":"portal","width":128.0},"type":"portal"}
+## resize_brush
+> {"op":"load"}
+selected:
+> {"op":"draw","view":"top","a":[-608.0,-608.0],"b":[-480.0,-544.0]}
+selected: brush 9
++ brushes {"id":"#1","pos":[-544.0,0,-576.0],"size":[128.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"gesture","view":"top","from":[-480.0,-576.0],"path":[[-440.0,-570.0],[-400.0,-560.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-504.0,0,-576.0],"size":[208.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"gesture","view":"top","from":[-608.0,-608.0],"path":[[-700.0,-650.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-552.0,0,-600.0],"size":[304.0,128,112.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"gesture","view":"front","from":[-552.0,64.0],"path":[[-552.0,133.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-552.0,32.0,-600.0],"size":[304.0,192.0,112.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-552.0,0,-600.0],"size":[304.0,128,112.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"undo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-504.0,0,-576.0],"size":[208.0,128,64.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"redo"}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-552.0,0,-600.0],"size":[304.0,128,112.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+> {"op":"gesture","view":"side","from":[-544.0,0.0],"path":[[-530.0,40.0]]}
+selected: brush 9
+- brushes #1
++ brushes {"id":"#1","pos":[-552.0,0.0,-592.0],"size":[304.0,128.0,128.0],"textures":{"down":"default.png","east":"default.png","north":"default.png","south":"default.png","top":"default.png","west":"default.png"}}
+## selection_gestures
+> {"op":"load"}
+selected:
+> {"op":"tool","mode":"select"}
+selected:
+> {"op":"click","view":"top","at":[-320.0,-272.0]}
+selected: brush 8
+> {"op":"click","view":"top","at":[140.0,-240.0],"shift":true}
+selected: brush 8 brush 7
+> {"op":"click","view":"top","at":[-320.0,-272.0],"shift":true}
+selected: brush 7
+> {"op":"click","view":"top","at":[-700.0,-700.0]}
+selected:
+> {"op":"marquee","view":"top","a":[-700.0,-700.0],"b":[-200.0,-100.0]}
+selected: brush 0 brush 1 brush 3 brush 5 brush 8
+> {"op":"marquee","view":"front","a":[-700.0,-200.0],"b":[700.0,150.0],"alt":true}
+selected: brush 5 brush 6 brush 7 brush 8 thing 1
+> {"op":"click","view":"top","at":[-320.0,-272.0],"alt":true}
+selected: brush 0
+> {"op":"click","view":"top","at":[-320.0,-272.0],"alt":true}
+selected: brush 8
+> {"op":"click","view":"side","at":[-160.0,40.0]}
+selected: thing 1
+> {"op":"delete"}
+selected:
+- things e107abe6-ff24-4ac6-bf74-264baeb3e5bf
+> {"op":"marquee","view":"top","a":[-900.0,-900.0],"b":[-899.0,-899.0]}
+selected:
+> {"op":"undo"}
+selected: thing 1
++ things {"io_connections":[],"pos":[0.0,40,-160.0],"properties":{"angle":0.0,"creation_index":0,"id":"e107abe6-ff24-4ac6-bf74-264baeb3e5bf","io_enabled":true,"name":"PlayerStart_1","primary":true,"type":"playerstart"},"type":"playerstart"}

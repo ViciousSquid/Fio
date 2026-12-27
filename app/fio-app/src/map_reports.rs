@@ -329,18 +329,6 @@ impl Status {
             Status::NotSurface => "Not a surface (no maps)",
         }
     }
-
-    /// Python's word for it, as the fixtures have it.
-    pub fn key(self) -> &'static str {
-        match self {
-            Status::Runtime => "runtime",
-            Status::Missing => "missing",
-            Status::Generated => "generated",
-            Status::HandMade => "hand-made",
-            Status::Tool => "tool",
-            Status::NotSurface => "none",
-        }
-    }
 }
 
 /// `(texture under assets/textures, status, what uses it)`.

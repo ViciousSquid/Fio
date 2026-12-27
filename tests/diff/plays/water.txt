@@ -1,0 +1,10 @@
+58: sound enterwater.wav at 1.00; sound waterwalk.wav at 0.80
+    the player: (-183.1 50.0 0.0) looking 5 0
+86: sound waterwalk.wav at 0.80
+114: sound waterwalk.wav at 0.80
+    the player: (-333.1 50.0 0.0) looking 5 0
+142: sound waterwalk.wav at 0.80
+159: sound exitwater.wav at 1.00
+    the player: (-500.7 50.0 0.0) looking 5 0
+    the player: (-700.7 50.0 0.0) looking 5 0
+    the player: (-723.2 50.0 0.0) looking 5 0

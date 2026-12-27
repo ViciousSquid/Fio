@@ -1,0 +1,10 @@
+{"about":"Monsters fight during a cutscene, and are what they were after it.",
+"map":"tests/diff/maps/monsters_cutscene.json",
+"ticks":900,
+"do":[
+ [21,"input","Cam","Start",""],
+ [441,"heal",100],
+ [501,"input","Cam","Start",""],
+ [601,"input","Cam2","Start",""],
+ [701,"input","Cam2","Stop",""],
+ [701,"heal",100]]}

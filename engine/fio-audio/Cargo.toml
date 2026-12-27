@@ -1,6 +1,6 @@
 [package]
 name = "fio-audio"
-description = "Fio's audio: WAV/MP3/Ogg Vorbis decoding, resampling, a lock-free mixer, positional mixing against the camera (Python parity with engine/view_audio.py), the output device with a null fallback, and offline rendering."
+description = "Fio's audio: WAV/MP3/Ogg Vorbis decoding, resampling, a lock-free mixer, positional mixing against the camera, the output device with a null fallback, and offline rendering."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -30,7 +30,3 @@ lewton = { version = "0.10", default-features = false }
 # callback threads; cpal is the standard Rust binding. On Linux it needs the
 # ALSA development headers (libasound2-dev) to build.
 cpal = { version = "0.18", optional = true }
-
-[dev-dependencies]
-# Reads the Python oracle's fixtures (tests/diff/fixtures/audio).
-fio-json = { path = "../fio-json" }

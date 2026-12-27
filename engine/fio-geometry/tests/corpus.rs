@@ -3,7 +3,9 @@
 //! * angled brushes: the stored planes solve to a convex solid whose every
 //!   corner is on/behind every plane (within EPS, scaled by size), every
 //!   face ring lies on its plane and is wound outward, and the surface is a
-//!   closed 2-manifold (each edge shared by exactly two faces, V - E + F = 2);
+//!   closed 2-manifold (each edge shared by exactly two faces, V - E + F =
+//!   2), but for a slit of less than `SLIT` where more than three planes were
+//!   meant to meet in a corner and their stored numbers miss it by a hair;
 //! * box brushes: `box_planes(pos, size)` is that box exactly;
 //! * the load pipeline (legacy faces, localisation, tool textures, kinds)
 //!   keeps every angled solid where its file put it, and a version-4 export
@@ -16,12 +18,19 @@ use fio_geometry::*;
 use fio_json::Value;
 use fio_math::DVec3;
 
+/// As far apart as two corners may be and be one: nobody sees or passes it.
+/// (A rock's worst, with its planes measured from 2700 units away.)
+const SLIT: f64 = 4e-3;
+
 fn check_solid(name: &str, id: &str, c: &ConvexGeometry) {
     assert!(c.is_valid(), "{name} {id}: invalid solid");
     let span = c.extents().max_element().max(1.0);
     let tol = EPS * span;
     assert!(worst_outside(c) <= tol, "{name} {id}: corner outside a plane");
     let mut edges = std::collections::HashMap::new();
+    let verts = c.verts();
+    let one = |i: u32| (0..=i).find(|&k| (verts[k as usize] - verts[i as usize]).length() < SLIT).unwrap();
+    let mut faces = 0;
     for f in c.faces() {
         let (n, d) = kernel::plane_nd(f.record);
         let len = n.length();
@@ -30,23 +39,41 @@ fn check_solid(name: &str, id: &str, c: &ConvexGeometry) {
             assert!((kernel::dot(*q, n) / len - d / len).abs() <= tol, "{name} {id}: face {} not planar", f.plane);
         }
         assert!(kernel::dot(kernel::poly_normal(&ring), f.normal) > 0.9, "{name} {id}: face wound inward");
-        let r = f.indices;
+        let mut r: Vec<u32> = f.indices.iter().map(|&i| one(i)).collect();
+        r.dedup();
+        if r.len() > 1 && r[0] == r[r.len() - 1] {
+            r.pop();
+        }
+        if r.len() < 3 {
+            continue;
+        }
+        faces += 1;
         for k in 0..r.len() {
             let (a, b) = (r[k], r[(k + 1) % r.len()]);
             *edges.entry(if a < b { (a, b) } else { (b, a) }).or_insert(0) += 1;
         }
     }
     assert!(edges.values().all(|&n| n == 2), "{name} {id}: open or non-manifold edge");
-    assert_eq!(euler(c), 2, "{name} {id}");
+    let corners = (0..verts.len() as u32).filter(|&i| one(i) == i).count();
+    assert_eq!(corners as i64 - edges.len() as i64 + faces, 2, "{name} {id}");
 }
 
 fn same_solid(a: &ConvexGeometry, b: &ConvexGeometry) -> bool {
-    if a.verts().len() != b.verts().len() || a.face_count() != b.face_count() {
-        return false;
-    }
-    let scale = a.verts().iter().map(|p| p.abs().max_element()).fold(1.0, f64::max);
-    let tol = 1e-12 * scale * 100.0;
-    a.verts().iter().all(|p| b.verts().iter().any(|q| (*p - *q).abs().max_element() <= tol))
+    let within = |a: &ConvexGeometry, b: &ConvexGeometry, tol: f64| {
+        a.verts().iter().all(|p| b.verts().iter().any(|q| (*p - *q).abs().max_element() <= tol))
+    };
+    let alike = a.verts().len() == b.verts().len() && a.face_count() == b.face_count();
+    // (Normals stored in few digits are made one long, which far from the
+    // origin moves a corner a hundred thousandth. A corner with a slit may be
+    // one here and two there.)
+    alike && within(a, b, 1e-4) || within(a, b, SLIT) && within(b, a, SLIT) && has_slit(a, b)
+}
+
+fn has_slit(a: &ConvexGeometry, b: &ConvexGeometry) -> bool {
+    [a, b].iter().any(|c| {
+        let v = c.verts();
+        (1..v.len()).any(|i| v[..i].iter().any(|p| (*p - v[i]).length() < SLIT))
+    })
 }
 
 #[test]

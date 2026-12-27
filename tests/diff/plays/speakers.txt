@@ -1,0 +1,10 @@
+1: sound assets/sounds/Ambient_Loop01.wav of hum at 0.75, 300 far, on and on; sound assets/music/theme.ogg of theme at 1.00, 512 far, on and on
+5: click.OnSoundStarted(); sound assets/sounds/activate.wav of click at 0.50, 512 far
+8: slashed.OnSoundStarted(); sound assets/sounds/gibs.wav of slashed at 1.00, 512 far
+12: hum.OnSoundFinished(); the sound of hum stops
+15: hum.OnSoundStarted(); sound assets/sounds/Ambient_Loop01.wav of hum at 0.30, 300 far, on and on
+18: click.OnSoundFinished(); the sound of click stops
+25: click.OnSoundStarted(); sound assets/sounds/activate.wav of click at 1.00, 512 far
+30: theme.OnSoundFinished(); hum.OnSoundStarted(); the sound of theme stops; sound assets/sounds/Ambient_Loop01.wav of hum at 0.30, 300 far, on and on
+40: hum.OnSoundStarted(); sound assets/sounds/Ambient_Loop01.wav of hum at 0.30, 300 far, on and on
+    the player: (0.0 50.0 0.0) looking 5 0

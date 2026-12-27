@@ -1,0 +1,22 @@
+1: hud: "[RMB] Pick up"
+25: Thrown.OnCarried(); hud: ""; held: Thrown
+26: hud: "[RMB] Drop"
+44: Dropped.OnRest()
+    the player: (0.0 50.0 -230.5) looking 0 0
+    Thrown [1]: (0.0 84.0 -159.1)
+    Dropped [2]: (90.0 60.0 -200.0)
+91: Thrown.OnDropped(); held: nothing
+92: hud: ""
+    the player: (0.0 50.0 -286.4) looking 0 0
+    Thrown [1]: (0.0 34.7 89.2)
+153: Dropped.OnCarried(); held: Dropped
+    the player: (77.4 50.0 -286.4) looking 0 0
+    Thrown [1]: (0.0 22.3 325.7)
+    Dropped [2]: (77.5 83.9 -208.5)
+191: Dropped.OnDropped(); held: nothing
+194: Thrown.OnRest()
+216: Dropped.OnCarried(); held: Dropped
+    Thrown [1]: (0.0 22.8 325.7)
+    Dropped [2]: (77.4 83.8 -208.6)
+241: Dropped.OnDropped(); held: nothing
+    Dropped [2]: (77.4 17.3 -34.1)

@@ -183,6 +183,9 @@ impl Play {
         let mut p = Play::new_in(doc, root);
         p.s.make_everything(&mut p.world);
         assert_eq!(p.s.unmade(), (0, 0));
+        // (Bodies come in as the journal names their things: those lifted onto
+        // their floors just now would be before the others.)
+        p.s.props.refresh_flags(&mut p.world);
         p
     }
 

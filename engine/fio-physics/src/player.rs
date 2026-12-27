@@ -325,10 +325,6 @@ pub struct Player {
     /// It flies, as a flying monster does (Rust only): the way it looks,
     /// with nothing pulling it down. Walls, water and the rest are as ever.
     pub flies: bool,
-    /// What comes against the player's side throws them down or up as Python
-    /// had it, through a floor too, and a sharp edge is met from afar
-    /// ([`Player::beside`]): only to compare with its recordings.
-    pub boxes_throw: bool,
     /// The gravity frame the player stands in (`None`: the world's).
     pub gravity_frame: Option<GravityFrame>,
     /// The up its view shows while it rolls round to a new one (`None`:
@@ -403,7 +399,6 @@ impl Player {
             push_velocity: Vec3::ZERO,
             speed_scale: 1.0,
             flies: false,
-            boxes_throw: false,
             gravity_frame: None,
             view_up: None,
             aim_level: false,
@@ -1463,16 +1458,15 @@ impl Player {
                 Axis::Y => {
                     let (d1, d2) = (hy - b[1], b[4] - ly);
                     // A loose body that bumps the player goes under them.
-                    let old = self.boxes_throw;
                     let under = body_of(c.handle).is_some()
                         && d2 <= d1
                         && !self.shut([0.0, d2, 0.0], c, aabb);
-                    if !old && py_min(d1, d2) > most && !under {
+                    if py_min(d1, d2) > most && !under {
                         // Met from the side (what moves came against the
                         // player): down or up would be through the floor, or
                         // onto the top of a wall.
                         self.leave_box(c, aabb, true);
-                    } else if !old && d1 < d2 && self.shut([0.0, -(d1 + 0.001), 0.0], c, aabb) {
+                    } else if d1 < d2 && self.shut([0.0, -(d1 + 0.001), 0.0], c, aabb) {
                         // What comes down on the player does not put them
                         // into what they stand on.
                     } else if d1 < d2 {
@@ -1859,11 +1853,7 @@ impl Player {
 
         // A push out of a turned brush may end in a box beside it: out of
         // that too, and where both cannot be, back to where the tick began.
-        if models.is_empty()
-            && !self.boxes_throw
-            && self.pos != entry.0
-            && self.wall_in(aabb).is_some()
-        {
+        if models.is_empty() && self.pos != entry.0 && self.wall_in(aabb).is_some() {
             for _ in 0..4 {
                 let Some(c) = self.wall_in(aabb) else { break };
                 self.leave_box(c, aabb, false);
@@ -1992,7 +1982,7 @@ impl Player {
                 let turned = Self::turned_offsets(&mut shapes[i], offsets);
                 for o in &turned {
                     let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
-                    if !self.boxes_throw && Self::beside(sh, [cx, cy, cz], radius) {
+                    if Self::beside(sh, [cx, cy, cz], radius) {
                         continue;
                     }
                     let mut best_sd = -1e30;
@@ -2127,7 +2117,7 @@ impl Player {
             let local = Self::turned_offsets(&mut shapes[i], offsets);
             let o = local[0];
             let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
-            if !self.boxes_throw && Self::beside(sh, [cx, cy, cz], radius + 0.25) {
+            if Self::beside(sh, [cx, cy, cz], radius + 0.25) {
                 continue;
             }
             let mut best_sd = -1e30;

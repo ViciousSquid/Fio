@@ -1,0 +1,4 @@
+58: In.OnTeleport(); In.OnPlayerEnter(); the player goes from In to Out
+    the player: (-891.7 159.3 -378.0) looking 2 -0
+    the player: (-772.0 50.0 -378.0) looking 2 -0
+    the player: (-625.7 50.0 -367.1) looking 1 -0

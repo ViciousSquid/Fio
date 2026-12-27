@@ -1,0 +1,15 @@
+{"about":"Monsters of two teams shoot at each other and at who is in their way.",
+"map":"tests/diff/maps/monsters_crossfire.json",
+"ticks":600,
+"do":[
+ [61,"heal",100],
+ [101,"set","M3","hidden",true],
+ [121,"heal",100],
+ [181,"heal",100],
+ [201,"set","M3","hidden",false],
+ [241,"heal",100],
+ [301,"heal",100],
+ [361,"heal",100],
+ [421,"heal",100],
+ [481,"heal",100],
+ [541,"heal",100]]}

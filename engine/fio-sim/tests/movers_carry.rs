@@ -332,7 +332,7 @@ fn the_player_goes_with_the_crate_they_stand_on() {
 /// the map of a recording from Python, which leaves both drums behind.
 #[test]
 fn on_models_that_are_carried_and_that_turn() {
-    let map = root().join("tests/diff/fixtures/play_inputs/maps/stands_on_meshes.json");
+    let map = root().join("tests/diff/maps/play/stands_on_meshes.json");
     let doc = fio_json::parse_bytes(&std::fs::read(map).unwrap()).unwrap();
     let mut w = World::from_level(&doc).unwrap();
     let s = PlaySession::start_in(&mut w, &root()).unwrap();

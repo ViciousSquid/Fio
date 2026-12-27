@@ -1,0 +1,16 @@
+{"about":"A portal opens and closes, tells of who went through, and pushes aside who stands before the exit.",
+"level":{"version":5,
+"brushes":[
+ {"id":"id-Floor","name":"Floor","pos":[0,-8,0],"size":[4096,16,4096],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}}],
+"things":[
+ {"type":"playerstart","pos":[0.0,40.0,50.0],"properties":{"type":"playerstart","name":"Start","id":"id-start","angle":-90,"primary":true,"io_enabled":true},"io_connections":[]},
+ {"type":"portal","pos":[0,128,200],"properties":{"type":"portal","name":"In","id":"id-In","portal_target":"Out","width":200,"height":256,"rotation":[180,0,0],"angle":180,"active":false,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":true,"auto_open_distance":300.0},"io_connections":[{"output":"OnTeleport","target":"Out","input":"Disable","parameter":"","delay":0.5,"once":false}]},
+ {"type":"portal","pos":[-900,128,-300],"properties":{"type":"portal","name":"Out","id":"id-Out","portal_target":"In","width":200,"height":256,"rotation":[90,0,0],"angle":90,"active":false,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"monster","pos":[-880,96,-300],"properties":{"type":"monster","name":"InTheWay","id":"id-InTheWay","monster_type":"human","health":40,"damage":10,"triggered":false,"wake_on_sight":false,"awake":false,"sprite_width":128,"sprite_height":192,"sight":1024,"non_hostile":true,"monster_id":1,"patrol":false,"variant":"variant1","io_enabled":true,"angle":270.0},"io_connections":[]},
+ {"type":"monster","pos":[-300,96,600],"properties":{"type":"monster","name":"Listener","id":"id-Listener","monster_type":"human","health":40,"damage":10,"triggered":false,"wake_on_sight":false,"awake":false,"sprite_width":128,"sprite_height":192,"sight":1024,"non_hostile":true,"monster_id":1,"patrol":false,"variant":"variant1","io_enabled":true,"angle":90.0},"io_connections":[]}]},
+"ticks":300,
+"input":[
+ [10,{"keys":"W"}],
+ [61,{}]],
+"do":[
+ [200,"input","In","Enable",""]]}

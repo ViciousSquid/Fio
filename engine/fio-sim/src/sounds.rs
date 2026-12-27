@@ -14,7 +14,7 @@
 //! (explosions, burning barrels' loops).
 //!
 //! Sounds are simulation output: the requests, their tick and their
-//! parameters are Python's exactly (`tests/diff/fixtures/sounds`). They queue on
+//! parameters. They queue on
 //! [`crate::io_host::GameState::sounds`] in the order the systems ask, and
 //! the embedding application drains them once a frame
 //! ([`crate::PlaySession::take_sounds`]) for the audio layer (`fio-audio`),

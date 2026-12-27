@@ -1,0 +1,33 @@
+{"about":"Volumes that pull at the walls and the ceiling, and are switched.",
+"level":{"version":5,
+"brushes":[
+ {"id":"id-Floor","name":"Floor","pos":[0,-16,0],"size":[1056,32,1056],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-Ceiling","name":"Ceiling","pos":[0,528,0],"size":[1056,32,1056],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-WallE","name":"WallE","pos":[528,256,0],"size":[32,512,1056],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-WallW","name":"WallW","pos":[-528,256,0],"size":[32,512,1056],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-WallN","name":"WallN","pos":[0,256,528],"size":[1056,512,32],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-WallS","name":"WallS","pos":[0,256,-528],"size":[1056,512,32],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}},
+ {"id":"id-EastZone","name":"EastZone","pos":[256,256,0],"size":[512,512,1024],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"},"is_gravity_volume":true,"gravity_direction":"east","gravity_strength":1.0,"gravity_enabled":true,"gravity_blend_time":0.5,"gravity_reorient":true}],
+"things":[
+ {"type":"playerstart","pos":[-300,0,0],"properties":{"type":"playerstart","name":"Start","id":"id-start","angle":180.0,"primary":true,"io_enabled":true},"io_connections":[]}]},
+"ticks":900,
+"input":[
+ [1,{"keys":"W"}],
+ [121,{}],
+ [200,{"keys":"W","mouse":[2.0,0.0]}],
+ [261,{}],
+ [300,{"keys":" "}],
+ [305,{}],
+ [420,{"keys":"D"}],
+ [471,{}],
+ [700,{"keys":"S","mouse":[-1.5,0.0]}],
+ [761,{}]],
+"do":[
+ [350,"input","EastZone","SetGravity","up"],
+ [500,"input","EastZone","FlipGravity",""],
+ [560,"input","EastZone","SetGravity","west"],
+ [620,"input","EastZone","SetBlendTime","0"],
+ [640,"input","EastZone","SetGravity","north"],
+ [680,"input","EastZone","SetStrength","0"],
+ [740,"input","EastZone","SetStrength",""],
+ [800,"input","EastZone","Disable",""]]}

@@ -1,0 +1,12 @@
+{"about":"The player climbs over crates and drums.",
+"map":"tests/diff/maps/soma_play_climb.json",
+"ticks":360,
+"input":[
+ [1,{"keys":"W"}],
+ [31,{"keys":"W "}],
+ [35,{"keys":"W"}],
+ [121,{}],
+ [141,{"keys":"S"}],
+ [171,{}],
+ [176,{"keys":"W"}],
+ [321,{}]]}

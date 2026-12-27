@@ -42,9 +42,6 @@
 //! of fewer than 16 collision brushes (`DENSE_WALK_MIN_BRUSHES`), and its
 //! `_blocked` then lets the aim through any wall; [`blocked`] tests every
 //! blocking brush in every map.
-//!
-//! Parity: `fio-diff --test gui_screens` replays Python's aim, focus,
-//! presses and outputs tick by tick (`diff/python/emit_gui_fixtures.py`).
 
 use fio_math::det;
 use std::collections::HashMap;

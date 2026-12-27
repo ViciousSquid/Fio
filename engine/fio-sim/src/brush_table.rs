@@ -36,8 +36,8 @@
 //! the unit tests check.
 //!
 //! The fields of a [`Row`] are always written and read together, so a row is
-//! one struct, not a column for each; what the oracle hashes is made of them
-//! by the parity harness (`fio_diff::numpy`).
+//! one struct, not a column for each; the bytes of a digest are made of them
+//! by the tests (`fio_diff::columns`).
 
 use fio_geometry::brush::Solver;
 use fio_geometry::placement::{self, Runtime};
