@@ -5,6 +5,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## NEW
 
+- **Autocaulk finds the inside of your map.** **Tools > Autocaulk...** has a button, **Analyse map**, that draws the map's shape as it works it out, the inside green and the outside orange, and then says what it would hide. It does angled brushes and every face that looks out into the void, holes in the map do not matter, and it checks that no hidden face can be seen. Example: a closed room of six slabs keeps 6 of its 36 faces. [Autocaulk](https://github.com/ViciousSquid/Fio/wiki/Autocaulk)
 - **Navigation.** Monsters find their way round walls, through doors and portals, and up in lifts. Walk the map and Fio draws the mesh behind you. `N`, `[` and `]` show it in Play. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 - **A game's own menu on Escape.** Tick **Escape opens it** on a GUI that is on the player's screen. Shift+Escape always opens Fio's pause menu. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Fio's pause menu names the game.** While a game with a menu of its own is played, the pause menu has a button with its name that opens that menu. Example: **Multiplayer**.

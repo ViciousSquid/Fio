@@ -12,6 +12,7 @@
 
 pub mod area;
 pub mod arrange;
+pub mod autocaulk;
 pub mod bounds;
 pub mod cable;
 pub mod clip;

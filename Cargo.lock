@@ -926,6 +926,7 @@ dependencies = [
 name = "fio-editor"
 version = "0.1.0"
 dependencies = [
+ "fio-ai",
  "fio-entities",
  "fio-format",
  "fio-geometry",
@@ -933,6 +934,7 @@ dependencies = [
  "fio-logic",
  "fio-math",
  "fio-nav",
+ "fio-par",
  "fio-physics",
  "fio-world",
 ]

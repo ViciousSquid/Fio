@@ -41,6 +41,43 @@ Otherwise the brush is unchanged: it can still be tinted, have a shader, be a
 trigger, and so on. Autocaulk puts nodraw on hidden faces, but never on the
 faces of a brush with a behaviour or a shader.
 
+A brush of one plain colour keeps its colour on the other faces when one of
+them gets nodraw.
+
+### Autocaulk
+
+Tools > Autocaulk... (`fio_editor::autocaulk`) gives nodraw to every face that
+no place inside the map touches. The rules, and why each is there, are at the
+top of `autocaulk/mod.rs`; each has a map in `tests/autocaulk.rs`.
+
+1. `cells` cuts the space between the brushes into convex cells, exactly, with
+   the openings between them.
+2. `ball` says what is outside for certain: where a ball 220 units wide gets
+   to, rolled round the map on a grid. The inside begins at the Player Starts,
+   portals, cameras and navigation nodes.
+3. `Space::part` lets both spread by the widest opening first, so they meet
+   where it is narrowest. No map has to be closed. A flat cell (the slit over
+   a wall) is as narrow as it is flat, and can belong to both.
+4. Only a brush that is always there and is not seen through is a wall. Clip,
+   glass, water, fog, movers, doors, textures with holes, and what a wire can
+   hide are not. They keep their faces.
+5. `sight` checks it with rays, apart from the cells: from places all over the
+   inside, at every height, at each face that went and through every gap. A
+   face that is seen gets its texture back. It looks again from new places
+   until a whole round finds nothing (12 rounds at most).
+
+`picture` is the shape in the window: a column is inside when any of it is.
+
+All of it is one undo step, and the same map gives the same result.
+
+Autocaulk uses nodraw and not caulk: nodraw is drawn in the editor, so a
+mistake is seen there. Shadows do not change, because a brush casts the shadow
+of its whole solid whatever its faces have. The one thing that reads nodraw is
+the bounced light of the console option `radiosity` (off by default): a nodraw
+face reflects none.
+
+`fio-app --autocaulk in.json out.json` does it without a window.
+
 ### A clip brush and a nodraw brush
 
 A brush with clip on every face is a **clip brush**. Apply the texture by hand,

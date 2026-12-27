@@ -817,6 +817,16 @@ impl Textures {
         self.holes.get(id as usize).copied().flatten()
     }
 
+    /// Whether the picture a face calls `name` has holes: it is looked at
+    /// here if it was not yet.
+    pub fn has_holes(&mut self, name: &str) -> bool {
+        let known = self.lookup(name).and_then(|(id, _)| self.holes(id));
+        known.unwrap_or_else(|| {
+            let bytes = asset_path(name).and_then(|p| self.assets.bytes(&p));
+            bytes.is_some_and(|b| sees_through(&b))
+        })
+    }
+
     /// Whether any texture of the brushes' has: another answer only when
     /// `holes_version` has moved.
     pub fn brush_holes(&self) -> bool {
@@ -985,6 +995,15 @@ impl Textures {
         self.map[id as usize] = texture_id(at.bucket, at.index) | stretch_bits(w, h);
         self.map_version += 1;
     }
+}
+
+/// Whether an image has holes ([`Textures::holes`]).
+pub fn sees_through(bytes: &[u8]) -> bool {
+    // (A JPEG has none, and need not be decoded for that.)
+    if bytes.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    image::load_from_memory(bytes).is_ok_and(|i| i.to_rgba8().pixels().any(|p| p.0[3] < HOLE))
 }
 
 /// An image's pixel size from its header, without decoding it.

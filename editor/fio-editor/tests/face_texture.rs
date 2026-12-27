@@ -5,7 +5,7 @@
 
 use fio_editor::decal_edit::{self, Frame, HandleId};
 use fio_editor::face_texture::{self as ft, Steps};
-use fio_editor::{Command, Editor, Outcome, ViewKind};
+use fio_editor::{Command, Editor, ViewKind};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 
@@ -133,26 +133,16 @@ fn editor(brushes: &Value) -> Editor {
     .unwrap()
 }
 
+/// Python hid 69 faces of these brushes, by one place in front of each face's
+/// middle, whether they could be seen or not. Fio's own rule is another
+/// (`tests/autocaulk.rs`): it hides more, and none that is seen.
 #[test]
-fn autocaulk_hides_the_faces_python_hides_in_one_step() {
+fn autocaulk_on_pythons_brushes_is_one_step() {
     let fx = fixture();
-    let case = fx.get("caulk").unwrap();
-    let mut ed = editor(case.get("before").unwrap());
+    let mut ed = editor(fx.get("caulk").unwrap().get("before").unwrap());
     let before = ed.world.brushes.records.clone();
-    let said = ed.apply(&Command::Autocaulk);
-    let toast = case.get("toast").unwrap().as_str().unwrap();
-    assert_eq!(said, Outcome::Toast(Ok(toast.into())));
-    for (got, want) in ed
-        .world
-        .brushes
-        .records
-        .iter()
-        .zip(case.get("after").unwrap().as_array().unwrap())
-    {
-        let id = want.get("id").unwrap();
-        assert_eq!(got.get("textures"), want.get("textures"), "{id:?}");
-        assert_eq!(got.get("colour"), want.get("colour"), "{id:?}");
-    }
+    let r = ed.autocaulk();
+    assert!(r.applied() > 69 && r.seen == 0, "{}", r.text());
     assert_eq!(ed.history.undo_len(), 1);
     ed.undo();
     assert_eq!(ed.world.brushes.records, before);

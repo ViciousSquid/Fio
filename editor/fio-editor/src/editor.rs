@@ -167,6 +167,9 @@ pub struct Editor {
     pub texture_lock: bool,
     /// The pixels of [`Editor::natural_textures`], from the app.
     pub texture_sizes: crate::texture_lock::Sizes,
+    /// Textures with holes (leaves, a fence's mesh), as the brushes name
+    /// them: what Autocaulk looks through. From the app.
+    pub see_through_textures: HashSet<String>,
     /// The GUI Editor's open burst of edits and its step's serial (`gui_edit.rs`).
     pub(crate) gui_burst: Option<(u64, u64)>,
     pub(crate) saved_serial: u64,
@@ -253,6 +256,7 @@ impl Editor {
             untyped: Vec::new(),
             texture_lock: true,
             texture_sizes: Default::default(),
+            see_through_textures: Default::default(),
             gui_burst: None,
             level_dirty: false,
             minified: false,

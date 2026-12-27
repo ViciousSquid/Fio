@@ -384,6 +384,14 @@ pub fn is_textured(brush: &Map) -> bool {
         .any(|n| !UNTEXTURED.contains(&n.as_str()))
 }
 
+/// [`is_textured`] by a picture that is drawn: one nodraw face alone leaves
+/// the other faces of a plain brush in their colour.
+pub fn wears_texture(brush: &Map) -> bool {
+    face_textures(brush)
+        .iter()
+        .any(|n| !UNTEXTURED.contains(&n.as_str()) && !is_nodraw_texture(n))
+}
+
 /// `box_material_dicts(brush)`: the five per-tag dicts describing the
 /// tagged faces (a copy of a box's, or built from a convex brush's planes).
 pub fn box_material_dicts(brush: &Map) -> Map {

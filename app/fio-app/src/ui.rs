@@ -495,6 +495,7 @@ pub(crate) fn unhush(ctx: &egui::Context, was: Option<f32>) {
 
 impl App {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) {
+        self.autocaulk_escape(ui.ctx());
         self.shortcuts(ui);
         self.bound_keys(ui.ctx());
         let screen = ui.ctx().content_rect();
@@ -545,6 +546,7 @@ impl App {
         self.export_window(ui.ctx());
         self.dice_window(ui.ctx());
         self.networking_window(ui.ctx());
+        self.autocaulk_window(ui.ctx());
         self.settings_window(ui.ctx());
         self.debug_tables(ui.ctx());
         self.profiler_window(ui.ctx());
