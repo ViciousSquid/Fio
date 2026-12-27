@@ -650,7 +650,7 @@ fn play_scouts_a_map_that_has_no_mesh() {
     let meshes = came(a);
     assert_eq!(meshes.len(), 1, "one for walkers: nobody flies");
     assert!(meshes[0].scouted && !meshes[0].nodes.is_empty());
-    let kept = a.session.as_ref().unwrap().capture_save(&a.ed.world, "maps/way.json", "now");
+    let kept = a.session.as_mut().unwrap().capture_save(&a.ed.world, "maps/way.json", "now");
     assert!(fio_json::dumps_compact(&fio_json::Value::from(kept)).contains(&meshes[0].nodes[0].id), "a save has it");
     assert!(!a.nav_unsaved() && a.ed.history.undo_len() == steps);
     a.toggle_play();
