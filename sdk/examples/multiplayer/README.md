@@ -125,7 +125,6 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
 | `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `courtyard free, fortress flags` |
 | `FIO_TRAIN_ARENAS` | A folder with `maps` and `navigation` (and `assets`) of arenas that are not in the package |
-| `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from `practice.json` instead of from nothing |
 | `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from what they know already, not from nothing |
 | `FIO_TRAIN_PLAYERS` | Matches at once (4) |
 | `FIO_TRAIN_SECONDS` | How long a match is |
