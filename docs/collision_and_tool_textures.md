@@ -70,7 +70,9 @@ a quarter of the time.
    inside, at every height, at each face that went and through every gap. A
    face that is seen gets its texture back. `stare` looks the other way, from
    each face through the openings it has a straight way to, and asks whether
-   somebody can be at the end. It goes on until two whole rounds find nothing.
+   somebody can be at the end. Half of its looks start near the border of the
+   face: a strip seen through a slit is mostly there. It goes on until two whole
+   rounds find nothing.
 
 `picture` is the shape in the window: a column is inside when any of it is. It
 takes part in deciding. A face with nothing of the inside over, under or
