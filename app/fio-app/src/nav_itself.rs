@@ -201,6 +201,7 @@ impl App {
         }
         // Not an undo step, as heat is none: nobody made it.
         self.ed.navigation = Some(Arc::new(nav));
+        self.ui.nav.show.more();
         if let Some(place) = self.nav_map_key() {
             let had = self.ui.nav.itself.had.entry(place).or_default();
             had.retain(|m| m.id != mesh.id);

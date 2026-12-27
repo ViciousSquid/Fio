@@ -72,6 +72,11 @@ impl Show {
         self.said = None;
     }
 
+    /// A mesh came while the play goes on.
+    pub fn more(&mut self) {
+        self.here = None;
+    }
+
     /// The place among `steps` of what was shown last, else the first.
     fn at(&self, steps: &[Step]) -> usize {
         steps.iter().position(|s| Some(&s.choice) == self.choice.as_ref()).unwrap_or(0)

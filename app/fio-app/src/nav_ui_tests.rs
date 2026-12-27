@@ -210,7 +210,9 @@ fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
     let mut w = Window::new("show");
     let ids = &mut fio_format::ids::OsUuids;
     assert!(w.app.nav_edit("Add nodes", 0, |n| {
-        for m in &mut n.meshes[..2] {
+        // (A map where nobody flies has none for those who do.)
+        n.meshes.push(fio_nav::Mesh::for_kind(true));
+        for m in &mut n.meshes {
             m.add_node([0.0; 3], ids);
         }
         true
@@ -647,12 +649,16 @@ fn play_scouts_a_map_that_has_no_mesh() {
     let steps = a.ed.history.undo_len();
     a.toggle_play();
     assert!(a.playing() && a.ui.nav.itself.is_out());
+    a.cmd_nav_show("walkers");
+    assert!(!a.ui.nav.show.on, "it is not there yet");
     let meshes = came(a);
     assert_eq!(meshes.len(), 1, "one for walkers: nobody flies");
     assert!(meshes[0].scouted && !meshes[0].nodes.is_empty());
     let kept = a.session.as_mut().unwrap().capture_save(&a.ed.world, "maps/way.json", "now");
     assert!(fio_json::dumps_compact(&fio_json::Value::from(kept)).contains(&meshes[0].nodes[0].id), "a save has it");
     assert!(!a.nav_unsaved() && a.ed.history.undo_len() == steps);
+    a.cmd_nav_show("walkers");
+    assert!(a.ui.nav.show.on, "it can be shown in this very play");
     a.toggle_play();
     assert_eq!(a.nav_doc().meshes, meshes, "it stays with the map");
     // The next play has it from the start; and it is saved with the map.
