@@ -232,6 +232,35 @@ impl Truth {
     }
 }
 
+/// A picture from `eye`, drawn as Play does it, the simplest way there is: for
+/// each pixel how far it is to the nearest face that is drawn and looks at the
+/// eye. All round, `n` pixels.
+fn picture(boxes: &[(V, V)], drawn: &[(String, bool)], eye: V, n: usize) -> Vec<f64> {
+    let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let pixel = |i: usize| {
+        let y = 1.0 - (2 * i + 1) as f64 / n as f64;
+        let (r, a) = ((1.0 - y * y).sqrt(), golden * i as f64 + 0.1234);
+        let dir = [r * a.cos(), y, r * a.sin()];
+        let mut near = f64::INFINITY;
+        for (b, (lo, hi)) in boxes.iter().enumerate() {
+            let (mut from, mut to, mut side) = (0.0, f64::INFINITY, None);
+            for (s, (_, k, high)) in SIDES.iter().enumerate() {
+                let t = (if *high { hi[*k] } else { lo[*k] } - eye[*k]) / dir[*k];
+                match (dir[*k] < 0.0) == *high {
+                    true if t >= from => (from, side) = (t, Some(s)),
+                    true => {}
+                    false => to = to.min(t),
+                }
+            }
+            if let Some(s) = side.filter(|_| from <= to && from < near) {
+                near = if drawn[b * 6 + s].1 { from } else { near };
+            }
+        }
+        near
+    };
+    (0..n).map(pixel).collect()
+}
+
 /// Numbers between 0 and 1, the same ones every time.
 struct Dice(u64);
 
@@ -310,12 +339,19 @@ struct Score {
     /// Time of all, and of the slowest.
     time: f64,
     slowest: f64,
+    /// Pixels of pictures of the map before and after, and how many of them
+    /// are not the same.
+    pixels: usize,
+    changed: usize,
 }
 
 /// So many looks are for a face that is in the air, and so many for one that
 /// is and lost its texture.
 const LOOKS: usize = 2_000;
 const CLOSER: usize = 20_000;
+/// So many pictures a map, and so many pixels each.
+const VIEWS: usize = 60;
+const PIXELS: usize = 6_000;
 
 fn measure(seed: i64, score: &mut Score) -> Report {
     let map = made(seed);
@@ -341,6 +377,23 @@ fn measure(seed: i64, score: &mut Score) -> Report {
     score.maps += 1;
     score.left_on_foot += truth.leaves as usize;
     let drawn = drawn(&ed);
+    // The same views, before and after.
+    let all: Vec<(String, bool)> = drawn.iter().map(|d| (d.0.clone(), true)).collect();
+    let mut dice = Dice(seed as u64);
+    let eyes: Vec<V> = (0..VIEWS)
+        .map(|_| {
+            let (c, top) = truth.stands[(dice.next() * truth.stands.len() as f64) as usize];
+            let mid = |k: usize| (truth.cuts[k][c[k]] + truth.cuts[k][c[k] + 1]) * 0.5;
+            let floor = truth.cuts[1][c[1]];
+            [mid(0), floor + (top - floor).min(84.0 + JUMP * dice.next()) - 6.0, mid(2)]
+        })
+        .collect();
+    let changed = fio_par::map(&eyes, 1, |e| {
+        let (a, b) = (picture(&boxes, &all, *e, PIXELS), picture(&boxes, &drawn, *e, PIXELS));
+        a.iter().zip(&b).filter(|(a, b)| a != b).count()
+    });
+    score.pixels += VIEWS * PIXELS;
+    score.changed += changed.iter().sum::<usize>();
     // 0: buried, 1: in the air but nobody sees it, 2: seen.
     let kinds = fio_par::map_range(drawn.len(), 64, |i| {
         let (_, k, high) = SIDES[i % 6];
@@ -392,16 +445,19 @@ fn many(seeds: impl Iterator<Item = i64>) {
         "{} maps ({} to be left on foot), {} faces, {} hidden, {:.1} s a map, slowest {:.1} s\n\
          wrongly hidden: {}\n\
          buried: {}, wrongly left {} ({right:.3}% found)\n\
-         in the air but unseen: {}, hidden {} ({:.1}%)",
+         in the air but unseen: {}, hidden {} ({:.1}%)\n\
+         pictures before and after: {} pixels, {} changed",
         s.maps, s.left_on_foot, s.faces, s.hidden, s.time / s.maps as f64, s.slowest,
         s.wrongly_hidden.len(),
         s.buried, s.wrongly_left.len(),
         s.outside, s.outside_hidden, share(s.outside_hidden, s.outside),
+        s.pixels, s.changed,
     );
     for (what, list) in [("wrongly hidden", &s.wrongly_hidden), ("wrongly left", &s.wrongly_left)] {
         list.iter().take(12).for_each(|w| println!("  {what}: {w}"));
     }
     assert!(s.wrongly_hidden.is_empty(), "{:?}", &s.wrongly_hidden[..s.wrongly_hidden.len().min(5)]);
+    assert_eq!(s.changed, 0, "pixels are not the same");
     assert!(right > 99.0, "{right}% of the buried faces found");
 }
 
