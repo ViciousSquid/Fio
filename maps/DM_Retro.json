@@ -249514,14 +249514,14 @@
    "pos": [
     176.0,
     1768.0,
-    -480.0
+    -552.0
    ],
    "properties": {
     "type": "prop",
     "name": "Crystal chandelier",
     "id": "f890ba6b-febc-5b50-8616-0189ca81fc5f",
     "io_enabled": true,
-    "model_path": "assets/models/map2/Chandelier.obj",
+    "model_path": "assets/models/map2/ChandelierGrand.glb",
     "render_mode": "model",
     "rotation": [
      0,

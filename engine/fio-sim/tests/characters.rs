@@ -224,7 +224,7 @@ fn a_shot_draws_blood_whoever_fires() {
 #[test]
 fn a_flyer_bites_whom_it_touches() {
     for (who, far, health, balls) in [
-        ("Flyer", 70, 20, 0),
+        ("Flyer", 70, 60, 0),
         ("Flyer, #c62828", 400, 100, 1),
         ("Marine", 70, 100, 0),
     ] {
@@ -248,7 +248,7 @@ fn a_flyer_bites_whom_it_touches() {
             .and_then(Value::as_i64);
         let shot = s.monsters.combat.projectiles.len();
         assert_eq!((left, shot), (Some(health), balls), "{who}, {far} away");
-        // With something in its hands, too: this one dies of the next.
+        // With something in its hands, too: this one dies of the next two.
         if flyer && far < 100 {
             s.players[0].arms.weapons[1] = true;
             s.players[0].arms.select_slot(2);

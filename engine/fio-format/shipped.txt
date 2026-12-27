@@ -171,6 +171,7 @@ c12cbac8 assets/models/map2/Bed_Shrub.obj
 de635806 assets/models/map2/Chair_1976.obj
 e4bce74b assets/models/map2/Chandelier.mtl
 7295e532 assets/models/map2/Chandelier.obj
+9f9d1869 assets/models/map2/ChandelierGrand.glb
 3273a829 assets/models/map2/Climber_A.obj
 2ad55ab5 assets/models/map2/Climber_B.obj
 7073e000 assets/models/map2/Climber_C.obj
@@ -1962,6 +1963,9 @@ b9d7adb9 assets/textures/map2/chair_frame_n.webp
 4e3d4a1f assets/textures/map2/chair_orange.webp
 a868f750 assets/textures/map2/chair_orange_m.webp
 33c1906e assets/textures/map2/chair_orange_n.webp
+d8cce811 assets/textures/map2/chandelier_beads.webp
+7a42bb31 assets/textures/map2/chandelier_brass.webp
+45482a7e assets/textures/map2/chandelier_crystal.webp
 c3cd9a57 assets/textures/map2/climber_sheet.webp
 fade1026 assets/textures/map2/clock_1130.webp
 a0248ea4 assets/textures/map2/concrete_boards.webp

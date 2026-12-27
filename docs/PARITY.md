@@ -1642,7 +1642,8 @@ plays as before.
 * The shaders take 512 lights where Python's took 128, or 256 or 128 on a card that binds no more (STATUS.md, "512 lights at
   once"). Settings > Advanced has a line that tells how many, which Python's had not.
 * A model far off is drawn with fewer triangles (`passes/models.rs`, `FAR`): its corners moved to the first met in a cell of a 64th
-  of its radius from 7 radii of its sphere away, of a 24th from 18.5, where that leaves less than half. In a lamp's shadow map by its
+  of its radius from 7 radii of its sphere away, of a 24th from 18.5, where that leaves less than half or saves 1,000 triangles; a
+  model of 3,000 triangles or more has one of a 128th from 3.5 as well. (In a picture 1,700 high; nearer in a lower one.) In a lamp's shadow map by its
   distance from the lamp. Rows that fade are drawn whole. Of a 1,230 x 714 picture at the office's start 0.1 % of the pixels differ.
 * A lamp's shadow map is drawn again in the parts a change shows in; faces nobody is near enough to see by wait; a lamp whose light
   ends far from the player has a smaller map (half from 512 units, a quarter from 1,536); a model under a texel across in a map is

@@ -92,7 +92,24 @@ const LEVELS: usize = FAR.len() + 1;
 /// under two pixels of a picture 1,700 high. (Rust only. A furnished office
 /// is some 8 million triangles of models in one view, nine in ten of them
 /// more than 1,024 units off, where a terminal of 28,766 is 60 pixels wide.)
-const FAR: [(f32, f32); 2] = [(7.0, 64.0), (18.5, 24.0)];
+/// The first is for the big ones, which one is never seven radii away from in
+/// a room: only a model of [`BIG`] corners has it. A lower picture has them
+/// from nearer by, a higher one from farther off ([`tall`]).
+const FAR: [(f32, f32); 3] = [(3.5, 128.0), (7.0, 64.0), (18.5, 24.0)];
+
+/// 3,000 triangles.
+const BIG: usize = 9_000;
+
+/// What the distances of [`FAR`] are multiplied by in a picture so high.
+fn tall(height: u32) -> f32 {
+    (height as f32 / 1700.0).clamp(0.25, 2.0)
+}
+
+/// Whether a shape of `corners` is worth having beside one of `before`: half
+/// of it, or a thousand triangles less.
+fn worth(corners: usize, before: usize) -> bool {
+    corners > 0 && (corners * 2 <= before || corners + 3_000 <= before)
+}
 
 /// ... and in the sun's map, whose texels are some units wide, one simpler
 /// still, of this many cells to the radius: a cup or a telephone is three of
@@ -136,6 +153,8 @@ struct NearView {
 struct NearOf {
     /// The eye, and how far models are drawn from it.
     eye: [f32; 4],
+    /// [`tall`] of its picture.
+    tall: f32,
     sides: Sides,
     /// A probe's: monsters are left out.
     probe: bool,
@@ -410,6 +429,7 @@ impl Models {
         let [x, y, z] = view.cam.pos;
         NearOf {
             eye: [x, y, z, view.far * self.distance],
+            tall: tall(view.size[1]),
             sides: view.sides,
             probe: view.probe,
             key: self.key,
@@ -682,7 +702,7 @@ impl ScenePass for Models {
                 // What it is drawn with from far off: kept where it is less
                 // than half of what the shape before it has.
                 self.far.resize_with(self.meshes.len(), Default::default);
-                let (ball, mut most) = (self.balls[id], v.len() / 2);
+                let (ball, mut before) = (self.balls[id], v.len());
                 let mut upload = |far: &[fio_app::model_obj::ModelVertex], kept: Vec<u32>| {
                     let data: &[u8] = bytemuck::cast_slice(far);
                     let buf = s.device.create_buffer(&wgpu::BufferDescriptor {
@@ -697,27 +717,29 @@ impl ScenePass for Models {
                 };
                 let mut last = None;
                 self.far[id] = FAR.map(|(_, cells)| {
-                    let (far, kept) = far_of(&v, ball, cells);
-                    if far.is_empty() || far.len() > most {
+                    if cells == FAR[0].1 && v.len() < BIG {
                         return None;
                     }
-                    most = far.len() / 2;
+                    let (far, kept) = far_of(&v, ball, cells);
+                    if !worth(far.len(), before) {
+                        return None;
+                    }
+                    before = far.len();
                     let shape = upload(&far, kept.clone());
                     last = Some((far, kept));
                     Some(shape)
                 });
                 // (Of the last of those, which is quicker than of the whole.)
-                let (from, before) = match &last {
+                let (from, those) = match &last {
                     Some((far, kept)) => (far.as_slice(), Some(kept)),
                     None => (v.as_slice(), None),
                 };
                 let (far, mut kept) = far_of(from, ball, COARSE);
-                if let Some(before) = before {
-                    kept = before.iter().map(|n| kept[*n as usize]).collect();
+                if let Some(those) = those {
+                    kept = those.iter().map(|n| kept[*n as usize]).collect();
                 }
                 self.coarse.resize_with(self.meshes.len(), Default::default);
-                self.coarse[id] =
-                    (!far.is_empty() && far.len() <= most).then(|| upload(&far, kept));
+                self.coarse[id] = worth(far.len(), before).then(|| upload(&far, kept));
                 self.key += 1;
             }
         }
@@ -852,7 +874,7 @@ impl ScenePass for Models {
                 let has = self.far.get(run.model as usize);
                 let has = has.filter(|_| run.class != FADING && far_models());
                 let far = std::array::from_fn(|l| match has.and_then(|f| f[l].as_ref()) {
-                    Some(_) => FAR[l].0,
+                    Some(_) => FAR[l].0 * of.tall,
                     None => f32::INFINITY,
                 });
                 near_runs(
@@ -1431,18 +1453,34 @@ mod tests {
             near_runs(&places, 0..6, eye, far, |_| true, none, &mut out);
             out
         };
+        let none = f32::INFINITY;
         assert_eq!(
-            shapes([5.0, 50.0]),
-            [vec![0..1, 5..6], vec![1..2], vec![2..4]]
+            shapes([none, 5.0, 50.0]),
+            [vec![0..1, 5..6], vec![], vec![1..2], vec![2..4]]
         );
         assert_eq!(
-            shapes([f32::INFINITY, 50.0]),
-            [vec![0..2, 5..6], vec![], vec![2..4]]
+            shapes([2.0, 5.0, 50.0]),
+            [vec![0..1], vec![5..6], vec![1..2], vec![2..4]]
         );
         assert_eq!(
-            shapes([5.0, f32::INFINITY]),
-            [vec![0..1, 5..6], vec![1..4], vec![]]
+            shapes([none, none, 50.0]),
+            [vec![0..2, 5..6], vec![], vec![], vec![2..4]]
         );
+        assert_eq!(
+            shapes([none, 5.0, none]),
+            [vec![0..1, 5..6], vec![], vec![1..4], vec![]]
+        );
+    }
+
+    /// A big model has a simpler shape for a third or a thousand triangles
+    /// less, a small one for half; a lower picture has it from nearer by.
+    #[test]
+    fn a_simpler_shape_is_had_where_it_saves_much() {
+        assert!(worth(300, 600) && !worth(301, 600) && !worth(0, 600));
+        assert!(worth(69_552, 99_981) && !worth(98_000, 99_981));
+        assert_eq!(tall(1700), 1.0);
+        assert!(tall(1080) < 0.64 && tall(2160) > 1.2);
+        assert_eq!((tall(1), tall(100_000)), (0.25, 2.0));
     }
 
     #[test]
