@@ -72,6 +72,8 @@ const HANDICAP: f64 = 0.7;
 const BARE: u32 = 8;
 /// Kills told of at once.
 const FEED: usize = 5;
+/// How far from its flag a guard goes about.
+const WATCHED: f32 = 640.0;
 /// Of a team's bots each third guards the flag.
 const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
@@ -1623,6 +1625,15 @@ impl Multiplayer {
                 None => floor(home),
             }
         };
+        // A guard goes about near its flag: there, then to some supply not
+        // far from it, and back.
+        let watch = |home: [f64; 3]| {
+            let turn = (self.ticks / (8 * TICKS as u32)) as usize + i;
+            let all = self.spots.iter().map(|s| lower(s.2.at, PLAYER_UP));
+            let near = all.filter(|at| turn % 2 == 1 && apart(*at, floor(home)) < WATCHED);
+            let many = near.clone().count().max(1);
+            near.clone().nth(turn / 2 % many).unwrap_or(floor(home))
+        };
         let lies = |at, key: &str| {
             let told = self.told(fio, f.team, key);
             told.is_some_and(|t| apart(t.at, floor(at)) < THERE)
@@ -1646,7 +1657,7 @@ impl Multiplayer {
             At::Down(..) if f.guard => (Task::Chase, search(theirs.home)),
             At::With(who) if theirs.carrier().is_some() => (Task::Break, thief(who)),
             At::With(who) if f.guard => (Task::Chase, thief(who)),
-            At::Home if f.guard => (Task::Guard, floor(own.home)),
+            At::Home if f.guard => (Task::Guard, watch(own.home)),
             _ => take(),
         }
     }

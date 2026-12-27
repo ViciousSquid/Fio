@@ -806,12 +806,18 @@ Python's level 3 is more and larger marks. Here it also has
 * marks thrown every way, back at the shooter and up at a ceiling too, a pool
   under the victim, far more of both at a kill, and brighter blood;
 * blood in the air (`BloodSpurt`): out of both sides of a hit; at a kill a
-  burst every way and a fountain that beats for three seconds. A drop's place
+  burst every way that is soon down (no fountain: owner). A drop's place
   is worked out from the clock, so nothing is stepped. Drops are drawn after
   the sprites, stop at no wall (the world hides them) and are not kept in a
   savegame;
 * a monster that a blast kills bursts as well (`Arms::bleed_blasted`); at the
   other levels, as in Python, blasts leave no blood.
+
+At every level a mark is a film of liquid (`blood_film` in `passes/effects.rs`;
+Classic and Advanced): the picture says where it lies, noise in world units how
+thick, so its edge frays, it has clots and a dried rim, and it goes from clear
+red where it is thin to a dark brown where it is deep. Python multiplies the
+picture as it is. Which marks there are, where and how many is Python's.
 
 It keeps 384 marks, the other levels 128. Levels 0 to 2 are as they were.
 `--blood-demo=0..3` shows a level.
