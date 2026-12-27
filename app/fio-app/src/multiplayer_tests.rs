@@ -88,7 +88,12 @@ pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
 }
 
 /// The match straight away, with nobody else in it and no end to it.
-const ALONE: [(&str, &str); 3] = [("menu", "no"), ("bots", "0"), ("time_limit", "0")];
+const ALONE: [(&str, &str); 4] = [
+    ("menu", "no"),
+    ("bots", "0"),
+    ("time_limit", "0"),
+    ("mixed", "no"),
+];
 
 fn alone(mode: &'static str) -> Vec<(&'static str, &'static str)> {
     [&ALONE[..], &[("mode", mode)]].concat()
@@ -594,11 +599,34 @@ fn turn(a: &mut App, title: &str, way: &str) {
 }
 
 /// Chooses the arena called `name` from the menu's list.
-fn choose_arena(a: &mut App, name: &str) {
+pub(crate) fn choose_arena(a: &mut App, name: &str) {
     press(a, "ArenaPick");
-    let is = |n: &usize| on_screen(a, "Menu", &format!("Arena{n}Name")).as_deref() == Some(name);
-    let at = (1..=6).find(is).unwrap_or_else(|| panic!("no {name}"));
-    press(a, &format!("Arena{at}"));
+    for _ in 0..4 {
+        let is = |n: &usize| on_screen(a, "Menu", &format!("Arena{n}Name")).as_deref() == Some(name);
+        if let Some(at) = (1..=6).find(is) {
+            return press(a, &format!("Arena{at}"));
+        }
+        press(a, "ArenaDown");
+    }
+    panic!("no {name}");
+}
+
+/// All that the list of arenas has, from its beginning to its end.
+pub(crate) fn arenas(a: &mut App) -> Vec<String> {
+    press(a, "ArenaPick");
+    for _ in 0..4 {
+        press(a, "ArenaUp");
+    }
+    let mut all = vec![];
+    for _ in 0..4 {
+        for n in 1..=6 {
+            let name = on_screen(a, "Menu", &format!("Arena{n}Name"));
+            all.extend(name.filter(|n| !all.contains(n)));
+        }
+        press(a, "ArenaDown");
+    }
+    press(a, "ArenaPick");
+    all
 }
 
 /// The menu comes first; what it is set to is what is played.
@@ -1089,6 +1117,7 @@ fn everybody_flies_in_the_flying_modes() {
             ("mode", mode),
             ("bots", "8"),
             ("time_limit", "0"),
+            ("mixed", "no"),
         ];
         let mut a = package(&dir, map, &rules);
         run(&mut a, SECOND);
@@ -1876,7 +1905,7 @@ fn bots_learn_where_an_arena_is_busy() {
     let rules = [
         &ALONE[..1],
         &[("bots", "4"), ("time_limit", "0"), ("frag_limit", "0")],
-        &[("practised", "no")],
+        &[("practised", "no"), ("mixed", "no")],
     ]
     .concat();
     let mut a = package(&dir, "courtyard", &rules);
@@ -2479,7 +2508,7 @@ fn frames(a: &mut App, n: usize) {
 fn who_spectates_sees_what_a_bot_sees_and_has() {
     let _one = one_package();
     let dir = folder("multiplayer-eyes");
-    let rules = [("menu", "no"), ("bots", "3"), ("time_limit", "0")];
+    let rules = [("menu", "no"), ("bots", "3"), ("time_limit", "0"), ("mixed", "no")];
     let mut a = package(&dir, "courtyard", &rules);
     frames(&mut a, SECOND);
     tap(&mut a, KeyCode::KeyV);
@@ -2704,13 +2733,43 @@ fn a_player_jumps_by_a_rocket() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Killed by one that flies, it is their projectile.
+#[test]
+fn who_dies_by_a_flyer_reads_so_too() {
+    let _one = one_package();
+    let dir = folder("multiplayer-dead-flyer");
+    let rules = [
+        ("menu", "no"),
+        ("bots", "7"),
+        ("time_limit", "0"),
+        ("mixed", "yes"),
+    ];
+    let mut a = package(&dir, "courtyard", &rules);
+    run(&mut a, 2 * SECOND);
+    let names: Vec<String> = rows(&mut a).into_iter().filter(|r| r.bot).map(|r| r.name).collect();
+    let flies = |n: &&String| property(&a, n, "monster_type").unwrap().as_str() == Some("flying");
+    let bot = names.iter().find(flies).expect("somebody flies").clone();
+    let state = state(&mut a);
+    let line = |l: &&str| l.starts_with("fighter\t") && l.contains(&bot);
+    let id = state.lines().find(line).unwrap().split('\t').nth(1).unwrap();
+    for _ in 0..50 {
+        if !a.watching.dying() {
+            command(&mut a, &format!("hurt !player 500 by {id} with projectile"));
+            frames(&mut a, 6);
+        }
+    }
+    let said = format!("Killed by {bot} with Projectile");
+    assert_eq!(a.watching.death(), Some(&*said));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Who dies reads who did it and with what, and is told no more once back.
 /// What a hit took is over the head of whoever it hit; no ? and ! there.
 #[test]
 fn who_dies_reads_who_did_it_and_with_what() {
     let _one = one_package();
     let dir = folder("multiplayer-dead");
-    let rules = [("menu", "no"), ("bots", "1"), ("time_limit", "0")];
+    let rules = [("menu", "no"), ("bots", "1"), ("time_limit", "0"), ("mixed", "no")];
     let mut a = package(&dir, "courtyard", &rules);
     run(&mut a, 4 * SECOND);
     let s = a.session.as_ref().unwrap();

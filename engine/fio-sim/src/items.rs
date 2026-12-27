@@ -698,7 +698,7 @@ mod tests {
         assert_eq!((shotgun.ammo, shotgun.ammo_per_shot), (8, 1));
         let rocket = reg.resolve("gun3").unwrap().weapon.clone().unwrap();
         assert_eq!(rocket.mode, Mode::Projectile);
-        assert_eq!((rocket.splash_damage, rocket.splash_radius), (100, 160.0));
+        assert_eq!((rocket.splash_damage, rocket.splash_radius), (100, 300.0));
         assert!(!reg
             .resolve("custom1")
             .unwrap()

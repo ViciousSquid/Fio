@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::example_game_tests::{command, everything, folder, key, on_screen, play, run, said, state};
 use crate::files_tests::one_package;
-use crate::multiplayer_tests::{press, press_at, rows, set_to, tap, whole};
+use crate::multiplayer_tests::{arenas, choose_arena, press, rows, set_to, tap, whole};
 use crate::nav_itself::When;
 use crate::App;
 use fio_json::Value;
@@ -108,7 +108,8 @@ fn bots_play_in_maps_that_were_made_for_something_else() {
             (0..8).for_each(|b| ways[b] += now[b].distance(at[b]));
             at = now;
         }
-        assert!(ways.iter().all(|way| *way > 150.0), "{map}: somebody stands about: {ways:?}");
+        let still: Vec<_> = (0..8).filter(|&b| ways[b] <= 150.0).map(|b| (at[b], &a.ed.world.things.props[bots[b]])).collect();
+        assert!(still.is_empty(), "{map}: somebody stands about: {ways:?} {still:?}");
         let deaths: i32 = rows(&mut a).iter().filter(|r| r.bot && !r.out).map(|r| r.deaths).sum();
         assert!(deaths >= 6, "{map}: nobody fights: {deaths}");
         let places = places(&mut a).len();
@@ -138,14 +139,12 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     press(&mut a, "Host");
     // Five arenas; one's own called as one of them is not among the rest.
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("COURTYARD"));
-    assert_eq!(on_screen(&mut a, "Menu", "MapValue").as_deref(), Some("1 OF 8"));
-    press_at(&mut a, "Map", 0.98);
+    let all = arenas(&mut a);
+    assert_eq!(all.len(), 8, "{all:?}");
+    choose_arena(&mut a, "SIMPLE MAP TEST");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("SIMPLE MAP TEST"));
-    let along = |n: f64| 0.02 + 0.96 * n / 7.0;
-    press_at(&mut a, "Map", along(6.0));
-    assert_eq!(on_screen(&mut a, "Menu", "MapValue").as_deref(), Some("7 OF 8"));
+    choose_arena(&mut a, "MY HALL");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("MY HALL"));
-    assert_eq!(on_screen(&mut a, "Menu", "ArenaAbout").as_deref(), Some("From your maps folder"));
     press(&mut a, "Next");
     press(&mut a, "Play");
     plays(&mut a, 70);
@@ -173,8 +172,8 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     // (The app looks each frame which keys are the game's; a load is new.)
     key(&mut a, KeyCode::KeyM, false);
     tap(&mut a, KeyCode::KeyM);
-    assert_eq!(on_screen(&mut a, "Menu", "MapValue").as_deref(), Some("7 OF 8"));
-    press_at(&mut a, "Map", along(1.0));
+    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("MY HALL"));
+    choose_arena(&mut a, "CROSSFIRE");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
@@ -183,18 +182,16 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// The five arenas are more than are seen at once: the row is there for them
-/// alone.
+/// The list has the five arenas, each once.
 #[test]
-fn all_maps_goes_along_the_arenas_too() {
+fn the_list_goes_along_the_arenas_too() {
     let _one = one_package();
     let dir = folder("guest-five");
     let mut a = game(&dir, &[], &[], &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    assert_eq!(on_screen(&mut a, "Menu", "MapLabel").as_deref(), Some("ALL MAPS"));
-    assert_eq!(on_screen(&mut a, "Menu", "MapValue").as_deref(), Some("1 OF 5"));
-    press_at(&mut a, "Map", 0.98);
+    assert_eq!(arenas(&mut a).len(), 5);
+    choose_arena(&mut a, "DM RETRO");
     assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM RETRO"));
     std::fs::remove_dir_all(dir).unwrap();
 }

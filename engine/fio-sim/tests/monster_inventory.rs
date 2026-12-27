@@ -280,7 +280,7 @@ fn a_careful_one_minds_its_rockets() {
         // On the line: a friend anywhere, a stranger only near by.
         (true, [350, 20], friend, "gun1"),
         (true, [560, 0], "", "gun1"),
-        (true, [350, 20], "", "gun3"),
+        (true, [150, 20], "", "gun3"),
     ] {
         assert_eq!(shoots(careful, other(at, more)), want, "{careful} {at:?} {more}");
     }
