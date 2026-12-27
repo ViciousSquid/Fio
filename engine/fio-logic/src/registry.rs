@@ -664,6 +664,8 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("RimLightOff", "The rim gives no light", ""),
         ("LightThroughOn", "The other side's light comes through", ""),
         ("LightThroughOff", "No light comes through", ""),
+        ("DoorOfLightOn", "From afar it is nothing but light in its colour", ""),
+        ("DoorOfLightOff", "One sees through from afar as well", ""),
         ("SetWidth", "Set portal width in units", "float"),
         ("SetHeight", "Set portal height in units", "float"),
      ],

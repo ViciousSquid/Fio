@@ -579,14 +579,20 @@ pub struct View {
     pub fade: f64,
     /// The eye stands on the aperture: the view covers the screen.
     pub straddle: bool,
-    /// How much of a door's light is before the eye (`Glare::at`): at 1 what
-    /// is behind it need not be drawn.
+    /// How much of a door's light is before the eye (`Glare::at`).
     pub glare: f64,
     /// The virtual eye, its forward and up, and the plane it is clipped to.
     pub eye: P3,
     pub forward: P3,
     pub up: P3,
     pub clip: [f64; 4],
+}
+
+impl View {
+    /// Nothing but the door's light is seen: nothing of the far side.
+    pub fn dazzles(&self) -> bool {
+        self.glare >= 1.0
+    }
 }
 
 /// The views of this frame (`draw_portals` at depth 1, recursion 1): for
@@ -680,6 +686,37 @@ mod tests {
         assert_eq!(view_pairs(&rows, &[0, 1]), [(0, 1)]);
         rows[0].direction = DIRECTION_REVERSE;
         assert_eq!(view_pairs(&rows, &[0]), [(1, 0)]);
+    }
+
+    /// A door of light: nothing but light from afar, the far side from near,
+    /// and in between more of it with each step.
+    #[test]
+    fn a_door_of_light_clears_as_one_comes_near() {
+        let mut p = fio_json::Map::new();
+        assert_eq!(Glare::read(&p), None);
+        p.insert("glare".into(), fio_json::Value::Bool(true));
+        let mut rows = pair();
+        rows[0].glare = Glare::read(&p);
+        let mut at = |d: f64| {
+            let r = rows[0];
+            let n = r.basis[2];
+            let eye = std::array::from_fn(|k| r.pos[k] + n[k] * d);
+            let views = plan(&rows, eye, n.map(|v| -v), [0.0, 1.0, 0.0], |_| true);
+            let v = views.iter().find(|v| v.aperture == 0).unwrap();
+            assert_eq!(v.dazzles(), v.glare >= 1.0);
+            v.glare
+        };
+        assert_eq!((at(GLARE_BLIND), at(1000.0)), (1.0, 1.0));
+        assert_eq!((at(GLARE_CLEAR), at(20.0)), (0.0, 0.0));
+        let steps: Vec<f64> = (0..20).map(|i| at(140.0 + 18.0 * f64::from(i))).collect();
+        assert!(steps.windows(2).all(|w| w[0] < w[1]), "{steps:?}");
+        // One that keeps some of its light has none on the other side.
+        rows[0].glare = Some(Glare {
+            left: 0.45,
+            ..rows[0].glare.unwrap()
+        });
+        let g = rows[0].glare.unwrap();
+        assert_eq!((g.at(120.0), g.at(0.0)), (0.45, 0.0));
     }
 
     #[test]

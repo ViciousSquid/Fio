@@ -4582,12 +4582,18 @@ impl Gfx {
             return;
         }
         // (The lamps that cast shadows are picked once for them all.)
-        self.shadows.through.extend(views.iter().map(|v| v.eye));
+        // (Nor any for a door of light from so far that nothing but light is
+        // seen: what is behind it is not drawn.)
+        let through = views.iter().filter(|v| !v.dazzles());
+        self.shadows.through.extend(through.map(|v| v.eye));
         let hd = self.shows_hd();
         let f32v = |v: [f64; 3]| v.map(|x| x as f32);
         for (i, v) in views.iter().enumerate() {
             let slot = PORTAL_SLOT + i;
             self.portal_target(slot, size);
+            if v.dazzles() {
+                continue;
+            }
             // (Each player's, by the eye they see it from.)
             let (from, to) = match shown_in {
                 SECOND_SLOT => (self.portal_second, self.portal_views.len()),

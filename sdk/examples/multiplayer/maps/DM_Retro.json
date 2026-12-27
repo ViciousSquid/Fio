@@ -21325,7 +21325,7 @@
        0.0
       ],
       "d": 128.0,
-      "texture": "tools/nodraw.jpg",
+      "texture": "map2/walnut_band.webp",
       "uv_u": [
        -0.0,
        0.0,
@@ -22648,7 +22648,7 @@
        0.9284766908852593
       ],
       "d": 81.7059487979028,
-      "texture": "map2/walnut_band.webp",
+      "texture": "tools/nodraw.jpg",
       "uv_u": [
        -0.9284766908852593,
        0.0,

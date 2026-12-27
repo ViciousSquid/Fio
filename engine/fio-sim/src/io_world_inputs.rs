@@ -252,10 +252,12 @@ impl Host<'_> {
                     p.insert("show_rim", Value::Bool(show));
                 });
             }
-            "rimlighton" | "rimlightoff" | "lightthroughon" | "lightthroughoff" => {
-                let key = match input.starts_with("rim") {
-                    true => "rim_light",
-                    false => "light_through",
+            "rimlighton" | "rimlightoff" | "lightthroughon" | "lightthroughoff"
+            | "dooroflighton" | "dooroflightoff" => {
+                let key = match &input[..3] {
+                    "rim" => "rim_light",
+                    "lig" => "light_through",
+                    _ => "glare",
                 };
                 self.edit_object(o, |p| {
                     p.insert(key, Value::Bool(input.ends_with("on")));
@@ -1004,6 +1006,7 @@ mod tests {
         s.fire_input(&mut w, "A", "RimLightOn", "");
         s.fire_input(&mut w, "A", "LightThroughOn", "");
         s.fire_input(&mut w, "A", "LightThroughOff", "");
+        s.fire_input(&mut w, "A", "DoorOfLightOn", "");
         let p = thing(&w, "A");
         assert_eq!(
             p.get("color"),
@@ -1018,6 +1021,7 @@ mod tests {
         assert_eq!(p.get("show_rim"), Some(&Value::Bool(false)));
         assert_eq!(p.get("rim_light"), Some(&Value::Bool(true)));
         assert_eq!(p.get("light_through"), Some(&Value::Bool(false)));
+        assert_eq!(p.get("glare"), Some(&Value::Bool(true)));
         s.fire_input(&mut w, "B", "SetTarget", " A ");
         assert_eq!(
             thing(&w, "B").get("portal_target"),
