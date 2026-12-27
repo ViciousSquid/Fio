@@ -2569,7 +2569,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
                 Collect::Key => &["collect_key_name"],
                 Collect::Activation => &["collect_activation"],
                 Collect::Sprite => &["collect_custom_sprite"],
-                Collect::Respawn => &["collect_respawns", "collect_respawn_time"],
+                Collect::Respawn => &["collect_respawns", "collect_respawn_time", "respawn_timer"],
                 Collect::Lit => &["collect_lit"],
             }),
             Field::Explodes => out.push("explosive"),

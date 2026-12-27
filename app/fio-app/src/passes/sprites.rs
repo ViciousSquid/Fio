@@ -357,6 +357,8 @@ struct SO {
     @location(9) @interpolate(flat) wound: vec2<f32>,
     // Where the water's light finds it (`water_light`).
     @location(10) across: vec2<f32>,
+    // Its right hand side in the world: a body is rounded about it.
+    @location(11) @interpolate(flat) right: vec3<f32>,
 };
 @vertex fn sprite_vs(@builtin(vertex_index) vi: u32, @location(0) c: vec3<f32>, @location(1) size: vec2<f32>,
                      @location(2) yaw: f32, @location(3) alpha: f32, @location(4) tex: u32,
@@ -414,6 +416,7 @@ struct SO {
     o.edge = edge;
     o.light = light;
     o.pick = pick;
+    o.right = right;
     o.across = vec2<f32>(dot(c.xz, vec2<f32>(0.7071)) + local.x * size.x + offset.x, c.y + a.y * size.y + offset.y);
     return o;
 }
@@ -480,10 +483,107 @@ fn water_light(wp: vec3<f32>, across: vec2<f32>, fine: bool) -> vec3<f32> {
     }
     return sum;
 }
+// The light on a body: a monster or a player. Each pixel is lit where it is
+// in the world, so that the shadow of a beam runs over whoever walks under
+// it. A picture has its own shading and no depth: it is taken as rounded,
+// and a light is only half as strong from behind it as from the front.
+// Never quite dark, so that nobody is lost in a shadow.
+const BODY_LEAST: f32 = 0.09;
+fn body_normal(i: SO) -> vec3<f32> {
+    let up = u.up.xyz;
+    var front = cross(i.right, up);
+    front = front / max(length(front), 1e-3);
+    if (dot(front, u.cam.xyz - i.wp) < 0.0) { front = -front; }
+    return normalize(front + i.right * (i.local.x * 1.8) + up * 0.45);
+}
+fn body_turned(n: vec3<f32>, l: vec3<f32>) -> f32 { return max(0.62 + 0.38 * dot(n, l), 0.0); }
+// How much of volume `k` there is at `wp` (`model_lamps`), its last part to
+// the power `p`.
+fn body_volume(k: i32, wp: vec3<f32>, p: f32) -> f32 {
+    let fit = lights.l[6 * k + 4];
+    let off = volume_off(k, wp);
+    let past = clamp((off - fit.xyz) / 16.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    let inside = 1.0 - past * past * (3.0 - 2.0 * past);
+    let fall = inside.x * inside.y * inside.z;
+    if (lights.l[6 * k + 3].w >= 1.5) { return fall; }
+    let q = min(off / fit.xyz, vec3<f32>(1.0));
+    return fall * pow(clamp(1.0 - dot(q, q) / 3.0, 0.0, 1.0), p);
+}
+fn body_light(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
+    var cell = cell_bits(i.wp);
+    var sum = vec3<f32>(0.1) + u.ambient.xyz;
+    if (u.sun_dir.w > 0.0) {
+        sum += u.sun_col.rgb * body_turned(n, u.sun_dir.xyz) * classic_sun_level(i.wp, u.sun_dir.xyz);
+    }
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            // (The water's is `water_light`'s.)
+            if (sun_instead(k) || (lights.l[6 * k + 2].w < 0.0 && !portal_light(k))) { continue; }
+            let to = light_from(k, i.wp);
+            let d = length(to);
+            var c = lights.l[6 * k + 1].rgb * lights.l[6 * k].w * cookie_tint(k, i.wp, px) * source_fade(k, to);
+            if (lights.l[6 * k + 3].w > 0.0) {
+                sum += c * body_volume(k, i.wp, 2.0);
+                continue;
+            }
+            let far = lights.l[6 * k + 1].w;
+            if (d * d >= lights.l[6 * k + 4].w) { continue; }
+            c *= (1.0 - d / far) * (1.0 - d / far) * body_turned(n, to / max(d, 1e-6));
+            let si = shadow_slot(k);
+            if (si >= 0 && any(c != vec3<f32>(0.0))) { c *= cookie_lit(k, 1.0 - point_shadow(si, to, far, 1.0)); }
+            sum += c;
+        }
+    }
+    return max(sum, vec3<f32>(BODY_LEAST));
+}
+//#advanced
+// ... as scene light.
+fn body_light_hd(i: SO, n: vec3<f32>, px: f32) -> vec3<f32> {
+    var cell = cell_bits(i.wp);
+    let open = sky_visible(i.wp, n);
+    var sum = sky_light(n, open) + to_lin(vec3<f32>(0.1) + u.ambient.xyz);
+    if (u.sun_col.r + u.sun_col.g + u.sun_col.b > 0.0) {
+        var lit = body_turned(n, u.sun_dir.xyz) * sun_shadow(i.wp, u.sun_dir.xyz);
+        if (u.cloud_off.z > 0.0 && i.wp.y < u.cloud.z) {
+            let q = i.wp.xz + u.sun_dir.xz * ((u.cloud.z - i.wp.y) / max(u.sun_dir.y, 0.15));
+            lit *= 1.0 - cloud_shade(q, u.cloud, u.cloud_off) * u.cloud_off.z;
+        }
+        sum += u.sun_col.rgb * lit;
+    }
+    for (var word = 0u; word < LIGHT_WORDS; word++) {
+        var bits = cell[word >> 2u][word & 3u];
+        while (bits != 0u) {
+            let k = i32(word * 32u + firstTrailingBit(bits));
+            bits = bits & (bits - 1u);
+            if (is_stand_in(k) || (lights.l[6 * k + 2].w < 0.0 && !portal_light(k))) { continue; }
+            let to = light_from(k, i.wp);
+            let lin = lights.l[6 * k + 5].rgb;
+            if (lights.l[6 * k + 3].w > 0.0) {
+                sum += lin * body_volume(k, i.wp, 4.4) * pow(source_fade(k, to), 2.2);
+                continue;
+            }
+            let d = length(to);
+            let far = lights.l[6 * k + 1].w;
+            if (d * d >= lights.l[6 * k + 4].w) { continue; }
+            let att = (1.0 - d / far) * (1.0 - d / far);
+            var c = lin * pow(max(lights.l[6 * k].w * att * source_fade(k, to), 0.0), 2.2) * to_lin(cookie_tint(k, i.wp, px));
+            c *= body_turned(n, to / max(d, 1e-6));
+            let si = shadow_slot(k);
+            if (si >= 0 && any(c != vec3<f32>(0.0))) { c *= cookie_lit(k, 1.0 - point_shadow_hd(si, to, far, 1.0)); }
+            sum += c;
+        }
+    }
+    return max(sum, to_lin(vec3<f32>(BODY_LEAST)));
+}
+//#both
 // `sprite.frag` for an ordinary sprite; `PICKUP_FRAGMENT` for a pickup:
 // turned by spin.y about the vertical axis, the face squeezed to |cos| of
 // its width, the edge shown as |sin| of the thickness on the side turning
 // towards the viewer; then, lit by world, times the light at it.
+fn is_body(i: SO) -> bool { return i.spin.w > 1.5 && i.spin.w < 2.5 && i.spin.y <= 0.0; }
 fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     let shape = i.spin.x;
     let c = cos(i.spin.y);
@@ -586,7 +686,7 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     if (i.spin.w > 0.5 && i.spin.w < 1.5) {
         colour = vec4<f32>(colour.rgb * clamp(i.light + u.ambient.xyz, vec3<f32>(0.0), vec3<f32>(1.0)), colour.a);
     }
-    if (i.spin.w > 0.5) { 
+    if (i.spin.w > 0.5 && !is_body(i)) {
         // Part takes the body's colour, part glances off it: the light is
         // the water's blue, and a green suit's colour alone would eat it.
         let w = water_light(i.wp, i.across, fine);
@@ -594,21 +694,37 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
         // Before a door of light: a dark figure.
         colour = vec4<f32>(colour.rgb * (1.0 - 0.95 * door_behind), colour.a);
     }
-    colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a);
     if (i.wound.x > 0.0) {
         colour = vec4<f32>(wounded_colour(colour.rgb, i.uv, i.wound), colour.a);
     }
+    if (!is_body(i)) { colour = vec4<f32>(mix(colour.rgb, i.pick.rgb, i.pick.a), colour.a); }
     return colour;
 }
 @fragment fn sprite_fs(i: SO) -> @location(0) vec4<f32> {
-    let t = sprite_colour(i, false);
+    let px = light_pixel(i.wp, false);
+    var t = sprite_colour(i, false);
+    if (is_body(i)) {
+        let w = water_light(i.wp, i.across, false);
+        var c = t.rgb * body_light(i, body_normal(i), px) + w * (0.6 * t.rgb + 0.3);
+        c *= 1.0 - 0.95 * door_behind;
+        t = vec4<f32>(mix(c, i.pick.rgb, i.pick.a), t.a);
+    }
     return vec4<f32>(mix(t.rgb, u.fog_col.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // Advanced: the sprite's display colour as scene light (the HDR target
 // holds linear light), fogged with the scene-light fog.
 @fragment fn sprite_fs_hd(i: SO) -> @location(0) vec4<f32> {
+    let px = light_pixel(i.wp, true);
     let t = sprite_colour(i, true);
-    return vec4<f32>(mix(display_to_scene(t.rgb), u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
+    var c = display_to_scene(t.rgb);
+//#advanced
+    if (is_body(i)) {
+        let w = water_light(i.wp, i.across, true);
+        c = to_lin(t.rgb) * body_light_hd(i, body_normal(i), px) + display_to_scene(w * (0.6 * t.rgb + 0.3));
+        c = mix(c * (1.0 - 0.95 * door_behind), display_to_scene(i.pick.rgb), i.pick.a);
+    }
+//#both
+    return vec4<f32>(mix(c, u.hd_fog.rgb, fog_amount(i.wp)), t.a * i.alpha);
 }
 // The bullet marks (`simple`, colour black, alpha 1): world-space cubes.
 @vertex fn mark_vs(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> {

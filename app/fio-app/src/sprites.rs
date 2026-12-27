@@ -99,8 +99,12 @@ impl SpriteInstance {
 pub const SPIN_SQUARE: u8 = 1;
 /// Not a pickup: a suit in the colour of `edge` ([`crate::monster_looks`]).
 const TINTED: f32 = -1.0;
-/// A monster or a player: drawn bright, but water's caustics fall on it.
+/// A monster or a player: lit where it stands, each pixel by itself, so that
+/// a shadow runs over whoever walks through it.
 const BODY: f32 = 2.0;
+/// ... one that shines of itself (`lit_by_world` off): drawn bright, but
+/// water's caustics fall on it.
+const BRIGHT_BODY: f32 = 3.0;
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -2100,19 +2104,24 @@ impl Sprites {
         // Where a pickup that says so was: the seconds until it is back.
         for &(h, left) in s.pickups.coming_back() {
             let Some(row) = table.row(h) else { continue };
-            let Some(folder) = table.counts(row) else {
+            if !table.counts(row) || left <= 0.0 {
                 continue;
+            }
+            // (All ten are loaded at once, before the next is due.)
+            let digits: [_; 10] = std::array::from_fn(|n| tex(&count_picture(n)));
+            let at = table.pos(row).map(|v| v as f32);
+            let high = match table.sprite_size(row)[1] as f32 {
+                h if h > 0.0 => h,
+                _ => COUNT_HIGH,
             };
-            let number = left.ceil() as u32;
-            let picture = format!("{folder}/{number}.png");
-            tex(&counts_down(&picture).unwrap_or_default());
-            if let Some(t) = tex(&picture).filter(|_| number > 0) {
-                let at = table.pos(row).map(|v| v as f32);
-                let size = table.sprite_size(row).map(|s| s as f32);
-                play.push(SpriteInstance {
-                    alpha: AWAY_ALPHA,
-                    ..SpriteInstance::billboard(at, size, t)
-                });
+            for (n, size, across) in count_of(left, high) {
+                if let Some(t) = digits[n] {
+                    play.push(SpriteInstance {
+                        alpha: AWAY_ALPHA,
+                        offset: [across, 0.0],
+                        ..SpriteInstance::billboard(at, size, t)
+                    });
+                }
             }
         }
         // Angels that have died.
@@ -2426,6 +2435,29 @@ fn coin_pulse(t: f64) -> f64 {
         t if t < GROWS + SETTLES => 1.1 - 0.1 * ease((t - GROWS) / SETTLES),
         _ => 1.0,
     }
+}
+
+/// How high the numbers are over a pickup with no size of its own, a model.
+const COUNT_HIGH: f32 = 48.0;
+
+/// The picture of the digit `n` of the seconds a pickup is still away.
+pub fn count_picture(n: usize) -> String {
+    format!("assets/sprites/count/{n}.png")
+}
+
+/// The digits of `left` seconds where a pickup `high` was: each one, its size
+/// and how far to the right of the middle it stands.
+fn count_of(left: f64, high: f32) -> Vec<(usize, [f32; 2], f32)> {
+    let digits = (left.ceil().clamp(0.0, 9999.0) as u32).to_string();
+    let many = digits.len() as f32;
+    // As large as the pickup: a digit is 48 by 80 of its 128, and what does
+    // not fit beside another makes all of them smaller.
+    let unit = high / 128.0 * (2.75 / many).min(1.0);
+    let each = |(k, d): (usize, u8)| {
+        let across = (k as f32 - (many - 1.0) * 0.5) * 47.0 * unit;
+        (usize::from(d - b'0'), [48.0 * unit, 80.0 * unit], across)
+    };
+    digits.bytes().enumerate().map(each).collect()
 }
 
 /// The picture after `path` in a row that counts down: `.../9.png` after

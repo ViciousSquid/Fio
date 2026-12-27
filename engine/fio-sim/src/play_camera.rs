@@ -347,6 +347,9 @@ impl PlaySession {
         if let Some(shot) = &self.cutscene.state {
             return shot.fov.filter(|_| shot.cam_pos.is_some()).unwrap_or(own);
         }
+        if self.cutscene.takes_view() {
+            return self.still_fov.unwrap_or(own);
+        }
         let c = &self.players[place].camera;
         if c.mode != CameraMode::FirstPerson || c.tween.is_some() {
             return own;
@@ -380,7 +383,14 @@ impl PlaySession {
         // A cinematic's camera is its own; the player stands where they are,
         // and it sees them there (Rust only) unless its LogicCamera says not.
         let part = self.tick_part();
-        let shot = self.cutscene.state.as_ref().and_then(|s| s.eye(part));
+        let shot = match &self.cutscene.state {
+            Some(s) => s.eye(part),
+            None => {
+                let seen = self.cutscene.views.seen(world);
+                self.still_fov = seen.and_then(|(_, fov)| fov);
+                seen.map(|(eye, _)| eye)
+            }
+        };
         let plain = Placed {
             eye: shot.unwrap_or(eye),
             body: shot
@@ -388,7 +398,7 @@ impl PlaySession {
                 .and_then(|from| self.marine(p, &eye, &from)),
             aim: None,
         };
-        let placed = if self.cutscene.active()
+        let placed = if self.cutscene.takes_view()
             || (c.mode == CameraMode::FirstPerson && c.tween.is_none())
         {
             plain

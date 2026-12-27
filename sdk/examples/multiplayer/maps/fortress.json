@@ -11720,7 +11720,7 @@
     "collect_value": 25,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 20,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun2.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -11817,7 +11817,7 @@
     "collect_value": 8,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 30,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun3.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -11864,8 +11864,7 @@
      245,
      232,
      197
-    ],
-    "respawn_counts": "assets/sprites/multiplayer/count"
+    ]
    },
    "io_connections": []
   },

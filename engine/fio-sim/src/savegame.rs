@@ -1030,6 +1030,7 @@ impl PlaySession {
         let state = &mut self.gameplay.state;
         state.level_complete_ui = None;
         state.level_change = None;
+        self.cutscene.views.go_on();
         state.explosion_requests.clear();
         let combat = &mut self.monsters.combat;
         combat.projectiles = Default::default();

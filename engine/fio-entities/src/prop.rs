@@ -338,6 +338,15 @@ pub fn pickup_is_lit(props: &Map) -> bool {
     }
 }
 
+/// Whether a pickup that comes back shows in its place how many seconds it is
+/// still away (`respawn_timer`): it does unless told otherwise.
+pub fn shows_respawn_timer(props: &Map) -> bool {
+    match props.get("respawn_timer") {
+        None | Some(Value::Null) => true,
+        v => flag(v),
+    }
+}
+
 /// `Prop.__init__` (public: a game's own props subclass it).
 pub fn prop_init(c: &mut Ctor<'_>) {
     c.super_init();

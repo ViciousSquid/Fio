@@ -1670,8 +1670,8 @@ impl Multiplayer {
             let (name, wait, due) = (lies.name.clone(), lies.wait, lies.due);
             let counts = gone
                 && fio
-                    .property(lies.who, "respawn_counts")
-                    .is_some_and(|c| !c.is_empty());
+                    .property(lies.who, "respawn_timer")
+                    .is_none_or(|on| on != "false");
             let mind = &mut self.fighters[i].mind;
             if mind.sees_supply(which, &name, gone, wait, now) {
                 self.learns(fio, i, &format!("{}{name}", lessons::KNOWS), 1);

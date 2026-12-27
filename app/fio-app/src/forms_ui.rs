@@ -3004,6 +3004,18 @@ fn collect_row(
                     }
                 }
             });
+            if b.get("collect_respawns").is_some_and(Value::truthy) {
+                ui.label("");
+                let on = fio_entities::prop::shows_respawn_timer(b);
+                let t = "While it is away, show in its place how many seconds are left\nuntil it is back. For example: 8, 7, 6 ... where the shotgun was.";
+                if check(ui, "Show countdown", on, enabled)
+                    .on_hover_text(t)
+                    .clicked()
+                    && enabled
+                {
+                    forms::set_thing(b, "respawn_timer", Value::Bool(!on));
+                }
+            }
         }
         Collect::Lit => {
             ui.label("");

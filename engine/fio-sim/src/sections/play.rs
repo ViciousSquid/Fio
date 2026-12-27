@@ -149,7 +149,7 @@ impl PlaySession {
             out[n] = (p.id, [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z].map(f64::from));
             n += 1;
         }
-        if let Some([x, y, z]) = self.cutscene.state.as_ref().and_then(|s| s.cam_pos) {
+        if let Some([x, y, z]) = self.cutscene.camera_at() {
             out[n] = (CAMERA, [x, y, z, x, y, z]);
             n += 1;
         }
