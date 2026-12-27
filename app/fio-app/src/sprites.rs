@@ -705,6 +705,12 @@ pub struct Sprites {
     beat_by_recipe: std::collections::BTreeMap<u32, Top>,
     beats_waiting: Vec<u32>,
     beating: std::collections::BTreeSet<u32>,
+    /// Per recipe: whoever looks so leaves nothing behind in Play.
+    leaves_nothing: Vec<bool>,
+    /// How each Angel in Play was last drawn alive, by row (a player's as
+    /// `gaits`' are), and those that have died since and go in on themselves.
+    winged: std::collections::BTreeMap<u32, SpriteInstance>,
+    imploding: Vec<Imploding>,
     beat: u64,
     pictures_version: u64,
     /// Seen from straight above (Overhead): the monsters lie flat, in their
@@ -870,6 +876,10 @@ impl Sprites {
             let mut path = body_image(&look, b, eye, walk);
             let still = body_image(&look, &standing(b), eye, None);
             let dead = matches!(b.pose, Pose::Marine { dead: true, .. });
+            if dead && look.beats() {
+                self.implodes(PLAYER_SLOT - f.player);
+                continue;
+            }
             if let Some(all) = self
                 .beat_of
                 .get(look.variant)
@@ -899,13 +909,17 @@ impl Sprites {
             } else {
                 b.size
             };
-            out.push(SpriteInstance {
+            let sprite = SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
                 spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, BODY],
                 edge: tint.unwrap_or_default(),
                 ..SpriteInstance::billboard(b.pos.map(|v| v as f32), size.map(|v| v as f32), tex)
-            });
+            };
+            if look.beats() {
+                self.winged.insert(PLAYER_SLOT - f.player, sprite);
+            }
+            out.push(sprite);
         }
         out
     }
@@ -1129,6 +1143,13 @@ impl Sprites {
             .collect();
         self.stepping = self.stepping.iter().filter_map(|&row| now(row)).collect();
         self.beating = self.beating.iter().filter_map(|&row| now(row)).collect();
+        self.winged = std::mem::take(&mut self.winged)
+            .into_iter()
+            .filter_map(|(row, i)| match row >= FIRST_PLAYER {
+                true => Some((row, i)),
+                false => Some((now(row)?, i)),
+            })
+            .collect();
         for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
             *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
@@ -1221,6 +1242,10 @@ impl Sprites {
             let walk = path.as_deref().and_then(walk_images);
             let own = path.as_deref().and_then(crate::monster_looks::own_colour);
             let brought = path.as_deref().and_then(crate::monster_looks::own_flyer);
+            self.leaves_nothing.push(
+                path.as_deref()
+                    .is_some_and(crate::monster_looks::leaves_nothing),
+            );
             self.tint_by_recipe.push(own.map(|own| {
                 let tint = recipe
                     .first()
@@ -1430,10 +1455,18 @@ impl Sprites {
                 tex = Some(ids[usize::from(n)]);
             }
         }
+        let play = self.split_for.is_some_and(|s| s.1);
+        let kind = usize::try_from(key).ok();
+        if play && kind.is_some_and(|k| self.leaves_nothing.get(k) == Some(&true)) {
+            self.implodes(row);
+            return None;
+        }
+        let mut winged = false;
         if let Some(b) = u32::try_from(key)
             .ok()
             .and_then(|k| self.beat_by_recipe.get(&k))
         {
+            winged = play;
             self.beating.insert(row);
             if b.ready {
                 let phase = table.handle(slot).map_or(0, |h| h.slot);
@@ -1517,7 +1550,7 @@ impl Sprites {
         if pickup.is_none() && table.class_bits(slot) & ENT_MONSTER != 0 {
             spin[3] = BODY;
         }
-        Some(SpriteInstance {
+        let sprite = SpriteInstance {
             pos: pos.map(|v| v as f32),
             size,
             fixed_yaw: yaw,
@@ -1532,7 +1565,20 @@ impl Sprites {
                 [0.0; 4]
             },
             offset: [0.0; 2],
-        })
+        };
+        if winged {
+            self.winged.insert(row, sprite);
+        }
+        Some(sprite)
+    }
+
+    /// The Angel drawn as `row` has died: it goes in on itself from here.
+    fn implodes(&mut self, row: u32) {
+        self.imploding.extend(
+            self.winged
+                .remove(&row)
+                .map(|of| Imploding { of, born: None }),
+        );
     }
 
     /// The pictures Play will want at any moment, to load before it can
@@ -1735,6 +1781,8 @@ impl Sprites {
         mut load: impl FnMut(&str) -> Option<u32>,
     ) {
         let Some(s) = session else {
+            self.winged.clear();
+            self.imploding.clear();
             if !self.play.is_empty() || self.rockets != 0 {
                 self.play.clear();
                 self.rockets = 0;
@@ -1922,13 +1970,24 @@ impl Sprites {
             tex(&counts_down(&picture).unwrap_or_default());
             if let Some(t) = tex(&picture).filter(|_| number > 0) {
                 let at = table.pos(row).map(|v| v as f32);
-                play.push(SpriteInstance::billboard(
-                    at,
-                    table.sprite_size(row).map(|s| s as f32),
-                    t,
-                ));
+                let size = table.sprite_size(row).map(|s| s as f32);
+                play.push(SpriteInstance {
+                    alpha: AWAY_ALPHA,
+                    ..SpriteInstance::billboard(at, size, t)
+                });
             }
         }
+        // Angels that have died.
+        let now = s.render_clock();
+        self.imploding.retain_mut(|i| {
+            let gone = (now - *i.born.get_or_insert(now)) / IMPLODES;
+            if (0.0..1.0).contains(&gone) {
+                let mut of = i.of;
+                of.spin[1] = gone.max(1e-3) as f32;
+                play.push(of);
+            }
+            (0.0..1.0).contains(&gone)
+        });
         for taken in &s.pickups.taken_in {
             let Some(row) = table.row(taken.coin) else {
                 continue;
@@ -2122,6 +2181,21 @@ pub fn alert_icon_pos(pos: [f64; 3], tall: f64, row: usize, clock: f64) -> [f32;
     ]
 }
 
+/// How long an Angel takes to go in on itself when it dies, in seconds.
+const IMPLODES: f64 = 0.6;
+
+/// An Angel that has died: how it was last drawn, and since when (`None`:
+/// not drawn yet).
+#[derive(Clone, Copy, Debug)]
+struct Imploding {
+    of: SpriteInstance,
+    born: Option<f64>,
+}
+
+/// How solid the seconds are where a pickup was: a little see-through, unlike
+/// those over a player's head (owner).
+const AWAY_ALPHA: f32 = 0.8;
+
 /// How large the picture above somebody's head is.
 const ABOVE_SIZE: [f32; 2] = [44.0, 44.0];
 
@@ -2283,10 +2357,77 @@ mod tests {
             player: 0,
             body,
             look: Look::new("hazmat", "", ""),
+            trail: false,
         };
         let drawn = Sprites::default().figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
         assert_eq!(drawn.len(), 1);
         assert!(!t.layers[t.layers.len() - 1].mips.is_empty() || !t.ready.is_empty());
+    }
+
+    /// An Angel that dies in Play goes in on itself once, and is not drawn
+    /// dead; another flyer leaves its remains, and the editor shows both.
+    #[test]
+    fn a_dead_angel_leaves_nothing() {
+        let flyer = |id: &str, more: &str| {
+            format!(
+                r#"{{"type":"monster","pos":[0,0,0],"properties":{{"name":"{id}","id":"{id}","monster_type":"flying"{more}}}}}"#
+            )
+        };
+        let doc = format!(
+            r#"{{"version":5,"brushes":[],"things":[{},{}]}}"#,
+            flyer("a", r#","variant":"angel""#),
+            flyer("b", "")
+        );
+        let mut w = fio_world::World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let both = [0, 1].map(|row| w.things.handle(row));
+        let (mut t, mut s) = (EntityTable::default(), Sprites::default());
+        let mut drawn = |w: &fio_world::World, s: &mut Sprites, play| {
+            t.begin_frame(w, None);
+            s.update(&t, play, [0.0, 0.0, 900.0], |_| Some(7));
+            (s.instances().len(), s.imploding.len())
+        };
+        assert_eq!(drawn(&w, &mut s, true), (2, 0));
+        for h in both {
+            w.set_thing_property(h, "dead", fio_json::Value::Bool(true));
+        }
+        assert_eq!(drawn(&w, &mut s, true), (1, 1), "it goes in on itself");
+        assert_eq!(drawn(&w, &mut s, true), (1, 1), "once");
+        // One that was dead when the game was loaded is simply not there.
+        let mut late = Sprites::default();
+        assert_eq!(drawn(&w, &mut late, true), (1, 0));
+        assert_eq!(drawn(&w, &mut Sprites::default(), false), (2, 0), "edited");
+
+        // A player likewise.
+        let root = std::path::PathBuf::from(format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let mut t = crate::textures::Textures::new(&root);
+        let mut s = Sprites::default();
+        for (dead, seen) in [
+            (false, (1, 0)),
+            (true, (0, 1)),
+            (true, (0, 1)),
+            (false, (1, 1)),
+        ] {
+            let body = Body {
+                pos: [0.0; 3],
+                angle: 0.0,
+                size: [80.0, 80.0],
+                up: [0.0, 1.0, 0.0],
+                alpha: 1.0,
+                pose: Pose::Marine {
+                    firing: false,
+                    dead,
+                    grounded: false,
+                },
+            };
+            let figure = Figure {
+                player: 0,
+                body,
+                look: Look::named("Angel"),
+                trail: false,
+            };
+            let bodies = s.figures(&[figure], [0.0, 0.0, 300.0], 0.0, Some(&mut t));
+            assert_eq!((bodies.len(), s.imploding.len()), seen);
+        }
     }
 
     /// What is loaded before Play: a monster, and one still to be spawned.

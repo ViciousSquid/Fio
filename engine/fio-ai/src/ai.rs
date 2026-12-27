@@ -2346,7 +2346,10 @@ impl MonsterAi {
                 let blow = Blow::new("melee", thing.into()).from(pos64(cx.world, thing));
                 match aggro_monster {
                     Some(foe) => {
-                        self.apply_monster_damage(cx, foe, bite as i64, Some(thing), None, blow);
+                        if self.apply_monster_damage(cx, foe, bite as i64, Some(thing), None, blow)
+                        {
+                            cx.host.bitten(cx.world, foe, pos64(cx.world, thing));
+                        }
                     }
                     None => cx.host.damage_player(cx.world, bite, &blow),
                 }
@@ -2432,7 +2435,11 @@ impl MonsterAi {
             .map(|w| w.sound.as_str())
             .filter(|s| !s.is_empty());
         cx.host.queue_sound(
-            sound.unwrap_or(monster_shoot_sound(if flying { "flying" } else { "human" })),
+            sound.unwrap_or(match (bit, flying) {
+                (true, _) => BITE_SOUND,
+                (_, true) => monster_shoot_sound("flying"),
+                _ => monster_shoot_sound("human"),
+            }),
             0.6,
             thing,
         );

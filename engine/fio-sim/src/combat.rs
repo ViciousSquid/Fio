@@ -110,6 +110,8 @@ pub const VERHOEVEN: usize = 3;
 pub const MAX_VERHOEVEN_DECALS: usize = 384;
 pub const BLOOD_LIFETIME: f64 = 90.0;
 pub const BLOOD_FADE_TIME: f64 = 20.0;
+/// How far before the middle of whom it bites a flyer's teeth are.
+const BITE_DEPTH: f64 = 24.0;
 pub const BLOOD_WALL_VARIANTS: usize = 8;
 pub const BLOOD_FLOOR_VARIANTS: usize = 6;
 /// `PROJECTILE_MONSTER_RADIUS`, `PROJECTILE_PLAYER_RADIUS`,
@@ -187,6 +189,17 @@ impl BloodSpurt {
             1.4 + 5.0 * e * e * e,
         ))
     }
+}
+
+/// Who has been bitten (or hit with something held in the hand): where they
+/// are, where it came from, which monster (`None`: a player), and whether that
+/// killed them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bite {
+    pub at: [f64; 3],
+    pub from: [f64; 3],
+    pub monster: Option<Handle>,
+    pub dead: bool,
 }
 
 /// An armed projectile row (`ProjectileStore.blast` / `.light`).
@@ -1049,6 +1062,7 @@ impl Gunfire {
         let now = cx.now;
         let mut any_miss = false;
         let mut bleeding: Vec<([f64; 3], Vec3)> = Vec::new();
+        let mut bitten: Vec<(Handle, [f64; 3])> = Vec::new();
         let mut burst: Vec<([f64; 3], Vec3)> = Vec::new();
         self.killed.clear();
         self.landed.clear();
@@ -1094,7 +1108,9 @@ impl Gunfire {
                         else {
                             continue;
                         };
-                        if gore != 0 {
+                        if !hitscan {
+                            bitten.push((target, centres[hit_row].map(f64::from)));
+                        } else if gore != 0 {
                             wound(ax.world, weapon, target, gore);
                             bleeding.push((centres[hit_row].map(f64::from), d));
                         }
@@ -1173,6 +1189,7 @@ impl Gunfire {
             let Some(place) = cx.parts.players.place(id) else {
                 continue;
             };
+            let had = cx.parts.players[place].vitals.health;
             crate::hits::hurt_player(
                 cx.parts.world,
                 cx.parts.players,
@@ -1182,6 +1199,23 @@ impl Gunfire {
                 &mut cx.gameplay.state,
                 &mut cx.monsters.combat.rng,
             );
+            let left = cx.parts.players[place].vitals.health;
+            if weapon.mode == Mode::Melee && left < had {
+                cx.monsters.combat.bitten.push(Bite {
+                    at: cx.parts.players[place].pos(),
+                    from: origin64,
+                    monster: None,
+                    dead: left <= 0.0,
+                });
+            }
+        }
+        for (target, at) in bitten {
+            cx.monsters.combat.bitten.push(Bite {
+                at,
+                from: origin64,
+                monster: Some(target),
+                dead: killed.contains(&target),
+            });
         }
         // Project decals only after the monster/AI lock has been released.
         if gore != 0 && !bleeding.is_empty() {
@@ -1235,6 +1269,73 @@ impl Gunfire {
             &walls!(cx),
             cx.now,
         );
+    }
+
+    /// Whoever was bitten bleeds, on what is behind them and in the air
+    /// between (owner); at gore level [`VERHOEVEN`] as if shot.
+    pub fn bleed_bitten(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        self.spurts
+            .retain(|s| now - s.born < s.lasts + BloodSpurt::AIR);
+        let bites = std::mem::take(&mut cx.monsters.combat.bitten);
+        if bites.is_empty() || self.gore_level == 0 {
+            return;
+        }
+        let teeth = items::bite();
+        let (mut bleeding, mut burst) = (Vec::new(), Vec::new());
+        for bite in bites {
+            if let Some(monster) = bite.monster {
+                wound(cx.parts.world, &teeth, monster, self.gore_level);
+            }
+            let away: [f32; 3] = std::array::from_fn(|k| (bite.at[k] - bite.from[k]) as f32);
+            let away = Vec3::new(away[0], away[1], away[2]);
+            let away = if glm_length(away) > 1e-3 {
+                glm_normalize(away)
+            } else {
+                Vec3::new(1.0, 0.0, 0.0)
+            };
+            bleeding.push((bite.at, away));
+            if bite.dead {
+                burst.push((bite.at, away));
+            }
+            if self.gore_level < VERHOEVEN {
+                // From where the teeth are, up and to all sides.
+                let d = [away.x, away.y, away.z].map(f64::from);
+                self.blood_serial = self.blood_serial.wrapping_add(1);
+                self.spurts.push(BloodSpurt {
+                    from: std::array::from_fn(|k| bite.at[k] - d[k] * BITE_DEPTH),
+                    dir: [d[0] * 0.3, 0.55, d[2] * 0.3],
+                    speed: 240.0,
+                    spread: 0.8,
+                    drops: if bite.dead { 160 } else { 70 },
+                    lasts: 0.08,
+                    seed: self.blood_serial,
+                    born: now,
+                });
+            }
+        }
+        spawn_blood(
+            &mut self.blood,
+            &mut self.blood_version,
+            &mut self.blood_serial,
+            &teeth,
+            &bleeding,
+            &walls!(cx),
+            now,
+            self.gore_level,
+        );
+        if self.gore_level >= VERHOEVEN {
+            verhoeven(
+                &mut self.blood,
+                &mut self.blood_version,
+                &mut self.blood_serial,
+                &mut self.spurts,
+                &bleeding,
+                &burst,
+                &walls!(cx),
+                now,
+            );
+        }
     }
 
     /// Set the gore level (0..3). Disabling it clears existing marks.

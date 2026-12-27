@@ -80,6 +80,9 @@ pub struct Combat {
     /// The rockets monsters fired since the last projectile pass, by row
     /// (`Gunfire` keeps them from there).
     pub armed: Vec<(usize, crate::combat::Armed)>,
+    /// Who has been bitten this tick, for the blood
+    /// ([`crate::combat::Gunfire::bleed_bitten`]).
+    pub bitten: Vec<crate::combat::Bite>,
 }
 
 impl Combat {
@@ -91,6 +94,7 @@ impl Combat {
             projectile_sprites: Vec::new(),
             projectile_owner: None,
             armed: Vec::new(),
+            bitten: Vec::new(),
         }
     }
 }
@@ -303,6 +307,7 @@ impl MonsterHost for Host<'_> {
     fn damage_player(&mut self, world: &mut World, damage: f64, blow: &Blow) {
         let place = self.players.acting();
         let state = &mut self.gameplay.state;
+        let had = self.players[place].vitals.health;
         crate::hits::hurt_player(
             world,
             self.players,
@@ -312,6 +317,27 @@ impl MonsterHost for Host<'_> {
             state,
             &mut self.combat.rng,
         );
+        let left = self.players[place].vitals.health;
+        if let (Some(from), "melee", true) = (blow.from, blow.kind, left < had) {
+            self.combat.bitten.push(crate::combat::Bite {
+                at: self.players[place].pos(),
+                from,
+                monster: None,
+                dead: left <= 0.0,
+            });
+        }
+    }
+    fn bitten(&mut self, world: &World, victim: Handle, from: [f64; 3]) {
+        let Some(row) = world.things.row(victim) else {
+            return;
+        };
+        let dead = world.things.props[row].get("dead");
+        self.combat.bitten.push(crate::combat::Bite {
+            at: world.things.pos[row].to_array(),
+            from,
+            monster: Some(victim),
+            dead: dead.is_some_and(Value::truthy),
+        });
     }
     fn queue_sound(&mut self, file: &str, volume: f64, monster: Handle) {
         use crate::sounds::{Owner, Play, SoundRequest};

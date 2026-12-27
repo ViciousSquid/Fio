@@ -128,4 +128,4 @@ Two properties change how it looks. Set them in the console with `setprop`, for 
 | Property | Example | Effect |
 | --- | --- | --- |
 | `coin` | `[245, 232, 197]` | Its picture turns as a coin, whose edge has this colour. When it is taken it shrinks into whoever took it; when it is back it grows from a dot, a little too large and then as it should be |
-| `respawn_counts` | `assets/sprites/multiplayer/count` | While it is away its place shows the seconds left, as pictures from this folder: `60.png`, `59.png` and so on |
+| `respawn_counts` | `assets/sprites/multiplayer/count` | While it is away its place shows the seconds left, slightly see-through, as pictures from this folder: `60.png`, `59.png` and so on |

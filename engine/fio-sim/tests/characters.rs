@@ -135,6 +135,44 @@ fn a_flyer_of_settings_flies_where_the_map_says_player() {
     }
 }
 
+/// Whom a flyer bites bleeds, a monster and a player, whether the biter is
+/// one or the other: on the floor or a wall, and in the air for a moment; not
+/// with gore off. It sounds like paper being torn (owner).
+#[test]
+fn a_bite_draws_blood() {
+    for (who, kind, gore) in [
+        ("Flyer", "human", 1),
+        ("Marine", "flying", 1),
+        ("Flyer", "human", 0),
+    ] {
+        let doc = format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"{who}"}}}},{{"type":"monster","pos":[-70,48,0],"properties":{{"id":"m","name":"M","monster_type":"{kind}","health":900}}}}]}}"#
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.gunfire.set_gore_level(gore);
+        let (mut torn, mut flew) = (false, 0);
+        for _ in 0..240 {
+            run(&mut w, &mut s, 1, None, 0.0);
+            torn |= s
+                .gameplay
+                .state
+                .sounds
+                .iter()
+                .any(|p| format!("{p:?}").contains("bite.wav"));
+            flew = flew.max(s.gunfire.spurts.len());
+        }
+        assert!(torn, "{who}");
+        assert_eq!(
+            (!s.gunfire.blood.is_empty(), flew > 0),
+            (gore > 0, gore > 0),
+            "{who} {gore}"
+        );
+        assert!(flew < 8 && s.gunfire.blood.len() <= fio_sim::combat::MAX_BLOOD_DECALS);
+        assert!(s.monsters.combat.bitten.is_empty());
+    }
+}
+
 /// Its mouth bites whom it touches, twice as hard as its ball hits: by itself,
 /// again and again, whatever it holds. Nobody else does.
 #[test]

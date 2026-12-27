@@ -11,6 +11,7 @@ use crate::files_tests::one_package;
 use crate::net_ui::Wish;
 use crate::App;
 use fio_format::package_session::PackageSession;
+use fio_json::Value;
 use fio_world::ObjectRef;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -1116,6 +1117,85 @@ fn a_bot_given_a_weapon_knows_it_has_it() {
     assert!(waited < 20, "{}", state(&mut a));
     drop(a);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every arena that is shipped has one Haste, neither none nor two (owner).
+#[test]
+fn every_arena_has_one_haste() {
+    let of = example("multiplayer");
+    let list = std::fs::read_to_string(of.join("game/data/arenas.txt")).unwrap();
+    let arenas: std::collections::BTreeSet<&str> =
+        list.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_whitespace().next()).collect();
+    assert!(arenas.len() >= 3);
+    for arena in arenas {
+        let map = std::fs::read_to_string(of.join(format!("maps/{arena}.json"))).unwrap();
+        let map = fio_json::parse(&map).unwrap();
+        let things = map.get("things").unwrap().as_array().unwrap();
+        let name = |t: &&Value| {
+            let name = t.get("properties").and_then(|p| p.get("name")).and_then(Value::as_str);
+            t.get("type").and_then(Value::as_str) == Some("prop_physics") && name.is_some_and(|n| n.starts_with("Haste"))
+        };
+        assert_eq!(things.iter().filter(name).count(), 1, "{arena}");
+    }
+}
+
+/// What an arena has for one kind of match only: two relays, "Flags on" and
+/// "Flags off", with whatever the map wires to them. Here a wall that is there
+/// with flags, a group of the editor, and the way through it.
+#[test]
+fn a_fence_stands_only_while_there_are_flags() {
+    let _one = one_package();
+    for (mode, stands) in [("free", false), ("teams", false), ("flags", true), ("flying_flags", true), ("flying", false)] {
+        let dir = folder("multiplayer-fence");
+        let project = dir.join("multiplayer");
+        crate::example_game_tests::copy(&example("multiplayer"), &project);
+        let rules = project.join("game/data/match.txt");
+        let text = std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\n");
+        std::fs::write(rules, text).unwrap();
+        let file = project.join("maps/fortress.json");
+        let mut map = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let add = |map: &mut Value, list: &str, what: &str| {
+            let list = map.as_object_mut().unwrap().get_mut(list).unwrap();
+            let Value::Array(list) = list else { panic!() };
+            list.push(fio_json::parse(what).unwrap());
+        };
+        let nav: Value = fio_json::parse(&std::fs::read_to_string(project.join("navigation/fortress.json")).unwrap()).unwrap();
+        let first = |key: &str| nav.get("meshes").unwrap().as_array().unwrap()[0].get(key).unwrap().as_array().unwrap()[0].clone();
+        let link = first("links").get("id").unwrap().as_str().unwrap().to_string();
+        add(&mut map, "brushes", r#"{"id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0001", "name": "Fence", "pos": [600, 64, 600], "size": [200, 128, 8]}"#);
+        for (n, name, brush, way) in [(2, "Flags on", "Show", "Disable"), (3, "Flags off", "Hide", "Enable")] {
+            add(&mut map, "things", &format!(
+                r#"{{"type": "logic_relay", "pos": [0, 40, {n}], "properties": {{"type": "logic_relay", "name": "{name}", "id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f000{n}", "io_enabled": true}},
+                "io_connections": [{{"output": "OnTrigger", "target": "Fence group", "input": "{brush}"}}, {{"output": "OnTrigger", "target": "{link}", "input": "{way}"}}]}}"#
+            ));
+        }
+        let groups = r#"[{"id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0004", "name": "Fence group", "ids": ["6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0001"]}]"#;
+        map.as_object_mut().unwrap().insert("visgroups", fio_json::parse(groups).unwrap());
+        std::fs::write(&file, fio_json::dumps_compact(&map)).unwrap();
+        let out = dir.join("fence.fiopak");
+        let mut a = crate::example_game_tests::app(&dir, Some(&file));
+        a.export_package(out.clone());
+        let ctx = egui::Context::default();
+        while a.ui.export.exporting() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            a.poll_export(&ctx);
+        }
+        drop(a);
+        let mut a = play(&dir, &out);
+        run(&mut a, 30);
+        // Whether one gets through there, and whether the link is shut.
+        let s = a.session.as_mut().unwrap();
+        s.players[0].body.pos = fio_math::Vec3::new(600.0, 96.0, 700.0);
+        s.players[0].body.angle = std::f64::consts::PI;
+        walks_and_shoots(&mut a, true, 60);
+        let at = a.session.as_ref().unwrap().players[0].body.pos;
+        assert!((at.z > 600.0) == stands && at.z < 690.0, "{mode}: {at:?}");
+        let nav = a.session.as_ref().unwrap().monsters.ai.nav.as_ref().unwrap();
+        let on = nav.doc.meshes[0].links[0].on;
+        assert_eq!(on, !stands, "{mode}");
+        drop(a);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 /// Bots that are not in the match, and the flags where there are none, are

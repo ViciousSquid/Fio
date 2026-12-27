@@ -101,6 +101,12 @@ pub fn own_flyer(path: &str) -> Option<&str> {
     (is_own_flyers(folder) && name.starts_with(BEAT)).then_some(folder)
 }
 
+/// Whether whoever looks like `path` leaves nothing behind in Play: a dead
+/// Angel (owner). (The editor shows its picture, to be seen and clicked.)
+pub fn leaves_nothing(path: &str) -> bool {
+    own_flyer(path).is_some() && path.ends_with("dead.png")
+}
+
 /// Its wings' beat, if `path` is the first picture of it: the others, as far
 /// as `there` are any.
 pub fn beat(path: &str, mut there: impl FnMut(&str) -> bool) -> Option<Vec<String>> {

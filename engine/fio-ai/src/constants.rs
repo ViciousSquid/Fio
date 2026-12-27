@@ -93,6 +93,8 @@ pub fn monster_shoot_sound(kind: &str) -> &'static str {
     }
 }
 
+/// A flyer's bite, a player's as well (owner): paper being torn.
+pub const BITE_SOUND: &str = "bite.wav";
 pub const MONSTER_BITE_DISTANCE: f64 = 80.0;
 /// How near its target's middle a flying monster `high` touches it, and bites.
 /// Rust only (owner): it holds at [`MONSTER_STOP_DISTANCE`], where Python's 80

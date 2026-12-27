@@ -116,7 +116,7 @@ With a rocket launcher they are careful. A bot shoots with something else when
 Everybody is a flying monster and begins with only the mouth. The bots think as they do on foot, with these differences:
 
 - **The mouth** never runs out. Its ball is slow, so they know it is good from near and easily dodged from afar.
-- **They bite** whom they touch, for twice what their ball does.
+- **They bite** whom they touch, for twice what their ball does. It draws blood.
 - **They use the air.** They go by the arena's navigation mesh for flyers, look for enemies at different heights, and come down for weapons and health.
 - **They know the busy ways in the air**, apart from those on the ground.
 
@@ -236,7 +236,8 @@ The file stays small. It holds totals, not a list of what happened, so a thousan
 2. Walk the routes you want them to use and record them, or let Fio suggest some. Bots use what you recorded.
 3. Put the pickups where somebody passes, and give each a name. One that no bot ever sees is never fetched.
 4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.
-5. Play. The busy links turn yellow, then red.
+5. For what should be there in some matches only, such as a fence for the flags, add two LogicRelays called `Flags on` and `Flags off`. One of them is triggered as each match begins. Example: `Flags on` shows the fence, `Flags off` hides it.
+6. Play. The busy links turn yellow, then red.
 
 **For the flying modes** make a second mesh for **Flying** monsters, with nodes high and low. Over an arena that is open to the sky put a brush with the clip texture on every face, or they fly out over the walls.
 

@@ -1270,6 +1270,11 @@ follows its entity by UUID through Stop.
   half its sprite's height and 16, at least 96), monsters as well as players,
   for twice its damage. Python's bite reaches 80 and it holds at 85, so it
   spat from there. A weapon that hurts more is used instead, a rocket never.
+  It draws blood (marks, a spurt, the wound on the sprite) and has a sound of
+  its own, `bite.wav`; a player's bite likewise.
+* **Rust only** (owner): an Angel that dies in Play goes in on itself in 0.6 s
+  and is not drawn dead. (The editor shows its dead picture.) Only what is
+  drawn differs: the monster is dead at once and falls as before.
 * **Rust only** (owner): one more human monster: `hazmat`, in an orange
   hazmat suit; and the default human wears a suit of any colour (`tint`, 0-255;
   Suit Colour in the property editor, shown for him only), green until one is

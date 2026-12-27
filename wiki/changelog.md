@@ -29,13 +29,15 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Bots on foot and in the air in one match**: **BOTS ARE: MIXED** in Multiplayer's menu.
 - **Everybody begins with a pistol** in Multiplayer, those who fly with their mouth. The shotgun and the rocket launcher are for the map to have.
 - **The Angel**, a second flying monster, for monsters, players and bots, in any colour. Choose it in a flying monster's **Variant**, in Settings > Appearance, or in Multiplayer. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters)
+- **An Angel leaves nothing behind.** When it dies its wings are drawn into its eye, and it goes out like a light.
+- **Things for one kind of match only** in Multiplayer. Example: a fence that stands only when you play for the flags. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#to-make-them-good-in-an-arena-of-your-own)
 - **Flyers bend the air behind them** as they go: waves in the flyer's own colour that begin on its back. It is part of **Heat haze** in Settings > Graphics.
 - **A pickup that does what you say.** *Collect as* **Event only** gives nothing by itself: wire its `OnCollected`. It can turn as a coin and count down until it is back. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#a-pickup-of-your-own)
 - **`firing`, `trail` and `above`**, commands for power-ups of your own. Example: `firing !activator 2`. [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands#firing-trail-and-above)
 - **Flying monsters in any colour.** A flying monster has a **Colour**, and a new one is charcoal. Those in older maps stay red or blue. Example: a purple one that guards the exit.
 - **The hazmat suit in any colour**, for monsters (**Suit Colour**), for players in **Settings > Appearance**, and in the team's colour in Multiplayer.
 - **Be a flyer.** Settings > Appearance has the flying monster to choose, charcoal until you give it a colour. In Multiplayer's **Choose your fighter** it is there as well.
-- **Flying monsters bite** whom they touch, players and other monsters, for twice their **Damage**. Before, they stopped just out of reach.
+- **Flying monsters bite** whom they touch, players and other monsters, for twice their **Damage**. It draws blood, as much as **Gore level** allows, and sounds like paper torn. Before, they stopped just out of reach.
 - **Multiplayer has a new menu**, over the whole screen and all by mouse: click what you want, drag the sliders for bots, score and time, and pick a fighter and a colour. Behind it is a picture of the arena. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-picture-of-each-map)
 - **Sliders and groups of buttons** in the GUI Editor. Example: a volume to drag, or Easy, Normal and Hard of which one is lit. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#sliders)
 - **A picture for each map.** Put `maps/fortress.png` beside `maps/fortress.json` and a game's menu can show it. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-picture-of-each-map)

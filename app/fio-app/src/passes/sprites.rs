@@ -502,13 +502,31 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
     }
     var uv = i.uv;
     if (shape > 0.5) { uv = vec2<f32>((x - shift) / max(ac, 1e-3) + 0.5, 0.5 - y); }
+    // An Angel that dies goes in on itself (`Imploding`; spin.y: how far):
+    // it swells a little, then its wing tips are drawn into its eye first,
+    // turning, until a point of light is left, and nothing.
+    var gone = 0.0;
+    if (shape < 0.5) { gone = i.spin.y; }
+    var inside = true;
+    if (gone > 0.0) {
+        let p = max(gone - 0.12, 0.0) / 0.88;
+        let q = i.uv - vec2<f32>(0.5);
+        let r = length(q);
+        let swell = 1.0 - 0.09 * sin(min(gone / 0.12, 1.0) * PI);
+        let pull = swell * (1.0 + p * p * (3.0 + 26.0 * r) + 22.0 * pow(p, 6.0));
+        let turn = -4.0 * p * p * (0.3 + 1.6 * r);
+        let w = q * pull;
+        uv = vec2<f32>(w.x * cos(turn) - w.y * sin(turn), w.x * sin(turn) + w.y * cos(turn)) + vec2<f32>(0.5);
+        inside = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
+    }
     let tx = texel(uv, i.tex_id, dpdx(uv), dpdy(uv));
     var colour = tx;
+    if (!inside) { colour.a = 0.0; }
     if (shape < -0.5) {
         // Tinted: the magenta in it is cloth (`monster_looks`), and takes
         // the row's colour.
         let k = max(min(tx.r, tx.b) - tx.g, 0.0);
-        colour = vec4<f32>(tx.rgb - vec3<f32>(k, 0.0, k) + k * i.edge, tx.a);
+        colour = vec4<f32>(tx.rgb - vec3<f32>(k, 0.0, k) + k * i.edge, colour.a);
     }
     if (shape > 0.5) {
         let glint = pow(max(0.0, cos(i.spin.y * 2.0 - 0.6)), 12.0);
@@ -548,7 +566,18 @@ fn sprite_colour(i: SO, fine: bool) -> vec4<f32> {
         colour = f;
         if (edge.a > 0.0) { colour = vec4<f32>(mix(edge.rgb, f.rgb, f.a), 1.0); }
     }
-    if (colour.a < 0.1 || beyond(i.wp)) { discard; }
+    if (gone > 0.0) {
+        // White hot as it closes, with a glow that is gone at once.
+        let d = length(i.local * vec2<f32>(1.45, 1.0));
+        let hot = smoothstep(0.45, 0.95, gone);
+        colour = vec4<f32>(mix(colour.rgb, vec3<f32>(1.0), hot * 0.85), colour.a);
+        let lit = smoothstep(0.5, 0.82, gone) * (1.0 - smoothstep(0.86, 1.0, gone));
+        let glow = lit * exp(-d * d * 90.0);
+        let a = max(colour.a, glow);
+        colour = vec4<f32>(mix(colour.rgb, mix(i.edge, vec3<f32>(1.0), 0.75), clamp(glow * 1.2, 0.0, 1.0)), a);
+        if (a < 0.02) { discard; }
+    } else if (colour.a < 0.1) { discard; }
+    if (beyond(i.wp)) { discard; }
     // Lit by world: the light at the pickup and the level's ambient,
     // never brighter than the pickup drawn full bright.
     if (i.spin.w > 0.5 && i.spin.w < 1.5) {

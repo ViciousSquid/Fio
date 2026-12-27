@@ -750,6 +750,13 @@ impl Multiplayer {
             fio.log(&format!("This arena has no flags: it is played as {title}"));
             (self.settings.mode, self.chosen.mode) = (mode, mode);
         }
+        // What the map has for one kind of match only (a fence, a door, links
+        // of the navigation) hangs on these two relays, if it has them.
+        let relay = ["Flags off", "Flags on"][usize::from(self.flags_on())];
+        let relay = named(fio, "logic_relay", relay);
+        if !relay.is_none() {
+            fio.input(relay, "Trigger", "");
+        }
         self.going = None;
         // (Whoever comes now is placed with all the others.)
         self.phase = Phase::Waiting;

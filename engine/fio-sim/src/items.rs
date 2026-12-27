@@ -11,7 +11,7 @@
 //! form during play, and an item is addressed by its slot index.
 
 use fio_ai::constants::{
-    bite_reach, monster_shoot_sound, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
+    bite_reach, monster_shoot_sound, BITE_SOUND, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
 };
 use fio_json::{Map, Value};
 
@@ -160,6 +160,7 @@ pub fn bite() -> WeaponSpec {
         mode: Mode::Melee,
         damage: mouth.damage * 2,
         range: bite_reach(0.0),
+        sound: BITE_SOUND.into(),
         ..mouth.clone()
     }
 }

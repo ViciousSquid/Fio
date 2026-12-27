@@ -72,6 +72,10 @@ Monsters for the bots, Props that are collected as supplies, the screens (copy t
 `Red flag` and `Blue flag` it can be played for the flags. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 
+**For some matches only**: a LogicRelay called `Flags on` is triggered when a match for the flags begins, and one called
+`Flags off` when any other does. Example: `Flags on` shows a fence and `Flags off` hides it.
+A brush that is hidden stops nobody. Let them also open and shut the links of the navigation mesh that cross it.
+
 For the flying modes it needs a second navigation mesh, for **Flying** monsters, with nodes up in the air as well as low over the floor;
 and, if it is open to the sky, a lid: a brush over the walls with `tools/clip.jpg` on every face. It stops whoever flies, and no shots,
 and is not seen in Play. The three arenas have both.

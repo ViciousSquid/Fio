@@ -207,6 +207,7 @@ dce301dd assets/sounds/Ambient_Loop02.wav
 8970012f assets/sounds/Drone_Loop02.wav
 3d553c35 assets/sounds/RPG.mp3
 fa7439fb assets/sounds/activate.wav
+16cd4bd8 assets/sounds/bite.wav
 c4a8b338 assets/sounds/death.mp3
 25f138b3 assets/sounds/door_slide.wav
 e1d61751 assets/sounds/door_swing_open.wav
