@@ -212,8 +212,8 @@ impl App {
     /// What this frame shows of the second player; `dt` is how long the game
     /// went on.
     pub(crate) fn read_second(&mut self, wobble: Option<&Wobble>, dt: f64) {
-        // (A cutscene has the whole view.)
-        let Some(s) = self.session.as_ref().filter(|s| s.players.len() > 1 && !s.cutscene.active()) else {
+        // (A cutscene, and a camera shown, has the whole view.)
+        let Some(s) = self.session.as_ref().filter(|s| s.players.len() > 1 && !s.cutscene.takes_view()) else {
             self.split.leave();
             return;
         };

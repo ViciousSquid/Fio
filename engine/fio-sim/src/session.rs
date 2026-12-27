@@ -2698,7 +2698,8 @@ impl PlaySession {
 
     /// The console's `respawn`, of player `id` (0: the first): alive, at
     /// full health and without armour, at `at`, else where it began. What
-    /// it carries it keeps. A PlayerStart turns it its own way.
+    /// it carries it keeps. A PlayerStart turns it its own way, and a
+    /// LogicCamera has its eye where that is, looking as it does.
     pub fn respawn_player(
         &mut self,
         world: &World,
@@ -2713,6 +2714,10 @@ impl PlaySession {
                 .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
         let Some((place, p)) = slot else { return false };
         self.motion.through[place] = true;
+        let seen = at
+            .and_then(|(_, h)| world.things.row(h?))
+            .filter(|&r| world.things.kinds[r] == fio_world::kind::Kind::LogicCamera)
+            .map(|r| crate::views::eye(world.things.pos[r].to_array(), &world.things.props[r]));
         let (pos, angle) = match at {
             Some((pos, start)) => {
                 let row = start
@@ -2736,10 +2741,22 @@ impl PlaySession {
         if let Some(angle) = angle {
             (p.body.angle, p.body.pitch) = (angle, 0.0);
         }
+        if let Some(seen) = seen {
+            (p.body.angle, p.body.pitch) = (seen.angle, seen.pitch);
+            let up = fio_math::DVec3::from(eye_of(&p.body).pos) - p.body.pos.as_dvec3();
+            p.body.pos = (fio_math::DVec3::from(seen.pos) - up).as_vec3();
+        }
         p.prev_eye_pos = eye_of(&p.body).pos;
         p.passage = None;
         p.teleported = true;
         true
+    }
+
+    /// The LogicCamera who watches the game begins at, if the map has one:
+    /// one of several by chance, and what is thrown in play stays the same.
+    pub fn camera_for_spectators(&self, world: &World) -> Option<Handle> {
+        let number = self.monsters.combat.rng.clone().getrandbits(32);
+        crate::views::for_spectators(world, number)
     }
 
     /// After a Monster's or a Prop's `Respawn` input: at `at`, else where it

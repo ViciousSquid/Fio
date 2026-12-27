@@ -9,6 +9,7 @@ use fio_logic::connection::OutputConnection;
 use fio_logic::index::{SceneEntity, TargetIndex};
 use fio_logic::manager::{EntityKind, EntityRef};
 use fio_logic::pystr::py_str;
+use fio_sim::views;
 use fio_world::journal::{Cursor, Drained, STATE};
 use fio_world::World;
 use std::collections::{BTreeMap, HashSet};
@@ -407,6 +408,11 @@ pub fn skipped(class: Class, key: &str) -> bool {
             "look_ahead",
             "lookat_return_time",
             fio_sim::cutscene::SHOW_PLAYER,
+            views::AT_START,
+            views::TO_SPECTATORS,
+            views::AT_END,
+            views::SECONDS,
+            views::ROTATION,
         ]),
         Class::Shake => any(&["intensity", "duration"]),
         Class::LogicSpawner => any(&[

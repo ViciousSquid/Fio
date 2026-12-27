@@ -186,16 +186,21 @@ Typed key/value state shared by `store_name` across worlds, with arithmetic, com
 
 ## <img width="45" height="45" alt="LogicCamera" title="LogicCamera" src="https://github.com/user-attachments/assets/c1462757-f244-4df0-a6ab-fe2e1abf2b9b" /> LogicCamera
 
-Takes the view away from the player and either plays an authored JSON cutscene (`cutscene_file`, which takes precedence) or glides along a chain of [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) starting at `path_target`. Player input is consumed while it is active. Full reference: **[Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)** and **[Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)**; `maps/_SHOWCASE.json` contains one.
+Shows what it sees: as a view that stands still ([below](#a-camera-that-stands-still)), or taking the view away from the player for a while. Then it either plays an authored JSON cutscene (`cutscene_file`, which takes precedence) or glides along a chain of [PathNodes](https://github.com/ViciousSquid/Fio/wiki/PathNodes) starting at `path_target`. Player input is consumed while it is active. Full reference: **[Camera](https://github.com/ViciousSquid/Fio/wiki/Camera)** and **[Cutscenes](https://github.com/ViciousSquid/Fio/wiki/Cutscenes)**; `maps/_SHOWCASE.json` contains one.
 
 | Property | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
 | `cutscene_file` | string | `""` | Cutscene JSON to play; when set, PathNode playback is not used |
 | `path_target` | string | `""` | Name of the first PathNode of the chain |
 | `speed` | float | `200.0` | World units per second along the chain |
-| `fov_override` | float | `0.0` | Field of view during the sequence; `0` keeps the player's |
+| `fov_override` | float | `0.0` | Field of view during the sequence or the view; `0` keeps the player's |
 | `look_ahead` | bool | `true` | Look at the next node (`true`) or along the path direction (`false`) |
 | `lookat_return_time` | float | `5.0` | Seconds a `LookAt` focus is held before the path facing resumes; `0` holds it indefinitely |
+| `view_at_start` | bool | `false` | **Show when the map starts**. On for a camera placed from the menu, as the next two |
+| `view_for_spectators` | bool | `false` | **Show to spectators** |
+| `view_at_end` | bool | `false` | **Show when it ends** |
+| `view_seconds` | float | `3.0` | **Seconds at the start**; `0` waits for a key |
+| `rotation` | list | `[0, 0, 0]` | Pitch, yaw and roll in degrees. Pitch: up is positive. Yaw: 0 is +X, 90 is +Z |
 
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
@@ -204,12 +209,34 @@ Takes the view away from the player and either plays an authored JSON cutscene (
 | `Pause` / `Resume` | — | Freeze / continue the active sequence |
 | `SetSpeed` | float, minimum 1 | Overrides the travel speed of the active sequence |
 | `LookAt` | entity name or UUID | Faces that entity; ignored unless this camera is the active one |
+| `ShowView` | seconds, or nothing | Shows what the camera sees while the game goes on, for so long or until `EndView` |
+| `EndView` | — | Gives the view back to the player |
 
 | Output | Fired when |
 | :--- | :--- |
 | `OnStart` | The sequence begins |
 | `OnReachNode` | The camera arrives at a PathNode (the node itself fires `OnCameraArrived`) |
 | `OnFinished` | The sequence reaches its end |
+
+### A camera that stands still
+
+Place a LogicCamera (right click in a 2D view, **Nodes > _Camera**), aim it, and it is a view of the map. The ticks in its **View** group say when it is seen:
+
+* **Show when the map starts**: before play begins. Nothing moves yet. It ends after **Seconds at the start**, or with any key. In a game with more than one player it is left out.
+* **Show to spectators**: whoever only watches begins there, looking as the camera does. The console's `respawn !player !spectator` puts a player there; Multiplayer does it when you press **V**.
+* **Show when it ends**: behind the words when the level is complete, and in Multiplayer behind the scores.
+
+Example: one camera high in a corner of an arena, with all three ticked. With several cameras for one moment, one is chosen each time. A camera with a cutscene or a path is never used this way. Maps made before Fio 4.0, and cameras the Cutscene Wizard makes, have the ticks off.
+
+**To aim it**, hold **Shift**, press the left button on the camera and drag. An arrow comes out of it, in the 2D views and the 3D view at once. Let go and the camera looks along the arrow. **Esc** while you drag leaves it as it was. Pitch, Yaw and Roll in Properties can be typed too.
+
+* From above, it turns and keeps how far up or down it looks.
+* From the front or the side, it looks as far up or down as the arrow does.
+* In the 3D view, it looks at what is under the pointer.
+
+Roll stays as it is. A small arrow on each camera shows which way it looks.
+
+**To see through it**, press the eye button **Look through it** in Properties. The 3D view shows what the camera sees for 5 seconds, or until **Esc**. Change its angles meanwhile and the picture follows. Then your own view is back where it was.
 
 ------------------------------------------------
 

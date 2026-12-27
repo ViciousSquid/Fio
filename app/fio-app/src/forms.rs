@@ -14,6 +14,7 @@ use crate::cables;
 use fio_geometry::kinds::{self, Kind};
 use fio_json::{Map, Value};
 use fio_logic::pystr::py_str;
+use fio_sim::views;
 
 /// A condition on the brush, for a row shown (or enabled) only sometimes.
 #[derive(Clone, Copy, Debug)]
@@ -149,6 +150,17 @@ pub enum Field {
         default: [f64; 3],
         tip: &'static str,
     },
+    /// One number of a list of three, in degrees, in a row of its own (a
+    /// camera's Pitch).
+    Degrees {
+        key: &'static str,
+        index: usize,
+        label: &'static str,
+        most: f64,
+        tip: &'static str,
+    },
+    /// The eye button that shows the 3D view through a LogicCamera.
+    LookThrough,
     /// A colour button, stored as three 0..1 floats.
     Colour {
         key: &'static str,
@@ -2320,8 +2332,95 @@ pub const PATH_NODE: &[Field] = &[Field::Group {
     ],
 }];
 
-/// `_build_logic_camera_group`.
+/// When a camera that stands still is what is seen (`fio_sim::views`).
+const VIEW_TIMES: &[Field] = &[
+    Field::Check {
+        key: views::AT_START,
+        label: "Show when the map starts",
+        default: false,
+        invert: false,
+        tip: "Before play begins the player sees what this camera sees, and nothing moves yet.\n\
+              Any key begins at once. Of several cameras one is chosen.\n\
+              Not for a camera with a cutscene or a path.\n\
+              Example: the whole castle from afar, then the player stands at its gate.",
+    },
+    Field::Check {
+        key: views::TO_SPECTATORS,
+        label: "Show to spectators",
+        default: false,
+        invert: false,
+        tip: "Whoever only watches the game begins here, looking as this camera does.\n\
+              Not for a camera with a cutscene or a path.\n\
+              Example: high over an arena, to see everybody who fights.",
+    },
+    Field::Check {
+        key: views::AT_END,
+        label: "Show when it ends",
+        default: false,
+        invert: false,
+        tip: "What is seen behind the words when the level is complete or the match is over.\n\
+              Not for a camera with a cutscene or a path.\n\
+              Example: the arena from above, behind the scores.",
+    },
+    Field::Enabled {
+        cond: Cond::On(views::AT_START, false),
+        fields: &[Field::Spin {
+            key: views::SECONDS,
+            label: "Seconds at the start",
+            min: 0.0,
+            max: 600.0,
+            step: 0.5,
+            decimals: 1,
+            suffix: " s",
+            default: views::SECONDS_DEFAULT,
+            store: Store::Float,
+            tip: "How long the view at the start stays. 0: until a key is pressed.\n\
+                  Example: 3 for a short look, 0 to wait for the player.",
+        }],
+    },
+];
+
+/// `_build_logic_camera_group`, below the camera's own views.
 pub const LOGIC_CAMERA: &[Field] = &[Field::Group {
+    title: "View",
+    colour: [0x42, 0xA5, 0xF5],
+    fields: &[
+        Field::Enabled {
+            cond: Cond::Is("cutscene_file", "", ""),
+            fields: &[Field::Enabled {
+                cond: Cond::Is("path_target", "", ""),
+                fields: VIEW_TIMES,
+            }],
+        },
+        Field::Degrees {
+            key: views::ROTATION,
+            index: 0,
+            label: "Pitch",
+            most: 90.0,
+            tip: "How far up it looks: -90 is straight down.\n\
+                  Hold Shift and drag from the camera in a 2D view or the 3D view to aim it by hand.\n\
+                  Example: -30 to look down on a yard.",
+        },
+        Field::Degrees {
+            key: views::ROTATION,
+            index: 1,
+            label: "Yaw",
+            most: 180.0,
+            tip: "Which way it looks, level: 0 is +X, 90 is +Z, as a Player Start's angle.\n\
+                  Hold Shift and drag from the camera in a 2D view or the 3D view to aim it by hand.\n\
+                  Example: 180 to look to -X.",
+        },
+        Field::Degrees {
+            key: views::ROTATION,
+            index: 2,
+            label: "Roll",
+            most: 180.0,
+            tip: "How far it leans to its right.\n\
+                  Example: 10 for a picture that hangs a little crooked.",
+        },
+        Field::LookThrough,
+    ],
+}, Field::Group {
     title: "Cinematic Camera",
     colour: [0x42, 0xA5, 0xF5],
     fields: &[
@@ -2349,7 +2448,8 @@ pub const LOGIC_CAMERA: &[Field] = &[Field::Group {
             suffix: "°",
             default: 0.0,
             store: Store::Float,
-            tip: "Override FOV during sequence. 0 = use default.",
+            tip: "How wide it sees, in a cutscene and in a view. 0: as wide as the player.\n\
+                  Example: 40 looks closer, as through a lens.",
         },
         Field::Check {
             key: "look_ahead",
@@ -2518,6 +2618,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             | Field::Slider { key, .. }
             | Field::Vec3 { key, .. }
             | Field::Vec3Tip { key, .. }
+            | Field::Degrees { key, .. }
             | Field::Colour { key, .. }
             | Field::Actors { key, .. }
             | Field::PathNode { key, .. }
@@ -2557,6 +2658,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),
             Field::CollisionShow | Field::CollisionStatus | Field::CollisionButtons => {}
             Field::Heading(_) | Field::Preview(_) | Field::Flames(_) | Field::DoorKey => {}
+            Field::LookThrough => {}
             Field::CustomiseSprites => {
                 out.extend(["custom_idle", "custom_shoot", "custom_dead", "sprite_2d"])
             }

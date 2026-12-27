@@ -34,6 +34,11 @@ const CABLE_END_PX: f64 = 11.0;
 /// front of it: what the cable is fastened to, or its node's own picture.
 const CABLE_END_IN: f64 = 24.0;
 
+/// The arrow of the way a selected LogicCamera looks, in world units, in the
+/// colour of the 2D views' arrows.
+const CAMERA_ARROW: f64 = 64.0;
+const LOOKS: [u8; 3] = [255, 128, 0];
+
 /// The left button is down in the 3D view, on something.
 #[derive(Clone, Debug)]
 pub(crate) enum Press3 {
@@ -162,6 +167,7 @@ impl App {
             && !self.ui.terrain.brush.on
             && !self.ui.decal.active
             && !self.ui.nav.open
+            && self.ui.through.is_none()
     }
 
     /// Everything but Play's own over the 3D view, and the left button's
@@ -187,7 +193,8 @@ impl App {
         });
         let over = resp.contains_pointer() && !self.looking();
         let local = at.map(|p| [f64::from(p.x - rect.min.x), f64::from(p.y - rect.min.y)]);
-        let taking = self.ui.press3.is_some();
+        self.aim_3d(&cam, local.zip(at), down);
+        let taking = self.ui.press3.is_some() || self.ui.aim.is_some();
         let gizmo_free = self.gizmo_free();
 
         let mine = crate::terrain_parts::Pointer {
@@ -302,7 +309,32 @@ impl App {
             }
             self.gizmo_3d(ctx, &mut g, hover);
         }
+        self.camera_ways(ctx, &mut g);
         ui.painter_at(rect).extend(g.out);
+    }
+
+    /// Which way a selected LogicCamera looks, and the arrow dragged out of
+    /// one.
+    fn camera_ways(&self, ctx: &egui::Context, g: &mut Glass) {
+        if let Some([a, b]) = self.aim_arrow() {
+            if let Some(ends) = g.ends(a, b) {
+                self.draw_aim(ctx, &mut g.out, g.rect, ends, None);
+            }
+            return;
+        }
+        let Some(ObjectRef::Thing(h)) = self.ed.primary().filter(|_| self.gizmo_free()) else {
+            return;
+        };
+        let t = &self.ed.world.things;
+        let is = |r: &usize| t.kinds[*r] == fio_world::kind::Kind::LogicCamera;
+        let Some(r) = t.row(h).filter(is) else {
+            return;
+        };
+        let (at, eye) = (t.pos[r], fio_sim::views::eye([0.0; 3], &t.props[r]));
+        if let Some([a, b]) = g.ends(at, at + DVec3::from(eye.dir()) * CAMERA_ARROW) {
+            g.seg(a, b, Pen::Solid(2.0), rgb(LOOKS));
+            crate::sheet2d::head(&mut g.out, b, b - a, 10.0, rgb(LOOKS));
+        }
     }
 
     /// The end of a cable under the cursor that a press would take hold of:
@@ -368,12 +400,15 @@ impl App {
             }
             return;
         }
+        let mods = Mods {
+            shift: m.shift,
+            alt: m.alt,
+            ctrl,
+        };
+        if self.press_aim_3d(&cam, q, p, mods) {
+            return;
+        }
         if self.gizmo_free() && self.ed.takes_press_3d(&cam, q, ctrl) {
-            let mods = Mods {
-                shift: m.shift,
-                alt: m.alt,
-                ctrl,
-            };
             self.edit(Command::Press3d {
                 camera: cam,
                 at: q,

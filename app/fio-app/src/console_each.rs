@@ -19,6 +19,8 @@ const EACH: [&str; 33] = [
 
 const HURT_USAGE: &str = "Usage: hurt <monster, !player or explosive Prop> <amount> [by <whom>] [with <kind>]   (example: hurt Goblin 20 by !player with melee)";
 
+/// `respawn`'s word for where who watches the game begins.
+const SPECTATOR: &str = "!spectator";
 /// The most `push` pushes at, in units a second.
 const PUSH_MOST: f64 = 5000.0;
 /// How long an `each` of a map's may take.
@@ -351,12 +353,36 @@ impl App {
         }
     }
 
+    /// `respawn !player !spectator`: at a LogicCamera ticked **Show to
+    /// spectators**, looking as it does; in a map without one they stay.
+    fn respawn_to_watch(&mut self, who: &str) {
+        let Some(id) = player_word(who) else {
+            return self.log("Error", format!("respawn: {SPECTATOR} is a place for players"));
+        };
+        if !self.require_play("respawn") {
+            return;
+        }
+        let w = &self.ed.world;
+        let Some(s) = self.session.as_mut() else { return };
+        let Some(camera) = s.camera_for_spectators(w) else {
+            return self.log("Info", "respawn: no camera of this map is for spectators");
+        };
+        let at = w.things.row(camera).map(|r| (w.things.pos[r].to_array(), Some(camera)));
+        match s.respawn_player(w, id, at) {
+            true => self.log("Info", format!("{who} watches")),
+            false => self.log("Error", format!("There is no player '{who}'")),
+        }
+    }
+
     /// `respawn <who> [place]`.
     pub(crate) fn cmd_respawn(&mut self, a: &str) {
         let (who, to) = a.trim().split_once(char::is_whitespace).unwrap_or((a.trim(), ""));
         let to = to.trim();
         if who.is_empty() {
             return self.log("Error", "Usage: respawn <monster, !player or Prop> [place]   (example: respawn !player Temple)");
+        }
+        if to.eq_ignore_ascii_case(SPECTATOR) {
+            return self.respawn_to_watch(who);
         }
         let at = match to {
             "" => None,

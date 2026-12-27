@@ -79,6 +79,11 @@ that says `map <name>`.
 `Flags off` when any other does. Example: `Flags on` shows a fence and `Flags off` hides it.
 A brush that is hidden stops nobody. Let them also open and shut the links of the navigation mesh that cross it.
 
+**Seen from a LogicCamera**: place one high in a corner, aim it (hold Shift and drag from it) and tick **Show to spectators** and **Show when it ends**. Who
+watches with **V** begins there, and everybody sees the arena from there behind the scores when the match is over. Of several
+one is chosen; without one the match plays as ever. The three arenas have one each, called `Overlook`. **Show when the map starts** is
+better left off here: the menu opens at once, and would wait until that view is over.
+
 For the flying modes it needs a second navigation mesh, for **Flying** monsters, with nodes up in the air as well as low over the floor;
 and, if it is open to the sky, a lid: a brush over the walls with `tools/clip.jpg` on every face. It stops whoever flies, and no shots,
 and is not seen in Play. The three arenas have both.

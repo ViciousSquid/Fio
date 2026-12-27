@@ -360,3 +360,133 @@ fn a_section_hidden_in_the_editor_is_there_in_play() {
     assert_eq!(off(&w), 1);
     assert_eq!(w.app.ed.map_text(false).unwrap().0, text);
 }
+
+/// A LogicCamera between the two brushes, 100 in front of the 3D view's eye,
+/// which looks to +Z.
+fn with_a_camera(tag: &str) -> (Window, fio_world::Handle) {
+    let mut w = Window::new(tag);
+    let add = Command::PlaceEntity { class: "LogicCamera".into(), view: fio_editor::ViewKind::Top, at: [0.0, 400.0] };
+    w.app.edit(add);
+    w.frame(vec![]);
+    let t = &w.app.ed.world.things;
+    let r = (0..t.len()).find(|&r| t.kinds[r] == fio_world::kind::Kind::LogicCamera).unwrap();
+    let h = t.handle(r);
+    let y = t.pos[r].y as f32;
+    w.app.cam.pos = [0.0, y, 300.0];
+    (w.app.cam.yaw, w.app.cam.pitch) = (std::f32::consts::FRAC_PI_2, 0.0);
+    for (key, v) in [("rotation", "[-20.0, 0.0, 5.0]"), ("fov_override", "40.0")] {
+        w.app.edit(Command::SetThingProperty { thing: h, key: key.into(), value: fio_json::parse(v).unwrap() });
+    }
+    w.app.edit(Command::Select(vec![]));
+    w.frame(vec![]);
+    (w, h)
+}
+
+fn aimed(w: &Window, h: fio_world::Handle) -> [f64; 3] {
+    let t = &w.app.ed.world.things;
+    fio_sim::views::rotation(&t.props[t.row(h).unwrap()])
+}
+
+fn shift_button(at: egui::Pos2, pressed: bool) -> Vec<Event> {
+    let shift = Modifiers::SHIFT;
+    vec![Event::ModifiersChanged(shift), Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: shift }]
+}
+
+/// Drag with Shift from `from` by `by`, `end` before the button is let go.
+fn shift_drag(w: &mut Window, from: egui::Pos2, by: egui::Vec2, end: impl Fn(&mut Window)) {
+    w.frame(vec![Event::ModifiersChanged(Modifiers::SHIFT), Event::PointerMoved(from)]);
+    w.frame(shift_button(from, true));
+    for k in [0.3, 0.6, 1.0] {
+        w.frame(vec![Event::PointerMoved(from + by * k)]);
+    }
+    end(w);
+    w.frame(shift_button(from + by, false));
+    w.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+}
+
+/// Shift and a drag from a camera turn it along the arrow, in one undo step;
+/// Escape leaves it, and a mere Shift+click selects as ever.
+#[test]
+fn shift_and_a_drag_from_a_camera_aim_it_in_both_views() {
+    let (mut w, h) = with_a_camera("aim");
+    let of_2d = (0..100).map(|i| pos2(1590.0 - 40.0 * (i % 10) as f32, 990.0 - 90.0 * (i / 10) as f32)).find(|&p| {
+        w.app.ui.pointer_world = None;
+        w.frame(vec![Event::PointerMoved(p)]);
+        w.app.ui.pointer_world.is_some()
+    });
+    let (p, (_, world)) = (of_2d.expect("a 2D view"), w.app.ui.pointer_world.unwrap());
+    let v = w.app.ui.views[0];
+    let (a, b) = (v.to_screen([0.0; 2], world), v.to_screen([0.0; 2], [0.0, 400.0]));
+    let top = p + vec2((b[0] - a[0]) as f32, (b[1] - a[1]) as f32);
+    let space = w.app.ui.view3d.unwrap().center();
+    // Down the page from above is +Z or -Z, by the view's own way.
+    let down = v.to_screen([0.0; 2], [0.0, 1.0])[1] - v.to_screen([0.0; 2], [0.0; 2])[1];
+    let z = 90.0 * down.signum();
+    for (from, by, want) in [
+        (top, vec2(0.0, 60.0), [-20.0, z, 5.0]),
+        (space, vec2(0.0, -80.0), [90.0, 0.0, 5.0]),
+        (space, vec2(-80.0, 0.0), [0.0, 0.0, 5.0]),
+    ] {
+        let was = aimed(&w, h);
+        let kept = |w: &mut Window| {
+            let [a, b] = w.app.aim_arrow().expect("the arrow is seen");
+            assert!(a.distance(b) > 1.0);
+        };
+        shift_drag(&mut w, from, by, kept);
+        let now = aimed(&w, h);
+        assert!((0..3).all(|i| (now[i] - want[i]).abs() < 0.6), "{by:?}: {now:?}, not {want:?}");
+        assert_eq!(w.app.ed.selection, [ObjectRef::Thing(h)], "its numbers are shown");
+        w.app.edit(Command::Undo);
+        w.frame(vec![]);
+        assert_eq!(aimed(&w, h), was, "one step");
+        shift_drag(&mut w, from, by, |w| {
+            w.key(Key::Escape, Modifiers::SHIFT, false);
+            assert!(w.app.aim_arrow().is_none());
+        });
+        assert_eq!(aimed(&w, h), was, "Escape leaves it");
+        // A click is a click.
+        w.app.edit(Command::Select(vec![]));
+        shift_drag(&mut w, from, vec2(0.0, 0.0), |_| ());
+        w.frame(vec![]);
+        assert_eq!((aimed(&w, h), &w.app.ed.selection[..]), (was, &[ObjectRef::Thing(h)][..]));
+    }
+}
+
+/// The eye: the 3D view is the camera's, follows its numbers, and is the
+/// editor's again, untouched, after five seconds or by Escape.
+#[test]
+fn a_camera_is_seen_through_for_five_seconds_or_until_escape() {
+    let (mut w, h) = with_a_camera("through");
+    w.app.opts.max_frames = Some(9999);
+    let view = |w: &Window| (w.app.cam.pos, w.app.cam.yaw, w.app.cam.pitch, w.app.cam.fov_y);
+    let own = view(&w);
+    let text = w.app.ed.map_text(false).unwrap().0;
+    w.app.look_through(h);
+    w.frame(vec![]);
+    let seen = view(&w);
+    assert!(w.app.seen_through() == Some(h) && seen.3 == 40.0 && seen.0[2] == 400.0, "{seen:?}");
+    let turned = fio_json::parse("[10.0, 90.0, 0.0]").unwrap();
+    w.app.edit(Command::SetThingProperty { thing: h, key: "rotation".into(), value: turned });
+    w.frame(vec![]);
+    w.frame(vec![]);
+    assert_ne!((view(&w).1, view(&w).2), (seen.1, seen.2), "as it is turned");
+    w.app.edit(Command::Undo);
+    let frames = (0..999).take_while(|_| {
+        w.frame(vec![]);
+        w.app.seen_through().is_some()
+    });
+    let frames = frames.count() as f64 * crate::TICK_DT;
+    assert!((4.8..=5.0).contains(&frames), "{frames}");
+    assert_eq!((view(&w), w.app.ed.map_text(false).unwrap().0), (own, text));
+    w.app.look_through(h);
+    w.frame(vec![]);
+    w.key(Key::Escape, Modifiers::NONE, false);
+    assert_eq!((view(&w), w.app.seen_through()), (own, None));
+    // The camera taken away takes its view along.
+    w.app.look_through(h);
+    w.app.edit(Command::Select(vec![ObjectRef::Thing(h)]));
+    w.app.edit(Command::Delete);
+    w.frame(vec![]);
+    w.frame(vec![]);
+    assert_eq!((view(&w), w.app.seen_through()), (own, None));
+}

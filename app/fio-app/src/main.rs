@@ -57,6 +57,7 @@ mod autosave_ui;
 mod bench_rows;
 mod bench_suite;
 mod bigworld_ui;
+mod camera_aim;
 mod collision_ui;
 mod console_cmds;
 mod console_each;
@@ -161,8 +162,8 @@ mod nav_bar;
 mod nav_draw;
 mod nav_edit;
 mod nav_guide;
-mod nav_panel;
 mod nav_itself;
+mod nav_panel;
 mod nav_play;
 mod nav_scout;
 mod nav_show;
@@ -584,6 +585,9 @@ impl App {
     /// `_sync_editor_mouselook`: the mouse is taken while the look is on.
     pub(crate) fn sync_look(&mut self) {
         let on = self.looking();
+        if on {
+            self.end_look_through();
+        }
         if on != self.grabbed {
             self.grab(on);
             if !on {
@@ -845,7 +849,7 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
-        let player = !s.cutscene.active();
+        let player = !s.cutscene.takes_view();
         let under = player && s.players.body.eye_underwater;
         self.underwater = under.then(|| water_tint(&s.players.body));
         // The lens it leaves wet; it stands still while the game does.
@@ -950,6 +954,8 @@ impl App {
     pub(crate) fn toggle_play(&mut self) {
         self.clear_console_pick();
         self.ui.previews.stop();
+        self.end_look_through();
+        self.ui.aim = None;
         self.sim_home();
         self.mouse = (0.0, 0.0);
         self.gui_play.clear();
@@ -1167,6 +1173,7 @@ impl App {
         {
             self.write_view_filters();
         }
+        self.look_through_frame();
         if !self.playing() {
             let _stage = fio_prof::tally::within("editor streaming");
             self.editor_stream
@@ -1810,6 +1817,7 @@ impl App {
             || self.scene.effects.animating
             // A mover, door or model previews its motion.
             || self.ui.previews.running()
+            || self.ui.through.is_some()
             // A GIF plays on a GUI screen.
             || self.gui_screens.animating
             || self.scene.aux_lights.measuring()
@@ -2363,7 +2371,7 @@ fn play_camera_of(s: &PlaySession, place: usize) -> Camera {
         cam.fov_y = s.view_fov_of(place) as f32;
     }
     let camera = &s.players[place].camera;
-    if camera.mode() == CameraMode::Overhead && !camera.changing() && !s.cutscene.active() {
+    if camera.mode() == CameraMode::Overhead && !camera.changing() && !s.cutscene.takes_view() {
         // Nothing is near a camera so high: a further near plane tells
         // surfaces at the ground apart (Python's `_near`).
         cam.near = (s.overhead_height() * 0.1).max(1.0) as f32;
@@ -3262,7 +3270,9 @@ fn main() {
     app.load_view_filters();
     app.nav_map_changed();
     app.ui.nav.itself.when = match () {
-        _ if app.opts.bench.is_some() || app.suite.is_some() || app.audit.is_some() => nav_itself::When::Never,
+        _ if app.opts.bench.is_some() || app.suite.is_some() || app.audit.is_some() => {
+            nav_itself::When::Never
+        }
         _ if app.opts.max_frames.is_some() => nav_itself::When::First,
         _ => nav_itself::When::Beside,
     };

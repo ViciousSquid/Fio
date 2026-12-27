@@ -2022,6 +2022,14 @@ impl Editor {
                 }
             }
             "Portal" => thing.set_property("rotation", Value::Array(vec![Value::Float(0.0); 3])),
+            // Placed by hand it is a view of the map (`fio_sim::views`): one
+            // made in code, or of an older map, only when it is ticked.
+            "LogicCamera" => {
+                for key in ["view_at_start", "view_for_spectators", "view_at_end"] {
+                    thing.set_property(key, Value::Bool(true));
+                }
+                thing.set_property("rotation", Value::Array(vec![Value::Float(0.0); 3]));
+            }
             _ => {}
         }
         let Value::Object(mut rec) = thing.to_dict() else {
