@@ -16,6 +16,7 @@ pub mod facing;
 pub mod gravity;
 pub mod host;
 pub mod inventory;
+pub mod leap;
 pub mod nav;
 pub mod nearest;
 mod nodes;

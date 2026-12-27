@@ -169,6 +169,9 @@ impl MonsterHost for Host<'_> {
     fn weapon_shot(&self, stock: &Stock, distance: f64) -> Option<WeaponShot> {
         crate::monster_arms::choose(stock, &self.players.arms.items, distance)
     }
+    fn launcher(&self, stock: &Stock) -> Option<WeaponShot> {
+        crate::monster_arms::launcher(stock, &self.players.arms.items)
+    }
     fn flash(&mut self, at: [f64; 3]) {
         self.combat.flashes.note(at);
     }

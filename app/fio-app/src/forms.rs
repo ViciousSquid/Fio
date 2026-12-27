@@ -2129,6 +2129,7 @@ pub const MONSTER_AI: &[Field] = &[
     Field::Navigation,
     Field::Spin { key: "strays", label: "Strays from its route", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much it wanders off its route.\n0: it follows it exactly. 50: about half the time it goes a way\nof its own, and comes back to the route when it is lost or stuck." },
     Field::Pairs(&[
+        Field::Check { key: "moves_props", label: "Clears its way", default: false, invert: false, tip: "In a map with navigation: something that stands in its way it\nsteps round, or picks up and throws aside. What nobody can lift it\ngoes another way round. It only knows of what it has walked into.\nExample: chairs somebody has piled up in a corridor." },
         Field::Check { key: "calls_lifts", label: "Calls lifts", default: false, invert: false, tip: "In a map with navigation: it presses the buttons of a lift as a\nplayer does. For example, it calls the lift to its floor, steps in,\npresses 3, and gets off there. Off: it only rides lifts that come\nby themselves." },
         Field::Check { key: "portal_aware", label: "Portal awareness", default: false, invert: false, tip: "Follows path nodes it sees through portals" },
     ]),
@@ -2151,7 +2152,7 @@ pub const MONSTER_AI: &[Field] = &[
     Field::Heading("Inventory"),
     Field::Pairs(&[
         Field::Check { key: "inventory_enabled", label: "Inventory", default: false, invert: false, tip: "It can carry things: weapons, keys, or anything you name.\nThe inputs GiveItem, TakeItem and CheckItem work on them." },
-        Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Check { key: "uses_weapons", label: "Weapons", default: false, invert: false, tip: "Picks up weapons it touches, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more.\nA flying one with none uses its mouth, which costs no ammo." }, Field::When { cond: Cond::On("uses_weapons", false), fields: &[Field::Check { key: "careful_fire", label: "Careful with rockets", default: false, invert: false, tip: "It shoots with something else while a friend is where a rocket\nwould burst, or somebody is about to walk into its way." }] }, Field::Check { key: "takes_keys", label: "Collects keys", default: false, invert: false, tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key." }, Field::Check { key: "drops_items", label: "Drops items", default: false, invert: false, tip: "When it dies, its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body." }] },
+        Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Check { key: "uses_weapons", label: "Weapons", default: false, invert: false, tip: "Picks up weapons it touches, and shoots with the best it\ncarries for the distance and the ammo it has. The pistol\ndoes its Damage, the shotgun 3 times that, a rocket more.\nA flying one with none uses its mouth, which costs no ammo." }, Field::When { cond: Cond::On("uses_weapons", false), fields: &[Field::Check { key: "careful_fire", label: "Careful with rockets", default: false, invert: false, tip: "It shoots with something else while a friend is where a rocket\nwould burst, or somebody is about to walk into its way." }, Field::Spin { key: "rocket_jumps", label: "Rocket jumps", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how often it takes a rocket at its own\nfeet up to a ledge it can only drop from. It needs a rocket launcher,\na rocket and the health for it. 0: never. Example: 50, half the time." }] }, Field::Check { key: "takes_keys", label: "Collects keys", default: false, invert: false, tip: "Takes keys it walks over. A monster with a door's key opens\nthat door, and keeps the key." }, Field::Check { key: "drops_items", label: "Drops items", default: false, invert: false, tip: "When it dies, its weapons, keys and ammo are left as pickups.\nItems you named yourself stay with the body." }] },
     ]),
     Field::When { cond: Cond::On("inventory_enabled", false), fields: &[Field::Inventory] },
 ];
@@ -2660,7 +2661,8 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
             Field::Shimmer => out.extend(["shimmer", "shimmer_pulse", "color"]),
             Field::Note(_) | Field::Hint(_) | Field::Warn(_) => {}
             Field::Representation => out.extend(["render_mode"]),
-            Field::ModelPreset | Field::BarrelVariant => out.push("model_path"),
+            Field::ModelPreset => out.push("model_path"),
+            Field::BarrelVariant => out.extend(["model_path", "tint"]),
             Field::Vector { key, .. } | Field::File { key, .. } => out.push(key),
             Field::SpriteSize => out.push("sprite_size"),
             Field::PropCollision => out.extend(["no_collision", "collision_shape"]),

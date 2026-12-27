@@ -2319,14 +2319,19 @@ fn row(
         Field::BarrelVariant => {
             use fio_entities::prop::{oil_barrel_variant, OIL_BARREL_VARIANTS};
             label_cell(ui, "Variant", enabled);
+            if b.get("explosive").is_some_and(Value::truthy) {
+                let t = "A barrel that explodes is always red, with a fire sign on it.\nUntick Explodes for the others: blue, orange, avocado, black,\nwhite and rusted.";
+                combo_tip(ui, "barrel-red", 120.0, &mut 0, &["Red"], false, t);
+                return;
+            }
             let current =
-                oil_barrel_variant(&forms::text_of(b, "model_path", "")).unwrap_or("None");
+                oil_barrel_variant(&forms::text_of(b, "model_path", "")).unwrap_or("Blue");
             let mut idx = OIL_BARREL_VARIANTS
                 .iter()
                 .position(|(n, _)| *n == current)
                 .unwrap_or(0);
             let labels: Vec<&str> = OIL_BARREL_VARIANTS.iter().map(|(n, _)| *n).collect();
-            let t = "Which Oil Barrel: the standard drum, or the grey one.";
+            let t = "How the barrel looks. It behaves the same.\nWhite takes any colour you pick, but for red: only a barrel\nthat explodes is red.";
             if combo_tip(ui, "barrel-variant", 120.0, &mut idx, &labels, enabled, t)
                 && labels[idx] != current
             {
@@ -2337,6 +2342,19 @@ fn row(
                     Value::Str(OIL_BARREL_VARIANTS[idx].1.into()),
                     refused,
                 );
+            }
+            if labels[idx] == "White" {
+                ui.end_row();
+                label_cell(ui, "Colour", enabled);
+                let mut rgb = forms::rgb255(b, "tint", [255; 3]);
+                let r = crate::qt::colour_button(ui, &mut rgb, enabled);
+                let t = "The colour of its paint. The rust stays rust.\nExample: yellow, for a warehouse. Red turns to orange.";
+                if tip(r, t).changed() {
+                    let of = rgb.map(|c| f64::from(c) / 255.0);
+                    let of = fio_entities::prop::barrel_paint(of);
+                    let rgb = of.map(|c| Value::Int((c * 255.0).round() as i64)).to_vec();
+                    put(st.thing, b, "tint", Value::Array(rgb), refused);
+                }
             }
         }
         Field::Vector { key, label } => {

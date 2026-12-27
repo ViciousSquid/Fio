@@ -89,13 +89,13 @@ fn vec3_of(v: &Value) -> Option<[f64; 3]> {
     ])
 }
 
-/// `_model_key(path) in TOPPLING_MODELS`.
+/// A barrel (`_model_key(path) in TOPPLING_MODELS`).
 fn is_barrel_model(path: &str) -> bool {
     let path = path.replace('\\', "/");
     let key = path
         .rfind("assets/models/")
         .map_or(&path[..], |at| &path[at..]);
-    fio_entities::prop::TOPPLING_MODELS.contains(&key)
+    fio_entities::prop::is_barrel(&key)
 }
 
 /// The properties a body is made of ([`body_parts`]).
@@ -305,6 +305,8 @@ enum Place {
 /// The session's physics world and the things its rows stand for.
 #[derive(Default)]
 pub struct PropPhysics {
+    /// The bodies monsters threw last, and who did.
+    throwers: Vec<(ObjectRef, Handle)>,
     pub soma: Soma,
     /// Row -> thing ([`NO_THING`] for a brush body).
     pub things: Vec<Handle>,
@@ -1191,7 +1193,19 @@ impl PropPhysics {
         if self.soma.blame[row] {
             return By::Player(self.soma.blamer[row]);
         }
+        if let Some((_, m)) = self.throwers.iter().find(|t| t.0 == self.entity(row)) {
+            return By::Object(ObjectRef::Thing(*m));
+        }
         By::Object(self.brushes[row].map_or(ObjectRef::Thing(self.things[row]), ObjectRef::Brush))
+    }
+
+    /// A monster threw `body`: what that does is its doing.
+    pub(crate) fn thrown_by(&mut self, body: ObjectRef, monster: Handle) {
+        self.throwers.retain(|t| t.0 != body);
+        if self.throwers.len() >= 32 {
+            self.throwers.remove(0);
+        }
+        self.throwers.push((body, monster));
     }
 
     /// The row of the body `o` is: a physics Prop's, or a physics brush's.

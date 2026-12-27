@@ -1826,12 +1826,14 @@ impl Explosions {
                 0.5,
             );
             if d <= radius && seen(px, ny, pz) {
+                let own = damage_falloff && source == Some(Blame::Player(p.id));
+                let share = if own { OWN_ROCKET } else { 1.0 };
                 if hurt(d) > 0.0 {
                     hurt_player(
                         cx.parts.world,
                         cx.parts.players,
                         place,
-                        hurt(d),
+                        hurt(d) * share,
                         &blow,
                         &mut cx.gameplay.state,
                         &mut cx.monsters.combat.rng,
@@ -1846,7 +1848,16 @@ impl Explosions {
                         v.x = (v.x as f64 + hx / flat * push) as f32;
                         v.z = (v.z as f64 + hz / flat * push) as f32;
                     }
-                    v.y = f64::max(v.y as f64, push * PLAYER_LIFT) as f32;
+                    let lift = f64::max(v.y as f64, push * PLAYER_LIFT);
+                    v.y = if damage_falloff {
+                        // By how far under them it went off.
+                        let long = det::powf(hx * hx + hz * hz + (py - cy) * (py - cy), 0.5);
+                        let up = push * ((py - cy) / long.max(1.0)).max(0.0);
+                        let thrown = f64::min(f64::max(v.y as f64, 0.0) + up, THROWN_AT_MOST);
+                        f64::max(lift, thrown)
+                    } else {
+                        lift
+                    } as f32;
                 }
             }
         }
@@ -1878,7 +1889,8 @@ impl Explosions {
                     if d > radius || !seen(mx, my, mz) {
                         continue;
                     }
-                    let amount = hurt(d);
+                    let own = damage_falloff && source == Some(Blame::Monster(m));
+                    let amount = hurt(d) * if own { OWN_ROCKET } else { 1.0 };
                     if amount > 0.0 && (!damage_falloff || py_round(amount) > 0) {
                         hurt_monster(ai, ax, m, py_round(amount), source, blow);
                         if props_of(ax.world, m).is_some_and(|p| truthy(p, "dead")) {
@@ -1891,6 +1903,10 @@ impl Explosions {
                     let push = force * ACTOR_PUSH * falloff(d) * STANDARD_MASS / mass.max(1e-6);
                     if push > 0.0 {
                         ai.knock_back(m, mx - cx_, mz - cz, push);
+                        if damage_falloff {
+                            let up = push * ((my - cy) / (d + rad).max(1.0)).max(0.0);
+                            ai.throw_up(ax.world, m, up, THROWN_AT_MOST);
+                        }
                     }
                 }
             });

@@ -221,6 +221,11 @@ impl MonsterAi {
     }
 
     /// Half a monster's height, as its gravity takes it.
+    /// Half as tall as it is.
+    pub fn half_tall(&self, world: &World, h: Handle) -> f64 {
+        self.half_height(world, h)
+    }
+
     pub(crate) fn half_height(&self, world: &World, h: Handle) -> f64 {
         self.fact(world, h).sprite_height / 2.0
     }

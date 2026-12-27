@@ -368,6 +368,10 @@ pub trait MonsterHost {
     fn weapon_shot(&self, _stock: &Stock, _distance: f64) -> Option<WeaponShot> {
         None
     }
+    /// A shot of its rocket launcher, if it has one and a rocket.
+    fn launcher(&self, _stock: &Stock) -> Option<WeaponShot> {
+        None
+    }
     /// `debug_log(category, line)` (only lines that are not behind
     /// `monster_debug_active`).
     fn debug(&mut self, _category: &str, _line: String) {}

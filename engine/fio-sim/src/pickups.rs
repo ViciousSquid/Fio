@@ -120,9 +120,13 @@ pub fn throw_speed(mass: Option<&Value>) -> f64 {
     let m = mass
         .and_then(py_float)
         .filter(|m| m.is_finite())
-        .unwrap_or(STANDARD_MASS)
-        .max(MIN_MASS);
-    THROW_SPEED_MAX.min(THROW_SPEED * (THROW_MASS / m).sqrt())
+        .unwrap_or(STANDARD_MASS);
+    throw_speed_of(m)
+}
+
+/// The same of a body's own mass.
+pub fn throw_speed_of(mass: f64) -> f64 {
+    THROW_SPEED_MAX.min(THROW_SPEED * (THROW_MASS / mass.max(MIN_MASS)).sqrt())
 }
 /// `DEFAULT_COLLECT_USE_REACH`.
 pub const DEFAULT_COLLECT_USE_REACH: f64 = 80.0;

@@ -28,7 +28,6 @@ pub const PICKUP_SPRITE: &str = "assets/sprites/pickup.png";
 /// `engine.items.ITEM_IDS`; each one's shipped `world_sprite` is
 /// `assets/sprites/<id>.png`.
 pub const ITEM_IDS: [&str; 5] = ["gun1", "gun2", "gun3", "custom1", "custom2"];
-pub const TOPPLING_MODELS: [&str; 2] = [DEFAULT_MODEL_PATH, "assets/models/Oil_Drum_Grey.obj"];
 pub const PROP_TYPE: &str = "prop";
 pub const PROP_PHYSICS_TYPE: &str = "prop_physics";
 pub const PROP_PHYSICS_COLLISION_SHAPE: &str = "simple";
@@ -201,7 +200,7 @@ pub fn model_key(model_path: Option<&Value>) -> String {
 
 /// `topples_by_default(model_path)`.
 pub fn topples_by_default(model_path: Option<&Value>) -> bool {
-    TOPPLING_MODELS.contains(&model_key(model_path).as_str())
+    is_barrel(&model_key(model_path))
 }
 
 /// `normalise_collect_type(properties)`; returns the kind.
@@ -479,10 +478,50 @@ pub use fio_format::level::{
 pub const BALL_NUMBERS_MODEL_PATH: &str = "assets/models/ball_numbers.obj";
 
 /// `OIL_BARREL_VARIANTS`: the Oil Barrel's Variant list, each a model file.
-pub const OIL_BARREL_VARIANTS: [(&str, &str); 2] = [
-    ("None", DEFAULT_MODEL_PATH),
-    ("Grey", "assets/models/Oil_Drum_Grey.obj"),
+/// (Owner, 2026-12-27: worn paint in six looks, all the same barrel.)
+pub const OIL_BARREL_VARIANTS: [(&str, &str); 6] = [
+    ("Blue", DEFAULT_MODEL_PATH),
+    ("Orange", "assets/models/Oil_Drum_Orange.obj"),
+    ("Avocado", "assets/models/Oil_Drum_Avocado.obj"),
+    ("Black", "assets/models/Oil_Drum_Black.obj"),
+    ("White", "assets/models/Oil_Drum_White.obj"),
+    ("Rusted", "assets/models/Oil_Drum_Grey.obj"),
 ];
+
+/// The barrel that explodes: always red, with a fire sign, and no other is.
+pub const RED_BARREL: &str = "assets/models/Oil_Drum_Red.obj";
+
+/// Whether the model is a barrel, whichever.
+pub fn is_barrel(model_path: &str) -> bool {
+    let key = model_key(Some(&s(model_path)));
+    key == RED_BARREL || OIL_BARREL_VARIANTS.iter().any(|(_, p)| *p == key)
+}
+
+/// The model a barrel is drawn with: red if it `explosive`s and only then;
+/// `None`: it is no barrel.
+pub fn barrel_look(props: &Map) -> Option<&'static str> {
+    let key = model_key(props.get("model_path"));
+    if !is_barrel(&key) {
+        return None;
+    }
+    if explosion_flag(props.get("explosive"), false) {
+        return Some(RED_BARREL);
+    }
+    let own = OIL_BARREL_VARIANTS.iter().find(|(_, p)| *p == key);
+    Some(own.map_or(DEFAULT_MODEL_PATH, |o| o.1))
+}
+
+/// The colour a barrel that does not explode is painted, 0 to 1: anything
+/// but red, which turns orange.
+pub fn barrel_paint([r, g, b]: [f64; 3]) -> [f64; 3] {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    // Red, pink and crimson: the red far over both others.
+    let red = most == r && (r - least) > 0.25 * most && (g - b).abs() < 0.45 * (r - least);
+    match red {
+        true => [r, least + 0.5 * (r - least), least],
+        false => [r, g, b],
+    }
+}
 
 /// `MODEL_PRESETS`: the Presets list of the Prop panel, in order, with the
 /// model each shows.
@@ -538,14 +577,15 @@ pub fn model_settings(model_path: &str) -> Option<Vec<(&'static str, Value)>> {
         .map(|(_, p)| oil_barrel_settings(p))
 }
 
-/// `oil_barrel_variant(model_path)`: "None" or "Grey", or `None` when it is
-/// not an Oil Barrel.
+/// `oil_barrel_variant(model_path)`: which one it is, or `None` when it is
+/// not an Oil Barrel. (The red one is the first, that explodes.)
 pub fn oil_barrel_variant(model_path: &str) -> Option<&'static str> {
     let key = model_key(Some(&s(model_path)));
     OIL_BARREL_VARIANTS
         .iter()
         .find(|(_, p)| *p == key)
         .map(|(n, _)| *n)
+        .or_else(|| (key == RED_BARREL).then_some(OIL_BARREL_VARIANTS[0].0))
 }
 
 /// `model_preset_name(model_path)`: the Presets entry showing it (every
@@ -854,6 +894,29 @@ mod model_tests {
     use super::*;
 
     #[test]
+    fn a_barrel_is_red_if_it_explodes_and_only_then() {
+        let of = |path: &str, explodes: bool| {
+            let mut p = Map::new();
+            p.insert("model_path", s(path));
+            p.insert("explosive", b(explodes));
+            barrel_look(&p)
+        };
+        for (_, path) in OIL_BARREL_VARIANTS {
+            assert_eq!(of(path, true), Some(RED_BARREL));
+            assert_eq!(of(path, false), Some(path));
+        }
+        assert_eq!(of(RED_BARREL, false), Some(DEFAULT_MODEL_PATH));
+        assert_eq!(of("assets/models/ball.obj", true), None);
+        for red in [[1.0, 0.0, 0.0], [0.7, 0.1, 0.1], [0.9, 0.2, 0.25]] {
+            let [r, g, _] = barrel_paint(red);
+            assert!(g > 0.45 * r, "{red:?}");
+        }
+        for other in [[1.0, 0.6, 0.1], [0.2, 0.5, 0.9], [0.9, 0.9, 0.9]] {
+            assert_eq!(barrel_paint(other), other);
+        }
+    }
+
+    #[test]
     fn models_bring_their_settings_as_python_lists_them() {
         assert_eq!(
             model_preset_name("assets/models/Oil_Drum_Grey.obj"),
@@ -866,7 +929,7 @@ mod model_tests {
         assert_eq!(model_preset_name("assets/models/crate.obj"), None);
         assert_eq!(
             oil_barrel_variant("assets/models/Oil_Drum_Grey.obj"),
-            Some("Grey")
+            Some("Rusted")
         );
         assert_eq!(oil_barrel_variant("assets/models/ball.obj"), None);
         let grey = model_settings("assets/models/Oil_Drum_Grey.obj").unwrap();

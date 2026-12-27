@@ -121,6 +121,10 @@ pub const PROJECTILE_FIREBALL_FRACTION: f64 = 0.6;
 pub const CHAIN_DELAY: f64 = 0.15;
 pub const ACTOR_PUSH: f64 = 0.8;
 pub const PLAYER_LIFT: f64 = 0.35;
+/// A rocket under one's feet throws one up, on top of a jump (Rust only): no
+/// faster than this. Whoever fired it is hurt by half.
+pub const THROWN_AT_MOST: f64 = 790.0;
+pub const OWN_ROCKET: f64 = 0.5;
 /// `physics.rules.STANDARD_MASS`.
 pub const STANDARD_MASS: f64 = fio_physics::rules::STANDARD_MASS;
 

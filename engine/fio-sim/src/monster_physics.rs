@@ -40,6 +40,8 @@
 //! Not ported (nothing in Rust Fio drives them yet): registered actors
 //! (`register_actors`: plugin bots).
 
+mod lift;
+
 use fio_ai::ai::{KNOCKBACK_DRAG, KNOCKBACK_MAX_STEPS, KNOCKBACK_MIN_SPEED};
 use fio_ai::blow::Blow;
 use fio_ai::constants::MONSTER_WALL_MARGIN;
@@ -110,6 +112,9 @@ pub struct MonsterPhysics {
     pairs: Vec<(usize, usize)>,
     now_touching: Vec<(usize, Handle)>,
     met: Vec<([f64; 3], f64)>,
+    /// What monsters take out of their way (Rust only).
+    lifts: lift::Lifts,
+    leant: bool,
 }
 
 impl MonsterPhysics {
@@ -147,6 +152,10 @@ impl MonsterPhysics {
     /// [`MonsterPhysics::begin`] said there is work.
     pub fn pass(&mut self, ai: &mut MonsterAi, cx: &mut Cx<'_>, physics: &mut PropPhysics) {
         let elapsed = self.elapsed;
+        if self.lifts.busy() || ai.has_blocks() || self.leant {
+            self.lifts.pass(ai, cx, physics, elapsed);
+            self.leant = false;
+        }
         if !self.slides.is_empty() {
             self.slide(ai, cx, elapsed);
         }
@@ -325,6 +334,9 @@ impl MonsterPhysics {
         mmass: f64,
         flying: bool,
     ) -> bool {
+        if self.lifts.busy() && self.lifts.has(monster, physics.entity(body)) {
+            return false; // in its own hands
+        }
         let centre = match cx.world.things.row(monster) {
             Some(r) => cx.world.things.pos[r].to_array(),
             None => return false,
@@ -350,7 +362,9 @@ impl MonsterPhysics {
         let by = physics.by(body);
         let at = physics.soma.row_centre(body);
         if first && closing > 0.0 {
-            let damage = impact_damage(mass, closing);
+            // Deviation (owner, 2026-12-27): by how fast the body itself comes,
+            // so nobody is hurt by running into one that stands there.
+            let damage = impact_damage(mass, closing.min(ddot(&vel, &n)));
             let blow = Blow::new("impact", by).from(at);
             if damage > 0 && hurt(ai, cx, monster, damage, blame, source, blow) {
                 return true;
@@ -358,6 +372,10 @@ impl MonsterPhysics {
         }
         let speed = ddot(&vel, &n);
         let mvel_n = ddot(&mvel, &n);
+        if mvel_n < 0.0 && n[1].abs() < 0.7 && up.is_none() && !flying {
+            self.leant = true;
+            self.lifts.leans(ai, cx, physics, body, monster);
+        }
         if heavy
             && speed > CRUSH_SPEED
             && pinned(&mut physics.soma, grid, body, centre, extent, n, depth)

@@ -852,8 +852,17 @@ pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
             one_sided: false,
         });
     }
-    let path = py_str(props.get("model_path").filter(|v| v.truthy())?);
-    let tint = model_tint(props).map(key_bits);
+    let mut path = py_str(props.get("model_path").filter(|v| v.truthy())?);
+    let mut tint = model_tint(props);
+    // A barrel that explodes is red, and only that.
+    if let Some(look) = fio_entities::prop::barrel_look(props) {
+        path = look.into();
+        tint = match look == fio_entities::prop::RED_BARREL {
+            true => None,
+            false => tint.map(fio_entities::prop::barrel_paint),
+        };
+    }
+    let tint = tint.map(key_bits);
     let one_sided = one_sided(props);
     let Some(texture) = props.get("texture").filter(|v| v.truthy()) else {
         return Some(ModelRecipe {

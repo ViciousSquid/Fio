@@ -308,6 +308,14 @@ pub struct MonsterAi {
     after_list: Option<u64>,
     /// `_knockback`: monster, vx, vz (insertion order).
     pub(crate) knockback: Vec<(Handle, f64, f64)>,
+    /// Those in the air of their own rockets, and until which tick who has
+    /// thought of it does not again ([`crate::leap`]).
+    pub(crate) leaps: Vec<crate::leap::Leap>,
+    pub(crate) leap_rest: HashMap<Handle, u64>,
+    /// What stands in whose way, as they know it ([`crate::nav`]), and who has
+    /// something over its head at the moment.
+    pub(crate) blocks: HashMap<Handle, Vec<crate::nav::Stands>>,
+    pub lifting: HashSet<Handle>,
     /// `_chase_stuck` (insertion order).
     pub(crate) chase_stuck: Vec<(Handle, StuckRec)>,
     /// Who is in it.
@@ -485,6 +493,9 @@ impl MonsterAi {
         let stage = fio_prof::Scope::new("ai: alerts");
         if self.nav.is_some() {
             self.nav_tick(cx);
+            if !self.leaps.is_empty() {
+                self.leap_tick(cx, delta);
+            }
         }
         if several {
             self.choose_quarries(cx);
@@ -2817,7 +2828,7 @@ impl MonsterAi {
 
     /// `_spawn_monster_projectile(thing, target_pos, damage, owner_id)`.
     #[allow(clippy::too_many_arguments)]
-    fn spawn_monster_projectile(
+    pub(crate) fn spawn_monster_projectile(
         &mut self,
         cx: &mut Cx,
         thing: Handle,

@@ -89,6 +89,15 @@ impl Skill {
         }
     }
 
+    /// How often it takes a rocket up to a ledge, in percent.
+    pub fn rocket_jumps(self) -> &'static str {
+        match self {
+            Skill::Easy => "0",
+            Skill::Hard => "80",
+            _ => "40",
+        }
+    }
+
     /// The share of its shots that meet once it has played for long.
     pub fn aim(self) -> f32 {
         match self {

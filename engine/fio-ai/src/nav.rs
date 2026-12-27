@@ -50,6 +50,8 @@ use crate::portals::mouth_clear;
 use crate::props::get_str;
 use crate::supplies::Stock;
 
+mod blocked;
+pub(crate) use blocked::Stands;
 mod saved;
 mod stray;
 
@@ -288,6 +290,8 @@ pub struct Nav {
     bodies: Vec<[Mesh; 2]>,
     /// Per mesh and link: the nodes it joins.
     joined: Vec<Vec<Option<(u32, u32)>>>,
+    /// Per mesh: the drops a rocket gets one up ([`crate::leap`]).
+    pub(crate) ledges: Vec<Vec<(P3, P3)>>,
     /// The doors and movers links go by, and those links by mesh and place.
     gates: Vec<(LinkKind, String, Now, Vec<(u32, u32)>)>,
     /// Per mesh and link: its place among them ([`NONE`]: it has none).
@@ -313,7 +317,7 @@ pub struct Nav {
     riders: Vec<Handle>,
     /// Links left alone until a tick.
     closed: Vec<(usize, u32, u64)>,
-    tick: u64,
+    pub(crate) tick: u64,
     looks: u32,
     /// What is left of [`WORK`].
     work: u32,
@@ -410,6 +414,7 @@ impl Nav {
                 .map(|m| [body(m, Users::Walking), body(m, Users::Flying)])
                 .collect(),
             joined: doc.meshes.iter().map(joined).collect(),
+            ledges: crate::leap::ledges(&doc),
             gates,
             gate_of,
             trips: doc
@@ -675,12 +680,12 @@ impl Nav {
 
     /// A mesh made ready as everything is now.
     fn graph(&self, mesh: usize, can: Can) -> Graph {
-        let closed: HashSet<u32> = self
-            .closed
-            .iter()
-            .filter(|c| c.0 == mesh)
-            .map(|c| c.1)
-            .collect();
+        self.graph_but(mesh, can, HashSet::new())
+    }
+
+    /// The same without the links in `closed`.
+    fn graph_but(&self, mesh: usize, can: Can, mut closed: HashSet<u32>) -> Graph {
+        closed.extend(self.closed.iter().filter(|c| c.0 == mesh).map(|c| c.1));
         let gate = |i: usize| {
             if closed.contains(&(i as u32)) {
                 Gate::Shut
@@ -1120,6 +1125,22 @@ impl MonsterAi {
         true
     }
 
+    /// Whether a walker of `mesh`, `half` as tall as it is, has room with its
+    /// middle at `at`, `wide` across.
+    pub(crate) fn has_room(&self, cx: &Cx, mesh: usize, half: f64, at: Vec3, wide: f64) -> bool {
+        let Some(nav) = self.nav.as_ref() else {
+            return false;
+        };
+        let room = Room {
+            live: live_of(cx),
+            body: &nav.bodies[mesh][0],
+            on: None,
+            half,
+            up: 0,
+        };
+        room.free(self, cx, at, wide)
+    }
+
     /// It went through a portal pair.
     pub(crate) fn nav_through(&mut self, monster: Handle) {
         let Some(nav) = self.nav.as_mut() else { return };
@@ -1157,6 +1178,11 @@ impl MonsterAi {
             return None; // it drifts
         }
         let mesh = self.nav_mesh(cx.world, monster)?;
+        if self.leaps(monster)
+            || self.lifting.contains(&monster)
+            || self.leap_up(cx, monster, mesh, here, goal) {
+            return Some(Went::Waiting);
+        }
         let mut nav = self.nav.take()?;
         let mut follow = nav.follows.remove(&monster).filter(|f| f.mesh == mesh);
         let went = self.nav_go(
@@ -1353,7 +1379,10 @@ impl MonsterAi {
             up: f.goal_up,
         };
         let straight = body::way(&live, &body, foot, end, false);
-        if straight.clear && who.passes(cx, &straight.doors) {
+        if straight.clear
+            && who.passes(cx, &straight.doors)
+            && !self.crossed(who.monster, feet, goal)
+        {
             f.going = Going::Straight;
             return true;
         }
@@ -1362,6 +1391,17 @@ impl MonsterAi {
             if !stale && (leg.phase != Phase::Wait || distance(from, feet) <= NEAR) {
                 return true; // it goes on waiting
             }
+        }
+        if let Some((to, hops)) = self.own_way(cx, nav, f, who, foot, end) {
+            f.going = Going::Route {
+                to,
+                by: NONE,
+                last: hops.last().map_or(to, |h| h.to),
+                leg: None,
+                hops: hops.into(),
+                at: 0,
+            };
+            return true;
         }
         let on = match f.going {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
@@ -2006,7 +2046,9 @@ impl MonsterAi {
             .find(|w| room.free(self, cx, here, *w))
             .unwrap_or(8.0);
         let hill = |to: Vec3| up == 0 && self.hill_stops(cx, monster, here, to);
-        let goes = |to: Vec3| room.free(self, cx, to, wide) && !hill(to);
+        // (What it has walked into itself.)
+        let bars = self.bars(monster, here, room.half);
+        let goes = |to: Vec3| room.free(self, cx, to, wide) && !hill(to) && !bars.stop(to);
         let step = direction * far;
         let mut moved = Some(here + step).filter(|p| goes(*p));
         if moved.is_none() {
@@ -2019,12 +2061,34 @@ impl MonsterAi {
             });
             let ahead = direction * far.max(8.0);
             let most = (body.wide * 0.5 / 8.0).ceil() as i32 + 1;
-            moved = (1..=most).flat_map(|k| [k, -k]).find_map(|k| {
+            // Past what stands there, by the nearer side that is free so far.
+            let past = |k: i32| {
+                let sign = k.signum() as f32;
+                let on = |i: i32| here + side * (i as f32 * 8.0 * sign);
+                let free = |p: Vec3| room.free(self, cx, p, wide) && !hill(p);
+                (1..=k.abs())
+                    .take_while(|i| free(on(*i)))
+                    .find(|i| free(on(*i) + ahead) && !bars.hold(on(*i) + ahead))
+            };
+            let sides = [1, -1].map(|s| if bars.none() { None } else { past(s * bars.steps()) });
+            let which = match sides {
+                [Some(a), Some(b)] => Some(if b < a { -1.0 } else { 1.0 }),
+                [Some(_), None] => Some(1.0),
+                [None, Some(_)] => Some(-1.0),
+                _ => None,
+            };
+            moved = which
+                .map(|sign: f32| here + side * (far * sign))
+                .filter(|to| goes(*to));
+            let few = if bars.none() { most } else { 0 };
+            moved = moved.or_else(|| (1..=few).flat_map(|k| [k, -k]).find_map(|k| {
                 let d = side * (k as f32 * 8.0);
                 let to = here + side * (far * k.signum() as f32);
                 (goes(here + d) && goes(here + d + ahead) && goes(to)).then_some(to)
-            });
+            }));
         }
+        // (Along the front of what bars it it gets nowhere.)
+        let slid_past = moved.is_some();
         let moved = moved.or_else(|| {
             let (from, by) = (own(here), own(step));
             let slides = [
@@ -2036,7 +2100,12 @@ impl MonsterAi {
                 .into_iter()
                 .find(|p| glen(*p - here) > far * 0.05 && goes(*p))
         });
+        let blocked = !bars.none() && bars.stop(here + step);
+        let moved = moved.filter(|_| !blocked || slid_past);
         let Some(moved) = moved else {
+            if blocked {
+                self.stands_before(monster, &bars, here + step, delta);
+            }
             return Went::Held;
         };
         let moved = match self.gravity.current {

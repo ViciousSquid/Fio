@@ -2634,3 +2634,40 @@ fn a_rocket_beside_somebody_hurts_and_pushes() {
     assert!(fast > 340.0, "thrown, not only running: {fast}");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A rocket at one's own feet, with a jump, gets a player far higher than a
+/// jump does, for some of their health.
+#[test]
+fn a_player_jumps_by_a_rocket() {
+    let _one = one_package();
+    let dir = folder("multiplayer-rocket-jump");
+    let rules = [("menu", "no"), ("bots", "0"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, 3 * SECOND);
+    command(&mut a, "give !player gun3");
+    command(&mut a, "give !player rockets 5");
+    a.slot = Some(3);
+    frames(&mut a, 60);
+    let up = |a: &App| f64::from(a.session.as_ref().unwrap().players[0].body.pos.y);
+    let floor = up(&a);
+    let mut highest = |a: &mut App, rocket: bool| {
+        a.session.as_mut().unwrap().players[0].body.pitch = -1.5;
+        a.keys.insert(KeyCode::Space);
+        a.shot = rocket;
+        let mut top = 0.0f64;
+        for i in 0..150 {
+            frames(a, 1);
+            if i == 3 {
+                a.keys.clear();
+            }
+            top = top.max(up(a) - floor);
+        }
+        top
+    };
+    let (jump, rocket) = (highest(&mut a, false), highest(&mut a, true));
+    let health = a.session.as_ref().unwrap().players[0].vitals.health;
+    println!("jump {jump:.0}, by a rocket {rocket:.0} units, health {health}");
+    assert!(jump < 60.0 && rocket > 250.0, "{jump} {rocket}");
+    assert!((40.0..75.0).contains(&health), "{health}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

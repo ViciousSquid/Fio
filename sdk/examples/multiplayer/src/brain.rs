@@ -356,8 +356,23 @@ fn prowl(bot: &Bot, busy: &Busy, seen: &[P3], is: &Rules) -> f32 {
     calm.min(away) * likes * pays * near * if taken { 0.7 } else { 1.0 }
 }
 
+/// Below this much health there is nothing it wants more than to mend.
+const NEXT_TO_DEAD: f32 = 30.0;
+
+fn nearest_health(bot: &Bot, supplies: &[Supply]) -> Option<(f32, u8)> {
+    let mends = supplies.iter().filter(|s| s.kind == Kind::Health);
+    let mends = mends.map(|s| (distance(bot.at, s.at), s.which));
+    mends.min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// What there is no weighing about; `None`: nothing now.
-fn must(bot: &Bot, supplies: &[Supply], is: &Rules) -> Option<Want> {
+fn must(
+    bot: &Bot,
+    supplies: &[Supply],
+    busy: &[Busy],
+    seen: &[P3],
+    is: &Rules,
+) -> Option<Want> {
     // It has their flag: home with it. Nobody else can.
     if bot.task == Task::Carry {
         return Some(Want::Task);
@@ -370,12 +385,23 @@ fn must(bot: &Bot, supplies: &[Supply], is: &Rules) -> Option<Want> {
     if bot.task == Task::Break && bot.enemy > 600.0 {
         return Some(Want::Task);
     }
+    // Next to dead: out of it whatever its odds, to the nearest health it
+    // knows of, however far; else away from whoever is about, to look for some.
+    if bot.health < NEXT_TO_DEAD {
+        let near = nearest_health(bot, supplies).map(|n| Want::Supply(n.1));
+        return near.or_else(|| {
+            let clear = |b: &Busy| {
+                let near = seen.iter().map(|o| distance(*o, b.at));
+                near.fold(f32::MAX, f32::min).min(distance(bot.at, b.at))
+            };
+            let all = (0..).zip(busy).filter(|_| bot.enemy < 1500.0);
+            all.max_by(|a, b| clear(a.1).total_cmp(&clear(b.1)))
+                .map(|(i, _)| Want::Prowl(i))
+        });
+    }
     // It is hurt, would lose, and knows where to mend: out of it.
     if bot.enemy < 900.0 && hurt(bot, is) > is.flees_hurt && odds(bot, is) < dares(bot, is) {
-        let mends = supplies.iter().filter(|s| s.kind == Kind::Health);
-        let mends = mends.map(|s| (distance(bot.at, s.at), s.which));
-        let near = mends.min_by(|a, b| a.0.total_cmp(&b.0));
-        return near
+        return nearest_health(bot, supplies)
             .filter(|n| n.0 < is.flees_far)
             .map(|n| Want::Supply(n.1));
     }
@@ -384,7 +410,7 @@ fn must(bot: &Bot, supplies: &[Supply], is: &Rules) -> Option<Want> {
 
 /// `seen`: where those are that it sees or hears.
 pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3], is: &Rules) -> Want {
-    if let Some(want) = must(bot, supplies, is) {
+    if let Some(want) = must(bot, supplies, busy, seen, is) {
         return want;
     }
     let own = [(fight(bot, is), Want::Fight), (task(bot, is), Want::Task)];
@@ -593,7 +619,40 @@ mod tests {
     }
 
     fn must(bot: &Bot, supplies: &[Supply]) -> Option<Want> {
-        super::must(bot, supplies, &Rules::default())
+        super::must(bot, supplies, &[], &[], &Rules::default())
+    }
+
+    #[test]
+    fn next_to_dead_it_runs_for_health_whatever_its_odds() {
+        let hurt = |health| Bot {
+            health,
+            enemy: 200.0,
+            nerve: 1.0,
+            grudge: 1.0,
+            arms: SHOTGUN | ROCKETS,
+            ..bot()
+        };
+        let far = Supply {
+            at: [4000.0, 0.0, 0.0],
+            ..HEALTH
+        };
+        assert_eq!(choose(&hurt(25.0), &[far], &[], &[]), Want::Supply(4));
+        assert_eq!(choose(&hurt(90.0), &[far], &[], &[]), Want::Fight);
+        // It knows of none: away from who is there, not towards them.
+        let place = |x| Busy {
+            at: [x, 0.0, 0.0],
+            heat: 0.5,
+            chance: 0.5,
+        };
+        let busy = [place(300.0), place(-900.0)];
+        let foe = [[200.0, 0.0, 0.0]];
+        assert_eq!(choose(&hurt(25.0), &[], &busy, &foe), Want::Prowl(1));
+        // The flag in its hands still goes home.
+        let carries = Bot {
+            task: Task::Carry,
+            ..hurt(10.0)
+        };
+        assert_eq!(choose(&carries, &[far], &[], &[]), Want::Task);
     }
 
     fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3]) -> Want {

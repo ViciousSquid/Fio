@@ -79,6 +79,20 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
         }
     }
     let (_, slot, w) = best?;
+    Some(shot_of(stock, slot, w, distance))
+}
+
+/// A shot of the rocket launcher it carries, if it has a rocket for it.
+pub fn launcher(stock: &Stock, items: &ItemRegistry) -> Option<WeaponShot> {
+    let slot = ITEM_IDS.iter().position(|id| *id == supplies::LAUNCHER)?;
+    let w = items.by_slot(slot)?.weapon.as_ref()?;
+    let carried = stock.carried();
+    let has = carried.count(supplies::LAUNCHER) > 0
+        && (!stock.limited() || carried.count(supplies::ROCKETS) >= w.ammo_per_shot);
+    (has && w.mode == Mode::Projectile).then(|| shot_of(stock, slot, w, 0.0))
+}
+
+fn shot_of(stock: &Stock, slot: usize, w: &WeaponSpec, distance: f64) -> WeaponShot {
     let own = stock.damage() as f64;
     let scaled = |damage: f64| own * damage / PISTOL_DAMAGE;
     let flight = (w.mode == Mode::Projectile).then(|| Flight {
@@ -95,7 +109,7 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
             w.light_radius,
         )),
     });
-    Some(WeaponShot {
+    WeaponShot {
         id: ITEM_IDS[slot],
         damage: scaled((w.damage * w.pellets.max(1)) as f64 * lands(slot, w, distance)).round()
             as i64,
@@ -104,7 +118,7 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
         rockets: w.rockets,
         sound: w.sound.clone(),
         flight,
-    })
+    }
 }
 
 /// What monster `p` leaves where it dies: the items a pickup can be made of
