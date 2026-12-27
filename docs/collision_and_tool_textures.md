@@ -48,7 +48,12 @@ them gets nodraw.
 
 Tools > Autocaulk... (`fio_editor::autocaulk`) gives nodraw to every face that
 no place inside the map touches. The rules, and why each is there, are at the
-top of `autocaulk/mod.rs`; each has a map in `tests/autocaulk.rs`.
+top of `autocaulk/mod.rs`; each has a map in `tests/autocaulk.rs`. Steps 1 to 3
+are a crate of the engine, `fio-inside` (`flood`), because navigation asks the
+same question: `fio_inside::Inside::of(walls, at, things)` says of any point
+whether it is inside the map, and `fio_nav::missed` leaves out the floors that
+are not. It uses a coarser grid for the ball (`ball::QUICK`), which takes about
+a quarter of the time.
 
 1. `cells` cuts the space between the brushes into convex cells, exactly, with
    the openings between them.
@@ -71,6 +76,10 @@ top of `autocaulk/mod.rs`; each has a map in `tests/autocaulk.rs`.
 takes part in deciding. A face with nothing of the inside over, under or
 before it goes by the picture alone; the cells settle the rest; what the two
 disagree about goes for now and is looked at from more places.
+
+In a map that is not closed, everywhere a player walks, jumps or falls to from
+the start is inside too (`stand`): a stair onto a roof and a drop from it lead
+round the outside, and what is seen from there stays.
 
 A map without walls (DevTest is one) is open to the sky: all over its floor is
 inside, and a face to the void goes only if all of the inside is behind it. So

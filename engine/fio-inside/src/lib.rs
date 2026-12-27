@@ -66,7 +66,9 @@ fn seeds(who: &[Who], space: &Space, ball: &Ball) -> Vec<Seed> {
         // (The ball is not told close to a wall: what is open to where it gets
         // is where it gets.)
         let out = |k: usize, s: f64, from: f64| {
-            let clear = |far: f64| (0..=8).all(|i| !solid(to(k, s * (from + (far - from) * i as f64 / 8.0))));
+            let clear = |far: f64| {
+                (0..=8).all(|i| !solid(to(k, s * (from + (far - from) * i as f64 / 8.0))))
+            };
             let far = |f: &&f64| **f >= from && ball.reached(to(k, s * **f));
             WAYS.iter().filter(far).any(|f| clear(*f))
         };
@@ -103,7 +105,12 @@ fn seeds(who: &[Who], space: &Space, ball: &Ball) -> Vec<Seed> {
 
 /// Right up from a flat thing with these corners, to `top`.
 fn column(floor: &[DVec3], from: f64, top: f64) -> Body {
-    let flat = |y: f64| floor.iter().map(|p| DVec3::new(p.x, y, p.z)).collect::<Vec<_>>();
+    let flat = |y: f64| {
+        floor
+            .iter()
+            .map(|p| DVec3::new(p.x, y, p.z))
+            .collect::<Vec<_>>()
+    };
     let (low, high) = (flat(from), flat(top));
     let up = DVec3::new(0.0, 1.0, 0.0);
     let mid = cells::middle(&low);
@@ -118,7 +125,13 @@ fn column(floor: &[DVec3], from: f64, top: f64) -> Body {
             continue;
         }
         let n = if n.dot(mid - low[i]) > 0.0 { -n } else { n };
-        sides.push((Plane { n, d: n.dot(low[i]) }, vec![low[i], low[k], high[k], high[i]]));
+        sides.push((
+            Plane {
+                n,
+                d: n.dot(low[i]),
+            },
+            vec![low[i], low[k], high[k], high[i]],
+        ));
     }
     let (mut lo, mut hi) = (low[0], high[0]);
     for p in &low {
@@ -151,7 +164,9 @@ fn stood_on<'a>(bodies: &'a [Body], feet: &[DVec3]) -> Vec<&'a [DVec3]> {
                 && p.z > lo.z
                 && p.z < hi.z
                 && (0.0..EYES + 8.0).contains(&f.0.off(*p))
-                && i.sides.iter().all(|s| s.0.n.y.abs() > 0.1 || s.0.off(*p) < 0.0)
+                && i.sides
+                    .iter()
+                    .all(|s| s.0.n.y.abs() > 0.1 || s.0.off(*p) < 0.0)
         };
         let size = (hi.x - lo.x) * (hi.z - lo.z);
         feet.iter().any(over).then_some((size, f.1.as_slice()))
@@ -250,13 +265,14 @@ pub struct Flooded {
 /// `ground`: where terrains lie, from corner to corner. `stand`: where one
 /// gets to on foot from the seeds, asked for only if the map is not closed:
 /// of each place first the eyes, then 24 over the floor. `tell` hears of the
-/// cells as they are found (`true`: void).
+/// cells as they are found (`true`: void). `fine`: [`ball::MOST`], or less.
 pub fn flood(
     cut: &[Body],
     who: &[Who],
     ground: &[[[f64; 2]; 2]],
     stand: &mut dyn FnMut(&[Seed], &Space) -> Vec<DVec3>,
     tell: &mut dyn FnMut(&Space, &[u32], bool),
+    fine: f64,
 ) -> Flooded {
     let mut space = Space::of(cut);
     // (Only brushes are in the way until here.)
@@ -269,7 +285,12 @@ pub fn flood(
             hi: b.hi,
         })
         .collect();
-    let ball = Ball::roll(&solids, space.lo + DVec3::splat(cells::RIM), space.hi - DVec3::splat(cells::RIM));
+    let ball = Ball::roll(
+        &solids,
+        space.lo + DVec3::splat(cells::RIM),
+        space.hi - DVec3::splat(cells::RIM),
+        fine,
+    );
     let mut sky = sky(&space, &ball);
     let mut void = space.void(&|l| is_open(&space.leaves[l as usize], &opened));
     let out = |s: &Seed| s.gone || s.places.iter().all(|p| ball.reached(*p));
@@ -297,12 +318,19 @@ pub fn flood(
     let under_the_sky = !ground.is_empty() || seeds.iter().any(out);
     if under_the_sky {
         // The air over the floors is told from the air beside them.
-        let (low, high) = (space.lo.y + cells::RIM, space.hi.y - cells::RIM + 2.0 * EYES);
+        let (low, high) = (
+            space.lo.y + cells::RIM,
+            space.hi.y - cells::RIM + 2.0 * EYES,
+        );
         let floors = stood_on(cut, &on_foot);
         let mut columns: Vec<Body> = Vec::new();
         for [a, b] in ground {
             let at = |x: usize, z: usize| DVec3::new([a, b][x][0], 0.0, [a, b][z][1]);
-            columns.push(column(&[at(0, 0), at(1, 0), at(1, 1), at(0, 1)], low - EYES, high));
+            columns.push(column(
+                &[at(0, 0), at(1, 0), at(1, 1), at(0, 1)],
+                low - EYES,
+                high,
+            ));
         }
         columns.extend(floors.iter().map(|f| {
             let from = f.iter().map(|p| p.y).fold(f64::MAX, f64::min);
@@ -336,14 +364,20 @@ pub fn flood(
                 let pts = floors[w - first].iter();
                 pts.map(|p| p.y).fold(f64::MIN, f64::max)
             });
-            let low = space.corners(l).iter().map(|p| p.y).fold(f64::MAX, f64::min);
+            let low = space
+                .corners(l)
+                .iter()
+                .map(|p| p.y)
+                .fold(f64::MAX, f64::min);
             sky[l as usize] &= low >= tops.fold(f64::MIN, f64::max) + EYES;
         }
         seeds.push(on_ground);
     }
     // (There are two places for each: at the eyes, and low.)
     let feet: Vec<DVec3> = (on_foot.windows(2))
-        .filter(|w| w[0].x == w[1].x && w[0].z == w[1].z && (w[0].y - w[1].y - EYES + 24.0).abs() < 0.01)
+        .filter(|w| {
+            w[0].x == w[1].x && w[0].z == w[1].z && (w[0].y - w[1].y - EYES + 24.0).abs() < 0.01
+        })
         .map(|w| w[0])
         .collect();
     if !on_foot.is_empty() {
@@ -368,7 +402,9 @@ pub fn flood(
     }
     let whose = {
         let open = |l: u32| is_open(&space.leaves[l as usize], &opened);
-        let mut whose = space.part(&from, GAP, &sky, &open, &mut |cells, void| tell(&space, cells, void));
+        let mut whose = space.part(&from, GAP, &sky, &open, &mut |cells, void| {
+            tell(&space, cells, void)
+        });
         if !no_room {
             space.trim(&mut whose, &from);
         }
@@ -395,12 +431,28 @@ pub struct Inside {
 
 impl Inside {
     /// Of a map with these `walls`, where somebody was `at` these places (and
-    /// 24 units over a floor is one). None: the map has no roof, so nothing
-    /// in it can be called outside, or nobody is in it.
-    pub fn of(walls: &[Body], at: &[DVec3]) -> Option<Inside> {
-        let who: Vec<Who> = at.iter().map(|p| Who { must: true, at: *p }).collect();
-        let f = flood(walls, &who, &[], &mut |_, _| Vec::new(), &mut |_, _, _| {});
-        (!f.open && !f.no_room).then_some(Inside { space: f.space, whose: f.whose })
+    /// 24 units over a floor is one), and `things` are that would be in rooms
+    /// too, if they are not out in the void. None: the map has no roof, so
+    /// nothing in it can be called outside, or it is no map at all.
+    pub fn of(walls: &[Body], at: &[DVec3], things: &[DVec3]) -> Option<Inside> {
+        let who = |must: bool| move |p: &DVec3| Who { must, at: *p };
+        let who: Vec<Who> = at
+            .iter()
+            .map(who(true))
+            .chain(things.iter().map(who(false)))
+            .collect();
+        let f = flood(
+            walls,
+            &who,
+            &[],
+            &mut |_, _| Vec::new(),
+            &mut |_, _, _| {},
+            ball::QUICK,
+        );
+        (!f.open && !f.no_room).then_some(Inside {
+            space: f.space,
+            whose: f.whose,
+        })
     }
 
     /// It is out in the void. (Nor is it in a wall, or in a pocket neither
@@ -440,9 +492,11 @@ mod tests {
 
     #[test]
     fn a_room_is_inside_and_its_roof_is_not() {
-        let i = Inside::of(&room(), &[START]).expect("closed");
+        let i = Inside::of(&room(), &[START], &[]).expect("closed");
         assert!(i.holds(DVec3::new(400.0, 50.0, 400.0)) && !i.is_out(START));
-        assert!(i.is_out(DVec3::new(256.0, 322.0, 256.0)) && i.is_out(DVec3::new(900.0, 50.0, 256.0)));
+        assert!(
+            i.is_out(DVec3::new(256.0, 322.0, 256.0)) && i.is_out(DVec3::new(900.0, 50.0, 256.0))
+        );
         // In a wall it is neither.
         assert!(!i.is_out(DVec3::new(-8.0, 50.0, 50.0)) && !i.holds(DVec3::new(-8.0, 50.0, 50.0)));
     }
@@ -451,23 +505,50 @@ mod tests {
     fn a_hole_in_the_wall_makes_no_difference() {
         let mut walls = room();
         walls[2] = block([-16.0, 60.0, -16.0], [0.0, 256.0, 528.0]);
-        let i = Inside::of(&walls, &[START]).expect("closed enough");
-        assert!(i.holds(DVec3::new(400.0, 50.0, 400.0)) && i.is_out(DVec3::new(256.0, 322.0, 256.0)));
+        let i = Inside::of(&walls, &[START], &[]).expect("closed enough");
+        assert!(
+            i.holds(DVec3::new(400.0, 50.0, 400.0)) && i.is_out(DVec3::new(256.0, 322.0, 256.0))
+        );
+    }
+
+    /// A room of its own with a hole in it is inside if something is there.
+    #[test]
+    fn a_room_nobody_gets_to_counts_by_what_is_in_it() {
+        let mut walls = room();
+        for w in room() {
+            let by = DVec3::new(2000.0, 0.0, 0.0);
+            let mut w = Body::of(&[], w.lo + by, w.hi + by).unwrap();
+            if w.lo.x > 2500.0 {
+                w = block([2512.0, 80.0, -16.0], [2528.0, 256.0, 528.0]);
+            }
+            walls.push(w);
+        }
+        let there = DVec3::new(2256.0, 30.0, 256.0);
+        assert!(!Inside::of(&walls, &[START], &[]).unwrap().holds(there));
+        let i = Inside::of(&walls, &[START], &[there, DVec3::new(1200.0, 900.0, 0.0)]).unwrap();
+        assert!(i.holds(there) && i.is_out(DVec3::new(1200.0, 100.0, 256.0)));
     }
 
     #[test]
     fn without_a_roof_nothing_is_said() {
         let mut walls = room();
         walls.remove(1);
-        assert!(Inside::of(&walls, &[START]).is_none());
-        assert!(Inside::of(&room(), &[]).is_none());
+        assert!(Inside::of(&walls, &[START], &[]).is_none());
+        // With nobody there, a closed room is inside, as Autocaulk has it.
+        assert!(Inside::of(&room(), &[], &[]).unwrap().holds(START));
     }
 
     #[test]
     fn a_body_of_planes_has_its_corners() {
         let r = std::f64::consts::FRAC_1_SQRT_2;
         // A wedge: a box 10 wide cut across.
-        let planes = [[-1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [r, r, 0.0, 10.0 * r], [0.0, 0.0, 1.0, 10.0], [0.0, 0.0, -1.0, 0.0]];
+        let planes = [
+            [-1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+            [r, r, 0.0, 10.0 * r],
+            [0.0, 0.0, 1.0, 10.0],
+            [0.0, 0.0, -1.0, 0.0],
+        ];
         let b = Body::of(&planes, DVec3::ZERO, DVec3::splat(10.0)).unwrap();
         let mut many: Vec<usize> = b.sides.iter().map(|s| s.1.len()).collect();
         many.sort_unstable();

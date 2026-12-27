@@ -1179,7 +1179,7 @@ impl Job {
         let on_foot = &mut |seeds: &[Seed], space: &Space| stand(&items, self.walls.clone(), seeds, space);
         let found = fio_inside::flood(&cut, who, ground, on_foot, &mut |space, cells, void| {
             draw.cells(space, cells, !void);
-        });
+        }, fio_inside::ball::MOST);
         let Flooded { space, whose, void, seeds, feet, leak, open: under_the_sky, no_room, opened } = found;
         report.no_room = no_room;
         // A brush with a face that is not drawn is looked into, if that face is

@@ -32,11 +32,10 @@ Autocaulk does not learn by itself from the maps you run it on. It follows fixed
 - **The outside begins where a big ball gets to.** Fio rolls a ball about 220 units wide round the map. It does not fit through a gap or a missing brush, so a room with a hole is still a room. The map does not have to be closed.
 - **The two meet where it is narrowest.** Example: a ceiling lies 10 units too high. The inside ends in that slit.
 - **Clip is no wall.** Neither are glass, water, fog, a texture with holes (a fence), doors, movers, physics brushes, hidden brushes, and brushes a wire or a VisGroup can hide. You see past them, or they go away. They keep their own faces.
-- **Wherever a player can stand is inside.**
+- **Wherever a player can stand is inside.** Example: stairs lead onto a roof, and from there a player can drop down outside the walls. Then the outer sides of those walls stay drawn.
 - **A place is green when anything over or under it is inside.** Rooms above each other do not hide each other in the picture.
 - **What is seen through a gap stays drawn.**
 - **A yard without a roof is inside.** There a face to the void goes only if all of the inside is behind it.
-
 - **The picture helps to decide.** A face with no green over it, under it or before it is hidden by the picture alone. Where the picture and the rooms disagree, Fio looks from more places, and the window says how many faces that was.
 
 Where Fio is not sure, a face stays as it is.

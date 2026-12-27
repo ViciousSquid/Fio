@@ -49,9 +49,19 @@ impl Body {
     /// One that is inside where `n . p <= d` of every one of `planes`
     /// (`[n, d]`), or the box `lo` to `hi` with none. None: nothing is.
     pub fn of(planes: &[[f64; 4]], lo: DVec3, hi: DVec3) -> Option<Body> {
-        let mut all: Vec<Plane> = planes.iter().map(|p| Plane { n: DVec3::new(p[0], p[1], p[2]), d: p[3] }).collect();
+        let mut all: Vec<Plane> = planes
+            .iter()
+            .map(|p| Plane {
+                n: DVec3::new(p[0], p[1], p[2]),
+                d: p[3],
+            })
+            .collect();
         if all.is_empty() {
-            for (n, d) in [(DVec3::X, [lo.x, hi.x]), (DVec3::Y, [lo.y, hi.y]), (DVec3::Z, [lo.z, hi.z])] {
+            for (n, d) in [
+                (DVec3::X, [lo.x, hi.x]),
+                (DVec3::Y, [lo.y, hi.y]),
+                (DVec3::Z, [lo.z, hi.z]),
+            ] {
                 all.extend([Plane { n: -n, d: -d[0] }, Plane { n, d: d[1] }]);
             }
         }
@@ -69,7 +79,12 @@ impl Body {
             (poly.len() >= 3).then_some((*p, poly))
         };
         let sides: Vec<_> = all.iter().enumerate().filter_map(side).collect();
-        (sides.len() >= 4).then_some(Body { sides, lo, hi, window: false })
+        (sides.len() >= 4).then_some(Body {
+            sides,
+            lo,
+            hi,
+            window: false,
+        })
     }
 }
 
@@ -238,7 +253,14 @@ fn common(a: &[DVec3], b: &[DVec3], n: DVec3) -> f64 {
             continue;
         }
         let side = if side.dot(mid - p) > 0.0 { -side } else { side };
-        match cut(&poly, &Plane { n: side, d: side.dot(p) }, 1e-6) {
+        match cut(
+            &poly,
+            &Plane {
+                n: side,
+                d: side.dot(p),
+            },
+            1e-6,
+        ) {
             Some((_, back)) if back.len() >= 3 => poly = back,
             _ => return 0.0,
         }
@@ -549,7 +571,12 @@ impl Tree {
 
     /// The top of the tree: the parts one core each works out are left in
     /// `jobs`, a leaf in the tree for each.
-    fn top(&mut self, pieces: Vec<Piece>, room: Bounds, jobs: &mut Vec<(Vec<Piece>, Bounds)>) -> i32 {
+    fn top(
+        &mut self,
+        pieces: Vec<Piece>,
+        room: Bounds,
+        jobs: &mut Vec<(Vec<Piece>, Bounds)>,
+    ) -> i32 {
         let halving = (pieces.len() > PART)
             .then(|| halving(&pieces, room))
             .flatten();
@@ -620,7 +647,11 @@ impl Space {
                 .kids
                 .map(|k| if k >= 0 { k } else { roots[!k as usize] });
         }
-        let root = if root >= 0 { root } else { roots[!root as usize] };
+        let root = if root >= 0 {
+            root
+        } else {
+            roots[!root as usize]
+        };
         let mut space = Space {
             nodes,
             leaves,
@@ -692,7 +723,11 @@ impl Space {
                 false => p,
             };
             at = self.above[at.0 as usize];
-            if sides.iter().flat_map(|s| s.1.iter()).all(|v| p.off(*v) <= 1e-6) {
+            if sides
+                .iter()
+                .flat_map(|s| s.1.iter())
+                .all(|v| p.off(*v) <= 1e-6)
+            {
                 continue;
             }
             let mut rim: Vec<DVec3> = Vec::new();
@@ -815,8 +850,22 @@ impl Space {
         }
         let mut next = first.clone();
         let many = first[first.len() - 1] as usize;
-        let mut links = vec![Link { to: 0, width: 0.0, at: DVec3::ZERO }; many];
-        let mut ways = vec![Way { dir: DVec3::ZERO, first: 0, many: 0 }; many];
+        let mut links = vec![
+            Link {
+                to: 0,
+                width: 0.0,
+                at: DVec3::ZERO
+            };
+            many
+        ];
+        let mut ways = vec![
+            Way {
+                dir: DVec3::ZERO,
+                first: 0,
+                many: 0
+            };
+            many
+        ];
         for (a, b, dir, poly) in found.into_iter().flatten() {
             let (width, at) = (width(&poly), middle(&poly));
             let (from, many) = (self.points.len() as u32, poly.len() as u32);
@@ -825,7 +874,11 @@ impl Space {
                 let k = next[a as usize] as usize;
                 next[a as usize] += 1;
                 links[k] = Link { to, width, at };
-                ways[k] = Way { dir, first: from, many };
+                ways[k] = Way {
+                    dir,
+                    first: from,
+                    many,
+                };
             }
         }
         // In from the edge of everything.
@@ -836,7 +889,9 @@ impl Space {
                 n[k] = 1.0;
                 let mut in_from = Vec::new();
                 let poly = sheet(&Plane { n, d: v }, c, size);
-                self.touch(poly, n * way, &mut |leaf, p| in_from.push((leaf, p.to_vec())));
+                self.touch(poly, n * way, &mut |leaf, p| {
+                    in_from.push((leaf, p.to_vec()))
+                });
                 for (to, poly) in in_from {
                     let (width, at) = (width(&poly), middle(&poly));
                     if width < HAIR || self.leaves[to as usize].solid {
@@ -845,7 +900,11 @@ impl Space {
                     let (first, many) = (self.points.len() as u32, poly.len() as u32);
                     self.points.extend(poly);
                     links.push(Link { to, width, at });
-                    ways.push(Way { dir: n * way, first, many });
+                    ways.push(Way {
+                        dir: n * way,
+                        first,
+                        many,
+                    });
                 }
             }
         }
@@ -944,7 +1003,10 @@ impl Space {
         let mut heap = std::collections::BinaryHeap::new();
         let mut wide = vec![0.0; self.leaves.len()];
         let mut used = vec![false; self.links.len()];
-        heap.extend(self.edge().map(|k| Step(self.links[k as usize].width, k, true)));
+        heap.extend(
+            self.edge()
+                .map(|k| Step(self.links[k as usize].width, k, true)),
+        );
         while let Some(Step(w, k, _)) = heap.pop() {
             let cell = self.links[k as usize].to as usize;
             if std::mem::replace(&mut used[k as usize], true) || !open(cell as u32) {
@@ -1040,7 +1102,8 @@ impl Space {
                 (Whose::Inside | Whose::Crack, true) => {
                     // The slit over a wall that goes on outside.
                     let thick = self.thin[cell as usize].0;
-                    if thick >= SLIT || self.links[k as usize].width <= thick || ours[cell as usize] {
+                    if thick >= SLIT || self.links[k as usize].width <= thick || ours[cell as usize]
+                    {
                         continue;
                     }
                     *now = Whose::Both;

@@ -12,8 +12,10 @@ use fio_math::DVec3;
 
 /// How large the ball is: it falls into what is about two of these wide.
 pub const RADIUS: f64 = 110.0;
-/// The most boxes of the grid, about.
-const MOST: f64 = 3_000_000.0;
+/// The most boxes of the grid, about: for faces, and for floors, where a
+/// quarter does and takes a quarter of the time.
+pub const MOST: f64 = 3_000_000.0;
+pub const QUICK: f64 = 750_000.0;
 /// The least a box is wide.
 const FINE: f64 = 16.0;
 
@@ -120,9 +122,9 @@ fn distances([nx, ny, nz]: [usize; 3], is: &(dyn Fn(usize) -> bool + Sync)) -> V
 }
 
 impl Ball {
-    pub fn roll(solids: &[Solid], lo: DVec3, hi: DVec3) -> Ball {
+    pub fn roll(solids: &[Solid], lo: DVec3, hi: DVec3, most: f64) -> Ball {
         let size = hi - lo + DVec3::splat(6.0 * RADIUS);
-        let step = (size.x * size.y * size.z / MOST).cbrt().max(FINE);
+        let step = (size.x * size.y * size.z / most).cbrt().max(FINE);
         // (In a huge map the boxes are large, and so is the ball.)
         let radius = (RADIUS / step).max(2.5);
         let lo = lo - DVec3::splat((radius + 1.0) * step);
