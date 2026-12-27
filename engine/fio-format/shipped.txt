@@ -194,6 +194,8 @@ c246a189 assets/models/map2/Pot_Small.obj
 c0180c35 assets/models/map2/Pot_Yucca.obj
 c189b3ee assets/models/map2/Terminal_1976.mtl
 18f712e5 assets/models/map2/Terminal_1976.obj
+73e6537d assets/models/map2/Terminal_1976_avocado.mtl
+6c4f858e assets/models/map2/Terminal_1976_avocado.obj
 de5a31de assets/models/map2/Trough_High.obj
 bbdc3d21 assets/models/map2/Trough_Low.obj
 ca6b800a assets/models/map2/Trough_Tall.obj

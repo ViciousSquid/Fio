@@ -1,0 +1,58 @@
+newmtl orange
+Kd 0.30 0.34 0.11
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.38
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl cream
+Kd 0.80 0.73 0.58
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.45
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl hood
+Kd 0.045 0.040 0.036
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.55
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl keys
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.5
+Pm 0.000
+d 1.0
+map_Kd map2/keys.webp
+illum 2
+
+newmtl lamp
+Kd 0.35 1.0 0.30
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.3
+Pm 0.000
+d 1.0
+Ke 0.4 1.5 0.35
+illum 2
+
+newmtl screen
+Kd 1.0 1.0 1.0
+Ks 0.25 0.25 0.25
+Ns 60.0
+Pr 0.15
+Pm 0.000
+d 1.0
+map_Kd tools/gui.png
+Ke 0.30 0.30 0.30
+illum 2
+

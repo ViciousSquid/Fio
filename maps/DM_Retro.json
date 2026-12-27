@@ -139,7 +139,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -192,7 +192,18 @@
      }
     ]
    },
-   "_geo_epoch": 965
+   "_geo_epoch": 965,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "e1e3a6a3-5f35-521d-9e63-54236499456e",
@@ -360,7 +371,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -384,7 +395,18 @@
      }
     ]
    },
-   "_geo_epoch": 761
+   "_geo_epoch": 761,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "a2b279e0-24c5-5673-b262-6022b3088b9e",
@@ -523,7 +545,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -603,7 +625,18 @@
      }
     ]
    },
-   "_geo_epoch": 397
+   "_geo_epoch": 397,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "0b29b597-2966-58d1-8ddc-8180d34efd0a",
@@ -743,7 +776,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -824,7 +857,18 @@
      }
     ]
    },
-   "_geo_epoch": 286
+   "_geo_epoch": 286,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "2c23fcc1-41f8-54ac-ad60-757644cddce0",
@@ -964,7 +1008,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -1017,7 +1061,18 @@
      }
     ]
    },
-   "_geo_epoch": 548
+   "_geo_epoch": 548,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "ab7b7ad5-2469-5999-84b0-6bfc6be54958",
@@ -1157,7 +1212,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -1210,7 +1265,18 @@
      }
     ]
    },
-   "_geo_epoch": 541
+   "_geo_epoch": 541,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "37b479f7-3fc2-50c3-b2a5-f2d0a54d2141",
@@ -1349,7 +1415,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "map2/carpet_pile_sage.webp",
+      "texture": "map2/carpet_pile_orange.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -1402,7 +1468,18 @@
      }
     ]
    },
-   "_geo_epoch": 2144
+   "_geo_epoch": 2144,
+   "variations": {
+    "dice": "Theme",
+    "sides": [
+     {},
+     {
+      "repaint": {
+       "map2/carpet_pile_orange.webp": "map2/carpet_pile_avocado.webp"
+      }
+     }
+    ]
+   }
   },
   {
    "id": "5faaf29a-ae9c-5981-8837-cd61b0708d69",
@@ -231734,7 +231811,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -232726,7 +232804,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -233718,7 +233797,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -234710,7 +234790,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -235702,7 +235783,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -236694,7 +236776,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -237686,7 +237769,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }
@@ -238678,7 +238762,8 @@
       "sides": [
        {},
        {
-        "gui_phosphor": "green"
+        "gui_phosphor": "green",
+        "model_path": "assets/models/map2/Terminal_1976_avocado.obj"
        }
       ]
      }

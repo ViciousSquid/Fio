@@ -2,11 +2,11 @@
 2: ArmedVest.OnCollected(); hud: "Collected Vest"
 3: hud: ""
 17: Monster_1.OnSeePlayer()
-28: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 7 left; Monster_1's health: 125.0
+28: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 7 left; Monster_1's health: 156.0
     the player: (-101.9 114.0 701.6) looking 2 0
     Mover01 (21): (352.0 -46.0 240.0)
     Monster_1 [12]: (601.8 160.0 302.9)
-98: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 6 left; Monster_1's health: 50.0
+98: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 6 left; Monster_1's health: 90.0
 105: Monster_1.OnAttack(); sound assets/sounds/pain02.mp3 at 1.00, 512 far; sound shoot.wav of Monster_1 at 0.60
     the player: (72.0 57.8 603.0) looking 2 0
     Mover01 (21): (352.0 20.3 240.0)
@@ -32,19 +32,19 @@
     the player: (226.3 -14.0 505.5) looking 3 0
     Mover01 (21): (352.0 39.4 240.0)
     Monster_1 [12]: (329.6 144.3 331.0)
-322: Monster_1.OnDamaged(!player); Monster_1.OnDeath(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 5 left; Monster_1's health: -25.0; Monster_1: dead
+322: Monster_1.OnDamaged(!player); sound shoot2.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; in hand: gun2, 5 left; Monster_1's health: 24.0
 330: sound weaponswitch.mp3 at 1.00; in hand: gun1, 5 left
     the player: (254.5 -14.0 443.7) looking 3 0
     Mover01 (21): (352.0 -34.8 240.0)
-    Monster_1 [12]: (308.6 70.2 325.6)
-364: sound shoot.wav at 1.00
+    Monster_1 [12]: (262.0 32.0 321.7)
+364: Monster_1.OnDamaged(!player); Monster_1.OnDeath(!player); sound shoot.wav at 1.00; sound hit.mp3 of Monster_1 at 1.00; Monster_1's health: -1.0; Monster_1: dead
 378: sound shoot.wav at 1.00
 392: sound shoot.wav at 1.00
 406: sound shoot.wav at 1.00
 420: sound shoot.wav at 1.00
     the player: (310.5 2.2 321.2) looking 3 0
     Mover01 (21): (352.0 -55.8 240.0)
-    Monster_1 [12]: (308.6 49.0 325.6)
+    Monster_1 [12]: (261.7 32.0 327.7)
 434: sound shoot.wav at 1.00
 438: Mover01.OnFullyClosed()
 448: sound shoot.wav at 1.00
@@ -52,18 +52,15 @@
 476: sound shoot.wav at 1.00
     the player: (351.0 5.4 232.6) looking 3 0
     Mover01 (21): (352.0 -52.6 240.0)
-    Monster_1 [12]: (308.6 50.3 325.6)
 490: sound shoot.wav at 1.00
 504: sound shoot.wav at 1.00
 518: sound shoot.wav at 1.00
 532: sound shoot.wav at 1.00
     the player: (391.0 48.9 104.3) looking 3 0
     Mover01 (21): (352.0 -7.0 240.0)
-    Monster_1 [12]: (308.6 95.6 325.6)
 546: sound shoot.wav at 1.00
 560: sound shoot.wav at 1.00
 574: sound shoot.wav at 1.00
 588: sound shoot.wav at 1.00
     the player: (391.0 -14.0 -30.3) looking 3 0
     Mover01 (21): (352.0 55.8 240.0)
-    Monster_1 [12]: (308.6 158.4 325.6)
