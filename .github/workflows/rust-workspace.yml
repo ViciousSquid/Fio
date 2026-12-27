@@ -57,17 +57,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 24.04 for its glibc (2.39), which the fixtures were recorded with: a newer
-  # one rounds hypot and others differently in the last bit.
-  # Two halves side by side: the comparisons with Python, and all the rest.
   test:
-    name: ${{ matrix.half == 'python' && 'Python comparisons (Ubuntu)' || 'Format, compile and test (Ubuntu)' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        half: [rest, python]
+    name: Format, compile and test (Ubuntu)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -93,13 +86,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target
-          key: ${{ matrix.half }}
 
-      # The existing Rust tree contains pre-existing rustfmt drift. Keep this
-      # gate incremental so this integration PR does not reformat the entire
-      # engine; each changed Rust file must be formatted.
+      # Many files are laid out by hand and stay so (docs/HANDOFF.md). A new
+      # file must be formatted, and one that was formatted must stay so.
       - name: Check formatting of changed Rust files
-        if: ${{ matrix.half == 'rest' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
@@ -107,27 +97,24 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             base="$(git rev-parse HEAD^)"
           fi
-          # A file that was only moved has not changed. One moved and changed
-          # must be formatted if it was before the move.
           formatted() { rustfmt --edition 2021 < "$1" | cmp -s - "$1"; }
-          files="$(git diff --name-status --find-renames -l 9999 --diff-filter=AMR "$base" "$GITHUB_SHA" -- '*.rs')"
-          if [ -z "$files" ]; then
-            echo "No Rust source files changed."
-            exit 0
-          fi
+          failed=0
           while IFS=$'\t' read -r status file moved; do
+            now="${moved:-$file}"
             case "$status" in
-              R100) ;;
-              R*)
+              "") continue ;;
+              A) ;;
+              *)
                 git show "$base:$file" > "$RUNNER_TEMP/before.rs"
-                if formatted "$RUNNER_TEMP/before.rs" && ! formatted "$moved"; then
-                  echo "$moved is not formatted, and was before it moved."
-                  exit 1
-                fi
+                formatted "$RUNNER_TEMP/before.rs" || continue
                 ;;
-              *) rustfmt --edition 2021 --check --config skip_children=true "$file" ;;
             esac
-          done <<< "$files"
+            if ! formatted "$now"; then
+              echo "::error file=$now::$now is not formatted: rustfmt --edition 2021 < $now"
+              failed=1
+            fi
+          done <<< "$(git diff --name-status --find-renames -l 9999 --diff-filter=AMR "$base" "$GITHUB_SHA" -- '*.rs')"
+          exit $failed
 
       # Lavapipe supplies a primary wgpu backend for the headless postfx
       # test; the OpenGL GLSL translator cannot textureLoad depth attachments.
@@ -142,27 +129,12 @@ jobs:
             libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
 
       - name: Compile every crate, target and test target
-        if: ${{ matrix.half == 'rest' }}
         run: cargo check --workspace --all-targets
 
-      # Python's fixtures carry glibc's rounding of sin, cos, exp, ... The
-      # platform-libm feature makes the simulation round as glibc does (as
-      # Python did, on this runner's glibc 2.39), so the parity tests run bit-exact.
-      # The simulation's SVML kernels no longer depend on the CPU (fio-physics
-      # rigid/svml.rs), so the committed fixtures need no regenerating.
-      - name: Compare with Python (glibc's rounding)
-        if: ${{ matrix.half == 'python' }}
-        run: cargo test -p fio-diff --all-targets --no-fail-fast --features platform-libm
-
-      - name: Run every other workspace test
-        if: ${{ matrix.half == 'rest' }}
-        run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
-
-      # The shipped maths (fio_math::det, correctly rounded): the same
-      # digests here as on the macOS and Windows runners below.
-      - name: Run the portable-maths tests and simulation digests
-        if: ${{ matrix.half == 'python' }}
-        run: cargo test -p fio-math -p fio-diff --test portable --test portable_calls --lib
+      # The simulation's digests among them (fio-diff/tests/portable.rs): the
+      # same here as on the macOS and Windows runners below.
+      - name: Run every workspace test
+        run: cargo test --workspace --all-targets --no-fail-fast
 
   portable:
     name: Same simulation on ${{ matrix.os }}
@@ -176,7 +148,7 @@ jobs:
     runs-on: ${{ matrix.os == 'macos-latest' && github.repository == 'ViciousSquid/Fio' && (github.event_name == 'push' || inputs.own_mac) && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 90
     steps:
-      # Maps and fixtures exactly as committed (no CRLF on Windows).
+      # Maps and recordings exactly as committed (no CRLF on Windows).
       - run: git config --global core.autocrlf false
         if: ${{ runner.os == 'Windows' }}
 
@@ -235,9 +207,9 @@ jobs:
 
       # Quicker there than on GitHub's machines, and drawn by a real graphics
       # chip.
-      - name: Run every workspace test but the comparisons with Python (own Mac)
+      - name: Run every workspace test (own Mac)
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        run: cargo test --workspace --exclude fio-diff --all-targets --no-fail-fast
+        run: cargo test --workspace --all-targets --no-fail-fast
 
       # The system's menu bar, driven on the main thread (native_menu.rs).
       - name: Test the macOS menu bar
