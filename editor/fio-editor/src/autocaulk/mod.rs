@@ -1032,6 +1032,8 @@ pub struct Plan {
     air: Vec<bool>,
     /// Where players stand: their eyes.
     feet: Vec<DVec3>,
+    /// The eyes of who stands on the edge of a floor and leans over it.
+    ledges: Vec<DVec3>,
     revision: u64,
     whose: Vec<Whose>,
     void: Vec<f64>,
@@ -1176,7 +1178,12 @@ impl Job {
             .collect();
         let brushes = fio_par::map(&bodies, 64, |i| draw.picture.spans(i.shape.verts()));
         draw.add(false, 0, brushes);
-        let on_foot = &mut |seeds: &[Seed], space: &Space| stand(&items, self.walls.clone(), seeds, space);
+        let mut ledges = Vec::new();
+        let on_foot = &mut |seeds: &[Seed], space: &Space| {
+            let (on, over) = stand(&items, self.walls.clone(), seeds, space);
+            ledges = over;
+            on
+        };
         let found = fio_inside::flood(&cut, who, ground, on_foot, &mut |space, cells, void| {
             draw.cells(space, cells, !void);
         }, fio_inside::ball::MOST);
@@ -1312,6 +1319,7 @@ impl Job {
             gaps: space.openings(&|l| whose[l].inside()),
             holes: thin(&holes, PLACES),
             feet,
+            ledges,
             air: airy,
             whose,
             void,
@@ -1351,7 +1359,7 @@ const STEPS: usize = 60_000;
 /// Where a player can get to on foot from where somebody is: a place at the
 /// height of the eyes, and one at the knees, of every stand. Where there is
 /// no floor nobody stands, so the void is not walked into.
-fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -> Vec<DVec3> {
+fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -> (Vec<DVec3>, Vec<DVec3>) {
     walls.extend(items.iter().filter(|i| i.role.blocks).map(|i| {
         let (lo, hi) = i.shape.bounds();
         let sides = i.faces.iter().map(|f| (f.at, Look::Drawn)).collect();
@@ -1387,13 +1395,22 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
     for p in seeds.iter().flat_map(|s| s.places.iter()) {
         todo.extend(land(on(*p)).into_iter().chain(land(*p)).filter(|p| been.insert(key(*p))));
     }
-    let mut out = Vec::new();
+    let (mut out, mut ledges) = (Vec::new(), Vec::new());
     while let Some(p) = todo.pop_front().filter(|_| out.len() < 2 * STEPS) {
         // (Right at the edge of a floor it might be the air beside it.)
         let beside = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
         let mut near = beside.iter().map(|(x, z)| p + DVec3::new(*x, 0.0, *z));
         if near.all(|q| solid.far(q, down) < STRIDE) {
             out.extend([EYES, 24.0].map(|up| p + DVec3::new(0.0, up, 0.0)));
+        } else {
+            ledges.push(p + DVec3::new(0.0, EYES, 0.0));
+        }
+        // (A body stays up with its middle beyond the edge, and looks down
+        // along the outer side of what it stands on.)
+        for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let at = |far: f64| p + DVec3::new(x * far, 0.0, z * far);
+            let edge = [4.0, 12.0, 20.0, 28.0].into_iter().find(|d| solid.far(at(*d), down) > STRIDE);
+            ledges.extend(edge.map(|d| at(d + 8.0)).filter(|q| fits(*q)).map(|q| q + DVec3::new(0.0, EYES, 0.0)));
         }
         for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
             let to = on(p + DVec3::new(x * STRIDE, 0.0, z * STRIDE));
@@ -1417,7 +1434,7 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
         }
     }
     out.retain(|p| !space.leaves[space.at(*p) as usize].solid);
-    out
+    (out, ledges)
 }
 
 /// Autocaulk's undo step, once its faces have nodraw: what is still to be
@@ -1592,8 +1609,10 @@ impl Check {
         for &(i, f) in &self.gone {
             sight.shapes[i].sides[f].1 = Look::Gone;
         }
-        let from = places(&plan.space, &plan.from, &plan.seeds, &sight);
-        let room = Room::of(&plan.space, &plan.from, &plan.air, &plan.feet, STRIDE * 0.5, [16.0 - EYES, JUMP]);
+        let mut from = places(&plan.space, &plan.from, &plan.seeds, &sight);
+        from.extend(thin(&plan.ledges, PLACES));
+        let eyes = [plan.feet.as_slice(), &plan.ledges].concat();
+        let room = Room::of(&plan.space, &plan.from, &plan.air, &eyes, STRIDE * 0.5, [16.0 - EYES, JUMP]);
         // (Every face whole, but what is looked through already.)
         let mut whole = sight.shapes.clone();
         for (s, open) in whole.iter_mut().zip(&plan.opened) {

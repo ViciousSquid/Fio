@@ -219,6 +219,16 @@ impl Truth {
             });
             let floor = self.cuts[1][c[1]];
             eye[1] = floor + 10.0 + dice.next() * ((top - floor).min(84.0 + JUMP) - 14.0);
+            // One in four leans over the edge of the floor: a body half on it
+            // stays up. Nothing may be before its feet or its eyes.
+            if dice.next() < 0.25 {
+                let to = [eye[0] + 48.0 * dice.next() - 24.0, eye[1], eye[2] + 48.0 * dice.next() - 24.0];
+                let low = |p: V| [p[0], floor + 1.0, p[2]];
+                if !self.clear(eye, to) || !self.clear(low(eye), low(to)) || !self.clear(low(to), to) {
+                    continue;
+                }
+                eye = to;
+            }
             if (eye[k] - plane) * out <= 0.0 {
                 continue;
             }
