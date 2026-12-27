@@ -749,6 +749,9 @@ impl<'a> IoHost for Host<'a> {
         if change > 0 && name == supplies::AMMO && supplies::limited(p) {
             now = now.min(self.writes.began_with(self.world, h).1.max(has));
         }
+        if change > 0 && name == supplies::ROCKETS && supplies::limited(p) {
+            now = now.min(supplies::MOST_ROCKETS.max(has));
+        }
         let (key, value) = inventory::with(p, name, now);
         self.props_mut(e)?.insert(key, value);
         Some(now)

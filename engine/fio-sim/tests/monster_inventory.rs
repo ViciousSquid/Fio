@@ -168,11 +168,19 @@ fn it_takes_up_a_weapon() {
 }
 
 /// With all three: the shotgun near, rockets further off, and the pistol,
-/// which needs no ammo, once the shots are gone. A rocket blasts.
+/// which needs no ammo, once the shots are gone. A rocket blasts. Shells and
+/// rockets are counted apart: of each it has its own.
 #[test]
 fn it_switches_by_distance_and_ammo() {
-    let all = r#""inventory":{"gun1":1,"gun2":1,"gun3":1},"uses_weapons":true"#;
-    for (x, ammo, want) in [(150, 9, "gun2"), (700, 9, "gun3"), (700, 0, "gun1"), (150, 0, "gun1")] {
+    for (x, ammo, rockets, want) in [
+        (150, 9, 9, "gun2"),
+        (150, 9, 0, "gun2"),
+        (150, 0, 9, "gun1"),
+        (700, 0, 9, "gun3"),
+        (700, 9, 0, "gun2"),
+        (700, 0, 0, "gun1"),
+    ] {
+        let all = format!(r#""inventory":{{"gun1":1,"gun2":1,"gun3":1,"rockets":{rockets}}},"uses_weapons":true"#);
         let more = format!(r#"{PACK},{all},"limited_ammo":true,"ammo":{ammo}"#);
         let (mut w, mut s) = play(&[monster([x, 0], &more)], "");
         let mut fired = false;
@@ -183,15 +191,64 @@ fn it_switches_by_distance_and_ammo() {
                 break;
             }
         }
-        assert_eq!(hand(&w).as_deref(), Some(want), "{x} {ammo}");
+        assert_eq!(hand(&w).as_deref(), Some(want), "{x} {ammo} {rockets}");
         run(&mut s, &mut w, 1.4);
         assert!(s.player_health() < 100.0, "{want}");
         if want == "gun3" {
-            assert_eq!(has(&w, "ammo"), ammo - 1);
+            assert_eq!((has(&w, "rockets"), has(&w, "ammo")), (rockets - 1, ammo));
             // 20 where it strikes, and the blast's.
             assert!(s.player_health() < 80.0, "{}", s.player_health());
             assert_eq!(s.gunfire.projectile_blasts, 1);
         }
+    }
+}
+
+/// What it picked up last is not what it shoots with: near its enemy it stays
+/// with the shotgun though it has just found the launcher, and takes that to
+/// one who is further off though it has just found the shotgun.
+#[test]
+fn what_it_found_last_is_not_what_it_takes() {
+    for (x, had, found, want) in [(150, "gun2", "gun3", "gun2"), (700, "gun3", "gun2", "gun3"), (450, "gun2", "gun3", "gun3")] {
+        let more = format!(r#"{PACK},"inventory":{{"gun1":1,"{had}":1}},"uses_weapons":true,"limited_ammo":true,"ammo":9"#);
+        let gun = pickup("G", [x, 20], &format!(r#""collect_type":"item","collect_item":"{found}""#));
+        let (mut w, mut s) = play(&[monster([x, 0], &more), gun], "");
+        for _ in 0..240 {
+            run(&mut s, &mut w, TICK_DT * 1.5);
+            if hand(&w).is_some() {
+                break;
+            }
+        }
+        assert!(collected(&w, "G"));
+        assert_eq!(hand(&w).as_deref(), Some(want), "{x}: had {had}, found {found}");
+    }
+}
+
+/// A launcher the map gives it without a word of rockets is loaded, as one it
+/// finds is; what it finds more it takes, up to twenty, with or without the
+/// launcher for them. All of them gone is not the same as not said.
+#[test]
+fn rockets_are_an_item() {
+    let count = r#","uses_weapons":true,"limited_ammo":true,"ammo":5,"takes_ammo":true"#;
+    let of = |inventory: &str| format!(r#"{CALM}{PACK}{count},"inventory":{{{inventory}}}"#);
+    let box_of = |n: i32| pickup("B", [600, 30], &format!(r#""collect_type":"rockets","collect_value":{n}"#));
+    let gun = pickup("G", [600, -30], r#""collect_type":"item","collect_item":"gun3""#);
+    for (inventory, things, want) in [
+        (r#""gun3":1"#, vec![], (1, 10)),
+        (r#""gun3":1"#, vec![box_of(3)], (1, 13)),
+        (r#""gun3":1,"rockets":18"#, vec![box_of(3)], (1, 20)),
+        (r#""gun3":1,"rockets":20"#, vec![box_of(3)], (1, 20)),
+        (r#""gun1":1"#, vec![box_of(3)], (0, 3)),
+        (r#""gun1":1"#, vec![gun], (1, 10)),
+    ] {
+        let lies = !things.is_empty();
+        let (mut w, mut s) = play(&[vec![monster([600, 0], &of(inventory))], things].concat(), "");
+        run(&mut s, &mut w, 0.2);
+        let has_now = (has(&w, "gun3"), has(&w, "rockets"));
+        assert_eq!((has_now, has(&w, "ammo")), (want, 5), "{inventory}");
+        assert_eq!(collected(&w, "B"), lies && find(&w, "B").is_some() && !inventory.contains("20"), "{inventory}");
+        s.fire_input(&mut w, "M", "TakeItem", &format!("rockets {}", want.1));
+        assert_eq!(has(&w, "rockets"), 0, "none left");
+        s.stop(&mut w);
     }
 }
 

@@ -67,7 +67,8 @@ pub struct Hud {
     pub health: f64,
     pub max_health: f64,
     pub armor: f64,
-    /// `max(0, int(player_ammo))`.
+    /// What is left for the weapon in hand: `max(0, int(player_ammo))`, or
+    /// the rockets.
     pub ammo: i64,
     pub dead: bool,
     /// The screen that says so, while [`Self::dead`] and the map has one.
@@ -119,7 +120,7 @@ impl Hud {
         set!(health, combat.health);
         set!(max_health, PLAYER_MAX_HEALTH);
         set!(armor, combat.armor);
-        set!(ammo, arms.ammo.max(0));
+        set!(ammo, arms.shots_left());
         set!(dead, combat.dead);
         set!(death, if combat.dead { s.death_screen(world) } else { None });
         set!(active, arms.active);

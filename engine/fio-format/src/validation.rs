@@ -45,9 +45,9 @@ pub const BRUSH_OBJECT_FIELDS: [&str; 7] =
     ["textures", "uv_scale", "uv_angle", "uv_shift", "uv_offset", "uv_natural", "geometry"];
 /// Brush scalars play start converts with `float()`.
 pub const BRUSH_NUMBER_FIELDS: [&str; 5] = ["door_speed", "door_distance", "door_lip", "speed", "distance"];
-const RUNTIME_NUMBERS: [&str; 8] = [
+const RUNTIME_NUMBERS: [&str; 9] = [
     "player_health", "player_max_health", "player_armor", "player2_health",
-    "player2_max_health", "player_ammo", "overhead_height", "overhead_tilt",
+    "player2_max_health", "player_ammo", "player_rockets", "overhead_height", "overhead_tilt",
 ];
 const RUNTIME_STRINGS: [&str; 4] = ["current_hud_message", "active_weapon", "camera_mode", "overhead_orientation"];
 const PLAYER_VECTORS: [&str; 2] = ["pos", "velocity"];

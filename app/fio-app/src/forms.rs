@@ -2140,13 +2140,13 @@ pub const MONSTER_AI: &[Field] = &[
     ]),
     Field::Heading("Supplies"),
     Field::Pairs(&[
-        Field::Check { key: "limited_ammo", label: "Limited ammo", default: false, invert: false, tip: "Off: it never runs out.\nOn: each shot uses one. With none left it backs away\n(a flying monster closes in to bite)." },
+        Field::Check { key: "limited_ammo", label: "Limited ammo", default: false, invert: false, tip: "Off: it never runs out.\nOn: each shot uses one (a rocket launcher uses its rockets,\nwhich are in its Inventory). With none left it backs away\n(a flying monster closes in to bite)." },
         Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Spin { key: "ammo", label: "", min: 0.0, max: 99999.0, step: 1.0, decimals: 0, suffix: "", default: fio_ai::supplies::DEFAULT_AMMO as f64, store: Store::Int, tip: "The shots it begins with, and the most it can carry" }] },
     ]),
     Field::Pairs(&[
         Field::Check { key: "takes_health", label: "Collects health", default: false, invert: false, tip: "Takes health pickups it walks over when it is hurt,\nup to the health it began with" },
         Field::Check { key: "seeks_pickups", label: "Seeks pickups", default: false, invert: false, tip: "At half its health, or a quarter of its ammo, it breaks off\nand walks to the nearest pickup it can see and collect.\nWith Weapons on and none carried, it goes for a weapon." },
-        Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Check { key: "takes_ammo", label: "Collects ammo", default: false, invert: false, tip: "Takes ammo pickups it walks over when it has fired some" }] },
+        Field::When { cond: Cond::On("limited_ammo", false), fields: &[Field::Check { key: "takes_ammo", label: "Collects ammo", default: false, invert: false, tip: "Takes ammo pickups it walks over when it has fired some,\nand rockets, up to 20, if it has an Inventory" }] },
     ]),
     Field::Heading("Inventory"),
     Field::Pairs(&[
@@ -2157,10 +2157,11 @@ pub const MONSTER_AI: &[Field] = &[
 ];
 
 /// What Fio knows a monster can carry, by the names of its items and keys.
-pub const CARRIED: [(&str, &str); 6] = [
+pub const CARRIED: [(&str, &str); 7] = [
     ("gun1", "Pistol"),
     ("gun2", "Shotgun"),
     ("gun3", "Rocket Launcher"),
+    ("rockets", "Rockets"),
     ("blue_key", "Blue Key"),
     ("red_key", "Red Key"),
     ("yellow_key", "Yellow Key"),
@@ -3730,7 +3731,7 @@ fn get_or(p: &Map, key: &str, default: &str) -> Value {
 /// pickup's sprite; no longer one, it is a model again (through
 /// Representation, so its sprite and default model follow).
 pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
-    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE};
     set_thing(p, "collect_enabled", Value::Bool(on));
     if on {
         let raw = p
@@ -3751,6 +3752,12 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
                 set_thing(p, "collect_value", Value::Int(8));
                 set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into()));
             }
+            "rockets" => {
+                set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
+                set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+                set_thing(p, "collect_value", Value::Int(3));
+                set_thing(p, "sprite_path", Value::Str(ROCKETS_SPRITE.into()));
+            }
             _ => {}
         }
     }
@@ -3762,7 +3769,9 @@ pub fn set_collectible(p: &mut Map, on: bool, items: &Items) {
 
 /// `on_collect_type_changed(collect_type)`.
 pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
-    use fio_entities::prop::{AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    use fio_entities::prop::{
+        AMMO_SPRITE, COLLECT_TYPES, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE,
+    };
     let kind = kind.to_lowercase();
     let kind = if COLLECT_TYPES.contains(&kind.as_str()) {
         kind
@@ -3784,6 +3793,11 @@ pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
         "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
         // (It keeps the picture it has: its outputs say what it does.)
         "event" => set_thing(p, "collect_activation", Value::Str("walk_over".into())),
+        "rockets" => {
+            set_thing(p, "collect_activation", Value::Str("walk_over".into()));
+            set_thing(p, "collect_value", Value::Int(3));
+            set_thing(p, "sprite_path", Value::Str(ROCKETS_SPRITE.into()));
+        }
         _ => {
             set_thing(p, "collect_activation", Value::Str("walk_over".into()));
             set_thing(p, "collect_value", Value::Int(8));
@@ -3824,12 +3838,13 @@ pub fn choose_collect_sprite(p: &mut Map, rel: &str) {
 
 /// `on_collect_sprite_clear`: the kind's own sprite again.
 pub fn clear_collect_sprite(p: &mut Map, items: &Items) {
-    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE};
+    use fio_entities::prop::{AMMO_SPRITE, DEFAULT_KEY_NAME, HEALTH_SPRITE, ROCKETS_SPRITE};
     set_thing(p, "collect_custom_sprite", Value::Str(String::new()));
     match fio_entities::prop::collect_kind(p) {
         "item" => show_item(p, &get_or(p, "collect_item", "gun1"), items),
         "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
         "ammo" => set_thing(p, "sprite_path", Value::Str(AMMO_SPRITE.into())),
+        "rockets" => set_thing(p, "sprite_path", Value::Str(ROCKETS_SPRITE.into())),
         _ => set_thing(p, "sprite_path", Value::Str(HEALTH_SPRITE.into())),
     }
 }
@@ -4125,6 +4140,36 @@ pub const COLLECT: &[Field] = &[
                     },
                     Field::Collect(Collect::Sprite),
                 ],
+            },
+            Field::When {
+                cond: Cond::CollectsAs("ammo"),
+                fields: &[Field::Spin {
+                    key: "collect_value",
+                    label: "Amount",
+                    min: 1.0,
+                    max: 99999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                    default: 25.0,
+                    store: Store::Int,
+                    tip: "How many shots it gives. For example: 8 fills a shotgun.",
+                }],
+            },
+            Field::When {
+                cond: Cond::CollectsAs("rockets"),
+                fields: &[Field::Spin {
+                    key: "collect_value",
+                    label: "Amount",
+                    min: 1.0,
+                    max: 99999.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                    default: 25.0,
+                    store: Store::Int,
+                    tip: "How many rockets it gives. For example: 3, as many as its\npicture shows.",
+                }],
             },
             Field::When {
                 cond: Cond::Isnt("collect_type", "key", "health"),
@@ -5538,6 +5583,9 @@ mod tests {
                 Some(&s("walk_over"))
             )
         );
+        set_collect_type(&mut p, "rockets", &items);
+        assert_eq!(p.get("collect_value"), Some(&Value::Int(3)));
+        assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/rockets.png")));
         set_collect_type(&mut p, "key", &items);
         assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/bluekey.png")));
         set_collect_key(&mut p, "red_key");

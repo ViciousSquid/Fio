@@ -61,6 +61,9 @@ struct PU {
     sun_colour: vec4<f32>,
     sun: vec4<f32>,       // the sun on screen (GL uv), strength, aspect
     fxaa: vec4<f32>,      // texel x, y; enabled; 1: compose is the last pass
+    // A portal's or a mirror's view, cut at its plane: what a depth stands
+    // for there (`Camera::cut_depth`); zeros where the view is not cut.
+    cut: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: PU;
 @group(0) @binding(1) var t0: texture_2d<f32>;
@@ -97,8 +100,10 @@ fn depth_at(uv: vec2<f32>) -> f32 {
 }
 // fioViewPos: the view position of a depth sample.
 fn view_pos(uv: vec2<f32>, d: f32) -> vec3<f32> {
-    let z = -u.proj.w / (d + u.proj.z);
-    return vec3<f32>((uv * 2.0 - 1.0) / u.proj.xy * -z, z);
+    let at = uv * 2.0 - 1.0;
+    var z = -u.proj.w / (d + u.proj.z);
+    if (u.cut.w != 0.0) { z = -u.cut.w / (d - (u.cut.x * at.x + u.cut.y * at.y + u.cut.z)); }
+    return vec3<f32>(at / u.proj.xy * -z, z);
 }
 fn view_at(uv: vec2<f32>) -> vec3<f32> { return view_pos(uv, depth_at(uv)); }
 // Without what does not shine (passes.rs `NO_BLOOM`: alpha below nought).
@@ -193,8 +198,8 @@ fn px(q: vec2<i32>) -> vec4<f32> {
 }
 "#;
 
-/// The uniform block's size in floats (`PU`: 19 vec4).
-const PU_FLOATS: usize = 19 * 4;
+/// The uniform block's size in floats (`PU`: 20 vec4).
+const PU_FLOATS: usize = 20 * 4;
 
 /// What one drawn Advanced frame's post passes are given.
 pub struct Frame {
@@ -207,6 +212,8 @@ pub struct Frame {
     /// The projection's `P00`, `P11` and its depth terms `A`, `B`
     /// (`Camera::view_proj`'s).
     pub proj: [f32; 4],
+    /// `Camera::cut_depth`: zeros but for a portal's or a mirror's view.
+    pub cut: [f32; 4],
     pub size: [u32; 2],
     /// Seconds since the renderer started, for the grain's drift
     /// (`_env_time`; taken `% 64`).
@@ -306,6 +313,7 @@ impl Frame {
                 1.0,
                 if fx.fxaa { 0.0 } else { 1.0 },
             ],
+            self.cut,
         ];
         let mut out = [0.0; PU_FLOATS];
         for (k, row) in v.iter().enumerate() {
@@ -1066,6 +1074,7 @@ mod tests {
                 4096.0 / (0.1 - 4096.0),
                 0.1 * 4096.0 / (0.1 - 4096.0),
             ],
+            cut: [0.0; 4],
             size: [w, h],
             time: 0.0,
             indoor: [0.01; 3],

@@ -44,6 +44,8 @@ pub struct WeaponSpec {
     pub spread: f64,
     pub ammo: i64,
     pub ammo_per_shot: i64,
+    /// It shoots rockets, which are counted apart from other ammunition.
+    pub rockets: bool,
     pub sound: String,
     pub noise: f64,
     pub muzzle_flash: String,
@@ -68,6 +70,8 @@ impl WeaponSpec {
 pub enum Effect {
     Health,
     Ammo,
+    /// For what shoots rockets (Rust only).
+    Rockets,
     Armor,
     Weapon,
     Key,
@@ -123,6 +127,7 @@ fn default_weapon() -> WeaponSpec {
         spread: 0.0,
         ammo: 0,
         ammo_per_shot: 0,
+        rockets: false,
         sound: String::new(),
         noise: 0.0,
         muzzle_flash: String::new(),
@@ -199,6 +204,7 @@ fn shipped(slot: usize) -> Item {
             w.cooldown = 0.8;
             w.ammo = 10;
             w.ammo_per_shot = 1;
+            w.rockets = true;
             w.sound = "RPG.mp3".into();
             w.noise = 1.0;
             w.muzzle_flash = "assets/sprites/gun3HUD_flash.png".into();
@@ -307,7 +313,7 @@ fn section<'a>(definition: &'a Map, key: &str, known: &[&str]) -> Check<Option<&
     }
 }
 
-const WEAPON_KEYS: [&str; 12] = [
+const WEAPON_KEYS: [&str; 13] = [
     "mode",
     "damage",
     "range",
@@ -316,6 +322,7 @@ const WEAPON_KEYS: [&str; 12] = [
     "spread",
     "ammo",
     "ammo_per_shot",
+    "ammo_type",
     "sound",
     "noise",
     "muzzle_flash",
@@ -427,6 +434,13 @@ pub fn compile_definition(slot: usize, definition: &Map) -> Check<Item> {
         spec.spread = num("spread", d.spread, 0.0, None)?;
         spec.ammo = int("ammo", d.ammo, 0.0)?;
         spec.ammo_per_shot = int("ammo_per_shot", d.ammo_per_shot, 0.0)?;
+        let of = choice(
+            w.get("ammo_type"),
+            "ammo",
+            "weapon.ammo_type",
+            &["ammo", "rockets"],
+        )?;
+        spec.rockets = of == "rockets";
         spec.sound = text(w.get("sound"), "", "weapon.sound")?;
         spec.noise = num("noise", d.noise, 0.0, None)?;
         spec.muzzle_flash = text(w.get("muzzle_flash"), "", "weapon.muzzle_flash")?;
@@ -444,11 +458,12 @@ pub fn compile_definition(slot: usize, definition: &Map) -> Check<Item> {
             p.get("effect"),
             "health",
             "pickup.effect",
-            &["health", "ammo", "armor", "weapon", "key"],
+            &["health", "ammo", "rockets", "armor", "weapon", "key"],
         )?
         .as_str()
         {
             "ammo" => Effect::Ammo,
+            "rockets" => Effect::Rockets,
             "armor" => Effect::Armor,
             "weapon" => Effect::Weapon,
             "key" => Effect::Key,
@@ -534,7 +549,7 @@ pub fn complete_definition(item: &Item) -> Map {
         Mode::Projectile => "projectile",
         Mode::Melee => "melee",
     };
-    let weapon = map(vec![
+    let mut weapon = map(vec![
         ("mode", s(mode)),
         ("damage", Value::Int(w.damage)),
         ("range", Value::Float(w.range)),
@@ -548,6 +563,12 @@ pub fn complete_definition(item: &Item) -> Map {
         ("muzzle_flash", s(&w.muzzle_flash)),
         ("projectile_speed", Value::Float(w.projectile_speed)),
     ]);
+    // (Only what Python has not: a definition that uses none of it is its.)
+    if w.rockets {
+        if let Value::Object(weapon) = &mut weapon {
+            weapon.insert("ammo_type", s("rockets"));
+        }
+    }
     // `_PICKUP_DEFAULTS`.
     let p = item.pickup.clone().unwrap_or_else(|| PickupSpec {
         by_use: false,
@@ -561,6 +582,7 @@ pub fn complete_definition(item: &Item) -> Map {
     let effect = match p.effect {
         Effect::Health => "health",
         Effect::Ammo => "ammo",
+        Effect::Rockets => "rockets",
         Effect::Armor => "armor",
         Effect::Weapon => "weapon",
         Effect::Key => "key",
@@ -709,6 +731,19 @@ mod tests {
         assert_eq!(default_definition(4), obj(&two));
         let kit = compile_definition(3, &obj(r#"{"name":"Kit","kind":"pickup","pickup":{"effect":"armor","amount":7}}"#)).unwrap();
         assert_eq!(compile_definition(3, &complete_definition(&kit)).unwrap(), kit);
+    }
+
+    /// One's own weapon may shoot rockets, and a pickup bring them; only
+    /// then does the definition say so.
+    #[test]
+    fn an_item_of_ones_own_may_be_for_rockets() {
+        let tube = compile_definition(3, &obj(r#"{"name":"Tube","weapon":{"mode":"projectile","ammo":4,"ammo_per_shot":1,"ammo_type":"rockets"}}"#)).unwrap();
+        assert!(tube.weapon.as_ref().unwrap().rockets);
+        assert_eq!(compile_definition(3, &complete_definition(&tube)).unwrap(), tube);
+        let crate_ = compile_definition(4, &obj(r#"{"name":"Crate","kind":"pickup","pickup":{"effect":"rockets","amount":6}}"#)).unwrap();
+        assert_eq!(crate_.pickup.unwrap().effect, Effect::Rockets);
+        let e = compile_definition(3, &obj(r#"{"name":"X","weapon":{"ammo_type":"arrows"}}"#));
+        assert!(e.unwrap_err().contains("weapon.ammo_type must be one of ammo, rockets"));
     }
 
     #[test]

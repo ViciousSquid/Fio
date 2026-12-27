@@ -185,8 +185,9 @@ pub struct WeaponShot {
     pub damage: i64,
     /// Seconds to its next.
     pub interval: f64,
-    /// What it costs a monster that counts its shots.
+    /// What it costs a monster that counts its shots, and whether in rockets.
     pub ammo: i64,
+    pub rockets: bool,
     pub sound: String,
     /// Fired as a projectile (else it hits at once).
     pub flight: Option<Flight>,

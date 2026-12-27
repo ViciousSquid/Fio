@@ -622,7 +622,7 @@ pub struct Pickups {
     pub goals: crate::goals::Goals,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
-    /// The coins just taken.
+    /// The pickups just taken.
     pub taken_in: Vec<TakenIn>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
     respawn_timers: Vec<(Handle, f64)>,
@@ -1103,6 +1103,7 @@ impl Pickups {
                 }
             }
             Some("ammo") => give_ammo(&mut cx.parts.players.arms, value),
+            Some("rockets") => give_rockets(&mut cx.parts.players.arms, value),
             Some("item") => {
                 let item = item_of(p, &cx.parts.players.arms).cloned();
                 let given = match &item {
@@ -1138,7 +1139,7 @@ impl Pickups {
     /// goes out, and its wait begins if it comes back (`item_respawn`: what
     /// a pickup item's definition says of that).
     fn take_in(&mut self, cx: &Cx<'_>, coin: Handle, by: Taker) {
-        if cx.props(coin).is_some_and(|p| p.contains_key("coin")) {
+        if cx.props(coin).is_some_and(goes_in) {
             self.taken_in.retain(|t| t.coin != coin);
             let left = TAKES_IN;
             self.taken_in.push(TakenIn { coin, by, left });
@@ -1257,6 +1258,23 @@ impl Pickups {
                     let now = supplies::ammo(p).saturating_add(n).min(full.1);
                     writes.push((supplies::AMMO, Value::Int(now)));
                     now.to_string()
+                }
+                Supply::Rockets(n) => {
+                    let has = inventory::count(p, supplies::ROCKETS);
+                    let now = has.saturating_add(n).min(supplies::MOST_ROCKETS.max(has));
+                    writes.push(inventory::with(p, supplies::ROCKETS, now));
+                    now.to_string()
+                }
+                // (Loaded with rockets, of which some may be there before it.)
+                Supply::Weapon(id, loaded) if id == supplies::LAUNCHER => {
+                    let has = inventory::count(p, supplies::ROCKETS);
+                    let (_, held) = inventory::with(p, id, 1);
+                    let mut held = held.as_object().cloned().unwrap_or_default();
+                    if supplies::limited(p) {
+                        held.insert(supplies::ROCKETS, Value::Int(loaded.max(has)));
+                    }
+                    writes.push(("inventory", Value::Object(held)));
+                    id.to_string()
                 }
                 Supply::Weapon(id, loaded) => {
                     writes.push(inventory::with(p, id, 1));
@@ -2221,10 +2239,22 @@ fn collectable(p: &Map) -> bool {
     truthy(p, "collect_enabled") && !truthy(p, "collect_collected")
 }
 
-/// How long a coin takes to shrink into whoever took it, in seconds.
+/// Whether a pickup is seen to go into whoever took it: weapons, ammunition
+/// and health shown as pictures, and a game's own coins.
+fn goes_in(p: &Map) -> bool {
+    let is = |key: &str, default: &'static str| p.get(key).map_or(Some(default), Value::as_str);
+    p.contains_key("coin")
+        || is("render_mode", "billboard") == Some("billboard")
+            && matches!(
+                is("collect_type", "health"),
+                Some("item" | "ammo" | "rockets" | "health")
+            )
+}
+
+/// How long a pickup takes to shrink into whoever took it, in seconds.
 pub const TAKES_IN: f64 = 0.28;
 
-/// Who took a coin.
+/// Who took a pickup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Taker {
     Monster(Handle),
@@ -2232,7 +2262,7 @@ pub enum Taker {
     Player(u32),
 }
 
-/// A coin (the property `coin`) on its way into whoever took it: only to be
+/// A pickup ([`goes_in`]) on its way into whoever took it: only to be
 /// seen, the taking is done.
 #[derive(Clone, Copy, Debug)]
 pub struct TakenIn {
@@ -2252,6 +2282,7 @@ fn for_players(p: &Map) -> bool {
 enum Supply {
     Health(i64),
     Ammo(i64),
+    Rockets(i64),
     /// The weapon's item name, and the shots it comes with.
     Weapon(&'static str, i64),
     Key(String),
@@ -2282,6 +2313,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
     {
         "health" => Supply::Health(value()),
         "ammo" => Supply::Ammo(value()),
+        "rockets" => Supply::Rockets(value()),
         "event" => Supply::Event,
         "key" => Supply::Key(
             p.get("collect_key_name")
@@ -2295,6 +2327,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
             match pickup.effect {
                 Effect::Health => Supply::Health(pickup.amount),
                 Effect::Ammo => Supply::Ammo(pickup.amount),
+                Effect::Rockets => Supply::Rockets(pickup.amount),
                 Effect::Key => Supply::Key(pickup.key_name.clone()),
                 Effect::Weapon => weapon(arms.items.resolve(&pickup.item_id)?)?,
                 Effect::Armor => return None,
@@ -2303,7 +2336,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
         _ => return None,
     };
     match &got {
-        Supply::Health(n) | Supply::Ammo(n) => *n > 0,
+        Supply::Health(n) | Supply::Ammo(n) | Supply::Rockets(n) => *n > 0,
         Supply::Key(name) => !name.is_empty(),
         Supply::Weapon(..) | Supply::Event => true,
     }
@@ -2328,6 +2361,7 @@ pub(crate) fn supply_at(
     let wanted = match supply_of(world, h, &players.arms)? {
         Supply::Health(_) => want.health,
         Supply::Ammo(_) => want.ammo,
+        Supply::Rockets(_) => want.rockets,
         Supply::Weapon(id, _) => lacks(want.weapons, id),
         Supply::Key(name) => lacks(want.keys, &name),
         Supply::Event => true,
@@ -2401,6 +2435,7 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
     match what {
         "health" => give_health(&mut player.vitals, amount.max(0) as f64),
         "ammo" => give_ammo(&mut player.arms, amount),
+        "rockets" => give_rockets(&mut player.arms, amount),
         "armour" | "armor" => {
             player.vitals.armor = PLAYER_MAX_ARMOR.min(player.vitals.armor + amount.max(0) as f64);
         }
@@ -2411,7 +2446,7 @@ pub(crate) fn give(cx: &mut Cx<'_>, what: &str, amount: i64) -> Result<(), Strin
             }
             let Some(slot) = crate::items::slot_of(what) else {
                 return Err(format!(
-                    "'{what}' is not health, ammo, armour, key <name> or an item ({})",
+                    "'{what}' is not health, ammo, rockets, armour, key <name> or an item ({})",
                     crate::items::ITEM_IDS.join(", ")
                 ));
             };
@@ -2438,7 +2473,7 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
     };
     match what {
         "all" => {
-            player.arms.ammo = 0;
+            (player.arms.ammo, player.arms.rockets) = (0, 0);
             player.vitals.armor = 0.0;
             player.keys.clear();
             for slot in 0..player.arms.weapons.len() {
@@ -2448,6 +2483,10 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
         "ammo" => {
             let ammo = player.arms.ammo.max(0);
             player.arms.ammo = ammo - has(ammo)?;
+        }
+        "rockets" => {
+            let rockets = player.arms.rockets.max(0);
+            player.arms.rockets = rockets - has(rockets)?;
         }
         "armour" | "armor" => {
             let n = has(player.vitals.armor.floor() as i64)?;
@@ -2468,9 +2507,9 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
                     Some(_) => return Err(format!("the player does not have '{what}'")),
                     None => {
                         return Err(format!(
-                            "'{what}' is not ammo, armour, key <name>, a weapon ({}) or all",
-                            crate::items::ITEM_IDS.join(", ")
-                        ))
+                        "'{what}' is not ammo, rockets, armour, key <name>, a weapon ({}) or all",
+                        crate::items::ITEM_IDS.join(", ")
+                    ))
                     }
                 }
             }
@@ -2482,6 +2521,11 @@ pub(crate) fn take(player: &mut PlayerSlot, what: &str, amount: Option<i64>) -> 
 /// `_give_ammo(amount)`.
 fn give_ammo(arms: &mut Arms, amount: i64) {
     arms.ammo = arms.ammo.max(0).saturating_add(amount.max(0));
+}
+
+/// Some for the rocket launcher, which one may have yet to find.
+fn give_rockets(arms: &mut Arms, amount: i64) {
+    arms.rockets = arms.rockets.max(0).saturating_add(amount.max(0));
 }
 
 /// `_give_key(key_name)`.
@@ -2504,6 +2548,7 @@ fn give_item(cx: &mut Cx<'_>, item: &Item) -> bool {
     match pickup.effect {
         Effect::Health => give_health(&mut cx.parts.players.vitals, pickup.amount as f64),
         Effect::Ammo => give_ammo(&mut cx.parts.players.arms, pickup.amount),
+        Effect::Rockets => give_rockets(&mut cx.parts.players.arms, pickup.amount),
         Effect::Armor => {
             // `LogicPlayer.give_armor(amount)`.
             let p = &mut cx.parts.players.vitals;
@@ -3070,6 +3115,117 @@ mod tests {
         assert!(!s.click(), "thrown: nothing held any more");
         s.players.vitals.dead = true;
         assert!(!s.click(), "a dead player's click does nothing");
+        s.stop(&mut w);
+    }
+
+    /// A weapon picked up is taken in hand at once, whatever one is doing with
+    /// the last; the number keys change it as ever. It is seen to go into
+    /// whoever took it, for a moment, and ammunition and health with it.
+    #[test]
+    fn a_weapon_picked_up_comes_to_hand() {
+        let at = |name: &str, z: i32, more: &str| {
+            format!(
+                r#"{{"type":"prop_physics","pos":[0,40,{z}],"properties":{{"name":"{name}","render_mode":"billboard","collect_enabled":true,"collect_activation":"walk_over",{more}}}}}"#
+            )
+        };
+        let gun = |name: &str, z: i32| {
+            let more = format!(r#""collect_type":"item","collect_item":"{name}""#);
+            at(name, z, &more)
+        };
+        let things = [
+            gun("gun3", 0),
+            gun("gun2", 900),
+            at("Shells", 900, r#""collect_type":"ammo","collect_value":8"#),
+            at("Key", 900, r#""collect_type":"key""#),
+        ];
+        let mut w = world_of(&things.join(","));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.players.arms.give_weapon(0, false);
+        step(&mut s, &mut w, false);
+        assert_eq!(s.players.arms.active_id(), Some("gun3"));
+        assert_eq!(s.pickups.taken_in.len(), 1);
+        for _ in 0..40 {
+            step(&mut s, &mut w, false);
+        }
+        // The key for the pistol, and while that comes up, another weapon.
+        s.players.arms.select_slot(1);
+        for _ in 0..4 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.players.arms.active_id(), Some("gun1"));
+        assert!(s.players.arms.switching());
+        s.players.body.pos.z = 900.0;
+        for _ in 0..3 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.players.arms.active_id(), Some("gun2"));
+        // (Not the key.)
+        assert_eq!(s.pickups.taken_in.len(), 2);
+        for _ in 0..60 {
+            step(&mut s, &mut w, false);
+        }
+        assert_eq!(s.players.arms.shown_weapon().0, Some(1));
+        assert!(s.pickups.taken_in.is_empty());
+        for (key, id) in [(1, "gun1"), (3, "gun3"), (2, "gun2")] {
+            s.players.arms.select_slot(key);
+            assert_eq!(s.players.arms.active_id(), Some(id));
+        }
+        s.stop(&mut w);
+    }
+
+    /// Rockets are counted apart from every other ammunition: a box of them
+    /// is no use to the shotgun, nor its shells to the launcher, whose first
+    /// finding brings ten. A save and a level change keep both; a save from
+    /// before gives the launcher what it could shoot then.
+    #[test]
+    fn rockets_are_counted_apart() {
+        let at = |name: &str, z: i32, more: &str| {
+            format!(
+                r#"{{"type":"prop_physics","pos":[0,40,{z}],"properties":{{"name":"{name}","render_mode":"billboard","collect_enabled":true,"collect_activation":"walk_over",{more}}}}}"#
+            )
+        };
+        let boxes = [
+            at("Shells", 0, r#""collect_type":"ammo","collect_value":8"#),
+            at(
+                "Rockets",
+                10,
+                r#""collect_type":"rockets","collect_value":3"#,
+            ),
+        ];
+        let mut w = world_of(&boxes.join(","));
+        let mut s = PlaySession::start(&mut w).unwrap();
+        for _ in 0..3 {
+            step(&mut s, &mut w, false);
+        }
+        let has = |s: &PlaySession| (s.players.arms.ammo, s.players.arms.rockets);
+        assert_eq!(has(&s), (8, 3));
+        s.give_player(&mut w, 0, "gun3", 1).unwrap();
+        assert_eq!(has(&s), (8, 10), "loaded");
+        assert_eq!(s.players.arms.shots_left(), 10);
+        s.give_player(&mut w, 0, "gun2", 1).unwrap();
+        assert_eq!((has(&s), s.players.arms.shots_left()), ((8, 10), 8));
+        s.give_player(&mut w, 0, "rockets", 3).unwrap();
+        s.take_from_player(0, "ammo", Some(2)).unwrap();
+        assert_eq!(has(&s), (6, 13));
+        assert!(s.take_from_player(0, "rockets", Some(14)).is_err());
+
+        let carried = s.players.arms.loadout();
+        let save = s.capture_save(&w, "m.json", "2026-01-01T00:00:00");
+        let (mut now, mut before) = (Arms::default(), Arms::default());
+        now.restore_loadout(carried);
+        assert_eq!((now.ammo, now.rockets), (6, 13));
+        let mut runtime = save
+            .get("runtime")
+            .and_then(Value::as_object)
+            .unwrap()
+            .clone();
+        now.restore(&runtime, None);
+        assert_eq!((now.ammo, now.rockets), (6, 13));
+        runtime.remove("player_rockets");
+        before.restore(&runtime, None);
+        assert_eq!((before.ammo, before.rockets), (6, 6));
+        s.take_from_player(0, "all", None).unwrap();
+        assert_eq!(has(&s), (0, 0));
         s.stop(&mut w);
     }
 

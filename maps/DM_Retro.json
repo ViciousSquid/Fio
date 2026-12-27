@@ -213073,9 +213073,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    552.0,
+    140.0,
     50.0,
-    -576.0
+    -480.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213157,9 +213157,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    0.0,
+    1096.0,
     370.0,
-    -260.0
+    -160.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213236,9 +213236,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    300.0,
+    560.0,
     50.0,
-    -1088.0
+    -1120.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213317,7 +213317,7 @@
    "pos": [
     -920.0,
     50.0,
-    160.0
+    240.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213394,9 +213394,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    848.0,
+    300.0,
     50.0,
-    648.0
+    820.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213473,93 +213473,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    -992.0,
+    -780.0,
     370.0,
-    -120.0
+    -840.0
    ],
    "properties": {
     "type": "prop_physics",
     "name": "Shotgun 4",
     "id": "aa36bc81-0fb0-545f-ba08-552669585867",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "item",
-    "collect_item": "gun2",
-    "collect_value": 25,
-    "collect_respawn_time": 8,
-    "sprite_path": "assets/sprites/gun2.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
-    -128.0,
-    50.0,
-    860.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Shotgun 5",
-    "id": "a5506ec7-7c88-5baf-ba9f-179ab0c2b608",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -213868,9 +213789,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    -470.0,
-    50.0,
-    790.0
+    100.0,
+    370.0,
+    -1060.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -213947,9 +213868,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    552.0,
+    -992.0,
     370.0,
-    -810.0
+    -60.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -214026,9 +213947,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    848.0,
+    560.0,
     370.0,
-    728.0
+    640.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -214105,251 +214026,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    -800.0,
+    -560.0,
     50.0,
-    -720.0
+    -1000.0
    ],
    "properties": {
     "type": "prop_physics",
     "name": "Ammo 1",
     "id": "b1e9a155-ecfe-5f0f-bc75-9e515ed6cc33",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "ammo",
-    "collect_value": 8,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/ammo.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
-    496.0,
-    370.0,
-    568.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Ammo 2",
-    "id": "066af709-c538-5bb8-b730-4bc1a0a34e7a",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "ammo",
-    "collect_value": 8,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/ammo.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
-    -560.0,
-    370.0,
-    -940.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Ammo 3",
-    "id": "a150f2b6-39dc-5d62-bc82-1422d0436b10",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "ammo",
-    "collect_value": 8,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/ammo.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
-    1096.0,
-    370.0,
-    -160.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Ammo 4",
-    "id": "1ab4dd0d-f0e4-5d8c-9856-e25ee2b131b1",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -214427,7 +214111,244 @@
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Ammo 5",
+    "name": "Ammo 2",
+    "id": "066af709-c538-5bb8-b730-4bc1a0a34e7a",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": true,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "collect_type": "ammo",
+    "collect_value": 8,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/ammo.png",
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_collected": false,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1040.0,
+    50.0,
+    -60.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Rockets 2",
+    "id": "a150f2b6-39dc-5d62-bc82-1422d0436b10",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": true,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "collect_type": "rockets",
+    "collect_value": 3,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/rockets.png",
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_collected": false,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -500.0,
+    370.0,
+    -120.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Rockets 1",
+    "id": "1ab4dd0d-f0e4-5d8c-9856-e25ee2b131b1",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": true,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "collect_type": "rockets",
+    "collect_value": 3,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/rockets.png",
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_collected": false,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    620.0,
+    370.0,
+    -1060.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Ammo 3",
     "id": "fdf978ff-2400-52c1-a0c1-cb0d4e758391",
     "io_enabled": true,
     "collect_enabled": true,
@@ -214500,93 +214421,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    -240.0,
+    -520.0,
     50.0,
-    -420.0
+    620.0
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Rockets 1",
+    "name": "Ammo 4",
     "id": "a7be349a-01bc-5d0c-9a38-62e912c8c54d",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "ammo",
-    "collect_value": 8,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/ammo.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
-    80.0,
-    50.0,
-    -560.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Rockets 2",
-    "id": "97e4c9b6-f5c7-5c5a-bd48-84147d2de309",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",

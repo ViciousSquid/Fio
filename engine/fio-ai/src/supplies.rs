@@ -64,6 +64,17 @@ pub const DEFAULT_AMMO: i64 = 20;
 /// The property, and the item's name.
 pub const AMMO: &str = "ammo";
 
+/// The item's name of what a rocket launcher shoots, which is counted in the
+/// inventory, as the launcher itself is.
+pub const ROCKETS: &str = "rockets";
+/// The launcher, and what it comes loaded with.
+pub const LAUNCHER: &str = "gun3";
+pub const LOADED_ROCKETS: i64 = 10;
+/// A monster that counts its shots takes rockets up to this many.
+pub const MOST_ROCKETS: i64 = 20;
+/// Of so few it looks for more.
+const LOW_ROCKETS: i64 = 3;
+
 pub fn health(p: &Map) -> i64 {
     p.get("health").map_or(Some(100), py_int).unwrap_or(100)
 }
@@ -181,6 +192,7 @@ impl Stock {
             health: f.takes_health && f.health < full.0,
             ammo: ammo && f.ammo < full.1,
             full,
+            rockets: ammo && f.carries && self.carried().count(ROCKETS) < MOST_ROCKETS,
             weapons: f.armed().then(|| self.carried()),
             keys: (f.takes_keys && f.carries).then(|| self.carried()),
         }
@@ -192,6 +204,7 @@ impl Stock {
 pub struct Want<'a> {
     pub health: bool,
     pub ammo: bool,
+    pub rockets: bool,
     /// The health and ammo it began with, if it takes either.
     pub full: (i64, i64),
     /// What it has, if it takes the weapons (the keys) it has not got.
@@ -201,7 +214,7 @@ pub struct Want<'a> {
 
 impl Want<'_> {
     pub fn any(&self) -> bool {
-        self.health || self.ammo || self.weapons.is_some() || self.keys.is_some()
+        self.health || self.ammo || self.rockets || self.weapons.is_some() || self.keys.is_some()
     }
 }
 
@@ -227,14 +240,17 @@ fn sought<'a>(cx: &Cx, monster: Handle, stock: &'a Stock) -> (Want<'a>, Want<'a>
     // (Keys it only takes in passing, and weapons if it has none.)
     let unarmed = f.armed() && cx.host.weapon_shot(stock, 0.0).is_none();
     let all = stock.needs(|| cx.host.began_with(monster, (f.health, f.ammo)));
+    let carried = stock.carried();
     let needed = Want {
         keys: None,
+        rockets: all.rockets && f.armed() && carried.count(LAUNCHER) > 0,
         weapons: all.weapons.filter(|_| unarmed),
         ..all
     };
     let want = Want {
         health: needed.health && f.health as f64 <= all.full.0 as f64 * LOW_HEALTH,
         ammo: needed.ammo && f.ammo as f64 <= all.full.1 as f64 * LOW_AMMO,
+        rockets: needed.rockets && carried.count(ROCKETS) <= LOW_ROCKETS,
         ..needed
     };
     (needed, want)
@@ -268,6 +284,20 @@ impl MonsterAi {
         };
         // (A flyer that uses weapons always has its mouth.)
         f.dry() && !(f.armed() && (f.flying || has_shot()))
+    }
+
+    /// So many rockets gone, of one that counts its shots.
+    pub(crate) fn spend_rockets(&mut self, cx: &mut Cx, monster: Handle, cost: i64) {
+        if !self.fact(cx.world, monster).limited || cost <= 0 {
+            return;
+        }
+        let Some(row) = cx.world.things.row(monster) else {
+            return;
+        };
+        let p = &cx.world.things.props[row];
+        let left = inventory::count(p, ROCKETS) - cost;
+        let (key, value) = inventory::with(p, ROCKETS, left);
+        cx.world.set_thing_property(monster, key, value);
     }
 
     /// One shot gone, which cost `cost`.

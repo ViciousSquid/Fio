@@ -76,7 +76,7 @@ impl App {
         if rest.is_empty() {
             return self.log("Error", "Usage: give <monster or !player> <health, ammo, armour, key <name> or an item> [amount]");
         }
-        let by_amount = |what: &str| matches!(what, "health" | "ammo" | "armour" | "armor");
+        let by_amount = |what: &str| matches!(what, "health" | "ammo" | "rockets" | "armour" | "armor");
         let (word, n) = amount_of(rest, 1);
         let lower = word.to_lowercase();
         let stock = by_amount(&lower);
@@ -257,7 +257,7 @@ impl App {
         if lower == "health" {
             return self.log("Error", "take: 'hurt' takes health");
         }
-        let stock = matches!(&*lower, "ammo" | "armour" | "armor" | "all");
+        let stock = matches!(&*lower, "ammo" | "rockets" | "armour" | "armor" | "all");
         let what = if stock { &*lower } else { word };
         let n = if stock && word == rest { Some(25) } else { n };
         if n.is_some_and(|n| n <= 0) {

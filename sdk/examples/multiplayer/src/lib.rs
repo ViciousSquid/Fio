@@ -272,6 +272,17 @@ struct Lies {
 }
 
 impl Fighter {
+    /// What it has for a rocket launcher, which is in its inventory.
+    fn rockets(&self, fio: &Fio) -> f32 {
+        if self.arms & brain::ROCKETS == 0 {
+            return 0.0;
+        }
+        let has = fio.property(self.who, "inventory").unwrap_or_default();
+        let has = lessons::carried(&has);
+        // (A map may give it the launcher and not say: it is loaded.)
+        has.get("rockets").map_or(10.0, |n| *n as f32)
+    }
+
     fn here(&self) -> bool {
         !self.out && self.away.is_none()
     }
@@ -512,6 +523,7 @@ impl Multiplayer {
                 _ if says("collect_enabled") != "true" => return None,
                 "health" => Kind::Health,
                 "ammo" => Kind::Ammo,
+                "rockets" => Kind::Reload,
                 "event" if says("name").starts_with("Haste") => Kind::Haste,
                 "item" if says("collect_item") == "gun3" => Kind::Rockets,
                 "item" => Kind::Shotgun,
@@ -1988,6 +2000,7 @@ impl Multiplayer {
                 at: at32(f.at),
                 health: fio.number(f.who, "health").unwrap_or(0.0) as f32,
                 ammo: fio.number(f.who, "ammo").unwrap_or(0.0) as f32,
+                rockets: f.rockets(fio),
                 enemy: nearest.map_or(f32::MAX, |s| s.2),
                 trail: trail.map_or(f32::MAX, |t| apart(t.1.at, f.floor())),
                 grudge: whom.map_or(0.0, ill),
@@ -2082,7 +2095,9 @@ impl Multiplayer {
                 }
             };
             f.arms = got("gun2", brain::SHOTGUN) | got("gun3", brain::ROCKETS);
-            has.retain(|k, n| *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo"));
+            has.retain(|k, n| {
+                *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo" | "rockets")
+            });
             f.mind.knows = has;
         }
     }

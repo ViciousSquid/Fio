@@ -61,7 +61,7 @@ has all five arenas, whichever it is made from.
   is back after its **Respawn time**, 60 seconds here, and its place counts them.
 * `skill` is `easy`, `normal` or `hard`, `mixed` says whether half of the bots fly in the modes on foot.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
-  a weapon they lack, health when hurt, and ammo when it runs low and what they have needs it.
+  a weapon they lack, health when hurt, and shells or rockets when those run low and they have the weapon for them.
 * In the flying modes everybody has only their mouth to begin with, whose slow ball never runs out, and picks up weapons as ever. A
   flag that a flyer drops falls to the floor.
 * Two players at one computer are foes in Deathmatch, and may choose a side together in the other two.

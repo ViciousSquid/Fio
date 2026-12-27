@@ -246,16 +246,23 @@ fn spawn_adds_named_entities_one_step_each() {
         props(&a, "Prop_key_4").get("sprite_path"),
         Some(&Value::Str("assets/sprites/bluekey.png".into()))
     );
+    run(&mut a, "spawn prop rockets");
+    let rockets = props(&a, "Prop_rockets_5");
+    assert_eq!(rockets.get("collect_value"), Some(&Value::Int(3)));
+    assert_eq!(
+        rockets.get("sprite_path"),
+        Some(&Value::Str("assets/sprites/rockets.png".into()))
+    );
     assert_eq!(
         run(&mut a, "spawn prop"),
-        ["[Error] Usage: spawn prop <health|ammo|gun1|gun2|gun3|custom1|custom2|key> [value]"]
+        ["[Error] Usage: spawn prop <health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]"]
     );
     assert_eq!(
         run(&mut a, "spawn worldchanger"),
-        ["[Info] Spawned WorldChanger at [0, 40, 0] named 'WorldChanger_6'"]
+        ["[Info] Spawned WorldChanger at [0, 40, 0] named 'WorldChanger_7'"]
     );
     assert_eq!(
-        props(&a, "WorldChanger_6").get("target_map"),
+        props(&a, "WorldChanger_7").get("target_map"),
         Some(&Value::Str("Simple_Map_Test.json".into()))
     );
     assert_eq!(

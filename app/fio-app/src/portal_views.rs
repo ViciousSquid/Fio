@@ -26,6 +26,8 @@ pub const FADE_BAND: f64 = 0.25;
 /// `PORTAL_NEAR_STRADDLE`: an eye this close to the aperture's plane, inside
 /// it, sees the view over the whole screen.
 pub const NEAR_STRADDLE: f64 = 0.05;
+/// So near is on it: no more than the rounding of a step through it.
+const ON_THE_PLANE: f64 = 0.001;
 /// `_calculate_oblique_projection`'s nudge of the clip plane into the wall.
 pub const CLIP_NUDGE: f64 = 0.05;
 /// `entity_table.PORTAL_DIRECTION_*`.
@@ -472,13 +474,27 @@ pub fn clip_plane(row: &PortalRow) -> [f64; 4] {
     [n[0], n[1], n[2], -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2])]
 }
 
-/// Whether `eye` stands on aperture `row` (`straddle`, depth 1): within
-/// [`NEAR_STRADDLE`] of its plane, over the aperture.
-pub fn straddles(row: &PortalRow, eye: P3) -> bool {
+/// Whether `eye`, looking `forward`, is so near aperture `row` that what is
+/// behind it fills its view (`straddle`, depth 1): over the aperture, and
+/// through its plane by less than [`NEAR_STRADDLE`], or on it and looking in.
+/// One who looks away there has just come out: before them is the room
+/// (Python, and Fio before 2026-12-27, showed the other side then: what is
+/// behind the wall there, for one frame). Before the plane the aperture
+/// itself is drawn, however near, where the near plane does not cut it
+/// (`near_clip`: it does).
+pub fn straddles(row: &PortalRow, eye: P3, forward: P3, near_clip: bool) -> bool {
     let n = row.basis[2];
     let d =
         (eye[0] - row.pos[0]) * n[0] + (eye[1] - row.pos[1]) * n[1] + (eye[2] - row.pos[2]) * n[2];
-    d.abs() < NEAR_STRADDLE
+    let looks_in = forward[0] * n[0] + forward[1] * n[1] + forward[2] * n[2] < 0.0;
+    let before = if near_clip {
+        NEAR_STRADDLE
+    } else {
+        ON_THE_PLANE
+    };
+    let fills = d < -ON_THE_PLANE || (d < before && looks_in);
+    d > -NEAR_STRADDLE
+        && fills
         && row.contains([eye[0] - d * n[0], eye[1] - d * n[1], eye[2] - d * n[2]])
 }
 
@@ -605,6 +621,7 @@ pub fn plan(
     eye: P3,
     forward: P3,
     up: P3,
+    near_clip: bool,
     mut on_screen: impl FnMut(&[P3; 4]) -> bool,
 ) -> Vec<View> {
     let mut out = Vec::new();
@@ -617,7 +634,7 @@ pub fn plan(
         if fade <= 0.001 {
             continue;
         }
-        let straddle = straddles(&rows[a], eye);
+        let straddle = straddles(&rows[a], eye, forward, near_clip);
         if !straddle && !on_screen(&rows[a].corners()) {
             continue;
         }
@@ -701,7 +718,7 @@ mod tests {
             let r = &rows[0];
             let n = r.basis[2];
             let eye = std::array::from_fn(|k| r.pos[k] + n[k] * d);
-            let views = plan(&rows, eye, n.map(|v| -v), [0.0, 1.0, 0.0], |_| true);
+            let views = plan(&rows, eye, n.map(|v| -v), [0.0, 1.0, 0.0], false, |_| true);
             let v = views.iter().find(|v| v.aperture == 0).unwrap();
             assert_eq!(v.dazzles(), v.glare >= 1.0);
             v.glare
@@ -791,9 +808,22 @@ mod tests {
     fn straddle_needs_the_plane_and_the_aperture() {
         let rows = pair();
         let r = &rows[0];
-        assert!(straddles(r, [1072.0, 192.0, -800.02]));
-        assert!(!straddles(r, [1072.0, 192.0, -800.2]));
-        assert!(!straddles(r, [1272.0, 192.0, -800.0]));
+        let n = r.basis[2];
+        let (into, away) = (n.map(|v| -v), n);
+        let at = |d: f64| [1072.0 + d * n[0], 192.0, -800.0 + d * n[2]];
+        for near_clip in [false, true] {
+            let fills = |d, look| straddles(r, at(d), look, near_clip);
+            // Through it, whichever way one looks (backwards into it); on it
+            // only for who looks in: who came out of it has the room before
+            // them, to the rounding of the step.
+            assert!(fills(-0.02, into) && fills(-0.02, away));
+            assert!(fills(0.0, into) && fills(1e-9, into) && fills(-1e-9, into));
+            assert!(!fills(0.0, away) && !fills(1e-9, away) && !fills(-1e-9, away));
+            assert!(!fills(0.02, away) && !fills(0.2, into) && !fills(-0.2, into));
+            // Just before it the aperture is drawn, if it can be.
+            assert_eq!(fills(0.02, into), near_clip);
+            assert!(!straddles(r, [1272.0, 192.0, -800.0], into, near_clip));
+        }
     }
 
     #[test]

@@ -2077,8 +2077,8 @@ impl Sprites {
             let at = alert_icon_pos(table.pos(row), tall, table.rank(row), s.render_clock());
             play.push(SpriteInstance::billboard(at, ALERT_ICON_SIZE, t));
         }
-        // The picture over whoever has one, and coins going into whoever took
-        // them.
+        // The picture over whoever has one, and pickups going into whoever
+        // took them.
         let place = |slot: usize| s.body_seen(slot).map(|b| (b.pos, b.size[1]));
         let monsters = table.worn().map(|(row, _, above)| {
             let tall = f64::from(table.sprite_size(row)[1]);
@@ -2149,24 +2149,48 @@ impl Sprites {
             };
             let recipe = table.sprite_recipes().get(table.sprite_key(row) as usize);
             let path = recipe.and_then(|r| sprite_path(&r.first()?.1, &r.first()?.2));
-            let (Some(to), Some(coin), Some(t)) = (
-                to,
-                table.pickup(row).and_then(|p| p.coin),
-                path.and_then(|p| tex(&p)),
-            ) else {
+            // What it is as it lies there: a coin, a weapon's coin or tile, or
+            // a picture that only faces one.
+            let pickup = table.pickup(row);
+            let icon = pickup.and_then(|p| p.icon).map(usize::from);
+            let flat = icon.filter(|_| !self.look.neon);
+            let path = flat.map(|i| WEAPON_ICONS[i].1.to_string()).or(path);
+            let (Some(to), Some(t)) = (to, path.and_then(|p| tex(&p))) else {
                 continue;
             };
+            let coin = pickup.and_then(|p| p.coin);
+            let shape = match (coin, icon) {
+                (Some(_), _) => SPIN_ROUND,
+                (None, Some(_)) => self.look.shape(),
+                (None, None) => 0,
+            };
+            let edge = coin
+                .map(rgb)
+                .or(icon.map(|i| edge_colour(self.look.neon, i)));
+            // (As light or as dark as it lay there.)
+            let light = self.pickup_light.get(&(row as u32)).copied();
+            let light = light.filter(|_| pickup.is_some_and(|p| p.lit));
             let gone = (1.0 - taken.left / fio_sim::pickups::TAKES_IN).clamp(0.0, 1.0);
             let (at, way) = (table.pos(row), gone * gone * (3.0 - 2.0 * gone));
             let at: [f64; 3] = std::array::from_fn(|k| at[k] + (to[k] - at[k]) * way);
             let size = table
                 .sprite_size(row)
                 .map(|s| s * (1.0 - gone * gone) as f32);
-            // (Faster round and round.)
-            let turn = spin_angle(s.render_clock() + 1.5 * gone, 0.0);
+            // (Faster round and round. One that does not turn has no angle:
+            // the shader takes it for how far an Angel has gone.)
+            let turn = if shape == 0 {
+                0.0
+            } else {
+                spin_angle(
+                    s.drawn_pickup_clock() + 1.5 * gone,
+                    pickup.map_or(0.0, |p| p.phase),
+                )
+            };
+            let lit = f32::from(u8::from(light.is_some()));
             play.push(SpriteInstance {
-                spin: [f32::from(SPIN_ROUND), turn, spin_thickness(SPIN_ROUND), 0.0],
-                edge: rgb(coin),
+                spin: [f32::from(shape), turn, spin_thickness(shape), lit],
+                edge: edge.unwrap_or_default(),
+                light: light.unwrap_or_default(),
                 ..SpriteInstance::billboard(at.map(|v| v as f32), size, t)
             });
         }
