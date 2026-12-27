@@ -1,21 +1,26 @@
 1: m1.OnSeePlayer(); m2.OnSeePlayer()
 10: sound RPG.mp3 at 1.00; a shot at (-15.8 90.0 0.0); in hand: gun3, 9 left
-26: projectile_explosion_1.OnExplode(); m1.OnDamaged(!player); r2.OnExplode(); r2_explosion.OnExplode(); sound assets/sounds/explode.mp3 at 1.00; sound assets/sounds/explode.mp3 at 1.00; m1's health: 397.0
-    the player: (0.0 50.0 0.0) looking 5 0
-    m1 [2]: (-470.1 96.0 0.0)
-    m2 [3]: (-511.5 96.0 93.8)
-    projectile_explosion_1 [5]: (-269.2 42.0 0.0)
+26: projectile_explosion_1.OnExplode(); m1.OnDamaged(!player); m2.OnDamaged(!player); r2.OnExplode(); r2_explosion.OnExplode(); sound assets/sounds/explode.mp3 at 1.00; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound assets/sounds/explode.mp3 at 1.00; health: 94.9; m1's health: 352.0; m2's health: 371.0
+    the player: (4.4 50.0 0.0) looking 5 0
+    m1 [2]: (-481.1 96.0 0.0)
+    m2 [3]: (-517.3 96.0 95.8)
+    r1 [4]: (-526.6 29.0 -83.4)
+    projectile_explosion_1 [5]: (-269.2 0.0 0.0)
     r2_explosion [6]: (-300.0 0.0 0.0)
 80: projectile_explosion_1.OnExplodeFinished(); r2_explosion.OnExplodeFinished()
-89: m1.OnAttack(); m2.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of m1 at 0.60; sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of m2 at 0.60; health: 80.0
-90: sound RPG.mp3 at 1.00; a shot at (-15.8 90.0 0.0); in hand: gun3, 8 left
-110: m1.OnDamaged(!player); projectile_explosion_4.OnExplode(); m1.OnDamaged(!player); m2.OnDamaged(!player); sound assets/sounds/explode.mp3 at 1.00; m1's health: 247.0; m2's health: 323.0
-    m1 [2]: (-391.0 96.0 0.0)
-    m2 [3]: (-429.7 96.0 82.6)
-    projectile_explosion_4 [7]: (-332.5 42.0 0.0)
-164: projectile_explosion_4.OnExplodeFinished()
-179: m1.OnAttack(); m2.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of m1 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of m2 at 0.60; health: 60.0
-    m1 [2]: (-306.1 96.0 0.0)
-    m2 [3]: (-344.3 96.0 67.5)
+89: m1.OnAttack(); m2.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of m1 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of m2 at 0.60; health: 74.9
+90: sound RPG.mp3 at 1.00; a shot at (-11.4 90.0 0.0); in hand: gun3, 8 left
+111: m1.OnDamaged(!player); projectile_explosion_4.OnExplode(); m1.OnDamaged(!player); m2.OnDamaged(!player); sound assets/sounds/explode.mp3 at 1.00; m1's health: 202.0; m2's health: 282.0
+    m1 [2]: (-407.5 96.0 0.0)
+    m2 [3]: (-440.1 96.0 88.7)
+    r1 [4]: (-629.3 53.0 -121.9)
+    projectile_explosion_4 [7]: (-343.9 0.0 0.0)
+121: r1.OnExplode(); r1_explosion.OnExplode(); m1.OnDamaged(!player); m2.OnDamaged(!player); sound assets/sounds/explode.mp3 at 1.00; m1's health: 162.0; m2's health: 242.0
+165: projectile_explosion_4.OnExplodeFinished()
+175: r1_explosion.OnExplodeFinished()
+179: m1.OnAttack(); m2.OnAttack(); sound assets/sounds/pain02.mp3 at 1.00, 512 far; sound shoot.wav of m1 at 0.60; sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of m2 at 0.60; health: 54.9
+    m1 [2]: (-321.9 96.0 1.7)
+    m2 [3]: (-356.4 96.0 76.2)
     r2_explosion [5]: (-300.0 0.0 0.0)
-    projectile_explosion_4 [6]: (-332.5 42.0 0.0)
+    projectile_explosion_4 [6]: (-343.9 0.0 0.0)
+    r1_explosion [7]: (-594.6 18.1 -126.4)

@@ -2,14 +2,14 @@
 40: Drum.OnCarried(); hud: ""; held: Drum
 41: hud: "[RMB] Drop"
     the player: (0.0 50.0 50.6) looking 3 0
-    Drum [3]: (0.0 82.1 -26.5)
+    Drum [3]: (0.0 82.1 -28.1)
 108: In.OnTeleport(); In.OnPlayerEnter(); the player goes from In to Out; Drum goes from In to Out
 111: Drum goes from Out to In
     the player: (-858.4 50.0 -300.0) looking -2 0
-    Drum [3]: (6.4 84.0 176.1)
-143: Drum.OnDropped(); hud: ""; held: nothing
+    Drum [3]: (6.3 84.0 174.2)
+144: Drum.OnDropped(); hud: ""; held: nothing
     the player: (-736.5 50.0 -300.0) looking -2 0
-    Drum [3]: (-202.2 4.8 89.5)
+    Drum [3]: (-202.5 4.8 88.2)
 204: Drum.OnRest()
     the player: (-816.6 50.0 -301.5) looking -2 0
-    Drum [3]: (-202.2 0.0 89.7)
+    Drum [3]: (-202.5 0.0 88.4)

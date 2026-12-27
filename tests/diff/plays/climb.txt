@@ -1,13 +1,13 @@
 24: Side.OnRest()
 26: Crate.OnRest()
-    the player: (-31.0 82.6 -37.7) looking 0 0
+    the player: (-33.6 85.0 -41.0) looking 0 0
     Crate [1]: (0.0 0.0 0.0)
-    Side [2]: (0.0 22.8 260.0)
-    the player: (-45.7 50.0 160.3) looking 0 0
-    the player: (-45.8 50.0 82.5) looking 0 0
-    the player: (-45.8 61.8 231.9) looking 0 0
-    Side [2]: (0.0 22.3 300.6)
-    the player: (-45.8 59.8 315.7) looking 0 0
-    Side [2]: (0.0 22.3 388.8)
-    the player: (-45.8 50.0 358.6) looking 0 0
-    Side [2]: (0.0 22.3 460.0)
+    Side [2]: (0.0 24.5 260.0)
+    the player: (-47.1 50.0 157.6) looking 0 0
+    the player: (-47.2 50.0 79.8) looking 0 0
+    the player: (-47.2 50.0 226.8) looking 0 0
+    Side [2]: (0.0 24.0 300.5)
+    the player: (-47.2 50.0 319.5) looking 0 0
+    Side [2]: (0.0 24.0 389.5)
+    the player: (-47.2 50.0 363.0) looking 0 0
+    Side [2]: (0.0 24.0 486.5)

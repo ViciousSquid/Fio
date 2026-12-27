@@ -3,20 +3,20 @@
 26: hud: "[RMB] Drop"
 44: Dropped.OnRest()
     the player: (0.0 50.0 -230.5) looking 0 0
-    Thrown [1]: (0.0 84.0 -159.1)
+    Thrown [1]: (0.0 84.0 -157.4)
     Dropped [2]: (90.0 60.0 -200.0)
 91: Thrown.OnDropped(); held: nothing
 92: hud: ""
     the player: (0.0 50.0 -286.4) looking 0 0
-    Thrown [1]: (0.0 34.7 89.2)
+    Thrown [1]: (0.0 33.4 88.5)
 153: Dropped.OnCarried(); held: Dropped
     the player: (77.4 50.0 -286.4) looking 0 0
-    Thrown [1]: (0.0 22.3 325.7)
-    Dropped [2]: (77.5 83.9 -208.5)
+    Thrown [1]: (0.0 24.0 311.9)
+    Dropped [2]: (77.5 83.9 -206.8)
 191: Dropped.OnDropped(); held: nothing
 194: Thrown.OnRest()
 216: Dropped.OnCarried(); held: Dropped
-    Thrown [1]: (0.0 22.8 325.7)
-    Dropped [2]: (77.4 83.8 -208.6)
+    Thrown [1]: (0.0 24.5 312.0)
+    Dropped [2]: (77.4 83.8 -206.9)
 241: Dropped.OnDropped(); held: nothing
-    Dropped [2]: (77.4 17.3 -34.1)
+    Dropped [2]: (77.4 17.0 -33.5)
