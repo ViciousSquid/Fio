@@ -76,7 +76,7 @@ A scout:
 
 Fio shades the floors the scout did not get to in red, and lists them in **Suggestions** with the reason. Example: *Floor 2: no way up found*. Click one to go there. Mend it (a stair, a wider door, a wire for the lift) and send the scout again, or add nodes there yourself.
 
-Roofs and the tops of walls are in one line at the end: mostly nobody is to get there.
+Roofs and the tops of walls inside the map are in one line at the end: mostly nobody is to get there. Floors outside the map, for example the upper side of the roof over a closed room, are not listed. In a map without a roof Fio cannot tell, and lists them all.
 
 ### Maps without a mesh
 

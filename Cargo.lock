@@ -1021,6 +1021,7 @@ version = "0.1.0"
 dependencies = [
  "fio-format",
  "fio-geometry",
+ "fio-inside",
  "fio-json",
  "fio-math",
  "fio-physics",

@@ -10,6 +10,7 @@ use crate::movers::{Press, Service};
 use crate::ride::{reach, Line};
 use crate::turn::{self, Foot, Pull, Turned, UPS};
 use crate::{mix, Node, P3};
+use fio_math::DVec3;
 use fio_geometry::kinds::{self, PASS_MONSTERS};
 use fio_json::{Map, Value};
 use fio_physics::classify;
@@ -58,6 +59,17 @@ pub struct Furniture {
 }
 
 impl Solid {
+    /// It as a wall, for what is inside and what is not; none of what moves,
+    /// or is too thin two ways to part anything (a rail, a leg of a table).
+    pub fn wall(&self) -> Option<fio_inside::cells::Body> {
+        let mut size = [0, 1, 2].map(|k| self.hi[k] - self.lo[k]);
+        size.sort_by(f64::total_cmp);
+        if self.is_door || self.is_mover || size[1] < 48.0 {
+            return None;
+        }
+        fio_inside::cells::Body::of(&self.planes, DVec3::from_array(self.lo), DVec3::from_array(self.hi))
+    }
+
     fn block(&self) -> Block<'_> {
         Block {
             lo: self.lo,

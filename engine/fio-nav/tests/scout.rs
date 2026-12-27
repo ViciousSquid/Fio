@@ -248,6 +248,19 @@ fn it_tells_which_floors_it_did_not_reach() {
     assert!(!all.iter().any(|m| m.matters), "{:?}", all.iter().map(Missed::words).collect::<Vec<_>>());
 }
 
+/// The outer side of a roof is no floor of the map; one inside it still is,
+/// and with the roof gone nothing can be said to be outside.
+#[test]
+fn it_tells_of_no_floor_outside_the_map() {
+    let roof = brush("roof", [-816.0, 512.0, -816.0], [816.0, 528.0, 816.0], "");
+    let ledge = brush("ledge", [300.0, 200.0, 300.0], [700.0, 216.0, 700.0], "");
+    let (_, all, _) = not_reached(&yard(START, &[roof, ledge.clone()], &[]), "Walkers");
+    let heights = |all: &[Missed]| all.iter().map(|m| m.at[1]).collect::<Vec<_>>();
+    assert_eq!(heights(&all), [216.0]);
+    let (_, all, _) = not_reached(&yard(START, &[ledge], &[]), "Walkers");
+    assert!(heights(&all).contains(&512.0) && heights(&all).contains(&216.0), "{all:?}");
+}
+
 #[test]
 fn it_tells_of_a_ledge_with_something_on_it() {
     let ledge = [brush("ledge", [300.0, 0.0, 300.0], [800.0, 200.0, 800.0], "")];

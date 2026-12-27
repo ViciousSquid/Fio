@@ -3,15 +3,19 @@
 //!
 //! Every floor its body could stand on is looked at. Those where nothing is
 //! and that have nothing over them (the tops of walls, a roof) are told of
-//! apart: mostly nobody is to get there ([`Missed::matters`]).
+//! apart: mostly nobody is to get there ([`Missed::matters`]). Those out in
+//! the void (the outer side of a roof, a ledge behind a wall) are not told
+//! of at all: Autocaulk's flood says which they are ([`fio_inside`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
+use fio_inside::Inside;
+use fio_math::DVec3;
 use fio_world::{Kind, World};
 
 use crate::doc::{Mesh, Navigation};
 use crate::ride::reach;
-use crate::scene::Scene;
+use crate::scene::{Portal, Scene, Solid};
 use crate::suggest::{Fix, Kind as Told, Suggestion, Tone};
 use crate::turn::Foot;
 use crate::{body, distance, P3};
@@ -27,6 +31,8 @@ const VAST: f64 = 12_000.0;
 const STOREY: f64 = 96.0;
 /// A roof this much higher than a floor is still over it.
 const COVER: f64 = 1_024.0;
+/// From so many places the inside is found.
+const MOST_ASKED: usize = 2_000;
 /// So many are told of one by one.
 const MOST_TOLD: usize = 12;
 
@@ -74,9 +80,23 @@ fn round(s: Square) -> impl Iterator<Item = Square> {
     (-1..=1).flat_map(move |x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| (s.0 + x, s.1 + y, s.2 + z))))
 }
 
+/// Where the map is inside, told from where somebody was (`ground`: places on
+/// floors), the `things` in it and its portals. None: it has no roof or is a
+/// terrain's, and all of it counts.
+fn inside(scene: &Scene, ground: &[P3], things: &[P3]) -> Option<Inside> {
+    if scene.terrain().is_some() {
+        return None;
+    }
+    let walls: Vec<_> = scene.solids().iter().filter_map(Solid::wall).collect();
+    let some = ground.iter().step_by((ground.len() / MOST_ASKED).max(1));
+    let at: Vec<_> = some.map(|p| DVec3::new(p[0], p[1] + 24.0, p[2])).collect();
+    let before = |p: &Portal| DVec3::from_array(p.pos) + DVec3::from_array(p.normal) * 16.0;
+    let things = things.iter().map(|p| DVec3::from_array(*p)).chain(scene.portals.iter().map(before));
+    Inside::of(&walls, &at, &things.collect::<Vec<_>>())
+}
+
 /// Every place a body of `mesh` could be at on the floors of a map, one for
-/// each square: what a scout is held against. (Whoever knows better which
-/// places are inside the map, and which of them can be got to, gives those.)
+/// each square: what a scout is held against.
 pub fn places(scene: &Scene, mesh: &Mesh) -> Vec<P3> {
     let flies = mesh.flies();
     let (step, over) = if flies { (0.0, 1.0) } else { (mesh.step_up, 0.0) };
@@ -135,7 +155,13 @@ pub fn missed(things: &[P3], scene: &Scene, mesh: &Mesh, been: &[Foot]) -> Vec<M
     // ---- every floor there is ----
     let mut free: BTreeMap<Square, P3> = BTreeMap::new();
     let mut heights: BTreeMap<i64, usize> = BTreeMap::new();
-    for at in places(scene, &body) {
+    let mut all = places(scene, &body);
+    if all.iter().any(|p| !near(square(*p))) {
+        if let Some(map) = inside(scene, &ground, things) {
+            all.retain(|p| near(square(*p)) || !map.is_out(DVec3::new(p[0], p[1] + body.tall * 0.5, p[2])));
+        }
+    }
+    for at in all {
         *heights.entry((at[1] / 8.0).round() as i64).or_default() += 1;
         let q = square(at);
         if !near(q) {
