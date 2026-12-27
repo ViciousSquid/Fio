@@ -149,6 +149,9 @@ pub struct Prefs {
     /// `[Editor] navigation_guide` (Rust only): the Navigation tab opens on
     /// Start here while the map has no links.
     pub navigation_guide: bool,
+    /// `[Editor] scout_in_play` (Rust only): a map without navigation is
+    /// scouted while it is played (`nav_itself`).
+    pub scout_in_play: bool,
     pub editor_tooltips: bool,
     pub toolbar_tooltips: bool,
     /// `[Editor] cache_limit_mb`, in bytes.
@@ -187,6 +190,7 @@ impl Prefs {
             run_game_code: flag(text, "Settings", "run_game_code", true),
             texture_lock: flag(text, "Editor", "texture_lock", true),
             navigation_guide: flag(text, "Editor", "navigation_guide", true),
+            scout_in_play: flag(text, "Editor", "scout_in_play", true),
             editor_tooltips: flag(text, "Editor", "property_editor_tooltips", true),
             toolbar_tooltips: flag(text, "Editor", "toolbar_tooltips", true),
             cache_limit: (mb.clamp(32.0, 65536.0) as u64) << 20,

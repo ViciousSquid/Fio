@@ -98,9 +98,10 @@ impl Mind {
     }
 
     /// How much it wanders off the navigation's routes, in percent. Everybody
-    /// does; who is new to an arena, or has only just found a way, more.
+    /// does, mostly: the routes are for who is lost or stuck. Who is new to
+    /// an arena, or has only just found a way, does so all the time.
     pub fn strays(&self, arena: &str) -> u32 {
-        (30.0 + 40.0 * (1.0 - self.familiar(arena))) as u32
+        (60.0 + 40.0 * (1.0 - self.familiar(arena))) as u32
     }
 
     /// Whether a shot it fires now meets.
@@ -325,7 +326,7 @@ mod tests {
         assert!(b - a > (c - b) * 0.9 && c <= Skill::Hard.aim());
         assert!(master.aim(Skill::Easy) < hour.aim(Skill::Hard));
         // The best is a newcomer again in an arena it has never seen.
-        assert!(master.pace("b") == new.pace("b") && master.strays("b") == 70);
+        assert!(master.pace("b") == new.pace("b") && master.strays("b") == 100);
         assert!(master.reacts("b") > master.reacts("a"));
     }
 

@@ -8,8 +8,9 @@
 use fio_ai::nav::Switch;
 use fio_format::ids::{OsUuids, UuidSource};
 use fio_json::Value;
+use fio_nav::scouted::{self, Order, Places};
 use fio_nav::turn;
-use fio_nav::{Foot, Heat, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
+use fio_nav::{Foot, Heat, Kinds, LinkKind, Mesh, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
 use fio_physics::player::Ground;
 use fio_world::{Handle, World};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -68,11 +69,15 @@ impl Wires {
 pub(crate) struct NavPlay {
     /// As the map has it.
     doc: Option<Arc<Navigation>>,
+    /// Who there is to record for, when it has none.
+    kinds: Kinds,
+    /// What its movers do, as Play began.
+    services: Arc<BTreeMap<String, Arc<fio_nav::movers::Service>>>,
     recorder: Option<Recorder>,
     /// How many nodes and links there were when recording began.
     began: (usize, usize),
     /// The map for the recorder, read when it first needs it.
-    scene: Option<Box<Scene>>,
+    scene: Option<Arc<Scene>>,
     /// The portal the player stepped into this tick.
     portal: String,
     recorded: Option<Arc<Navigation>>,
@@ -80,7 +85,17 @@ pub(crate) struct NavPlay {
     /// The mesh and the node everyone was last at, for the heat.
     last_at: HashMap<Walker, (usize, u32)>,
     turn: u64,
+    /// The meshes it got while it went on: a save has them.
+    given: Vec<Mesh>,
+    /// The kinds of monster a mesh was looked for, for this play; when that
+    /// was, and what was in the world then.
+    asked: Option<Kinds>,
+    looked: Option<(u64, u64)>,
 }
+
+/// The ticks between two looks whether monsters have come of a kind that has
+/// no mesh.
+const LACK_EVERY: u64 = 60;
 
 /// What a session leaves the editor when it ends.
 #[derive(Clone, Debug, Default)]
@@ -109,25 +124,117 @@ pub(crate) fn foot_of(body: &fio_physics::player::Player) -> Foot {
 impl PlaySession {
     /// Give this session the map's navigation, before its first tick (and
     /// before a save is restored over it). It need not be saved.
-    pub fn set_navigation(&mut self, _world: &World, nav: Option<Arc<Navigation>>) {
+    pub fn set_navigation(&mut self, world: &World, nav: Option<Arc<Navigation>>) {
         self.gameplay.state.nav = nav.as_deref().filter(|n| !n.is_empty()).map(|n| Box::new(Wires::of(n)));
-        self.monsters.ai.set_navigation(nav.clone());
+        let lifts = nav.iter().flat_map(|n| &n.meshes).any(|m| m.links.iter().any(|l| l.kind == LinkKind::Mover));
+        self.nav.services = Arc::new(if lifts { fio_nav::movers::services(world) } else { Default::default() });
+        self.monsters.ai.set_navigation(nav.clone(), self.nav.services.clone());
         self.nav.doc = nav;
+        self.nav.kinds = Kinds::of(world);
         self.nav.last_at.clear();
         self.nav.turn = 0;
+    }
+
+    /// What this map lacks a mesh for, now that there are monsters of that
+    /// kind: for somebody to have made ([`Order::run`], on a thread of its
+    /// own) and to give to [`PlaySession::give_meshes`]. Each kind once in a
+    /// play. (A map without monsters is not looked at.)
+    pub fn nav_order(&mut self, world: &World) -> Option<Order> {
+        let now = (self.ticks, world.thing_epoch);
+        if self.nav.looked.is_some_and(|(tick, had)| had == now.1 || now.0 < tick + LACK_EVERY) {
+            return None;
+        }
+        self.nav.looked = Some(now);
+        let asked = self.nav.asked.unwrap_or(Kinds::NONE);
+        if asked == Kinds::BOTH || world.brushes.len() + world.things.len() > scouted::MOST_OBJECTS {
+            return None;
+        }
+        let here = Kinds::of_monsters(world);
+        let kinds = Kinds { walkers: here.walkers && !asked.walkers, flyers: here.flyers && !asked.flyers };
+        self.nav.asked = Some(Kinds { walkers: here.walkers || asked.walkers, flyers: here.flyers || asked.flyers });
+        let nav = self.nav.doc.clone();
+        // (One that was scouted may be of the map as it was.)
+        let old = |flies: bool| nav.iter().flat_map(|n| &n.meshes).any(|m| m.scouted && m.flies() == flies);
+        let lacks = scouted::lacking(nav.as_deref(), kinds, None);
+        let kinds = Kinds { walkers: lacks.walkers || kinds.walkers && old(false), flyers: lacks.flyers || kinds.flyers && old(true) };
+        if !kinds.any() {
+            return None;
+        }
+        let scene = self.nav_scene(world);
+        Some(Order { places: Places::of(world, &scene), scene, nav, kinds })
+    }
+
+    /// The map as navigation sees it, read once.
+    fn nav_scene(&mut self, world: &World) -> Arc<Scene> {
+        let terrain = self.terrain.clone().map(|t| t as Arc<dyn fio_physics::inputs::Terrain>);
+        let root = &self.root;
+        let scene = self.nav.scene.get_or_insert_with(|| {
+            let mut scene = Scene::of(world, terrain);
+            scene.furnish(crate::model_collision::furniture(world, &mut crate::assets::Assets::new(root)));
+            Arc::new(scene)
+        });
+        scene.clone()
+    }
+
+    /// Meshes for a play that goes on, between two ticks: from the next one on
+    /// monsters go by them; for all else it goes on as it would have. It is
+    /// one of the things the play is told, as a key that is pressed: to have
+    /// the same play elsewhere, give them at the same tick, or load a save,
+    /// which has them. The UUIDs of those that were taken: not one that is
+    /// somebody's own, or that is being recorded.
+    pub fn give_meshes(&mut self, world: &World, meshes: &[Mesh]) -> Vec<String> {
+        let recorded = self.nav.recorder.as_ref().filter(|r| !r.patrol).map(|r| r.mesh.clone());
+        let mut nav = self.nav.doc.as_deref().cloned().unwrap_or_else(|| Navigation::of(Kinds::NONE));
+        let mut taken = Vec::new();
+        let mut new = false;
+        for m in meshes.iter().filter(|m| !m.nodes.is_empty() && recorded.as_ref() != Some(&m.id)) {
+            if nav.mesh(&m.id) != Some(m) {
+                if !scouted::put(&mut nav, m.clone()) {
+                    continue;
+                }
+                new = true;
+                self.nav.given.retain(|g| g.id != m.id);
+                self.nav.given.extend(nav.mesh(&m.id).cloned());
+            }
+            taken.push(m.id.clone());
+        }
+        if !new {
+            return taken;
+        }
+        // What is recorded goes on in the same document.
+        let recorders = self.nav.recorder.iter_mut().filter(|r| !r.patrol).map(|r| &mut r.nav);
+        for doc in recorders.chain(&mut self.nav.recorded) {
+            let doc = Arc::make_mut(doc);
+            for m in taken.iter().filter_map(|id| nav.mesh(id)) {
+                scouted::put(doc, m.clone());
+            }
+        }
+        // As a save and a load would have it.
+        let saved = self.capture_navigation(world);
+        let had = self.monsters.ai.nav.as_mut().map(|n| (std::mem::take(&mut n.stuck), std::mem::take(&mut n.told)));
+        self.set_navigation(world, Some(Arc::new(nav)));
+        self.restore_navigation(world, Some(&saved));
+        if let Some((n, (stuck, told))) = self.monsters.ai.nav.as_mut().zip(had) {
+            (n.stuck, n.told) = (stuck, told);
+        }
+        taken
     }
 
     /// Record the first player's walk into the mesh with that UUID or name;
     /// `None`: the first one for monsters that walk. Going on into another
     /// mesh keeps what was recorded.
     pub fn nav_record(&mut self, mesh: Option<&str>) -> Result<(), String> {
-        let nav = match (&self.nav.recorder, &self.nav.recorded, &self.nav.doc) {
+        let mut nav = match (&self.nav.recorder, &self.nav.recorded, &self.nav.doc) {
             (Some(r), ..) if !r.patrol => r.nav.clone(),
             (_, Some(n), _) | (_, None, Some(n)) => n.clone(),
-            _ => Arc::new(Navigation::default()),
+            _ => Arc::new(Navigation::of(self.nav.kinds)),
         };
+        // (A player walks.)
+        if nav.meshes.iter().all(Mesh::flies) {
+            Arc::make_mut(&mut nav).meshes.push(Mesh::for_kind(false));
+        }
         let found = match mesh.map(str::trim).filter(|m| !m.is_empty()) {
-            None => nav.meshes.iter().find(|m| m.used_by == Users::Human).or(nav.meshes.first()).ok_or("There is no mesh to record into")?,
+            None => nav.meshes.iter().find(|m| m.used_by == Users::Walking).or(nav.meshes.first()).ok_or("There is no mesh to record into")?,
             Some(name) => {
                 let named = || nav.meshes.iter().find(|m| m.name.to_lowercase() == name.to_lowercase());
                 nav.mesh(name).or_else(named).ok_or_else(|| {
@@ -153,7 +260,7 @@ impl PlaySession {
                 &default
             }
         };
-        let like = nav.meshes.iter().find(|m| m.used_by == Users::Human).unwrap_or(&nav.meshes[0]);
+        let like = nav.meshes.iter().find(|m| m.used_by == Users::Walking).unwrap_or(&nav.meshes[0]);
         let recorder = Recorder::of_patrol(like);
         self.finish_recording();
         self.nav.began = (0, 0);
@@ -365,9 +472,10 @@ impl PlaySession {
             portal,
             mover: mover.unwrap_or_default(),
         };
-        let terrain = self.terrain.clone().map(|t| t as Arc<dyn fio_physics::inputs::Terrain>);
-        let scene = self.nav.scene.get_or_insert_with(|| Box::new(Scene::of(world, terrain)));
-        recorder.step(&step, Some(scene), ids);
+        let scene = self.nav_scene(world);
+        if let Some(recorder) = &mut self.nav.recorder {
+            recorder.step(&step, Some(&scene), ids);
+        }
     }
 
     /// Before the monsters' tick: what wires asked of nodes and links.
@@ -392,6 +500,10 @@ impl PlaySession {
     /// What a save keeps of it; empty: nothing changed, and nobody goes by it.
     pub(crate) fn capture_navigation(&self, world: &World) -> fio_json::Map {
         let mut out = self.monsters.ai.save_navigation(world, self.nav.doc.as_deref());
+        if !self.nav.given.is_empty() {
+            let given = Navigation { meshes: self.nav.given.clone(), ignored: Vec::new() };
+            out.insert("given", given.to_value());
+        }
         let ways = self.monsters.ai.save_ways(world);
         if !ways.is_empty() {
             out.insert("following", Value::Object(ways));
@@ -410,7 +522,8 @@ impl PlaySession {
     /// Put a save's back. (One made before there was any has none.)
     pub(crate) fn restore_navigation(&mut self, world: &World, saved: Option<&fio_json::Map>) {
         let none = fio_json::Map::new();
-        self.monsters.ai.set_navigation(self.nav.doc.clone());
+        self.give_back(world, saved.and_then(|s| s.get("given")));
+        self.monsters.ai.set_navigation(self.nav.doc.clone(), self.nav.services.clone());
         if let Some(w) = self.gameplay.state.nav.as_mut() {
             w.asked.clear();
         }
@@ -425,6 +538,24 @@ impl PlaySession {
             if let Some(w) = self.gameplay.state.nav.as_mut() {
                 w.input(who, who, how);
             }
+        }
+    }
+
+    /// The meshes the play of a save got while it went on.
+    fn give_back(&mut self, world: &World, given: Option<&Value>) {
+        let Some(Ok(given)) = given.map(|g| Navigation::from_value(g, &mut 0)) else { return };
+        let mut nav = self.nav.doc.as_deref().cloned().unwrap_or_else(|| Navigation::of(Kinds::NONE));
+        let mut new = false;
+        for m in given.meshes {
+            if nav.mesh(&m.id) == Some(&m) || !scouted::put(&mut nav, m.clone()) {
+                continue;
+            }
+            new = true;
+            self.nav.given.retain(|g| g.id != m.id);
+            self.nav.given.push(m);
+        }
+        if new {
+            self.set_navigation(world, Some(Arc::new(nav)));
         }
     }
 

@@ -39,6 +39,8 @@ pub enum Kind {
     Mover,
     /// Monsters got stuck here.
     Stuck,
+    /// The last scout did not get to this floor ([`crate::missed`]).
+    Missed,
     /// A wall is in the way of links.
     Broken,
     /// A door needs a key.
@@ -713,8 +715,12 @@ fn movers(
     for s in scene
         .solids
         .iter()
-        .filter(|s| s.is_mover && s.line.stops.len() > 1)
+        .filter(|s| s.is_mover)
     {
+        let stops = s.stops();
+        if stops.len() < 2 {
+            continue;
+        }
         if mesh
             .links
             .iter()
@@ -727,12 +733,12 @@ fn movers(
             let there = mesh
                 .nodes
                 .iter()
-                .filter(|n| n.up == 0 && s.beside(stop, n.pos, reach, mesh.step_up));
+                .filter(|n| s.beside(stop, n.foot(), reach, mesh.step_up));
             there.min_by(|a, b| {
                 distance(a.pos, s.deck(stop)).total_cmp(&distance(b.pos, s.deck(stop)))
             })
         };
-        let at: Vec<&Node> = s.line.stops.iter().filter_map(|&p| beside(p)).collect();
+        let at: Vec<&Node> = stops.iter().filter_map(|&p| beside(p)).collect();
         let Some(&a) = at.first() else { continue };
         let Some(&b) = at
             .iter()
@@ -740,6 +746,10 @@ fn movers(
         else {
             continue;
         };
+        let link = new_link(&a.id, &b.id, LinkKind::Mover, &s.id);
+        if !scene.link_works(mesh, &link) {
+            continue;
+        }
         parts.join(row[a.id.as_str()], row[b.id.as_str()]);
         let name = if s.name.is_empty() { "It" } else { &s.name };
         out.push(Suggestion {
@@ -750,7 +760,7 @@ fn movers(
             object: s.id.clone(),
             line: Some((a.pos, b.pos)),
             nodes: vec![a.id.clone(), b.id.clone()],
-            fix: Fix::Link(new_link(&a.id, &b.id, LinkKind::Mover, &s.id)),
+            fix: Fix::Link(link),
             ..blank(
                 format!("mover:{}:{}", mesh.id, s.id),
                 Kind::Mover,
@@ -764,6 +774,7 @@ fn movers(
 fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) {
     // By what is in the way, in the order it is met.
     let mut groups: Vec<(String, P3, Vec<(String, Mend)>)> = Vec::new();
+    let mut uncalled = false;
     for l in mesh.links.iter().filter(|l| !scene.link_works(mesh, l)) {
         let Some((one, other)) = mesh.feet(l) else {
             continue;
@@ -771,7 +782,11 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
         let (a, b) = (one.at, other.at);
         let (what, at, mend) = match l.kind {
             LinkKind::Portal => ("portal".to_string(), mix(a, b, 0.5), Mend::Remove),
-            LinkKind::Mover => ("mover".to_string(), mix(a, b, 0.5), Mend::Remove),
+            LinkKind::Mover => {
+                let lift = scene.solid(&l.object).and_then(|s| s.service.as_ref());
+                uncalled |= lift.is_some_and(|s| !s.is_called());
+                ("mover".to_string(), mix(a, b, 0.5), Mend::Remove)
+            }
             _ => {
                 let way = scene.way(mesh, one, other);
                 let now = scene.read_link(mesh, l);
@@ -805,6 +820,11 @@ fn broken(mesh: &Mesh, scene: &Scene, blank: &Blank, out: &mut Vec<Suggestion>) 
             "portal" => (
                 format!("A portal that is gone breaks {n}."),
                 "The portal, or the one it led to, is not there, or is too small.",
+                "",
+            ),
+            "mover" if uncalled => (
+                format!("Nothing calls this lift: {n} by it will not work."),
+                "Give it a button that sends it to each floor, or have it start on.",
                 "",
             ),
             "mover" => (

@@ -8,12 +8,14 @@ use fio_editor::gizmo::Camera;
 use fio_app::view2d::View2D;
 use fio_editor::ViewKind;
 use fio_math::DVec3;
-use fio_nav::{turn, Foot, LinkKind, Tone, P3};
+use fio_nav::{turn, Foot, Kind, LinkKind, Tone, P3};
 
-use crate::nav_ui::{Drag, GRAVITY, Line, Net, Pick, Shape as Look, Tool, NOTE, OFFER, PORTAL, TROUBLE};
+use crate::nav_ui::{Drag, GRAVITY, Line, Net, On, Pick, Shape as Look, Tool, NOTE, OFFER, PORTAL, TROUBLE};
 use crate::sheet2d::{cut, head};
 use crate::App;
 
+/// How much is seen of nodes for other gravity than the one in front.
+const ASIDE: f32 = 0.14;
 const DARK: Color32 = Color32::from_rgb(0x0B, 0x0E, 0x13);
 /// Over a 2D view, so that navigation stands out.
 const DIM: Color32 = Color32::from_rgba_premultiplied(11, 14, 19, 140);
@@ -198,6 +200,26 @@ impl Sheet<'_> {
             points.push(first);
         }
         self.p.extend(Shape::dashed_line(&points, Stroke::new(1.5, c), 3.0, 3.0));
+    }
+
+    /// A ball round a place, as its outline.
+    fn bubble(&self, at: P3, r: f64, c: Color32, filled: bool) {
+        let Some(p) = self.space.at(at) else { return };
+        let off = |k: usize| {
+            let mut to = at;
+            to[k] += r;
+            self.space.at(to).map_or(0.0, |q| (q - p).length())
+        };
+        let r = off(0).max(off(1)).max(off(2));
+        // (One that is all round the view is no help.)
+        let view = self.space.rect();
+        if r < 4.0 || (self.space.is_3d() && r > view.width()) || !view.expand(r).contains(p) {
+            return;
+        }
+        if filled {
+            self.p.circle_filled(p, r, c.gamma_multiply(0.12));
+        }
+        self.p.circle_stroke(p, r, Stroke::new(1.0, c));
     }
 
     /// The head of the arrow of a one-way link, in its middle.
@@ -399,8 +421,12 @@ impl App {
             painter.rect_filled(space.rect(), 0.0, DIM);
         }
         self.nav_draw_gravity(&s);
+        self.nav_draw_missed(&s);
         let nav = &self.ui.nav;
+        let aside = |net: &Net, i: usize| nav.volumes && !net.flies && !nav.facing.has(net.dots[i].up);
         let plain = |net: &Net, i: usize| match space {
+            // (It is there with other gravity than is looked at now.)
+            _ if aside(net, i) => ASIDE,
             Space::Deep { .. } if nav.unseen.get(&net.dots[i].id).is_some_and(|u| u.0) => BEHIND,
             _ => 1.0,
         };
@@ -440,6 +466,11 @@ impl App {
             }
             for (i, d) in net.dots.iter().enumerate() {
                 let see = plain(net, i);
+                // The open air round it: a bubble.
+                if let Some((air, middle)) = d.air.filter(|_| mine) {
+                    let own = chosen(Pick::Dot(d.id.clone()));
+                    s.bubble(middle, air, faded(net.colour, if own { 0.9 } else { 0.3 } * see), own);
+                }
                 let fill = faded(net.colour, if d.on { 0.95 } else { 0.35 } * see);
                 if chosen(Pick::Dot(d.id.clone())) {
                     s.dot(d.foot(), net.shape, 1.4, Color32::WHITE, Stroke::new(2.0, net.colour));
@@ -656,6 +687,33 @@ impl App {
     }
 
     /// The place the suggestion is about.
+    /// The floors the last scout did not get to, hatched red: those of the
+    /// mesh that is edited; the one that is pointed at stands out.
+    fn nav_draw_missed(&self, s: &Sheet) {
+        let nav = &self.ui.nav;
+        let Some(On::Mesh(id)) = &nav.on else { return };
+        let Some((_, all)) = nav.missed.iter().find(|m| m.0 == *id) else { return };
+        let told = self.nav_told().filter(|t| t.kind == Kind::Missed).map(|t| t.at);
+        // (Only what the list has: there may be nodes by now.)
+        let listed = |m: &fio_nav::Missed| nav.advice.iter().any(|a| a.kind == Kind::Missed && a.at == m.at);
+        for m in all.iter().filter(|m| m.matters && listed(m)) {
+            let own = told == Some(m.at);
+            let c = faded(tone(Tone::Trouble), if own { 0.45 } else { 0.2 });
+            let g = fio_nav::missed::SQUARE * 0.5;
+            for q in &m.squares {
+                let y = q[1] + 1.0;
+                let corners = [[q[0] - g, y, q[2] - g], [q[0] + g, y, q[2] - g], [q[0] + g, y, q[2] + g], [q[0] - g, y, q[2] + g]];
+                let Some(points) = corners.iter().map(|p| s.space.at(*p)).collect::<Option<Vec<_>>>() else { continue };
+                let Some(rect) = Some(Rect::from_points(&points)).filter(|r| s.space.rect().intersects(*r)) else { continue };
+                if rect.width() < 1.0 || rect.height() < 1.0 {
+                    s.p.line_segment([rect.min, rect.max], Stroke::new(2.0, c));
+                } else {
+                    s.p.add(Shape::convex_polygon(points, c, Stroke::NONE));
+                }
+            }
+        }
+    }
+
     fn nav_draw_told(&self, s: &Sheet) {
         let Some(t) = self.nav_told() else { return };
         let c = tone(t.tone);

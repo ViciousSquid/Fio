@@ -160,7 +160,9 @@ impl App {
     pub(crate) fn memory_at_close(&mut self) {
         let Some(s) = self.session.as_mut() else { return };
         let said = s.take_game_memory();
-        if let Some(heat) = s.take_nav().heat {
+        let had = s.take_nav();
+        self.nav_stuck_in(had.stuck);
+        if let Some(heat) = had.heat {
             self.nav_warmed(heat);
         }
         self.memory_from_play(said);

@@ -232,16 +232,17 @@ The file stays small. It holds totals, not a list of what happened, so a thousan
 
 ## To make them good in an arena of your own
 
-1. Make a navigation mesh for **Humans** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+1. Make a navigation mesh for **Walkers** and tick **Heat map**. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
 2. Walk the routes you want them to use and record them, or let Fio suggest some. Bots use what you recorded.
 3. Put the pickups where somebody passes, and give each a name. One that no bot ever sees is never fetched.
 4. For the flags, add two LogicStates called `Red knows` and `Blue knows`.
 5. For what should be there in some matches only, such as a fence for the flags, add two LogicRelays called `Flags on` and `Flags off`. One of them is triggered as each match begins. Example: `Flags on` shows the fence, `Flags off` hides it.
 6. Play. The busy links turn yellow, then red.
 
-**For the flying modes** make a second mesh for **Flying** monsters, with nodes high and low. Over an arena that is open to the sky put a brush with the clip texture on every face, or they fly out over the walls.
+**Lifts** need nothing special: bots press the buttons as you do. **Gravity volumes** need nodes for each way they pull: a scout makes them.
+
+**For the flying modes** make a second mesh, for **Flyers**. A scout for it uses the height of the arena. Over an arena that is open to the sky put a brush with the clip texture on every face, or they fly out over the walls.
 
 ## What they cannot do yet
 
 - Keep the distance that suits their weapon. A Monster closes in on its enemy.
-- Find ways over a floor that a [gravity volume](https://github.com/ViciousSquid/Fio/wiki/Gravity-Volumes) turns over: navigation is not used there.

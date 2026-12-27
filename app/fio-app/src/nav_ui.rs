@@ -17,7 +17,9 @@ use egui::Color32;
 use fio_editor::paths::{Path, PathEdit, PathKind};
 use fio_editor::{Command, Outcome, ViewKind};
 use fio_format::ids::OsUuids;
-use fio_nav::{Foot, Fix, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
+use fio_nav::{Foot, Fix, Kinds, LinkKind, Navigation, Scene, StuckSpot, Suggestion, P3};
+use fio_sim::assets::Assets;
+use fio_sim::model_collision::furniture;
 use fio_world::journal::{Cursor, Drained, ALL, VISIBILITY};
 use fio_world::{Kind, ObjectRef};
 
@@ -73,6 +75,26 @@ pub(crate) enum Pick {
     Line(String),
 }
 
+/// Of a map with gravity volumes: the nodes of one way up at a time, or all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Facing {
+    All,
+    One(u8),
+}
+
+impl Default for Facing {
+    fn default() -> Facing {
+        Facing::One(0)
+    }
+}
+
+impl Facing {
+    /// Whether what stands `up` is in front.
+    pub fn has(self, up: u8) -> bool {
+        self == Facing::All || self == Facing::One(up)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Dot {
     pub id: String,
@@ -84,6 +106,8 @@ pub(crate) struct Dot {
     pub on: bool,
     /// A portal link starts or ends here.
     pub portal: bool,
+    /// How far the open air goes round it, and the middle of that.
+    pub air: Option<(f64, P3)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -245,7 +269,13 @@ pub(crate) struct NavUi {
     /// The gravity volumes shown as they are once turned, by UUID and which
     /// way up they have everybody then; and the scene with them so.
     pub gravity: Vec<(String, u8)>,
+    /// Which gravity the views have in front: nodes for another are faint.
+    pub facing: Facing,
+    /// What was chosen when that was looked at last.
+    faced: Option<Pick>,
     turned: Option<(Arc<Scene>, Vec<(String, u8)>, Arc<Scene>)>,
+    /// That scene's stamp (`fio_nav::scouted`).
+    stamp: Option<(Arc<Scene>, String)>,
     /// What could be better, and the one pointed at.
     pub advice: Vec<Suggestion>,
     pub at: usize,
@@ -263,6 +293,11 @@ pub(crate) struct NavUi {
     changed: Option<(Seen, f64)>,
     /// Where monsters got stuck in the last Play.
     pub stuck: Vec<StuckSpot>,
+    /// The same of every map that was played since Fio started: a game goes
+    /// from one to the next, and each is told of when it is opened here.
+    pub stuck_in: HashMap<PathBuf, Vec<StuckSpot>>,
+    /// What the last scout for a mesh, by its UUID, did not get to.
+    pub missed: Vec<(String, Arc<Vec<fio_nav::Missed>>)>,
     /// The heat of the maps that were played since Fio started, for a play
     /// that comes back to one ([`App::nav_place`]).
     pub heat: HashMap<PathBuf, Arc<Navigation>>,
@@ -273,6 +308,8 @@ pub(crate) struct NavUi {
     pub broken: Option<String>,
     /// The navigation as the map's file has it.
     pub filed: Option<Arc<Navigation>>,
+    /// Of maps that are played without navigation.
+    pub itself: crate::nav_itself::Itself,
     /// Record as soon as Play starts.
     pub record_next: Option<Record>,
     /// What Play is recording, as it is shown there.
@@ -343,6 +380,10 @@ pub(crate) fn mesh_net(m: &fio_nav::Mesh) -> Net {
             held: true,
             on: n.on,
             portal: false,
+            air: (m.flies() && n.air > 0.0).then(|| {
+                let [x, y, z] = n.pos;
+                (n.air + m.wide * 0.5, [x, y + m.tall * 0.5, z])
+            }),
         })
         .collect();
     let mut lines = Vec::with_capacity(m.links.len());
@@ -397,6 +438,7 @@ pub(crate) fn path_net(p: &Path) -> Net {
             held: true,
             on: true,
             portal: false,
+            air: None,
         })
         .collect();
     let line = |(a, b): (usize, usize)| Line {
@@ -425,17 +467,31 @@ pub(crate) fn path_net(p: &Path) -> Net {
 }
 
 impl App {
-    /// The map's navigation; the three meshes to start with, if it has none.
+    /// The map's navigation; if it has none, a mesh to start with for each
+    /// kind of monster there is in it.
     pub(crate) fn nav_doc(&self) -> Arc<Navigation> {
-        self.ed.navigation.clone().unwrap_or_default()
+        let new = || Arc::new(Navigation::of(Kinds::of(&self.ed.world)));
+        self.ed.navigation.clone().unwrap_or_else(new)
     }
 
     /// Change it as `f` says, as one undo step (edits of one `run` are one).
     /// Whether anything changed.
+    /// (A scouted mesh that is changed so is somebody's own.)
     pub(crate) fn nav_edit(
         &mut self,
         label: &str,
         run: u64,
+        f: impl FnOnce(&mut Navigation) -> bool,
+    ) -> bool {
+        self.nav_edit_by(label, run, true, f)
+    }
+
+    /// The same, `by_hand` or by a scout.
+    pub(crate) fn nav_edit_by(
+        &mut self,
+        label: &str,
+        run: u64,
+        by_hand: bool,
         f: impl FnOnce(&mut Navigation) -> bool,
     ) -> bool {
         if let Some(why) = &self.ui.nav.broken {
@@ -448,8 +504,14 @@ impl App {
         if !f(&mut doc) {
             return false;
         }
+        let own = if by_hand { fio_nav::scouted::own(&was, &mut doc) } else { Vec::new() };
+        if !own.is_empty() {
+            let line = format!("{} is an ordinary mesh from now on: it was changed by hand, and is not scouted anew any more", own.join(" and "));
+            self.ui.console.log("Navigation", line.as_str());
+            self.ui.status = line;
+        }
         // (While Play has the map it is not there to be asked.)
-        if !self.owner.away() && self.ui.nav.volumes {
+        if !self.owner.away() && (self.ui.nav.volumes || doc.meshes.iter().any(|m| m.flies())) {
             self.nav_scene().note_volumes(&was, &mut doc);
         }
         let c = Command::Navigation {
@@ -559,14 +621,19 @@ impl App {
             runs: old.runs,
             show: old.show.kept(),
             heat: old.heat,
+            itself: old.itself.elsewhere(),
+            stuck_in: old.stuck_in,
             ..Default::default()
         };
         let Some(path) = self.nav_map_key() else {
             return;
         };
+        self.ui.nav.stuck = self.ui.nav.stuck_in.get(&path).cloned().unwrap_or_default();
         match fio_nav::load(&self.root, &path) {
             Ok(nav) => {
-                let nav = nav.map(Arc::new);
+                // (An old file had a mesh for everybody, whoever there was.)
+                let kinds = Kinds::of(&self.ed.world);
+                let nav = nav.map(|n| Arc::new(n.without_unused(kinds)));
                 self.ui.nav.filed = nav.clone();
                 self.ed.navigation = nav;
             }
@@ -581,9 +648,12 @@ impl App {
 
     /// Its file does not hold it as it is: edited, or the file could not be
     /// written when the map was saved.
+    /// (Not a mesh that was only scouted: it can be made again.)
     pub(crate) fn nav_unsaved(&self) -> bool {
+        let own = |n: &Navigation| -> Vec<fio_nav::Mesh> { n.meshes.iter().filter(|m| !m.scouted && !m.nodes.is_empty()).cloned().collect() };
         let same = match (&self.ed.navigation, &self.ui.nav.filed) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b || a.meshes.iter().any(|m| m.scouted) && own(a) == own(b),
+            (Some(a), None) => a.meshes.iter().any(|m| m.scouted) && own(a).is_empty(),
             (a, b) => a.is_none() && b.is_none(),
         };
         !same && self.ui.nav.broken.is_none()
@@ -660,6 +730,7 @@ impl App {
             self.read_nets();
             self.ui.nav.seen = Some(seen);
         }
+        self.nav_face_picked();
         self.nav_scout_on(now, ctx);
         self.advise(seen, now, ctx);
     }
@@ -765,6 +836,20 @@ impl App {
         }
     }
 
+    /// A chosen node comes to the front with all that stand as it does.
+    fn nav_face_picked(&mut self) {
+        let nav = &mut self.ui.nav;
+        if nav.faced.as_ref() == nav.picked.first() {
+            return;
+        }
+        nav.faced = nav.picked.first().cloned();
+        if let (Some(Pick::Dot(id)), Facing::One(_)) = (&nav.faced, nav.facing) {
+            if let Some(up) = nav.net().and_then(|n| n.dot(id)).map(|d| d.up) {
+                nav.facing = Facing::One(up);
+            }
+        }
+    }
+
     /// Whether there are gravity volumes, and which of those shown turned
     /// still can be.
     fn nav_gravity_read(&mut self) {
@@ -786,12 +871,29 @@ impl App {
         if first != Some(up) {
             nav.gravity.push((volume.into(), up));
         }
+        if nav.facing != Facing::All {
+            nav.facing = Facing::One(up);
+        }
         (nav.route, nav.seen) = (None, None);
         nav.ends.clear();
         self.read_nets();
     }
 
     /// [`App::nav_scene`] with gravity as the views show it.
+    /// The map is not what it was when that mesh was scouted.
+    pub(crate) fn nav_map_since(&mut self, m: &fio_nav::Mesh) -> bool {
+        if m.stamp.is_empty() || self.owner.away() || self.playing() {
+            return false;
+        }
+        let scene = self.nav_scene();
+        let nav = &mut self.ui.nav;
+        if !matches!(&nav.stamp, Some((of, _)) if Arc::ptr_eq(of, &scene)) {
+            let stamp = fio_nav::scouted::stamp(&scene);
+            nav.stamp = Some((scene, stamp));
+        }
+        nav.stamp.as_ref().is_some_and(|(_, now)| *now != m.stamp)
+    }
+
     pub(crate) fn nav_scene_shown(&mut self) -> Arc<Scene> {
         let scene = self.nav_scene();
         let nav = &mut self.ui.nav;
@@ -825,7 +927,9 @@ impl App {
             .source()
             .filter(|_| !self.scene.terrain.hidden);
         let terrain = ground.map(|s| s.set.clone() as Arc<dyn fio_physics::Terrain>);
-        let s = Arc::new(Scene::of(&self.ed.world, terrain));
+        let mut s = Scene::of(&self.ed.world, terrain);
+        s.furnish(furniture(&self.ed.world, &mut Assets::new(&self.root)));
+        let s = Arc::new(s);
         self.ui.nav.scene = Some((key, s.clone()));
         s
     }
@@ -859,10 +963,17 @@ impl App {
                 let scene = self.nav_scene();
                 let chains = fio_nav::patrols(&self.ed.world);
                 let stuck = self.ui.nav.stuck.clone();
+                let missed = self.ui.nav.missed.clone();
                 let (say, hear) = std::sync::mpsc::channel();
                 let ctx = ctx.clone();
                 std::thread::spawn(move || {
-                    let _ = say.send(fio_nav::suggest(&doc, &scene, &chains, &stuck));
+                    // The floors nobody got to come first.
+                    let mut all: Vec<Suggestion> = missed.iter().flat_map(|(mesh, not)| fio_nav::missed::told(&doc, mesh, not)).collect();
+                    let roofs = all.iter().filter(|s| s.tone == fio_nav::Tone::Note).cloned().collect::<Vec<_>>();
+                    all.retain(|s| s.tone != fio_nav::Tone::Note);
+                    all.extend(fio_nav::suggest(&doc, &scene, &chains, &stuck));
+                    all.extend(roofs);
+                    let _ = say.send(all);
                     ctx.request_repaint();
                 });
                 self.ui.nav.work = Some(hear);

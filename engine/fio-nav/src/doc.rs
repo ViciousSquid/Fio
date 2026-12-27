@@ -1,5 +1,6 @@
 //! The navigation file as the editor holds it.
 
+use crate::kinds::Kinds;
 use crate::turn::{self, Foot};
 use crate::P3;
 use fio_format::ids::UuidSource;
@@ -23,18 +24,19 @@ pub const MOST_RIDES: usize = 1_000;
 /// mesh uses it whatever it is).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Users {
+    /// Those who walk. (A file says `human`.)
     #[default]
-    Human,
+    Walking,
     Flying,
     Anyone,
 }
 
 impl Users {
-    pub const ALL: [Users; 3] = [Users::Human, Users::Flying, Users::Anyone];
+    pub const ALL: [Users; 3] = [Users::Walking, Users::Flying, Users::Anyone];
 
     pub fn key(self) -> &'static str {
         match self {
-            Users::Human => "human",
+            Users::Walking => "human",
             Users::Flying => "flying",
             Users::Anyone => "anyone",
         }
@@ -42,8 +44,8 @@ impl Users {
 
     pub fn label(self) -> &'static str {
         match self {
-            Users::Human => "human monsters",
-            Users::Flying => "flying monsters",
+            Users::Walking => "walkers",
+            Users::Flying => "flyers",
             Users::Anyone => "any monster",
         }
     }
@@ -115,6 +117,9 @@ pub struct Node {
     pub up: u8,
     /// The UUID of the gravity volume it was put in; empty: none.
     pub volume: String,
+    /// Of those that fly: how far one may be from it any way, and still be in
+    /// the open air ([`crate::Scene::note_air`]).
+    pub air: f64,
 }
 
 impl Node {
@@ -155,6 +160,11 @@ pub struct Mesh {
     pub step_up: f64,
     /// Play keeps count of the ways gone over it ([`crate::heat`]).
     pub learns: bool,
+    /// A scout made it, and nobody has touched it: it is made anew when the
+    /// map has changed ([`crate::scouted`]).
+    pub scouted: bool,
+    /// The map's [`crate::scouted::stamp`] when a scout made it, or empty.
+    pub stamp: String,
     pub nodes: Vec<Node>,
     pub links: Vec<Link>,
 }
@@ -166,32 +176,40 @@ pub struct Navigation {
     pub ignored: Vec<String>,
 }
 
-/// The first mesh of a new file, and what it was called at first.
-const HUMANS: &str = "7c1e0a52-93bd-4f6e-a1d0-52b8c3f4e917";
-const HUMANS_ONCE: &str = "People";
+/// The meshes a new file has, and what the first was called before.
+const WALKERS: &str = "7c1e0a52-93bd-4f6e-a1d0-52b8c3f4e917";
+const FLYERS: &str = "b85e3c70-41d2-4a9f-8e67-d90f2b6a5c13";
+const WALKERS_ONCE: [&str; 2] = ["People", "Humans"];
+/// One for small creatures, which a new file had once: it is as good as any
+/// other where it is used.
+const SMALL: &str = "2f9b6d14-0c7a-4e85-9b3e-6a1d7f0c2e48";
 
-/// The three to start with. Their UUIDs are always the same, so that a map's
-/// two copies of a new file are the same file.
+/// One for those who walk and one for those who fly.
 impl Default for Navigation {
     fn default() -> Self {
-        let mesh = |id: &str, name: &str, colour, visible, used_by, wide, tall, step_up| Mesh {
-            id: id.into(),
-            visible,
-            used_by,
-            ..Mesh::new(id.into(), name, colour, wide, tall, step_up)
-        };
-        Navigation {
-            meshes: vec![
-                mesh(HUMANS, "Humans", [46, 163, 255], true, Users::Human, 64.0, 96.0, 18.0),
-                mesh("2f9b6d14-0c7a-4e85-9b3e-6a1d7f0c2e48", "Small creatures", [255, 92, 214], true, Users::Human, 32.0, 40.0, 18.0),
-                mesh("b85e3c70-41d2-4a9f-8e67-d90f2b6a5c13", "Flyers", [155, 230, 60], false, Users::Flying, 80.0, 80.0, 0.0),
-            ],
-            ignored: Vec::new(),
-        }
+        Navigation::of(Kinds::BOTH)
     }
 }
 
 impl Navigation {
+    /// What a map with these `kinds` of monster starts with: a mesh for each.
+    pub fn of(kinds: Kinds) -> Navigation {
+        let meshes = [false, true].into_iter().filter(|flies| kinds.has(*flies)).map(Mesh::for_kind);
+        Navigation { meshes: meshes.collect(), ignored: Vec::new() }
+    }
+
+    /// The same without the meshes a new file once had for everybody, where
+    /// they are empty and nobody of their kind is there to use them.
+    pub fn without_unused(mut self, kinds: Kinds) -> Navigation {
+        let has = |id: &str| match id {
+            WALKERS => kinds.walkers,
+            FLYERS => kinds.flyers,
+            _ => id != SMALL,
+        };
+        self.meshes.retain(|m| !m.nodes.is_empty() || has(&m.id));
+        self
+    }
+
     /// No mesh has a node.
     pub fn is_empty(&self) -> bool {
         self.meshes.iter().all(|m| m.nodes.is_empty())
@@ -227,8 +245,18 @@ impl Navigation {
 }
 
 impl Mesh {
+    /// The mesh a new file has for those who walk, or for those who fly. Its
+    /// UUID is always the same, so that a map's two copies of a new file are
+    /// the same file.
+    pub fn for_kind(flies: bool) -> Mesh {
+        match flies {
+            false => Mesh::new(WALKERS.into(), "Walkers", [46, 163, 255], 64.0, 96.0, 18.0),
+            true => Mesh { used_by: Users::Flying, ..Mesh::new(FLYERS.into(), "Flyers", [155, 230, 60], 80.0, 80.0, 0.0) },
+        }
+    }
+
     pub fn new(id: String, name: &str, colour: [u8; 3], wide: f64, tall: f64, step_up: f64) -> Mesh {
-        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Human, wide, tall, step_up, learns: false, nodes: Vec::new(), links: Vec::new() }
+        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Walking, wide, tall, step_up, learns: false, scouted: false, stamp: String::new(), nodes: Vec::new(), links: Vec::new() }
     }
 
     /// Its body flies: its links are straight lines in the air.
@@ -274,7 +302,7 @@ impl Mesh {
     pub fn add_node(&mut self, foot: impl Into<Foot>, ids: &mut dyn UuidSource) -> String {
         let id = ids.uuid4();
         let Foot { at: pos, up } = foot.into();
-        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true, up, volume: String::new() });
+        self.nodes.push(Node { id: id.clone(), name: String::new(), pos, on: true, up, volume: String::new(), air: 0.0 });
         id
     }
 
@@ -385,6 +413,8 @@ impl Navigation {
             put(&mut m, "tall", mesh.tall);
             put(&mut m, "step_up", mesh.step_up);
             put_flag(&mut m, "learns", mesh.learns);
+            put_flag(&mut m, "scouted", mesh.scouted);
+            put_text(&mut m, "stamp", &mesh.stamp);
             let nodes = mesh.nodes.iter().map(|n| {
                 let mut o = Map::new();
                 put(&mut o, "id", n.id.as_str());
@@ -395,6 +425,9 @@ impl Navigation {
                     put(&mut o, "gravity", turn::gravity_name(n.up));
                 }
                 put_text(&mut o, "volume", &n.volume);
+                if n.air > 0.0 {
+                    put(&mut o, "air", n.air);
+                }
                 Value::Object(o)
             });
             put(&mut m, "nodes", nodes.collect::<Vec<_>>());
@@ -454,17 +487,19 @@ impl Navigation {
             };
             let colour = row.get("colour").and_then(Value::as_vec3).map_or([46, 163, 255], |c| c.map(|v| v.clamp(0.0, 255.0) as u8));
             let mut name = text(row, "name");
-            if id == HUMANS && name == HUMANS_ONCE {
-                name = "Humans".into();
+            if id == WALKERS && WALKERS_ONCE.contains(&name.as_str()) {
+                name = "Walkers".into();
             }
             let mut mesh = Mesh::new(id, &name, colour, number(row, "wide", 64.0, 1.0), number(row, "tall", 96.0, 1.0), number(row, "step_up", 18.0, 0.0));
             mesh.visible = row.get("visible").is_none_or(Value::truthy);
             mesh.used_by = Users::from_key(&text(row, "used_by")).unwrap_or_default();
             mesh.learns = flag(row, "learns");
+            mesh.scouted = flag(row, "scouted");
+            mesh.stamp = text(row, "stamp").chars().filter(char::is_ascii_hexdigit).take(16).collect();
             for n in list(row, "nodes") {
                 let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {
-                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off"), up: turn::up_named(&text(&n, "gravity")).unwrap_or(0), volume: fio_format::ids::official(&text(&n, "volume")).unwrap_or_default() }),
+                    Some((pos, id)) => mesh.nodes.push(Node { id, name: text(&n, "name"), pos, on: !flag(&n, "off"), up: turn::up_named(&text(&n, "gravity")).unwrap_or(0), volume: fio_format::ids::official(&text(&n, "volume")).unwrap_or_default(), air: n.get("air").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, crate::scene::MOST_AIR) }),
                     None => *left_out += 1,
                 }
             }

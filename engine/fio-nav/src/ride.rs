@@ -90,6 +90,11 @@ impl Line {
         found
     }
 
+    /// The same as one sees it who stands `up`.
+    pub fn turned(&self, up: u8) -> Line {
+        Line { stops: self.stops.iter().map(|p| crate::turn::local(up, *p)).collect(), ..self.clone() }
+    }
+
     /// The seconds until it is where it was again.
     pub fn round(&self) -> f64 {
         self.secs[self.back_to.unwrap_or(0)..].iter().sum()

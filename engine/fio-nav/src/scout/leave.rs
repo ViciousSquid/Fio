@@ -33,6 +33,10 @@ struct Net {
     ways: Vec<Vec<(u32, f64)>>,
     /// Between which, and how it was found.
     links: Vec<(u32, u32, How)>,
+    /// Which are linked.
+    known: HashSet<(u32, u32)>,
+    /// The first post of a spot.
+    of: HashMap<u32, u32>,
 }
 
 fn square(p: P3) -> (i64, i64, i64) {
@@ -44,6 +48,7 @@ impl Net {
     fn add(&mut self, p: Post) -> u32 {
         let i = self.posts.len() as u32;
         self.near.entry(square(p.foot.at)).or_default().push(i);
+        self.of.entry(p.spot).or_insert(i);
         self.posts.push(p);
         self.ways.push(Vec::new());
         i
@@ -67,9 +72,10 @@ impl Net {
     }
 
     fn link(&mut self, a: u32, b: u32, how: How) {
-        if a == b || self.links.iter().any(|l| (l.0, l.1) == (a, b) || (how == How::Walk && (l.0, l.1) == (b, a))) {
+        if a == b || self.known.contains(&(a, b)) || (how == How::Walk && self.known.contains(&(b, a))) {
             return;
         }
+        self.known.insert((a, b));
         self.links.push((a, b, how));
         let far = distance(self.posts[a as usize].foot.at, self.posts[b as usize].foot.at);
         self.ways[a as usize].push((b, far));
@@ -120,10 +126,13 @@ impl Ord for Far {
 }
 
 impl Scout<'_> {
-    /// How many spots there are between each and the nearest thing in the
-    /// way.
-    fn room(&self) -> Vec<u32> {
-        let whole = if self.body.flies() { 6 } else { 8 };
+    /// How far it is from each spot to the nearest thing in the way: over the
+    /// spots, for one that walks; in the open air, for one that flies.
+    fn room(&self) -> Vec<f64> {
+        if self.body.flies() {
+            return self.spots.iter().map(|s| self.scene.air(s.foot.at, &self.body)).collect();
+        }
+        let whole = 8;
         let mut room = vec![u32::MAX; self.spots.len()];
         let mut queue = VecDeque::new();
         for (i, s) in self.spots.iter().enumerate() {
@@ -140,7 +149,7 @@ impl Scout<'_> {
                 }
             }
         }
-        room
+        room.into_iter().map(|n| f64::from(n.min(1000)) * self.grid).collect()
     }
 
     /// Which post each spot belongs to: the nearest to walk to.
@@ -174,9 +183,9 @@ impl Scout<'_> {
     /// Put what it found into `mesh`: the one it was made for.
     pub fn leave(&self, mesh: &mut Mesh, ids: &mut dyn UuidSource) -> Left {
         let room = self.room();
-        let mut net = Net { posts: Vec::new(), near: HashMap::new(), ways: Vec::new(), links: Vec::new() };
+        let mut net = Net { posts: Vec::new(), near: HashMap::new(), ways: Vec::new(), links: Vec::new(), known: HashSet::new(), of: HashMap::new() };
         let post = |spot: u32, foot: Foot| {
-            let near = f64::from(room[spot as usize].min(1000)) * self.grid;
+            let near = room[spot as usize];
             Post { foot, spot, far: (near * 0.9).clamp(NEAR, FAR), room: near * 0.7, corner: false }
         };
         // ---- what the mesh has already ----
@@ -199,8 +208,8 @@ impl Scout<'_> {
             for &(to, how) in s.ways.iter().filter(|w| matches!(w.1, How::Ride(_) | How::Portal(_))) {
                 let end = |net: &mut Net, spot: u32| {
                     let foot = self.spots[spot as usize].foot;
-                    let same = net.posts.iter().position(|p| p.spot == spot);
-                    same.map_or_else(|| net.add(post(spot, foot)), |p| p as u32)
+                    let same = net.of.get(&spot).copied();
+                    same.unwrap_or_else(|| net.add(post(spot, foot)))
                 };
                 let (a, b) = (end(&mut net, i as u32), end(&mut net, to));
                 net.link(a, b, how);
@@ -208,7 +217,7 @@ impl Scout<'_> {
         }
         // ---- where there is most room, for all that is seen from there ----
         let mut order: Vec<u32> = (0..self.spots.len() as u32).collect();
-        order.sort_by_key(|&i| Reverse(room[i as usize]));
+        order.sort_by_key(|&i| Reverse(Far(room[i as usize])));
         for i in order {
             let foot = self.spots[i as usize].foot;
             let seen = net.round(foot.at, FAR).into_iter().any(|(far, p)| {
@@ -307,13 +316,14 @@ impl Scout<'_> {
             }
         }
         crate::suggest::tidy(mesh, self.scene, &made, ids);
+        self.scene.note_air(mesh, |n| made.contains(&n.id));
         left.nodes = mesh.nodes.len().saturating_sub(before.0);
         left.links = mesh.links.len().saturating_sub(before.1);
         left
     }
 
     /// Links from post `a` to `b` along `path`, as few as will do.
-    fn lay(&self, net: &mut Net, a: u32, b: u32, path: &[u32], down: bool, room: &[u32]) {
+    fn lay(&self, net: &mut Net, a: u32, b: u32, path: &[u32], down: bool, room: &[f64]) {
         let foot = |i: usize| self.spots[path[i] as usize].foot;
         let last = path.len() - 1;
         let fits = |a: Foot, b: Foot| {
@@ -342,7 +352,7 @@ impl Scout<'_> {
                 fits(from, n) && fits(n, next)
             });
             let to = had.unwrap_or_else(|| {
-                let far = f64::from(room[path[j] as usize]) * self.grid;
+                let far = room[path[j] as usize];
                 net.add(Post { foot: foot(j), spot: path[j], far: NEAR, room: far * 0.7, corner: true })
             });
             self.tie(net, at, to);
@@ -358,7 +368,7 @@ impl Scout<'_> {
     }
 
     /// Each corner a little out of it, where all its links still go.
-    fn more_room(&self, net: &mut Net, room: &[u32], old: usize) {
+    fn more_room(&self, net: &mut Net, room: &[f64], old: usize) {
         let mut of: Vec<Vec<usize>> = vec![Vec::new(); net.posts.len()];
         for (k, l) in net.links.iter().enumerate().skip(old) {
             of[l.0 as usize].push(k);
@@ -375,7 +385,7 @@ impl Scout<'_> {
             round.sort_unstable();
             round.dedup();
             round.retain(|&n| room[n as usize] > room[was as usize]);
-            round.sort_by_key(|&n| Reverse(room[n as usize]));
+            round.sort_by_key(|&n| Reverse(Far(room[n as usize])));
             // (Never on top of another.)
             let alone = |n: u32| net.round(self.spots[n as usize].foot.at, self.body.wide).iter().all(|o| o.1 as usize == i);
             let better = round.into_iter().filter(|&n| alone(n)).take(6).find(|&n| {

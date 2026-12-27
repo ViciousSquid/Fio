@@ -210,7 +210,9 @@ fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
     let mut w = Window::new("show");
     let ids = &mut fio_format::ids::OsUuids;
     assert!(w.app.nav_edit("Add nodes", 0, |n| {
-        for m in &mut n.meshes[..2] {
+        // (A map where nobody flies has none for those who do.)
+        n.meshes.push(fio_nav::Mesh::for_kind(true));
+        for m in &mut n.meshes {
             m.add_node([0.0; 3], ids);
         }
         true
@@ -240,7 +242,7 @@ fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
     a.toggle_play();
     assert_eq!(shown(a), first);
     // A word is as good as a key; one that is not there changes nothing.
-    a.cmd_nav_show("small creatures");
+    a.cmd_nav_show("flyers");
     assert!(shown(a).0 && shown(a).1 != first.1);
     let was = shown(a);
     a.cmd_nav_show("patrols");
@@ -423,7 +425,7 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
     let at = names.iter().position(|n| *n == "NavMesh").unwrap_or_else(|| panic!("{names:?}"));
     // (A heading's number is drawn before its name.)
-    assert_eq!(names[at - 1..], ["3", "NavMesh", "Humans", "Rats", "Flyers"]);
+    assert_eq!(names[at - 1..], ["2", "NavMesh", "Walkers", "Rats"]);
     let pos = rows[at + 2].1.center();
     let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     // A click chooses it, and nothing else then is.
@@ -445,7 +447,7 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     // A search is for them too.
     w.app.ui.filter = "RAT".into();
     let rows = frame(&mut w, vec![]);
-    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "Humans"), "{rows:?}");
+    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "Walkers"), "{rows:?}");
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -504,11 +506,63 @@ fn a_scout_makes_a_mesh_that_one_undo_takes_away() {
     w.app.nav_scout(true);
     w.app.nav_scout_stop();
     scouted(&mut w);
-    assert!(w.app.nav_doc().meshes[0].nodes.is_empty(), "nothing for people");
+    assert!(w.app.nav_doc().meshes[0].nodes.is_empty(), "nothing for the walkers");
     // Navigation shut meanwhile: it is given up.
     w.app.nav_scout(false);
     w.app.nav_map_changed();
     assert!(w.app.ui.nav.scout.is_none());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// A floor that the scout does not get to is told of, until it is.
+#[test]
+fn a_scout_tells_what_it_did_not_reach() {
+    let brush = |name: &str, pos: [f64; 3], size: [f64; 3]| format!(r#"{{"id": "{name}", "name": "{name}", "pos": {pos:?}, "size": {size:?}}}"#);
+    let brushes = [
+        brush("floor", [0.0, -16.0, 0.0], [1600.0, 32.0, 800.0]),
+        brush("upper", [400.0, 240.0, 0.0], [800.0, 32.0, 800.0]),
+        brush("roof", [400.0, 528.0, 0.0], [800.0, 32.0, 800.0]),
+    ];
+    let start = r#"{"type": "playerstart", "pos": [-500, 40, 0], "properties": {"type": "playerstart", "name": "start", "id": "t-start", "primary": true}}"#;
+    let mut w = Window::new("missed");
+    std::fs::write(w.dir.join("maps/way.json"), format!(r#"{{"version": 5, "brushes": [{}], "things": [{start}]}}"#, brushes.join(","))).unwrap();
+    w = w.restart();
+    w.app.open_navigation(true);
+    w.settle();
+    w.app.nav_scout(false);
+    scouted(&mut w);
+    assert!(w.app.ui.status.ends_with("1 floor was not reached: see Suggestions"), "{}", w.app.ui.status);
+    let told = |w: &mut Window| {
+        let begun = std::time::Instant::now();
+        while w.app.ui.nav.advice.is_empty() && begun.elapsed().as_secs() < 20 {
+            w.time += 1.0;
+            w.settle();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        w.app.ui.nav.advice.iter().filter(|a| a.kind == fio_nav::Kind::Missed && a.tone == fio_nav::Tone::Trouble).cloned().collect::<Vec<_>>()
+    };
+    let all = told(&mut w);
+    assert_eq!(all.len(), 1, "{:?}", w.app.ui.nav.advice);
+    assert_eq!(all[0].title, "Floor 2: no way up found (it is 256 higher).");
+    let has = w.app.nav_has();
+    assert!(has.missed == 1 && !has.advice().starts_with("Nothing to mend"), "{}", has.advice());
+    // It is of this map alone.
+    w.app.nav_map_changed();
+    assert!(w.app.ui.nav.missed.is_empty());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// Where monsters got stuck is told of when that map is open again.
+#[test]
+fn where_they_got_stuck_is_kept_for_each_map() {
+    let mut w = hall("stuck");
+    let spot = fio_nav::StuckSpot { mesh: String::new(), pos: [0.0; 3], times: 3 };
+    w.app.nav_from_play(fio_sim::nav::NavResult { stuck: vec![spot.clone()], ..Default::default() });
+    w.app.nav_map_changed();
+    assert_eq!(w.app.ui.nav.stuck, [spot]);
+    w.app.nav_from_play(Default::default());
+    w.app.nav_map_changed();
+    assert!(w.app.ui.nav.stuck.is_empty());
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -532,9 +586,155 @@ fn the_views_show_gravity_as_it_is_once_turned() {
     assert!(matches!(w.app.ui.nav.route, Some(Some(_))), "{}", w.app.ui.status);
     w.app.nav_gravity(VOLUME, 0);
     assert!(w.app.ui.nav.gravity.is_empty());
+    // One gravity in front at a time: that shown, or a chosen node's.
+    use crate::nav_ui::{Facing, Pick};
+    assert_eq!(w.app.ui.nav.facing, Facing::One(0));
+    let over = w.app.nav_doc().meshes[0].nodes[0].id.clone();
+    w.app.ui.nav.picked = vec![Pick::Dot(over)];
+    w.settle();
+    assert_eq!(w.app.ui.nav.facing, Facing::One(1));
+    assert!(!w.app.ui.nav.facing.has(0) && Facing::All.has(0));
+    // (Chosen by hand it stays, though the node is chosen still.)
+    w.app.ui.nav.facing = Facing::All;
+    w.settle();
+    assert_eq!(w.app.ui.nav.facing, Facing::All);
     // It is no longer wired: it cannot be shown turned.
     w.app.nav_gravity(VOLUME, 1);
     let has = w.app.nav_has();
     assert_eq!((has.volumes, has.turning), (1, 1));
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// A map with a monster in it and no navigation.
+fn unscouted(tag: &str) -> Window {
+    let w = Window::new(tag);
+    let brush = |name: &str, pos: [f64; 3], size: [f64; 3]| format!(r#"{{"id": "{name}", "name": "{name}", "pos": {pos:?}, "size": {size:?}}}"#);
+    let brushes = [brush("floor", [0.0, -16.0, 0.0], [1600.0, 32.0, 800.0]), brush("wall", [0.0, 128.0, -100.0], [32.0, 256.0, 600.0])];
+    let things = [
+        r#"{"type": "playerstart", "pos": [-500, 40, 0], "properties": {"type": "playerstart", "name": "start", "id": "t-start", "primary": true}}"#,
+        r#"{"type": "monster", "pos": [500, 48, 0], "properties": {"type": "monster", "name": "m", "id": "m", "monster_type": "human", "non_hostile": true}}"#,
+    ];
+    std::fs::write(w.dir.join("maps/way.json"), format!(r#"{{"version": 5, "brushes": [{}], "things": [{}]}}"#, brushes.join(","), things.join(","))).unwrap();
+    w.restart()
+}
+
+/// The meshes of the map once the scout that nobody sent is back.
+fn came(a: &mut App) -> Vec<fio_nav::Mesh> {
+    let begun = std::time::Instant::now();
+    while a.ui.nav.itself.is_out() && begun.elapsed().as_secs() < 60 {
+        a.nav_itself_see();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    a.ed.navigation.as_ref().map(|n| n.meshes.clone()).unwrap_or_default()
+}
+
+/// Play begins at once on a map without navigation, and the mesh is used and
+/// kept when it is there: scouted, no undo step, and nothing to save.
+#[test]
+fn play_scouts_a_map_that_has_no_mesh() {
+    use crate::nav_itself::When;
+    let mut w = unscouted("itself");
+    let a = &mut w.app;
+    // Not where a play is measured, nor when it is switched off.
+    a.toggle_play();
+    assert!(came(a).is_empty());
+    a.toggle_play();
+    a.ui.nav.itself.when = When::Beside;
+    a.ui.settings.save_scout_in_play(false).unwrap();
+    a.toggle_play();
+    assert!(came(a).is_empty());
+    a.toggle_play();
+    a.ui.settings.save_scout_in_play(true).unwrap();
+
+    let steps = a.ed.history.undo_len();
+    a.toggle_play();
+    assert!(a.playing() && a.ui.nav.itself.is_out());
+    a.cmd_nav_show("walkers");
+    assert!(!a.ui.nav.show.on, "it is not there yet");
+    let meshes = came(a);
+    assert_eq!(meshes.len(), 1, "one for walkers: nobody flies");
+    assert!(meshes[0].scouted && !meshes[0].nodes.is_empty());
+    let kept = a.session.as_mut().unwrap().capture_save(&a.ed.world, "maps/way.json", "now");
+    assert!(fio_json::dumps_compact(&fio_json::Value::from(kept)).contains(&meshes[0].nodes[0].id), "a save has it");
+    assert!(!a.nav_unsaved() && a.ed.history.undo_len() == steps);
+    a.cmd_nav_show("walkers");
+    assert!(a.ui.nav.show.on, "it can be shown in this very play");
+    a.toggle_play();
+    assert_eq!(a.nav_doc().meshes, meshes, "it stays with the map");
+    // The next play has it from the start; and it is saved with the map.
+    a.toggle_play();
+    assert!(came(a) == meshes);
+    a.toggle_play();
+    a.edit_now(Command::Save);
+    let path = a.ed.path.clone().unwrap();
+    assert_eq!(fio_nav::load(&w.dir, &path).unwrap().unwrap().meshes, meshes);
+
+    // The map is another: it is made anew. Until it is changed by hand.
+    let a = &mut w.app;
+    let wall = a.ed.world.lookup_id("wall").unwrap();
+    a.edit_now(Command::RemoveObjects { label: "Delete".into(), objects: vec![wall] });
+    a.toggle_play();
+    let anew = came(a);
+    assert!(anew.len() == 1 && anew[0].id == meshes[0].id && anew[0].stamp != meshes[0].stamp);
+    a.toggle_play();
+    assert!(a.nav_edit("Move node", 0, |nav| {
+        nav.meshes[0].nodes[0].pos[0] += 1.0;
+        true
+    }));
+    assert!(!a.nav_doc().meshes[0].scouted && a.ui.status.contains("ordinary mesh"), "{}", a.ui.status);
+    let own = a.nav_doc();
+    a.ed.apply(&Command::Undo);
+    assert!(a.nav_doc().meshes[0].scouted, "one step takes both back");
+    a.ed.apply(&Command::Redo);
+    a.toggle_play();
+    came(a);
+    a.toggle_play();
+    assert_eq!(a.nav_doc(), own);
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// Where the same play is wanted each time, it is there before the first tick.
+#[test]
+fn it_can_be_there_before_the_first_tick() {
+    let mut w = unscouted("first");
+    w.app.ui.nav.itself.when = crate::nav_itself::When::First;
+    w.app.toggle_play();
+    assert_eq!(w.app.session.as_ref().unwrap().ticks, 0);
+    assert!(!w.app.ui.nav.itself.is_out() && w.app.nav_doc().meshes[0].scouted);
+    w.app.toggle_play();
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// Promote takes the mark off, in one step; when the map changes after that
+/// it is said, and a second mesh can be scouted beside it.
+#[test]
+fn a_scouted_mesh_is_promoted() {
+    let mut w = unscouted("promote");
+    w.app.open_navigation(true);
+    w.settle();
+    w.app.nav_scout(false);
+    scouted(&mut w);
+    let made = w.app.nav_doc().meshes[0].clone();
+    assert!(made.scouted && !made.stamp.is_empty());
+    // Sent again over the same map: it is the same.
+    w.app.nav_scout(false);
+    scouted(&mut w);
+    assert_eq!(w.app.nav_doc().meshes, [made.clone()]);
+    w.click("promote");
+    let own = w.app.nav_doc().meshes[0].clone();
+    assert_eq!(own, fio_nav::Mesh { scouted: false, ..made.clone() });
+    w.settle();
+    assert!(w.place("promote").is_none() && w.place("scout again").is_none(), "the map is as it was");
+    w.app.ed.apply(&Command::Undo);
+    assert!(w.app.nav_doc().meshes[0].scouted);
+    w.app.ed.apply(&Command::Redo);
+
+    let wall = w.app.ed.world.lookup_id("wall").unwrap();
+    w.app.edit_now(Command::RemoveObjects { label: "Delete".into(), objects: vec![wall] });
+    w.click("scout again");
+    scouted(&mut w);
+    let doc = w.app.nav_doc();
+    assert_eq!((doc.meshes.len(), &doc.meshes[0]), (2, &own));
+    assert!(doc.meshes[1].scouted && doc.meshes[1].name == "Walkers (scouted)" && !doc.meshes[1].nodes.is_empty());
     let _ = std::fs::remove_dir_all(&w.dir);
 }

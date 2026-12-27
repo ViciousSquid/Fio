@@ -179,10 +179,10 @@ mod tests {
         nav.meshes[0] = m;
         let (from, to) = (nav.meshes[0].id.clone(), nav.meshes[1].id.clone());
         let made = copy_nodes(&mut nav, &from, &[a.clone(), b], &to, &mut ids);
-        let small = &nav.meshes[1];
-        assert_eq!((small.nodes.len(), small.links.len(), made.len()), (2, 1, 2));
-        assert!(!made.contains(&a) && small.links[0].id != ab);
-        assert_eq!((small.links[0].kind, small.links[0].one_way), (LinkKind::Door, true));
+        let copy = &nav.meshes[1];
+        assert_eq!((copy.nodes.len(), copy.links.len(), made.len()), (2, 1, 2));
+        assert!(!made.contains(&a) && copy.links[0].id != ab);
+        assert_eq!((copy.links[0].kind, copy.links[0].one_way), (LinkKind::Door, true));
         assert!(copy_nodes(&mut nav, &from, &[a], &from, &mut ids).is_empty());
     }
 

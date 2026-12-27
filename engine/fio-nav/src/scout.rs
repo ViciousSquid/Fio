@@ -12,6 +12,10 @@
 //! linked, straight if that goes, else by a node at each corner. Of the
 //! links only those are kept that make a way much shorter.
 //!
+//! One that flies goes over all the air there is, as high as the map: its
+//! nodes are in the middle of that, each a bubble as large as there is open
+//! air round it ([`crate::Node::air`]), linked where the body fits through.
+//!
 //! Nodes and links the mesh has already stay as they are and are gone by,
 //! so that a scout can fill in what is missing.
 //!
@@ -26,7 +30,7 @@ use fio_world::{Kind, World};
 
 use crate::doc::{Link, LinkKind, Mesh};
 use crate::ride::reach;
-use crate::scene::{body_of, Scene, Solid};
+use crate::scene::{body_of, Quick, Scene, Solid};
 use crate::turn::{self, Foot};
 use crate::{distance, P3};
 
@@ -34,7 +38,8 @@ mod leave;
 
 /// It has seen enough when it has been at so many spots.
 pub const MOST_SPOTS: usize = 150_000;
-/// How far under a flyer there is still a floor: higher up it does not go.
+/// A flyer goes as high as the highest there is in the map, and so far over
+/// a floor at least.
 const HIGH: f64 = 384.0;
 /// How far a node is for: at least, and at most where there is room for it.
 const NEAR: f64 = 512.0;
@@ -101,9 +106,11 @@ pub struct Scout<'a> {
     /// Its body: the mesh without its nodes.
     body: Mesh,
     grid: f64,
+    /// The top of the highest thing in the map.
+    top: f64,
     spots: Vec<Spot>,
     /// The spots of each square of the grid, whichever way up.
-    filed: HashMap<(u8, i64, i64, i64), Vec<u32>>,
+    filed: HashMap<(u8, i64, i64, i64), Vec<u32>, Quick>,
     /// Where it may still start.
     starts: VecDeque<Foot>,
     /// Those it has not been to, the last found last.
@@ -181,8 +188,9 @@ impl<'a> Scout<'a> {
             scene,
             body,
             grid,
+            top: scene.solids().iter().map(|s| s.hi[1]).fold(f64::NEG_INFINITY, f64::max),
             spots: Vec::new(),
-            filed: HashMap::new(),
+            filed: HashMap::default(),
             starts,
             ahead: Vec::new(),
             at: None,
@@ -363,6 +371,8 @@ impl<'a> Scout<'a> {
         self.spots[i as usize].been = true;
         let flies = self.body.flies();
         let inside = self.scene.volume_at(here.middle(self.body.tall));
+        // (A flyer with open air all round goes any way: nothing to look at.)
+        let air = if flies { self.scene.air_within(here.at, &self.body, self.grid * 1.5) } else { 0.0 };
         let (_, x, y, z) = self.square(here);
         let own = turn::local(here.up, here.at);
         let g = self.grid;
@@ -387,12 +397,12 @@ impl<'a> Scout<'a> {
             // that lies between two spots.
             let sideways = (1..=(g * 0.5 / ASIDE).ceil() as u32).map(|k| f64::from(k) * ASIDE);
             let mut asides = [0.0].into_iter().chain(sideways.flat_map(|by| [by, -by]));
-            let mut found = asides.find_map(|aside| self.goes(here, to(1.0, aside), None));
+            let mut found = asides.find_map(|aside| self.goes(here, to(1.0, aside), None, air));
             if found.is_none() && !flies && w[0] * w[2] == 0.0 {
                 // Over a ledge it has to go further to be clear of it.
                 let under = self.scene.floor_of(known, 0.0);
                 if under.is_none_or(|f| turn::rise(here.up, here.at, f.at) > self.body.step_up) {
-                    found = [2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), None));
+                    found = [2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), None, air));
                 }
             }
             // A volume it comes to may have been turned by then.
@@ -401,7 +411,7 @@ impl<'a> Scout<'a> {
                 let ups = self.scene.turning(next).map_or(Vec::new(), |t| t.ups.iter().skip(1).copied().collect());
                 for up in ups {
                     // (Its floor may begin a little further in.)
-                    let goes = [1.0, 2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), Some((v, up))));
+                    let goes = [1.0, 2.0, 3.0].into_iter().find_map(|far| self.goes(here, to(far, 0.0), Some((v, up)), air));
                     if let Some((there, how)) = goes {
                         if let Some(there) = self.spot(there) {
                             self.join(i, there, how);
@@ -417,24 +427,29 @@ impl<'a> Scout<'a> {
     }
 
     /// Where it is when it has gone to `to`, and whether it can come back.
-    fn goes(&self, here: Foot, to: P3, turned: Option<(usize, u8)>) -> Option<(Foot, How)> {
+    /// `air`: so far there is nothing in its way.
+    fn goes(&self, here: Foot, to: P3, turned: Option<(usize, u8)>, air: f64) -> Option<(Foot, How)> {
+        if self.body.flies() && distance(here.at, to) < air {
+            return self.over_floor(to).then(|| (Foot::from(to), How::Walk));
+        }
         let (way, there) = self.scene.go(&self.body, here, to, turned);
         let there = there.filter(|f| self.stands(*f))?;
         if self.body.flies() {
-            let floor = self.scene.floor(there.at, 0.0);
             let back = || self.scene.fits(&self.body, there, here);
-            return floor.filter(|y| there.at[1] - y <= HIGH && back()).map(|_| (there, How::Walk));
+            return (self.over_floor(there.at) && back()).then_some((there, How::Walk));
         }
         let same = way.drop == 0.0 && there.up == here.up;
         Some((there, if same { How::Walk } else { How::Down }))
     }
 
+    /// Whether a flyer may be there: over a floor, and no higher than it goes.
+    fn over_floor(&self, at: P3) -> bool {
+        self.scene.floor(at, 0.0).is_some_and(|y| at[1] <= (y + HIGH).max(self.top - self.body.tall))
+    }
+
     /// Whether it gets straight from one place to another, and back.
     fn both(&self, a: Foot, b: Foot) -> bool {
-        let one = |a, b| {
-            let way = self.scene.way(&self.body, a, b);
-            way.clear && way.drop == 0.0
-        };
+        let one = |a, b| self.scene.passes(&self.body, a, b) == Some(0.0);
         a.up == b.up && one(a, b) && one(b, a)
     }
 
@@ -497,18 +512,37 @@ impl<'a> Scout<'a> {
             return;
         }
         for (i, m) in self.scene.solids().iter().enumerate().filter(|(_, m)| m.is_mover) {
-            let stops = &m.line.stops;
+            let stops = m.stops();
             if stops.len() < 2 || stops.len() > MOST_STOPS {
                 continue;
             }
-            let round: Vec<Vec<Foot>> = stops.iter().map(|s| self.round(m, *s)).collect();
+            // As gravity has them at its stops.
+            let mut ups: Vec<u8> = stops.iter().flat_map(|s| self.scene.ups_at(*s)).chain([0]).collect();
+            ups.sort_unstable();
+            ups.dedup();
+            for up in ups {
+                self.by_mover(i, &stops, up);
+            }
+        }
+    }
+
+    fn by_mover(&mut self, i: usize, stops: &[P3], up: u8) {
+        let m = &self.scene.solids()[i];
+        // (By its button, where it has one.)
+        let round = |s: &P3| {
+            let mut all = self.round(m, *s, up);
+            all.sort_by_key(|f| !self.scene.calls(&self.body, m, *s, *f));
+            all
+        };
+        let round: Vec<Vec<Foot>> = stops.iter().map(round).collect();
+        {
             for (a, from) in round.iter().enumerate() {
                 let Some((start, foot)) = from.iter().find_map(|f| Some((self.beside(*f)?, *f))) else { continue };
                 for (b, to) in round.iter().enumerate().filter(|(b, _)| *b != a) {
-                    if self.scene.solids()[i].line.stops[b] == stops[a] {
+                    if stops[b] == stops[a] {
                         continue;
                     }
-                    let mut to = to.iter().filter(|t| self.scene.ride(&self.body, m, foot.at, t.at).is_some());
+                    let mut to = to.iter().filter(|t| self.scene.ride(&self.body, m, foot, **t).is_some());
                     let first = to.next().copied();
                     let known = first.into_iter().chain(to.copied()).find_map(|t| self.beside(t));
                     if let Some(end) = known.or_else(|| self.spot(first?)) {
@@ -520,24 +554,31 @@ impl<'a> Scout<'a> {
     }
 
     /// Where one waits for a mover at a stop: on the floor round it, level
-    /// with its deck, the middle of each side first.
-    fn round(&self, m: &Solid, stop: P3) -> Vec<Foot> {
-        let half = [0, 1, 2].map(|k| (m.hi[k] - m.lo[k]) * 0.5);
-        let off = (self.body.wide * 0.5 + 6.0).min(reach(self.body.wide));
+    /// with its deck, the middle of each side first. Out of its doors, where
+    /// there is room for that.
+    fn round(&self, m: &Solid, stop: P3, up: u8) -> Vec<Foot> {
+        let stop = turn::local(up, stop);
+        let half = turn::local(up, [0, 1, 2].map(|k| (m.hi[k] - m.lo[k]) * 0.5)).map(f64::abs);
+        let most = reach(self.body.wide);
         let deck = stop[1] + half[1];
         let mut out = Vec::new();
         for along in 0..8 {
             for (k, sign) in [(0, 1.0), (0, -1.0), (2, 1.0), (2, -1.0)] {
                 let by = (f64::from(along / 2) + f64::from(along % 2)) * self.grid * if along % 2 == 0 { 1.0 } else { -1.0 };
-                let mut at = [stop[0], deck, stop[2]];
-                at[k] += sign * (half[k] + off);
-                at[2 - k] += by;
                 if by.abs() > half[2 - k] {
                     continue;
                 }
-                let floor = self.scene.floor(at, self.body.step_up).filter(|y| (y - deck).abs() <= self.body.step_up);
-                let foot = floor.map(|y| Foot::from([at[0], y, at[2]]));
-                out.extend(foot.filter(|f| self.stands(*f)));
+                let foot = |off: f64| {
+                    let mut at = [stop[0], deck, stop[2]];
+                    at[k] += sign * (half[k] + off);
+                    at[2 - k] += by;
+                    let floor = self.scene.floor_of(Foot { at: turn::world(up, at), up }, self.body.step_up);
+                    let level = |f: &Foot| (turn::local(up, f.at)[1] - deck).abs() <= self.body.step_up;
+                    floor.filter(level).filter(|f| self.stands(*f) && self.scene.serves(*f, self.body.tall))
+                };
+                let off = [6.0, 24.0, 40.0, 56.0].map(|o| (self.body.wide * 0.5 + o).min(most));
+                let clear = |f: &Foot| up != 0 || !self.scene.in_door(f.at, self.body.wide, self.body.tall);
+                out.extend(off.into_iter().filter_map(foot).find(clear).or_else(|| foot(off[0])));
             }
         }
         out

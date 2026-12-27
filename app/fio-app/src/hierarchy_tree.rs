@@ -442,7 +442,7 @@ mod tests {
         };
         Besides {
             terrains: vec!["Hills".into()],
-            meshes: vec![mesh("a", "Humans"), mesh("b", "Flyers")],
+            meshes: vec![mesh("a", "Walkers"), mesh("b", "Flyers")],
         }
     }
 
@@ -488,7 +488,7 @@ mod tests {
                 "  Brush 5",
                 "  Brush 1",
                 "NavMesh 2",
-                "  Humans",
+                "  Walkers",
                 "  Flyers"
             ]
         );

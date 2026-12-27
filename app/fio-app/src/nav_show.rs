@@ -72,6 +72,11 @@ impl Show {
         self.said = None;
     }
 
+    /// A mesh came while the play goes on.
+    pub fn more(&mut self) {
+        self.here = None;
+    }
+
     /// The place among `steps` of what was shown last, else the first.
     fn at(&self, steps: &[Step]) -> usize {
         steps.iter().position(|s| Some(&s.choice) == self.choice.as_ref()).unwrap_or(0)
@@ -323,7 +328,7 @@ fn shown<'a>(nets: &'a [Net], choice: Option<&'a Choice>, not: Option<&'a str>) 
 mod tests {
     use super::*;
 
-    /// The three meshes there are to start with, the first `with` of them
+    /// The two meshes there are to start with, the first `with` of them
     /// with a node.
     fn doc(with: usize) -> Navigation {
         let mut doc = Navigation::default();
@@ -340,8 +345,8 @@ mod tests {
     #[test]
     fn it_goes_round_what_there_is() {
         let all = steps(&doc(2), true, true);
-        assert_eq!(names(&all), ["Humans", "Small creatures", "Patrols", "Mover paths", "All"]);
-        assert_eq!(names(&steps(&doc(1), false, true)), ["Humans", "Mover paths", "All"]);
+        assert_eq!(names(&all), ["Walkers", "Flyers", "Patrols", "Mover paths", "All"]);
+        assert_eq!(names(&steps(&doc(1), false, true)), ["Walkers", "Mover paths", "All"]);
         assert_eq!(names(&steps(&doc(0), true, false)), ["Patrols"], "one thing is all there is");
         assert!(steps(&doc(0), false, false).is_empty());
 

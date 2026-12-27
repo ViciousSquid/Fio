@@ -32,7 +32,7 @@ fn world(player: P3, brushes: &[String], things: &[String]) -> World {
     World::from_level(&fio_json::parse(&format!(r#"{{"version":5,"brushes":[{brushes}],"things":[{things}]}}"#)).unwrap()).unwrap()
 }
 
-/// The Humans mesh with these nodes, joined as told.
+/// The Walkers mesh with these nodes, joined as told.
 fn mesh(nodes: &[P3], links: &[(usize, usize, LinkKind, &str)]) -> Navigation {
     let (mut nav, mut ids) = (Navigation::default(), SeqUuids::default());
     let m = &mut nav.meshes[0];
@@ -170,6 +170,35 @@ fn one_that_strays_wanders_off_and_comes_back() {
         let (_, took) = go(&wall(), 80, z);
         assert!(took < 60.0, "from {z}");
     }
+}
+
+#[test]
+fn one_that_strays_keeps_to_where_the_mesh_is() {
+    // A long wall with one node each side of its end, and open floor that no
+    // node sees behind the monster.
+    let mut furthest = 0.0f64;
+    for i in 0..4 {
+        let more = format!(r#"{TO},"strays":100"#);
+        let z = f64::from(i) * 60.0;
+        let mut w = world(FAR, &wall(), &[person("m", [-900.0, 0.0, z], &more)]);
+        let mut s = play(&mut w, Some(&round_the_wall()));
+        let (scene, nav) = (fio_nav::Scene::of(&w, None), round_the_wall());
+        let m = &nav.meshes[0];
+        let mut there = false;
+        for _ in 0..600 {
+            run(&mut s, &mut w, 0.1);
+            let f = feet(&w, "m");
+            let seen = m.nodes.iter().any(|n| fio_nav::distance(n.pos, f) < 400.0 || scene.fits(m, f, n.pos));
+            assert!(seen, "{f:?}");
+            furthest = furthest.max(f[2].abs());
+            there |= near(f, [400.0, 0.0, 0.0], 40.0);
+            if there {
+                break;
+            }
+        }
+        assert!(there, "from {z}");
+    }
+    assert!(furthest > 100.0);
 }
 
 #[test]
@@ -480,7 +509,7 @@ fn a_walk_is_recorded() {
     let mut w = world([0.0, 40.0, -600.0], &[], &[]);
     let mut s = play(&mut w, None);
     assert!(s.nav_record(Some("Nobody")).is_err());
-    s.nav_record(Some("humans")).unwrap();
+    s.nav_record(Some("walkers")).unwrap();
     let walk = |s: &mut PlaySession, w: &mut World, turn: f64, seconds: f64| {
         s.players.body.angle += turn;
         for _ in 0..(seconds * 60.0) as usize {
@@ -598,4 +627,36 @@ fn a_load_goes_on_with_the_same_heat() {
         }
     }
     assert!(heats(&s.take_nav().heat.unwrap()).iter().any(|h| *h > 4));
+}
+
+/// Navigation goes round what is solid and stays where it is: not round what
+/// physics moves, a mover carries, or turns, nor what is only seen.
+#[test]
+fn furniture_is_what_stays_where_it_is() {
+    let drum = |kind: &str, id: &str, x: f64, more: &str| thing(kind, id, [x, 60.0, 0.0], &format!(r#","model_path":"assets/models/Oil_Drum.obj"{more}"#));
+    let lift = brush("lift", [900.0, 0.0, 0.0], [964.0, 16.0, 64.0], r#","is_mover":true,"brush_group":"Car""#);
+    let things = [
+        drum("prop", "drum", 100.0, ""),
+        drum("prop", "sized", 200.0, r#","collision_size":[40,80,20]"#),
+        drum("prop", "pieces", 300.0, r#","collision_shape":"simple""#),
+        drum("prop", "seen", 400.0, r#","no_collision":true"#),
+        drum("prop", "carried", 500.0, r#","brush_group":"Car""#),
+        drum("prop", "turning", 600.0, r#","rotate_enabled":true"#),
+        drum("prop_physics", "loose", 700.0, ""),
+        drum("prop_physics", "fixed", 800.0, r#","physics_enabled":false"#),
+    ];
+    let w = world(FAR, &[lift], &things);
+    let mut assets = fio_sim::assets::Assets::new(&fio_sim::assets::default_project_root());
+    let all = fio_sim::model_collision::furniture(&w, &mut assets);
+    let mut ids: Vec<&str> = all.iter().map(|f| f.id.as_str()).collect();
+    ids.dedup();
+    assert_eq!(ids, ["drum", "sized", "pieces", "fixed"]);
+    let of = |id: &str| all.iter().find(|f| f.id == id).unwrap();
+    assert_eq!((of("sized").lo, of("sized").hi), ([180.0, 20.0, -10.0], [220.0, 100.0, 10.0]));
+    let drum = of("drum");
+    assert!(drum.lo[0] < 100.0 && drum.hi[0] > 100.0 && drum.hi[1] > drum.lo[1], "{drum:?}");
+    let mut scene = fio_nav::Scene::of(&w, None);
+    assert!(scene.stands([200.0, 0.0, 0.0], 64.0, 96.0, 18.0));
+    scene.furnish(all.clone());
+    assert!(!scene.stands([200.0, 0.0, 0.0], 64.0, 96.0, 18.0));
 }

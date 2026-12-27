@@ -11,7 +11,7 @@ use fio_world::ObjectRef;
 use crate::nav_bar::{Button, BUTTON, DIM, ON, RED};
 use crate::nav_draw::tone;
 use crate::nav_edit::{key_rows, kind_rows, one_way_rows};
-use crate::nav_ui::{count, path_colour, rgb, Net, On, Pick, Record, Shape, PORTAL};
+use crate::nav_ui::{count, path_colour, rgb, Net, On, NOTE, Pick, Record, Shape, PORTAL};
 use crate::{qt, App};
 
 const ROW: f32 = 32.0;
@@ -194,6 +194,7 @@ fn buttons(ui: &mut Ui, words: &[&str], red: bool) -> Option<usize> {
     hit
 }
 
+pub(crate) const PROMOTE_TIP: &str = "Make this an ordinary mesh: it is saved with the map as it is, and no scout makes it anew or replaces it. Changing it by hand does the same\nFor example: the scouted mesh is good but for one door. Promote it, and put the door right yourself";
 const HEAT_TIP: &str = "While you play, Fio counts how often each link is walked, by monsters\n\
     and by players. Busy links are drawn yellow, then red. Save the map to keep it.\n\
     Routes stay as they are. A map or a game's code can ask for it.\n\
@@ -608,6 +609,7 @@ impl App {
 
     fn nav_mesh_rows(&mut self, ui: &mut Ui, m: &fio_nav::Mesh) {
         heading(ui, "Selected mesh");
+        self.nav_scouted_rows(ui, m);
         let mut to = m.clone();
         if let Some(name) = self
             .nav_name(ui, &m.id, &m.name, "")
@@ -701,6 +703,42 @@ impl App {
         }
     }
 
+    /// Whether a scout made it, and what to do about that.
+    fn nav_scouted_rows(&mut self, ui: &mut Ui, m: &fio_nav::Mesh) {
+        if m.scouted {
+            value(ui, "Mark", |ui| {
+                ui.label("Scouted").on_hover_text("A scout made this mesh, and it is made anew when the map has changed");
+            });
+            let promote = ui.button("Promote").on_hover_text(PROMOTE_TIP);
+            #[cfg(test)]
+            self.ui.nav.places.insert("promote".into(), promote.rect);
+            if promote.clicked() {
+                self.nav_promote(&m.id);
+            }
+        } else if self.nav_map_since(m) {
+            ui.label(egui::RichText::new("The map has changed since this was made").color(NOTE));
+            let again = ui.button("Scout again").on_hover_text("Send a scout over the map as it is now. What it makes is a second mesh beside this one, to compare: this one stays as it is\nFor example: you built another room, and want to see how a scout would link it");
+            #[cfg(test)]
+            self.ui.nav.places.insert("scout again".into(), again.rect);
+            if again.clicked() {
+                self.nav_scout_beside(m.flies());
+            }
+        }
+    }
+
+    /// A scouted mesh is an ordinary one from now on.
+    pub(crate) fn nav_promote(&mut self, id: &str) {
+        let mut name = String::new();
+        if self.nav_edit("Promote mesh", 0, |nav| {
+            let Some(m) = nav.mesh_mut(id).filter(|m| m.scouted) else { return false };
+            m.scouted = false;
+            name.clone_from(&m.name);
+            true
+        }) {
+            self.ui.status = format!("{name} is an ordinary mesh now");
+        }
+    }
+
     /// How a node is spoken of: its name, or its number in the mesh.
     fn nav_node_name(&self, m: &fio_nav::Mesh, id: &str) -> String {
         match m.nodes.iter().position(|n| n.id == id) {
@@ -751,6 +789,11 @@ impl App {
                 }
             }
         }
+        if m.flies() {
+            value(ui, "Open air", |ui| {
+                plain(ui, if n.air > 0.0 { format!("{:.0} units round it", n.air) } else { "none to spare".into() });
+            });
+        }
         value(ui, "Open", |ui| {
             let mut on = n.on;
             let word = if on {
@@ -790,6 +833,9 @@ impl App {
                 plain(ui, o);
             }
         });
+        if l.kind == LinkKind::Mover {
+            self.nav_lift_rows(ui, &l.object);
+        }
         value(ui, "Direction", |ui| {
             let way = if l.one_way { "One way" } else { "Both ways" };
             drop_button(ui, way, |ui| one_way_rows(ui, &mut to));
@@ -820,6 +866,42 @@ impl App {
                 self.nav_delete();
             }
             None => {}
+        }
+    }
+
+    /// Where a lift goes, and what has it come.
+    fn nav_lift_rows(&mut self, ui: &mut Ui, id: &str) {
+        let scene = self.nav_scene();
+        let Some(lift) = scene.solid(id).and_then(|s| s.service.clone()) else {
+            return;
+        };
+        value(ui, "Floors", |ui| plain(ui, lift.floors()));
+        value(ui, "Called by", |ui| {
+            let mut all = lift.callers();
+            if lift.runs {
+                all.insert(0, "nobody: it goes by itself".into());
+            }
+            if all.is_empty() {
+                ui.colored_label(crate::nav_ui::TROUBLE, "Nothing calls this lift")
+                    .on_hover_text("Nobody can ride it.\nFor example, wire a button beside it to its input\nMoveToPathNode, with the name of a PathNode where it stops.");
+                return;
+            }
+            ui.vertical(|ui| {
+                let more = all.len().saturating_sub(6);
+                for words in all.iter().take(6) {
+                    plain(ui, words.clone());
+                }
+                if more > 0 {
+                    dim(ui, format!("and {more} more"));
+                }
+            });
+        });
+        if !lift.runs && !lift.calls.is_empty() {
+            value(ui, "Ridden by", |ui| {
+                let words = RichText::new("monsters with Calls lifts on").color(DIM);
+                ui.add(egui::Label::new(words).truncate())
+                    .on_hover_text("Calls lifts is on a monster's AI page.");
+            });
         }
     }
 

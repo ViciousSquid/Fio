@@ -4,7 +4,8 @@
 //! chases, what it heard) say where it goes; this only says how. While the
 //! straight way there is clear for the body of its mesh it goes straight;
 //! else it takes the mesh's route: from node to node, through doors, into
-//! portals, and on movers, which it waits for, rides and gets off. With no
+//! portals, and on movers, which it waits for, rides and gets off; one that
+//! has `calls_lifts` also has them come and go ([`fio_nav::movers`]). With no
 //! route it does what a monster of a map without navigation does.
 //!
 //! [`MonsterAi::nav`] is `None` in such a map, and nothing here runs.
@@ -31,6 +32,7 @@ use std::sync::Arc;
 
 use fio_math::{det, Vec3};
 use fio_nav::body::{self, pull_of, Block, Live, Walls};
+use fio_nav::movers::{Service, To, Trip};
 use fio_nav::ride::{beside, reach, Line};
 use fio_nav::route::{joined, Gate, Graph, Hop, Keys, Search};
 use fio_nav::scene::{body_of, portal_link, portals_of, Portal};
@@ -43,7 +45,7 @@ use fio_world::{Handle, ObjectRef, World};
 use crate::ai::{glen, pos32, pos64, props, set_pos, set_pos_v, Cx, MonsterAi};
 use crate::constants::{monster_opens_doors, MONSTER_MOVE_SPEED};
 use crate::debug::name_of;
-use crate::host::DOOR_OPEN;
+use crate::host::{MoverView, DOOR_OPEN};
 use crate::portals::mouth_clear;
 use crate::props::get_str;
 use crate::supplies::Stock;
@@ -67,6 +69,8 @@ const GOAL_MOVED: f64 = 48.0;
 const LOOK_SOON: u64 = 6;
 /// It is at a node this near it.
 const ARRIVE: f64 = 24.0;
+/// One that flies looks every so many ticks whether it can cut a corner.
+const CUTS: u64 = 8;
 /// How many of the nearest nodes are tried to get onto a mesh, and how many
 /// of them have to be in sight for it to be enough.
 const TRIED: usize = 16;
@@ -78,12 +82,21 @@ const STUCK_REACH: f64 = 24.0;
 const STUCK_SECONDS: f64 = 3.0;
 /// Two places nearer than this are one [`StuckSpot`].
 const ONE_SPOT: f64 = 64.0;
+const MOST_STUCK: usize = 256;
 /// A door that would not open or a mover that did not come is left alone for
 /// so many ticks.
 const CLOSED_TICKS: u64 = 600;
 /// A mover is at its stop this near it.
 const AT_STOP: f64 = 24.0;
 const NONE: u32 = u32::MAX;
+/// Whoever has called a mover, or pressed a floor, lets it get going for so
+/// many ticks before pressing again; at a door that stays shut in front of
+/// one that is there, it is held up for so many seconds first.
+const PRESS_AGAIN: u64 = 120;
+const HELD_AT_DOOR: f64 = 1.0;
+/// How long it waits for a mover it can call, over what the trip takes, and
+/// how long it stands on one that does not go, in seconds.
+const CALL_SECONDS: f64 = 25.0;
 /// None of [`Nav::versions`]: the gates have changed since.
 const STALE: u64 = u64::MAX;
 
@@ -126,9 +139,24 @@ enum Now {
     },
 }
 
-/// The trips of a mover's link: from where to where the mover goes, and what
-/// it costs, along the link and back.
-type Trips = [Option<(P3, P3, f64)>; 2];
+/// The trips of a mover's link, along the link and back.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Trips {
+    /// Those it makes by itself: from where to where the mover goes, and what
+    /// it costs.
+    line: [Option<(P3, P3, f64)>; 2],
+    /// Those for who asks for them.
+    called: [Option<Trip>; 2],
+}
+
+/// What a monster can do on its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Can {
+    /// Open doors.
+    opens: bool,
+    /// Call lifts, and choose the floor.
+    calls: bool,
+}
 
 /// For how many ticks at least a mesh of `nodes` stays as it was when last
 /// looked at, however often its links change: none, for one of a common size.
@@ -187,6 +215,10 @@ struct Leg {
     waited: f64,
     /// Where the mover was when it was last carried along.
     was: P3,
+    /// What it goes to press, by its place among the mover's calls, and where
+    /// it stands for that; and the tick it last pressed something.
+    press: Option<(u32, P3)>,
+    pressed: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -259,6 +291,8 @@ pub struct Nav {
     gate_of: Vec<Vec<u32>>,
     /// (`None`: not read yet, for its mover has not been in the world.)
     trips: Vec<Vec<Option<Trips>>>,
+    /// What the movers of the map do, by UUID, as Play began.
+    services: Arc<BTreeMap<String, Arc<Service>>>,
     portals: Vec<Portal>,
     /// The portal table `portals` was read at.
     sight: Option<u64>,
@@ -270,7 +304,7 @@ pub struct Nav {
     /// at for that.
     pulls: Option<Vec<Option<Pull>>>,
     aloft: Vec<HashSet<u32>>,
-    ready: BTreeMap<(usize, bool), Ready>,
+    ready: BTreeMap<(usize, Can), Ready>,
     follows: FastMap<Handle, Follow>,
     /// Those on a mover, in the order they got on.
     riders: Vec<Handle>,
@@ -329,7 +363,10 @@ fn brush(world: &World, id: &str) -> Option<Handle> {
 
 impl Nav {
     /// `None`: there is nothing to go by.
-    pub fn new(doc: Arc<Navigation>) -> Option<Box<Nav>> {
+    pub fn new(
+        doc: Arc<Navigation>,
+        services: Arc<BTreeMap<String, Arc<Service>>>,
+    ) -> Option<Box<Nav>> {
         if doc.is_empty() {
             return None;
         }
@@ -367,7 +404,7 @@ impl Nav {
             bodies: doc
                 .meshes
                 .iter()
-                .map(|m| [body(m, Users::Human), body(m, Users::Flying)])
+                .map(|m| [body(m, Users::Walking), body(m, Users::Flying)])
                 .collect(),
             joined: doc.meshes.iter().map(joined).collect(),
             gates,
@@ -388,6 +425,7 @@ impl Nav {
                 })
                 .collect(),
             doc,
+            services,
             ..Default::default()
         }))
     }
@@ -442,7 +480,7 @@ impl Nav {
         for (i, opens) in [(0, true), (1, false)] {
             if which[i] {
                 self.versions[i] += 1;
-                for (_, r) in self.ready.iter_mut().filter(|(k, _)| k.1 == opens) {
+                for (_, r) in self.ready.iter_mut().filter(|(k, _)| k.1.opens == opens) {
                     r.old = true;
                 }
             }
@@ -493,16 +531,22 @@ impl Nav {
                     },
                 }
             } else {
+                let service = self.services.get(object.as_str());
+                let mut line = false;
                 for &(m, i) in links.iter() {
                     let (mesh, trips) = (
                         &doc.meshes[m as usize],
                         &mut self.trips[m as usize][i as usize],
                     );
                     trips.get_or_insert_with(|| {
-                        Self::read_trips(cx, mesh, &mesh.links[i as usize], h, &mut lines)
+                        let link = &mesh.links[i as usize];
+                        Self::read_trips(cx, mesh, link, h, service, &mut lines)
                     });
+                    line |= trips.is_some_and(|t| t.line != [None; 2]);
                 }
-                if cx.host.mover(cx.world, h).is_some_and(|v| v.running) {
+                // (One that goes only where it is sent is never on its way by
+                // itself.)
+                if line && cx.host.mover(cx.world, h).is_some_and(|v| v.running) {
                     Now::Open
                 } else {
                     Now::Shut
@@ -540,26 +584,41 @@ impl Nav {
         mesh: &Mesh,
         link: &fio_nav::Link,
         mover: Handle,
+        service: Option<&Arc<Service>>,
         lines: &mut HashMap<Handle, Line>,
     ) -> Trips {
-        let upright = |f: &(Foot, Foot)| f.0.up == 0 && f.1.up == 0;
+        let same = |f: &(Foot, Foot)| f.0.up == f.1.up;
         let (Some(view), Some(rec), Some((a, b))) = (
             cx.host.mover(cx.world, mover),
             cx.world.brushes.record(mover),
-            mesh.feet(link).filter(upright),
+            mesh.feet(link).filter(same),
         ) else {
-            return [None, None];
+            return Trips::default();
         };
-        let (a, b) = (a.at, b.at);
+        // (All of it in the frame of those who stand there.)
+        let up = a.up;
+        let own = |p: P3| turn::local(up, p);
+        let (a, b, half) = (own(a.at), own(b.at), own(view.half).map(f64::abs));
         let line = lines
             .entry(mover)
             .or_insert_with(|| Line::of(cx.world, rec, view.original));
         let near =
-            |p: P3| move |stop: P3| beside(view.half, stop, p, reach(mesh.wide), mesh.step_up);
-        [
-            line.between(near(a), near(b)),
-            line.between(near(b), near(a)),
-        ]
+            |p: P3| move |stop: P3| beside(half, own(stop), p, reach(mesh.wide), mesh.step_up);
+        let live = live_of(cx);
+        let called = |a: P3, b: P3| {
+            let s = service.filter(|s| !s.calls.is_empty())?;
+            match up {
+                0 => s.trip(&live, mesh, a, b),
+                _ => s.turned(up).trip(&Turned { walls: &live, up }, mesh, a, b),
+            }
+        };
+        Trips {
+            line: [
+                line.between(near(a), near(b)),
+                line.between(near(b), near(a)),
+            ],
+            called: [called(a, b), called(b, a)],
+        }
     }
 
     /// What a link's door or mover says; any other's is open.
@@ -571,22 +630,31 @@ impl Nav {
 
     /// Whether anybody gets by a link, the key and the portal aside, and what
     /// that costs.
-    fn gate(&self, mesh: usize, link: usize, opens: bool) -> Gate {
-        match self.now(mesh, link) {
+    fn gate(&self, mesh: usize, link: usize, Can { opens, calls }: Can) -> Gate {
+        let now = self.now(mesh, link);
+        let mover = self.doc.meshes[mesh].links[link].kind == LinkKind::Mover;
+        match now {
+            Now::Open | Now::Shut if mover => {
+                let trips = self.trips[mesh][link].unwrap_or_default();
+                let cost = |i: usize| {
+                    let line = trips.line[i].filter(|_| *now == Now::Open);
+                    let called = trips.called[i].filter(|_| calls);
+                    line.map(|t| t.2)
+                        .or(called.map(|t| t.cost))
+                        .unwrap_or(f64::INFINITY)
+                };
+                let (there, back) = (cost(0), cost(1));
+                match there.is_finite() || back.is_finite() {
+                    true => Gate::Ride { there, back },
+                    false => Gate::Shut,
+                }
+            }
             Now::Shut => Gate::Shut,
             Now::Door { opens: o, open, .. } => {
                 if if opens { *o } else { *open } {
                     Gate::Open
                 } else {
                     Gate::Shut
-                }
-            }
-            Now::Open if self.doc.meshes[mesh].links[link].kind == LinkKind::Mover => {
-                let cost = |t: &Option<(P3, P3, f64)>| t.map_or(f64::INFINITY, |t| t.2);
-                let [there, back] = &self.trips[mesh][link].unwrap_or_default();
-                Gate::Ride {
-                    there: cost(there),
-                    back: cost(back),
                 }
             }
             Now::Open => Gate::Open,
@@ -603,7 +671,7 @@ impl Nav {
     }
 
     /// A mesh made ready as everything is now.
-    fn graph(&self, mesh: usize, opens: bool) -> Graph {
+    fn graph(&self, mesh: usize, can: Can) -> Graph {
         let closed: HashSet<u32> = self
             .closed
             .iter()
@@ -614,7 +682,7 @@ impl Nav {
             if closed.contains(&(i as u32)) {
                 Gate::Shut
             } else {
-                self.gate(mesh, i, opens)
+                self.gate(mesh, i, can)
             }
         };
         Graph::of(
@@ -627,14 +695,14 @@ impl Nav {
         )
     }
 
-    fn ready(&mut self, mesh: usize, opens: bool) -> &mut Ready {
+    fn ready(&mut self, mesh: usize, can: Can) -> &mut Ready {
         let tick = self.tick;
-        if self.ready.get(&(mesh, opens)).is_none_or(|r| r.over(tick)) {
-            let graph = self.graph(mesh, opens);
+        if self.ready.get(&(mesh, can)).is_none_or(|r| r.over(tick)) {
+            let graph = self.graph(mesh, can);
             // (That was work too: about what a look at every node is.)
             self.work = self.work.saturating_sub(graph.places.len() as u32);
             self.ready.insert(
-                (mesh, opens),
+                (mesh, can),
                 Ready {
                     graph,
                     ways: BTreeMap::new(),
@@ -644,7 +712,7 @@ impl Nav {
                 },
             );
         }
-        self.ready.get_mut(&(mesh, opens)).expect("made just now")
+        self.ready.get_mut(&(mesh, can)).expect("made just now")
     }
 
     /// Whether the way by `hop` is open for `who` as things are now: what a
@@ -660,7 +728,7 @@ impl Nav {
         }
         let needs = self.needs(mesh, i);
         let there = self.joined[mesh][i].is_some_and(|j| j.0 == from);
-        let goes = match self.gate(mesh, i, who.opens) {
+        let goes = match self.gate(mesh, i, who.can) {
             Gate::Shut => false,
             Gate::Open => true,
             Gate::Ride { there: a, back: b } => if there { a } else { b }.is_finite(),
@@ -672,12 +740,15 @@ impl Nav {
 
     fn count_stuck(&mut self, mesh: usize, at: P3) {
         let id = &self.doc.meshes[mesh].id;
+        let full = self.stuck.len() >= MOST_STUCK;
         match self
             .stuck
             .iter_mut()
             .find(|s| s.mesh == *id && distance(s.pos, at) <= ONE_SPOT)
         {
             Some(s) => s.times += 1,
+            // (In the end it has enough to show.)
+            None if full => {}
             None => self.stuck.push(StuckSpot {
                 mesh: id.clone(),
                 pos: at,
@@ -759,7 +830,7 @@ fn nodes_near_of(
 #[derive(Clone, Copy)]
 struct Who<'a> {
     monster: Handle,
-    opens: bool,
+    can: Can,
     flying: bool,
     /// Half as tall as it is.
     half: f64,
@@ -775,7 +846,7 @@ impl Who<'_> {
                 return true;
             };
             let key = || !view.needs_key || self.stock.has_key(&view.key_name);
-            view.code == DOOR_OPEN || (self.opens && !view.locked && key())
+            view.code == DOOR_OPEN || (self.can.opens && !view.locked && key())
         })
     }
 }
@@ -861,8 +932,13 @@ impl Room<'_> {
 
 impl MonsterAi {
     /// Give the monsters a navigation, or take it from them.
-    pub fn set_navigation(&mut self, doc: Option<Arc<Navigation>>) {
-        self.nav = doc.and_then(Nav::new);
+    /// (`services`: what the movers of the map do, as Play begins.)
+    pub fn set_navigation(
+        &mut self,
+        doc: Option<Arc<Navigation>>,
+        services: Arc<BTreeMap<String, Arc<Service>>>,
+    ) {
+        self.nav = doc.and_then(|doc| Nav::new(doc, services));
         self.roll.forget_meshes();
     }
 
@@ -1015,22 +1091,25 @@ impl MonsterAi {
             return false;
         };
         let half = self.half_height(cx.world, rider);
-        let at = pos64(cx.world, rider);
+        let row = self.gravity_row_of(rider);
+        let up = row.map_or(0, |r| self.table.g[r].axis);
+        let own = |p: P3| turn::local(up, p);
+        let (at, deck) = (own(pos64(cx.world, rider)), own(v.half).map(f64::abs));
+        let (now, was) = (own(v.pos), own(std::mem::replace(&mut leg.was, v.pos)));
         // On its deck as that was.
-        let on = (at[0] - leg.was[0]).abs() <= v.half[0]
-            && (at[2] - leg.was[2]).abs() <= v.half[2]
-            && (at[1] - half - leg.was[1] - v.half[1]).abs() <= 40.0;
-        let was = std::mem::replace(&mut leg.was, v.pos);
-        if on && v.pos != was {
-            set_pos(
-                cx.world,
-                rider,
-                [
-                    at[0] + v.pos[0] - was[0],
-                    v.pos[1] + v.half[1] + half,
-                    at[2] + v.pos[2] - was[2],
-                ],
-            );
+        let on = (at[0] - was[0]).abs() <= deck[0]
+            && (at[2] - was[2]).abs() <= deck[2]
+            && (at[1] - half - was[1] - deck[1]).abs() <= 40.0;
+        if on && now != was {
+            let to = [
+                at[0] + now[0] - was[0],
+                now[1] + deck[1] + half,
+                at[2] + now[2] - was[2],
+            ];
+            set_pos(cx.world, rider, turn::world(up, to));
+            if let Some(row) = row {
+                self.table.g[row].vel = [0.0; 3];
+            }
             if let Some(st) = self.states.get_mut(&rider) {
                 st.vel_y = 0.0;
             }
@@ -1117,13 +1196,16 @@ impl MonsterAi {
         let asked = [goal.x as f64, goal.y as f64, goal.z as f64];
         let who = Who {
             monster,
-            opens: is.human,
+            can: Can {
+                opens: is.human,
+                calls: is.calls && !is.flying,
+            },
             flying: is.flying,
             half: is.sprite_height / 2.0,
             up,
             stock: &stock,
         };
-        let version = nav.versions[usize::from(!who.opens)];
+        let version = nav.versions[usize::from(!who.can.opens)];
         let tick = nav.tick;
         let f = follow.get_or_insert_with(|| Follow {
             goal: asked,
@@ -1271,11 +1353,11 @@ impl MonsterAi {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
             _ => None,
         };
-        nav.ready(f.mesh, who.opens);
+        nav.ready(f.mesh, who.can);
         let mut work = nav.work;
         let doc = nav.doc.clone();
         let mesh = &doc.meshes[f.mesh];
-        let ready = nav.ready(f.mesh, who.opens);
+        let ready = nav.ready(f.mesh, who.can);
         let graph = &ready.graph;
         let keys = graph.held(|k| who.stock.has_key(k));
         let square = goal.map(|v| (v / 32.0).floor() as i64);
@@ -1440,7 +1522,18 @@ impl MonsterAi {
             };
             let far = flat(up, at, feet);
             let on_level = turn::rise(up, at, feet).abs() <= level && (flying || foot.up == up);
-            if far > ARRIVE || (!on_level && (flying || far > 2.0)) {
+            // In the open air round a node it need not go by the middle.
+            let air = nav.doc.meshes[mesh].nodes[*to as usize].air;
+            let cuts = flying
+                && nav.tick % CUTS == 0
+                && distance(at, feet) <= air * 0.5
+                && hops.get(*hop as usize).is_some_and(|h| {
+                    let plain = nav.doc.meshes[mesh].links[h.link as usize].kind;
+                    let next = place(nav, h.to);
+                    let way = || body::way(&live_of(cx), &body, feet, next, false);
+                    plain == LinkKind::Walk && way().clear
+                });
+            if !cuts && (far > ARRIVE || (!on_level && (flying || far > 2.0))) {
                 let went = self.nav_step(
                     cx,
                     nav,
@@ -1459,7 +1552,7 @@ impl MonsterAi {
                     went
                 });
             }
-            if !on_level {
+            if !on_level && !cuts {
                 // Falling to it; or not to be got to from here.
                 let falls = match self.gravity.current {
                     Some(row) => self.table.g[row].vel != [0.0; 3],
@@ -1499,6 +1592,8 @@ impl MonsterAi {
                 phase,
                 waited: 0.0,
                 was: [0.0; 3],
+                press: None,
+                pressed: 0,
             });
             f.going = Going::Route {
                 to: if leg.is_some() { node } else { next.to },
@@ -1528,31 +1623,45 @@ impl MonsterAi {
         object: &str,
     ) -> Option<Went> {
         let (mesh, monster) = (f.mesh, who.monster);
-        if who.up != 0 {
-            // Turned over on its way to it.
-            f.look = nav.tick;
-            f.going = Going::AsEver;
-            return Some(Went::Waiting);
-        }
-        let feet = feet_of(0, who.half, here);
-        let half = here.y as f64 - feet[1];
-        let Going::Route {
-            to, leg: Some(leg), ..
-        } = &mut f.going
-        else {
+        // (All of it in the frame of who rides.)
+        let up = who.up;
+        let own = |p: P3| turn::local(up, p);
+        let feet = own(feet_of(up, who.half, here));
+        let half = own(wide(here))[1] - feet[1];
+        let Going::Route { leg: Some(leg), .. } = &mut f.going else {
             return None;
         };
         let handle = brush(cx.world, object);
-        let view = handle.and_then(|h| cx.host.mover(cx.world, h));
-        let trip = nav.trips[mesh][leg.link as usize].and_then(|t| t[usize::from(!there)]);
+        let view = handle.and_then(|h| cx.host.mover(cx.world, h)).map(|v| MoverView {
+            pos: own(v.pos),
+            half: own(v.half).map(f64::abs),
+            ..v
+        });
+        let trips = nav.trips[mesh][leg.link as usize].unwrap_or_default();
+        let way = usize::from(!there);
+        let service = nav.services.get(object).cloned();
+        let service = match up {
+            0 => service,
+            _ => service.map(|s| Arc::new(s.turned(up))),
+        };
+        // By asking for it, unless it goes by itself.
+        let asks = trips.called[way]
+            .filter(|_| who.can.calls && *nav.now(mesh, leg.link as usize) != Now::Open);
+        let asks = asks.zip(service.as_deref());
+        let trip = asks
+            .map(|(t, s)| (s.stops[t.from], s.stops[t.to], t.cost))
+            .or(trips.line[way].map(|t| (own(t.0), own(t.1), t.2)));
+        let nodes = &nav.doc.meshes[mesh].nodes;
+        let (from, end) = (&nodes[leg.from as usize], &nodes[leg.to as usize]);
+        // (Turned over on its way to it, it looks for another.)
+        let trip = trip.filter(|_| from.up == up);
+        let (from, end) = (own(from.pos), own(end.pos));
         let (Some(handle), Some(view), Some((from_stop, to_stop, cost))) = (handle, view, trip)
         else {
             f.look = nav.tick;
             f.going = Going::AsEver;
             return Some(Went::Waiting);
         };
-        let nodes = &nav.doc.meshes[mesh].nodes;
-        let (from, end) = (nodes[leg.from as usize].pos, nodes[leg.to as usize].pos);
         let body = &nav.bodies[mesh][0];
         let step_up = body.step_up.max(8.0);
         let deck = view.pos[1] + view.half[1];
@@ -1561,14 +1670,19 @@ impl MonsterAi {
         let aboard = over && (feet[1] - deck).abs() <= step_up + 4.0;
         let at_stop =
             |stop: P3| flat(0, stop, view.pos) <= AT_STOP && (stop[1] - view.pos[1]).abs() <= step_up;
-        let middle = |p: P3| Vec3::new(p[0] as f32, (p[1] + half) as f32, p[2] as f32);
+        let middle = |p: P3| pos_of(turn::world(up, [p[0], p[1] + half, p[2]]));
+        // (One that is sent stands still where it stops: on its way past a
+        // floor nobody gets off.)
+        let rests = asks.is_none() || !view.running;
+        let at_stop = |stop: P3| rests && at_stop(stop);
         if leg.phase == Phase::Wait && (aboard || at_stop(from_stop)) {
             leg.phase = Phase::Board;
+            leg.press = None;
         }
         if leg.phase == Phase::Board {
             if aboard {
                 leg.phase = Phase::Ride;
-                leg.was = view.pos;
+                leg.was = turn::world(up, view.pos);
                 if !nav.riders.contains(&monster) {
                     nav.riders.push(monster);
                 }
@@ -1582,8 +1696,80 @@ impl MonsterAi {
         if leg.phase == Phase::GetOff && !at_stop(to_stop) && aboard {
             leg.phase = Phase::Ride;
         }
-        let phase = leg.phase;
-        let was_waiting = leg.waited;
+        let (phase, link) = (leg.phase, leg.link);
+        if let Some((trip, service)) = asks {
+            if view.running && phase == Phase::Ride {
+                leg.waited = 0.0;
+            }
+            leg.waited += delta;
+            let most = CALL_SECONDS + 2.0 * cost / MONSTER_MOVE_SPEED;
+            if leg.waited > most {
+                // It never came, or does not go: another way.
+                nav.close(mesh, link);
+                nav.count_stuck(mesh, feet);
+                f.look = nav.tick;
+                f.going = Going::AsEver;
+                return Some(Went::Waiting);
+            }
+            // (Once on its way to the button it goes there.)
+            let shut = phase == Phase::Board && (f.held >= HELD_AT_DOOR || leg.press.is_some());
+            let asks = match phase {
+                Phase::Wait => !Self::nav_ridden(cx, nav, (monster, up), object, &view),
+                Phase::Board => shut,
+                Phase::Ride => true,
+                _ => false,
+            };
+            let Going::Route { leg: Some(leg), .. } = &mut f.going else {
+                return None;
+            };
+            let quiet = leg.pressed == 0 || nav.tick >= leg.pressed + PRESS_AGAIN;
+            if !asks || view.running || !quiet {
+                leg.press = None;
+            } else if leg.press.is_none() {
+                leg.press = Self::nav_press_of(cx, service, trip, body, &view, (feet, up), phase);
+            }
+            if let Some((call, place)) = leg.press {
+                let press = &service.calls[call as usize].press;
+                if flat(0, place, feet) <= 6.0 {
+                    let by = [0, 1, 2].map(|k| view.pos[k] - service.stops[0][k]);
+                    let by = if press.rides { by } else { [0.0; 3] };
+                    leg.press = None;
+                    leg.pressed = nav.tick;
+                    f.held = 0.0;
+                    let to = [0, 1, 2].map(|k| press.at[k] + by[k] - feet[k]);
+                    let to = turn::world(up, [to[0], 0.0, to[2]]);
+                    self.faces(cx.world, monster, to[0], to[2]);
+                    cx.host.press(cx.world, monster, press);
+                    return Some(Went::Waiting);
+                }
+                let on = matches!(phase, Phase::Board | Phase::Ride).then_some(handle);
+                let went = self.nav_step(
+                    cx,
+                    nav,
+                    mesh,
+                    monster,
+                    flying,
+                    here,
+                    middle([place[0], feet[1], place[2]]),
+                    on,
+                    speed,
+                    delta,
+                );
+                return Some(match went {
+                    Went::Straight => Went::Round,
+                    // (Nor can it be got to: by the time that is up it goes
+                    // another way.)
+                    _ => Went::Waiting,
+                });
+            }
+        }
+        let Going::Route {
+            to, leg: Some(leg), ..
+        } = &mut f.going
+        else {
+            return None;
+        };
+        let (was_waiting, pressed) = (leg.waited, leg.pressed);
         let (aim, near) = match phase {
             Phase::Wait => {
                 // Just clear of where it comes to rest.
@@ -1640,22 +1826,22 @@ impl MonsterAi {
                 delta,
             );
             if phase != Phase::Wait && phase != Phase::Ride {
-                return Some(if went == Went::Straight {
-                    Went::Round
-                } else {
-                    went
+                return Some(match went {
+                    Went::Straight => Went::Round,
+                    // (Its doors are on their way.)
+                    Went::Held if asks.is_some() && nav.tick < pressed + PRESS_AGAIN => {
+                        Went::Waiting
+                    }
+                    went => went,
                 });
             }
         } else if phase == Phase::Wait {
-            self.faces(
-                cx.world,
-                monster,
-                view.pos[0] - feet[0],
-                view.pos[2] - feet[2],
-            );
+            let to = [view.pos[0] - feet[0], 0.0, view.pos[2] - feet[2]];
+            let to = turn::world(up, to);
+            self.faces(cx.world, monster, to[0], to[2]);
         }
         if let Going::Route { leg: Some(leg), .. } = &mut f.going {
-            if phase == Phase::Wait {
+            if phase == Phase::Wait && asks.is_none() {
                 leg.waited = was_waiting + delta;
                 // It should have come by now, twice.
                 if leg.waited > cost / MONSTER_MOVE_SPEED * 2.0 + 5.0 {
@@ -1668,6 +1854,65 @@ impl MonsterAi {
             }
         }
         Some(Went::Waiting)
+    }
+
+    /// Whether somebody else is on the mover, or getting on or off: then
+    /// nobody calls it away.
+    fn nav_ridden(
+        cx: &Cx,
+        nav: &Nav,
+        (monster, up): (Handle, u8),
+        object: &str,
+        view: &MoverView,
+    ) -> bool {
+        let on = |p: P3| {
+            (p[0] - view.pos[0]).abs() <= view.half[0]
+                && (p[2] - view.pos[2]).abs() <= view.half[2]
+                && (-8.0..256.0).contains(&(p[1] - view.pos[1] - view.half[1]))
+        };
+        let all = std::slice::from_ref(&cx.player);
+        let all = if cx.players.is_empty() { all } else { &cx.players };
+        let rides = |h: &Handle| {
+            let Some(f) = nav.follows.get(h) else {
+                return false;
+            };
+            let Going::Route { leg: Some(leg), .. } = &f.going else {
+                return false;
+            };
+            *h != monster && nav.doc.meshes[f.mesh].links[leg.link as usize].object == object
+        };
+        all.iter().any(|p| !p.dead && on(turn::local(up, p.pos64()))) || nav.riders.iter().any(rides)
+    }
+
+    /// What `who` has to press now, and where it stands for that: to have the
+    /// mover come, or, on it, to be taken to where it goes.
+    fn nav_press_of(
+        cx: &Cx,
+        service: &Service,
+        trip: Trip,
+        body: &Mesh,
+        view: &MoverView,
+        (feet, up): (P3, u8),
+        phase: Phase,
+    ) -> Option<(u32, P3)> {
+        let at = service.stop_at(view.pos, AT_STOP);
+        let mut calls = service.calls.iter().zip(0..);
+        if phase == Phase::Ride {
+            return calls.find_map(|(c, i)| {
+                let leads = c.to == To::Stop(trip.to) || at.is_some_and(|at| service.leads(c, at) == Some(trip.to));
+                let to = c.press.stand_aboard(body, service.half, service.stops[0], view.pos, feet);
+                Some((i, to.filter(|_| leads)?))
+            });
+        }
+        let live = live_of(cx);
+        calls.find_map(|(c, i)| {
+            let brings = c.to == To::Stop(trip.from) || at.is_some_and(|at| service.leads(c, at) == Some(trip.from));
+            let stand = || match up {
+                0 => c.press.stand(&live, body, feet),
+                _ => c.press.stand(&Turned { walls: &live, up }, body, feet),
+            };
+            Some((i, (brings && !c.press.rides).then(stand)??))
+        })
     }
 
     /// A step toward `aim` (for its middle) with the mesh's body: round what
@@ -1853,6 +2098,13 @@ impl MonsterAi {
             );
             o.insert("waited", Value::Float(leg.waited));
             o.insert("was", Value::vec3(leg.was));
+            if let Some((call, at)) = leg.press {
+                o.insert("press", Value::Int(call.into()));
+                o.insert("press_at", Value::vec3(at));
+            }
+            if leg.pressed > 0 {
+                o.insert("pressed", Value::Int(leg.pressed as i64));
+            }
             if let Some(id) = id(h).filter(|i| !i.is_empty()) {
                 legs.insert(id, Value::Object(o));
             }
@@ -1937,11 +2189,20 @@ impl MonsterAi {
                 .and_then(Value::as_f64)
                 .filter(|v| v.is_finite())
                 .unwrap_or(0.0);
-            let was = o
-                .get("was")
-                .and_then(Value::as_vec3)
-                .filter(|v| v.iter().all(|c| c.is_finite()))
-                .unwrap_or([0.0; 3]);
+            let place = |key: &str| {
+                o.get(key)
+                    .and_then(Value::as_vec3)
+                    .filter(|v| v.iter().all(|c| c.is_finite()))
+            };
+            let was = place("was").unwrap_or([0.0; 3]);
+            let whole = |key: &str| o.get(key).and_then(Value::as_i64).filter(|v| *v >= 0);
+            let calls = nav
+                .services
+                .get(&m.links[link as usize].object)
+                .map_or(0, |s| s.calls.len() as i64);
+            let press = whole("press").filter(|c| *c < calls).map(|c| c as u32);
+            let press = press.zip(place("press_at"));
+            let pressed = whole("pressed").unwrap_or(0) as u64;
             let at = pos64(world, h);
             let opens = monster_opens_doors(props(world, h));
             nav.follows.insert(
@@ -1963,6 +2224,8 @@ impl MonsterAi {
                             phase,
                             waited,
                             was,
+                            press,
+                            pressed,
                         }),
                         hops: Arc::new([]),
                         at: 0,

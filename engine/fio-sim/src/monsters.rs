@@ -259,6 +259,19 @@ impl MonsterHost for Host<'_> {
             ..view
         })
     }
+    fn press(&mut self, world: &mut World, monster: Handle, press: &fio_nav::movers::Press) {
+        let parts = Parts {
+            world,
+            index: &mut *self.index,
+            writes: &mut *self.log,
+            players: &mut *self.players,
+            solver: self.solver,
+            cutscene: &mut *self.cutscene,
+            root: self.root,
+            grid: self.grid,
+        };
+        self.gameplay.pressed_by(parts, monster, press);
+    }
     fn request_monster_open(&mut self, door: Handle, _index: usize, from: [f64; 3], hold: f64) {
         self.gameplay
             .state

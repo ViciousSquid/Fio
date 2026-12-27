@@ -3976,7 +3976,7 @@ a_bot_fetches_what_it_lacks, the_bots_brains_are_open_to_look_at}`, `minds_ui_te
   new luck, 60 rounds: +0.084 +-0.012 in all; Courtyard free +0.100, teams +0.140, Crossfire free +0.114, flags +0.040, Fortress flags +0.024 (each +-0.02 to 0.03).
   In the air as well, though none of the training was there: +0.064 +-0.023 over 20 rounds (Fortress flags even). `practice.json` is new, with a third of it in the air.
   Captures in five minutes, eight bots, 12 matches each: Crossfire 6.9 against 4.9, Fortress 0.8 against 0.5; in the air 7.3 and 7.3, 1.3 and 1.1.
-- Not done: bots know nothing of gravity volumes, under which navigation is not used.
+- Gravity volumes: bots go by the nodes that are right for gravity at that moment (PARITY.md, Navigation).
 
 Tests: `multiplayer_tests::{everybody_flies_in_the_flying_modes, bots_can_get_everywhere_in_every_arena, a_character_is_chosen_for_each_player}`,
 `fio-sim/tests/navigation.rs` (`a_flyer_stays_below_a_ceiling`), `fio-nav` `heat::tests`, the example's own.

@@ -75,7 +75,7 @@ impl App {
     pub(crate) fn nav_to_play(&mut self) {
         self.ui.nav.play = None;
         self.ui.nav.show.begin();
-        let mut nav = self.ed.navigation.clone();
+        let mut nav = self.nav_scouted_before(self.ed.navigation.clone());
         // (Been here before since Fio started: it goes on with that heat.)
         if let Some((nav, had)) = nav.as_mut().zip(self.nav_map_key().and_then(|p| self.ui.nav.heat.get(&p))) {
             Arc::make_mut(nav).take_heat(had);
@@ -84,6 +84,7 @@ impl App {
             s.set_navigation(&self.ed.world, nav);
         }
         self.nav_begin();
+        self.nav_itself_see();
     }
 
     fn nav_begin(&mut self) {
@@ -220,6 +221,7 @@ impl App {
         self.ui.nav.play = None;
         let moved = !had.stuck.is_empty();
         if moved || !self.ui.nav.stuck.is_empty() {
+            self.nav_stuck_in(had.stuck.clone());
             self.ui.nav.stuck = had.stuck;
             self.ui.nav.advise_anew();
         }
@@ -251,6 +253,17 @@ impl App {
             if let Some(first) = self.path_edit(PathEdit::New { stops, back, users }).first() {
                 self.nav_edit_on(On::Path(PathKind::Patrol, first.clone()));
                 self.ui.status = format!("Recorded a patrol of {}", count(n, "stop"));
+            }
+        }
+    }
+
+    /// Where monsters got stuck in the open map, for when it is edited.
+    pub(crate) fn nav_stuck_in(&mut self, stuck: Vec<fio_nav::StuckSpot>) {
+        if let Some(place) = self.nav_map_key() {
+            let all = &mut self.ui.nav.stuck_in;
+            match stuck.is_empty() {
+                true => drop(all.remove(&place)),
+                false => drop(all.insert(place, stuck)),
             }
         }
     }

@@ -178,6 +178,15 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
             list([Value::vec3(from), Value::vec3(to), Value::Float(cost)])
         })
     };
+    let called = |t: &Option<Trip>| {
+        t.map_or(Value::Null, |t| {
+            list([
+                Value::Int(t.from as i64),
+                Value::Int(t.to as i64),
+                Value::Float(t.cost),
+            ])
+        })
+    };
     let mut trips = Vec::new();
     for (m, all) in nav.trips.iter().enumerate() {
         for (i, t) in all
@@ -187,8 +196,10 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
         {
             trips.push(list([
                 names.link(doc, m, i as u32),
-                trip(&t[0]),
-                trip(&t[1]),
+                trip(&t.line[0]),
+                trip(&t.line[1]),
+                called(&t.called[0]),
+                called(&t.called[1]),
             ]));
         }
     }
@@ -222,14 +233,17 @@ pub(super) fn save(nav: &Nav, world: &World) -> Map {
     }
     // ---- what was worked out ----
     let mut graphs = Vec::new();
-    for (&(m, opens), r) in nav.ready.iter().filter(|(_, r)| !r.over(nav.tick + 1)) {
+    for (&(m, can), r) in nav.ready.iter().filter(|(_, r)| !r.over(nav.tick + 1)) {
         let mut o = Map::new();
         o.insert("mesh", Value::from(doc.meshes[m].id.as_str()));
-        o.insert("opens", Value::Bool(opens));
+        o.insert("opens", Value::Bool(can.opens));
+        if can.calls {
+            o.insert("calls", Value::Bool(true));
+        }
         o.insert("made", tick(r.made));
         if r.old {
             // It is as things were: where that is not as they are.
-            let now = nav.graph(m, opens);
+            let now = nav.graph(m, can);
             let (was, is) = (
                 r.graph.sides(&nav.joined[m]),
                 sides(nav, m, &now, &r.graph.keys),
@@ -496,7 +510,22 @@ fn restore_seen(nav: &mut Nav, saved: &Map, places: &Places) {
     };
     for t in rows(saved, "trips").iter().filter_map(Value::as_array) {
         if let Some((mesh, link)) = places.some_link(t.first()) {
-            nav.trips[mesh][link as usize] = Some([trip(t.get(1)), trip(t.get(2))]);
+            let object = &nav.doc.meshes[mesh].links[link as usize].object;
+            let stops = nav.services.get(object).map_or(0, |s| s.stops.len());
+            let called = |v: Option<&Value>| {
+                let t = v?.as_array()?;
+                let stop = |i: usize| Some(int(Some(t.get(i)?)) as usize).filter(|s| *s < stops);
+                Some(Trip {
+                    from: stop(0)?,
+                    to: stop(1)?,
+                    cost: number(t.get(2))?,
+                })
+            };
+            let all = Trips {
+                line: [trip(t.get(1)), trip(t.get(2))],
+                called: [called(t.get(3)), called(t.get(4))],
+            };
+            nav.trips[mesh][link as usize] = Some(all);
         }
     }
     let portal = |p: &Value| {
@@ -546,8 +575,12 @@ fn restore_graphs(nav: &mut Nav, saved: &Map, places: &Places) {
         else {
             continue;
         };
-        let (opens, old) = (is(o.get("opens")), is(o.get("old")));
-        let mut graph = nav.graph(m, opens);
+        let old = is(o.get("old"));
+        let can = Can {
+            opens: is(o.get("opens")),
+            calls: is(o.get("calls")),
+        };
+        let mut graph = nav.graph(m, can);
         if old {
             let keys: Vec<String> = rows(o, "keys")
                 .iter()
@@ -607,7 +640,7 @@ fn restore_graphs(nav: &mut Nav, saved: &Map, places: &Places) {
             );
         }
         nav.ready.insert(
-            (m, opens),
+            (m, can),
             Ready {
                 graph,
                 asked: ways.len() as u64,
