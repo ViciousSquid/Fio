@@ -145,7 +145,7 @@ impl App {
             Some((_, data)) => Ok(data),
             None => home.data().map(|mut data| {
                 if let Home::Package(p) = &home {
-                    data.add(crate::guest_map::LIST, self.guests_listed(p));
+                    data.say(crate::guest_map::LIST, || self.guests_listed(p));
                 }
                 if !data.warnings.is_empty() {
                     let text = format!("The game's data: {} left out", data.warnings.len());

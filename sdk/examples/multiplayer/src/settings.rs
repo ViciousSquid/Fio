@@ -3,7 +3,7 @@
 
 pub const RULES: &str = "match.txt";
 pub const ARENAS: &str = "arenas.txt";
-/// Fio has the names of the player's own maps here, one to a line.
+/// Empty: Fio puts the names of the player's own maps in it, one to a line.
 pub const OWN_MAPS: &str = "maps.txt";
 /// The bots each map has: the most there can be.
 pub const MOST_BOTS: usize = 8;

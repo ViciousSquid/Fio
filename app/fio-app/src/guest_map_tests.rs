@@ -59,6 +59,31 @@ fn monsters(a: &App, bots: bool) -> Vec<usize> {
     (0..t.len()).filter(|&r| &*t.kind[r] == "monster" && bot(r) == bots).collect()
 }
 
+/// The places the game found on the floor.
+fn places(a: &mut App) -> Vec<[f64; 3]> {
+    let text = state(a);
+    let of = |l: &str| l.strip_prefix("place\t")?.split('\t').map(|v| v.parse().ok()).collect::<Option<Vec<f64>>>()?.try_into().ok();
+    text.lines().filter_map(of).collect()
+}
+
+/// Those of them that are inside a plain solid brush, looked at a step above
+/// the floor.
+fn in_a_wall(a: &mut App) -> Vec<[f64; 3]> {
+    let all = places(a);
+    let b = &a.ed.world.brushes;
+    let odd = ["is_trigger", "hidden", "rotation", "geometry", "no_collision", "is_fog", "is_gravity_volume"];
+    let plain = |r: &usize| odd.iter().all(|k| !b.records[*r].get(k).is_some_and(Value::truthy)) && b.records[*r].get("shader").and_then(Value::as_str) != Some("Water");
+    let boxes: Vec<(DVec3, DVec3)> = (0..b.len()).filter(plain).map(|r| (b.pos[r], b.size[r] * 0.5)).collect();
+    let inside = |[x, y, z]: &[f64; 3]| {
+        let within = |(pos, half): &(DVec3, DVec3)| {
+            let off = [x - pos.x, y + 24.0 - pos.y, z - pos.z];
+            (0..3).all(|k| off[k].abs() < half.to_array()[k])
+        };
+        boxes.iter().any(within)
+    };
+    all.into_iter().filter(inside).collect()
+}
+
 /// In maps nobody made for it the bots come in at places of their own, get
 /// about and fight; the map's own monsters are away, and alive.
 #[test]
@@ -86,8 +111,9 @@ fn bots_play_in_maps_that_were_made_for_something_else() {
         assert!(ways.iter().all(|way| *way > 150.0), "{map}: somebody stands about: {ways:?}");
         let deaths: i32 = rows(&mut a).iter().filter(|r| r.bot && !r.out).map(|r| r.deaths).sum();
         assert!(deaths >= 6, "{map}: nobody fights: {deaths}");
-        let places = state(&mut a).lines().filter(|l| l.starts_with("place\t")).count();
+        let places = places(&mut a).len();
         assert!(places >= 3, "{map}: {places} places besides its Player Start");
+        assert_eq!(in_a_wall(&mut a), [[0.0; 3]; 0], "{map}");
         let t = &a.ed.world.things;
         let floor = a.ed.world.brushes.pos.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
         assert!(at.iter().all(|at| at.y > floor), "{map}: somebody fell out of it: {at:?}");
@@ -154,6 +180,22 @@ fn a_map_of_ones_own_is_chosen_in_the_menu() {
     a.poll_saves(true);
     run(&mut a, 30);
     assert_eq!(here(&a), ("crossfire.json".into(), "crossfire".into()));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The five arenas are more than are seen at once: the row is there for them
+/// alone.
+#[test]
+fn all_maps_goes_along_the_arenas_too() {
+    let _one = one_package();
+    let dir = folder("guest-five");
+    let mut a = game(&dir, &[], &[], &[]);
+    run(&mut a, 10);
+    press(&mut a, "Host");
+    assert_eq!(on_screen(&mut a, "Menu", "MapLabel").as_deref(), Some("ALL MAPS"));
+    assert_eq!(on_screen(&mut a, "Menu", "MapValue").as_deref(), Some("1 OF 5"));
+    press_at(&mut a, "Map", 0.98);
+    assert_eq!(set_to(&mut a, "ARENA").as_deref(), Some("DM RETRO"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -239,10 +281,10 @@ fn a_minute_in_every_map() {
             at = now;
         }
         let deaths: i32 = rows(&mut a).iter().map(|r| r.deaths).sum();
-        let places = state(&mut a).lines().filter(|l| l.starts_with("place\t")).count();
+        let (places, walls) = (places(&mut a).len(), in_a_wall(&mut a));
         let runs = a.session.as_ref().unwrap().game.as_ref().unwrap().running();
         let low = at.iter().map(|p| p.y as i32).min();
-        println!("{map}: {took} ms, {places} places, {deaths} deaths, ways {ways:?}, lowest {low:?}, runs {runs}");
+        println!("{map}: {took} ms, {places} places, in walls {walls:?}, {deaths} deaths, ways {ways:?}, lowest {low:?}, runs {runs}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

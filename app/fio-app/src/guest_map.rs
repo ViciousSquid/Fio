@@ -25,7 +25,8 @@ use crate::App;
 const WITH: &str = " with ";
 /// A property of a kit's object that is this is the map's name.
 const NAME: &str = "$map";
-/// The data file a package's game finds the names of these maps in.
+/// The data file a package's game finds the names of these maps in, if it has
+/// one of that name (empty).
 pub(crate) const LIST: &str = "maps.txt";
 
 #[derive(Clone, Debug, PartialEq)]

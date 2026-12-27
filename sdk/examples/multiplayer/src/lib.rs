@@ -396,7 +396,11 @@ fn built(fio: &Fio, bodies: &[Object], from: [f64; 3], to: [f64; 3]) -> Option<[
             return Some(hit.at);
         }
         let left = f64::from(apart(hit.at, to));
-        let on = if past.is_none() || hit.distance > 0.0 { 0.0 } else { 1.0 };
+        let on = if past.is_none() || hit.distance > 0.0 {
+            0.0
+        } else {
+            1.0
+        };
         if left <= on {
             return None;
         }
@@ -466,7 +470,11 @@ impl Multiplayer {
         let first = |who: &Object| fio.property(*who, "primary").as_deref() == Some("true");
         let starts = fio.find("playerstart");
         self.start = starts.into_iter().find(first).unwrap_or(Object::NONE);
-        self.put_value(fio, "maps", &self.arenas.len().saturating_sub(1).to_string());
+        self.put_value(
+            fio,
+            "maps",
+            &self.arenas.len().saturating_sub(1).to_string(),
+        );
         self.guest = fio.find("monster").into_iter().any(|m| from_kit(fio, m));
         self.screens = SCREENS.map(|name| needed(fio, "brush", name));
         self.flag_props =
@@ -618,8 +626,12 @@ impl Multiplayer {
     /// A place on the floor to come back at, with no Player Start.
     fn add_place(&mut self, floor: [f64; 3]) {
         self.found.push(floor);
-        let (name, at) = (format!("Place {}", self.found.len()), lower(floor, -PLAYER_UP));
-        self.spots.push((Object::NONE, name, Spot { at, team: None }));
+        let (name, at) = (
+            format!("Place {}", self.found.len()),
+            lower(floor, -PLAYER_UP),
+        );
+        self.spots
+            .push((Object::NONE, name, Spot { at, team: None }));
     }
 
     fn place_of(&self, who: Object) -> Option<usize> {

@@ -27,7 +27,7 @@ const MAX_NAME_BYTES: usize = 200;
 /// Where a listed file is read, and as it was then.
 enum Place {
     Disk(Option<SystemTime>),
-    /// It is no file: Fio says it.
+    /// Fio says what is in it.
     Said(Arc<[u8]>),
     Member(Box<ZipEntry>),
 }
@@ -230,12 +230,11 @@ impl GameData {
         Ok(GameData { names, listed, home: Home::Package(Box::new(Mutex::new(zip))), warnings: Vec::new() })
     }
 
-    /// One more that is no file, but what Fio says; a game's own file of the
-    /// name comes before it.
-    pub fn add(&mut self, name: &str, text: String) {
-        if let Err(i) = self.names.binary_search_by(|n| n.as_str().cmp(name)) {
-            self.names.insert(i, name.into());
-            self.listed.insert(i, Listed { size: text.len() as u64, place: Place::Said(text.into_bytes().into()) });
+    /// A game that has a file `name` reads `text` in it, whatever is there.
+    pub fn say(&mut self, name: &str, text: impl FnOnce() -> String) {
+        if let Ok(i) = self.names.binary_search_by(|n| n.as_str().cmp(name)) {
+            let text = text().into_bytes();
+            self.listed[i] = Listed { size: text.len() as u64, place: Place::Said(text.into()) };
         }
     }
 
