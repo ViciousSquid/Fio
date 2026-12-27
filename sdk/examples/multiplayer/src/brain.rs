@@ -258,6 +258,12 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
     let trail = falls(bot.trail, 300.0, is.trail_far).min(1.0 - near);
     // (Haste does not last: it is made use of.)
     let ill = 0.2 * bot.grudge + if bot.hasty { is.hasty } else { 0.0 };
+    // Who is on the way to a flag does not run after all they once saw: far
+    // apart, no flag would ever be got to.
+    let after = match bot.task {
+        Task::Take => is.trail * is.trail_raid,
+        _ => is.trail,
+    } + 2.0 * ill;
     weigh(&[
         (
             near.min(1.0 - hurt),
@@ -265,7 +271,7 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
         ),
         (near.min(hurt), is.fight_hurt + 0.3 * bot.nerve + ill),
         (near.min(bad), 0.3 * bot.nerve + ill),
-        (trail.min(1.0 - hurt), is.trail + 2.0 * ill),
+        (trail.min(1.0 - hurt), after),
         // (Nobody in sight. Where it is busy, there is more to find.)
         (1.0 - near - trail, 0.12),
     ])

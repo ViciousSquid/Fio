@@ -17,6 +17,15 @@ in `5c9c59b3`.
 
 **Python Fio was deleted from this branch (2026-12-24).** The scripts and `.py` files named below are in `5c9c59b3`.
 
+**Multiplayer's two new arenas (owner, 2026-12-27), Rust only:** `CTF_Tunnel` and `DM_Retro` are in `maps/` and, frozen, in
+`sdk/examples/multiplayer/maps`. Both have been through Autocaulk's check and through one by the renderer: every hidden face
+drawn magenta, 270 views from the navigation's places, nothing wider than the seam between two brushes. A match on each was
+watched bot by bot (who stands still, where, with what order) and what held them was mended: empty pickups waited for, a lift
+waited for behind its shaft, a lift boarded after a respawn elsewhere, `TouchTest` that knew only the player, two slots
+in the map. The bots practised 32 matches there. In DM_Retro, four matches of 15 minutes, four bots with what they
+had learned against four without, both ways round: 549 kills to 283. Any map of the maps folders is played too
+(`app/fio-app/src/guest_map.rs`: `map <file> with <kit>`).
+
 **Frozen for the owner's audit (2026-12-23):** `AUDIT.md` says what is new since the build frozen before, how older maps
 were shown to play the same, what was attacked and mended, and what is not tested. Navigation (`fio-nav`), a game's own
 code (`fio-game`, `sdk/`) and the example Deathmatch are built; PARITY.md has a section on each.

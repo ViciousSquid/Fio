@@ -359,11 +359,11 @@ fn every_declared_input_has_exactly_one_implementation() {
     // register_all_input_handlers registers 211 (type, input) pairs, counted
     // by hand from editor/io_handlers.py (the banner's "Registered N input
     // handlers"); and Rust's own GiveHealth, GiveAmmo, GiveItem,
-    // TakeItem and CheckItem, a section's three, a portal's four for its
-    // light (RimLightOn / Off, LightThroughOn / Off), a Prop's Reset, a
+    // TakeItem and CheckItem, a section's three, a portal's six for its
+    // light (RimLightOn / Off, LightThroughOn / Off, DoorOfLightOn / Off), a Prop's Reset, a
     // receptacle's three, a goal's seven, a LogicDice's eleven and a
     // LogicCamera's ShowView and EndView.
-    assert_eq!(io.handler_count(), 211 + 5 + 3 + 4 + 1 + 3 + 7 + 11 + 2);
+    assert_eq!(io.handler_count(), 211 + 5 + 3 + 6 + 1 + 3 + 7 + 11 + 2);
 }
 
 #[test]

@@ -9,6 +9,7 @@ fight_hurt     0.37  # what it is worth to one who is hurt
 fight_far      930   # an enemy farther off than this is hardly worth it (a good weapon reaches farther)
 trail          0.69  # going to look where an enemy was
 trail_far      2220  # farther than this it does not go to look
+trail_raid     0.3     # how much of that is left to one on the way to a flag
 #
 # Being hurt, and getting out of a fight
 hurt_from      93    # below this much health it begins to mind (a bold bot later, a timid one sooner)

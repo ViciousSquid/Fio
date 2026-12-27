@@ -41,6 +41,8 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Multiplayer has a save slot of its own**, above the three in the pause menu's Save Game and Load Game. It is there while Multiplayer is played, so a match never has to take the place of a save of yours.
 - **Characters.** A map or its game can say who the players are: the marine or the hazmat suit in any colour, the brute, or a flying monster in any colour that really flies. [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters)
 - **Haste**, a power-up in Multiplayer: for 10 seconds you walk, fly and shoot twice as fast, leave a trail, and carry the seconds left above your head and its icon on your HUD. Its place counts down from 60 until it is back. The bots know what it is worth. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#haste)
+- **Portals of light.** A portal's rim can light the room, light can come through it from the other side, or it can be a **Door of light**: nothing but light from afar, clear as you come near. All off by default. [Portal](https://github.com/ViciousSquid/Fio/wiki/Portal#light)
+- **TouchTest knows Monsters and props.** A trigger's **TouchTest** input now also fires for a Monster or a prop that stands in it, when its Detection Filters say so. Example: a lift that goes on with a monster that is already inside. Before, it asked only for the player.
 - **Triggers that hurt Monsters too.** A trigger with the action `hurt` now also hurts Monsters when **Monsters** is ticked in its Detection Filters. Example: spikes on a cave roof hurt whoever flies into them. [Triggers](https://github.com/ViciousSquid/Fio/wiki/Triggers-&-The-I-O-Logic-System)
 - **Barrels that come back.** **Comes back after**, a new setting of a Prop that explodes: the seconds until it stands there again. Example: 20. Off (0) by default. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#barrels-that-come-back)
 - **Easy, Normal and Hard bots.** Normal is the start: each bot has its own skill. On Easy they have a handicap. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#skill)
@@ -148,6 +150,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - Fio 4.0 is a clean break from 3.6: its tests compare it with nothing but itself. Old maps and save games still open.
 - The HD_High renderer is called **Advanced**. [Advanced Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
 - **Keys:** `F1` is kiosk mode, `F6` model collision, `F11` the next renderer and `F12` the connection links. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **Advanced:** a lamp behind a wall no longer draws thin bright lines along the grooves of its surface.
 - The bottom bar's Fog box and `r_fogvolumetric` are gone: the look belongs to each fog brush.
 - Kiosk mode uses Fio's own window; `r_nativekiosk` has no effect.
 

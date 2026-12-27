@@ -40,6 +40,7 @@ rules! {
     fight_far 500.0 1600.0,
     trail 0.1 1.2,
     trail_far 800.0 5000.0,
+    trail_raid 0.0 1.0,
     // Being hurt, and getting out.
     hurt_from 60.0 115.0,
     flees_at 0.2 0.9,

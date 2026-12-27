@@ -1754,9 +1754,11 @@ impl Multiplayer {
         }
         let (own, theirs) = (&self.flags[f.team], &self.flags[1 - f.team]);
         let floor = |at| lower(at, FLAG_UP);
-        // With nothing to go by: where a thief has to go, or some place else.
+        // With nothing to go by: where a thief has to go, or some place else;
+        // half of a side here and half there, and both sides alike (they
+        // are at every other place).
         let search = |home: [f64; 3]| {
-            let turn = (self.ticks / (15 * TICKS as u32)) as usize + i;
+            let turn = (self.ticks / (15 * TICKS as u32)) as usize + i / 2;
             match f.mind.goes.filter(|_| turn % 2 == 1) {
                 Some((spot, _)) => lower(self.spots[spot].2.at, PLAYER_UP),
                 None => floor(home),
@@ -1765,7 +1767,7 @@ impl Multiplayer {
         // A guard goes about near its flag: there, then to some supply not
         // far from it, and back.
         let watch = |home: [f64; 3]| {
-            let turn = (self.ticks / (8 * TICKS as u32)) as usize + i;
+            let turn = (self.ticks / (8 * TICKS as u32)) as usize + i / 2;
             let all = self.spots.iter().map(|s| lower(s.2.at, PLAYER_UP));
             let near = all.filter(|at| turn % 2 == 1 && apart(*at, floor(home)) < WATCHED);
             let many = near.clone().count().max(1);
@@ -1786,7 +1788,9 @@ impl Multiplayer {
                 (Task::Guard, at.unwrap_or(floor(own.home)))
             }
             At::Down(at, _) if lies(at, "theirs") => (Task::Take, floor(at)),
-            _ => (Task::Take, search(theirs.home)),
+            // (All are told when a flag is home again.)
+            At::Home => (Task::Take, floor(theirs.home)),
+            At::Down(..) => (Task::Take, search(theirs.home)),
         };
         match own.at {
             _ if theirs.at == At::With(i) => (Task::Carry, floor(own.home)),
