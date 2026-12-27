@@ -56,8 +56,8 @@ struct Solid {
     verts: Vec<DVec3>,
     /// It is detail: a clip brush may stand for it.
     detail: bool,
-    /// Which way its sides look, seen from above, less than a right angle.
-    turn: f64,
+    /// How it lies: none if along the axes.
+    lies: Option<[DVec3; 3]>,
 }
 
 /// The map as the clip step needs it, to be worked out on another thread.
@@ -69,13 +69,15 @@ pub struct ClipJob {
     revision: u64,
 }
 
-/// A clip brush: a box, turned about the vertical.
+/// A clip brush: a box, that lies as the brushes in it do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClipBox {
     pub at: DVec3,
     pub half: DVec3,
-    pub turn: f64,
+    pub lies: Option<[DVec3; 3]>,
 }
+
+const STRAIGHT: [DVec3; 3] = [DVec3::X, DVec3::Y, DVec3::Z];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClipReport {
@@ -119,25 +121,20 @@ pub struct ClipPlan {
 
 impl ClipBox {
     fn sides(&self) -> [Plane; 6] {
-        let (s, c) = self.turn.sin_cos();
-        let (u, v) = (DVec3::new(c, 0.0, s), DVec3::new(-s, 0.0, c));
-        let side = |n: DVec3, h: f64| Plane { n, d: n.dot(self.at) + h };
-        let h = self.half;
-        [
-            side(u, h.x),
-            side(-u, h.x),
-            side(v, h.z),
-            side(-v, h.z),
-            side(DVec3::Y, h.y),
-            side(-DVec3::Y, h.y),
-        ]
+        let on = self.lies.unwrap_or(STRAIGHT);
+        [0, 1, 2, 3, 4, 5].map(|i| {
+            let n = if i % 2 == 0 { on[i / 2] } else { -on[i / 2] };
+            Plane {
+                n,
+                d: n.dot(self.at) + self.half[i / 2],
+            }
+        })
     }
 
     /// How far it reaches from its middle along the axes.
     fn reach(&self) -> DVec3 {
-        let (s, c) = self.turn.sin_cos();
-        let h = self.half;
-        DVec3::new((c * h.x).abs() + (s * h.z).abs(), h.y, (s * h.x).abs() + (c * h.z).abs())
+        let on = self.lies.unwrap_or(STRAIGHT);
+        (0..3).fold(DVec3::ZERO, |a, k| a + on[k].abs() * self.half[k])
     }
 
     fn shape(&self) -> Shape {
@@ -158,16 +155,16 @@ impl ClipBox {
         self.sides().iter().all(|s| s.off(*p) <= 0.05)
     }
 
-    /// The smallest over these points that is turned so, with its sides on
-    /// whole units if it lies straight.
-    fn over(points: &[DVec3], turn: f64, snap: f64) -> ClipBox {
-        let (s, c) = turn.sin_cos();
+    /// The smallest over these points that lies so, with its sides on whole
+    /// units if it lies straight.
+    fn over(points: &[DVec3], lies: Option<[DVec3; 3]>, snap: f64) -> ClipBox {
+        let on = lies.unwrap_or(STRAIGHT);
         let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
         for p in points {
-            let q = DVec3::new(p.x * c + p.z * s, p.y, p.z * c - p.x * s);
+            let q = DVec3::from_array(on.map(|n| n.dot(*p)));
             (lo, hi) = (lo.min(q), hi.max(q));
         }
-        if turn == 0.0 {
+        if lies.is_none() {
             for k in 0..3 {
                 lo[k] = (lo[k] / snap + 1e-6).floor() * snap;
                 hi[k] = (hi[k] / snap - 1e-6).ceil() * snap;
@@ -175,9 +172,9 @@ impl ClipBox {
         }
         let m = (lo + hi) * 0.5;
         ClipBox {
-            at: DVec3::new(m.x * c - m.z * s, m.y, m.x * s + m.z * c),
+            at: on[0] * m.x + on[1] * m.y + on[2] * m.z,
             half: (hi - lo) * 0.5,
-            turn,
+            lies,
         }
     }
 
@@ -188,7 +185,7 @@ impl ClipBox {
         let mut rec = Map::new();
         rec.insert("name", Value::from(name));
         rec.insert("pos", list(self.at));
-        if self.turn == 0.0 {
+        if self.lies.is_none() {
             rec.insert("size", list(self.half * 2.0));
             let all = faces::FACE_TAGS.iter().map(|t| (*t, clip()));
             rec.insert("textures", Value::Object(all.collect()));
@@ -220,6 +217,27 @@ fn small(shape: &fio_geometry::convex::ConvexGeometry) -> bool {
         .sum();
     let long = v.iter().flat_map(|a| v.iter().map(move |b| a.distance(*b))).fold(0.0, f64::max);
     (long <= 224.0 && volume <= 64.0 * 64.0 * 64.0) || volume <= long * 24.0 * 24.0
+}
+
+/// How a brush lies: along its biggest side, and the biggest across that. None
+/// if along the axes, or if it has none that stand square.
+fn lies(shape: &fio_geometry::convex::ConvexGeometry) -> Option<[DVec3; 3]> {
+    let v = &shape.mesh.verts;
+    let area = |f: &[u32]| {
+        let cross = |w: &[u32]| (v[w[0] as usize] - v[f[0] as usize]).cross(v[w[1] as usize] - v[f[0] as usize]);
+        f.windows(2).fold(DVec3::ZERO, |a, w| a + cross(w)).length()
+    };
+    let mut sides: Vec<(f64, DVec3)> = (shape.faces())
+        .filter(|f| f.indices.len() >= 3)
+        .map(|f| (area(&f.indices), f.normal.normalize_or_zero()))
+        .collect();
+    sides.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let first = sides.first()?.1;
+    let second = sides.iter().map(|s| s.1).find(|n| n.dot(first).abs() < 1e-3)?;
+    let third = first.cross(second).normalize_or_zero();
+    let second = third.cross(first);
+    let along = |n: &DVec3| n.abs().max_element() > 1.0 - 1e-6;
+    ([first, second, third].iter().any(|n| !along(n))).then_some([first, second, third])
 }
 
 /// Where a player gets to from the starts: the feet, by place.
@@ -376,7 +394,7 @@ impl ClipJob {
             })
         });
         let free: Vec<usize> = tops.into_iter().zip(on).filter(|t| !t.1).map(|t| t.0).collect();
-        let mut groups: Vec<Group> = (fio_par::map(&free, 8, |i| self.cover(&[*i], solid, false)))
+        let mut groups: Vec<Group> = (fio_par::map(&free, 8, |i| self.cover(&[*i], solid)))
             .into_iter()
             .zip(&free)
             .filter_map(|(clip, i)| Some(Group { clip: clip?, of: vec![*i] }))
@@ -401,7 +419,7 @@ impl ClipJob {
                 let mut failed = Vec::new();
                 for &(_, j) in near.iter().take(6) {
                     let of: Vec<usize> = a.of.iter().chain(&groups[j].of).copied().collect();
-                    if let Some(clip) = self.cover(&of, solid, false) {
+                    if let Some(clip) = self.cover(&of, solid) {
                         return (Some((j, of, clip)), failed);
                     }
                     failed.push(pair(a, &groups[j]));
@@ -436,10 +454,6 @@ impl ClipJob {
             tell(&groups.iter().filter(|g| g.of.len() > 1).map(|g| g.clip).collect::<Vec<_>>());
         }
         groups.retain(|g| g.of.len() > 1);
-        // Each looked at closely.
-        let close = fio_par::map(&groups, 1, |g| self.cover(&g.of, solid, true));
-        let of = groups.into_iter().zip(close);
-        let mut groups: Vec<Group> = of.filter_map(|(g, clip)| Some(Group { clip: clip?, ..g })).collect();
         // What else lies in one.
         for g in &mut groups {
             let within = |i: &&usize| self.solids[**i].verts.iter().all(|v| g.clip.holds(v));
@@ -452,25 +466,33 @@ impl ClipJob {
     }
 
     /// The best clip brush over these, if there is one that is right.
-    fn cover(&self, of: &[usize], solid: &Sight, close: bool) -> Option<ClipBox> {
+    fn cover(&self, of: &[usize], solid: &Sight) -> Option<ClipBox> {
         let points: Vec<DVec3> = of.iter().flat_map(|i| self.solids[*i].verts.iter().copied()).collect();
-        let mut turns: Vec<f64> = of.iter().map(|i| self.solids[*i].turn).filter(|t| *t != 0.0).collect();
-        turns.sort_by(f64::total_cmp);
-        turns.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
-        let mut tries: Vec<ClipBox> = turns.iter().map(|t| ClipBox::over(&points, *t, 1.0)).collect();
-        tries.extend([8.0, 4.0, 1.0].map(|snap| ClipBox::over(&points, 0.0, snap)));
+        let mut lies: Vec<[DVec3; 3]> = Vec::new();
+        for l in of.iter().filter_map(|i| self.solids[*i].lies) {
+            let same = |o: &[DVec3; 3]| l.iter().all(|n| o.iter().any(|m| n.dot(*m).abs() > 0.99995));
+            if lies.len() < 12 && !lies.iter().any(same) {
+                lies.push(l);
+            }
+        }
+        let mut tries: Vec<ClipBox> = lies.iter().map(|l| ClipBox::over(&points, Some(*l), 1.0)).collect();
+        tries.extend([8.0, 4.0, 1.0].map(|snap| ClipBox::over(&points, None, snap)));
         tries.retain(|t| t.half.min_element() > 0.0);
         // (The plainest that is hardly bigger than the smallest.)
         let least = tries.iter().map(|t| t.volume()).fold(f64::MAX, f64::min);
         let big = |t: &ClipBox| t.volume() > least * 1.35 + 4096.0;
-        tries.sort_by_key(|t| (big(t), t.turn != 0.0));
-        tries.into_iter().find(|t| self.right(t, solid, close))
+        tries.sort_by(|a, b| {
+            let first = |t: &ClipBox| (big(t), t.lies.is_some());
+            let small = |t: &ClipBox| if t.lies.is_some() { t.volume() } else { 0.0 };
+            first(a).cmp(&first(b)).then(small(a).total_cmp(&small(b)))
+        });
+        tries.into_iter().find(|t| self.right(t, solid))
     }
 
-    /// Whether a clip brush may be there. With `close`, places are tried
-    /// where a body touches a brush, too: the only ones there are in a gap
-    /// hardly wider than the body.
-    fn right(&self, clip: &ClipBox, solid: &Sight, close: bool) -> bool {
+    /// Whether a clip brush may be there. Places are tried on a grid, and
+    /// where a body touches a brush: the only ones there are in a gap hardly
+    /// wider than the body.
+    fn right(&self, clip: &ClipBox, solid: &Sight) -> bool {
         let r = clip.reach();
         let (from, to) = (clip.at - r, clip.at + r);
         let kept = |(lo, hi): &(DVec3, DVec3)| (0..3).all(|k| lo[k] < to[k] && hi[k] > from[k]);
@@ -500,9 +522,6 @@ impl ClipJob {
             };
             if any([0, 1, 2].map(|k| line(k, STEP * 5.0))) || any([0, 1, 2].map(|k| line(k, STEP))) {
                 return false;
-            }
-            if !close {
-                return true;
             }
             let near = |s: &&Solid| (0..3).all(|k| s.shape.lo[k] < b[k] + half[k] && s.shape.hi[k] > a[k] - half[k]);
             let near: Vec<&Solid> = self.solids.iter().filter(near).collect();
@@ -551,15 +570,13 @@ impl Editor {
                         (Plane { n, d }, Look::Drawn)
                     })
                     .collect();
-                let quarter = std::f64::consts::FRAC_PI_2;
-                let level = sides.iter().map(|s| s.0.n).find(|n| n.y.abs() < 1e-6);
-                let turn = level.map_or(0.0, |n| n.z.atan2(n.x).rem_euclid(quarter));
+                let lies = lies(&shape);
                 solids.push(Solid {
                     row,
                     detail: small(&shape) && !faces::is_clip(rec) && classify::stops_shots(rec),
                     verts: shape.verts().to_vec(),
                     shape: Shape { sides, lo, hi, stops: true },
-                    turn: if (1e-4..quarter - 1e-4).contains(&turn) { turn } else { 0.0 },
+                    lies,
                 });
             }
         }

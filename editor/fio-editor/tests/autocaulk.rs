@@ -791,3 +791,104 @@ fn the_picture_and_the_rooms_decide_together() {
     assert_eq!((drawn(&ed, "rock"), drawn(&ed, "cellar")), (String::new(), String::new()));
     assert_eq!(r.applied() + r.put_back, found.by_picture + found.by_cells + found.unsure);
 }
+
+// -- clip brushes on whole maps, by other means ------------------------------------------
+
+/// A brush a player runs into: its sides, and its bounds.
+struct Body {
+    sides: Vec<(DVec3, f64)>,
+    lo: DVec3,
+    hi: DVec3,
+}
+
+fn runs_into(ed: &Editor) -> Vec<Body> {
+    let all = ed.world.brushes.records.iter();
+    let there = all.filter(|r| fio_physics::classify::blocks_player(r, 0) && !fio_physics::classify::is_mover_or_door(r));
+    there
+        .filter_map(|r| {
+            let s = fio_geometry::brush::get_shape(r, &fio_geometry::brush::Solve)?;
+            let (lo, hi) = s.bounds();
+            let side = |f: &fio_geometry::convex::Face| {
+                let n = f.normal.normalize_or_zero();
+                (n, n.dot(s.mesh.verts[f.indices[0] as usize]))
+            };
+            let sides = s.faces().filter(|f| f.indices.len() > 2).map(|f| side(&f)).collect();
+            Some(Body { sides, lo, hi })
+        })
+        .collect()
+}
+
+/// Every place a player's body or a small flyer's fits before, tried on a grid
+/// of 3 units round each clip brush, must have one no more than 8 units away
+/// after. And what lost its collision lies in a clip brush. Returns how many
+/// places were tried, and those that are shut.
+fn shut_by_clips(before: &Editor, after: &Editor) -> (usize, Vec<DVec3>) {
+    let (old, new) = (runs_into(before), runs_into(after));
+    let clip = |r: &Map| r.get("name").and_then(Value::as_str).is_some_and(|n| n.starts_with("Clip "));
+    let records = &after.world.brushes.records;
+    let made = records.len() - before.world.brushes.len();
+    assert!(records.iter().rev().take(made).all(clip));
+    let clips = &new[new.len() - made..];
+    for (a, b) in before.world.brushes.records.iter().zip(records) {
+        let lost = |r: &Map| r.get("no_collision").is_some_and(Value::truthy);
+        if lost(b) && !lost(a) {
+            let s = fio_geometry::brush::get_shape(a, &fio_geometry::brush::Solve).unwrap();
+            let held = |c: &Body| s.verts().iter().all(|v| c.sides.iter().all(|(n, d)| n.dot(*v) <= d + 0.1));
+            assert!(clips.iter().any(held), "{:?} is in no clip brush", a.get("name"));
+        }
+    }
+    let free = |all: &[&Body], p: DVec3, half: DVec3| {
+        !all.iter().any(|b| {
+            let hits = (0..3).all(|k| b.lo[k] < p[k] + half[k] && b.hi[k] > p[k] - half[k]);
+            hits && b.sides.iter().all(|(n, d)| n.dot(p) - n.abs().dot(half) < *d)
+        })
+    };
+    let mut ways = Vec::new();
+    for x in -1..=1 {
+        for y in -1..=1 {
+            for z in -1..=1 {
+                ways.extend([2.0, 4.0, 6.0, 8.0].map(|far| DVec3::new(x as f64, y as f64, z as f64).normalize_or_zero() * far));
+            }
+        }
+    }
+    let (mut tried, mut shut) = (0, Vec::new());
+    for (i, c) in clips.iter().enumerate() {
+        for (half, most) in [(DVec3::new(24.95, 49.95, 24.95), 1.0), (DVec3::splat(15.95), 3.0)] {
+            let (lo, hi) = (c.lo - half, c.hi + half);
+            let near = |b: &&Body| (0..3).all(|k| b.lo[k] < hi[k] + half[k] + 32.0 && b.hi[k] > lo[k] - half[k] - 32.0);
+            let (old, new): (Vec<&Body>, Vec<&Body>) = (old.iter().filter(near).collect(), new.iter().filter(near).collect());
+            let off = DVec3::new(0.7, 1.3, 2.1) * (i % 3) as f64 * 0.5;
+            let n = (hi - lo) / 3.0 + DVec3::ONE;
+            for x in 0..n.x as i32 {
+                for y in 0..n.y as i32 {
+                    for z in 0..n.z as i32 {
+                        let p = lo + off + DVec3::new(x as f64, y as f64, z as f64) * 3.0;
+                        if !free(&[c], p, half) && free(&old, p, half) {
+                            tried += 1;
+                            if !ways.iter().any(|w| free(&new, p + *w * most, half)) {
+                                shut.push(p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (tried, shut)
+}
+
+/// The clip step on the map `MAP`.
+#[test]
+#[ignore]
+fn clip_brushes_shut_no_way_on_a_map() {
+    let file = std::env::var("MAP").expect("MAP=file.json");
+    let open = || {
+        let cx = fio_entities::EntityContext::deterministic();
+        Editor::open(&file, fio_editor::default_registry(None), cx).expect("a map")
+    };
+    let (before, mut after) = (open(), open());
+    let r = clips(&mut after);
+    let (tried, shut) = shut_by_clips(&before, &after);
+    println!("{}\n{r:?}\nplaces tried {tried}, shut {}: {:?}", r.text(), shut.len(), &shut[..shut.len().min(12)]);
+    assert!(shut.is_empty());
+}
