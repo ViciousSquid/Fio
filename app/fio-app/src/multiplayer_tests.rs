@@ -770,7 +770,6 @@ fn a_character_is_chosen_for_each_player() {
             "Yours: Player",
             "Marine: Marine, Helmet",
             "No helmet: Marine, No helmet",
-            "Hood: Marine, Hood",
             "Brute: Brute",
             "Hazmat: Hazmat",
             "Flyer: Flyer",
@@ -781,24 +780,24 @@ fn a_character_is_chosen_for_each_player() {
         all.to_vec()
     };
     assert_eq!(tiles(&mut a), shown("Yours: Player"));
-    press(&mut a, "Look7");
+    press(&mut a, "Look6");
     assert_eq!(tiles(&mut a), shown("Flyer: Flyer"));
     // The flyer, the hazmat man and the marine have a colour to pick; each
     // keeps his own.
     press(&mut a, "Colour8");
     let purple = "Flyer: Flyer, #8020c0";
     assert_eq!(tiles(&mut a), shown(purple));
-    press(&mut a, "Look6");
+    press(&mut a, "Look5");
     press(&mut a, "Colour7");
     let blue = tiles(&mut a);
-    assert_eq!(blue[5..], ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]);
+    assert_eq!(blue[4..], ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]);
     press(&mut a, "Colour4");
-    assert_eq!(tiles(&mut a)[5], "*Hazmat: Hazmat", "his own orange");
-    press(&mut a, "Look7");
+    assert_eq!(tiles(&mut a)[4], "*Hazmat: Hazmat", "his own orange");
+    press(&mut a, "Look6");
     press(&mut a, "Colour1");
-    press(&mut a, "Look8");
+    press(&mut a, "Look7");
     press(&mut a, "Colour3");
-    assert_eq!(tiles(&mut a)[7], "*Angel: Angel, #d73c32");
+    assert_eq!(tiles(&mut a)[6], "*Angel: Angel, #d73c32");
     press(&mut a, "Colour2");
     press(&mut a, "Look2");
     assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
@@ -809,12 +808,11 @@ fn a_character_is_chosen_for_each_player() {
     turn(&mut a, "GAME", "More");
     turn(&mut a, "PLAYERS HERE", "More");
     press(&mut a, "NextLocal");
-    // All six, the hazmat suit in the team's colour as well.
+    // All five, the hazmat suit in the team's colour as well.
     let shown = |at: usize| {
         let mut all = [
             "Marine: Marine, Helmet, #3c73e1",
             "No helmet: Marine, No helmet, #3c73e1",
-            "Hood: Marine, Hood, #3c73e1",
             "Flyer: Blue flyer",
             "Hazmat: Hazmat, #3c73e1",
             "Angel: Angel, #3c73e1",
@@ -825,7 +823,7 @@ fn a_character_is_chosen_for_each_player() {
     };
     assert_eq!(tiles(&mut a), shown(0));
     assert_eq!(on_screen(&mut a, "Menu", "ColourLabel"), None);
-    for (tile, at) in [("Look5", 4), ("Look4", 3)] {
+    for (tile, at) in [("Look4", 3), ("Look3", 2)] {
         press(&mut a, tile);
         assert_eq!(tiles(&mut a), shown(at));
     }
@@ -835,21 +833,21 @@ fn a_character_is_chosen_for_each_player() {
         shown(0),
         "the other player has chosen nothing yet"
     );
-    press(&mut a, "Look3");
+    press(&mut a, "Look2");
     press(&mut a, "Play");
     run(&mut a, 20);
     let who = |a: &App| ["character", "character_2"].map(|k| character(a, k));
-    assert_eq!(who(&a), ["Blue flyer", "Marine, Hood, #3c73e1"]);
+    assert_eq!(who(&a), ["Blue flyer", "Marine, No helmet, #3c73e1"]);
     let s = a.session.as_ref().unwrap();
     assert_eq!([0, 1].map(|p| s.players[p].body.flies), [true, false]);
     // M shows the match again; with other teams they are others.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "YOUR TEAM", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a)[3], "*Flyer: Red flyer");
+    assert_eq!(tiles(&mut a)[2], "*Flyer: Red flyer");
     press(&mut a, "Play");
     run(&mut a, 20);
-    assert_eq!(who(&a), ["Red flyer", "Marine, Hood, #d73c32"]);
+    assert_eq!(who(&a), ["Red flyer", "Marine, No helmet, #d73c32"]);
     // Where everybody flies there is one: charcoal, with teams in theirs.
     tap(&mut a, KeyCode::KeyM);
     turn(&mut a, "MODE", "More");

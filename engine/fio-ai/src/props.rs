@@ -113,8 +113,13 @@ pub fn hostile<T: PartialEq>(me: Side<T>, whom: Whom<T>) -> bool {
     match (me, whom) {
         (me, Whom::Player) => me != Side::Player,
         (Side::None, _) => false,
-        // An ally: whoever hunts the player.
-        (Side::Player, Whom::Monster { side, non_hostile }) => side != Side::Player && !non_hostile,
+        // An ally: whoever hunts the player, and all of an enemy team, as
+        // between other teams (one that only runs, a flag in its hand, too).
+        (Side::Player, Whom::Monster { side, non_hostile }) => match side {
+            Side::Player => false,
+            Side::None => !non_hostile,
+            Side::Team(_) => true,
+        },
         (me, Whom::Monster { side, .. }) => side != Side::None && side != me,
     }
 }
@@ -234,11 +239,12 @@ mod tests {
             let all = [None, Team(1), Team(2), Player];
             assert_eq!(all.map(|s| hostile(me, at(s, false))), foes, "{me:?}");
         }
-        // A non-hostile one is nobody an ally fights; to other teams it is
-        // of its team, as in Python.
-        for s in [None, Team(1), Player] {
+        // A non-hostile one without a team is nobody's enemy; one of a team
+        // is of its team still, to an ally as to other teams.
+        for s in [None, Player] {
             assert!(!hostile(Player, at(s, true)));
         }
+        assert!(hostile(Player, at(Team(1), true)));
         assert!(hostile(Team(2), at(Team(1), true)));
         assert!(!hostile(Team(2), at(None, true)));
     }

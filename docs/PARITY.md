@@ -661,6 +661,16 @@ group). `fio_ai::inventory` is the one way to what a monster carries.
   `OnItemGiven`, `OnItemTaken`, `OnHasItem`, `OnItemMissing`.
 * Tests: `fio-sim/tests/monster_inventory.rs`.
 
+## A monster too near a wall (Rust-only)
+
+A monster keeps 100 units from a wall, and its step is refused if it ends
+nearer. One that is nearer already (it fell off a ledge beside a desk, was
+thrown there, or the map has it there) could so not make any step at all, and
+stood there for good. It may step now to where it is no nearer than it is
+(`fio_ai::ai::leaves`), and so walks away or along. It gets into no place
+narrower than the one it is in by that, and through no wall.
+Tests: `fio-sim/tests/monster_wedged.rs`.
+
 ## The player's team, and "Wake when sees enemy" (Rust-only)
 
 A monster of team `player` is the player's ally. In Python it is a team like
@@ -668,8 +678,9 @@ A monster of team `player` is the player's ally. In Python it is a team like
 Every monster of another team, or of none, does as in Python.
 
 * `fio_ai::props::hostile` is the one rule of who is whose enemy: an ally's are
-  the monsters of every other team and of none, never one that is
-  `non_hostile`. Every search for an enemy goes by it.
+  the monsters of every other team, `non_hostile` or not (as between any two
+  teams), and those of none that are not `non_hostile`. Every search for an
+  enemy goes by it.
 * It never targets, chases, shoots at, hunts or shouts about the player, and
   fires neither `OnSeePlayer` nor `OnLostPlayer`. It does not look into the
   player's own noises (shots, splashes, portals) or shots that land near it;

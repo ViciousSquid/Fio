@@ -694,11 +694,11 @@ mod tests {
     fn a_door_of_light_clears_as_one_comes_near() {
         let mut p = fio_json::Map::new();
         assert_eq!(Glare::read(&p), None);
-        p.insert("glare".into(), fio_json::Value::Bool(true));
+        p.insert("glare", fio_json::Value::Bool(true));
         let mut rows = pair();
         rows[0].glare = Glare::read(&p);
-        let mut at = |d: f64| {
-            let r = rows[0];
+        let at = |d: f64| {
+            let r = &rows[0];
             let n = r.basis[2];
             let eye = std::array::from_fn(|k| r.pos[k] + n[k] * d);
             let views = plan(&rows, eye, n.map(|v| -v), [0.0, 1.0, 0.0], |_| true);

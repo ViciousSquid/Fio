@@ -84,7 +84,7 @@ mod tests {
             let (mut best, mut best_row) = (f32::INFINITY, None);
             for c in (0..count).filter(|&c| alive[c]) {
                 let foe = if side[r] == Side::Player {
-                    side[c] != Side::Player && !non_hostile[c]
+                    side[c] != Side::Player && !(side[c] == Side::None && non_hostile[c])
                 } else {
                     side[c] != Side::None && side[c] != side[r]
                 };

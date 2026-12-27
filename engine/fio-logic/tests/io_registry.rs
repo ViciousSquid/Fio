@@ -59,6 +59,8 @@ const RUST_ONLY: &[(&str, &str)] = &[
     ("portal", "LightThroughOff"),
     ("portal", "DoorOfLightOn"),
     ("portal", "DoorOfLightOff"),
+    ("logic_camera", "ShowView"),
+    ("logic_camera", "EndView"),
     ("section", "TurnOff"),
     ("section", "TurnOn"),
     ("section", "Toggle"),

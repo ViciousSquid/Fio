@@ -92,12 +92,12 @@ const KIT: &str = "kit";
 /// It is to have so many places to come back at.
 const PLACES: usize = 8;
 const FEW: usize = 6;
-/// Those to choose from without teams: `Player` is as in Settings.
-const CHARACTERS: [(&str, &str); 8] = [
+/// Those to choose from without teams: `Player` is as in Settings. (No
+/// marine in a hood: he looks like the hazmat man.)
+const CHARACTERS: [(&str, &str); 7] = [
     ("Yours", "Player"),
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
-    ("Hood", "Marine, Hood"),
     ("Brute", "Brute"),
     ("Hazmat", "Hazmat"),
     ("Flyer", "Flyer"),
@@ -105,10 +105,9 @@ const CHARACTERS: [(&str, &str); 8] = [
 ];
 /// With teams: a suit in the team's colour, and the team's own flyer. (The
 /// menu's choices are kept by number: what is new comes last.)
-const UNIFORMS: [(&str, &str); 6] = [
+const UNIFORMS: [(&str, &str); 5] = [
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
-    ("Hood", "Marine, Hood"),
     ("Flyer", "flyer"),
     ("Hazmat", "Hazmat"),
     ("Angel", "Angel"),

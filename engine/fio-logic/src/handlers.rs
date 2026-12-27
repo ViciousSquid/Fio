@@ -194,6 +194,8 @@ const HOST_INPUTS: &[(&str, &[&str])] = &[
             "rimlightoff",
             "lightthroughon",
             "lightthroughoff",
+            "dooroflighton",
+            "dooroflightoff",
             "setwidth",
             "setheight",
         ],
