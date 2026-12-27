@@ -1263,7 +1263,7 @@ fn who_walks_begins_with_a_pistol_and_who_flies_with_the_mouth() {
     assert_eq!(set_to(&mut a, "BOTS ARE").as_deref(), Some("MIXED"));
     turn(&mut a, "BOTS ARE", "Less");
     press(&mut a, "Next");
-    press(&mut a, "Look8");
+    press(&mut a, "Look7");
     press(&mut a, "Play");
     run(&mut a, 20);
     let now = armed(&a);
