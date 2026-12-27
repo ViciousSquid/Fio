@@ -197,6 +197,7 @@ pub fn new_element(kind: &str, name: &str, rect: [f64; 4]) -> Map {
             ("border", rgb(border)),
             ("low", Value::Int(25)),
             ("low_colour", rgb([220, 60, 50])),
+            (gui::DRAGGED, no),
         ],
         _ => vec![
             ("text", s("FIO|SPLIT FLAP")),

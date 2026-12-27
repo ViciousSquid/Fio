@@ -115,6 +115,7 @@ mod gui_editor_canvas;
 mod gui_editor_form;
 mod gui_editor_ui;
 mod gui_gfx;
+mod gui_pointer;
 mod gui_props_ui;
 mod gui_zoom;
 mod hd_ao;
@@ -371,6 +372,10 @@ pub(crate) struct App {
     keys: HashSet<KeyCode>,
     grabbed: bool,
     pub(crate) want_grab: bool,
+    /// The mouse is free over the game, for a GUI on the first player's
+    /// screen (gui_pointer.rs), and where it was last, in points.
+    pub(crate) pointing: bool,
+    pub(crate) pointer_at: egui::Pos2,
     closed_down: bool,
     /// The map being read (`loading.rs`).
     pub(crate) loading: Option<loading::Loading>,
@@ -754,6 +759,7 @@ impl App {
             }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
         }
+        s.flyer_in_settings = self.scene.looks.map(|l| l.flies());
         self.feed_game_keys(&mut s, run);
         self.feed_second(&mut s, run);
         let away = ticks && self.grabbed;
@@ -1562,6 +1568,7 @@ impl App {
             .as_mut()
             .unwrap()
             .handle_platform_output(&window, full.platform_output);
+        self.sync_pointing();
         if self.want_grab {
             self.want_grab = false;
             self.grab(true);
@@ -1986,7 +1993,9 @@ impl ApplicationHandler for App {
         // the panels under the hidden cursor. A button's release always
         // does (egui saw its press), and in the editor's look so does a key
         // that does not drive the camera (Ctrl+S still saves).
-        let play_look = self.playing() && self.grabbed && self.pause.is_none();
+        let play_look = self.playing()
+            && (self.grabbed || self.pointing && self.on_play_view())
+            && self.pause.is_none();
         let edit_look = self.looking();
         let to_egui = match &ev {
             WindowEvent::MouseInput {
@@ -2063,6 +2072,11 @@ impl ApplicationHandler for App {
                     window.request_redraw();
                 }
             }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: winit::event::MouseButton::Left,
+                ..
+            } => self.gui_play.held = false,
             // Play's fire button (Python's `mousePressEvent` in play): kept
             // for the next frame, where `PlaySession::click` judges it
             // against the session as its latest tick left it (Python's view
@@ -2077,8 +2091,12 @@ impl ApplicationHandler for App {
                 ..
             } if play_look => {
                 // A dead player's click does nothing (`mousePressEvent`).
-                if !self.hud_click() && (!self.play_hud.state.dead || self.gui_play.points()) {
+                if !self.fio_tab_click()
+                    && !self.hud_click()
+                    && (!self.play_hud.state.dead || self.gui_play.points())
+                {
                     self.shot = true;
+                    self.gui_play.held = self.pointing;
                 }
                 window.request_redraw();
             }
@@ -2103,6 +2121,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
+                self.point(position);
                 // No raw motion on this platform: look by re-centring the
                 // cursor (as Python's polling does) while the mouse is taken.
                 if !self.raw_motion && self.grabbed && (play_look || edit_look) {
@@ -2121,6 +2140,10 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
+                        if play_look && self.gui_key(k, event.repeat) {
+                            window.request_redraw();
+                            return;
+                        }
                         if play_look && !event.repeat && self.gui_play.key(k) {
                             // Tab (leave a zoomed screen); right mouse handles use.
                         }
@@ -2510,6 +2533,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        pointing: false,
+        pointer_at: egui::Pos2::ZERO,
         closed_down: false,
         loading: None,
         package_at_start: None,
@@ -3162,6 +3187,8 @@ fn main() {
         keys: HashSet::new(),
         grabbed: false,
         want_grab: false,
+        pointing: false,
+        pointer_at: egui::Pos2::ZERO,
         closed_down: false,
         loading: None,
         package_at_start: None,

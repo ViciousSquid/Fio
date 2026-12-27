@@ -12,7 +12,7 @@ use crate::sysmon_ui::SysMon;
 use crate::App;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::look_tile;
-use fio_app::monster_looks::{Look, CHARACTERS};
+use fio_app::monster_looks::{Look, CHARACTERS, ORANGE};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
 use fio_entities::core_types::{helmets_of, HELMETS};
 
@@ -842,7 +842,7 @@ fn look_choice(
     picture: Option<&egui::TextureHandle>,
     name: &str,
     chosen: bool,
-    mark: Color32,
+    (mark, lift): (Color32, f32),
 ) -> bool {
     let resp = ui.interact(r, id, Sense::click());
     let style = look_tile::Style {
@@ -855,7 +855,7 @@ fn look_choice(
         strength: 1.0,
     };
     let state = [chosen, resp.hovered()];
-    look_tile::paint(ui.painter(), r, picture, 0.0, name, state, &style);
+    look_tile::paint(ui.painter(), r, picture, lift, name, state, &style);
     resp.clicked()
 }
 
@@ -893,8 +893,8 @@ fn character_group(
     );
     let [mark, _] = player_colours(win.player);
     let keys = Look::keys(win.player);
-    let [v, h, t] = keys.map(|k| win.form.get("Appearance", k).to_string());
-    let look = Look::of_player(win.player, [&v, &h, &t]);
+    let v = keys.map(|k| win.form.get("Appearance", k).to_string());
+    let look = Look::of_player(win.player, v.each_ref().map(String::as_str));
     // A picture is made again only when what it shows changes.
     let mut picture = |slot: usize, shown: Look, pose: &str, size: [u32; 2]| {
         let slot = &mut win.looks[slot];
@@ -906,24 +906,19 @@ fn character_group(
     };
     // The character, each in what he comes with (the chosen one as he is, and
     // walking at the game's pace).
-    let cells = columns(r.row(146.0), &[None; 3], 6.0);
+    let cells = columns(r.row(146.0), &[None; 4], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
-    let shown = |i: usize| Look {
-        tint: look.tint,
-        ..Look::new(who(i), "", "")
-    };
+    let shown = |i: usize| Look::of_player(1, [who(i), "", &v[2], &v[3], &v[4]]);
     let (step, wait) = look_tile::step(ui.input(|i| i.time));
+    let (pose, lift) = look_tile::pose(&look, Some(step));
     let men: Vec<_> = (0..CHARACTERS.len())
-        .map(|i| match who(i) == look.variant {
-            true => {
-                let (pose, _) = look_tile::pose(&look, Some(step));
-                picture(7 + step, look, &pose, look_tile::PORTRAIT)
-            }
+        .map(|i| match who(i) == look.who() {
+            true => picture(7 + step, look, &pose, look_tile::PORTRAIT),
             false => picture(i, shown(i), "idle", look_tile::PORTRAIT),
         })
         .collect();
     ui.ctx().request_repaint_after(wait);
-    let can = helmets_of(look.variant);
+    let can = helmets_of(look.who());
     let cells2 = columns(
         r.row(92.0),
         &[Some(92.0), Some(92.0), Some(92.0), None],
@@ -945,12 +940,15 @@ fn character_group(
             sid(("character", i)),
             men[i].as_ref(),
             CHARACTERS[i].1,
-            who(i) == look.variant,
-            mark,
+            who(i) == look.who(),
+            (mark, if who(i) == look.who() { lift } else { 0.0 }),
         ) {
             win.form.set("Appearance", keys[0], who(i).to_string());
-            win.form
-                .set("Appearance", keys[1], helmets_of(who(i))[0].to_string());
+            win.form.set(
+                "Appearance",
+                keys[1],
+                helmets_of(who(i)).first().map_or("", |h| *h).into(),
+            );
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
@@ -966,26 +964,35 @@ fn character_group(
             tex.as_ref(),
             name,
             *helmet == look.helmet,
-            mark,
+            (mark, 0.0),
         ) {
             win.form.set("Appearance", keys[1], helmet.to_string());
         }
     }
-    if look.colour().is_some() {
+    if let Some(own) = look.suit() {
         let side = Rows::new(cells2[3], 6.0)
             .row(26.0)
             .translate(vec2(10.0, 8.0));
-        qt::label(ui, side, "Suit Colour:", qt::p().text);
+        let name = if look.flies() {
+            "Colour:"
+        } else {
+            "Suit Colour:"
+        };
+        qt::label(ui, side, name, qt::p().text);
         let at = Rect::from_min_size(side.min + vec2(0.0, 30.0), vec2(200.0, 32.0));
-        let mut rgb = look.tint;
+        let mut rgb = own;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt("suit-colour"));
         qt::colour_button(&mut child, &mut rgb, true);
-        if rgb != look.tint {
-            win.form.set(
-                "Appearance",
-                keys[2],
-                format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]),
-            );
+        if rgb != own {
+            let text = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+            // (Hazmat in his own orange is as he always was.)
+            let (key, text) = match look.who() {
+                "hazmat" if rgb == ORANGE => (keys[3], String::new()),
+                "hazmat" => (keys[3], text),
+                _ if look.flies() => (keys[4], text),
+                _ => (keys[2], text),
+            };
+            win.form.set("Appearance", key, text);
         }
     }
 }

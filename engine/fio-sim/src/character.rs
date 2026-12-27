@@ -22,6 +22,9 @@ pub const CHARACTERS: [(&str, &str); 5] = [
 ];
 pub const RED_FLYER: &str = "flying";
 pub const BLUE_FLYER: &str = "flying/variant1";
+/// A new flying monster's colour, and of who is a `Flyer` without another
+/// (owner). Those in maps without one are red or blue, by their variant.
+pub const CHARCOAL: [u8; 3] = [64, 68, 75];
 /// The property, for the first player.
 pub const CHARACTER: &str = "character";
 
@@ -30,7 +33,7 @@ pub struct Character {
     pub variant: &'static str,
     /// `None`: the one it comes with.
     pub helmet: Option<&'static str>,
-    /// The Marine's suit; `None`: his usual green.
+    /// The Marine's or Hazmat's suit, or a flyer; `None`: the usual colour.
     pub tint: Option<[u8; 3]>,
 }
 
@@ -68,6 +71,9 @@ impl Character {
         if in_settings(name).is_some() {
             return Ok(None);
         }
+        // (A flyer of whatever colour comes after it.)
+        let flyer = plain(name) == "flyer";
+        let name = if flyer { "Red flyer" } else { name };
         let is = |c: &&(&str, &str)| plain(c.0) == plain(name);
         let variant = CHARACTERS
             .iter()
@@ -77,7 +83,7 @@ impl Character {
         let mut who = Character {
             variant,
             helmet: None,
-            tint: None,
+            tint: flyer.then_some(CHARCOAL),
         };
         for word in words {
             if let Some(hex) = word.strip_prefix('#').filter(|h| h.len() == 6) {
@@ -114,10 +120,23 @@ impl PlaySession {
         of(self.first_start(world)?, place)
     }
 
+    /// Whether the player at `place` is a flyer: the map's, or in Settings
+    /// where the map says `Player`.
+    fn is_flyer(&self, world: &World, place: usize) -> bool {
+        let Some(start) = self.first_start(world) else {
+            return false;
+        };
+        let word = start.get(&key(place)).and_then(Value::as_str);
+        match word.and_then(in_settings) {
+            Some(p) => self.flyer_in_settings.get(p).is_some_and(|f| *f),
+            None => of(start, place).is_some_and(|c| c.flies()),
+        }
+    }
+
     /// Those who are flyers fly, while they live, and shoot from their mouths.
     pub(crate) fn let_flyers_fly(&mut self, world: &World) {
         for place in 0..self.players.len() {
-            let flies = self.character(world, place).is_some_and(|c| c.flies());
+            let flies = self.is_flyer(world, place);
             let p = &mut self.players[place];
             p.body.flies = flies && !p.vitals.dead;
             p.arms.set_mouth(flies);
@@ -154,6 +173,11 @@ mod tests {
             }
         );
         assert_eq!(read("Hazmat, helmet").helmet, None);
+        assert_eq!(read("Hazmat, #c62828").tint, red);
+        let flyer = read("Flyer, #c62828");
+        assert!(flyer.flies() && flyer.tint == red);
+        assert_eq!(read("Flyer").tint, Some(CHARCOAL));
+        assert_eq!(read("Red flyer").tint, None);
         for (text, flies) in [
             ("red flyer", true),
             ("Blue_Flyer", true),

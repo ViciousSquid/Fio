@@ -1,5 +1,6 @@
 # The arenas in the menu: a map's file name, the mode and the number of bots it
-# is best with, and what it is called.
-courtyard  free   4  Courtyard
-crossfire  flags  5  Crossfire
-fortress   flags  7  Fortress
+# is best with, what it is called and, after a colon, a few words on it. Its
+# picture is beside the map, by its name: maps/courtyard.png.
+courtyard  free   4  Courtyard: Open, everyone against everyone
+crossfire  flags  5  Crossfire: Small, a flag at each end
+fortress   flags  7  Fortress: Two keeps, a flag in each

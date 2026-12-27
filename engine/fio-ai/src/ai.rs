@@ -1992,10 +1992,10 @@ impl MonsterAi {
             // ---- Move toward target ----
             // (Under a gravity volume a walker holds off a target it cannot
             // reach, and a flyer closes on a hover above it.)
-            // With nothing left to shoot a flyer closes in to bite the
-            // player, and a walker backs away (`crate::supplies`).
+            // With nothing left to shoot a flyer closes in to bite, and a
+            // walker backs away (`crate::supplies`).
             let dry = self.is_dry(cx, thing, distance_sq.sqrt());
-            let biting = dry && flying && aggro_monster.is_none();
+            let biting = dry && flying;
             let bite_sq = MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE;
             let stop_sq = if biting { bite_sq * 0.81 } else { STOP_SQ };
             let mut walks = distance_sq > stop_sq;
@@ -2099,7 +2099,8 @@ impl MonsterAi {
                 st.shoot_timer -= delta;
                 st.shoot_timer
             };
-            let armed = !dry || (biting && distance_sq <= bite_sq);
+            let reach = bite_reach(f.sprite_height);
+            let armed = !dry || (biting && distance_sq <= reach * reach);
             let clear = |cx: &Cx| {
                 has_los
                     && (aim.is_some() || cx.grid.has_line_of_sight(monster_eye, target_eye, true))
@@ -2314,6 +2315,19 @@ impl MonsterAi {
                 .as_ref()
                 .and_then(|s| cx.host.weapon_shot(s, distance_sq.sqrt()));
         }
+        // A flyer bites whom it touches (owner), unless what it carries hurts
+        // more and is no danger to itself.
+        let reach = bite_reach(f.sprite_height);
+        let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
+        let bit = flying
+            && legs.is_none()
+            && distance_sq <= reach * reach
+            && weapon
+                .as_ref()
+                .is_none_or(|w| w.damage as f64 <= bite || w.flight.is_some());
+        if bit {
+            weapon = None;
+        }
         let damage = weapon.as_ref().map_or(damage, |w| w.damage);
         let flight = weapon.as_ref().and_then(|w| w.flight);
         if let (Some(w), Some(stock)) = (&weapon, &stock) {
@@ -2323,20 +2337,19 @@ impl MonsterAi {
             self.states.get_mut(&thing).expect("state").shoot_timer = w.interval;
         }
         let arm = weapon.as_ref().map_or("", |w| w.id);
-        let mut bit = false;
         // (A flyer with nothing better in reach uses its mouth.)
         let mouth = flying && weapon.is_none();
         if mouth || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
             // (and anybody's rocket)
-            if mouth
-                && distance_sq <= MONSTER_BITE_DISTANCE * MONSTER_BITE_DISTANCE
-                && aggro_monster.is_none()
-            {
-                bit = true;
-                let bite = (damage as f64 * MONSTER_BITE_DAMAGE_MULT).trunc();
+            if bit {
                 let blow = Blow::new("melee", thing.into()).from(pos64(cx.world, thing));
-                cx.host.damage_player(cx.world, bite, &blow);
+                match aggro_monster {
+                    Some(foe) => {
+                        self.apply_monster_damage(cx, foe, bite as i64, Some(thing), None, blow);
+                    }
+                    None => cx.host.damage_player(cx.world, bite, &blow),
+                }
             } else if let Some([(eye, at_a), _]) = legs {
                 // Through the pair it flies its own checked entry leg, aimed
                 // at the target's hit sphere; where that leg misses the

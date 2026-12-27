@@ -405,3 +405,128 @@ fn escape_opens_the_one_that_asks_for_it() {
         assert!(!s.gui_holds_player());
     }
 }
+
+/// A menu with a slider, one of the player's own volume, and three buttons
+/// of which one is chosen; and what each says goes to the log.
+fn with_sliders() -> (World, PlaySession) {
+    let log = carrier(
+        "Log",
+        r#"{"size":[400,100],"on_screen":true,"screen_anchor":"top","elements":[
+            {"type":"text","name":"said","rect":[0,0,400,50],"text":""}]}"#,
+        "",
+    );
+    let menu = carrier(
+        "Menu",
+        r#"{"size":[200,200],"on_screen":true,"screen_size":0.5,"takes_pointer":true,"elements":[
+            {"type":"bar","name":"Bots","rect":[0,0,200,20],"text":"2","full":"8","dragged":true,"step":1},
+            {"type":"bar","name":"Music","rect":[0,40,200,20],"text":"{options.music}","dragged":true,"step":5,"option":"music"},
+            {"type":"button","name":"Easy","rect":[0,100,50,50],"text":"Easy","group":"Skill","chosen":true},
+            {"type":"button","name":"Hard","rect":[60,100,50,50],"text":"Hard","group":"Skill"},
+            {"type":"button","name":"Other","rect":[120,100,50,50],"text":"Other","group":"Else","chosen":true}]}"#,
+        &wire("OnBotsChange", "Log", "SetGuiText", "said,{value}"),
+    );
+    let doc = format!(
+        r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}},{log},{menu}],
+            "things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"type":"playerstart","name":"Start","id":"start","primary":true}}}}]}}"#
+    );
+    let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut s = PlaySession::start(&mut w).unwrap();
+    s.set_gui_view(0, ViewShape { aspect: 2.0, height_px: 100.0, ..Default::default() });
+    s.tick_on(&mut w);
+    (w, s)
+}
+
+/// What the key `key` of the element `name` of the GUI `brush` is now.
+fn of(w: &World, brush: usize, name: &str, key: &str) -> Option<Value> {
+    let layout = gui::layout_for(&w.brushes.records[brush], "north").unwrap();
+    let is = |e: &&Value| e.get("name").and_then(Value::as_str) == Some(name);
+    gui::elements(layout).iter().find(is).unwrap().get(key).cloned()
+}
+
+fn text(w: &World, brush: usize, name: &str) -> String {
+    of(w, brush, name, "text").unwrap().as_str().unwrap().into()
+}
+
+/// Where the point (`x`, `y`) of the menu's canvas is on the view.
+fn on_view(x: f64, y: f64) -> (f64, f64) {
+    ((x / 200.0 - 0.5) * 0.5, 0.25 + y / 200.0 * 0.5)
+}
+
+#[test]
+fn a_slider_is_pressed_dragged_and_moved_by_the_arrow_keys() {
+    let (mut w, mut s) = with_sliders();
+    const MENU: usize = 2;
+    let mut to = |s: &mut PlaySession, w: &mut World, x: f64, y: f64, held: bool| {
+        s.point_at_gui(0, Some(on_view(x, y)), held);
+        s.tick_on(w);
+        s.tick_on(w);
+        s.tick_on(w);
+        (text(w, MENU, "Bots"), text(w, 1, "said"))
+    };
+    let is = |n: &str| (n.to_string(), n.to_string());
+    // Over it, nothing yet; a press sets it, and says so once.
+    assert_eq!(to(&mut s, &mut w, 100.0, 10.0, false), ("2".into(), "".into()));
+    assert!(s.click());
+    assert_eq!(to(&mut s, &mut w, 100.0, 10.0, true), is("4"));
+    // Held, it goes along, past its end too and off it.
+    assert_eq!(to(&mut s, &mut w, 150.0, 10.0, true), is("6"));
+    assert_eq!(to(&mut s, &mut w, 400.0, 90.0, true), is("8"));
+    assert_eq!(to(&mut s, &mut w, 0.0, 90.0, true), is("0"));
+    // Let go, it stays.
+    assert_eq!(to(&mut s, &mut w, 100.0, 10.0, false), is("0"));
+    s.arrow_in_gui(0, (1, 0));
+    s.arrow_in_gui(0, (1, 0));
+    assert_eq!(to(&mut s, &mut w, 100.0, 10.0, false), is("2"));
+    // A wire sets it as well; and so may a press by name.
+    s.fire_input(&mut w, "Menu", "SetGuiText", "Bots,5");
+    assert_eq!(text(&w, MENU, "Bots"), "5");
+    s.fire_input(&mut w, "Menu", "PressElement", "Bots,7");
+    assert_eq!(to(&mut s, &mut w, 100.0, 199.0, false), is("7"));
+}
+
+#[test]
+fn a_volume_s_slider_only_asks_and_only_by_the_player_s_hand() {
+    let (mut w, mut s) = with_sliders();
+    let asked = |s: &mut PlaySession| std::mem::take(&mut s.players[0].gui.options_pressed);
+    s.point_at_gui(0, Some(on_view(100.0, 50.0)), false);
+    s.tick_on(&mut w);
+    s.tick_on(&mut w);
+    assert!(s.click());
+    s.point_at_gui(0, Some(on_view(100.0, 50.0)), true);
+    s.tick_on(&mut w);
+    s.tick_on(&mut w);
+    let all = asked(&mut s);
+    assert!(!all.is_empty() && all.iter().all(|a| a == "music 50"), "{all:?}");
+    assert_eq!(text(&w, 2, "Music"), "{options.music}");
+    s.point_at_gui(0, None, false);
+    s.tick_on(&mut w);
+    asked(&mut s);
+    s.fire_input(&mut w, "Menu", "PressElement", "Music,20");
+    s.tick_on(&mut w);
+    assert_eq!(asked(&mut s), Vec::<String>::new());
+    assert_eq!(text(&w, 2, "Music"), "{options.music}");
+}
+
+#[test]
+fn one_button_of_a_group_is_chosen_and_an_element_is_put_elsewhere() {
+    let (mut w, mut s) = with_sliders();
+    let chosen = |w: &World| ["Easy", "Hard", "Other"].map(|n| of(w, 2, n, "chosen") == Some(Value::Bool(true)));
+    assert_eq!(chosen(&w), [true, false, true]);
+    s.point_at_gui(0, Some(on_view(80.0, 120.0)), false);
+    s.tick_on(&mut w);
+    s.tick_on(&mut w);
+    assert!(s.click());
+    s.tick_on(&mut w);
+    assert_eq!(chosen(&w), [false, true, true]);
+    s.fire_input(&mut w, "Menu", "ChooseCharacter", "Easy");
+    assert_eq!(chosen(&w), [true, false, true]);
+    let rect = |w: &World| gui::element_rect(gui::elements(gui::layout_for(&w.brushes.records[2], "north").unwrap())[2].as_object().unwrap());
+    s.fire_input(&mut w, "Menu", "MoveElement", "Easy,7,9");
+    assert_eq!(rect(&w), (7.0, 9.0, 50.0, 50.0));
+    s.fire_input(&mut w, "Menu", "MoveElement", "Easy,1,2,30,40");
+    assert_eq!(rect(&w), (1.0, 2.0, 30.0, 40.0));
+    for wrong in ["Easy", "Easy,x,2", "Easy,1", "Nobody,1,2", "Easy,1e999,2"] {
+        s.fire_input(&mut w, "Menu", "MoveElement", wrong);
+    }
+    assert_eq!(rect(&w), (1.0, 2.0, 30.0, 40.0));
+}

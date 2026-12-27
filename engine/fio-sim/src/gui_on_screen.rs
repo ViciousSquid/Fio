@@ -482,6 +482,18 @@ impl GuiHand {
 }
 
 impl GuiHand {
+    /// The system's own pointer is at `at` on the view, as
+    /// [`GuiHand::pointer`] is, if it has moved; its button is `held`.
+    pub fn point(&mut self, at: Option<(f64, f64)>, held: bool) {
+        self.placed = at.or(self.placed);
+        self.held = held;
+    }
+
+    /// An arrow key: `way` right and down, each -1, 0 or 1.
+    pub fn arrow(&mut self, way: (i8, i8)) {
+        self.moves.push(way);
+    }
+
     /// Escape, when no GUI has the pointer: show the one it opens, at the
     /// next tick.
     pub(crate) fn request_open(&mut self) {
@@ -517,6 +529,7 @@ pub(crate) fn tick_pointer(
         run.drop_zoom(cx);
     }
     let hand = &mut cx.players.gui;
+    let moves = std::mem::take(&mut hand.moves);
     let (aspect, height) = (hand.view.aspect, hand.view.height_px.max(1.0));
     // One that has just come up has the pointer in the middle.
     let fresh = hand.pointer.is_none();
@@ -524,19 +537,45 @@ pub(crate) fn tick_pointer(
     let at = hand.pointer.unwrap_or((0.0, 0.5));
     let motion = if fresh { (0.0, 0.0) } else { motion };
     let half = aspect * 0.5;
-    let at = (
-        (at.0 + motion.0 / height).clamp(-half, half),
-        (at.1 + motion.1 / height).clamp(0.0, 1.0),
-    );
+    let at = hand
+        .placed
+        .take()
+        .unwrap_or((at.0 + motion.0 / height, at.1 + motion.1 / height));
+    let mut at = (at.0.clamp(-half, half), at.1.clamp(0.0, 1.0));
     hand.pointer = Some(at);
     hand.prompt = None;
     if std::mem::take(&mut hand.close_asked) {
         show(cx, &takers[0], "guioff");
         return Some(true);
     }
+    for way in moves {
+        at = by_key(run, cx, &takers[0], at, way);
+        cx.players.gui.pointer = Some(at);
+    }
+    let on = |world: &World, f: &(ObjectRef, String)| {
+        let [x, y, w, h] = place(layout(world, f)?, aspect);
+        Some(((at.0 + half - x) / w, (at.1 - y) / h))
+    };
+    // A slider that is dragged keeps the pointer, wherever that is.
+    let dragged = cx.players.gui.sliding.take();
+    let dragged = dragged.filter(|_| cx.players.gui.held);
+    let dragged = dragged.filter(|(f, _)| takers.contains(f));
+    if let Some((f, index)) = dragged {
+        if let Some((u, v)) = on(cx.world, &f) {
+            run.slide(cx, &f, index, Slide::To(u, v));
+            cx.players.gui.focus = Some(Focus {
+                carrier: f.0,
+                face: f.1.clone(),
+                u,
+                v,
+                hit: Some((index, -1)),
+            });
+            cx.players.gui.sliding = Some((f, index));
+            return Some(true);
+        }
+    }
     let under = takers.into_iter().find_map(|f| {
-        let [x, y, w, h] = place(layout(cx.world, &f)?, aspect);
-        let (u, v) = ((at.0 + half - x) / w, (at.1 - y) / h);
+        let (u, v) = on(cx.world, &f)?;
         ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some((f, u, v))
     });
     let previous = cx.players.gui.focus.take();
@@ -558,6 +597,60 @@ pub(crate) fn tick_pointer(
         run.press(cx);
     }
     Some(use_pressed)
+}
+
+/// What a slider is set to.
+pub(crate) enum Slide {
+    /// Where the pointer is on the GUI (0..1).
+    To(f64, f64),
+    /// So many steps on.
+    By(f64),
+}
+
+/// An arrow key, `way` right and down: the pointer goes from `at` to the
+/// middle of the next thing to press that way on `face`; along a slider it
+/// sets that. Where the pointer is then.
+fn by_key(
+    run: &mut GuiRuntime,
+    cx: &mut Cx<'_>,
+    face: &(ObjectRef, String),
+    at: (f64, f64),
+    way: (i8, i8),
+) -> (f64, f64) {
+    let aspect = cx.players.gui.view.aspect;
+    let Some(l) = layout(cx.world, face) else {
+        return at;
+    };
+    let [x, y, w, h] = place(l, aspect);
+    let (cw, ch) = gui::canvas_size(l);
+    let (cw, ch) = (cw as f64, ch as f64);
+    let from = ((at.0 + aspect * 0.5 - x) / w, (at.1 - y) / h);
+    let (hit, spots) = cx.with_lookup(|lk| {
+        let hit = gui::element_at(l, from.0, from.1, lk).map(|h| h.0);
+        (hit, gui::spots(l, lk))
+    });
+    let slider = hit.filter(|i| gui::elements(l)[*i].as_object().is_some_and(gui::is_slider));
+    if let (Some(i), true) = (slider, way.0 != 0) {
+        run.slide(cx, face, i, Slide::By(f64::from(way.0)));
+        return at;
+    }
+    let from = (from.0 * cw, from.1 * ch);
+    let way = (f64::from(way.0), f64::from(way.1));
+    let far = |to: &(f64, f64)| {
+        let d = (to.0 - from.0, to.1 - from.1);
+        let along = d.0 * way.0 + d.1 * way.1;
+        let across = (d.0 * way.1).abs() + (d.1 * way.0).abs();
+        (along > 1.0).then_some(along + 2.0 * across)
+    };
+    let next = spots
+        .into_iter()
+        .filter(|(i, _)| Some(*i) != hit)
+        .filter_map(|(_, to)| Some((far(&to)?, to)))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match next {
+        Some((_, to)) => (x + to.0 / cw * w - aspect * 0.5, y + to.1 / ch * h),
+        None => at,
+    }
 }
 
 /// `GuiOn` or `GuiOff` (`input`) for the acting player.

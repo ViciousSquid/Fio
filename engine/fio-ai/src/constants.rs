@@ -94,6 +94,12 @@ pub fn monster_shoot_sound(kind: &str) -> &'static str {
 }
 
 pub const MONSTER_BITE_DISTANCE: f64 = 80.0;
+/// How near its target's middle a flying monster `high` touches it, and bites.
+/// Rust only (owner): it holds at [`MONSTER_STOP_DISTANCE`], where Python's 80
+/// was out of its reach.
+pub fn bite_reach(high: f64) -> f64 {
+    (high * 0.5 + 16.0).max(96.0)
+}
 pub const MONSTER_BITE_DAMAGE_MULT: f64 = 2.0;
 
 pub const ALERT_ICON_NONE: i64 = 0;

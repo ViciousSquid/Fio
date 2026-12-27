@@ -864,6 +864,26 @@ fn variant_names(kind: &str, variants: &[&'static str]) -> Vec<&'static str> {
         .collect()
 }
 
+const FLYER_TIP: &str = "The colour of its skin. Its horns, eye and mouth stay as they are.\nExample: purple, for one that stands out from the red ones.";
+
+/// What a flying monster is until it is given a colour: maps of before say it
+/// by its variant.
+fn flyer_colour(b: &Map) -> [u8; 3] {
+    match &*forms::text_of(b, "variant", "<None>") {
+        "variant1" => fio_app::monster_looks::BLUE,
+        _ => fio_app::monster_looks::RED,
+    }
+}
+
+/// The colour a human `variant`'s suit comes in; `None`: it takes no other.
+fn suit_colour(variant: &str) -> Option<[u8; 3]> {
+    match variant {
+        "<None>" => Some(fio_app::monster_looks::GREEN),
+        "hazmat" => Some(fio_app::monster_looks::ORANGE),
+        _ => None,
+    }
+}
+
 /// The Helmet choice of a human `variant` (nothing for one that has none):
 /// what was chosen.
 fn helmet_row(
@@ -1376,8 +1396,20 @@ fn row(
                 );
             }
             ui.end_row();
-            label_cell(ui, "Variant", enabled);
             let kind = forms::text_of(b, "monster_type", "human");
+            if kind == "flying" {
+                // (One monster, of any colour: there is nothing else to choose.)
+                label_cell(ui, "Colour", enabled);
+                let mut rgb = forms::rgb255(b, "tint", flyer_colour(b));
+                let r = crate::qt::colour_button(ui, &mut rgb, enabled);
+                if tip(r, FLYER_TIP).changed() {
+                    let rgb = rgb.map(|c| Value::Int(i64::from(c))).to_vec();
+                    put(st.thing, b, "tint", Value::Array(rgb), refused);
+                }
+                ui.end_row();
+                return;
+            }
+            label_cell(ui, "Variant", enabled);
             let variants = forms::monster_variants(&kind);
             let cur = forms::text_of(b, "variant", "<None>");
             let mut idx = variants.iter().position(|v| *v == cur).unwrap_or(0);
@@ -1401,14 +1433,14 @@ fn row(
             }
             if kind == "human" {
                 let variant = variants[idx];
-                if variant == "<None>" {
+                if let Some(default) = suit_colour(variant) {
                     ui.end_row();
                     row(
                         ui,
                         &Field::Rgb255 {
                             key: "tint",
                             label: "Suit Colour",
-                            default: fio_app::monster_looks::GREEN,
+                            default,
                         },
                         enabled,
                         b,
@@ -1994,16 +2026,37 @@ fn row(
                 .unwrap_or(0);
             if combo(ui, "spawn_mtype", 130.0, &mut ti, &forms::MONSTER_TYPES, on) {
                 forms::set_spawned(b, |sp| {
-                    sp.insert("monster_type", Value::Str(forms::MONSTER_TYPES[ti].into()));
+                    // (Its size, variant and colour are the type's, as a placed one's.)
+                    let own = ["sprite_width", "sprite_height"].map(|k| sp.contains_key(k));
+                    forms::set_thing(
+                        sp,
+                        "monster_type",
+                        Value::Str(forms::MONSTER_TYPES[ti].into()),
+                    );
+                    for (k, own) in ["sprite_width", "sprite_height"].into_iter().zip(own) {
+                        if !own {
+                            sp.remove(k);
+                        }
+                    }
                 });
             }
             ui.end_row();
-            label_cell(ui, "Variant", on);
             let shown_type = forms::MONSTER_TYPES[ti];
             let variants = forms::monster_variants(shown_type);
             let cur = forms::text_of(&sp, "variant", "<None>");
             let mut vi = variants.iter().position(|v| *v == cur).unwrap_or(0);
-            if combo_tip(
+            let flies = shown_type == "flying";
+            label_cell(ui, if flies { "Colour" } else { "Variant" }, on);
+            if flies {
+                let mut rgb = forms::rgb255(&sp, "tint", flyer_colour(&sp));
+                let r = crate::qt::colour_button(ui, &mut rgb, on);
+                if tip(r, FLYER_TIP).changed() {
+                    forms::set_spawned(b, |sp| {
+                        let rgb = rgb.map(|c| Value::Int(i64::from(c))).to_vec();
+                        sp.insert("tint", Value::Array(rgb));
+                    });
+                }
+            } else if combo_tip(
                 ui,
                 "spawn_variant",
                 130.0,
@@ -2017,10 +2070,10 @@ fn row(
                 });
             }
             if shown_type == "human" && !random {
-                if variants[vi] == "<None>" {
+                if let Some(own) = suit_colour(variants[vi]) {
                     ui.end_row();
                     label_cell(ui, "Suit Colour", on);
-                    let mut rgb = forms::rgb255(&sp, "tint", fio_app::monster_looks::GREEN);
+                    let mut rgb = forms::rgb255(&sp, "tint", own);
                     let r = crate::qt::colour_button(ui, &mut rgb, on);
                     if r.changed() {
                         forms::set_spawned(b, |sp| {

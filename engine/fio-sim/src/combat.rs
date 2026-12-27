@@ -756,7 +756,7 @@ impl Gunfire {
         if !arms.shot_ready(now) {
             return false;
         }
-        let weapon = weapon.clone();
+        let mut weapon = weapon.clone();
         // (A flyer's own shots have no weapon's name, as the monsters'.)
         let held = arms.active.filter(|_| !arms.uses_mouth());
         let id = held.map_or("", |slot| ITEM_IDS[slot]);
@@ -775,6 +775,9 @@ impl Gunfire {
         }
         let (origin, dir) = aim(&cx.parts.players.body);
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
+        if held.is_none() && self.touches(cx, origin64, dir) {
+            weapon = items::bite();
+        }
         if weapon.mode == Mode::Projectile {
             let owner = player_key(cx.parts.players.id);
             let row = self.launch_projectile(cx, &weapon, origin, dir, owner);
@@ -794,6 +797,34 @@ impl Gunfire {
                 .emit(origin64, "gunfire", weapon.noise, now);
         }
         true
+    }
+
+    /// Whether a flyer that looks along `dir` from `origin` has someone it may
+    /// hurt within a bite.
+    fn touches(&mut self, cx: &Cx<'_>, origin: [f64; 3], dir: Vec3) -> bool {
+        let reach = items::bite().range;
+        let d = [f64::from(dir.x), f64::from(dir.y), f64::from(dir.z)];
+        let me = cx.parts.players.id;
+        let other = self.friendly_fire
+            && cx.parts.players.iter().any(|p| {
+                let (at, half) = (p.pos(), crate::portals::Portals::player_half(&p.body));
+                let lo = std::array::from_fn(|k| at[k] - half[k]);
+                let hi = std::array::from_fn(|k| at[k] + half[k]);
+                p.id != me
+                    && !p.vitals.dead
+                    && ray_box(origin, d, lo, hi).is_some_and(|t| t < reach)
+            });
+        self.targets.refresh(cx.parts.world);
+        let mut foes = self.targets.living(cx.parts.world).filter(|t| t.hostile);
+        other
+            || foes.any(|t| {
+                let to: [f64; 3] = std::array::from_fn(|k| t.centre[k] - origin[k]);
+                let along = (0..3).map(|k| to[k] * d[k]).sum::<f64>();
+                let aside = (0..3).map(|k| to[k] * to[k]).sum::<f64>() - along * along;
+                let r = f64::from(t.radius);
+                let near = r * r - aside;
+                near >= 0.0 && along > 0.0 && along - near.sqrt() < reach
+            })
     }
 
     /// `launch_projectile(weapon, origin, direction, owner_id)`.

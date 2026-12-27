@@ -251,6 +251,7 @@ pub fn export_with(
     let mut others: BTreeMap<String, bool> = BTreeMap::new();
     let mut cutscenes: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut navigation: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut pictures: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let (mut entities, mut terrain) = (false, false);
     let own = OwnPaths::new(&root);
     let indent2 = DumpOptions {
@@ -356,6 +357,13 @@ pub fn export_with(
                 None => cutscenes.extend(std::fs::read(&path).ok().map(|raw| (member, raw))),
             }
         }
+        // Its picture, for a menu to choose it by (Rust only).
+        let picture = package::MAP_PICTURES.iter().find_map(|end| {
+            let raw = std::fs::read(file.with_extension(&end[1..])).ok()?;
+            let member = archive.strip_suffix(".json").unwrap_or(archive);
+            Some((format!("{member}{end}"), raw))
+        });
+        pictures.extend(picture);
         // How its monsters find their way (Rust only), found as `fio-nav`
         // finds it; one that cannot be read does nothing in Play either.
         let name = |p: &Path| {
@@ -614,7 +622,7 @@ pub fn export_with(
                     )?,
                 }
             }
-            for (name, data) in cutscenes.iter().chain(&navigation) {
+            for (name, data) in cutscenes.iter().chain(&navigation).chain(&pictures) {
                 add(&mut zf, name, data)?;
             }
             // A batch is read here in turn, inflated and deflated on all cores,

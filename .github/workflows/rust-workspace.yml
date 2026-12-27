@@ -14,6 +14,7 @@ on:
       - "maps/**"
       - "assets/**"
       - "cutscenes/**"
+      - "packages/**"
       - ".github/workflows/rust-workspace.yml"
   pull_request:
     paths:
@@ -28,6 +29,7 @@ on:
       - "maps/**"
       - "assets/**"
       - "cutscenes/**"
+      - "packages/**"
       - ".github/workflows/rust-workspace.yml"
   workflow_dispatch:
     inputs:
@@ -44,6 +46,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # A test's thread has 2 MB otherwise, less than Fio's own has; a debug build
+  # on Apple's chips needs more to draw a frame.
+  RUST_MIN_STACK: "8388608"
 
 concurrency:
   group: rust-workspace-${{ github.workflow }}-${{ github.ref }}
@@ -74,6 +81,7 @@ jobs:
             maps
             assets
             cutscenes
+            packages
           sparse-checkout-cone-mode: true
 
       - name: Install stable Rust
@@ -184,6 +192,7 @@ jobs:
             maps
             assets
             cutscenes
+            packages
           sparse-checkout-cone-mode: true
 
       # The owner's Mac: Rust in a folder of the runner's own, so neither its
@@ -270,6 +279,7 @@ jobs:
             maps
             assets
             cutscenes
+            packages
           sparse-checkout-cone-mode: true
 
       - name: Install audio headers

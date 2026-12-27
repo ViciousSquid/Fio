@@ -34,6 +34,12 @@ pub(crate) struct PlayGui {
     open: bool,
     /// As of the last hand-off: a GUI on the screen has the pointer.
     pointer: bool,
+    /// The system's own pointer has moved to there on the view, in view
+    /// heights from the middle of its top edge; its button is held.
+    pub(crate) at: Option<(f64, f64)>,
+    pub(crate) held: bool,
+    /// Arrow keys: right and down.
+    arrows: Vec<(i8, i8)>,
     /// As of the last hand-off: Escape opens the game's own menu.
     opens: bool,
     /// As of the last hand-off: the use prompt, and whether a Zoom screen
@@ -71,6 +77,22 @@ impl PlayGui {
         self.pointer
     }
 
+    /// An arrow key, while a GUI on the screen has the pointer: whether it
+    /// was one.
+    pub(crate) fn arrow(&mut self, k: KeyCode) -> bool {
+        let way = match k {
+            KeyCode::ArrowLeft => (-1, 0),
+            KeyCode::ArrowRight => (1, 0),
+            KeyCode::ArrowUp => (0, -1),
+            KeyCode::ArrowDown => (0, 1),
+            _ => return false,
+        };
+        if self.pointer {
+            self.arrows.push(way);
+        }
+        self.pointer
+    }
+
     /// Queue one use action from Play's right mouse button.
     pub(crate) fn use_button(&mut self) {
         self.use_key = true;
@@ -95,6 +117,10 @@ impl PlayGui {
         }
         if std::mem::take(&mut self.open) {
             s.open_screen_gui(0);
+        }
+        s.point_at_gui(0, self.at.take(), self.held);
+        for way in self.arrows.drain(..) {
+            s.arrow_in_gui(0, way);
         }
         if let Some(size) = size {
             s.set_gui_view(0, shape(size, fov_y));

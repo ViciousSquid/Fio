@@ -104,6 +104,19 @@ Every element has a **Name**. It names the button's or list's output and is how 
 
 `SetGuiText` sets the value from a wire: `Health,50`. In the editor, a bar whose value is known only in Play is drawn part full.
 
+### Sliders
+
+*New in 4.0.* Tick **The player drags it** and the bar is a slider: a number of bots, a volume, the power of a machine.
+
+- It is set with the mouse, by dragging or by a press anywhere along it. With the pointer on it, the arrow keys move it a step.
+- **In steps of** is the least it moves: 1 for whole numbers, 0 for no steps.
+- Its brush fires `On<Name>Change` as it moves, with the number as the value. Example: a slider called `Power` that goes to 10 fires `OnPowerChange`, wired to `Pump.SetSpeed` with `{value}`.
+- `SetGuiText` or `PressElement` with `Power,7` sets it from a wire.
+
+### One of a group
+
+*New in 4.0.* Give several buttons the same **One of a group** name and only one of them is chosen at a time, such as Easy, Normal and Hard. Pressing one chooses it. **Fill when chosen** and **Text when chosen** are its colours then, and **Chosen at the start** says which one the map begins with. `ChooseCharacter` chooses one from a wire.
+
 ### When: showing and greying out
 
 | Field | Meaning |
@@ -147,6 +160,8 @@ Scrolling `@arrow_up` arrows with **Visible if** `lift.busy == true` make a lift
 
 *New in 4.0.* A button with **Shows character** set is a picture to choose by, as in **Settings > Appearance**: the chosen one is framed and walks, the others are faint. Pressing one takes the frame from the others on its page. The names are those of a [Player Start](https://github.com/ViciousSquid/Fio/wiki/Player-Start#characters), and `Player` or `Player 2`: as in Settings.
 
+A row of buttons with characters need not be as many as the map has: `HideElement` those too many, and `MoveElement` the rest to the middle.
+
 A character that is moved to another button slides there and changes to its size. So a row of buttons, the middle one the largest, is a carousel: on each press, tell every button its next character with `SetGuiCharacter`.
 
 ## The player's own settings
@@ -161,6 +176,7 @@ A character that is moved to another button slides there and changes to its size
 | `shadows more` | `{options.shadows}` | Dynamic shadows |
 | `music less`, `music more` | `{options.music}` | In steps of 5 % |
 | `sound less`, `sound more` | `{options.sound}` | In steps of 5 % |
+| `music` or `sound` on a [slider](#sliders) | `{options.music}`, `{options.sound}` as its **Value** | The slider sets the volume |
 | `networking` | | Opens the [Networking](https://github.com/ViciousSquid/Fio/wiki/Networking) window |
 | `host local`, `host internet` | | Hosts this game, on the player's own network or over the Internet |
 | `join` | | Opens the page to join a friend |
@@ -200,6 +216,14 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 
 *New in 4.0.* A screen that is off (`GuiOff`, `ToggleGui`), or too far away to be drawn, shows `assets/textures/gui_dark.png`. So does a `tools/gui` face with no GUI on it, in Play. (3.6 filled a blanked screen with one colour.)
 
+## A picture of each map
+
+*New in 4.0.* Put a picture beside a map with the same name, and a game's menu can show it: `maps/fortress.json` and `maps/fortress.png`. It may be a `.png`, `.jpg`, `.jpeg` or `.webp`. 1600 by 900 is a good size. Any other is cut to fit.
+
+- A GUI shows it with `maps/fortress` as its **Background image**, or by the input `SetGuiBackground`.
+- **Tools > Export Game Package** packs it with the map.
+- Without one, the menu's background colour is there, and the world behind it as far as **Background** lets it through.
+
 ## A GUI on the player's screen
 
 *New in 4.0.* A GUI can be shown flat on the player's screen, over the view: a timer, a scoreboard, an inventory, a conversation. It is made in the GUI Editor like any other, on a brush's face or a Prop, and has the same elements, `{store.key}` values, inputs and outputs. Tick **On screen** for the face in the Property editor. Its face in the world is then dark in Play, so the brush can be anywhere, out of sight.
@@ -219,7 +243,8 @@ Tick **Zoom** in the screen settings (or beside **Edit GUI...**) and the player 
 `GuiOn`, `GuiOff` and `ToggleGui` show and hide it. `OnGuiShown` and `OnGuiHidden` fire as it comes and goes. Saved games keep which are shown.
 
 - The brush that carries it may be hidden.
-- A game with a menu of its own, such as a title screen, ticks **Escape opens it**, so Escape never loses it. Give a button of it the [Player's option](#the-players-own-settings) `pause`: it opens Fio's pause menu, with Save, Load and the way out. **Shift+Escape** always opens that too.
+- A game with a menu of its own, such as a title screen, ticks **Escape opens it**, so Escape never loses it. Fio's pause menu is then a tab, **Fio**, on its top edge, and the game's menu a tab on that one. Or give a button of it the [Player's option](#the-players-own-settings) `pause`: it opens Fio's pause menu, with Save, Load and the way out. **Shift+Escape** always opens that too.
+- With **Takes the pointer**, the GUI is used with the mouse, as a window is: the pointer is the system's own, and leaves the view when it goes to another window. A gamepad moves a pointer that Fio draws.
 - With **Takes the pointer**, use **Seen by: Who showed it** for conversations and inventories. If every player sees it, one player's Escape hides it for all. In split screen each player has a pointer, and the second player closes theirs with crouch.
 - It is not drawn during a cutscene, over a finished world or behind the pause menu.
 - For health or progress, use a [bar](#bars).
@@ -291,17 +316,18 @@ A brush with a GUI face gets these outputs and inputs in the I/O editor and the 
 | `SetGuiText` | `element,text` | Sets an element's text (`\n`: a new line), or a bar's value |
 | `ShowElement` / `HideElement` | element name | Shows or hides it |
 | `EnableElement` / `DisableElement` | element name | Lets a button or list be used, or greys it out |
-| `SetGuiBackground` | a texture, or empty | The screen's background image |
+| `SetGuiBackground` | a texture, `maps/<name>`, or empty | The screen's background image. *New in 4.0:* `maps/fortress` is the [picture of that map](#a-picture-of-each-map) |
 | `SelectListItem` | `list,row` | Selects a row, by number from 0 or by its text |
 | `SetGuiCharacter` | `button,character` | *New in 4.0.* Has a button show a character: `Left,Marine, #c62828` |
-| `ChooseCharacter` | `button` | *New in 4.0.* Makes a button's character the chosen one of its page |
+| `ChooseCharacter` | `button` | *New in 4.0.* Makes a button the chosen one of its [group](#one-of-a-group), or its character that of its page |
+| `MoveElement` | `element,x,y` or `element,x,y,width,height` | *New in 4.0.* Puts an element elsewhere on the GUI, in GUI pixels |
 | `HighlightElement` | `element,#rrggbb` | *New in 4.0.* Shows an element's text in another colour. It fades back when 2 seconds go by without another: for a value that is being changed |
 | `SetGuiParam` | `name=value` | Sets a parameter |
 | `SetGuiPage` | page name | Shows that page |
 | `ShowGuiImage` | a texture | *New in 4.0.* Fills the screen with an image or GIF |
 | `HideGuiImage` | — | *New in 4.0.* Shows the GUI again |
 | `ToggleElement` | element name | Shows it if hidden, hides it if shown |
-| `PressElement` | `element`, or `list,row` | Presses it as the player would: its outputs fire |
+| `PressElement` | `element`, `list,row` or `slider,value` | Presses it as the player would: its outputs fire |
 | `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
 | `AddListItem` / `ClearList` | `list,text` / list name | Adds a row at the end / removes every row |
 | `GuiOn` / `GuiOff` / `ToggleGui` | — | Shows the screen, blanks it (dark and not usable), or switches |

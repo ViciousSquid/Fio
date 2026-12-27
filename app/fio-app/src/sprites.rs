@@ -1142,12 +1142,12 @@ impl Sprites {
             let walk = path.as_deref().and_then(walk_images);
             self.tint_by_recipe.push(
                 path.as_deref()
-                    .filter(|p| crate::monster_looks::takes_colour(p))
-                    .map(|_| {
+                    .and_then(crate::monster_looks::own_colour)
+                    .map(|own| {
                         recipe
                             .first()
                             .and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0))
-                            .unwrap_or(crate::monster_looks::GREEN.map(|c| f32::from(c) / 255.0))
+                            .unwrap_or(own.map(|c| f32::from(c) / 255.0))
                     }),
             );
             self.top_by_recipe
@@ -2444,7 +2444,13 @@ mod tests {
         assert_eq!(walk_images("assets/sprites/monsters/human/dead.png"), None);
         // Every soldier has all of them.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for folder in ["human", "human/variant1", "human/custom", "human/hazmat"] {
+        for folder in [
+            "human",
+            "human/variant1",
+            "human/custom",
+            "human/hazmat",
+            "human/hazmat/white",
+        ] {
             for v in 1..=8 {
                 for pose in ["idle", "shoot"] {
                     let still = format!("assets/sprites/monsters/{folder}/{pose}_{v}.png");
@@ -2464,8 +2470,10 @@ mod tests {
             "human/variant1",
             "human/custom",
             "human/hazmat",
+            "human/hazmat/white",
             "flying",
             "flying/variant1",
+            "flying/white",
         ] {
             for name in ["idle_3", "shoot_8", "dead"] {
                 let own = format!("assets/sprites/monsters/{folder}/{name}.png");

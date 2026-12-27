@@ -8,13 +8,14 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `maps/courtyard.json` | Open, for everyone against everyone |
 | `maps/crossfire.json` | Small, with a flag at each end |
 | `maps/fortress.json` | Two keeps with an upper floor, a flag in each |
+| `maps/*.jpg` | Their pictures, for the menu: a picture beside the map, by its name |
 | `navigation/*.json` | The ways round them (**Tools > Navigation**) |
 | `game/data/match.txt` | What a match is like until the menu says otherwise |
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
 | `assets/sprites/multiplayer` | The flags |
-| `assets/textures/multiplayer` | The menu's frame and cog |
+| `assets/textures/multiplayer` | The menu's frame, its two figures and the cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
 | `src/spots.rs` | Where somebody comes back |
@@ -26,9 +27,10 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/game.wasm` | `src`, built |
 
 The menu begins with **START** and **JOIN**, and a cog for the player's own settings. START sets up the match (mode, arena, bots, how
-good they are, limits, sides) and then lets each player choose a character: with teams the marine in the team's colour or the
-team's flying monster. In **Flying Deathmatch** and **Flying CTF** everybody is a flying monster, red or blue. The game is for a single player, local, or over the Internet, and
-only the rows that matter for it show. SAVE OR LEAVE, on the cog's page, is Fio's own pause menu, and so is **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
+good they are, limits, sides) and then lets each player choose a character: with teams the marine or the hazmat suit in the team's
+colour, or the team's flying monster. In **Flying Deathmatch** and **Flying CTF** everybody is a flying monster: charcoal, or with teams the
+team's colour. The game is for a single player, local, or over the Internet, and
+only the rows that matter for it show. SAVE OR LEAVE, on the cog's page, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
 together over the connection is still to come in Fio. **Escape** (or **M**) brings the match up again and puts it away, **Tab** shows
 the scores, **R** begins again and **V** leaves the match to watch it, and comes back into it. **F9** adds a second player.
 
@@ -61,7 +63,7 @@ has all three arenas, whichever it is made from.
 
 A map with a primary Player Start, as many Player Starts as you like (called `Red ...` or `Blue ...` they are one side's),
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
-`Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, and a line in `game/data/arenas.txt`. With props called
+`Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
 `Red flag` and `Blue flag` it can be played for the flags. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 

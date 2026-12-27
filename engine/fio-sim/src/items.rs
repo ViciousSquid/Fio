@@ -11,7 +11,7 @@
 //! form during play, and an item is addressed by its slot index.
 
 use fio_ai::constants::{
-    monster_shoot_sound, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
+    bite_reach, monster_shoot_sound, MONSTER_PROJECTILE_MAX_DIST, MONSTER_PROJECTILE_SPEED,
 };
 use fio_json::{Map, Value};
 
@@ -150,6 +150,18 @@ pub fn mouth() -> &'static WeaponSpec {
         projectile_speed: MONSTER_PROJECTILE_SPEED,
         ..default_weapon()
     })
+}
+
+/// What it does instead to whom it touches: a bite, twice as hard, as a
+/// flying monster's.
+pub fn bite() -> WeaponSpec {
+    let mouth = mouth();
+    WeaponSpec {
+        mode: Mode::Melee,
+        damage: mouth.damage * 2,
+        range: bite_reach(0.0),
+        ..mouth.clone()
+    }
 }
 
 fn shipped(slot: usize) -> Item {

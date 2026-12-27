@@ -89,6 +89,7 @@ pub mod inspect;
 pub mod mesh_table;
 pub mod minds;
 pub mod mirror_views;
+pub mod menu_tabs;
 pub mod monster_looks;
 pub mod placed_decals;
 pub mod platform;

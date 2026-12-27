@@ -106,6 +106,7 @@ With a rocket launcher they are careful. A bot shoots with something else when
 Everybody is a flying monster and begins with only the mouth. The bots think as they do on foot, with these differences:
 
 - **The mouth** never runs out. Its ball is slow, so they know it is good from near and easily dodged from afar.
+- **They bite** whom they touch, for twice what their ball does.
 - **They use the air.** They go by the arena's navigation mesh for flyers, look for enemies at different heights, and come down for weapons and health.
 - **They know the busy ways in the air**, apart from those on the ground.
 

@@ -27,6 +27,7 @@ use crate::gui_bake::{self, Baker, Picture};
 use crate::gui_film::{Films, Shown as Pictures};
 use crate::gui_flap;
 use crate::look_tile::{self, Portraits, Slides};
+use crate::menu_tabs;
 use crate::monster_looks::Look;
 use crate::sysmon;
 use crate::gui_screens::{self, PictureKey, ScreenUniform};
@@ -54,6 +55,14 @@ fn around(whole: Rect, h: Rect) -> Vec<Rect> {
 pub struct GuiOver {
     /// The players as they are in Settings.
     pub yours: [Look; 2],
+    /// The game's name, for the tabs on its own menu.
+    pub game: String,
+    /// The system's own pointer is on the first player's GUI: none is drawn.
+    pub own_pointer: bool,
+    /// Where the first player's view was drawn last, in points.
+    pub view: Option<Rect>,
+    /// Where the first player's `Fio` tab was drawn last, and in which view.
+    fio_tab: Option<(Rect, Rect)>,
     tools: Option<Tools>,
     held: HashMap<PictureKey, Held>,
     /// By player: what is shown, and where the pointer is.
@@ -238,6 +247,14 @@ impl GuiOver {
         }
     }
 
+    /// Whether the first player's pointer is on the `Fio` tab of the game's
+    /// own menu.
+    pub fn on_fio_tab(&self) -> bool {
+        let pointer = self.shown.first().and_then(|s| s.1);
+        let (Some((tab, view)), Some(p)) = (self.fio_tab, pointer) else { return false };
+        tab.contains(on_view(view, p))
+    }
+
     /// The player at `place` sees a GUI that shows the frames' times.
     pub fn wants_times(&self, place: usize) -> bool {
         let graph = |g: &ScreenGui| gui::elements(&g.layout).iter().any(|e| e.as_object().is_some_and(gui::is_graph));
@@ -269,6 +286,10 @@ impl GuiOver {
     /// Draw the screen of the player at `place` over their view `rect`.
     pub fn draw(&mut self, painter: &egui::Painter, place: usize, rect: Rect, root: &std::path::Path) {
         let now = self.now;
+        if place == 0 {
+            self.fio_tab = None;
+            self.view = Some(rect);
+        }
         let Some((guis, pointer)) = self.shown.get(place) else { return };
         if guis.is_empty() || rect.width() < 1.0 || rect.height() < 1.0 {
             return;
@@ -295,15 +316,27 @@ impl GuiOver {
             draw_one(&painter, place, rect, at, g, &mut held, tools, root, now);
             draw_graphs(&painter, at, g, &self.times);
             self.held.insert(k, held);
+            // (The second player has no mouse to take Fio's menu with.)
+            if place == 0 && flat::escape_opens(&g.layout) {
+                let over = pointer.map(|p| on_view(rect, p));
+                let tab = menu_tabs::draw(&painter, rect, at, &self.game, menu_tabs::Up::Game, over);
+                self.fio_tab = Some((tab, rect));
+            }
         }
         tools.slides.end(place, ctx.input(|i| i.time));
-        if let Some((x, y)) = *pointer {
-            let c = pos2(rect.center().x + x as f32 * high, rect.min.y + y as f32 * high);
+        if let Some(p) = pointer.filter(|_| place > 0 || !self.own_pointer) {
+            let c = on_view(rect, p);
             let r = POINTER * high;
             painter.circle_filled(c, r * 1.6, Color32::from_black_alpha(204));
             painter.circle_filled(c, r, Color32::WHITE);
         }
     }
+}
+
+/// Where a pointer is in `view`: it is held in the view's heights, across from
+/// its middle.
+fn on_view(view: Rect, (x, y): (f64, f64)) -> egui::Pos2 {
+    pos2(view.center().x + x as f32 * view.height(), view.min.y + y as f32 * view.height())
 }
 
 /// A GUI's pictures' name: each player sees their own values.

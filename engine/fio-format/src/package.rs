@@ -8,6 +8,7 @@
 //!                        or a player copy was made
 //! cutscenes/...          sorted by archive name
 //! navigation/<map>.json  how a map's monsters find their way (Rust only)
+//! maps/<name>.png        the map's picture, for a menu (Rust only)
 //! assets/...             sorted by archive name
 //! ```
 //! every member deflated. Also the exporter's document-level discovery:
@@ -30,6 +31,16 @@ use std::path::{Path, PathBuf};
 pub const MAP_KEYS: [&str; 7] = ["target_map", "map", "next_map", "next_level", "target_level", "level_name", "map_name"];
 /// The property naming the cutscene a LogicCamera plays.
 pub const CUTSCENE_KEY: &str = "cutscene_file";
+
+/// The endings of a map's picture, beside it and by its name (Rust only):
+/// what a menu shows of `maps/fortress.json` is `maps/fortress.png`.
+pub const MAP_PICTURES: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+
+/// Whether a package's `member` is a map's picture.
+pub fn is_map_picture(member: &str) -> bool {
+    let low = member.to_ascii_lowercase();
+    low.starts_with("maps/") && MAP_PICTURES.iter().any(|end| low.ends_with(end))
+}
 
 /// What goes into the archive for one map.
 #[derive(Clone, Debug, PartialEq)]

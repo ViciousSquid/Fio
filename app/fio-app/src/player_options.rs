@@ -151,7 +151,10 @@ impl App {
             what @ ("sound" | "music") => {
                 let key = format!("{what}_volume");
                 let now = self.ui.settings.audio_volume(&key);
-                saved = self.ui.settings.set_audio_volume(&key, now + if on { STEP } else { -STEP });
+                // (A slider says how loud; a button, which way.)
+                let to = way.trim().parse::<f64>().ok().map(|v| v.clamp(0.0, 100.0) as _);
+                let to = to.unwrap_or(now + if on { STEP } else { -STEP });
+                saved = self.ui.settings.set_audio_volume(&key, to);
                 self.apply_audio_volumes();
             }
             _ => self.log("Warning", format!("A GUI button's option is '{press}': renderer, resolution, fullscreen, shadows, sound or music, then less or more; or network, networking, host, join or pause")),

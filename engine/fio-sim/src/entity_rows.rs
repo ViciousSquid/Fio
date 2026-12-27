@@ -407,6 +407,10 @@ fn rotation_filename(filename: &str, rotation: u8) -> String {
     format!("{stem}_{rotation}{ext}")
 }
 
+/// Where the hazmat man's pictures are in his white suit, which he wears for
+/// a `tint`, among the human monsters'.
+pub const WHITE_HAZMAT: &str = "hazmat/white";
+
 /// `_monster_sprite_candidates(props, rotation)` with `_sprite_recipe`.
 pub fn monster_sprite_candidates(
     props: &Map,
@@ -442,7 +446,10 @@ pub fn monster_sprite_candidates(
     if let Some(head) = head {
         key.push_str(&format!("|{head}"));
     }
-    if human && variant_text == "<None>" {
+    // A flying one is of its colour whole, and the hazmat man has a white suit
+    // for his.
+    let mut variant_folder = variant_text.as_str();
+    if mtype == "flying" || human && matches!(&*variant_text, "<None>" | "hazmat") {
         if let Some(c) = props
             .get("tint")
             .and_then(Value::as_array)
@@ -451,6 +458,9 @@ pub fn monster_sprite_candidates(
             let c =
                 [0, 1, 2].map(|i| c[i].as_f64().unwrap_or(255.0).round().clamp(0.0, 255.0) as u8);
             key.push_str(&format!("|tint={:02x}{:02x}{:02x}|", c[0], c[1], c[2]));
+            if variant_text == "hazmat" {
+                variant_folder = WHITE_HAZMAT;
+            }
         }
     }
 
@@ -475,7 +485,7 @@ pub fn monster_sprite_candidates(
         candidates.push((key.clone(), filename.clone(), folder, true));
     }
     if has_variant {
-        let variant_folder = format!("{base_folder}/{variant_text}");
+        let variant_folder = format!("{base_folder}/{variant_folder}");
         candidates.push((key.clone(), filename.clone(), variant_folder.clone(), true));
         candidates.push((key.clone(), filename.clone(), base_folder.clone(), true));
         if sprite_type != "idle" {
@@ -1175,15 +1185,21 @@ mod tests {
             tint_of_key(&red[0].0),
             Some([200.0 / 255.0, 20.0 / 255.0, 1.0])
         );
-        assert_eq!(
-            tint_of_key(&recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())])[0].0),
-            None
-        );
+        let suit = recipe(&[("variant", s("hazmat")), ("tint", rgb.clone())]);
+        assert_eq!(suit[0].2, "sprites/monsters/human/hazmat/white");
+        assert_eq!(plain[0].2, "sprites/monsters/human/hazmat");
+        assert!(tint_of_key(&suit[0].0).is_some() && tint_of_key(&plain[0].0).is_none());
+        // The Brute has nothing that takes one.
+        let brown = recipe(&[("variant", s("variant1")), ("tint", rgb.clone())]);
+        assert_eq!(tint_of_key(&brown[0].0), None);
         let flying =
             |more: &[(&str, Value)]| recipe(&[&[("monster_type", s("flying"))], more].concat());
+        assert_eq!(flying(&[("helmet", s("variant2"))]), flying(&[]));
+        let red = flying(&[("tint", rgb)]);
+        assert_eq!(red[0].2, flying(&[])[0].2);
         assert_eq!(
-            flying(&[("helmet", s("variant2")), ("tint", rgb)]),
-            flying(&[])
+            tint_of_key(&red[0].0),
+            Some([200.0 / 255.0, 20.0 / 255.0, 1.0])
         );
     }
 

@@ -121,3 +121,40 @@ fn the_others_walk() {
     }
     assert!(at.iter().all(|p| *p == at[0]), "{at:?}");
 }
+
+/// Where the map says to be as in Settings, a flyer chosen there flies;
+/// elsewhere it is only seen as one, and walks.
+#[test]
+fn a_flyer_of_settings_flies_where_the_map_says_player() {
+    for (who, flies) in [("Player", true), ("", false), ("Marine", false)] {
+        let (mut w, mut s) = play(who);
+        s.flyer_in_settings = [true, false];
+        run(&mut w, &mut s, 2, None, 0.0);
+        assert_eq!(s.players[0].body.flies, flies, "{who}");
+        assert_eq!(s.players[0].arms.uses_mouth(), flies, "{who}");
+    }
+}
+
+/// Its mouth bites whom it touches, twice as hard as its ball hits.
+#[test]
+fn a_flyer_bites_whom_it_touches() {
+    for (far, health, balls) in [(70, 20, 0), (400, 100, 1)] {
+        let props = format!(
+            r#"{{"type":"monster","pos":[-{far},48,0],"properties":{{"id":"m","name":"M","monster_type":"human","health":100}}}}"#
+        );
+        let doc = format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"Flyer"}}}},{props}]}}"#
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        run(&mut w, &mut s, 2, None, 0.0);
+        assert!(s.click());
+        run(&mut w, &mut s, 1, None, 0.0);
+        let m = w.things.handle(1);
+        let left = w.things.props[w.things.row(m).unwrap()]
+            .get("health")
+            .and_then(Value::as_i64);
+        let shot = s.monsters.combat.projectiles.len();
+        assert_eq!((left, shot), (Some(health), balls), "{far} away");
+    }
+}

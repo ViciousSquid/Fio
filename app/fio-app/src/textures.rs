@@ -161,7 +161,7 @@ enum File {
     Made {
         body: Vec<u8>,
         head: Option<(Vec<u8>, u32)>,
-        colour: bool,
+        marks: Option<u8>,
     },
 }
 
@@ -184,9 +184,9 @@ impl File {
     fn image(&self) -> Option<image::RgbaImage> {
         match self {
             File::Plain(b) => Some(fio_sim::pictures::load(b).ok()?.into_rgba8()),
-            File::Made { body, head, colour } => {
+            File::Made { body, head, marks } => {
                 let head = head.as_ref().map(|(h, up)| (h.as_slice(), *up));
-                monster_looks::compose(body, head, *colour)
+                monster_looks::compose(body, head, *marks)
             }
         }
     }
@@ -202,7 +202,7 @@ enum Raw {
     Made {
         body: fio_sim::assets::Deferred,
         head: Option<(fio_sim::assets::Deferred, u32)>,
-        colour: bool,
+        marks: Option<u8>,
     },
 }
 
@@ -210,10 +210,10 @@ impl Raw {
     fn finish(self) -> Option<File> {
         Some(match self {
             Raw::Plain(d) => File::Plain(d.finish()?),
-            Raw::Made { body, head, colour } => File::Made {
+            Raw::Made { body, head, marks } => File::Made {
                 body: body.finish()?,
                 head: head.and_then(|(h, up)| Some((h.finish()?, up))),
-                colour,
+                marks,
             },
         })
     }
@@ -548,8 +548,8 @@ impl Textures {
         // A picture the other head does not change has none of its own.
         let head = parts.head.filter(|(p, _)| self.assets.exists(p));
         let head = head.and_then(|(p, up)| Some((self.assets.bytes_deferred(&p)?, up)));
-        let colour = monster_looks::takes_colour(path);
-        Some(Raw::Made { body, head, colour })
+        let marks = monster_looks::marks_of(path);
+        Some(Raw::Made { body, head, marks })
     }
 
     /// [`Textures::preload_paths`] for images already in memory (a GLB's

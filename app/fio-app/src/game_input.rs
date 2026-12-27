@@ -134,7 +134,7 @@ impl App {
 
     /// The same, of a Play whose session is in hand.
     fn play_has_keys(&self) -> bool {
-        self.grabbed
+        (self.grabbed || self.pointing)
             && !self.world_paused()
             && !self.typing_over_play()
             && !self.gui_play.holds

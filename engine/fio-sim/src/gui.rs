@@ -82,7 +82,7 @@ pub const TERMINAL_LINE: f64 = 1.0;
 pub const STYLES: [&str; 2] = ["modern", "terminal"];
 
 /// `GUI_INPUTS`: `(name, description, takes a parameter)`.
-pub const GUI_INPUTS: [(&str, &str, bool); 22] = [
+pub const GUI_INPUTS: [(&str, &str, bool); 23] = [
     ("SetGuiText", "Set an element's text (param: \"element,text\"; \\n: new line)", true),
     ("ShowElement", "Show an element (param: element name)", true),
     ("HideElement", "Hide an element (param: element name)", true),
@@ -98,12 +98,13 @@ pub const GUI_INPUTS: [(&str, &str, bool); 22] = [
     ("GuiOff", "Blank the GUI: drawn dark and not usable", false),
     ("ToggleGui", "Blank the GUI if it is on, show it if it is blanked", false),
     ("ToggleElement", "Show an element if it is hidden, hide it if it is shown (param: element name)", true),
-    ("PressElement", "Press a button, or choose a list row, as the player would: its outputs fire (param: \"element\", or \"list,row\")", true),
+    ("PressElement", "Press a button, or choose a list row, or set a slider, as the player would: its outputs fire (param: \"element\", \"list,row\", or \"slider,value\")", true),
     ("SetListItems", "Replace a list's rows (param: \"list,row|row|row\"; a row may end \"=> Page\")", true),
     ("AddListItem", "Add a row to the end of a list (param: \"list,text\")", true),
     ("ClearList", "Remove every row of a list (param: list name)", true),
     ("SetGuiCharacter", "Have a button show a character (param: \"button,character\", such as \"Left,Marine, #c62828\"; none: a plain button)", true),
-    ("ChooseCharacter", "Mark a button's character as the chosen one of its page (param: button name)", true),
+    ("ChooseCharacter", "Mark a button as the chosen one of its group, or a button's character as that of its page (param: button name)", true),
+    ("MoveElement", "Put an element elsewhere on the GUI, and make it another size (param: \"element,x,y\" or \"element,x,y,width,height\")", true),
     ("HighlightElement", "Show an element's text in another colour, which fades back when 2 seconds go by without another (param: \"element,#rrggbb\")", true),
 ];
 
@@ -625,8 +626,107 @@ pub fn character_of(e: &Map) -> Option<&str> {
 }
 
 pub use crate::character::CHARACTER;
-/// On the one of a page's characters that is chosen.
+/// On the one of a page's characters, or of a [`GROUP`], that is chosen.
 pub const CHOSEN: &str = "chosen";
+/// On a button: of those with the same word one is chosen, the one pressed
+/// last, and looks it (Rust only).
+pub const GROUP: &str = "group";
+
+/// Whether `e` is the chosen button of a [`GROUP`].
+pub fn is_chosen_of_group(e: &Map) -> bool {
+    kind_of(e) == "button" && !text_of(e.get(GROUP)).trim().is_empty() && flag(e, CHOSEN, false)
+}
+
+/// On a [`BAR`]: the player sets it, by a press on it or by dragging along
+/// it, in steps of its [`STEP`] (Rust only).
+pub const DRAGGED: &str = "dragged";
+pub const STEP: &str = "step";
+
+pub fn is_slider(e: &Map) -> bool {
+    kind_of(e) == BAR && flag(e, DRAGGED, false)
+}
+
+/// Half the length of a slider's handle, whose middle stops that far from
+/// the slider's ends, as part of how thick the slider is.
+pub const HANDLE: f64 = 0.28;
+
+/// The value of the slider `e`, full at `full`, whose handle is at canvas
+/// point (`x`, `y`).
+pub fn slider_value(e: &Map, full: f64, x: f64, y: f64) -> f64 {
+    let (ex, ey, ew, eh) = element_rect(e);
+    let way = text_of(e.get("way"));
+    let (along, long, thick) = match way.as_str() {
+        "left" => (ex + ew - x, ew, eh),
+        "up" => (ey + eh - y, eh, ew),
+        "down" => (y - ey, eh, ew),
+        _ => (x - ex, ew, eh),
+    };
+    let edge = thick * HANDLE;
+    let share = (along - edge) / (long - 2.0 * edge).max(1.0);
+    stepped(e, full, share.clamp(0.0, 1.0) * full)
+}
+
+/// `value` on the nearest step of the slider `e`; its ends are steps too.
+fn stepped(e: &Map, full: f64, value: f64) -> f64 {
+    let step = number(e.get(STEP), 1.0, Some(0.0), None);
+    let near = match step > 0.0 {
+        true => (value / step).round() * step,
+        false => value,
+    };
+    if value >= full {
+        full
+    } else {
+        near.clamp(0.0, full)
+    }
+}
+
+/// What the slider at `index` is full at, and its value now.
+pub fn slider_now(layout: &Map, index: usize, lookup: &dyn Lookup) -> Option<(f64, f64)> {
+    let e = elements(layout)
+        .get(index)?
+        .as_object()
+        .filter(|e| is_slider(e))?;
+    let lk = LayoutLookup {
+        layout,
+        inner: lookup,
+    };
+    let of = |key: &str| {
+        let text = format_text(&py_str_or_empty(e.get(key)), Some(&lk));
+        number_in(&text)
+    };
+    Some((
+        of("full").filter(|n| *n > 0.0).unwrap_or(100.0),
+        of("text").unwrap_or(0.0),
+    ))
+}
+
+/// The slider at `index` is set to `value`: its output, unless it is there
+/// already. One that shows a value of something else (`{store.key}`) is not
+/// written: what it is wired to changes that.
+pub fn set_slider(layout: &mut Map, index: usize, value: f64, lookup: &dyn Lookup) -> Fired {
+    let Some((full, now)) = slider_now(layout, index, lookup) else {
+        return Vec::new();
+    };
+    let usable = {
+        let lk = LayoutLookup {
+            layout,
+            inner: lookup,
+        };
+        element_enabled(el(&elements(layout)[index]), Some(&lk))
+    };
+    let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(index)) else {
+        return Vec::new();
+    };
+    let value = stepped(e, full, value);
+    if !usable || value == now {
+        return Vec::new();
+    }
+    let text = format!("{}", (value * 1e6).round() / 1e6);
+    if bindings(&text_of(e.get("text"))).is_empty() {
+        e.insert("text", Value::Str(text.clone()));
+    }
+    vec![(slider_output(&text_of(e.get("name"))), Some(text))]
+}
 
 /// On a button: the setting of the player's own that it changes, and which
 /// way (`music more`). Only the player's press does (Rust only).
@@ -646,12 +746,16 @@ pub fn highlight_of(e: &Map) -> Option<([u8; 3], i64)> {
     Some(([(c >> 16) as u8, (c >> 8) as u8, c as u8], serial))
 }
 
-/// Element `index` is the chosen one of the characters on its page. Whether
-/// that is news.
+/// Element `index` is the chosen one of its group, or of the characters on
+/// its page. Whether that is news.
 fn choose_character(layout: &mut Map, index: usize) -> bool {
     let of = |v: &Value| {
-        let e = v.as_object()?;
-        character_of(e).map(|_| text_of(e.get("page")).to_lowercase())
+        let e = v.as_object().filter(|e| kind_of(e) == "button")?;
+        let group = text_of(e.get(GROUP)).trim().to_lowercase();
+        match group.is_empty() {
+            true => character_of(e).map(|_| (false, text_of(e.get("page")).to_lowercase())),
+            false => Some((true, group)),
+        }
     };
     let Some(all) = elements_mut(layout) else {
         return false;
@@ -881,7 +985,7 @@ pub fn is_interactive(layout: &Map) -> bool {
     layout.get("pages").is_some_and(Value::truthy)
         || elements(layout)
             .iter()
-            .any(|e| INTERACTIVE_TYPES.contains(&kind_of(el(e))))
+            .any(|e| INTERACTIVE_TYPES.contains(&kind_of(el(e))) || is_slider(el(e)))
         || !layout_bindings(layout).is_empty()
 }
 
@@ -951,6 +1055,14 @@ pub fn list_output(name: &str) -> String {
     }
 }
 
+/// A slider's output: `On<Name>Change`, with its value.
+pub fn slider_output(name: &str) -> String {
+    match io_word(name) {
+        word if word.is_empty() => word,
+        word => format!("On{word}Change"),
+    }
+}
+
 /// `row_outputs(element)`: `(row, output, text)` of a list with
 /// `row_outputs` on.
 pub fn row_outputs(element: &Map) -> Vec<(usize, String, String)> {
@@ -1002,6 +1114,7 @@ pub fn element_output(element: &Map) -> String {
     match kind_of(element) {
         "button" => button_output(&text_of(element.get("name"))),
         "list" => list_output(&text_of(element.get("name"))),
+        _ if is_slider(element) => slider_output(&text_of(element.get("name"))),
         _ => String::new(),
     }
 }
@@ -1123,7 +1236,7 @@ pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<H
     for index in (0..items.len()).rev() {
         let e = el(&items[index]);
         let kind = kind_of(e);
-        if !(kind == "button" || kind == "list") || !element_shown(e, Some(&lk)) {
+        if !(kind == "button" || kind == "list" || is_slider(e)) || !element_shown(e, Some(&lk)) {
             continue;
         }
         let (ex, ey, ew, eh) = element_rect(e);
@@ -1146,6 +1259,25 @@ pub fn element_at(layout: &Map, u: f64, v: f64, lookup: &dyn Lookup) -> Option<H
         return Some((index, -1));
     }
     None
+}
+
+/// The middle of each element that can be pressed now, by index.
+pub fn spots(layout: &Map, lookup: &dyn Lookup) -> Vec<(usize, (f64, f64))> {
+    let lk = LayoutLookup {
+        layout,
+        inner: lookup,
+    };
+    let used = |e: &Map| matches!(kind_of(e), "button" | "list") || is_slider(e);
+    elements(layout)
+        .iter()
+        .map(el)
+        .enumerate()
+        .filter(|(_, e)| used(e) && element_enabled(e, Some(&lk)))
+        .map(|(i, e)| {
+            let (x, y, w, h) = element_rect(e);
+            (i, (x + w * 0.5, y + h * 0.5))
+        })
+        .collect()
 }
 
 /// `highlight_rect(layout, hit, lookup)`: the canvas rectangle the hover
@@ -1478,6 +1610,25 @@ pub fn apply_input(layout: &mut Map, input_lower: &str, param: &str) -> bool {
                 changed = choose_character(layout, i);
             }
         }
+        "moveelement" => {
+            let (target, place) = split_param(param);
+            let to: Option<Vec<f64>> = place
+                .split(',')
+                .map(|n| n.trim().parse().ok().filter(|n: &f64| n.is_finite()))
+                .collect();
+            let to = to.filter(|v| matches!(v.len(), 2 | 4));
+            if let (Some(i), Some(mut to)) = (find_element(layout, &target), to) {
+                if let Some(Value::Object(e)) = elements_mut(layout).and_then(|v| v.get_mut(i)) {
+                    let (x, y, w, h) = element_rect(e);
+                    to.extend([w, h].into_iter().skip(to.len() - 2));
+                    changed = [x, y, w, h] != to[..];
+                    if changed {
+                        let rect = to.into_iter().map(Value::Float).collect();
+                        e.insert("rect", Value::Array(rect));
+                    }
+                }
+            }
+        }
         "togglegui" => {
             layout.insert("enabled", Value::Bool(!enabled_now));
             changed = true;
@@ -1542,6 +1693,12 @@ pub fn press_named(layout: &mut Map, param: &str, lookup: &dyn Lookup) -> Fired 
         return Vec::new();
     };
     let e = el(&elements(layout)[index]);
+    if is_slider(e) {
+        return match row.trim().parse() {
+            Ok(value) => set_slider(layout, index, value, lookup),
+            Err(_) => Vec::new(),
+        };
+    }
     let chosen = if kind_of(e) == "list" {
         list_row(e, &row)
     } else {
@@ -1889,10 +2046,16 @@ pub struct ElementView {
 pub const BAR: &str = "bar";
 pub const BAR_STEPS: u16 = 1000;
 
+/// The number `text` is, a percentage too (`90 %`).
+fn number_in(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches('%').trim_end();
+    text.parse().ok().filter(|n: &f64| n.is_finite())
+}
+
 /// A bar's level: none for a value that is no number, all of it for one past
 /// `full`, and never nothing while there is something left.
 pub fn bar_level(value: &str, full: &str) -> u16 {
-    let number = |t: &str| t.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+    let number = |t: &str| number_in(t);
     let full = number(full).filter(|n| *n > 0.0).unwrap_or(100.0);
     match number(value).filter(|n| *n > 0.0) {
         Some(n) => ((n / full).min(1.0) * f64::from(BAR_STEPS))

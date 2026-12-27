@@ -282,7 +282,7 @@ pub fn validate(w: &World) -> Validation {
         let is = |place| p.get(&fio_sim::character::key(place)).and_then(Value::as_str);
         for text in [0, 1].into_iter().filter_map(is) {
             if let Err(word) = fio_sim::character::Character::read(text) {
-                wrong.push(format!("'{word}' is no character: Marine, Brute, Hazmat, Red flyer or Blue flyer."));
+                wrong.push(format!("'{word}' is no character: Marine, Brute, Hazmat, Red flyer, Blue flyer or Flyer."));
             }
         }
         let object = ObjectRef::Thing(w.things.handle(r));

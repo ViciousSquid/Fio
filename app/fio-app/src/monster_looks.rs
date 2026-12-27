@@ -11,6 +11,12 @@
 //! loaded as magenta of the cloth's brightness, which the sprite shader turns
 //! into the monster's colour: exact however the picture is filtered.
 //!
+//! The hazmat man has a white suit as well (`human/hazmat/white`), which he
+//! wears once he is given a colour; without one he is as orange as ever. The
+//! flying monsters, red and blue, are one white one (`flying/white`, owner)
+//! in two colours, or in any other. Its lips are paler than the rest: each
+//! step of alpha below 254, down to 246, is a tenth less of the colour.
+//!
 //! The default human is the man in that suit (owner): what is asked for as his
 //! own picture, `human/<picture>`, is made of `human/custom`'s, in a helmet.
 //! The files of that name are Python's green soldier, which it still draws.
@@ -20,7 +26,8 @@
 //! `human/no_pack/<picture>`, their helmets' folders too.
 
 use fio_entities::core_types::{helmets_of, HELMETS};
-use fio_sim::character::{Character, BLUE_FLYER, RED_FLYER};
+use fio_sim::character::{Character, BLUE_FLYER, CHARCOAL, RED_FLYER};
+use fio_sim::entity_rows::WHITE_HAZMAT;
 use image::RgbaImage;
 
 const HUMAN: &str = "assets/sprites/monsters/human/";
@@ -29,18 +36,52 @@ const MONSTERS: &str = "assets/sprites/monsters/";
 const SUIT: &str = "custom";
 /// His suit's colour until one is picked: the green soldier's.
 pub const GREEN: [u8; 3] = [115, 195, 71];
+/// The hazmat man's own, and the flying monsters': the red one's and the
+/// blue one's.
+pub const ORANGE: [u8; 3] = [255, 117, 20];
+pub const RED: [u8; 3] = [255, 22, 18];
+pub const BLUE: [u8; 3] = [33, 61, 255];
 const CLOTH: u8 = 254;
+/// The palest skin of a flying monster still marked as such.
+const PALEST: u8 = 246;
 /// The folder of the suit's views from behind without the backpack.
 const NO_PACK: &str = "no_pack/";
 
 /// Whether a picture is put together here rather than read as it is.
 pub fn is_made(path: &str) -> bool {
     path.strip_prefix(HUMAN)
-        .is_some_and(|p| takes_colour(path) || head_folder(p).is_some())
+        .is_some_and(|p| head_folder(p).is_some())
+        || takes_colour(path)
 }
 
 /// Whether a picture is of the suit that takes a colour.
 pub fn takes_colour(path: &str) -> bool {
+    own_colour(path).is_some()
+}
+
+/// The colour of a picture that takes one, until it is given another.
+pub fn own_colour(path: &str) -> Option<[u8; 3]> {
+    if let Some(name) = flyer(path) {
+        let blue = path.len() - name.len() > MONSTERS.len() + RED_FLYER.len() + 1;
+        return Some(if blue { BLUE } else { RED });
+    }
+    let hazmat = path
+        .strip_prefix(HUMAN)
+        .and_then(|p| p.strip_prefix(WHITE_HAZMAT))
+        .is_some_and(|p| p.starts_with('/'));
+    if hazmat {
+        return Some(ORANGE);
+    }
+    in_marines_suit(path).then_some(GREEN)
+}
+
+/// The file's name of a flying monster's own picture.
+fn flyer(path: &str) -> Option<&str> {
+    let (folder, name) = path.strip_prefix(MONSTERS)?.rsplit_once('/')?;
+    matches!(folder, RED_FLYER | BLUE_FLYER).then_some(name)
+}
+
+fn in_marines_suit(path: &str) -> bool {
     path.strip_prefix(HUMAN)
         .map(|p| p.strip_prefix(NO_PACK).unwrap_or(p))
         .is_some_and(|p| {
@@ -64,7 +105,13 @@ pub struct Parts {
 }
 
 pub fn parts(path: &str) -> Parts {
-    if takes_colour(path) {
+    if let Some(name) = flyer(path) {
+        return Parts {
+            body: format!("{MONSTERS}{RED_FLYER}/white/{name}"),
+            head: None,
+        };
+    }
+    if in_marines_suit(path) {
         let name = path.rsplit('/').next().unwrap_or(path);
         let folder = path
             .strip_prefix(HUMAN)
@@ -116,8 +163,8 @@ fn of(path: &str) -> Parts {
 }
 
 /// The picture: `head` over the body's top rows (all of it, when it is as
-/// tall), and the cloth keyed.
-pub fn compose(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<RgbaImage> {
+/// tall), and the cloth keyed (`marks`: [`marks_of`]).
+pub fn compose(body: &[u8], head: Option<(&[u8], u32)>, marks: Option<u8>) -> Option<RgbaImage> {
     let mut img = fio_sim::pictures::load(body).ok()?.into_rgba8();
     if let Some((head, up)) = head {
         let head = fio_sim::pictures::load(head).ok()?.into_rgba8();
@@ -131,10 +178,19 @@ pub fn compose(body: &[u8], head: Option<(&[u8], u32)>, colour: bool) -> Option<
             }
         }
     }
-    if colour {
-        key_cloth(&mut img);
+    if let Some(palest) = marks {
+        key_cloth(&mut img, palest);
     }
     Some(img)
+}
+
+/// The lowest alpha that marks what takes the colour in the files of a
+/// picture; `None`: it takes none.
+pub fn marks_of(path: &str) -> Option<u8> {
+    match flyer(path) {
+        Some(_) => Some(PALEST),
+        None => takes_colour(path).then_some(CLOTH),
+    }
 }
 
 /// What a player looks like: a human monster's variant, the helmet on it and
@@ -146,12 +202,13 @@ pub struct Look {
     pub tint: [u8; 3],
 }
 
-/// The human monsters a player can be, too: (the variant as a map stores it,
-/// its name in the windows).
-pub const CHARACTERS: [(&str, &str); 3] = [
+/// The monsters a player can be, too: (a human's variant as a map stores it,
+/// or a flying one's folder; its name in the windows).
+pub const CHARACTERS: [(&str, &str); 4] = [
     ("<None>", "Marine"),
     ("variant1", "Brute"),
     ("hazmat", "Hazmat"),
+    (RED_FLYER, "Flyer"),
 ];
 
 /// The name a monster's variant goes by in the property editor.
@@ -187,34 +244,66 @@ impl Look {
         let can = helmets_of(variant);
         let helmet = can
             .iter()
-            .copied()
-            .find(|h| *h == helmet.trim())
-            .unwrap_or(can[0]);
-        let hex = tint.trim().trim_start_matches('#');
-        let rgb = (hex.len() == 6)
-            .then(|| u32::from_str_radix(hex, 16).ok())
-            .flatten();
+            .find(|h| **h == helmet.trim())
+            .or(can.first())
+            .map_or("", |h| *h);
+        let own = if variant == RED_FLYER {
+            CHARCOAL
+        } else {
+            GREEN
+        };
         Look {
             variant,
             helmet,
-            tint: rgb.map_or(GREEN, |c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]),
+            tint: hex(tint).unwrap_or(own),
         }
     }
 
-    /// Who the map or its game says (`fio_sim::character`): a Marine's suit
-    /// without a colour of its own is the usual one.
+    /// Who the map or its game says (`fio_sim::character`): without a colour
+    /// of its own, in the usual one.
     pub fn of(who: &Character) -> Look {
         if who.flies() {
+            let own = if who.variant == BLUE_FLYER { BLUE } else { RED };
             return Look {
                 variant: who.variant,
                 helmet: "",
-                tint: GREEN,
+                tint: who.tint.unwrap_or(own),
             };
         }
         let look = Look::new(who.variant, who.helmet.unwrap_or(""), "");
         Look {
             tint: who.tint.unwrap_or(look.tint),
             ..look
+        }
+        .in_white(who.tint)
+    }
+
+    /// The hazmat man in his white suit, if he is given a colour for it.
+    fn in_white(self, colour: Option<[u8; 3]>) -> Look {
+        match colour {
+            Some(tint) if self.variant == "hazmat" => Look {
+                variant: WHITE_HAZMAT,
+                tint,
+                ..self
+            },
+            _ => self,
+        }
+    }
+
+    /// Which of [`CHARACTERS`] it is.
+    pub fn who(&self) -> &'static str {
+        match self.variant {
+            WHITE_HAZMAT => "hazmat",
+            v => v,
+        }
+    }
+
+    /// The colour to choose from in Settings: what it is now, and whether it
+    /// is the one it comes with. `None`: he takes none.
+    pub fn suit(&self) -> Option<[u8; 3]> {
+        match self.variant {
+            "hazmat" => Some(ORANGE),
+            _ => self.colour().map(|_| self.tint),
         }
     }
 
@@ -229,8 +318,8 @@ impl Look {
     /// The frame round it when it is chosen, if it has a colour to give one.
     pub fn mark(&self) -> Option<egui::Color32> {
         match self.variant {
-            RED_FLYER => Some(egui::Color32::from_rgb(215, 60, 50)),
-            BLUE_FLYER => Some(egui::Color32::from_rgb(60, 115, 225)),
+            RED_FLYER if self.tint == RED => Some(egui::Color32::from_rgb(215, 60, 50)),
+            BLUE_FLYER if self.tint == BLUE => Some(egui::Color32::from_rgb(60, 115, 225)),
             _ => (self.colour().is_some() && self.tint != GREEN).then(|| {
                 let [r, g, b] = self.tint;
                 egui::Color32::from_rgb(r, g, b)
@@ -244,28 +333,44 @@ impl Look {
     }
 
     /// The settings' keys for a player (0: the first), in `[Appearance]`.
-    pub fn keys(player: usize) -> [&'static str; 3] {
+    pub fn keys(player: usize) -> [&'static str; 5] {
+        // (Each has a colour of its own: whoever chose Hazmat so far has the
+        // marine's written beside him, and is orange.)
         if player == 0 {
-            ["character", "helmet", "suit_colour"]
+            [
+                "character",
+                "helmet",
+                "suit_colour",
+                "hazmat_colour",
+                "flyer_colour",
+            ]
         } else {
-            ["p2_character", "p2_helmet", "p2_suit_colour"]
+            [
+                "p2_character",
+                "p2_helmet",
+                "p2_suit_colour",
+                "p2_hazmat_colour",
+                "p2_flyer_colour",
+            ]
         }
     }
 
-    /// A player's, of the settings' three values. Player 1 is Hazmat until
+    /// A player's, of the settings' five values. Player 1 is Hazmat until
     /// someone chooses (owner). The window's OK writes every value, so a
     /// Default without a helmet or a colour was never chosen: choosing him
     /// writes his helmet.
-    pub fn of_player(player: usize, [v, h, t]: [&str; 3]) -> Look {
+    pub fn of_player(player: usize, [v, h, t, white, skin]: [&str; 5]) -> Look {
         let none = |s: &str| s.trim().is_empty();
         let unchosen = none(v) || (v.trim() == CHARACTERS[0].0 && none(h) && none(t));
-        Look::new(if player == 0 && unchosen { "hazmat" } else { v }, h, t)
+        let v = if player == 0 && unchosen { "hazmat" } else { v };
+        let t = if v.trim() == RED_FLYER { skin } else { t };
+        Look::new(v, h, t).in_white(hex(white))
     }
 
     pub fn from_ini(text: &str, player: usize) -> Look {
-        let [v, h, t] = Look::keys(player)
+        let v = Look::keys(player)
             .map(|k| crate::settings::get_ini(text, "Appearance", k).unwrap_or_default());
-        Look::of_player(player, [&v, &h, &t])
+        Look::of_player(player, v.each_ref().map(String::as_str))
     }
 
     /// The path of one of the look's pictures.
@@ -293,7 +398,7 @@ impl Look {
         {
             p += NO_PACK;
         }
-        if self.helmet != helmets_of(self.variant)[0] {
+        if self.helmet != helmets_of(self.who())[0] {
             if let Some(h) = HELMETS.iter().find(|h| h.0 == self.helmet) {
                 p = p + h.1 + "/";
             }
@@ -303,7 +408,8 @@ impl Look {
 
     /// The suit's colour (0 to 1), for one that takes one.
     pub fn colour(&self) -> Option<[f32; 3]> {
-        (self.variant == CHARACTERS[0].0).then(|| self.tint.map(|c| f32::from(c) / 255.0))
+        (self.variant == CHARACTERS[0].0 || self.variant == WHITE_HAZMAT || self.flies())
+            .then(|| self.tint.map(|c| f32::from(c) / 255.0))
     }
 
     /// The look from in front, `size` across and down, for a window: the
@@ -321,11 +427,10 @@ impl Look {
         let head = from
             .head
             .and_then(|(p, up)| Some((std::fs::read(root.join(p)).ok()?, up)));
-        let colour = takes_colour(&path);
         let mut img = compose(
             &body,
             head.as_ref().map(|(h, up)| (h.as_slice(), *up)),
-            colour,
+            marks_of(&path),
         )?;
         if let Some(c) = self.colour() {
             for p in img.pixels_mut() {
@@ -351,11 +456,20 @@ impl Look {
     }
 }
 
-fn key_cloth(img: &mut RgbaImage) {
+/// `#c62828`, or without the `#`.
+fn hex(text: &str) -> Option<[u8; 3]> {
+    let hex = text.trim().trim_start_matches('#');
+    let c = u32::from_str_radix(hex, 16)
+        .ok()
+        .filter(|_| hex.len() == 6)?;
+    Some([(c >> 16) as u8, (c >> 8) as u8, c as u8])
+}
+
+fn key_cloth(img: &mut RgbaImage, palest: u8) {
     for p in img.pixels_mut() {
         let [r, g, b, a] = p.0;
-        p.0 = if a == CLOTH {
-            [r, 0, r, 255]
+        p.0 = if (palest..=CLOTH).contains(&a) {
+            [r, (u32::from(r) * u32::from(CLOTH - a) / 10) as u8, r, 255]
         } else {
             [r, g.max(r.min(b)), b, a]
         };
@@ -403,7 +517,97 @@ mod tests {
         ));
         assert!(is_made(own) && takes_colour(own));
         assert!(!is_made("assets/sprites/monsters/human/hazmat/idle_1.png"));
-        assert!(!is_made("assets/sprites/monsters/flying/idle_1.png"));
+    }
+
+    /// Red and blue are one white monster, and the hazmat man has a white
+    /// suit for when he is given a colour.
+    #[test]
+    fn one_white_flyer_and_a_white_hazmat_suit() {
+        let at = "assets/sprites/monsters";
+        for (folder, own) in [("flying", RED), ("flying/variant1", BLUE)] {
+            let p = format!("{at}/{folder}/top_idle.png");
+            assert!(is_made(&p));
+            assert_eq!(own_colour(&p), Some(own));
+            assert_eq!(parts(&p).body, format!("{at}/flying/white/top_idle.png"));
+            assert_eq!(marks_of(&p), Some(PALEST));
+        }
+        for other in [
+            "flying/white/idle.png",
+            "projectile.png",
+            "human/hazmat/idle.png",
+        ] {
+            assert!(!is_made(&format!("{at}/{other}")), "{other}");
+        }
+        let look = Look::named("Hazmat, #3c73e1");
+        assert_eq!(
+            (look.variant, look.who(), look.helmet),
+            (WHITE_HAZMAT, "hazmat", "variant2")
+        );
+        assert_eq!(look.suit(), Some([0x3c, 0x73, 0xe1]));
+        let p = look.picture("walk_2_5");
+        assert_eq!(p, format!("{at}/human/hazmat/white/walk_2_5.png"));
+        assert_eq!((parts(&p).body, own_colour(&p)), (p.clone(), Some(ORANGE)));
+        // Without one he is as he was.
+        let plain = Look::named("Hazmat");
+        assert_eq!(
+            (plain.variant, plain.colour(), plain.suit()),
+            ("hazmat", None, Some(ORANGE))
+        );
+        assert_eq!(Look::named("Flyer, #8020c0").tint, [0x80, 0x20, 0xc0]);
+        assert_eq!(Look::named("Blue flyer").tint, BLUE);
+        // In Settings it is charcoal until it is given another (owner).
+        let ini = "[Appearance]\ncharacter = flying\nhelmet = \nsuit_colour = #73c347\n";
+        assert_eq!(Look::from_ini(ini, 0), Look::named("Flyer"));
+        assert_eq!(Look::from_ini(ini, 0).suit(), Some(CHARCOAL));
+        let ini = format!("{ini}flyer_colour = #8020c0\n");
+        assert_eq!(Look::from_ini(&ini, 0).tint, [0x80, 0x20, 0xc0]);
+        // The marine's colour, written beside him, is not his.
+        let ini = "[Appearance]\ncharacter = hazmat\nsuit_colour = #73c347\n";
+        assert_eq!(Look::from_ini(ini, 0).variant, "hazmat");
+        let ini = format!("{ini}hazmat_colour = #ffffff\n");
+        assert_eq!(
+            (
+                Look::from_ini(&ini, 0).variant,
+                Look::from_ini(&ini, 0).tint
+            ),
+            (WHITE_HAZMAT, [255; 3])
+        );
+    }
+
+    /// The colours a flying monster and the white suit take are in the
+    /// files: all of the body, none of the horns, and nothing else marked.
+    #[test]
+    fn the_white_pictures_are_marked_for_their_colour() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let share = |path: &str| {
+            let p = format!("{MONSTERS}{path}");
+            let file = std::fs::read(root.join(parts(&p).body)).unwrap();
+            let img = compose(&file, None, marks_of(&p)).unwrap();
+            let (mut all, mut some) = (0.0f32, 0.0f32);
+            for p in img.pixels().filter(|p| p.0[3] > 200) {
+                all += 1.0;
+                some += f32::from(p.0[0].min(p.0[2]) > p.0[1]);
+            }
+            some / all
+        };
+        for n in [
+            "idle_1", "idle_3", "idle_5", "shoot_1", "shoot_7", "top_idle", "idle", "shoot",
+        ] {
+            let s = share(&format!("flying/{n}.png"));
+            assert!((0.5..0.98).contains(&s), "flyer {n}: {s}");
+        }
+        for n in [
+            "idle_1",
+            "idle_5",
+            "shoot_2",
+            "walk_2_3",
+            "shoot_walk_4_8",
+            "top_idle",
+            "top_pistol_walk_1",
+        ] {
+            let s = share(&format!("human/hazmat/white/{n}.png"));
+            assert!((0.35..0.95).contains(&s), "hazmat {n}: {s}");
+        }
     }
 
     /// A player in the suit has no backpack; a monster in it has.
@@ -526,10 +730,23 @@ mod tests {
         };
         let body = png(2, 8, &|_| [200, 200, 200, 254]);
         let head = png(2, 4, &|y| [90, 60, 80, if y == 3 { 254 } else { 255 }]);
-        let made = compose(&body, Some((&head, 1)), true).unwrap();
+        let made = compose(&body, Some((&head, 1)), Some(CLOTH)).unwrap();
         let at = |y| made.get_pixel(0, y).0;
         assert_eq!(at(0), [90, 80, 80, 255]); // not cloth: no magenta left in it
         assert_eq!(at(2), [90, 0, 90, 255]);
         assert_eq!(at(3), [200, 0, 200, 255]);
+        // Pale skin takes less of it.
+        let pale = png(1, 1, &|_| [200, 200, 200, 249]);
+        assert_eq!(
+            compose(&pale, None, Some(PALEST))
+                .unwrap()
+                .get_pixel(0, 0)
+                .0,
+            [200, 100, 200, 255]
+        );
+        assert_eq!(
+            compose(&pale, None, Some(CLOTH)).unwrap().get_pixel(0, 0).0[3],
+            249
+        );
     }
 }

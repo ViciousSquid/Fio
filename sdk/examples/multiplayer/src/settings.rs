@@ -118,6 +118,8 @@ pub struct Arena {
     /// `maps/<file>.json`.
     pub file: String,
     pub title: String,
+    /// A few words on it, for the menu; there may be none.
+    pub about: String,
     pub mode: Mode,
     pub bots: usize,
 }
@@ -142,6 +144,9 @@ pub struct Settings {
     pub humans: usize,
     /// Each player's character, of each cast ([`Settings::cast`]).
     pub looks: [[usize; PLAYERS]; crate::CASTS.len()],
+    /// Each player's colour for each of [`crate::KINDS`], of
+    /// [`crate::COLOURS`].
+    pub colours: [[usize; PLAYERS]; crate::KINDS.len()],
     // Not in the menu.
     pub respawn: f64,
     /// How long nothing hurts a fighter who has just come back.
@@ -167,6 +172,7 @@ impl Default for Settings {
             side: 0,
             humans: 1,
             looks: Default::default(),
+            colours: crate::KINDS.map(|k| [k.1; PLAYERS]),
             respawn: 3.0,
             protection: 1.5,
             flag_return: 40.0,
@@ -192,11 +198,17 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
     for line in lines(text) {
         let mut words = line.split_whitespace();
         let read = (|| {
+            let file = words.next()?.into();
+            let mode = Mode::of(words.next()?)?;
+            let bots = words.next()?.parse().ok().filter(|n| *n <= MOST_BOTS)?;
+            let title = words.collect::<Vec<_>>().join(" ");
+            let (title, about) = title.split_once(':').unwrap_or((&title, ""));
             Some(Arena {
-                file: words.next()?.into(),
-                mode: Mode::of(words.next()?)?,
-                bots: words.next()?.parse().ok().filter(|n| *n <= MOST_BOTS)?,
-                title: words.collect::<Vec<_>>().join(" "),
+                file,
+                title: title.trim().into(),
+                about: about.trim().into(),
+                mode,
+                bots,
             })
         })();
         match read.filter(|a| !a.title.is_empty()) {
@@ -205,24 +217,6 @@ pub fn arenas(text: &str) -> (Vec<Arena>, Vec<String>) {
         }
     }
     (all, wrong)
-}
-
-/// The next of `all` after `now`, or the one before it, round and round. One
-/// that is not there counts as the last below it.
-fn step<T: Copy + PartialOrd>(all: &[T], now: T, on: bool) -> T {
-    let above = all.iter().position(|v| *v > now).unwrap_or(all.len());
-    let here = all.iter().position(|v| *v == now);
-    let next = match (on, here) {
-        (true, _) => above % all.len(),
-        (false, Some(i)) => (i + all.len() - 1) % all.len(),
-        (false, None) => (above + all.len() - 1) % all.len(),
-    };
-    all[next]
-}
-
-fn turn<T: Copy + PartialEq>(all: &[T], now: T, on: bool) -> T {
-    let i = all.iter().position(|v| *v == now).unwrap_or(0);
-    all[(i + if on { 1 } else { all.len() - 1 }) % all.len()]
 }
 
 impl Settings {
@@ -267,10 +261,16 @@ impl Settings {
                 let cast = LOOKS.iter().position(|l| *l == name)?;
                 let all = &mut self.looks[cast];
                 for (look, word) in all.iter_mut().zip(value.split(' ')) {
-                    *look = word
-                        .parse()
-                        .ok()
-                        .filter(|n| *n < crate::CASTS[cast].len())?;
+                    // (One of before, when there were more, is the last.)
+                    let chosen: usize = word.parse().ok()?;
+                    *look = chosen.min(crate::CASTS[cast].len() - 1);
+                }
+            }
+            "colours" => {
+                let all = self.colours.iter_mut().flatten();
+                for (colour, word) in all.zip(value.split(' ')) {
+                    let of = word.parse().ok();
+                    *colour = of.filter(|n| *n < crate::COLOURS.len())?;
                 }
             }
             "respawn" => self.respawn = number()?,
@@ -291,9 +291,10 @@ impl Settings {
         let looks = |of: [usize; PLAYERS]| of.map(|n| n.to_string()).join(" ");
         let chosen = LOOKS.iter().zip(self.looks);
         let chosen: String = chosen.map(|(n, l)| format!("{n} {}\n", looks(l))).collect();
+        let colours = self.colours.map(looks).join(" ");
         format!(
             "game {}\nmode {}\narena {}\nbots {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
-             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n{chosen}",
+             capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n{chosen}colours {colours}\n",
             self.game.word(),
             self.mode.word(),
             self.arena,
@@ -330,91 +331,159 @@ impl Settings {
         self.looks[self.cast()][place.min(PLAYERS - 1)]
     }
 
-    /// They are the character `by` further on, round and round.
-    pub fn turn_look(&mut self, place: usize, by: isize) {
+    /// They are the character `look` of those.
+    pub fn choose_look(&mut self, place: usize, look: usize) {
         let cast = self.cast();
-        let look = &mut self.looks[cast][place.min(PLAYERS - 1)];
-        *look = (*look as isize + by).rem_euclid(crate::CASTS[cast].len() as isize) as usize;
+        self.looks[cast][place.min(PLAYERS - 1)] = look.min(crate::CASTS[cast].len() - 1);
     }
 
     pub fn limit(&self) -> i32 {
         self.limits[self.mode.on_foot() as usize]
     }
 
-    /// The menu's row `row` goes on by one, or back. False: no such row.
-    pub fn change(&mut self, row: &str, on: bool, arenas: &[Arena]) -> bool {
+    /// The first of the arenas the menu shows: there is room for
+    /// [`crate::ARENAS_SHOWN`], and the chosen one is among them.
+    fn first_arena(&self, arenas: &[Arena]) -> usize {
+        let all = arenas.len().max(self.arena + 1);
+        let last = all.saturating_sub(crate::ARENAS_SHOWN);
+        self.arena.saturating_sub(1).min(last)
+    }
+
+    /// The menu's row `row` is set to the `at`th it can be. False: no such
+    /// row.
+    pub fn set_row(&mut self, row: &str, at: usize, arenas: &[Arena]) -> bool {
+        fn of<T: Copy>(all: &[T], at: usize) -> T {
+            all[at.min(all.len() - 1)]
+        }
         match row {
-            "Game" => self.game = turn(With::ALL, self.game, on),
-            "Mode" => self.mode = turn(Mode::ALL, self.mode, on),
-            "Arena" if arenas.is_empty() => {}
+            "Game" => self.game = of(With::ALL, at),
+            "Mode" => self.mode = of(Mode::ALL, at),
             "Arena" => {
-                let all: Vec<usize> = (0..arenas.len()).collect();
-                self.arena = step(&all, self.arena, on);
-                // As it is best with, until somebody says otherwise. (Who flies
-                // goes on flying.)
-                let flies = self.mode.flies();
-                (self.mode, self.bots) = (arenas[self.arena].mode, arenas[self.arena].bots);
-                if flies {
-                    self.mode = self.mode.in_the_air();
+                let arena = self.first_arena(arenas) + at;
+                if let Some(to) = arenas.get(arena).filter(|_| arena != self.arena) {
+                    // As it is best with, until somebody says otherwise. (Who
+                    // flies goes on flying.)
+                    let flies = self.mode.flies();
+                    (self.arena, self.mode, self.bots) = (arena, to.mode, to.bots);
+                    if flies {
+                        self.mode = self.mode.in_the_air();
+                    }
                 }
             }
-            "Bots" => {
-                let all: Vec<usize> = (0..=MOST_BOTS).collect();
-                self.bots = step(&all, self.bots, on);
-            }
-            "Skill" => self.skill = turn(Skill::ALL, self.skill, on),
+            "Bots" => self.bots = at.min(MOST_BOTS),
+            "Skill" => self.skill = of(&SKILLS, at),
             "Limit" => {
-                let all: &[i32] = match self.mode.on_foot() {
-                    Mode::Flags => &[0, 1, 3, 5, 10],
-                    _ => &[0, 5, 10, 15, 30, 50],
-                };
-                let limit = &mut self.limits[self.mode.on_foot() as usize];
-                *limit = step(all, *limit, on);
+                self.limits[self.mode.on_foot() as usize] = of(self.limits_to_choose(), at);
             }
-            "Time" => {
-                self.time_limit = step(&[0, 120, 300, 600, 900, 1800], self.time_limit, on);
-            }
-            "Side" => self.side = 1 - self.side,
-            "Humans" => self.humans = 3 - self.humans,
+            "Time" => self.time_limit = of(&TIMES, at),
+            "Side" => self.side = at.min(1),
+            "Humans" => self.humans = at.min(1) + 1,
             _ => return false,
         }
         true
     }
 
-    /// The menu's rows that mean something as it is set: each one's name,
-    /// what the menu calls it, and what it shows. A row changes only what is
-    /// below it, so that none moves away from under the pointer.
-    pub fn rows(&self, arenas: &[Arena]) -> Vec<(&'static str, &'static str, String)> {
-        let limit = match (self.limit(), self.mode.on_foot()) {
-            (0, _) => "Unlimited".into(),
-            (1, Mode::Flags) => "1 capture".into(),
-            (n, Mode::Flags) => format!("{n} captures"),
-            (n, _) => format!("{n} frags"),
+    fn limits_to_choose(&self) -> &'static [i32; 6] {
+        match self.mode.on_foot() {
+            Mode::Flags => &[1, 3, 5, 10, 15, 0],
+            _ => &[5, 10, 15, 30, 50, 0],
+        }
+    }
+
+    /// The menu's rows that mean something as it is set. A row changes only
+    /// what is below it, so that none moves away from under the pointer.
+    pub fn rows(&self, arenas: &[Arena]) -> Vec<Row> {
+        let pick = |name, title, options: Vec<String>, chosen| Row {
+            name,
+            title,
+            shown: Shown::Pick { options, chosen },
         };
+        let slide = |name, title, at, text| Row {
+            name,
+            title,
+            shown: Shown::Slide { at, text },
+        };
+        fn place<T: PartialEq>(all: &[T], one: T) -> usize {
+            all.iter().position(|v| *v == one).unwrap_or(0)
+        }
+        fn loud(titles: impl Iterator<Item = &'static str>) -> Vec<String> {
+            titles.map(str::to_uppercase).collect()
+        }
+        let games = loud(With::ALL.iter().map(|g| g.title()));
+        let mut rows = vec![pick("Game", "GAME", games, place(With::ALL, self.game))];
+        if self.game == With::Local {
+            let humans = loud(["1", "2, split screen"].into_iter());
+            rows.push(pick("Humans", "PLAYERS HERE", humans, self.humans - 1));
+        }
+        let first = self.first_arena(arenas);
+        let all = first..arenas.len().max(self.arena + 1);
+        let titles = all.take(crate::ARENAS_SHOWN).map(|i| {
+            let title = arenas.get(i).map_or("This map", |a| &a.title);
+            title.to_uppercase()
+        });
+        rows.push(pick("Arena", "ARENA", titles.collect(), self.arena - first));
+        let modes = loud(Mode::ALL.iter().map(|m| m.title()));
+        rows.push(pick("Mode", "MODE", modes, place(Mode::ALL, self.mode)));
+        if self.teams() {
+            let teams = loud(crate::TEAMS.iter().map(|t| t.0));
+            rows.push(pick("Side", "YOUR TEAM", teams, self.side));
+        }
+        rows.push(slide("Bots", "BOTS", self.bots, self.bots.to_string()));
+        if self.bots > 0 {
+            let skills = loud(SKILLS.iter().map(|s| s.title()));
+            rows.push(pick("Skill", "SKILL", skills, place(&SKILLS, self.skill)));
+        }
+        let limit = match (self.limit(), self.mode.on_foot()) {
+            (0, _) => "NO LIMIT".into(),
+            (1, Mode::Flags) => "1 CAPTURE".into(),
+            (n, Mode::Flags) => format!("{n} CAPTURES"),
+            (n, _) => format!("{n} FRAGS"),
+        };
+        let at = nearest(self.limits_to_choose(), self.limit());
+        rows.push(slide("Limit", "SCORE TO WIN", at, limit));
         let time = match self.time_limit {
-            0 => "None".into(),
-            s if s % 60 == 0 => format!("{} minutes", s / 60),
+            0 => "NO LIMIT".into(),
+            s if s % 60 == 0 => format!("{} MIN", s / 60),
             s => format!("{}:{:02}", s / 60, s % 60),
         };
-        let arena = arenas.get(self.arena).map_or("This map", |a| &a.title);
-        let mut rows = vec![("Game", "GAME", self.game.title().to_string())];
-        if self.game == With::Local {
-            let humans = ["1", "2, split screen"][self.humans - 1];
-            rows.push(("Humans", "PLAYERS HERE", humans.into()));
-        }
-        rows.push(("Arena", "ARENA", arena.into()));
-        rows.push(("Mode", "MODE", self.mode.title().into()));
-        if self.teams() {
-            rows.push(("Side", "YOUR TEAM", crate::TEAMS[self.side].0.into()));
-        }
-        rows.push(("Bots", "BOTS", self.bots.to_string()));
-        if self.bots > 0 {
-            rows.push(("Skill", "SKILL", self.skill.title().into()));
-        }
-        rows.push(("Limit", "SCORE TO WIN", limit));
-        rows.push(("Time", "TIME LIMIT", time));
+        let at = nearest(&TIMES, self.time_limit);
+        rows.push(slide("Time", "TIME LIMIT", at, time));
         rows
     }
+}
+
+/// The bots' skill as the menu has it: from the easiest on, and at the end
+/// each bot its own.
+const SKILLS: [Skill; 4] = [Skill::Easy, Skill::Normal, Skill::Hard, Skill::Mixed];
+/// The times a match may last, in seconds; the last is for ever.
+const TIMES: [u32; 6] = [120, 300, 600, 900, 1800, 0];
+
+/// Where on a slider `value` is: of `all`, whose last is no limit, the first
+/// that is no less.
+fn nearest<T: Copy + PartialOrd + Default>(all: &[T], value: T) -> usize {
+    let most = all.len() - 1;
+    if value == T::default() {
+        return most;
+    }
+    let at = all[..most].iter().position(|v| *v >= value);
+    at.unwrap_or(most - 1)
+}
+
+/// One of the menu's rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub name: &'static str,
+    /// What the menu calls it.
+    pub title: &'static str,
+    pub shown: Shown,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    /// Buttons, of which one is chosen.
+    Pick { options: Vec<String>, chosen: usize },
+    /// A slider, at its `at`th step, and what is written beside it.
+    Slide { at: usize, text: String },
 }
 
 #[cfg(test)]
@@ -449,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn every_row_goes_round_both_ways_and_is_kept() {
+    fn every_row_is_set_to_all_it_shows_and_is_kept() {
         let arenas = shipped();
         let all = Settings {
             game: With::Local,
@@ -457,23 +526,34 @@ mod tests {
             time_limit: 100,
             ..Settings::default()
         };
-        assert_eq!(all.rows(&arenas).len(), crate::ROWS);
-        for (row, ..) in all.rows(&arenas) {
-            let mut s = all.clone();
+        let names = |s: &Settings| s.rows(&arenas).iter().map(|r| r.name).collect::<Vec<_>>();
+        assert_eq!(names(&all), crate::ROWS);
+        for row in all.rows(&arenas) {
+            let many = match &row.shown {
+                Shown::Pick { options, .. } => options.len(),
+                Shown::Slide { .. } if row.name == "Bots" => MOST_BOTS + 1,
+                Shown::Slide { .. } => 6,
+            };
             let mut seen = Vec::new();
-            for on in [[true; 12], [false; 12]].concat() {
-                assert!(s.change(row, on, &arenas));
+            for i in (0..many).chain((0..many).rev()) {
+                let mut s = all.clone();
+                assert!(s.set_row(row.name, i, &arenas));
                 let mut back = Settings::default();
                 s.kept().lines().for_each(|l| back.give_back(l).unwrap());
                 assert_eq!(back, s);
-                let shown = s.rows(&arenas).into_iter().find(|r| r.0 == row);
-                seen.extend(shown.map(|r| r.2));
+                let now = s.rows(&arenas).into_iter().find(|r| r.name == row.name);
+                let (at, text) = match now.unwrap().shown {
+                    Shown::Pick { options, chosen } => (chosen, options[chosen].clone()),
+                    Shown::Slide { at, text } => (at, text),
+                };
+                assert_eq!(at, i, "{}", row.name);
+                seen.push(text);
             }
             seen.sort();
             seen.dedup();
-            assert!(seen.len() > 1, "{row}: {seen:?}");
+            assert_eq!(seen.len(), many, "{}: {seen:?}", row.name);
         }
-        assert!(!Settings::default().change("What", true, &arenas));
+        assert!(!Settings::default().set_row("What", 1, &arenas));
         // Only what means something: no team without teams, no skill without
         // bots, no second player but in a local game.
         let mut s = Settings {
@@ -481,26 +561,55 @@ mod tests {
             humans: 2,
             ..Settings::default()
         };
-        let names = |s: &Settings| s.rows(&arenas).iter().map(|r| r.0).collect::<Vec<_>>();
         assert_eq!(
             names(&s),
             ["Game", "Arena", "Mode", "Bots", "Limit", "Time"]
         );
         assert!(!s.two());
-        s.change("Game", true, &arenas);
+        s.set_row("Game", 1, &arenas);
         assert_eq!(names(&s)[..3], ["Game", "Humans", "Arena"]);
         assert!(s.two());
-        s.change("Game", true, &arenas);
+        s.set_row("Game", 2, &arenas);
         assert!(!s.two() && !names(&s).contains(&"Humans"));
-        // An arena brings what it is best with.
+        // An arena brings what it is best with; the same again does not.
         let mut s = Settings::default();
-        s.change("Arena", true, &arenas);
+        s.set_row("Arena", 1, &arenas);
         assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 5));
+        s.bots = 3;
+        s.set_row("Arena", 1, &arenas);
+        assert_eq!((s.arena, s.bots), (1, 3));
         // In the air it is the same game, to the same score.
         s.mode = Mode::Flying;
         assert!(!s.teams() && s.limit() == 0);
-        s.change("Arena", true, &arenas);
+        s.set_row("Arena", 2, &arenas);
         assert_eq!(s.mode, Mode::FlyingFlags);
         assert!(s.teams() && s.limit() == 10);
+    }
+
+    /// More arenas than there is room for: those beside the chosen one; and a
+    /// map that is none of them stands at the end.
+    #[test]
+    fn the_menu_goes_along_a_long_list_of_arenas() {
+        let text: String = (0..6)
+            .map(|i| format!("a{i} free 2 A{i}: some words\n"))
+            .collect();
+        let (arenas, wrong) = arenas(&text);
+        assert!(wrong.is_empty() && arenas[5].about == "some words");
+        let shown = |s: &Settings| match s.rows(&arenas).remove(1).shown {
+            Shown::Pick { options, chosen } => (options.join(" "), chosen),
+            other => panic!("{other:?}"),
+        };
+        let mut s = Settings::default();
+        assert_eq!(shown(&s), ("A0 A1 A2".into(), 0));
+        s.set_row("Arena", 2, &arenas);
+        assert_eq!(shown(&s), ("A1 A2 A3".into(), 1));
+        for _ in 0..5 {
+            s.set_row("Arena", 2, &arenas);
+        }
+        assert_eq!(shown(&s), ("A3 A4 A5".into(), 2));
+        s.arena = 6;
+        assert_eq!(shown(&s), ("A4 A5 THIS MAP".into(), 2));
+        s.set_row("Arena", 0, &arenas);
+        assert_eq!(s.arena, 4);
     }
 }

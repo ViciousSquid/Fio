@@ -656,6 +656,15 @@ fn element_fields(
             f.e_combo("Fills to the", "way", &gui_edit::BAR_WAYS, &or(e, "way", "right"));
             f.e_int("Parts (0: smooth)", "parts", num(e, "parts", 0.0), (0.0, 100.0));
             f.e_int("Low at (percent)", "low", num(e, "low", 0.0), (0.0, 100.0));
+            let held = on(e, gui::DRAGGED, false);
+            if f.check("The player drags it", held).on_hover_text(DRAG_TIP).clicked() {
+                f.out.push(Set::Element(gui::DRAGGED, Value::Bool(!held)));
+            }
+            if held {
+                f.e_text("Player's option", gui::OPTION, e, "", false);
+                f.e_float("In steps of", gui::STEP, num(e, gui::STEP, 1.0), (0.0, 1e6), 1.0);
+                f.note(&format!("Fires {} with its value as it moves. Value is where it starts. With sound or music as the player's option it sets that volume instead: give it {{options.music}} as its value.", gui::slider_output(&gui::name_of(e))));
+            }
             if terminal {
                 f.e_colour("Brightness", "colour", e, [90, 200, 90]);
             } else {
@@ -696,6 +705,19 @@ fn element_fields(
             if gui::character_of(e).is_some() {
                 f.e_check("Chosen at the start", gui::CHOSEN, on(e, gui::CHOSEN, false));
                 f.note("A picture to choose by; the chosen one walks. Pressing one takes it from the others on this page. More can follow a comma: Marine, No helmet, #c62828.");
+            }
+            let r = f.row("One of a group", 24.0);
+            let (resp, typed) = f.text(r, gui::GROUP, &text_of(e, gui::GROUP), "", false);
+            resp.on_hover_text(GROUP_TIP);
+            if let Some(t) = typed {
+                f.out.push(Set::Element(gui::GROUP, s(t.trim())));
+            }
+            if !text_of(e, gui::GROUP).trim().is_empty() {
+                f.e_check("Chosen at the start", gui::CHOSEN, on(e, gui::CHOSEN, false));
+                if !terminal {
+                    f.e_colour("Fill when chosen", "chosen_fill", e, [70, 130, 190]);
+                    f.e_colour("Text when chosen", "chosen_colour", e, [255; 3]);
+                }
             }
             // A keypad key: types its value, clears, or enters the code
             // (the screen's parameter `code`).
@@ -794,6 +816,11 @@ fn element_fields(
         }
     });
 }
+
+const DRAG_TIP: &str = "On: the player sets this bar, by pressing on it or dragging along it, such as a volume or a number of \
+    enemies. Off: it only shows a value, such as health.";
+const GROUP_TIP: &str = "Buttons with the same word here are a choice: the one pressed last stays lit and the others go out. \
+    Example: Easy, Normal and Hard, all with the group difficulty. Empty: a plain button.";
 
 /// `element.get(key, default)`, the default for an empty text too.
 fn or(e: &Map, key: &str, default: &str) -> String {

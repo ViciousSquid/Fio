@@ -84,10 +84,14 @@ Start.OnKeyUp    → Board.GuiOff
 | Write | For |
 | --- | --- |
 | `Marine` | The marine. After commas: `No helmet`, `Helmet` or `Hood`, and the colour of the suit: `Marine, No helmet, #c62828` |
-| `Brute`, `Hazmat` | The other two of Settings |
-| `Red flyer`, `Blue flyer` | A flying monster. It **flies**: look where you want to go; jump goes up, crouch goes down. It shoots from its mouth, without end: a slow ball that does 40 damage, two a second. It can take up weapons as well: `1` is always its mouth, the other weapons have their usual keys, and no hands are shown. When it dies it falls |
+| `Hazmat` | The man in the hazmat suit, orange or in a colour of your own: `Hazmat, #3c73e1` |
+| `Brute` | The third of Settings |
+| `Player`, `Player 2` | As that player chose in **Settings > Appearance**. A flyer chosen there flies |
+| `Flyer`, `Red flyer`, `Blue flyer` | A flying monster: charcoal, red, blue, or any colour: `Flyer, #8020c0`. It **flies**: look where you want to go; jump goes up, crouch goes down. It shoots from its mouth, without end: a slow ball that does 40 damage, two a second. Whom it touches it bites instead, for 80. It can take up weapons as well: `1` is always its mouth, the other weapons have their usual keys, and no hands are shown. When it dies it falls |
 
 It can be changed while playing, and saved games keep it: `set Start character Blue flyer`. A name Fio does not know is reported by **Validate All Connections**. To let the player choose, see [characters on a GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#characters).
+
+Without a character here, a player who chose the **Flyer** in Settings is seen as one but walks as always, so no map is broken by it.
 
 ## The death screen
 

@@ -964,6 +964,16 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     },
                     Field::Text {
                         section: "Appearance",
+                        key: "hazmat_colour",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "flyer_colour",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
                         key: "p2_character",
                         default: "<None>",
                     },
@@ -975,6 +985,16 @@ pub const SETTINGS_TABS: &[Tab] = &[
                     Field::Text {
                         section: "Appearance",
                         key: "p2_suit_colour",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "p2_hazmat_colour",
+                        default: "",
+                    },
+                    Field::Text {
+                        section: "Appearance",
+                        key: "p2_flyer_colour",
                         default: "",
                     },
                 ],

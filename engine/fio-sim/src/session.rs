@@ -456,6 +456,10 @@ pub struct PlaySession {
     pub gui: crate::gui_runtime::GuiRuntime,
     /// What each GUI screen shows now, for the renderer.
     pub gui_views: crate::gui_runtime::GuiViews,
+    /// By place: the player is a flyer in Settings. It flies where the map or
+    /// its game says to be as chosen there (`Player`), and is only seen as one
+    /// elsewhere.
+    pub flyer_in_settings: [bool; 2],
     /// Explosive Props, Effect explosions and blasts
     /// (`logic.explosion_runtime`, with the Effects' rows, the shake, the
     /// sounds and the scorch marks).
@@ -774,6 +778,7 @@ impl PlaySession {
             sky_cycle,
             gui: crate::gui_runtime::GuiRuntime::new(root),
             gui_views: Default::default(),
+            flyer_in_settings: Default::default(),
             explosions: Default::default(),
             nav: Default::default(),
         };
@@ -3468,6 +3473,26 @@ impl PlaySession {
         self.players
             .get_mut(place)
             .is_some_and(|p| p.gui.request_close())
+    }
+
+    /// The system's own pointer over the view of the player at `place`, for a
+    /// GUI that takes it ([`crate::gui_runtime::GuiHand::point`]).
+    pub fn point_at_gui(&mut self, place: usize, at: Option<(f64, f64)>, held: bool) {
+        if let Some(p) = self.players.get_mut(place) {
+            p.gui.point(at, held);
+        }
+    }
+
+    /// An arrow key, for the GUI that has the pointer of the player at
+    /// `place`: `way` right and down.
+    pub fn arrow_in_gui(&mut self, place: usize, way: (i8, i8)) {
+        if let Some(p) = self
+            .players
+            .get_mut(place)
+            .filter(|p| p.gui.pointer.is_some())
+        {
+            p.gui.arrow(way);
+        }
     }
 
     /// Whether Escape opens a GUI of the player at `place` now: the game's

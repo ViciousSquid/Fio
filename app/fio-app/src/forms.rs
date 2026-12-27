@@ -791,6 +791,14 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
                 Some("flying") => (160, 160),
                 _ => (128, 128),
             };
+            // (A new flying one is charcoal: owner. A human has its suit's own.)
+            let grey = fio_sim::character::CHARCOAL.map(|c| Value::Int(i64::from(c)));
+            let grey = Value::Array(grey.to_vec());
+            if value.as_str() == Some("flying") {
+                p.insert("tint", grey);
+            } else if p.get("tint") == Some(&grey) {
+                p.remove("tint");
+            }
             p.insert(key, value);
             p.insert("sprite_width", Value::Int(w));
             p.insert("sprite_height", Value::Int(h));
@@ -2127,8 +2135,8 @@ const COLLECTED_BY: &[(&str, &str)] = &[
 ];
 
 const CHARACTER_TIP: &str = "Who the player is in this map, whatever is chosen in Settings.\n\
-    Marine, Brute, Hazmat, Red flyer or Blue flyer. The flyers fly: look where you want to go.\n\
-    After a comma: No helmet, Helmet or Hood, and the colour of the Marine's suit.\n\
+    Marine, Brute, Hazmat, Red flyer, Blue flyer or Flyer. The flyers fly: look where you want to go.\n\
+    After a comma: No helmet, Helmet or Hood, and the colour of the suit, or of the flyer.\n\
     Example: Marine, No helmet, #c62828";
 const AFFECTS: &[(&str, &str)] = &[("human", "human"), ("flying", "flying"), ("both", "both")];
 
@@ -4876,6 +4884,9 @@ mod tests {
         assert_eq!(p.get("sprite_width"), Some(&Value::Int(160)));
         assert_eq!(p.get("sprite_height"), Some(&Value::Int(160)));
         assert_eq!(p.get("variant").and_then(Value::as_str), Some("<None>"));
+        assert_eq!(rgb255(&p, "tint", [0; 3]), fio_sim::character::CHARCOAL);
+        set_thing(&mut p, "monster_type", Value::Str("human".into()));
+        assert!(!p.contains_key("tint"));
         set_thing(&mut p, "patrol", Value::Bool(false));
         assert_eq!(p.get("patrol_target").and_then(Value::as_str), Some(""));
     }

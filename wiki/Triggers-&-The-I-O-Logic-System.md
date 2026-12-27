@@ -316,7 +316,7 @@ A type's I/O is the same for every entity of that type. A brush with a [GUI face
 | `ShowGuiImage` | a texture; empty shows the GUI again | *New in 4.0.* Fills the whole GUI with an image or a GIF |
 | `HideGuiImage` | — | *New in 4.0.* Shows the GUI again |
 | `ToggleElement` | element name | Shows a hidden element, hides a shown one |
-| `PressElement` | `element`, or `list,row` | Presses a button or chooses a row, as the player would |
+| `PressElement` | `element`, `list,row` or `slider,value` | Presses a button or chooses a row, as the player would |
 | `SetListItems` | `list,row\|row\|row` | Replaces a list's rows |
 | `AddListItem` / `ClearList` | `list,text` / list name | Adds a row / removes every row |
 | `GuiOn` / `GuiOff` / `ToggleGui` | — | Shows the GUI / blanks it (drawn dark, not usable) / switches |

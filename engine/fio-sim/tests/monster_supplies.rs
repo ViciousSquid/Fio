@@ -189,6 +189,20 @@ fn an_empty_flyer_bites() {
     assert_eq!(whole(&w, "M", "ammo"), 0);
 }
 
+/// One that can still shoot bites as well, from where it holds: Python's never
+/// came near enough (owner). It bites monsters too.
+#[test]
+fn a_flyer_bites_whom_it_touches() {
+    let more = r#","monster_type":"flying","damage":10"#;
+    let (mut w, mut s) = play(&[monster([400, 0], more)]);
+    run(&mut s, &mut w, 12.0);
+    let left = s.player_health();
+    // (Balls of 10 first, bites of 20 then; none is asked of anybody.)
+    assert!(left < 60.0, "{left}");
+    let shots = s.monsters.combat.projectiles.len();
+    assert_eq!(shots, 0, "it does not spit at whom it touches");
+}
+
 /// Who took it is the activator of what the pickup's wires do: the console
 /// names the monster.
 #[test]

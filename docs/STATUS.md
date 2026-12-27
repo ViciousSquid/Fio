@@ -3421,6 +3421,13 @@ screen with it pinned was looked at.
 **The player's back (owner, 2026-12-23):** a player who looks like the Default human wears no backpack; the monster keeps his.
 `Look::picture` asks for `human/no_pack/...` in views 4 to 6, read from `human/custom/no_pack` (`monster_looks.rs`).
 
+**White characters (owner, 2026-12-26):** `human/hazmat/white` and `flying/white` are marked for a colour by alpha 254, as `human/custom` is;
+the flyer's paler lips by 253 down to 246, each step a tenth less of the colour (`monster_looks::marks_of`). `flying/` and
+`flying/variant1/` are still the names the renderer asks for; their files are Python's and not read here.
+
+**Menu tabs (owner, 2026-12-26):** `fio-app::menu_tabs` draws `<game> | Fio` on the top edge of a GUI that Escape opens
+(`gui_over.rs`) and of the pause window (`play_ui.rs`). In Play the mouse is the GUI's own pointer, so `App::fio_tab_click` asks where that is.
+
 **The Default human's pictures (owner, 2026-12-23):** in `human/custom`: the hood (`helmet_variant2`) redrawn as part of the suit,
 in the body's pixels; gloves to the forearm and clean arms, made again from the Brute's; no white rim on the muzzle flash; the
 player's back (`no_pack`) without the blotches. The overhead pictures are as they were. The Brute (when he is given
@@ -4044,8 +4051,8 @@ Tests: `fio-nav` `heat::tests`, `fio-sim/tests/navigation.rs` (the last three), 
   pointer (`GuiHand::options_pressed`); `PressElement` and game code cannot, so what is the user's alone stays so. `{options.x}` is
   shown from what the app told; do not put it in a condition, for it is not the same on every machine.
 - `HighlightElement` keeps a count beside the colour; the 2 seconds and the fade are the drawing's.
-- Multiplayer: a first page of START and JOIN with a cog for the settings, the match, then the carousel. The match page has rows
-  `Row1` and on, which the game fills with those that mean something for Single Player, Local or Internet (`Settings::rows`).
+- Multiplayer: a first page of START and JOIN with a cog for the settings, the match, then the fighters. (Since 2026-12-26 the owner's
+  design B, over the whole screen: see "The menu by mouse" below.)
 
 Tests: `fio-sim/tests/characters.rs`, `look_tile::tests`, `player_options::tests`, `gui::tests::one_character_of_a_page_is_chosen`,
 and in `multiplayer_tests.rs` the choosing for each player and the settings page.
@@ -4060,3 +4067,17 @@ and in `multiplayer_tests.rs` the choosing for each player and the settings page
   go is shared inputs: each machine runs the same session, which is deterministic, and sends its player's `PlayerInput` for each tick;
   who joins starts from a saved state; a digest now and then tells whether they still agree.
 - Tried with two processes on one machine, by code, with a stand-in for the STUN server. Not tried through real routers.
+
+## The menu by mouse (2026-12-26)
+
+- Owner: Multiplayer's menu is to be first class and take the mouse. It fills the view (`screen_anchor` `fill`, 1600x900), and its rows
+  are buttons in groups (`Mode1`, `Mode2`, ...) and sliders (`Bots`, `Limit`, `Time`). `Settings::rows` says which rows mean something and
+  what each can be; the game lays them out with `MoveElement`, so that none leaves a gap.
+- New in every GUI: a bar may be a slider (`dragged`, `step`, output `On<Name>Change`), buttons may be a `group` with one `chosen`,
+  and `MoveElement`. A GUI that takes the pointer has the system's own (`gui_pointer.rs`): the mouse is not caught while one is up.
+  A gamepad still moves the pointer that Fio draws.
+- A slider with the player's `option` asks for its number (`music 40`) as a button asks for a step; as with a button, only the player's hand does.
+- A map's picture is `maps/<name>.png` (`package::MAP_PICTURES`), beside the map. A package has it as a member of that name, which
+  `asset_archive` serves as it does `assets/`. A GUI's background `maps/<name>` shows it, cut to fit.
+
+Tests: `gui::tests`, `gui_on_screen::tests`, `multiplayer_tests::a_match_is_set_up_in_the_menu` and the settings page's.

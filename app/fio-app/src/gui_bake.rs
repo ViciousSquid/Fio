@@ -337,6 +337,9 @@ impl Picture {
 
 /// The fonts, pictures and assets the bakes read.
 pub struct Baker {
+    /// The last map's picture shown ([`Baker::map_picture`]): whose, how
+    /// large, and it.
+    map_picture: (String, [u32; 2], Option<Arc<Picture>>),
     /// The characters to choose by are left out: they are drawn over the
     /// picture, walking ([`crate::look_tile`]).
     pub alive: bool,
@@ -411,6 +414,26 @@ pub fn border_of(e: &Map) -> egui::Color32 {
     egui::Color32::from_rgb(r, g, b)
 }
 
+/// What the picture of a map begins with, as a GUI's background.
+const MAPS: &str = "maps/";
+
+/// The middle of `p`, as large as it can be in the shape of `w` by `h`, that
+/// large.
+fn covering(p: &Picture, w: u32, h: u32) -> Picture {
+    let (pw, ph) = (u64::from(p.w), u64::from(p.h));
+    let cw = (ph * u64::from(w) / u64::from(h)).clamp(1, pw) as u32;
+    let ch = (pw * u64::from(h) / u64::from(w)).clamp(1, ph) as u32;
+    let (x, y) = ((p.w - cw) / 2, (p.h - ch) / 2);
+    let mut part = Picture::new(cw, ch, [0; 4]);
+    for row in 0..ch {
+        let from = (((y + row) * p.w + x) * 4) as usize;
+        let to = (row * cw * 4) as usize;
+        let n = cw as usize * 4;
+        part.px[to..to + n].copy_from_slice(&p.px[from..from + n]);
+    }
+    part.resized(w, h)
+}
+
 fn terminal_font(layout: &Map) -> String {
     match layout.get("terminal_font") {
         Some(v) if v.truthy() => fio_geometry::py::py_str(v),
@@ -436,7 +459,7 @@ struct Line {
 
 impl Baker {
     pub fn new(root: &std::path::Path) -> Baker {
-        Baker { alive: false, assets: Assets::new(root), fonts: HashMap::new(), fonts_of: 0, images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
+        Baker { map_picture: Default::default(), alive: false, assets: Assets::new(root), fonts: HashMap::new(), fonts_of: 0, images: Images::default(), now: 0.0, scale: None, flaps: HashMap::new() }
     }
 
     /// Another baker of this project, with the same images.
@@ -475,6 +498,19 @@ impl Baker {
         Some(film.map_or(e.first, |f| f.frames[f.at(self.now)].clone()))
     }
 
+    /// The picture beside the map `name` (`maps/fortress`, with or without an
+    /// ending; Rust only), filling `w` by `h`: what is over is cut off. None:
+    /// it has no picture.
+    fn map_picture(&mut self, name: &str, w: u32, h: u32) -> Option<Picture> {
+        let (_, _, held) = &self.map_picture;
+        if held.is_none() || (&*self.map_picture.0, self.map_picture.1) != (name, [w, h]) {
+            let stem = name.strip_suffix(".json").unwrap_or(name);
+            let found = [""].iter().chain(&fio_format::package::MAP_PICTURES).find_map(|end| self.image(&format!("{stem}{end}")));
+            self.map_picture = (name.into(), [w, h], found.map(|p| Arc::new(covering(&p, w, h))));
+        }
+        self.map_picture.2.as_ref().map(|p| Picture::clone(p))
+    }
+
     /// A screen that is off, or whose image is missing: [`DARK_SCREEN`]
     /// (Rust-only, the owner's picture; Python's is one dark colour).
     fn dark(&mut self, w: u32, h: u32) -> Picture {
@@ -493,6 +529,7 @@ impl Baker {
             return e.clone();
         }
         let sprite = name.starts_with("assets/sprites/").then(|| name.to_string());
+        let sprite = sprite.or_else(|| name.starts_with(MAPS).then(|| name.to_string()));
         let found = sprite
             .or_else(|| crate::textures::asset_path(name))
             .and_then(|p| self.assets.bytes(&p))
@@ -622,6 +659,10 @@ impl Baker {
         let background = text_of(layout, "background");
         if let Some(p) = self.image(&background) {
             pic.composite(&p.resized(w, h), 0, 0);
+        } else if background.starts_with(MAPS) {
+            if let Some(p) = self.map_picture(&background, w, h) {
+                pic.composite(&p, 0, 0);
+            }
         } else if !background.is_empty() {
             pic = self.dark(w, h);
         }
@@ -730,6 +771,11 @@ impl Baker {
                 let mut fill = colour(e.get("fill"), DEFAULT_BUTTON_FILL);
                 let mut border = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
                 let mut text = colour(e.get("colour"), DEFAULT_TEXT_COLOUR);
+                if gui::is_chosen_of_group(e) {
+                    fill = colour(e.get("chosen_fill"), DEFAULT_HIGHLIGHT);
+                    border = colour(e.get("chosen_border"), fill);
+                    text = colour(e.get("chosen_colour"), [255; 3]);
+                }
                 if !v.enabled {
                     fill = mix(fill, DISABLED_GREY, DISABLED_MIX);
                     border = mix(border, DISABLED_GREY, DISABLED_MIX);
@@ -773,6 +819,13 @@ impl Baker {
                 }
             }
             "flapboard" => self.draw_flapboard(pic, e, v, r),
+            gui::BAR if gui::is_slider(e) => {
+                let low = num(e.get("low"), 0.0, 0.0, 100.0) * 10.0;
+                let bar = colour(e.get(if f32::from(v.level) < low { "low_colour" } else { "colour" }), [90, 200, 90]);
+                let back = colour(e.get("fill"), DEFAULT_LIST_FILL);
+                let border = colour(e.get("border"), DEFAULT_BUTTON_BORDER);
+                draw_slider(pic, e, v.level, r, (2.0 * scale).round().max(1.0), [rgba(bar), rgba(back), rgba(border)]);
+            }
             gui::BAR => {
                 let low = num(e.get("low"), 0.0, 0.0, 100.0) * 10.0;
                 let bar = match f32::from(v.level) <= low {
@@ -1151,7 +1204,12 @@ impl Baker {
                 let my = (y0 + y1) / 2.0;
                 pic.fill_rect(x0 - tick, my - line / 2.0, x0, my + line / 2.0 - 1.0, fill);
                 pic.fill_rect(x1 - 1.0, my - line / 2.0, x1 - 1.0 + tick, my + line / 2.0 - 1.0, fill);
-                self.term_text(pic, (x0 + pad, y0, x1 - pad, y1), &v.text, &font, size, fill, &align("center"), true);
+                let mut ink = fill;
+                if gui::is_chosen_of_group(e) {
+                    pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill);
+                    ink = rgba(glass);
+                }
+                self.term_text(pic, (x0 + pad, y0, x1 - pad, y1), &v.text, &font, size, ink, &align("center"), true);
             }
             "list" => {
                 let fill = Self::ink(layout, e, "colour", if v.enabled { 1.0 } else { 0.38 });
@@ -1177,6 +1235,10 @@ impl Baker {
                 }
             }
             "flapboard" => self.draw_flapboard(pic, e, v, r),
+            gui::BAR if gui::is_slider(e) => {
+                let fill = Self::ink(layout, e, "colour", 1.0);
+                draw_slider(pic, e, v.level, r, line, [fill, rgba(glass), fill]);
+            }
             gui::BAR => {
                 let fill = Self::ink(layout, e, "colour", 1.0);
                 pic.stroke_rect(x0, y0, x1 - 1.0, y1 - 1.0, fill, line);
@@ -1293,6 +1355,32 @@ fn draw_bar(pic: &mut Picture, e: &Map, level: u16, r: (f32, f32, f32, f32), gap
         let a = k as f32 * each;
         fill(a, a + each - gap);
     }
+}
+
+/// A bar the player drags: a thin track, and a handle whose middle is at its
+/// value ([`gui::HANDLE`]). `colours`: the bar, behind it, its border.
+fn draw_slider(pic: &mut Picture, e: &Map, level: u16, r: (f32, f32, f32, f32), line: f32, [bar, back, border]: [Rgba; 3]) {
+    let way = text_of(e, "way");
+    let upright = matches!(way.as_str(), "up" | "down");
+    let (long, thick) = if upright { (r.3 - r.1, r.2 - r.0) } else { (r.2 - r.0, r.3 - r.1) };
+    // From `a` to `b` of the way it fills, `off` in from its sides.
+    let part = |a: f32, b: f32, off: f32| match way.as_str() {
+        "left" => (r.2 - b, r.1 + off, r.2 - a, r.3 - off),
+        "up" => (r.0 + off, r.3 - b, r.2 - off, r.3 - a),
+        "down" => (r.0 + off, r.1 + a, r.2 - off, r.1 + b),
+        _ => (r.0 + a, r.1 + off, r.0 + b, r.3 - off),
+    };
+    let half = thick * gui::HANDLE as f32;
+    // (A bar with anything in it at all is never at nought.)
+    let share = if level <= 1 { 0.0 } else { f32::from(level) / f32::from(gui::BAR_STEPS) };
+    let at = half + share * (long - 2.0 * half).max(0.0);
+    let off = thick * 0.3;
+    let mut fill = |(x0, y0, x1, y1): (f32, f32, f32, f32), c: Rgba| pic.fill_rect(x0, y0, x1 - 1.0, y1 - 1.0, c);
+    fill(part(0.0, long, off), border);
+    fill(part(line, long - line, off + line), back);
+    fill(part(line, at, off + line), bar);
+    fill(part(at - half, at + half, 0.0), [255; 4]);
+    fill(part(at - half + line, at + half - line, line), bar);
 }
 
 /// `_symbol(name, size, colour, count)` drawn over `r`.

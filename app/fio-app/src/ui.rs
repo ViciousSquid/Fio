@@ -1281,6 +1281,7 @@ impl App {
                 // The game's own GUIs over it (none over a finished level).
                 if self.play_hud.state.level_complete.is_none() {
                     self.gui_over.yours = self.scene.looks;
+                    self.gui_over.game = self.game_title();
                     if (0..2).any(|p| self.gui_over.wants_times(p)) {
                         self.gui_over.times = self.tools.stats.times(fio_app::sysmon::POINTS).collect();
                     }

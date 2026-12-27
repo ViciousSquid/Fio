@@ -214,9 +214,9 @@ pub fn admit(entries: &[ZipEntry], kind: Kind) -> Result<Admitted, String> {
                 _ => out.skipped += 1,
             },
             // Checked as a whole when it was opened (`crate::package`); only
-            // what lies under `assets/` is served.
+            // what lies under `assets/` is served, and the maps' pictures.
             Kind::Package => {
-                if e.name.starts_with("assets/") && !symlink(e) && e.file_size <= MAX_ENTRY_BYTES && seen.insert(casefold(&e.name)) {
+                if (e.name.starts_with("assets/") || crate::package::is_map_picture(&e.name)) && !symlink(e) && e.file_size <= MAX_ENTRY_BYTES && seen.insert(casefold(&e.name)) {
                     out.members.push((e.name.clone(), i));
                 } else {
                     out.skipped += 1;

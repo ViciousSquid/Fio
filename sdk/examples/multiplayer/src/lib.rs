@@ -27,7 +27,7 @@ use flags::{At, Event, Flag, Toucher};
 use lessons::Book;
 use mind::{Last, Mind};
 use rules::Rules;
-use settings::{Arena, Mode, Settings, Skill, With};
+use settings::{Arena, Mode, Row, Settings, Shown, Skill, With};
 use spots::Spot;
 use std::borrow::Cow;
 
@@ -66,31 +66,39 @@ const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
 const GOING: u32 = 600;
 /// Those to choose from without teams: `Player` is as in Settings.
-const CHARACTERS: [(&str, &str); 8] = [
+const CHARACTERS: [(&str, &str); 7] = [
     ("Yours", "Player"),
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
     ("Hood", "Marine, Hood"),
     ("Brute", "Brute"),
     ("Hazmat", "Hazmat"),
-    ("Red flyer", "Red flyer"),
-    ("Blue flyer", "Blue flyer"),
+    ("Flyer", "Flyer"),
 ];
-/// With teams: the Marine in the team's colour, and the team's own flyer.
-const UNIFORMS: [(&str, &str); 4] = [
+/// With teams: a suit in the team's colour, and the team's own flyer. (The
+/// menu's choices are kept by number: what is new comes last.)
+const UNIFORMS: [(&str, &str); 5] = [
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
     ("Hood", "Marine, Hood"),
     ("Flyer", "flyer"),
+    ("Hazmat", "Hazmat"),
 ];
+/// The colours to pick from, for whoever is in no team.
+pub const COLOURS: [&str; 8] = [
+    "#40444b", "#e8e8e8", "#d73c32", "#ff7514", "#ffc828", "#73c347", "#3c73e1", "#8020c0",
+];
+/// Who takes a colour, by what their character begins with, and which is the
+/// one they come in.
+pub const KINDS: [(&str, usize); 3] = [("Marine", 5), ("Hazmat", 3), ("Flyer", 0)];
 /// Where everybody flies, without teams and with them.
-const FLYERS: [(&str, &str); 2] = [("Red flyer", "Red flyer"), ("Blue flyer", "Blue flyer")];
+const FLYERS: [(&str, &str); 1] = [("Flyer", "Flyer")];
 /// Whom the players choose among ([`Settings::cast`]).
 pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &[("Flyer", "flyer")]];
 /// A bot on foot and one that flies: what it is, how wide and high.
 const BODIES: [(&str, &str, &str); 2] = [("human", "128", "192"), ("flying", "160", "160")];
-/// How a flying monster is red, or blue.
-const FEATHERS: [&str; 2] = ["<None>", "variant1"];
+/// The teams' flying bots: as red and as blue as their players who fly.
+const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 /// What a flying bot's own shot does: as much as a player's.
 const MOUTH: &str = "40";
 /// The rows of the settings page: Fio changes them, for the player.
@@ -104,10 +112,45 @@ const OPTIONS: [&str; 6] = [
 ];
 /// The colour of what has just been changed in the menu.
 const CHANGED: &str = "#46be64";
-/// The menu's rows for a match, `Row1` and on: as many as there can be.
-pub const ROWS: usize = 9;
-/// The carousel's tiles; the chosen one is in the middle.
-const TILES: usize = 5;
+/// The menu's rows for a match, from the top.
+pub const ROWS: [&str; 9] = [
+    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Skill", "Limit", "Time",
+];
+/// The menu has room for as many arenas; the others come as one goes along.
+pub const ARENAS_SHOWN: usize = 3;
+/// Whether the row `name` is a slider, else how many buttons the map has for
+/// it.
+fn parts(name: &str) -> (bool, usize) {
+    match name {
+        "Bots" | "Limit" | "Time" => (true, 0),
+        "Mode" => (false, 5),
+        "Skill" => (false, 4),
+        "Side" | "Humans" => (false, 2),
+        _ => (false, 3),
+    }
+}
+/// Where the menu's rows are on its canvas, which is [`SCREEN`] wide: from
+/// the left and the top, how wide what a row is called and what it is set by
+/// are, how far apart the rows are at most and how much room they have.
+const SCREEN: usize = 1600;
+const LEFT: usize = 100;
+const TOP: usize = 176;
+const LABEL: usize = 210;
+const WIDE: usize = 680;
+const PITCH: usize = 62;
+const ROOM: usize = 560;
+/// How many of `all` buttons stand side by side.
+fn a_line(all: usize) -> usize {
+    match all {
+        5.. => 3,
+        _ => 4,
+    }
+}
+/// The characters' tiles, side by side, as wide and as far apart and down.
+const TILES: usize = 7;
+const TILE: usize = 186;
+const TILE_GAP: usize = 14;
+const TILES_AT: usize = 262;
 
 /// The teams' colours, and of who has a flag, as a character has them.
 const SUITS: [&str; 2] = ["#d73c32", "#3c73e1"];
@@ -323,6 +366,9 @@ impl Multiplayer {
             "OnGuiPress",
             "OnGuiShown",
             "OnGuiHidden",
+            "OnBotsChange",
+            "OnLimitChange",
+            "OnTimeChange",
         ] {
             fio.listen(Object::NONE, output);
         }
@@ -512,13 +558,11 @@ impl Multiplayer {
             fio.set_property(f.who, "careful_fire", "true");
             let flies = self.settings.mode.flies();
             let (kind, wide, high) = BODIES[usize::from(flies)];
-            // (Without teams, every other one is blue.)
-            let blue = if teams { f.team } else { left % 2 };
             for (key, value) in [
                 ("monster_type", kind),
                 ("sprite_width", wide),
                 ("sprite_height", high),
-                ("variant", FEATHERS[if flies { blue } else { 0 }]),
+                ("variant", "<None>"),
             ] {
                 fio.set_property(f.who, key, value);
             }
@@ -530,14 +574,34 @@ impl Multiplayer {
         }
     }
 
-    /// The character `look` of a cast is, for a team.
-    fn character(cast: usize, look: usize, team: Option<usize>, gold: bool) -> String {
-        let all = CASTS[cast];
-        let one = all[look.min(all.len() - 1)];
+    /// Which of [`KINDS`] the character `look` of a cast is.
+    fn kind(cast: usize, look: usize) -> Option<usize> {
+        let who = CASTS[cast].get(look)?.1;
+        KINDS.iter().position(|k| who.starts_with(k.0))
+    }
+
+    /// The character `look` of the cast is, for a team or in the colour the
+    /// player at `place` picked.
+    fn character(
+        of: &Settings,
+        place: usize,
+        look: usize,
+        team: Option<usize>,
+        gold: bool,
+    ) -> String {
+        let all = CASTS[of.cast()];
+        let look = look.min(all.len() - 1);
+        let one = all[look];
         let Some(team) = team else {
-            return one.1.into();
+            let kind = Self::kind(of.cast(), look);
+            let picked = kind.map(|k| (of.colours[k][place], KINDS[k].1));
+            return match picked.filter(|(colour, own)| colour != own) {
+                Some((colour, _)) => format!("{}, {}", one.1, COLOURS[colour]),
+                None => one.1.into(),
+            };
         };
         match one {
+            ("Flyer", _) if gold => format!("{} flyer, {GOLD_SUIT}", TEAMS[team].0),
             ("Flyer", _) => format!("{} flyer", TEAMS[team].0),
             (_, suit) => format!("{suit}, {}", if gold { GOLD_SUIT } else { SUITS[team] }),
         }
@@ -556,7 +620,7 @@ impl Multiplayer {
                 n => format!("character_{}", n + 1),
             };
             let who = match (
-                Self::character(self.settings.cast(), look, team, carries),
+                Self::character(&self.settings, place, look, team, carries),
                 place,
             ) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
@@ -568,8 +632,7 @@ impl Multiplayer {
         } else {
             let tint = match (carries, self.settings.teams()) {
                 (true, _) => GOLD,
-                // (It is red or blue as it is.)
-                _ if self.settings.mode.flies() => "[255, 255, 255]",
+                (_, true) if self.settings.mode.flies() => SKINS[f.team],
                 (_, true) => TEAMS[f.team].1,
                 _ => &f.tint,
             };
@@ -996,16 +1059,64 @@ impl Multiplayer {
             );
         };
         let rows = self.chosen.rows(&self.arenas);
-        for i in 0..ROWS {
-            let row = format!("Row{}", i + 1);
-            if let Some((_, title, text)) = rows.get(i) {
-                self.write(fio, MENU, &format!("{row}Label"), title);
-                self.write(fio, MENU, &row, text);
+        let lines = |r: &Row| match &r.shown {
+            Shown::Pick { options, .. } => options.len().div_ceil(a_line(options.len())),
+            Shown::Slide { .. } => 1,
+        };
+        let pitch = (ROOM / rows.iter().map(lines).sum::<usize>()).min(PITCH);
+        let high = pitch - 12;
+        let mut y = TOP;
+        for name in ROWS {
+            let row = rows.iter().find(|r| r.name == name);
+            shown(row.is_some(), &format!("{name}Label"));
+            let (slides, most) = parts(name);
+            if slides {
+                shown(row.is_some(), name);
+                shown(row.is_some(), &format!("{name}Value"));
             }
-            for part in ["Label", "Less", "", "More"] {
-                shown(i < rows.len(), &format!("{row}{part}"));
+            let picks = match row.map(|r| &r.shown) {
+                Some(Shown::Pick { options, .. }) => options.len(),
+                _ => 0,
+            };
+            for n in 0..most {
+                shown(n < picks, &format!("{name}{}", n + 1));
             }
+            let Some(row) = row else { continue };
+            let put = |element: &str, [x, y, w, h]: [usize; 4]| {
+                let place = format!("{element},{x},{y},{w},{h}");
+                fio.input(menu, "MoveElement", &place);
+            };
+            put(&format!("{name}Label"), [LEFT, y, LABEL, high]);
+            let at = LEFT + LABEL;
+            match &row.shown {
+                Shown::Slide { at: to, text } => {
+                    put(name, [at, y + high / 2 - 17, WIDE - 160, 34]);
+                    put(&format!("{name}Value"), [at + WIDE - 140, y, 170, high]);
+                    self.write(fio, MENU, name, &to.to_string());
+                    self.write(fio, MENU, &format!("{name}Value"), text);
+                }
+                Shown::Pick { options, chosen } => {
+                    for (line, of) in options.chunks(a_line(options.len())).enumerate() {
+                        let wide = (WIDE + 6) / of.len();
+                        for (n, text) in of.iter().enumerate() {
+                            let button = format!("{name}{}", line * a_line(options.len()) + n + 1);
+                            put(&button, [at + n * wide, y + line * pitch, wide - 6, high]);
+                            self.write(fio, MENU, &button, text);
+                        }
+                    }
+                    let chosen = format!("{name}{}", chosen + 1);
+                    fio.input(menu, "ChooseCharacter", &chosen);
+                }
+            }
+            y += lines(row) * pitch;
         }
+        // The arena itself, behind it all.
+        let arena = self.arenas.get(self.chosen.arena);
+        let file = arena.map_or(&self.arena, |a| &a.file);
+        fio.input(menu, "SetGuiBackground", &format!("maps/{file}"));
+        let (title, about) = arena.map_or(("This map", ""), |a| (&a.title, &a.about));
+        self.write(fio, MENU, "ArenaName", &title.to_uppercase());
+        self.write(fio, MENU, "ArenaAbout", about);
         // One NEXT for each: Fio hosts by the player's own press of it.
         let game = self.chosen.game;
         for (next, of) in [
@@ -1033,30 +1144,46 @@ impl Multiplayer {
         let (menu, chosen) = (self.screens[MENU], &self.chosen);
         let team = chosen.teams().then_some(chosen.side);
         let names = CASTS[chosen.cast()];
-        let (look, middle) = (chosen.look(self.whose), TILES / 2);
+        let look = chosen.look(self.whose).min(names.len() - 1);
+        let first = (SCREEN + TILE_GAP - names.len() * (TILE + TILE_GAP)) / 2;
         for tile in 0..TILES {
-            let i = (look + names.len() + tile - middle) % names.len();
             let button = format!("Look{}", tile + 1);
-            // (Nobody is there twice.)
-            let there =
-                tile.abs_diff(middle) * 2 < names.len() || (names.len() == 2 && tile == middle + 1);
+            let there = tile < names.len();
             fio.input(
                 menu,
                 if there { "ShowElement" } else { "HideElement" },
                 &button,
             );
-            let who = match (Self::character(chosen.cast(), i, team, false), self.whose) {
+            if !there {
+                continue;
+            }
+            let who = match (
+                Self::character(chosen, self.whose, tile, team, false),
+                self.whose,
+            ) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
                 (who, _) => who,
             };
-            let title = match (names[i].0, team) {
-                ("Flyer", Some(team)) => format!("{} flyer", TEAMS[team].0),
-                (name, _) => name.to_string(),
-            };
             fio.input(menu, "SetGuiCharacter", &format!("{button},{who}"));
-            self.write(fio, MENU, &button, &title);
+            self.write(fio, MENU, &button, names[tile].0);
+            let x = first + tile * (TILE + TILE_GAP);
+            fio.input(menu, "MoveElement", &format!("{button},{x},{TILES_AT}"));
         }
-        fio.input(menu, "ChooseCharacter", &format!("Look{}", middle + 1));
+        fio.input(menu, "ChooseCharacter", &format!("Look{}", look + 1));
+        // A colour to pick, for whom takes one and is in no team.
+        let kind = Self::kind(chosen.cast(), look).filter(|_| team.is_none());
+        let input = if kind.is_some() {
+            "ShowElement"
+        } else {
+            "HideElement"
+        };
+        fio.input(menu, input, "ColourLabel");
+        for n in 0..COLOURS.len() {
+            let button = format!("Colour{}", n + 1);
+            fio.input(menu, input, &button);
+            let mark = kind.is_some_and(|k| chosen.colours[k][self.whose] == n);
+            self.write(fio, MENU, &button, if mark { "\u{221a}" } else { "" });
+        }
         let mut whose = match team {
             Some(team) => format!("{} team", TEAMS[team].0),
             None if chosen.mode.flies() => chosen.mode.title().into(),
@@ -1068,7 +1195,7 @@ impl Multiplayer {
         }
         self.write(fio, MENU, "Whose", &whose);
         let hint = match names[look].0 {
-            "Flyer" | "Red flyer" | "Blue flyer" => "Look where you want to go. Space up, C down.",
+            "Flyer" => "Look where you want to go. Space up, C down. Touch to bite.",
             "Yours" => "As in Settings > Appearance.",
             _ => "",
         };
@@ -1099,41 +1226,51 @@ impl Multiplayer {
             }
             _ => {}
         }
-        let by = match button.strip_prefix("Look") {
-            Some("Less") => -1,
-            Some("More") => 1,
-            tile => {
-                let tile = tile.and_then(|n| n.parse::<isize>().ok());
-                tile.map_or(0, |n| n - 1 - (TILES / 2) as isize)
+        if let Some(n) = button
+            .strip_prefix("Colour")
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            let look = self.chosen.look(self.whose);
+            if let Some(k) = Self::kind(self.chosen.cast(), look) {
+                self.chosen.colours[k][self.whose] = n.clamp(1, COLOURS.len()) - 1;
             }
-        };
-        if button.starts_with("Look") {
-            self.chosen.turn_look(self.whose, by);
             return self.show_menu(fio);
         }
-        for (end, on) in [("Less", false), ("More", true)] {
-            if let Some(row) = button.strip_suffix(end) {
-                let light = |row: &str, colour: &str| {
-                    let lit = format!("{row},{colour}");
-                    fio.input(self.screens[MENU], "HighlightElement", &lit);
-                };
-                if OPTIONS.contains(&row) {
-                    light(row, CHANGED);
-                } else if let Some(at) = row.strip_prefix("Row").and_then(|n| n.parse().ok()) {
-                    let rows = self.chosen.rows(&self.arenas);
-                    let Some(&(name, ..)) = rows.get(usize::wrapping_sub(at, 1)) else {
-                        continue;
-                    };
-                    self.chosen.change(name, on, &self.arenas);
-                    if self.chosen.rows(&self.arenas).len() != rows.len() {
-                        // (Those below have moved: none is lit for another.)
-                        (at + 1..=ROWS).for_each(|n| light(&format!("Row{n}"), ""));
-                    }
-                    light(row, CHANGED);
-                }
+        if let Some(n) = button
+            .strip_prefix("Look")
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            self.chosen.choose_look(self.whose, n.max(1) - 1);
+            return self.show_menu(fio);
+        }
+        for end in ["Less", "More"] {
+            if let Some(row) = button.strip_suffix(end).filter(|r| OPTIONS.contains(r)) {
+                self.light(fio, row);
+            }
+        }
+        let row = button.trim_end_matches(|c: char| c.is_ascii_digit());
+        if let Ok(n) = button[row.len()..].parse::<usize>() {
+            if self.chosen.set_row(row, n.max(1) - 1, &self.arenas) {
+                self.show_menu(fio);
+                return self.light(fio, button);
             }
         }
         self.show_menu(fio);
+    }
+
+    /// What was just changed is green for a while.
+    fn light(&self, fio: &Fio, element: &str) {
+        let lit = format!("{element},{CHANGED}");
+        fio.input(self.screens[MENU], "HighlightElement", &lit);
+    }
+
+    /// The menu's slider `row` was dragged to `to`.
+    fn slid(&mut self, fio: &Fio, row: &str, to: &str) {
+        if let Ok(at) = to.parse::<f32>() {
+            self.chosen.set_row(row, at.max(0.0) as usize, &self.arenas);
+            self.show_menu(fio);
+            self.light(fio, &format!("{row}Value"));
+        }
     }
 
     /// The match the menu says, when all it needs is there: another player,
@@ -1998,6 +2135,9 @@ impl Game for Multiplayer {
                 }
             }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),
+            "OnBotsChange" | "OnLimitChange" | "OnTimeChange" if source == self.screens[MENU] => {
+                self.slid(fio, &output[2..output.len() - "Change".len()], value);
+            }
             // The menu lies over the line that says how things are.
             "OnGuiShown" | "OnGuiHidden" if source == self.screens[MENU] => {
                 self.show(fio, STATUS, output == "OnGuiHidden");

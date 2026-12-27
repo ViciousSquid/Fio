@@ -1266,6 +1266,10 @@ follows its entity by UUID through Stop.
 * `fio-diff` puts Big World's marker back before it compares a trace (Python
   draws it in Play, this port does not), so both maps are still held to every
   other bit.
+* **Rust only** (owner): a flying monster bites whom it touches (`bite_reach`,
+  half its sprite's height and 16, at least 96), monsters as well as players,
+  for twice its damage. Python's bite reaches 80 and it holds at 85, so it
+  spat from there. A weapon that hurts more is used instead, a rocket never.
 * **Rust only** (owner): one more human monster: `hazmat`, in an orange
   hazmat suit; and the default human wears a suit of any colour (`tint`, 0-255;
   Suit Colour in the property editor, shown for him only), green until one is
@@ -1277,6 +1281,11 @@ follows its entity by UUID through Stop.
   helmet, or wear the soldier's (`helmet` = `variant1`) or the hazmat hood in
   the colour of his suit (`variant2`); the hazmat man always wears his hood
   (owner), whatever a map or setting says. The Brute comes bareheaded.
+  The hazmat man has a white suit too (`human/hazmat/white`), worn when he has a
+  `tint`; without one he is orange as before. Flying monsters (owner) are one
+  white one (`flying/white`, of Python's `variant1` drawing) in their `tint`;
+  without one, red or blue by `variant`. The property editor has a Colour for
+  them instead of a Variant, and gives a new one charcoal (64, 68, 75).
   Looks only. A picture with the other head is put together as it loads
   (`fio-app::monster_looks`) from the body's and a strip with the head. Fio
   3.6 shows `hazmat` and every colour as the green soldier, and every head as it

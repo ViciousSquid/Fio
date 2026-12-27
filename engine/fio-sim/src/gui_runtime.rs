@@ -443,6 +443,14 @@ pub struct GuiHand {
     /// view heights from the middle of the view's top edge: a view that
     /// changes its shape keeps it where it was on a GUI in the middle.
     pub pointer: Option<(f64, f64)>,
+    /// Where the system's own pointer has moved to, for the next tick, and
+    /// whether its button is held.
+    pub(crate) placed: Option<(f64, f64)>,
+    pub(crate) held: bool,
+    /// The arrow keys pressed since the last tick.
+    pub(crate) moves: Vec<(i8, i8)>,
+    /// The slider that is dragged.
+    pub(crate) sliding: Option<((ObjectRef, String), usize)>,
     pub(crate) close_asked: bool,
     /// Escape with none up: show the one it opens.
     pub(crate) open_asked: bool,
@@ -1403,6 +1411,16 @@ impl GuiRuntime {
         let Some(mut layout) = Self::layout(cx.world, f.carrier, &f.face).cloned() else {
             return true;
         };
+        if gui::elements(&layout)
+            .get(index)
+            .and_then(Value::as_object)
+            .is_some_and(gui::is_slider)
+        {
+            let face = (f.carrier, f.face);
+            self.slide(cx, &face, index, crate::gui_on_screen::Slide::To(f.u, f.v));
+            cx.players.gui.sliding = Some((face, index));
+            return true;
+        }
         let before = layout.clone();
         let option = gui::elements(&layout)
             .get(index)
@@ -1424,6 +1442,58 @@ impl GuiRuntime {
             }
         }
         true
+    }
+}
+
+impl GuiRuntime {
+    /// The slider `index` of `face` is set, and says so.
+    pub(crate) fn slide(
+        &mut self,
+        cx: &mut Cx<'_>,
+        face: &(ObjectRef, String),
+        index: usize,
+        to: crate::gui_on_screen::Slide,
+    ) {
+        use crate::gui_on_screen::Slide;
+        let Some(mut layout) = Self::layout(cx.world, face.0, &face.1).cloned() else {
+            return;
+        };
+        let (w, h) = gui::canvas_size(&layout);
+        let fired = cx.with_lookup(|lk| {
+            let Some((full, now)) = gui::slider_now(&layout, index, lk) else {
+                return Vec::new();
+            };
+            let Some(e) = gui::elements(&layout)[index].as_object() else {
+                return Vec::new();
+            };
+            let value = match to {
+                Slide::To(u, v) => gui::slider_value(e, full, u * w as f64, v * h as f64),
+                Slide::By(steps) => {
+                    // (With no step of its own: a twentieth of it.)
+                    let step = gui::number(e.get(gui::STEP), 1.0, Some(0.0), None);
+                    let step = if step > 0.0 { step } else { full / 20.0 };
+                    (now + steps * step).clamp(0.0, full)
+                }
+            };
+            gui::set_slider(&mut layout, index, value, lk)
+        });
+        // A setting of the player's own: only that changes.
+        let option = gui::elements(&layout)[index].get(gui::OPTION);
+        let option = option.and_then(Value::as_str).map(str::trim);
+        if let (Some(option), Some((_, Some(value)))) =
+            (option.filter(|o| !o.is_empty()), fired.first())
+        {
+            let asked = format!("{option} {value}");
+            cx.players.gui.options_pressed.push(asked);
+            return;
+        }
+        if fired.is_empty() {
+            return;
+        }
+        cx.write_layout(face.0, &face.1, layout);
+        for (output, value) in fired.into_iter().filter(|f| !f.0.is_empty()) {
+            cx.fire(face.0, &output, value.as_deref());
+        }
     }
 }
 

@@ -9,6 +9,7 @@
 
 use crate::App;
 use egui::{pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind};
+use fio_app::menu_tabs;
 use fio_app::pause_menu::{self, Act, Item, Page, PageKind, PauseMenu, SliderKey};
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
@@ -173,11 +174,25 @@ impl App {
             exit,
         ];
         if self.session.as_ref().is_some_and(|s| s.has_own_menu()) {
-            let title = self.package.as_ref().map_or("", |p| p.title.trim());
-            let title = if title.is_empty() { "Game Menu" } else { title };
-            rows.insert(1, Item::act(title, Act::GameMenu));
+            rows.insert(1, Item::act(self.game_title(), Act::GameMenu));
         }
         Page::new("Paused", rows)
+    }
+
+    /// What the game's own menu goes by: the name of its package.
+    pub(crate) fn game_title(&self) -> String {
+        let title = self.package.as_ref().map_or("", |p| p.title.trim());
+        if title.is_empty() { "Game Menu" } else { title }.into()
+    }
+
+    /// A click in Play on the `Fio` tab of the game's own menu: the pause
+    /// menu. Whether it was one.
+    pub(crate) fn fio_tab_click(&mut self) -> bool {
+        let on = self.pause.is_none() && self.gui_over.on_fio_tab();
+        if on {
+            self.open_pause();
+        }
+        on
     }
 
     fn pause_page(&self, kind: PageKind) -> Page {
@@ -430,6 +445,16 @@ impl App {
         }
         if bar.dragged() {
             self.pause_fx.pos = Some(off + bar.drag_delta());
+        }
+        // The game's own menu has a tab on this one, as this has on that.
+        if self.session.as_ref().is_some_and(|s| s.has_own_menu()) {
+            let at = ui.input(|i| i.pointer.hover_pos());
+            let title = self.game_title();
+            let tab = menu_tabs::draw(&painter, view, win, &title, menu_tabs::Up::Fio, at);
+            if ui.interact(tab, id.with("game-tab"), Sense::click()).clicked() {
+                self.pause_act(Act::GameMenu);
+                return;
+            }
         }
         if self.pause_fx.collapsed {
             return;
