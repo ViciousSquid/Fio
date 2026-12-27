@@ -101,7 +101,8 @@ Tests: `tests/autocaulk.rs` has a map for each rule. `tests/autocaulk_made_maps.
 makes maps with the procedural generator and compares the result with an answer
 key of its own that shares no code with Autocaulk; `FROM=5000 MANY=500 cargo
 test --release -p fio-editor --test autocaulk_made_maps five_hundred --
---ignored --nocapture` runs many. What the check cannot promise is a line of
+--ignored --nocapture` runs many. For a face that is hidden and seen it says
+how much of a pixel it fills at the most. What the check cannot promise is a line of
 sight through a very thin slit in a large map: it is found by trying, not
 proven.
 
