@@ -148,6 +148,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 - The HD_High renderer is called **Advanced**. [Advanced Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
 - **Keys:** `F1` is kiosk mode, `F6` model collision, `F11` the next renderer and `F12` the connection links. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
+- **Advanced:** a lamp behind a wall no longer draws thin bright lines along the grooves of its surface.
 - The bottom bar's Fog box and `r_fogvolumetric` are gone: the look belongs to each fog brush.
 - Kiosk mode uses Fio's own window; `r_nativekiosk` has no effect.
 
