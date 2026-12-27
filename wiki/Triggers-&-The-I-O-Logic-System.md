@@ -164,7 +164,7 @@ A Thing's type is its `properties['type']`. A `prop_physics` has exactly the `pr
 | Input | Parameter | Effect |
 | :--- | :--- | :--- |
 | `Enable` / `Disable` / `Toggle` | — | Clear / set / flip `disabled` |
-| `TouchTest` | — | Fires `OnTrigger` if the **player** is inside the brush right now. A `Once` trigger that has fired does nothing |
+| `TouchTest` | — | Fires `OnTrigger` if the player, a monster or a prop its **Detection Filters** let in is inside the brush right now. A `Once` trigger that has fired does nothing |
 | `Reset` | — | Re-arms a `Once` trigger that has fired: it may fire once more, on the next entry |
 | `Teleport` | PathNode name; blank uses `target_node` | Teleports the **player** to that node, zeroes velocity, fires `OnTeleport` |
 | `SetTargetNode` | PathNode name | Sets `target_node` (blank is ignored) |
@@ -354,7 +354,7 @@ I/O activity is logged to the debug console under the `IO` category; errors use 
 ## Known limitations
 
 * `LogicRelay.CancelPending` cancels nothing when it is itself delivered after a delay. Send it with no delay.
-* A trigger's `Teleport` and `TouchTest` inputs act on the player only, whatever `trigger_filters` says.
+* A trigger's `Teleport` input acts on the player only, whatever `trigger_filters` says.
 
 ## See also
 
