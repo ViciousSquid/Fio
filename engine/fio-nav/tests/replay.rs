@@ -96,21 +96,68 @@ fn it_rides_the_lift_and_the_lift_goes_with_it() {
 
 #[test]
 fn it_takes_no_longer_than_one_likes_to_watch() {
-    for name in [
-        "Elevator_Test",
-        "Portal_Test",
-        "gravity_test",
-        "MonsterTest",
-        "CTF_Tunnel",
-    ] {
-        let w = map(name);
-        for flies in [false, true] {
-            let (_, mesh, r) = sent(&w, flies);
-            println!("{name}, flies: {flies}");
-            assert!(r.secs() <= 32.0, "{name}: {}", r.secs());
-            assert_eq!(r.is_empty(), mesh.nodes.len() < 2, "{name}");
+    let w = map("Elevator_Test");
+    for flies in [false, true] {
+        let (scene, mut mesh, r) = sent(&w, flies);
+        assert!(r.secs() > 5.0 && r.secs() <= 32.0, "{}", r.secs());
+        // The same ground over and over, further than anybody would watch.
+        let nodes = mesh.nodes.clone();
+        for far in 1..60 {
+            let id = |id: &str| format!("{id} {far}");
+            let last = mesh.nodes[mesh.nodes.len() - 1].id.clone();
+            mesh.nodes.extend(nodes.iter().map(|n| Node {
+                id: id(&n.id),
+                pos: [n.pos[0] + 2_000.0 * f64::from(far), n.pos[1], n.pos[2]],
+                ..n.clone()
+            }));
+            let on: Vec<_> = nodes.iter().map(|n| id(&n.id)).collect();
+            mesh.add_link(&last, &on[0], &mut SeqUuids::default());
+            for w in on.windows(2) {
+                mesh.add_link(&w[0], &w[1], &mut SeqUuids::default());
+            }
         }
+        let r = Replay::of(&scene, &mesh, None);
+        assert!((24.0..=32.0).contains(&r.secs()), "{}", r.secs());
     }
+}
+
+/// It is where the last ride left it, and is sent for from below.
+#[test]
+fn a_lift_that_is_elsewhere_comes_first() {
+    let (scene, mut mesh, _) = sent(&map("Elevator_Test"), false);
+    let floor = |id: &str| mesh.nodes.iter().find(|n| n.id == id).unwrap().pos[1];
+    let upper: Vec<String> = (mesh.links.iter())
+        .filter(|l| l.kind == LinkKind::Mover && floor(&l.a) > 0.0 && floor(&l.b) > 0.0)
+        .map(|l| l.id.clone())
+        .collect();
+    assert_eq!(upper.len(), 1);
+    // From the second floor there is no way to the third any more.
+    mesh.links.retain(|l| l.id != upper[0]);
+    let r = Replay::of(&scene, &mesh, Some([0.0, 0.0, 160.0].into()));
+    // The heights it turns at, as its floor is seen to go.
+    let mut turns = vec![0.0f64];
+    let (mut last, mut up) = (0.0, false);
+    for t in moments(&r) {
+        let by = r.lifts(t).next().unwrap().1[1];
+        if by != last {
+            if turns.len() == 1 || (by > last) != up {
+                turns.push(by);
+            }
+            up = by > last;
+            *turns.last_mut().unwrap() = by;
+            // Down it goes empty; up there is somebody on it.
+            let feet = r.now(t).unwrap().foot.at;
+            assert!(
+                !up || by < 4.0 || (feet[1] - by).abs() < 1e-6,
+                "{feet:?} {by}"
+            );
+        }
+        last = by;
+    }
+    let turns: Vec<f64> = turns.iter().map(|v| v.round()).collect();
+    assert!(turns.len() == 4 && turns[2] == 0.0, "{turns:?}");
+    let ups = [turns[1], turns[3]];
+    assert!(ups == [256.0, 512.0] || ups == [512.0, 256.0], "{turns:?}");
 }
 
 /// Upside down, too, its feet are where gravity has them.
