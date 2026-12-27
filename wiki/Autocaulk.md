@@ -42,7 +42,7 @@ Where Fio is not sure, a face stays as it is.
 
 ## Maps without walls
 
-Example: a platform in the middle of nothing. All over the platform is inside, the rest is outside. Its top and everything standing on it stay drawn. Its underside may be hidden, because nobody on the platform can see it. Somebody who falls off could.
+Example: a platform in the middle of nothing. All over the platform is inside, the rest is outside. Its top, its sides and everything standing on it stay drawn. Its underside may be hidden, because nobody on the platform can see it. Somebody who falls off could.
 
 ## Light and shadows
 

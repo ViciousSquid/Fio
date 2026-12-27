@@ -441,6 +441,17 @@ fn whoever_can_step_or_jump_out_sees_the_outer_side() {
     }
 }
 
+/// Who leans over the edge of a platform sees its sides, but not under it.
+#[test]
+fn the_side_of_a_ledge_is_seen_from_its_edge() {
+    let mut l = Level::new();
+    l.block("platform", [-300.0, -64.0, -300.0], [300.0, 0.0, 300.0], "");
+    l.thing("playerstart", [0.0, 48.0, 0.0], "");
+    let mut ed = l.open();
+    ran(&mut ed);
+    assert_eq!(drawn(&ed, "platform"), "south north west east top");
+}
+
 #[test]
 fn a_door_is_no_wall_and_keeps_its_faces() {
     let mut l = Level::new();
