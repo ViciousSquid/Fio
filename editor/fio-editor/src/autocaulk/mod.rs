@@ -52,6 +52,7 @@ pub mod ball;
 pub mod cells;
 pub mod picture;
 pub mod sight;
+mod stare;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -71,6 +72,7 @@ use cells::{Body, Leaf, Link, Plane, Space, Whose};
 use ball::Ball;
 use picture::{Before, Picture, Span};
 use sight::{Look, Shape, Sight};
+use stare::{Dice, Room};
 
 /// By an opening narrower than this the void is not said to come in: a gap
 /// between two brushes of a careless builder.
@@ -283,10 +285,6 @@ impl Item {
             hi,
             stops: self.role.blocks && !self.role.through,
         }
-    }
-
-    fn has_bare(&self) -> bool {
-        self.faces.iter().any(|f| f.bare)
     }
 
     fn texture<'a>(&self, rec: &'a Map, f: &FaceOf) -> &'a str {
@@ -860,6 +858,10 @@ const PLACES: usize = 1500;
 const ROUND: usize = 320;
 /// The most times it is looked again.
 const ROUNDS: usize = 12;
+/// How many long looks from the hidden faces a round has (`stare`), and how
+/// many each of them gets at the least and at the most.
+const LOOKS: usize = 3_000_000;
+const EACH: [usize; 2] = [2_000, 12_000];
 /// What is so near a face that was seen is likely to be seen as well.
 const NEAR: f64 = 400.0;
 
@@ -1058,26 +1060,13 @@ fn again(
 ) -> (Vec<Ray>, usize) {
     let all = sight::all_round(ROUND);
     let found: Vec<Vec<Ray>> = fio_par::map_range(places.len(), 8, |k| {
-        // (SplitMix64: the same looks every time.)
-        let mut state = (round << 40) ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let mut next = || {
-            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-        };
         // The same looks round about, turned at random.
-        let mut dir = || {
-            let (y, a) = (2.0 * next() - 1.0, std::f64::consts::TAU * next());
-            let r = (1.0 - y * y).max(0.0).sqrt();
-            DVec3::new(r * a.cos(), y, r * a.sin())
-        };
-        let (x, other, away) = (dir(), dir(), dir());
+        let mut dice = Dice((round << 40) ^ (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let (x, other, away) = (dice.way(), dice.way(), dice.way());
         let z = x.cross(other).normalize_or_zero();
         let y = z.cross(x);
         let turn = |d: &DVec3| x * d.x + y * d.y + z * d.z;
-        let to = places[k] + away * (sight.far(places[k], away).min(4096.0) * 0.95 * next());
+        let to = places[k] + away * (sight.far(places[k], away).min(4096.0) * 0.95 * dice.next());
         let o = if inside[space.at(to) as usize] { to } else { places[k] };
         let rays = all.iter().map(|d| (o, turn(d)));
         rays.filter(|r| sight.along(r.0, r.1).iter().any(Option::is_some)).collect()
@@ -1106,8 +1095,23 @@ fn beside(sight: &Sight, items: &[Item], seen: &Seen, gone: &BTreeSet<(usize, us
 }
 
 /// The [`Look::Gone`] faces seen along `rays`, and the [`Look::Bare`] ones.
-fn met(sight: &Sight, rays: &[Ray]) -> [Seen; 2] {
-    let all = fio_par::map(rays, 64, |r| sight.along(r.0, r.1));
+///
+/// One that is not `real`, no air being before it, is met only if a look right
+/// beside this one meets it too: between two walls that touch there is no way
+/// through, but for the reckoning of a look right along the line.
+fn met(sight: &Sight, rays: &[Ray], real: &(dyn Fn((u32, u32)) -> bool + Sync)) -> [Seen; 2] {
+    let all = fio_par::map(rays, 64, |r| {
+        let mut met = sight.along(r.0, r.1);
+        let a = r.1.cross(if r.1.y.abs() < 0.9 { DVec3::Y } else { DVec3::X }).normalize_or_zero();
+        let b = r.1.cross(a);
+        for (k, who) in met.iter_mut().enumerate() {
+            let beside = |t: f64| sight.along(r.0 + (a * t.cos() + b * t.sin()) * 0.05, r.1)[k] == *who;
+            if who.is_some_and(|w| !real(w)) && ![0.4, 2.5, 4.6].into_iter().any(beside) {
+                *who = None;
+            }
+        }
+        met
+    });
     let mut seen = [Seen::new(), Seen::new()];
     for (r, met) in rays.iter().zip(all) {
         for (k, who) in met.into_iter().enumerate() {
@@ -1117,6 +1121,12 @@ fn met(sight: &Sight, rays: &[Ray]) -> [Seen; 2] {
         }
     }
     seen
+}
+
+/// Those of the looks that meet a face nothing is drawn on.
+fn through(sight: &Sight, rays: Vec<Ray>) -> Vec<Ray> {
+    let is = fio_par::map(&rays, 64, |r| sight.along(r.0, r.1).iter().any(Option::is_some));
+    rays.into_iter().zip(is).filter(|r| r.1).map(|r| r.0).collect()
 }
 
 // -- the command -------------------------------------------------------------------
@@ -1129,6 +1139,8 @@ struct Goes {
     void: bool,
     /// The picture settled it.
     picture: bool,
+    /// Air touches it: it is not only covered by what lies against it.
+    air: bool,
     /// The picture and the cells disagree: it goes if the check sees nothing
     /// of it from many more places than it looks at others from.
     unsure: bool,
@@ -1136,7 +1148,7 @@ struct Goes {
 
 /// The map as Autocaulk needs it, to be worked out on another thread.
 pub struct Job {
-    items: Vec<Item>,
+    items: Arc<Vec<Item>>,
     /// What only stops a player: clip brushes.
     walls: Vec<Shape>,
     who: Vec<Who>,
@@ -1150,13 +1162,19 @@ pub struct Job {
 
 /// What [`Job::work`] found, and what [`Editor::apply_caulk`] does.
 pub struct Plan {
-    items: Vec<Item>,
+    items: Arc<Vec<Item>>,
+    /// The brushes somebody looks into by a face that is not drawn.
+    opened: Vec<bool>,
     space: Space,
     seeds: Vec<Seed>,
     goes: Vec<Vec<Goes>>,
     /// Where the check looks from, and the openings it looks through.
     from: Vec<bool>,
     holes: Vec<Link>,
+    /// The cells air gets to, however narrow the way.
+    air: Vec<bool>,
+    /// Where players stand: their eyes.
+    feet: Vec<DVec3>,
     revision: u64,
     whose: Vec<Whose>,
     void: Vec<f64>,
@@ -1197,10 +1215,23 @@ impl Editor {
                 _ => None,
             })
             .collect();
+        // In the order they lie in the map: what comes of it does not depend on
+        // which of them was made first.
+        let first = |a: DVec3, b: DVec3| {
+            let by = |k: usize| a[k].total_cmp(&b[k]);
+            by(0).then(by(1)).then(by(2))
+        };
+        let mut items = self.caulk_items(&chosen);
+        items.sort_by(|a, b| {
+            let (a, b) = (a.shape.bounds(), b.shape.bounds());
+            first(a.0, b.0).then(first(a.1, b.1))
+        });
+        let mut who = self.caulk_who();
+        who.sort_by(|a, b| b.must.cmp(&a.must).then(first(a.at, b.at)));
         Job {
-            items: self.caulk_items(&chosen),
+            items: Arc::new(items),
             walls: self.caulk_walls(),
-            who: self.caulk_who(),
+            who,
             seen: self.caulk_seen(),
             ground: self.caulk_ground(),
             selection: !chosen.is_empty(),
@@ -1241,33 +1272,41 @@ impl Job {
     /// Find the inside, and the faces that do not look at it. Changes
     /// nothing. `tell` hears how it goes.
     pub fn work(self, tell: Tell) -> Plan {
+        // Every brush is whole at first. One that is seen into, by a face with
+        // nothing drawn on it, is not from then on.
+        let mut opened = vec![false; self.items.len()];
+        loop {
+            match self.try_with(&opened, tell) {
+                Ok(plan) => return plan,
+                Err(more) => opened.iter_mut().zip(more).for_each(|(o, m)| *o |= m),
+            }
+        }
+    }
+
+    /// Or which other brushes are seen into.
+    fn try_with(&self, into: &[bool], tell: Tell) -> Result<Plan, Vec<bool>> {
         let mut draw = Drawing {
             picture: self.picture(),
             tell,
         };
-        let Job {
-            items,
-            walls,
-            who,
-            seen: _,
-            ground,
-            selection,
-            revision,
-        } = self;
+        let items = self.items.clone();
+        let (who, ground, selection, revision) = (&self.who, &self.ground, self.selection, self.revision);
         let mut report = Report {
             selection,
             ..Default::default()
         };
-        let bodies: Vec<&Item> = items.iter().filter(|i| i.role.blocks).collect();
+        let at_item: Vec<usize> = (0..items.len()).filter(|i| items[*i].role.blocks).collect();
+        let bodies: Vec<&Item> = at_item.iter().map(|i| &items[*i]).collect();
         let cut: Vec<Body> = bodies
             .iter()
-            .map(|i| {
+            .zip(&at_item)
+            .map(|(i, k)| {
                 let (lo, hi) = i.shape.bounds();
                 Body {
                     sides: i.faces.iter().map(|f| (f.at, f.pts.clone())).collect(),
                     lo,
                     hi,
-                    window: i.has_bare(),
+                    window: into[*k],
                 }
             })
             .collect();
@@ -1275,7 +1314,7 @@ impl Job {
         draw.add(false, 0, brushes);
         let mut space = Space::of(&cut);
         // (Only brushes are in the way until here.)
-        let mut opened = vec![false; bodies.len()];
+        let mut opened: Vec<bool> = at_item.iter().map(|i| into[*i]).collect();
         let solids: Vec<ball::Solid> = cut
             .iter()
             .map(|b| ball::Solid {
@@ -1290,7 +1329,7 @@ impl Job {
         let out = |s: &Seed| s.places.iter().all(|p| ball.reached(*p));
 
         // Who the inside begins with.
-        let mut seeds = seeds(&who, &space, &ball);
+        let mut seeds = seeds(who, &space, &ball);
         seeds.retain(|s| !s.cells.is_empty());
         if seeds.iter().any(|s| s.must || !out(s)) {
             seeds.retain(|s| s.must || !out(s));
@@ -1307,7 +1346,7 @@ impl Job {
         let mut leak = widest(&seeds, &void);
         let mut on_foot = Vec::new();
         if leak >= GAP {
-            on_foot = stand(&items, walls, &seeds, &space);
+            on_foot = stand(&items, self.walls.clone(), &seeds, &space);
         }
         let under_the_sky = !ground.is_empty() || seeds.iter().any(out);
         if under_the_sky {
@@ -1315,7 +1354,7 @@ impl Job {
             let (low, high) = (space.lo.y + cells::RIM, space.hi.y - cells::RIM + 2.0 * EYES);
             let floors = stood_on(&bodies, &on_foot);
             let mut columns: Vec<Body> = Vec::new();
-            for [a, b] in &ground {
+            for [a, b] in ground {
                 let at = |x: usize, z: usize| DVec3::new([a, b][x][0], 0.0, [a, b][z][1]);
                 columns.push(column(&[at(0, 0), at(1, 0), at(1, 1), at(0, 1)], low - EYES, high));
             }
@@ -1355,6 +1394,11 @@ impl Job {
             }
             seeds.push(on_ground);
         }
+        // (There are two places for each: at the eyes, and low.)
+        let feet: Vec<DVec3> = (on_foot.windows(2))
+            .filter(|w| w[0].x == w[1].x && w[0].z == w[1].z && (w[0].y - w[1].y - EYES + 24.0).abs() < 0.01)
+            .map(|w| w[0])
+            .collect();
         if !on_foot.is_empty() {
             seeds.push(Seed {
                 must: true,
@@ -1374,46 +1418,43 @@ impl Job {
                 .filter(|l| is_open(&space.leaves[*l as usize], &opened))
                 .collect();
         }
-        let at_item: Vec<usize> = (0..items.len()).filter(|i| items[*i].role.blocks).collect();
-        let mut through: Option<Sight> = None;
-        let whose = loop {
+        let whose = {
             let open = |l: u32| is_open(&space.leaves[l as usize], &opened);
             let mut whose = space.part(&from, GAP, &sky, &open, &mut |cells, void| draw.cells(&space, cells, !void));
             if !report.no_room {
                 space.trim(&mut whose, &from);
             }
-            // A brush with a face that is not drawn is looked into, if that
-            // face is seen: by a look, for one that only lies at a crack
-            // somewhere would open all that is behind it.
-            let bare_ones = |i: usize| -> Vec<(usize, usize)> {
-                let faces = bodies[i].faces.iter().enumerate();
-                let there = faces.filter(|(_, f)| f.bare && !opened[i]).filter(|(_, f)| {
-                    let mut seen = false;
-                    space.touch(f.pts.clone(), f.at.n, &mut |l, p| {
-                        seen |= whose[l as usize] == Whose::Inside && cells::width(p) >= GAP;
-                    });
-                    seen
-                });
-                there.map(|(f, _)| (at_item[i], f)).collect()
-            };
-            let these = fio_par::map_range(bodies.len(), 64, bare_ones).concat();
-            if these.is_empty() {
-                break whose;
-            }
-            let sight = through.get_or_insert_with(|| Sight::new(items.iter().map(Item::looks).collect()));
-            let inside: Vec<bool> = whose.iter().map(|w| w.inside()).collect();
-            let from = places(&space, &inside, &seeds, sight);
-            let rays = look_at(sight, &items, &these, &|_| 60, &from, &|| {});
-            let rays: Vec<Ray> = rays.into_iter().flat_map(|r| r.0).collect();
-            let met = &met(sight, &rays)[1];
-            let more: Vec<bool> = (0..bodies.len())
-                .map(|i| !opened[i] && met.range((at_item[i], 0)..(at_item[i] + 1, 0)).next().is_some())
-                .collect();
-            if !more.contains(&true) {
-                break whose;
-            }
-            opened.iter_mut().zip(more).for_each(|(o, m)| *o |= m);
+            whose
         };
+        // A brush with a face that is not drawn is looked into, if that face is
+        // seen: by a look, for one that only lies at a crack somewhere would
+        // open all that is behind it.
+        let bare_ones = |i: usize| -> Vec<(usize, usize)> {
+            let faces = bodies[i].faces.iter().enumerate();
+            let there = faces.filter(|(_, f)| f.bare && !opened[i]).filter(|(_, f)| {
+                let mut seen = false;
+                space.touch(f.pts.clone(), f.at.n, &mut |l, p| {
+                    seen |= whose[l as usize] == Whose::Inside && cells::width(p) >= GAP;
+                });
+                seen
+            });
+            there.map(|(f, _)| (at_item[i], f)).collect()
+        };
+        let these = fio_par::map_range(bodies.len(), 64, bare_ones).concat();
+        if !these.is_empty() {
+            let sight = Sight::new(items.iter().map(Item::looks).collect());
+            let inside: Vec<bool> = whose.iter().map(|w| w.inside()).collect();
+            let from = places(&space, &inside, &seeds, &sight);
+            let rays = look_at(&sight, &items, &these, &|_| 60, &from, &|| {});
+            let rays: Vec<Ray> = rays.into_iter().flat_map(|r| r.0).collect();
+            let mut more = vec![false; items.len()];
+            for k in met(&sight, &rays, &|_| true)[1].keys() {
+                more[k.0] |= items[k.0].role.blocks && !into[k.0];
+            }
+            if more.contains(&true) {
+                return Err(more);
+            }
+        }
         // (Some of it was the inside's for a while.)
         let inside: Vec<u32> = (0..whose.len() as u32)
             .filter(|l| whose[*l as usize] == Whose::Inside)
@@ -1436,32 +1477,47 @@ impl Job {
         // Which faces nobody can see.
         tell(Told::Faces(items.iter().map(|i| i.faces.len()).sum()));
         let crowd = under_the_sky.then(|| Crowd::of(&space, &whose));
+        // All the air there is a way to, however narrow.
+        let mut airy: Vec<bool> = whose.iter().map(|w| *w != Whose::Nobodys).collect();
+        let mut todo: Vec<u32> = (0..airy.len() as u32).filter(|l| airy[*l as usize]).collect();
+        while let Some(l) = todo.pop() {
+            for k in space.links(l) {
+                let to = k.to as usize;
+                if !airy[to] && !space.leaves[to].solid {
+                    airy[to] = true;
+                    todo.push(k.to);
+                }
+            }
+        }
         let map = (!report.no_room).then(|| draw.picture.known());
         let goes: Vec<Vec<Goes>> = fio_par::map(&items, 64, |i| {
-            if !i.role.ours || !i.chosen {
-                return Vec::new();
-            }
             let face = |f: &FaceOf| {
-                if f.kept {
-                    return Goes::default();
-                }
                 let least = (cells::width(&f.pts) * 0.5).min(cells::EPS * 1.5);
-                let (mut seen, mut void) = (false, false);
+                let (mut seen, mut void, mut air) = (false, false, false);
                 space.touch(f.pts.clone(), f.at.n, &mut |l, p| {
                     let of = whose[l as usize];
+                    air |= airy[l as usize];
                     if of != Whose::Nobodys && cells::width(p) >= least {
                         (seen, void) = (seen | of.inside(), void | of.void());
                     }
                 });
+                let stays = Goes {
+                    air,
+                    ..Default::default()
+                };
+                if !i.role.ours || !i.chosen || f.kept {
+                    return stays;
+                }
                 // (Under the sky all of the inside may look over the walls.)
                 if void && crowd.as_ref().is_some_and(|c| c.any_before(&f.at)) {
-                    return Goes::default();
+                    return stays;
                 }
                 let before = map.as_ref().map_or(Before::Some, |m| m.before(&f.pts, f.at.n));
                 Goes {
                     // One they disagree about goes for now.
                     gone: !seen || before == Before::Nothing,
                     void: void || seen,
+                    air,
                     picture: !seen && before == Before::Nothing,
                     unsure: match before {
                         Before::Nothing => seen,
@@ -1484,9 +1540,12 @@ impl Job {
         report.already = faces(&|f| f.bare).len();
         let drawn: usize = faces(&|f| !f.bare).iter().sum();
         report.triangles = (drawn, drawn);
-        Plan {
+        Ok(Plan {
+            opened: into.to_vec(),
             from: whose.iter().map(|w| *w == Whose::Inside).collect(),
             holes: thin(&holes, PLACES),
+            feet,
+            air: airy,
             whose,
             void,
             space,
@@ -1496,7 +1555,7 @@ impl Job {
             report,
             picture: draw.picture,
             items,
-        }
+        })
     }
 }
 
@@ -1541,10 +1600,11 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
         let fall = solid.far(p + DVec3::new(0.0, 1.0, 0.0), down);
         (fall < 1e5).then(|| p + down * (fall - 1.5)).filter(|p| fits(*p))
     };
-    let key = |p: DVec3| [p.x / STRIDE, p.y / 24.0, p.z / STRIDE].map(|v| v.round() as i64);
+    let base = space.lo;
+    let key = |p: DVec3| [(p - base).x / STRIDE, (p - base).y / 24.0, (p - base).z / STRIDE].map(|v| v.round() as i64);
     let on = |p: DVec3| {
         let k = key(p);
-        DVec3::new(k[0] as f64 * STRIDE, p.y, k[2] as f64 * STRIDE)
+        DVec3::new(base.x + k[0] as f64 * STRIDE, p.y, base.z + k[2] as f64 * STRIDE)
     };
     let mut been = HashSet::new();
     let mut todo: std::collections::VecDeque<DVec3> = Default::default();
@@ -1647,6 +1707,12 @@ impl Editor {
             return report;
         }
         let items = &check.plan.items;
+        if check.step && self.revision == check.revision && check.gone.is_empty() {
+            // All of it is as it was: no step.
+            self.undo();
+            self.history.redo.pop();
+            return report;
+        }
         if check.step && self.revision == check.revision {
             self.amend_top(|ed| ed.caulk(items, &check.was, &check.gone, &back));
             return report;
@@ -1728,47 +1794,102 @@ impl Check {
             sight.shapes[i].sides[f].1 = Look::Gone;
         }
         let from = places(&plan.space, &plan.from, &plan.seeds, &sight);
+        let room = Room::of(&plan.space, &plan.from, &plan.air, &plan.feet, STRIDE * 0.5, [16.0 - EYES, JUMP]);
+        // (Every face whole, but what is looked through already.)
+        let mut whole = sight.shapes.clone();
+        for (s, open) in whole.iter_mut().zip(&plan.opened) {
+            s.stops &= !open;
+            s.sides.iter_mut().for_each(|s| s.1 = Look::Drawn);
+        }
+        let whole = Sight::new(whole);
         report.places = from.len();
-        let list: Vec<(usize, usize)> = self.gone.iter().copied().collect();
+        // (What lies against another brush is met by the looks round about.)
+        let in_air = |k: &(usize, usize)| goes[k.0][k.1].air;
+        // What had nodraw before is looked at like what got it now: so a second
+        // run looks just as the first did, and comes to the same.
+        let had = items.iter().enumerate().filter(|(_, i)| i.role.blocks).flat_map(|(i, it)| {
+            let faces = it.faces.iter().enumerate();
+            faces.filter(|(_, f)| f.bare).map(move |(f, _)| (i, f))
+        });
+        let mut undrawn: BTreeSet<(usize, usize)> = self.gone.iter().copied().chain(had).collect();
+        let mut wanted: BTreeSet<(usize, usize)> = undrawn.iter().copied().filter(in_air).collect();
+        // Where the last faces were seen: there may be more there.
+        let mut lately: Vec<DVec3> = Vec::new();
+        let list: Vec<(usize, usize)> = wanted.iter().copied().collect();
+        let real = |k: (u32, u32)| goes[k.0 as usize][k.1 as usize].air;
         // (How many rounds it takes is not known before.)
         let part = |p: f64| tell((p * 1000.0) as usize, 1000);
-        let first = |n: usize, of: usize| part(0.6 * n as f64 / of.max(1) as f64);
+        let first = |n: usize, of: usize| part(0.3 * n as f64 / of.max(1) as f64);
         let (mut rays, looks) = look(&sight, items, &list, &|k| goes[k.0][k.1].unsure, &from, &plan.holes, &first);
         report.looks = looks;
         let mut back = BTreeSet::new();
-        let mut bare = Seen::new();
+        // The looks that meet what is not drawn.
+        let mut open: Vec<Ray> = Vec::new();
+        // Then long looks from what is left of the faces air touches, till
+        // none of them is seen.
+        let holes: Vec<(DVec3, f64)> = plan.holes.iter().map(|h| (h.at, h.width)).collect();
         // Until a whole round of new looks, from new places, finds nothing.
         for round in 0..=ROUNDS {
             // (A face that comes back only hides more, or bares what is
             // behind it to a look that ended there.)
             loop {
-                let [seen, more] = met(&sight, &rays);
-                bare.extend(more);
+                let [seen, bare] = met(&sight, &rays, &real);
+                bare.keys().for_each(|k| _ = wanted.remove(k));
                 if seen.is_empty() {
                     break;
                 }
                 for k in seen.keys() {
                     self.gone.remove(k);
+                    wanted.remove(k);
+                    undrawn.remove(k);
+                    lately.push(cells::middle(&items[k.0].faces[k.1].pts));
                     back.insert(k.0);
                     sight.shapes[k.0].sides[k.1].1 = Look::Drawn;
                 }
-                rays.extend(beside(&sight, items, &seen, &self.gone));
+                rays.extend(beside(&sight, items, &seen, &undrawn));
             }
+            // What was seen through a face that has come back is not.
+            open.append(&mut rays);
+            open = through(&sight, open);
             if round == ROUNDS {
                 break;
             }
-            part(1.0 - 0.4 * 0.7f64.powi(round as i32));
-            let (new, looks) = again(&sight, &plan.space, &plan.from, &from, round as u64);
-            report.looks += looks;
-            rays = new;
-            let [seen, more] = met(&sight, &rays);
-            bare.extend(more);
-            if seen.is_empty() {
+            part(1.0 - 0.7 * 0.7f64.powi(round as i32));
+            let left: Vec<(usize, usize)> = wanted.iter().copied().collect();
+            let each = (LOOKS / left.len().max(1)).clamp(EACH[0], EACH[1]);
+            let near = std::mem::take(&mut lately);
+            let done = std::sync::atomic::AtomicUsize::new(0);
+            let found = fio_par::map(&left, 4, |&(i, f)| {
+                let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if round == 0 && n % 16 == 0 {
+                    part(0.3 + 0.5 * n as f64 / left.len() as f64);
+                }
+                let face = &items[i].faces[f];
+                // (The same looks wherever it is in the list of brushes.)
+                let mid = cells::middle(&face.pts);
+                let close = |p: &DVec3| p.distance_squared(mid) < 4.0 * NEAR * NEAR;
+                let each = if round == 0 || near.iter().any(close) { each } else { each / 8 };
+                let mid = mid - plan.space.lo + face.at.n;
+                let start = [mid.x, mid.y, mid.z].iter().fold(round as u64, |a, v| {
+                    a.rotate_left(21) ^ ((v * 8.0).round() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                });
+                stare::from_a_face(&face.pts, face.at.n, &room, &whole, &sight, &from, &holes, each, &mut Dice(start))
+            });
+            report.looks += found.iter().map(|f| f.1).sum::<usize>();
+            rays = found.into_iter().filter_map(|f| f.0).collect();
+            if met(&sight, &rays, &real)[0].is_empty() {
+                let (new, looks) = again(&sight, &plan.space, &plan.from, &from, round as u64);
+                report.looks += looks;
+                rays.extend(new);
+            }
+            if met(&sight, &rays, &real)[0].is_empty() {
+                open.append(&mut rays);
                 break;
             }
         }
+        open = through(&sight, open);
+        let [left, bare] = met(&sight, &open, &real);
         // All there is to say against it.
-        let left = met(&sight, &rays)[0].clone();
         (report.seen, report.seen_at) = (left.len(), told(items, &left));
         (report.bare, report.bare_at) = (bare.len(), told(items, &bare));
         let gone = &self.gone;

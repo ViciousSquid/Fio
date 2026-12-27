@@ -151,10 +151,16 @@ impl Sight {
             }
             for &s in &self.order[b.at as usize..(b.at + b.n) as usize] {
                 let shape = &self.shapes[s as usize];
-                let Some((t, side)) = shape.met(o, dir) else {
+                let Some((t, side, whole)) = shape.met(o, dir) else {
                     continue;
                 };
                 let who = Some((s, side));
+                // (No look slips between two walls that touch, past the very edge
+                // of the one, to the side of the other.)
+                if !whole {
+                    drawn = if shape.stops { drawn.min(t) } else { drawn };
+                    continue;
+                }
                 match shape.sides[side as usize].1 {
                     Look::Drawn if shape.stops => drawn = drawn.min(t),
                     Look::Drawn => {}
@@ -197,8 +203,9 @@ impl Sight {
 }
 
 impl Shape {
-    /// Where a ray comes into it, and by which side.
-    fn met(&self, o: DVec3, dir: DVec3) -> Option<(f64, u32)> {
+    /// Where a ray comes into it, by which side, and whether it does more than
+    /// graze an edge.
+    fn met(&self, o: DVec3, dir: DVec3) -> Option<(f64, u32, bool)> {
         let (mut from, mut to, mut side) = (0.0, f64::MAX, None);
         for (i, (p, _)) in self.sides.iter().enumerate() {
             let (toward, off) = (p.n.dot(dir), p.off(o));
@@ -217,11 +224,11 @@ impl Shape {
             } else {
                 to = to.min(t);
             }
-            if from > to - 1e-4 {
+            if from > to + 1e-6 {
                 return None;
             }
         }
-        side.map(|s| (from, s))
+        side.map(|s| (from, s, from <= to - 1e-4))
     }
 }
 
