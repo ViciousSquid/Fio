@@ -109,6 +109,12 @@ ab6447b6 assets/models/Oil_Drum_Grey.mtl
 4b10ad4b assets/models/Oil_Drum_Grey_Texture.ppm
 76efa490 assets/models/Oil_Drum_Grey_Texture_m.webp
 e28384c8 assets/models/Oil_Drum_Grey_Texture_n.webp
+0e076827 assets/models/Oil_Drum_Red.mtl
+272a7710 assets/models/Oil_Drum_Red.obj
+1f90aa22 assets/models/Oil_Drum_Red_Texture.mat.json
+646fbdd7 assets/models/Oil_Drum_Red_Texture.webp
+64dd96d3 assets/models/Oil_Drum_Red_Texture_m.webp
+a770a923 assets/models/Oil_Drum_Red_Texture_n.webp
 cc357437 assets/models/Oil_Drum_Texture.mat.json
 383c3794 assets/models/Oil_Drum_Texture.ppm
 16a1fa1a assets/models/Oil_Drum_Texture_m.webp

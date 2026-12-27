@@ -34,7 +34,8 @@ colour, or the team's flying monster. In **Flying Deathmatch** and **Flying CTF*
 team's colour. The game is for a single player, local, or over the Internet, and
 only the rows that matter for it show. SAVE OR LEAVE, on the cog's page, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
 together over the connection is still to come in Fio. **Escape** (or **M**) brings the match up again and puts it away, **Tab** shows
-the scores, **R** begins again and **V** leaves the match to watch it, and comes back into it. **F9** adds a second player.
+the scores, **R** begins again and **V** leaves the match to spectate, and comes back into it. To spectate from the start, press **SPECTATE** beside NEXT on the match page: the bots fight
+and you fly about unseen (with fewer than two bots chosen there are two). **F9** adds a second player.
 
 ## To play it
 

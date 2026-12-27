@@ -37,6 +37,8 @@ use spots::Spot;
 use std::borrow::Cow;
 
 const TICKS: f64 = 60.0;
+/// With fewer bots than this there is no fight to watch.
+const FIGHT: usize = 2;
 /// The bots think again after so many ticks.
 const THINK: u32 = 15;
 /// Between two looks at the heat map.
@@ -1272,7 +1274,7 @@ impl Multiplayer {
         );
         let foot = match self.phase {
             Phase::Over => format!("The next match begins in {seconds}, or with R.  M: menu"),
-            _ => "R: a new match    M: menu    V: watch".into(),
+            _ => "R: a new match    M: menu    V: spectate".into(),
         };
         self.write(fio, BOARD, "foot", &foot);
     }
@@ -1329,7 +1331,7 @@ impl Multiplayer {
         }
         match self.phase {
             Phase::Waiting => lines.push("Esc: the menu".into()),
-            _ if self.watching => lines.push("Watching.  V: join".into()),
+            _ if self.watching => lines.push("Spectating.  V: join".into()),
             Phase::Fighting => {
                 for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
                     if f.haste > 0 && f.id == "!player" {
@@ -1438,7 +1440,7 @@ impl Multiplayer {
             fio,
             MENU,
             "Watch",
-            if self.watching { "PLAY" } else { "WATCH" },
+            if self.watching { "PLAY" } else { "SPECTATE" },
         );
         self.show_characters(fio);
     }
@@ -1522,8 +1524,13 @@ impl Multiplayer {
             "Next" | "NextLocal" | "NextInternet" => self.whose = 0,
             "Watch" => {
                 self.show(fio, MENU, false);
+                // (There is to be a fight to see.)
+                let empty = !self.watching && self.chosen.bots < FIGHT;
+                if empty {
+                    self.chosen.bots = FIGHT;
+                }
                 self.watch(fio, !self.watching);
-                if self.phase == Phase::Waiting {
+                if self.phase == Phase::Waiting || empty {
                     self.go(fio);
                 }
                 return;

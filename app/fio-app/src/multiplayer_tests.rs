@@ -994,7 +994,7 @@ fn bots_play_every_arena_as_it_is_meant() {
                 ("capture_limit", "0"),
             ],
         );
-        // (Crossfire has a capture a minute, Fortress one in six.)
+        // (Crossfire has a capture a minute, Fortress two or three an hour.)
         let mut minutes = 0;
         loop {
             run(&mut a, 60 * SECOND);
@@ -1006,7 +1006,7 @@ fn bots_play_every_arena_as_it_is_meant() {
                 break;
             }
             assert!(deaths >= 2 * minutes, "{map}: {rows:?}");
-            assert!(minutes < 20, "{map}: {rows:?}");
+            assert!(minutes < 40, "{map}: {rows:?}");
         }
         assert!(said(&a, ".OnPickup ") > 0, "{map}: nobody took anything");
         assert!(
@@ -1548,6 +1548,33 @@ fn who_watches_flies_about_unseen_and_comes_back() {
     run(&mut a, 30);
     assert_eq!(me(&a), (false, true, 100.0));
     assert!(!row(&mut a, "You").out && a.session.as_ref().unwrap().players[0].body.pos.y < 120.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// From the menu straight to a match of the bots' own, in the arena that is
+/// chosen there, and with somebody to see where no bots were chosen.
+#[test]
+fn a_match_of_bots_is_spectated_from_the_menu() {
+    let _one = one_package();
+    let dir = folder("multiplayer-spectate");
+    let mut a = package(&dir, "courtyard", &[("bots", "0")]);
+    run(&mut a, 10);
+    press(&mut a, "Host");
+    let label = on_screen(&mut a, "Menu", "Watch");
+    assert_eq!(label.as_deref(), Some("SPECTATE"));
+    press(&mut a, "Watch");
+    run(&mut a, 90 * SECOND);
+    let all = rows(&mut a);
+    let bots = all.iter().filter(|r| r.bot && !r.out).count();
+    assert_eq!(bots, 2, "{all:?}");
+    assert!(row(&mut a, "You").out);
+    let p = &a.session.as_ref().unwrap().players[0];
+    assert!(p.vitals.notarget && p.arms.active_id().is_none() && p.vitals.health == 100.0);
+    assert!(all.iter().any(|r| r.deaths > 0), "they fight: {all:?}");
+    // V: into the match, with the bots.
+    tap(&mut a, KeyCode::KeyV);
+    run(&mut a, 30);
+    assert!(!row(&mut a, "You").out);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

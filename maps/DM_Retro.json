@@ -168221,7 +168221,7 @@
         220,
         76
        ],
-       "text": "WATCH",
+       "text": "SPECTATE",
        "font": "VT323",
        "size": 38,
        "colour": [
@@ -213020,6 +213020,17 @@
       ]
      }
     ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": false
+     },
+     {
+      "hidden": true
+     }
+    ]
    }
   },
   {
@@ -213168,6 +213179,17 @@
       ]
      }
     ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": false
+     },
+     {
+      "hidden": true
+     }
+    ]
    }
   },
   {
@@ -213314,6 +213336,17 @@
        0.53125,
        0.53125
       ]
+     }
+    ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": false
+     },
+     {
+      "hidden": true
      }
     ]
    }
@@ -213485,7 +213518,679 @@
     ]
    },
    "no_collision": true,
-   "casts_shadows": false
+   "casts_shadows": false,
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": false
+     },
+     {
+      "hidden": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "fe7b4c60-3034-5322-a9df-35597da02baa",
+   "name": "Detail/Vending machine B case 1",
+   "pos": [
+    -1134.0,
+    50.0,
+    -420.0
+   ],
+   "size": [
+    34.0,
+    100.0,
+    46.0
+   ],
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "d": 23.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3541666666666667,
+       1.0416666666666667
+      ],
+      "uv_shift": [
+       0.010416666666666075,
+       0.0
+      ]
+     },
+     {
+      "n": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "d": 50.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "d": 17.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       -0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.4791666666666667,
+       1.0416666666666667
+      ],
+      "uv_shift": [
+       0.13541666666666696,
+       0.0
+      ]
+     },
+     {
+      "n": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "d": 17.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "d": 50.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.4791666666666667,
+       0.3541666666666667
+      ],
+      "uv_shift": [
+       0.13541666666666696,
+       0.6354166666666661
+      ]
+     },
+     {
+      "n": [
+       0.0,
+       0.0,
+       -1.0
+      ],
+      "d": 23.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       -1.0,
+       -0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3541666666666667,
+       1.0416666666666667
+      ],
+      "uv_shift": [
+       0.6354166666666661,
+       0.0
+      ]
+     }
+    ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": true
+     },
+     {
+      "hidden": false
+     }
+    ]
+   },
+   "hidden": true
+  },
+  {
+   "id": "b6f5eca7-7234-5c30-8483-1bc0628f90b7",
+   "name": "Detail/Fish tank B stand 1",
+   "pos": [
+    500.0,
+    17.0,
+    -1263.0
+   ],
+   "size": [
+    104.0,
+    34.0,
+    32.0
+   ],
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       -1.0
+      ],
+      "d": 16.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "d": 17.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 52.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       -0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3333333333333333,
+       0.3541666666666667
+      ],
+      "uv_shift": [
+       0.9895833333333339,
+       0.0
+      ]
+     },
+     {
+      "n": [
+       -1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 52.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3333333333333333,
+       0.3541666666666667
+      ],
+      "uv_shift": [
+       0.6770833333333339,
+       0.0
+      ]
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       -0.0
+      ],
+      "d": 17.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       -0.0,
+       -1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0833333333333333,
+       0.3333333333333333
+      ],
+      "uv_shift": [
+       0.666666666666667,
+       0.9895833333333339
+      ]
+     },
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       1.0
+      ],
+      "d": 16.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       -0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0833333333333333,
+       0.3541666666666667
+      ],
+      "uv_shift": [
+       0.666666666666667,
+       0.0
+      ]
+     }
+    ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": true
+     },
+     {
+      "hidden": false
+     }
+    ]
+   },
+   "hidden": true
+  },
+  {
+   "id": "30a7e52f-13c7-530d-89be-1b699bb81303",
+   "name": "Detail/Fish tank B tank 1",
+   "pos": [
+    500.0,
+    58.0,
+    -1264.0
+   ],
+   "size": [
+    98.0,
+    48.0,
+    28.0
+   ],
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       -1.0
+      ],
+      "d": 14.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "d": 24.0,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 49.0,
+      "texture": "map2/bronze_satin.webp",
+      "uv_u": [
+       -0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.4375,
+       0.75
+      ],
+      "uv_shift": [
+       0.53125,
+       0.53125
+      ]
+     },
+     {
+      "n": [
+       -1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 49.0,
+      "texture": "map2/bronze_satin.webp",
+      "uv_u": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.4375,
+       0.75
+      ],
+      "uv_shift": [
+       0.03125,
+       0.53125
+      ]
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       -0.0
+      ],
+      "d": 24.0,
+      "texture": "map2/bronze_satin.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       -0.0,
+       -1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.53125,
+       0.4375
+      ],
+      "uv_shift": [
+       0.046875,
+       0.53125
+      ]
+     },
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       1.0
+      ],
+      "d": 14.0,
+      "texture": "map2/bronze_satin.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       -0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.53125,
+       0.75
+      ],
+      "uv_shift": [
+       0.046875,
+       0.53125
+      ]
+     }
+    ]
+   },
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": true
+     },
+     {
+      "hidden": false
+     }
+    ]
+   },
+   "hidden": true
+  },
+  {
+   "id": "6a38b782-1979-5d61-b6fb-b5b7c98a161b",
+   "name": "Detail/Fish tank B hood 1",
+   "pos": [
+    500.0,
+    84.0,
+    -1264.0
+   ],
+   "size": [
+    102.0,
+    4.0,
+    31.0
+   ],
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       -1.0
+      ],
+      "d": 15.5,
+      "texture": "tools/nodraw.jpg"
+     },
+     {
+      "n": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "d": 2.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       -0.0,
+       0.0,
+       1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0625,
+       0.3229166666666667
+      ],
+      "uv_shift": [
+       0.677083333333333,
+       0.671875
+      ]
+     },
+     {
+      "n": [
+       1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 51.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       -0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3229166666666667,
+       0.041666666666666664
+      ],
+      "uv_shift": [
+       0.0052083333333339255,
+       0.8541666666666666
+      ]
+     },
+     {
+      "n": [
+       -1.0,
+       -0.0,
+       -0.0
+      ],
+      "d": 51.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       0.3229166666666667,
+       0.041666666666666664
+      ],
+      "uv_shift": [
+       0.671875,
+       0.8541666666666666
+      ]
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       -0.0
+      ],
+      "d": 2.0,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       -0.0,
+       -1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0625,
+       0.3229166666666667
+      ],
+      "uv_shift": [
+       0.677083333333333,
+       0.0052083333333339255
+      ]
+     },
+     {
+      "n": [
+       -0.0,
+       -0.0,
+       1.0
+      ],
+      "d": 15.5,
+      "texture": "map2/walnut_plain.webp",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       -0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0625,
+       0.041666666666666664
+      ],
+      "uv_shift": [
+       0.677083333333333,
+       0.8541666666666666
+      ]
+     }
+    ]
+   },
+   "no_collision": true,
+   "casts_shadows": false,
+   "variations": {
+    "dice": "Machines",
+    "sides": [
+     {
+      "hidden": true
+     },
+     {
+      "hidden": false
+     }
+    ]
+   },
+   "hidden": true
   }
  ],
  "things": [
@@ -250432,7 +251137,18 @@
      1
     ],
     "emissive_intensity": 1.5,
-    "emissive_radius": 0.0
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": false
+      },
+      {
+       "hidden": true
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250462,7 +251178,18 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": false
+      },
+      {
+       "hidden": true
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250494,7 +251221,18 @@
      1
     ],
     "emissive_intensity": 1.35,
-    "emissive_radius": 0.0
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": false
+      },
+      {
+       "hidden": true
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250526,7 +251264,18 @@
      1
     ],
     "emissive_intensity": 1.0,
-    "emissive_radius": 0.0
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": false
+      },
+      {
+       "hidden": true
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250558,7 +251307,18 @@
      1
     ],
     "emissive_intensity": 1.0,
-    "emissive_radius": 0.0
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": false
+      },
+      {
+       "hidden": true
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250799,6 +251559,224 @@
      1,
      1
     ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -1117.0,
+    66.0,
+    -420.0
+   ],
+   "properties": {
+    "texture": "tt_vend_lit.webp",
+    "width": 44.0,
+    "height": 64.0,
+    "depth": 6.0,
+    "yaw": 180.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Vending machine B mark 1",
+    "id": "ebe66f25-f063-5dca-93df-791ee99ce38c",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": true,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "emissive_intensity": 1.5,
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": true
+      },
+      {
+       "hidden": false
+      }
+     ]
+    },
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    -1117.0,
+    17.0,
+    -420.0
+   ],
+   "properties": {
+    "texture": "tt_vend_low.webp",
+    "width": 44.0,
+    "height": 32.0,
+    "depth": 6.0,
+    "yaw": 180.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Vending machine B mark 2",
+    "id": "25a3a63a-cf01-53a5-bef7-bd59d9cdeaa5",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": false,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": true
+      },
+      {
+       "hidden": false
+      }
+     ]
+    },
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    500.0,
+    58.0,
+    -1250.0
+   ],
+   "properties": {
+    "texture": "tt_tank.webp",
+    "width": 94.0,
+    "height": 45.0,
+    "depth": 6.0,
+    "yaw": 90.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Fish tank B mark 1",
+    "id": "087449f3-2e7f-55e0-8367-9b8cd6b53483",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": true,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "emissive_intensity": 1.35,
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": true
+      },
+      {
+       "hidden": false
+      }
+     ]
+    },
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    451.0,
+    58.0,
+    -1264.0
+   ],
+   "properties": {
+    "texture": "tt_tank.webp",
+    "width": 24.0,
+    "height": 45.0,
+    "depth": 6.0,
+    "yaw": -0.0,
+    "pitch": 0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Fish tank B mark 2",
+    "id": "d055d87c-92ed-5b9d-a308-e1133e90626a",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": true,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "emissive_intensity": 1.0,
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": true
+      },
+      {
+       "hidden": false
+      }
+     ]
+    },
+    "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "decal",
+   "pos": [
+    549.0,
+    58.0,
+    -1264.0
+   ],
+   "properties": {
+    "texture": "tt_tank.webp",
+    "width": 24.0,
+    "height": 45.0,
+    "depth": 6.0,
+    "yaw": 180.0,
+    "pitch": -0.0,
+    "roll": 0.0,
+    "opacity": 1.0,
+    "name": "Detail/Fish tank B mark 3",
+    "id": "d7c59571-0521-54cf-84c4-03490ec3097d",
+    "type": "decal",
+    "io_enabled": true,
+    "mirrored": false,
+    "emissive": true,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "emissive_intensity": 1.0,
+    "emissive_radius": 0.0,
+    "variations": {
+     "dice": "Machines",
+     "sides": [
+      {
+       "hidden": true
+      },
+      {
+       "hidden": false
+      }
+     ]
+    },
+    "hidden": true
    },
    "io_connections": []
   }
