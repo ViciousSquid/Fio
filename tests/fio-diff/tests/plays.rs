@@ -164,8 +164,9 @@ fn state(s: &PlaySession, w: &World) -> Vec<(String, String)> {
         ),
         (
             "in hand".into(),
-            arms.active_id()
-                .map_or("nothing".into(), |id| format!("{id}, {} left", arms.ammo)),
+            arms.active_id().map_or("nothing".into(), |id| {
+                format!("{id}, {} left", arms.shots_left())
+            }),
         ),
         ("health".into(), format!("{:.1}", s.player_health())),
     ];
