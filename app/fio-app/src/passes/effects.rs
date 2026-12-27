@@ -1781,8 +1781,12 @@ fn decal_colour(i: DecO) -> vec4<f32> {
         if (texel.a <= 0.1) { discard; }
         let film = blood_film(on, layer, m, seed, texel.a);
         let amount = film.x * i.params.y * place.z;
-        // What light is left after a way through so much of it.
-        let through = pow(max(texel.rgb, vec3<f32>(0.012)), vec3<f32>(film.y * 1.15));
+        // What light is left after a way through so much of it: a thin film
+        // is a clear red, where it is deep next to nothing comes back, and
+        // that is brown rather than red.
+        let one = max(texel.rgb * vec3<f32>(0.86, 0.80, 0.72), vec3<f32>(0.010));
+        let deep = smoothstep(0.7, 1.7, film.y);
+        let through = pow(one, vec3<f32>(film.y * 1.45)) + vec3<f32>(0.016, 0.006, 0.004) * deep;
         return vec4<f32>(through * amount, amount);
     } else {
         texel = textureSampleGrad(scorch, fxsamp, st, st_x, st_y);
@@ -1949,10 +1953,16 @@ fn blood_specular(i: DecO) -> vec3<f32> {
         break;
     }
 
-    let key_dir = normalize(vec3<f32>(-0.42, 0.78, 0.46));
-    let exponent = mix(150.0, 10.0, roughness * roughness);
-    let key = pow(max(dot(reflected, key_dir), 0.0), exponent) * (1.0 - roughness) * 0.42;
-    let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.5, found);
+    // What is off the screen it mirrors too: a room or a sky, brighter above
+    // and in patches, as windows and lamps are. Smooth blood shows them
+    // sharp, and rough blood only that it is brighter there.
+    let way = reflected.xz / (0.45 + abs(reflected.y)) * 1.7;
+    let soft = mix(0.05, 0.40, roughness);
+    let patches = smoothstep(0.66 - soft, 0.66 + soft, blood_noise(way + 7.3) * 0.75 + blood_noise(way * 2.6) * 0.25);
+    let above = smoothstep(-0.15, 0.7, reflected.y);
+    let room = (0.015 + 0.05 * above + 1.7 * above * patches * patches * (1.0 - roughness)) * (0.35 + 0.65 * fresnel);
+    let key = room * select(0.34, 0.12, found);
+    let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.7, found);
     // Only as bright as the light that falls here: no shine in the dark.
     let lit = clamp(dot(decal_under(i.pos), vec3<f32>(0.3, 0.55, 0.15)) * 1.7, 0.0, 1.0);
     return (reflection_term + vec3<f32>(1.0, 0.93, 0.88) * (key * lit)) * coverage * 0.85;

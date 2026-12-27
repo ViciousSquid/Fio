@@ -118,8 +118,13 @@ fn played(
     run(&mut a, 1);
     key(&mut a, KeyCode::KeyV, true);
     run(&mut a, seconds * SECOND);
+    // (Without its code the world goes on, and nobody learns anything.)
+    let game = a.session.as_ref().unwrap().game.as_ref();
+    assert!(game.is_some_and(|g| g.running()), "{}", a.ui.status);
     let mut score = Score::default();
     let fighters = state(&mut a);
+    let bots = fighters.lines().filter(|l| l.starts_with("fighter\t"));
+    assert!(bots.count() >= 8, "an arena needs eight bots");
     for (i, l) in fighters
         .lines()
         .filter_map(|l| l.strip_prefix("fighter\t"))
@@ -152,6 +157,10 @@ fn practice(dir: &Path, seconds: usize, rounds: usize, seed: usize) -> String {
             let seed = (seed + 100 * round + n).to_string();
             let (score, said) = played(dir, [map, mode, "mixed", &seed], seconds);
             println!("{round} {map} {mode} {score:?}");
+            // (So far, for who does not want to wait for the end.)
+            if let (Some(so_far), Ok(out)) = (&said, std::env::var("FIO_TRAIN_OUT")) {
+                let _ = std::fs::write(out + ".part", fio_json::dumps_indent(so_far, 1));
+            }
             knows = said;
         }
     }
@@ -392,6 +401,11 @@ fn trains_the_bots() {
     if var("FIO_TRAIN", "") == "practice" {
         let dir = folder("practice");
         copy(&example("multiplayer"), &dir.join("multiplayer"));
+        // Arenas that are not in the package: a folder with `maps` and
+        // `navigation`, and `assets` if they have their own.
+        if let Ok(more) = std::env::var("FIO_TRAIN_ARENAS") {
+            copy(Path::new(&more), &dir.join("multiplayer"));
+        }
         // From nothing, or from what they know already.
         if std::env::var("FIO_TRAIN_MORE").is_err() {
             let _ = std::fs::remove_file(dir.join("multiplayer/game/data/practice.json"));

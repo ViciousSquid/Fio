@@ -440,19 +440,26 @@ fn wound_noise(p: vec2<f32>) -> f32 {
     let b = mix(wound_hash(cell + vec2<f32>(0.0, 1.0)), wound_hash(cell + vec2<f32>(1.0, 1.0)), f.x);
     return mix(a, b, f.y);
 }
-fn wounded_colour(colour: vec3<f32>, uv_in: vec2<f32>, wound: vec2<f32>) -> vec3<f32> {
+fn wounded_colour(colour: vec3<f32>, uv: vec2<f32>, wound: vec2<f32>) -> vec3<f32> {
     let amount = wound.x;
-    let uv = (floor(uv_in * 72.0) + vec2<f32>(0.5)) / 72.0;
     let seed = vec2<f32>(wound.y * 7.31, wound.y * 3.17);
-    let blot = 0.65 * wound_noise(uv * 7.0 + seed)
-             + 0.35 * wound_noise(uv * 17.0 + seed * 2.0);
+    // (Its outline is drawn along the threads of the cloth, and runs down.)
+    let thread = wound_noise(uv * vec2<f32>(150.0, 60.0) + seed) - 0.5;
+    let blot = 0.58 * wound_noise(uv * 7.0 + seed)
+             + 0.27 * wound_noise(uv * vec2<f32>(19.0, 11.0) + seed * 2.0)
+             + 0.15 * wound_noise(uv * vec2<f32>(48.0, 29.0) + seed * 3.0)
+             + 0.05 * thread;
     let d = (uv - vec2<f32>(0.5, 0.42)) * vec2<f32>(2.4, 1.7);
     let body = exp(-dot(d, d) * mix(1.6, 0.85, amount));
-    let cover = mix(0.74, 0.47, amount);
-    let stain = smoothstep(cover, cover + 0.05, blot * body);
+    let cover = mix(0.72, 0.46, amount);
+    let soaked = blot * body - cover;
+    // Damp at the edge, where the cloth still shows; wet and dark inside.
+    let damp = smoothstep(-0.015, 0.05, soaked) * (0.88 + 0.24 * thread);
+    let wet = smoothstep(0.02, 0.16, soaked);
+    let through = mix(vec3<f32>(0.66, 0.085, 0.07), vec3<f32>(0.36, 0.022, 0.02), wet);
     let shade = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
-    let blood = vec3<f32>(0.40, 0.012, 0.012) * (0.40 + 0.85 * shade);
-    return mix(colour, blood, clamp(stain, 0.0, 1.0) * 0.92);
+    let blood = mix(colour, vec3<f32>(shade), 0.6) * through + vec3<f32>(0.022, 0.001, 0.001) * wet;
+    return mix(colour, blood, clamp(damp, 0.0, 1.0));
 }
 // The dancing light water casts (its caustics), as it falls on a body: a
 // monster, a player or a lit pickup. (Also finds whether a door of light
