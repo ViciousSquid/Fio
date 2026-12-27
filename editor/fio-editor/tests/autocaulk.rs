@@ -646,3 +646,148 @@ fn the_editor_says_what_it_did() {
     assert!(said.starts_with("Autocaulk: 30 faces no longer drawn: "), "{said}");
     assert!(said.contains("no nodraw face can be seen"), "{said}");
 }
+
+// -- the clip step ------------------------------------------------------------------
+
+/// Where a body of 50 by 100 can be, tried unit by unit along the floor with
+/// nothing of the tool's: `solid` are boxes.
+fn room_left(solid: &[(V, V)], size: f64) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    for x in 0..size as i32 {
+        for z in (0..size as i32).step_by(4) {
+            let (a, b) = ([x as f64 - 24.9, 0.1, z as f64 - 24.9], [x as f64 + 24.9, 99.9, z as f64 + 24.9]);
+            let hit = |(lo, hi): &(V, V)| (0..3).all(|k| lo[k] < b[k] && hi[k] > a[k]);
+            if !solid.iter().any(hit) {
+                out.push((x, z));
+            }
+        }
+    }
+    out
+}
+
+fn solids(ed: &Editor) -> Vec<(V, V)> {
+    let there = |r: &&Map| !r.get("no_collision").is_some_and(Value::truthy);
+    let all = ed.world.brushes.records.iter().filter(there);
+    all.map(|r| {
+        let (p, s) = (fio_geometry::py::pos_of(r), fio_geometry::py::size_of(r));
+        ((p - s * 0.5).to_array(), (p + s * 0.5).to_array())
+    })
+    .collect()
+}
+
+fn clips(ed: &mut Editor) -> fio_editor::autocaulk::clip::ClipReport {
+    let plan = Arc::new(ed.clip_job().work(&|_| {}));
+    ed.apply_clipping(&plan)
+}
+
+/// Pipes along a wall: one clip brush, and as much room as before.
+#[test]
+fn clip_brushes_stand_for_pipes_along_a_wall() {
+    let mut l = sealed();
+    for i in 0..6 {
+        let x = 100.0 + i as f64 * 20.0;
+        l.block(&format!("pipe {i}"), [x, 0.0, 0.0], [x + 10.0, 200.0, 10.0], "");
+    }
+    let mut ed = l.open();
+    let before = room_left(&solids(&ed), 512.0);
+    let r = clips(&mut ed);
+    assert_eq!((r.made, r.covered, r.changed), (1, 6, 0), "{r:?}");
+    assert_eq!(r.solid, (12, 7));
+    let after = room_left(&solids(&ed), 512.0);
+    // No side gives more than 4 units.
+    assert!(before.len() - after.len() <= 4 * 2 * (110 + 2 * 50 + 10), "{} {}", before.len(), after.len());
+    // Again there is nothing to do, and one undo takes it all back.
+    assert_eq!(clips(&mut ed).made, 0);
+    ed.undo();
+    assert_eq!(solids(&ed).len(), 12);
+}
+
+/// Two rows of posts with a way between them: the way stays as it is.
+#[test]
+fn clip_brushes_leave_the_ways_between() {
+    let mut l = sealed();
+    for i in 0..5 {
+        let z = 60.0 + i as f64 * 24.0;
+        l.block(&format!("a{i}"), [180.0, 0.0, z], [190.0, 160.0, z + 10.0], "");
+        l.block(&format!("b{i}"), [246.0, 0.0, z], [256.0, 160.0, z + 10.0], "");
+    }
+    let mut ed = l.open();
+    let r = clips(&mut ed);
+    assert_eq!((r.made, r.covered, r.changed), (2, 10, 0), "{r:?}");
+    let room = room_left(&solids(&ed), 512.0);
+    assert!((60..180).step_by(4).all(|z| room.contains(&(218, z))));
+}
+
+/// Steps are walked on, a pickup lies between the posts, a door is near, and a
+/// wall stops shots: none of that is clipped.
+#[test]
+fn clip_brushes_keep_off_steps_things_doors_and_walls() {
+    let mut l = sealed();
+    for i in 0..6 {
+        let x = 20.0 + i as f64 * 24.0;
+        l.block(&format!("step {i}"), [x, 0.0, 0.0], [x + 24.0, 12.0 * (i + 1) as f64, 80.0], "");
+    }
+    for (i, x) in [300.0, 340.0].into_iter().enumerate() {
+        l.block(&format!("post {i}"), [x, 0.0, 10.0], [x + 10.0, 120.0, 20.0], "");
+    }
+    l.thing("pickup", [325.0, 30.0, 15.0], "");
+    for (i, x) in [400.0, 412.0].into_iter().enumerate() {
+        l.block(&format!("frame {i}"), [x, 0.0, 400.0], [x + 8.0, 120.0, 408.0], "");
+    }
+    l.block("door", [398.0, 0.0, 396.0], [440.0, 120.0, 412.0], ", \"is_door\": true");
+    l.block("wall a", [60.0, 0.0, 300.0], [76.0, 256.0, 400.0], "");
+    l.block("wall b", [60.0, 0.0, 400.0], [76.0, 256.0, 500.0], "");
+    let mut ed = l.open();
+    let r = clips(&mut ed);
+    assert_eq!((r.made, r.covered), (0, 0), "{r:?}");
+    assert_eq!(r.text(), "Clipping: nothing to simplify.");
+}
+
+// -- an open map, and what is in a wall -----------------------------------------------
+
+/// A platform with nothing round it: all of it is inside, its underside goes.
+#[test]
+fn shape_of_a_platform_without_walls() {
+    let mut l = Level::new();
+    l.block("platform", [0.0, -100.0, 0.0], [600.0, 0.0, 600.0], "");
+    l.block("block", [200.0, 0.0, 200.0], [300.0, 200.0, 300.0], "");
+    l.thing("playerstart", [50.0, 40.0, 50.0], "");
+    let mut ed = l.open();
+    let plan = Arc::new(ed.caulk_job().work(&|_| {}));
+    for p in [[50.0, 50.0], [550.0, 550.0], [400.0, 100.0], [100.0, 590.0]] {
+        assert!(plan.picture.inside(DVec3::new(p[0], 0.0, p[1])), "{p:?}");
+    }
+    assert!(!plan.picture.inside(DVec3::new(-15.0, 0.0, 300.0)));
+    let r = ed.apply_caulk(&plan);
+    assert_eq!(r.seen, 0);
+    assert!(r.leak.is_some_and(|l| l.open));
+    assert!(!drawn(&ed, "platform").contains("down"));
+    assert_eq!(drawn(&ed, "block"), "south north west east top");
+}
+
+/// A lamp half in a wall does not make the void behind it inside.
+#[test]
+fn what_is_in_a_wall_is_nobody_outside() {
+    let mut l = sealed();
+    l.thing("light", [-T + 1.0, 100.0, 256.0], "");
+    l.thing("decal", [512.0 + T, 100.0, 256.0], "");
+    shape_is(&l, |x, z| within(x, z, [0.0, 0.0], [512.0, 512.0]));
+}
+
+/// The picture settles what is all out in the void, the rooms what has the
+/// inside over or under it.
+#[test]
+fn the_picture_and_the_rooms_decide_together() {
+    let mut l = sealed();
+    // Far out: nothing of the inside is over, under or before it.
+    l.block("rock", [900.0, 0.0, 900.0], [1000.0, 100.0, 1000.0], "");
+    // Under the room, where the picture has the inside: the cells say.
+    l.block("cellar", [200.0, -300.0, 200.0], [300.0, -200.0, 300.0], "");
+    let mut ed = l.open();
+    let plan = Arc::new(ed.caulk_job().work(&|_| {}));
+    let found = &plan.report;
+    assert!(found.by_picture >= 6 && found.by_cells >= 6, "{found:?}");
+    let r = ed.apply_caulk(&plan);
+    assert_eq!((drawn(&ed, "rock"), drawn(&ed, "cellar")), (String::new(), String::new()));
+    assert_eq!(r.applied() + r.put_back, found.by_picture + found.by_cells + found.unsure);
+}

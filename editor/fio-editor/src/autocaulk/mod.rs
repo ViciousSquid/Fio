@@ -49,6 +49,7 @@
 //! solid, whatever its faces have (`fio_app::shadow_maps::Caster`).
 
 pub mod ball;
+pub mod clip;
 pub mod cells;
 pub mod picture;
 pub mod sight;
@@ -558,6 +559,8 @@ struct Seed {
     /// The cells it is in, or, stood in a wall, those beside it.
     cells: Vec<u32>,
     places: Vec<DVec3>,
+    /// It is out in the void.
+    gone: bool,
 }
 
 /// (`opened` empty: none is.)
@@ -614,23 +617,37 @@ impl Editor {
 fn seeds(who: &[Who], space: &Space, ball: &Ball) -> Vec<Seed> {
     let solid = |p: DVec3| space.leaves[space.at(p) as usize].solid;
     let seed = |w: &Who| {
-        let mut places = vec![w.at];
+        const WAYS: [f64; 3] = [4.0, 16.0, 48.0];
+        let to = |k: usize, far: f64| {
+            let mut q = w.at;
+            q[k] += far;
+            q
+        };
+        // (The ball is not told close to a wall: what is open to where it gets
+        // is where it gets.)
+        let out = |k: usize, s: f64, from: f64| {
+            let clear = |far: f64| (0..=8).all(|i| !solid(to(k, s * (from + (far - from) * i as f64 / 8.0))));
+            let far = |f: &&f64| **f >= from && ball.reached(to(k, s * **f));
+            WAYS.iter().filter(far).any(|f| clear(*f))
+        };
+        let sides = || (0..3).flat_map(|k| [(k, 1.0), (k, -1.0)]);
+        let mut places = Vec::new();
         if solid(w.at) {
-            places = (0..3)
-                .flat_map(|k| [1.0, -1.0].map(|s| (k, s)))
-                .flat_map(|(k, s)| [4.0, 16.0, 48.0].map(|far| (k, s * far)))
-                .map(|(k, far)| {
-                    let mut q = w.at;
-                    q[k] += far;
-                    q
-                })
-                .filter(|q| !solid(*q))
-                .collect();
+            for (k, s) in sides() {
+                let free = WAYS.iter().filter(|f| !solid(to(k, s * **f)));
+                places.extend(free.map(|f| (to(k, s * f), out(k, s, *f))));
+            }
+        } else {
+            let on_a_wall = !w.must && sides().any(|(k, s)| solid(to(k, s * 4.0)));
+            let gone = ball.reached(w.at) || (on_a_wall && sides().any(|(k, s)| out(k, s, 0.0)));
+            places.push((w.at, gone));
         }
         // (Behind the wall a lamp or a decal is stuck to is the void.)
-        if places.iter().any(|p| !ball.reached(*p)) {
-            places.retain(|p| !ball.reached(*p));
+        if places.iter().any(|p| !p.1) {
+            places.retain(|p| !p.1);
         }
+        let gone = places.iter().all(|p| p.1);
+        let places: Vec<DVec3> = places.into_iter().map(|p| p.0).collect();
         let mut cells: Vec<u32> = places.iter().map(|p| space.at(*p)).collect();
         cells.sort_unstable();
         cells.dedup();
@@ -638,6 +655,7 @@ fn seeds(who: &[Who], space: &Space, ball: &Ball) -> Vec<Seed> {
             must: w.must,
             cells,
             places,
+            gone,
         }
     };
     who.iter().map(seed).collect()
@@ -763,6 +781,7 @@ fn rooms(space: &Space, sky: &[bool]) -> Vec<Seed> {
         if (0..3).all(|k| hi[k] - lo[k] >= ROOM[k]) {
             out.push(Seed {
                 must: false,
+                gone: false,
                 cells: vec![largest.1],
                 places: vec![cells::middle(space.corners(largest.1))],
             });
@@ -1326,7 +1345,7 @@ impl Job {
         let ball = Ball::roll(&solids, space.lo + DVec3::splat(cells::RIM), space.hi - DVec3::splat(cells::RIM));
         let mut sky = sky(&space, &ball);
         let mut void = space.void(&|l| is_open(&space.leaves[l as usize], &opened));
-        let out = |s: &Seed| s.places.iter().all(|p| ball.reached(*p));
+        let out = |s: &Seed| s.gone || s.places.iter().all(|p| ball.reached(*p));
 
         // Who the inside begins with.
         let mut seeds = seeds(who, &space, &ball);
@@ -1375,6 +1394,7 @@ impl Job {
             let first = bodies.len() + ground.len();
             let mut on_ground = Seed {
                 must: true,
+                gone: false,
                 cells: Vec::new(),
                 places: Vec::new(),
             };
@@ -1402,6 +1422,7 @@ impl Job {
         if !on_foot.is_empty() {
             seeds.push(Seed {
                 must: true,
+                gone: false,
                 cells: on_foot.iter().map(|p| space.at(*p)).collect(),
                 places: on_foot,
             });

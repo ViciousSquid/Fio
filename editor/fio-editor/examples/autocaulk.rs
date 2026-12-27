@@ -3,6 +3,8 @@
 //! (`fio-app --autocaulk in.json out.json` finds the textures with holes by
 //! itself.)
 //!
+//! `CLIP=1` adds collision clip brushes first, `CLIP=only` does nothing else.
+//!
 //! `PICTURE=shape.ppm` writes the shape it finds, `ONLY=1` stops there.
 
 use fio_editor::Editor;
@@ -17,6 +19,15 @@ fn main() {
     let mut ed = Editor::open(&from, fio_editor::default_registry(None), cx).expect("the map");
     ed.see_through_textures = args.collect();
     let start = std::time::Instant::now();
+    let clip = std::env::var("CLIP").unwrap_or_default();
+    if !clip.is_empty() {
+        let plan = std::sync::Arc::new(ed.clip_job().work(&|_| {}));
+        let r = ed.apply_clipping(&plan);
+        println!("{}\n{r:?} {:.2} s", r.text(), start.elapsed().as_secs_f64());
+        if clip == "only" {
+            return ed.save_as(&to).expect("saved");
+        }
+    }
     let job = ed.caulk_job();
     println!("gathered {:.2} s", start.elapsed().as_secs_f64());
     let plan = std::sync::Arc::new(job.work(&|t| {
