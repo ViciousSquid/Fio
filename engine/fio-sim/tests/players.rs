@@ -409,6 +409,16 @@ fn each_works_screens_by_their_own_aim_and_key() {
         run(&mut s, &mut w, 20);
         let moved = [0, 1, 2].map(|i| s.players[i].body.pos != from[i]);
         assert_eq!(moved, [true, !zoom, true]);
+        // Dead, they let go of it, and come back free.
+        s.players[1].vitals.dead = true;
+        run(&mut s, &mut w, 2);
+        assert!(s.players[1].gui.zoom.is_none());
+        let id = s.players[1].id;
+        assert!(s.respawn_player(&w, id, None));
+        run(&mut s, &mut w, 2);
+        let from = s.players[1].body.pos;
+        run(&mut s, &mut w, 20);
+        assert_ne!(s.players[1].body.pos, from);
     }
 }
 

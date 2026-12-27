@@ -1137,6 +1137,16 @@ pub fn light_offset(class: &ClassFacts, bits: u16, props: &Map) -> Option<[f64; 
 mod tests {
     use super::*;
 
+    /// The person on a Player Start has the colour of the side it is for.
+    #[test]
+    fn a_start_shows_its_team() {
+        let of = |team: &str| start_picture(&obj(&[(START_TEAM, Value::Str(team.into()))]));
+        assert_eq!(start_picture(&Map::new()), EDITOR_MODEL_PICTURE);
+        assert_eq!(of("any"), EDITOR_MODEL_PICTURE);
+        assert!(of("red").ends_with("_red.png"));
+        assert!(of("blue").ends_with("_blue.png"));
+    }
+
     fn obj(pairs: &[(&str, Value)]) -> Map {
         let mut m = Map::new();
         for (k, v) in pairs {
