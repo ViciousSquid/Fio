@@ -792,7 +792,7 @@ impl Scene {
             foot.at[k].clamp(stop[k] - room, stop[k] + room)
         };
         let (by, deck) = ([to(0) - foot.at[0], to(2) - foot.at[2]], stop[1] + half[1]);
-        let steps = (by[0].hypot(by[1]) / THIN).ceil().max(1.0);
+        let steps = (fio_math::det::hypot(by[0], by[1]) / THIN).ceil().max(1.0);
         let part = |s: &Solid| [0, 2].iter().all(|&k| s.lo[k] >= mover.lo[k] - THIN && s.hi[k] <= mover.hi[k] + THIN);
         (0..=steps as usize).all(|n| {
             let t = n as f64 / steps;

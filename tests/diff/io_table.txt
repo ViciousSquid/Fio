@@ -322,6 +322,8 @@ mover.toggleglow(): T.glow_off: unset -> true
 mover.togglevisibility(): T.hidden: unset -> true
 path_node.toggle(): T.disabled: unset -> true
 portal.disable(): T.OnDisabled()@0; P2.active: true -> false; T.active: true -> false
+portal.dooroflightoff(): T.glare: unset -> false
+portal.dooroflighton(): T.glare: unset -> true
 portal.enable(): T.OnEnabled()@0
 portal.hiderim(): T.show_rim: true -> false
 portal.lightthroughoff(): T.light_through: unset -> false

@@ -3,7 +3,7 @@
 //! faces of the map as Play draws them. It knows nothing of the cells the
 //! faces were chosen by (`cells`), so a mistake there is seen here.
 
-use fio_math::DVec3;
+use fio_math::{det, DVec3};
 
 use super::cells::Plane;
 
@@ -239,7 +239,7 @@ pub fn all_round(n: usize) -> Vec<DVec3> {
         .map(|i| {
             let y = 1.0 - (2 * i + 1) as f64 / n as f64;
             let (r, a) = ((1.0 - y * y).sqrt(), golden * i as f64);
-            DVec3::new(r * a.cos(), y, r * a.sin())
+            DVec3::new(r * det::cos(a), y, r * det::sin(a))
         })
         .collect()
 }

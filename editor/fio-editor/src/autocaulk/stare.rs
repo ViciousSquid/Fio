@@ -5,7 +5,7 @@
 //! looks from places picked beforehand need tens of thousands. What is found
 //! is looked at once more from that place, with the check's own looks.
 
-use fio_math::DVec3;
+use fio_math::{det, DVec3};
 
 use super::cells::Space;
 use super::sight::Sight;
@@ -25,7 +25,7 @@ impl Dice {
     pub fn way(&mut self) -> DVec3 {
         let (y, a) = (2.0 * self.next() - 1.0, std::f64::consts::TAU * self.next());
         let r = (1.0 - y * y).max(0.0).sqrt();
-        DVec3::new(r * a.cos(), y, r * a.sin())
+        DVec3::new(r * det::cos(a), y, r * det::sin(a))
     }
 }
 
