@@ -111,8 +111,8 @@ fn anywhere(pts: &[DVec3], dice: &mut Dice) -> DVec3 {
 }
 
 /// Up to `looks` looks from a face (`out` is its normal): toward the
-/// `places`, toward the `holes` (each with its width) the void is seen
-/// through, and anywhere. The first that meets somebody who sees a hidden
+/// `places`, toward the openings the void is seen through (`holes`: their
+/// corners), and anywhere. The first that meets somebody who sees a hidden
 /// face, from there; and how many looks it took. `solid`: every brush whole,
 /// `sight`: the map as it is drawn.
 #[allow(clippy::too_many_arguments)]
@@ -123,7 +123,7 @@ pub fn from_a_face(
     solid: &Sight,
     sight: &Sight,
     places: &[DVec3],
-    holes: &[(DVec3, f64)],
+    holes: &[&[DVec3]],
     looks: usize,
     dice: &mut Dice,
 ) -> (Option<(DVec3, DVec3)>, usize) {
@@ -132,8 +132,8 @@ pub fn from_a_face(
         let one = |list: usize, dice: &mut Dice| (dice.next() * list as f64) as usize;
         let to = match n % 4 {
             0 | 1 if !holes.is_empty() => {
-                let (at, wide) = holes[one(holes.len(), dice)];
-                at + dice.way() * (wide * 0.6 * dice.next())
+                let hole = one(holes.len(), dice);
+                anywhere(holes[hole], dice)
             }
             0..=2 if !places.is_empty() => places[one(places.len(), dice)],
             _ => from + dice.way(),
@@ -158,4 +158,27 @@ pub fn from_a_face(
         }
     }
     (None, looks)
+}
+
+/// Those of the openings (each its corners) there is a straight way to from
+/// a face: whoever sees it from inside looks through one of them.
+pub fn openings_from<'a>(
+    pts: &[DVec3],
+    out: DVec3,
+    openings: &'a [Vec<DVec3>],
+    solid: &Sight,
+    looks: usize,
+    dice: &mut Dice,
+) -> Vec<&'a [DVec3]> {
+    let d = pts[0].dot(out);
+    let mut to = |gap: &&Vec<DVec3>| {
+        gap.iter().any(|p| p.dot(out) > d + 0.05)
+            && (0..looks).any(|_| {
+                let (from, to) = (anywhere(pts, dice) + out * 0.02, anywhere(gap, dice));
+                let far = from.distance(to);
+                let dir = (to - from) / far.max(1e-9);
+                dir.dot(out) > 1e-4 && solid.far(from, dir) >= far - 0.02
+            })
+    };
+    openings.iter().filter(|g| to(g)).map(|g| g.as_slice()).collect()
 }

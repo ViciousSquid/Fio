@@ -1041,6 +1041,21 @@ impl Space {
         whose
     }
 
+    /// The corners of the openings from the cells `from` holds to others that
+    /// air is in.
+    pub fn openings(&self, from: &dyn Fn(usize) -> bool) -> Vec<Vec<DVec3>> {
+        let mut out = Vec::new();
+        for l in (0..self.leaves.len()).filter(|l| from(*l)) {
+            for k in self.first[l]..self.first[l + 1] {
+                let to = self.links[k as usize].to as usize;
+                if !from(to) && !self.leaves[to].solid {
+                    out.push(self.opening(k).to_vec());
+                }
+            }
+        }
+        out
+    }
+
     /// Gives the void what opens much more to it than to the inside: a niche
     /// in the outer walls that the inside got to first, by a gap. Nothing of
     /// `from` is given.
