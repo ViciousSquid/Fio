@@ -111,6 +111,12 @@ impl ClipReport {
     }
 }
 
+impl ClipPlan {
+    pub fn fits(&self, ed: &Editor) -> bool {
+        self.revision == ed.revision
+    }
+}
+
 /// What [`ClipJob::work`] found, and [`Editor::apply_clipping`] does.
 pub struct ClipPlan {
     pub boxes: Vec<ClipBox>,
@@ -145,6 +151,14 @@ impl ClipBox {
             hi: self.at + r,
             stops: true,
         }
+    }
+
+    pub fn corners(&self) -> [DVec3; 8] {
+        let on = self.lies.unwrap_or(STRAIGHT);
+        [0, 1, 2, 3, 4, 5, 6, 7].map(|i| {
+            let way = |k: usize| if i >> k & 1 == 1 { self.half[k] } else { -self.half[k] };
+            (0..3).fold(self.at, |a, k| a + on[k] * way(k))
+        })
     }
 
     fn volume(&self) -> f64 {

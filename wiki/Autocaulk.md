@@ -17,6 +17,13 @@ Example: a room is made of six slabs, with 36 faces. A player in it sees six of 
 
 All of it is one undo step. **Undo** in the window and Ctrl+Z take it back.
 
+## The two ticks
+
+- **Give nodraw faces of the inside a texture back** (on). A face that has nodraw already but looks at the inside gets the texture most of its brush has. Example: a floor somebody hid by mistake. A brush with nodraw all over stays as it is, and so does a face that looks out into the void.
+- **Add collision clip brushes** (off). Small brushes that stand close together get one plain clip brush over them and no longer have a collision of their own. Example: five pipes along a wall become one box to walk into. The clip brushes are drawn in blue over the shape, one by one, before you apply anything.
+
+With clip brushes, players and monsters are stopped as before. Fio walks through the whole map again and says how many places it checked and how many changed. A clip brush that would shut a way is not made. Shots go through clip brushes, so walls and big blocks keep their own collision. Curved patches and models are left alone. The clip brushes are an undo step of their own; **Undo** in the window takes back both.
+
 ## How it tells inside from outside
 
 Autocaulk does not learn by itself from the maps you run it on. It follows fixed rules, and each rule was added because a map came out wrong without it. Each has a small test map in Fio's own tests, which are run again whenever Autocaulk is changed.
@@ -30,7 +37,13 @@ Autocaulk does not learn by itself from the maps you run it on. It follows fixed
 - **What is seen through a gap stays drawn.**
 - **A yard without a roof is inside.** There a face to the void goes only if all of the inside is behind it.
 
+- **The picture helps to decide.** A face with no green over it, under it or before it is hidden by the picture alone. Where the picture and the rooms disagree, Fio looks from more places, and the window says how many faces that was.
+
 Where Fio is not sure, a face stays as it is.
+
+## Maps without walls
+
+Example: a platform in the middle of nothing. All over the platform is inside, the rest is outside. Its top and everything standing on it stay drawn. Its underside may be hidden, because nobody on the platform can see it. Somebody who falls off could.
 
 ## Light and shadows
 
@@ -40,6 +53,8 @@ If you turn on the console option `radiosity`, a nodraw face reflects no light. 
 
 ## Good to know
 
-- Faces with a tool texture (nodraw, clip, caulk and the others) are left as they are. If one of them can be seen, the window says how many there are and where one is.
+- Faces with another tool texture (clip, trigger and so on) are left as they are.
+- Run it twice and the second run finds nothing more to do.
+- In a very large map with thin slits in its walls, a hidden face may be in view along a line so thin that Fio does not find it. Close such slits if you can.
 - Run it when the map is finished. If you move a wall afterwards, a hidden face may come into view: in the editor it shows the nodraw picture, in Play it is missing. Give it a texture again.
-- Without the window: `fio-app --autocaulk in.json out.json` does the same to a map file and prints what it did. It also tells you whether the map is closed, and where a gap is.
+- Without the window: `fio-app --autocaulk in.json out.json` does the same to a map file and prints what it did. Add `--clip` for the clip brushes. It also tells you whether the map is closed, and where a gap is.

@@ -1,13 +1,16 @@
 //! Tools > Autocaulk: "Analyse map" draws the shape of the map as it is
 //! found, the inside green and all else orange; then there is what can be
-//! hidden, and only then the button that does it. The finding and the check
-//! run on a thread of their own (`fio_editor::autocaulk`).
+//! hidden, and only then the button that does it. If asked for, collision
+//! clip brushes are found too, and drawn over the shape one by one. The
+//! finding and the check run on a thread of their own
+//! (`fio_editor::autocaulk`).
 
 use crate::qt::{self, ShowDialog};
 use crate::windows_ui::{button, note};
 use crate::App;
 use egui::{pos2, vec2, Color32, Rect, RichText, Sense, Ui, Vec2};
 use fio_app::textures::Textures;
+use fio_editor::autocaulk::clip::{ClipPlan, ClipReport};
 use fio_editor::autocaulk::picture::{self, Picture};
 use fio_editor::autocaulk::{number, Checked, Job, Plan, Report, Told};
 use fio_editor::{Command, Editor};
@@ -17,6 +20,7 @@ use std::sync::Arc;
 
 const INSIDE: Color32 = Color32::from_rgb(0x3f, 0xa3, 0x4d);
 const OUTSIDE: Color32 = Color32::from_rgb(0xa8, 0x5a, 0x10);
+const CLIP: Color32 = Color32::from_rgb(0x5a, 0x9b, 0xe0);
 /// Round the inside, so many pixels of the screen wide, and round it all.
 const LINE: Color32 = Color32::BLACK;
 const THICK: f32 = 2.0;
@@ -26,14 +30,17 @@ const WIDE: Vec2 = vec2(384.0, 276.0);
 const HIGH: Vec2 = vec2(252.0, 360.0);
 /// What is said is so wide beside the picture, and so high under it.
 const BESIDE: f32 = 300.0;
-const UNDER: f32 = 192.0;
+const UNDER: f32 = 216.0;
 /// All of the picture grows in about so many seconds: the order the places
 /// are found in is to be seen.
 const SECONDS: f64 = 3.0;
+/// And all clip brushes appear in so many.
+const CLIPS: f64 = 1.5;
 
 pub(crate) enum News {
     Told(Told),
     Found(Box<Plan>),
+    Clips(Box<ClipPlan>),
     /// So much of the check is done.
     Looked(f32),
     Checked(Box<Checked>),
@@ -47,6 +54,14 @@ enum Stage {
     Checking(Arc<Plan>, f32),
     /// Done; the map's revision then.
     Over(Box<Report>, u64),
+}
+
+/// What is asked for.
+#[derive(Clone, Copy)]
+struct Ticks {
+    /// Faces of the inside that have nodraw get a texture.
+    give_back: bool,
+    clip: bool,
 }
 
 struct Win {
@@ -67,6 +82,13 @@ struct Win {
     /// Only the selected brushes are to be done.
     selection: bool,
     faces: usize,
+    ticks: Ticks,
+    /// The clip brushes, how many of them are drawn, and what was made.
+    clips: Option<Arc<ClipPlan>>,
+    clips_shown: f64,
+    clipped: Option<ClipReport>,
+    /// The undo step the map was at before anything was applied.
+    before: u64,
 }
 
 #[derive(Default)]
@@ -96,11 +118,11 @@ fn see_through(ed: &Editor, textures: &mut Textures) -> std::collections::HashSe
 }
 
 impl App {
-    fn caulk_job(&mut self) -> Job {
+    fn caulk_job(&mut self, give_back: bool) -> Job {
         let root = self.root.clone();
         let textures = self.scene.textures.get_or_insert_with(|| Textures::new(&root));
         self.ed.see_through_textures = see_through(&self.ed, textures);
-        self.ed.caulk_job()
+        self.ed.caulk_job_with(give_back)
     }
 
     pub(crate) fn open_autocaulk(&mut self) {
@@ -108,8 +130,10 @@ impl App {
         if self.playing() {
             return;
         }
+        let was = self.autocaulk.0.as_ref().map(|w| w.ticks);
+        let ticks = was.unwrap_or(Ticks { give_back: true, clip: false });
         self.close_autocaulk();
-        let job = self.caulk_job();
+        let job = self.caulk_job(true);
         self.autocaulk.0 = Some(Win {
             stage: Stage::Start,
             news: None,
@@ -123,18 +147,28 @@ impl App {
             brushes: job.brushes(),
             selection: job.selection(),
             faces: 0,
+            ticks,
+            clips: None,
+            clips_shown: 0.0,
+            clipped: None,
+            before: 0,
         });
         self.request_redraw();
     }
 
     fn analyse(&mut self) {
         self.open_autocaulk();
-        let job = self.caulk_job();
+        let Some(ticks) = self.autocaulk.0.as_ref().map(|w| w.ticks) else { return };
+        let job = self.caulk_job(ticks.give_back);
+        let clips = (ticks.clip && !job.selection()).then(|| self.ed.clip_job());
         let Some(w) = self.autocaulk.0.as_mut() else { return };
         let (tx, news) = std::sync::mpsc::channel();
         let ctx = self.egui_ctx.clone();
         std::thread::spawn(move || {
             let tell = teller(&tx, &ctx);
+            if let Some(c) = clips {
+                tell(News::Clips(Box::new(fio_par::background(|| c.work(&|_| {})))));
+            }
             let plan = fio_par::background(|| job.work(&|t| tell(News::Told(t))));
             tell(News::Found(Box::new(plan)));
         });
@@ -171,9 +205,12 @@ impl App {
         let checked = w.hear(ctx.input(|i| i.stable_dt) as f64);
         if let Some(c) = checked {
             let report = self.end_autocaulk(*c);
+            if let Some(c) = &w.clipped {
+                self.log("Info", c.text());
+            }
             w.stage = Stage::Over(Box::new(report), self.ed.revision);
         }
-        if matches!(w.stage, Stage::Finding | Stage::Checking(..)) {
+        if matches!(w.stage, Stage::Finding | Stage::Checking(..)) || w.clips_to_come() {
             ctx.request_repaint();
         }
         let fits = match &w.stage {
@@ -224,7 +261,13 @@ impl App {
             Some(Want::Apply) => self.apply_autocaulk(),
             Some(Want::Analyse) => self.analyse(),
             Some(Want::Undo) => {
-                self.edit(Command::Undo);
+                // (The clip brushes are a step of their own.)
+                let before = self.autocaulk.0.as_ref().map_or(0, |w| w.before);
+                for _ in 0..2 {
+                    if self.ed.undo_serial() != before {
+                        self.edit(Command::Undo);
+                    }
+                }
                 self.close_autocaulk();
             }
             Some(Want::Close) => self.close_autocaulk(),
@@ -241,6 +284,10 @@ impl App {
             return;
         }
         let plan = plan.clone();
+        w.before = self.ed.undo_serial();
+        if let Some(c) = w.clips.as_ref().filter(|c| c.fits(&self.ed)) {
+            w.clipped = Some(self.ed.apply_clipping(c));
+        }
         let check = self.ed.give_caulk(&plan);
         let (tx, news) = std::sync::mpsc::channel();
         let ctx = self.egui_ctx.clone();
@@ -295,6 +342,7 @@ impl Win {
             match n {
                 News::Told(t) => self.todo.push_back(t),
                 News::Found(p) => self.plan = Some(p),
+                News::Clips(p) => self.clips = Some(Arc::from(p)),
                 News::Looked(part) => {
                     if let Stage::Checking(_, now) = &mut self.stage {
                         *now = now.max(part);
@@ -302,6 +350,10 @@ impl Win {
                 }
                 News::Checked(c) => return Some(c),
             }
+        }
+        if matches!(self.stage, Stage::Found(_)) {
+            let all = self.clips.as_ref().map_or(0, |c| c.boxes.len()) as f64;
+            self.clips_shown = (self.clips_shown + dt.clamp(0.0, 0.1) * all / CLIPS).min(all);
         }
         // As many pixels as are due by now. The brushes are known at once and
         // the space between them only a while later: they are drawn slower and
@@ -346,6 +398,32 @@ impl Win {
         None
     }
 
+    fn clips_to_come(&self) -> bool {
+        let all = self.clips.as_ref().map_or(0, |c| c.boxes.len()) as f64;
+        matches!(self.stage, Stage::Found(_)) && self.clips_shown < all
+    }
+
+    /// The clip brushes that are to be seen by now, over the picture at `r`.
+    fn draw_clips(&self, ui: &Ui, r: Rect, dots: f32) {
+        let Some(c) = &self.clips else { return };
+        let line = egui::Stroke::new(1.0 / dots, LINE);
+        for b in c.boxes.iter().take(self.clips_shown.ceil() as usize) {
+            let at = |p: &fio_math::DVec3| {
+                let (x, y) = self.picture.part(p);
+                (x * r.width() as f64, y * r.height() as f64)
+            };
+            let hull = fio_geometry::convex::convex_hull_2d(&b.corners().iter().map(at).collect::<Vec<_>>());
+            let mut pts: Vec<_> = hull.iter().map(|(x, y)| r.min + vec2(*x as f32, *y as f32)).collect();
+            // (One seen from its thin side is still to be seen.)
+            let on = Rect::from_points(&pts);
+            if on.width() < 3.0 || on.height() < 3.0 {
+                let on = Rect::from_center_size(on.center(), on.size().max(vec2(3.0, 3.0)));
+                pts = vec![on.left_top(), on.right_top(), on.right_bottom(), on.left_bottom()];
+            }
+            ui.painter().add(egui::Shape::convex_polygon(pts, CLIP, line));
+        }
+    }
+
     /// How large the picture is shown: as wide to high as the map is.
     fn size(&self) -> Vec2 {
         let of = vec2(self.picture.w.max(1) as f32, self.picture.h.max(1) as f32);
@@ -383,6 +461,7 @@ impl Win {
         if let Some(t) = &self.shown {
             ui.painter().image(t.id(), r, uv, Color32::WHITE);
         }
+        self.draw_clips(ui, r, dots);
         let frame = egui::Stroke::new(THICK / dots, LINE);
         ui.painter().rect_stroke(r, 0.0, frame, egui::StrokeKind::Inside);
         if matches!(self.stage, Stage::Start) {
@@ -406,7 +485,20 @@ impl Win {
                     false => "Nothing is changed before you have seen what it found.",
                 };
                 note(ui, what);
-                ui.add_space(10.0);
+                ui.add_space(6.0);
+                ui.checkbox(&mut self.ticks.give_back, "Give nodraw faces of the inside a texture back").on_hover_text(
+                    "A face that has nodraw already but looks at the inside gets the texture most of its brush has, \
+                     for example a floor that was hidden by mistake. Brushes with nodraw all over stay as they are.",
+                );
+                let tip = "Groups of small brushes that stand close together get one plain clip brush over them, for \
+                           example five pipes along a wall, and no longer have a collision of their own. Players and \
+                           monsters are stopped as before and no way gets shut. Shots go through a clip brush, so \
+                           walls and big blocks keep their collision. It is an undo step of its own.";
+                let tip = if self.selection { "Only for the whole map: select nothing first" } else { tip };
+                ui.add_enabled(!self.selection, egui::Checkbox::new(&mut self.ticks.clip, "Add collision clip brushes"))
+                    .on_hover_text(tip)
+                    .on_disabled_hover_text(tip);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if button(ui, "Analyse map", true)
                         .on_hover_text(
@@ -424,6 +516,9 @@ impl Win {
             }
             Stage::Finding => {
                 let now = match self.faces {
+                    0 if self.ticks.clip && !self.selection && self.clips.is_none() => {
+                        "Finding small brushes a clip brush can stand for".to_string()
+                    }
                     0 => format!("Finding inside and outside between {}", count(self.brushes, "brush", "brushes")),
                     n => format!("Looking which of {} can be seen", count(n, "face", "faces")),
                 };
@@ -437,9 +532,21 @@ impl Win {
             Stage::Found(plan) => {
                 let r = &plan.report;
                 findings(ui, r);
+                let clips = self.clips.as_ref().map_or(0, |c| c.boxes.len());
+                if let Some(c) = &self.clips {
+                    clipping(ui, &c.report, false);
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let n = r.applied();
+                    let hide = format!("Apply nodraw ({})", count(n, "face", "faces"));
+                    let apply = match (n, r.given_back, clips) {
+                        (0, 0, 0) => None,
+                        (0, 0, c) => Some(format!("Add {}", count(c, "clip brush", "clip brushes"))),
+                        (0, b, 0) => Some(format!("Give {} a texture back", count(b, "face", "faces"))),
+                        (_, _, 0) => Some(hide),
+                        _ => Some("Apply nodraw and clip brushes".to_string()),
+                    };
                     if !fits {
                         if button(ui, "Analyse again", true)
                             .on_hover_text("The map was changed since, for example a wall was moved")
@@ -447,8 +554,8 @@ impl Win {
                         {
                             want = Some(Want::Analyse);
                         }
-                    } else if n > 0
-                        && button(ui, &format!("Apply nodraw ({})", count(n, "face", "faces")), true)
+                    } else if apply.is_some()
+                        && button(ui, apply.as_deref().unwrap_or_default(), true)
                             .on_hover_text(
                                 "These faces are no longer drawn, for example the back of a wall that looks out \
                                  into the void. Shadows stay as they are. Then Fio looks for them from all over the \
@@ -458,7 +565,7 @@ impl Win {
                     {
                         want = Some(Want::Apply);
                     }
-                    if button(ui, if n > 0 { "Cancel" } else { "Close" }, false).clicked() {
+                    if button(ui, if apply.is_some() { "Cancel" } else { "Close" }, false).clicked() {
                         want = Some(Want::Close);
                     }
                 });
@@ -476,15 +583,18 @@ impl Win {
             }
             Stage::Over(r, _) => {
                 over(ui, r);
+                if let Some(c) = &self.clipped {
+                    clipping(ui, c, true);
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if button(ui, "Close", true).clicked() {
                         want = Some(Want::Close);
                     }
                     if fits
-                        && r.applied() > 0
+                        && (r.applied() + r.given_back > 0 || self.clipped.as_ref().is_some_and(|c| c.made > 0))
                         && button(ui, "Undo", false)
-                            .on_hover_text("Every face as it was before, as Ctrl+Z does")
+                            .on_hover_text("Every face and brush as it was before, for example if a wall looks wrong now")
                             .clicked()
                     {
                         want = Some(Want::Undo);
@@ -549,8 +659,16 @@ fn findings(ui: &mut Ui, r: &Report) {
         qt::p().dim,
         &format!("{} nodraw or caulk already", look(r.already, "face has", "faces have")),
     );
+    if r.given_back > 0 {
+        let text = look(r.given_back, "nodraw face of the inside gets", "nodraw faces of the inside get");
+        line(ui, r.given_back, qt::p().text, &format!("{text} a texture back"));
+    }
     if r.selection {
         note(ui, "Only of the selected brushes.");
+    }
+    if r.unsure > 0 {
+        let n = count(r.unsure, "face", "faces");
+        note(ui, &format!("The picture and the rooms disagree about {n}. Applying settles it by looking."));
     }
     let text = match &r.leak {
         _ if r.no_room => "There is nobody in the map and no room, so faces to the void are left alone.",
@@ -568,6 +686,9 @@ fn over(ui: &mut Ui, r: &Report) {
     line(ui, r.applied(), INSIDE, if r.applied() == 1 { one } else { many });
     if r.put_back > 0 {
         line(ui, r.put_back, qt::p().text, "could be seen, and got their texture back");
+    }
+    if r.given_back > 0 {
+        line(ui, r.given_back, qt::p().text, "with nodraw before got a texture back");
     }
     ui.add_space(4.0);
     let from = count(r.places, "place", "places");
@@ -589,7 +710,7 @@ fn over(ui: &mut Ui, r: &Report) {
         note(
             ui,
             &format!(
-                "{} had nodraw or caulk before and can be seen, one at {:.0}, {:.0}, {:.0} on {name}. Autocaulk left them as they were.",
+                "{} had nodraw or caulk before and can be seen from inside, one at {:.0}, {:.0}, {:.0} on {name}. They look out into the void, or their brush has no texture, so they were left as they were.",
                 count(r.bare, "face", "faces"),
                 at.x,
                 at.y,
@@ -603,7 +724,35 @@ fn over(ui: &mut Ui, r: &Report) {
     );
 }
 
-/// `--autocaulk IN.json OUT.json`: no window; what was done, a line each.
+/// What the clip brushes stand for.
+fn clipping(ui: &mut Ui, r: &ClipReport, done: bool) {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let (at, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+        ui.painter().rect(at, 0.0, CLIP, egui::Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+        ui.label(RichText::new("Clipping").strong());
+    });
+    if r.made == 0 {
+        note(ui, "Nothing to simplify: no small brushes stand close enough together.");
+        return;
+    }
+    let one = if done { "clip brush stands for" } else { "clip brush would stand for" };
+    let many = if done { "clip brushes stand for" } else { "clip brushes would stand for" };
+    let what = format!("{} {}", if r.made == 1 { one } else { many }, count(r.covered, "small brush", "small brushes"));
+    line(ui, r.made, qt::p().text, &what);
+    let text = format!(
+        "Solid brushes: {} before, {} {}. Ways checked: {}, changed: {}.",
+        number(r.solid.0),
+        number(r.solid.1),
+        if done { "now" } else { "then" },
+        number(r.ways),
+        number(r.changed)
+    );
+    note(ui, &text);
+}
+
+/// `--autocaulk IN.json OUT.json`, with `--clip` collision clip brushes too:
+/// no window; what was done, a line each.
 pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
     let i = args.iter().position(|a| a == "--autocaulk")?;
     let (Some(from), Some(to)) = (args.get(i + 1), args.get(i + 2)) else {
@@ -619,6 +768,10 @@ pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
         )
         .map_err(|e| format!("{from}: {e}"))?;
         ed.see_through_textures = see_through(&ed, &mut Textures::new(&root));
+        let clip = args.iter().any(|a| a == "--clip").then(|| {
+            let plan = Arc::new(ed.clip_job().work(&|_| {}));
+            ed.apply_clipping(&plan)
+        });
         let r = ed.autocaulk();
         ed.save_as(std::path::Path::new(to)).map_err(|e| format!("{to}: {e}"))?;
         let mut lines = vec![
@@ -631,6 +784,7 @@ pub(crate) fn headless(args: &[String]) -> Option<Result<Vec<String>, String>> {
                 r.triangles.1
             ),
         ];
+        lines.extend(clip.map(|c| c.text()));
         lines.push(format!("{to} written, {:.1} s", begun.elapsed().as_secs_f64()));
         Ok(lines)
     };

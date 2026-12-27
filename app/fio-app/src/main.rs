@@ -43,7 +43,8 @@
 //! Flags that answer and end, with no window: `--roll "2d6+3 10"` (dice, and
 //! a target if there is one), `--odds "2d6+3 10"`, `--random "1 100"`, with
 //! `--seed N` and `--times N`; `--autocaulk IN.json OUT.json` (Tools >
-//! Autocaulk on a map: what it did, and the map saved with it).
+//! Autocaulk on a map: what it did, and the map saved with it; `--clip`
+//! adds collision clip brushes).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).

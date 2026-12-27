@@ -63,10 +63,50 @@ top of `autocaulk/mod.rs`; each has a map in `tests/autocaulk.rs`.
    hide are not. They keep their faces.
 5. `sight` checks it with rays, apart from the cells: from places all over the
    inside, at every height, at each face that went and through every gap. A
-   face that is seen gets its texture back. It looks again from new places
-   until a whole round finds nothing (12 rounds at most).
+   face that is seen gets its texture back. `stare` looks the other way, from
+   each face through the openings it has a straight way to, and asks whether
+   somebody can be at the end. It goes on until two whole rounds find nothing.
 
-`picture` is the shape in the window: a column is inside when any of it is.
+`picture` is the shape in the window: a column is inside when any of it is. It
+takes part in deciding. A face with nothing of the inside over, under or
+before it goes by the picture alone; the cells settle the rest; what the two
+disagree about goes for now and is looked at from more places.
+
+A map without walls (DevTest is one) is open to the sky: all over its floor is
+inside, and a face to the void goes only if all of the inside is behind it. So
+the underside of a platform may go, and somebody who falls off it could see
+that.
+
+A face that has nodraw or caulk already is judged by the same rules. One that
+looks at the inside gets the texture most of its brush has
+(`Editor::caulk_job_with`; a tick in the window). One that looks into the void
+but is seen through an opening, and a brush with nodraw all over, stay as they
+are and are only counted. Because old and new nodraw go by the same rules, a
+second run changes nothing.
+
+Tests: `tests/autocaulk.rs` has a map for each rule. `tests/autocaulk_made_maps.rs`
+makes maps with the procedural generator and compares the result with an answer
+key of its own that shares no code with Autocaulk; `FROM=5000 MANY=500 cargo
+test --release -p fio-editor --test autocaulk_made_maps five_hundred --
+--ignored --nocapture` runs many. What the check cannot promise is a line of
+sight through a very thin slit in a large map: it is found by trying, not
+proven.
+
+#### Collision clip brushes
+
+An optional step (`autocaulk/clip.rs`, `Editor::clip_job`, off by default).
+Small brushes that stand close together get one plain clip brush over them, and
+`no_collision`. It is an undo step of its own.
+
+- Shots pass a clip brush, so only small brushes lose their collision: a lump
+  no larger than a block of 64 units, or something long and thin.
+- A clip brush takes at most 4 units of the room of a player's body, and at
+  most 12 of a small flyer's, and only where twice as much is to spare.
+- None is made over what a player stands on, or near a pickup, start, door,
+  mover, trigger or water.
+- At the end every place a player walks, jumps or falls to is walked to again.
+  A clip brush near one that is lost or new is dropped.
+- Not covered: curved patches, models, ramps over stairs. Lifts are not ridden.
 
 All of it is one undo step, and the same map gives the same result.
 
@@ -76,7 +116,8 @@ of its whole solid whatever its faces have. The one thing that reads nodraw is
 the bounced light of the console option `radiosity` (off by default): a nodraw
 face reflects none.
 
-`fio-app --autocaulk in.json out.json` does it without a window.
+`fio-app --autocaulk in.json out.json` does it without a window; `--clip` adds
+the clip brushes.
 
 ### A clip brush and a nodraw brush
 

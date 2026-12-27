@@ -73,6 +73,12 @@ impl Picture {
         self.down == 1
     }
 
+    /// Where a place of the map is in the picture: 0 to 1 across and down.
+    pub fn part(&self, p: &DVec3) -> (f64, f64) {
+        let (x, y) = self.flat(p);
+        (x / self.w.max(1) as f64, y / self.h.max(1) as f64)
+    }
+
     fn flat(&self, p: &DVec3) -> (f64, f64) {
         let y = if self.down == 1 { -p.y } else { p[self.down] };
         ((p[self.across] - self.lo[0]) / self.step, (y - self.lo[1]) / self.step)
