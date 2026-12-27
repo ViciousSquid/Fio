@@ -205,6 +205,34 @@ impl Truth {
         }
     }
 
+    /// How many pixels of a picture 3840 wide, 90 degrees across, that side of
+    /// a box fills at the most, from `eye` and places round about it.
+    fn pixels(&self, (lo, hi): (V, V), k: usize, high: bool, eye: V, dice: &mut Dice) -> f64 {
+        const LOOKS: usize = 20_000;
+        let plane = if high { hi[k] + 0.01 } else { lo[k] - 0.01 };
+        let area: f64 = (0..3).filter(|a| *a != k).map(|a| hi[a] - lo[a]).product();
+        let mut most = 0.0f64;
+        for n in 0..100 {
+            let r = if n == 0 { 0.0 } else { 32.0 };
+            let e = eye.map(|v| v + r * (2.0 * dice.next() - 1.0));
+            if !self.clear(eye, e) {
+                continue;
+            }
+            let mut all = 0.0;
+            for _ in 0..LOOKS {
+                let mut to = [0, 1, 2].map(|a| lo[a] + (hi[a] - lo[a]) * dice.next());
+                to[k] = plane;
+                let far = (0..3).map(|a| (to[a] - e[a]).powi(2)).sum::<f64>().sqrt();
+                let toward = (e[k] - plane) * if high { 1.0 } else { -1.0 } / far;
+                if toward > 0.0 && self.clear(e, to) {
+                    all += toward / (far * far);
+                }
+            }
+            most = most.max(all / LOOKS as f64 * area);
+        }
+        most / (2.0f64 / 3840.0).powi(2)
+    }
+
     /// Whether one of `looks` looks, from anywhere a player can be to
     /// anywhere on this side of a box, meets it; from where. Not where
     /// another side is `drawn_over` it, in the same plane: that one is seen.
@@ -441,7 +469,12 @@ fn measure(seed: i64, score: &mut Score) -> Report {
         score.outside_hidden += (kind == 1 && !drawn) as usize;
         let what = || format!("seed {seed}: {name} {:?} from {from:?}", boxes[i / 6]);
         match (kind, drawn) {
-            (2, false) => score.wrongly_hidden.push(what()),
+            (2, false) => {
+                let (_, k, high) = SIDES[i % 6];
+                let px = truth.pixels(boxes[i / 6], k, high, from.unwrap(), &mut Dice(i as u64));
+                println!("  {} fills {px:.3} pixels at the most", what());
+                score.wrongly_hidden.push(what())
+            }
             (0, true) => score.wrongly_left.push(what()),
             _ => {}
         }
