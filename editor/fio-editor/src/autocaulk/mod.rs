@@ -713,6 +713,9 @@ const EACH: [usize; 2] = [2_000, 12_000];
 /// And through each opening it has a way to, so many; no more than these.
 const THROUGH: usize = 200;
 const MOST: usize = 24_000;
+/// A map with more faces than this has more slits to look through: that many
+/// times the looks.
+const LARGE: (usize, usize) = (12_000, 4);
 /// What is so near a face that was seen is likely to be seen as well.
 const NEAR: f64 = 400.0;
 
@@ -1665,6 +1668,8 @@ impl Check {
         let all: Vec<&[DVec3]> = plan.gaps.iter().map(Vec::as_slice).collect();
         // Until two whole rounds of new looks, from new places, find nothing.
         let mut quiet = 0;
+        let faces: usize = items.iter().map(|i| i.faces.len()).sum();
+        let times = if faces > LARGE.0 { LARGE.1 } else { 1 };
         for round in 0..=ROUNDS {
             // (A face that comes back only hides more, or bares what is
             // behind it to a look that ended there.)
@@ -1703,7 +1708,7 @@ impl Check {
             }
             part(1.0 - 0.7 * 0.7f64.powi(round as i32));
             let left: Vec<(usize, usize)> = wanted.iter().copied().collect();
-            let each = (LOOKS / left.len().max(1)).clamp(EACH[0], EACH[1]);
+            let each = times * (LOOKS / left.len().max(1)).clamp(EACH[0], EACH[1]);
             let near = std::mem::take(&mut lately);
             let done = std::sync::atomic::AtomicUsize::new(0);
             let found = fio_par::map(&left, 4, |&(i, f)| {
@@ -1719,7 +1724,7 @@ impl Check {
                 let (to, each) = match ways.get(&(i, f)) {
                     Some(w) if !w.is_empty() => {
                         let most = if round == 0 { MOST } else { MOST / 8 };
-                        (w.as_slice(), each.max((w.len() * THROUGH).min(most)))
+                        (w.as_slice(), each.max(times * (w.len() * THROUGH).min(most)))
                     }
                     _ => (all.as_slice(), each),
                 };
