@@ -638,6 +638,13 @@ the monster's own properties say otherwise (`limited_ammo`, `ammo`,
   of 11 over a cone of 5.6 degrees, turned from shot to shot (`WeaponSpec.as_one`:
   those that hit the same one are one blow, one `OnDamaged`, one wound). A
   monster's loses with distance instead, down to a fifth at 1024 units.
+* **A Prop's `hide_back_faces`** (owner): its triangles are drawn one-sided
+  (`ModelRecipe::one_sided`), unless its scale turns it inside out. What
+  shadows it throws is the same.
+* **The preset Menu Stand** (owner): a Prop of the Player Start's own stand,
+  with `texture` as the picture in it: a model's material named `picture` takes
+  the Prop's texture, the others keep theirs. A Player Start of a `team` has
+  its figure in that colour (`start_picture`).
 * **A pickup taken shrinks into its taker** (`Pickups::taken_in`, 0.28 s, only
   to be seen): weapons, ammunition, health, and whatever has a `coin`.
 * `OnCollected` has the monster as its activator, and the player who took it when it was a player (in Python the pickup itself, so

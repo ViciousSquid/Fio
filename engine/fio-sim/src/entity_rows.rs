@@ -1153,6 +1153,31 @@ mod tests {
         assert!(of("blue").ends_with("_blue.png"));
     }
 
+    /// Only where it is asked for, and not of a model its scale turns inside
+    /// out: what one sees of that are its back faces.
+    #[test]
+    fn back_faces_are_hidden_where_asked() {
+        assert!(!one_sided(&Map::new()));
+        let asked = |scale: [f64; 3]| {
+            let scale = Value::Array(scale.map(Value::Float).to_vec());
+            one_sided(&obj(&[
+                ("hide_back_faces", Value::Bool(true)),
+                ("scale", scale),
+            ]))
+        };
+        assert!(asked([1.0; 3]) && asked([2.0, 1.0, 3.0]));
+        assert!(!asked([-1.0, 1.0, 1.0]) && !asked([-1.0; 3]));
+        assert!(asked([-1.0, 1.0, -1.0]), "turned round twice");
+        let whole = |scale: f64| {
+            obj(&[
+                ("hide_back_faces", Value::Bool(true)),
+                ("scale", Value::Float(scale)),
+            ])
+        };
+        assert!(one_sided(&whole(2.0)) && !one_sided(&whole(-2.0)));
+        assert!(!one_sided(&obj(&[("hide_back_faces", Value::Bool(false))])));
+    }
+
     fn obj(pairs: &[(&str, Value)]) -> Map {
         let mut m = Map::new();
         for (k, v) in pairs {

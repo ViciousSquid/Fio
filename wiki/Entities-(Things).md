@@ -110,11 +110,21 @@ These belong to 3.6's shipped plugins. In 4.0 Big World and Tidy are built in an
 
 Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switchable ones `Enable`, `Disable` and `Toggle`. The console lists the real set for any type: `inputs <entity>` and `outputs <entity>`. A Light Volume and a Reflection Probe have no I/O of their own.
 
-## Barrels that come back
+## A menu stand
 
 *New in 4.0.* A Prop with the preset **Menu Stand** is a clear plastic stand, 100 high, the one a Player Start is shown by. **Picture** (`texture`) is what stands in it; without one it is empty. Its see-through parts stay clear plastic, and in the 2D views it is seen as well. Best twice as high as wide. Example: `red_flag_stand.png` for the red team's flag. In a model of your own, give the part for the picture a material called `picture`: that part takes the Prop's `texture` and the rest keeps its own look.
 
+## Hide back faces
+
+*New in 4.0.* **Hide back faces** (`hide_back_faces`) draws only the sides of a Prop's model that face you: about half the work for a big one. Use it for closed shapes. Example: a machine or a rock. Leave it off for thin sheets that are seen from both sides, such as leaves, flags or fences: from behind they would vanish. Off by default. A model turned inside out by a negative **Scale** ignores it.
+
+## Barrels that come back
+
 *New in 4.0.* A Prop that explodes is gone for good, unless **Comes back after** says otherwise: the seconds until it stands where it was again, whole. Example: 20 for a barrel in a multiplayer map. It waits while somebody stands in its place. The `Respawn` input brings one back at once, and `OnRespawn` fires whenever one is back.
+
+## Shells and rockets
+
+*New in 4.0.* The rocket launcher has ammunition of its own. **Collect as** > **Shotgun ammo** (`ammo`) is a box of shells, **Rocket ammo** (`rockets`) a box of rockets: three, unless its **Amount** says otherwise. The pistol never runs out. An item of your own says in **Tools > Custom Items** which it **Uses**. Example: a grenade launcher that uses rockets. Whatever is taken shrinks into whoever took it, and a weapon comes to hand at once; the number keys still change it.
 
 ## When will it be back?
 

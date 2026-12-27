@@ -19,7 +19,9 @@ drawn magenta, 270 views from the navigation's places, nothing wider than the se
 watched bot by bot (who stands still, where, with what order) and what held them was mended: empty pickups waited for, a lift
 waited for behind its shaft, a lift boarded after a respawn elsewhere, `TouchTest` that knew only the player, two slots
 in the map. The bots practised 32 matches there. In DM_Retro, four matches of 15 minutes, four bots with what they
-had learned against four without, both ways round: 549 kills to 283. Any map of the maps folders is played too
+had learned against four without, both ways round: 549 kills to 283. The same day DM_Retro got other items (the launcher alone
+in its area, four shotguns, rockets apart from shells), both portals of CTF_Tunnel became doors of light, and the sky's light is
+worked out for the whole of a big map once instead of around the camera: that window was what made a step through a portal flash. Any map of the maps folders is played too
 (`app/fio-app/src/guest_map.rs`: `map <file> with <kit>`).
 
 **Frozen for the owner's audit (2026-12-23):** `AUDIT.md` says what is new since the build frozen before, how older maps
