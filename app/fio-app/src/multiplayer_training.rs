@@ -240,6 +240,7 @@ fn all(players: &mut [Player], matches: &[Match]) -> Vec<f64> {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(m) = matches.get(i) else { return };
                 let score = p.play(m);
+                println!("      {i} {} {} {score:?}", m.map, m.mode);
                 done.lock().unwrap()[i] = margin(m.mode, score);
             });
         }
