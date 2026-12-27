@@ -250268,7 +250268,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_medal_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250298,7 +250307,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_mural_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250328,7 +250346,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_banner_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250358,7 +250385,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_plaque_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250388,7 +250424,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_award1_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250418,7 +250463,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_award2_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250448,7 +250502,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_award3_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250508,7 +250571,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250538,7 +250610,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250568,7 +250649,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250598,7 +250688,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250628,7 +250727,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250658,7 +250766,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -250688,7 +250805,16 @@
      1,
      1,
      1
-    ]
+    ],
+    "variations": {
+     "dice": "Logo",
+     "sides": [
+      {},
+      {
+       "texture": "tt_letter_green.webp"
+      }
+     ]
+    }
    },
    "io_connections": []
   },
@@ -251138,17 +251264,28 @@
     ],
     "emissive_intensity": 1.5,
     "emissive_radius": 0.0,
-    "variations": {
-     "dice": "Machines",
-     "sides": [
-      {
-       "hidden": false
-      },
-      {
-       "hidden": true
-      }
-     ]
-    }
+    "variations": [
+     {
+      "dice": "Machines",
+      "sides": [
+       {
+        "hidden": false
+       },
+       {
+        "hidden": true
+       }
+      ]
+     },
+     {
+      "dice": "Logo",
+      "sides": [
+       {},
+       {
+        "texture": "tt_vend_lit_green.webp"
+       }
+      ]
+     }
+    ]
    },
    "io_connections": []
   },
@@ -251591,17 +251728,28 @@
     ],
     "emissive_intensity": 1.5,
     "emissive_radius": 0.0,
-    "variations": {
-     "dice": "Machines",
-     "sides": [
-      {
-       "hidden": true
-      },
-      {
-       "hidden": false
-      }
-     ]
-    },
+    "variations": [
+     {
+      "dice": "Machines",
+      "sides": [
+       {
+        "hidden": true
+       },
+       {
+        "hidden": false
+       }
+      ]
+     },
+     {
+      "dice": "Logo",
+      "sides": [
+       {},
+       {
+        "texture": "tt_vend_lit_green.webp"
+       }
+      ]
+     }
+    ],
     "hidden": true
    },
    "io_connections": []
