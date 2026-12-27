@@ -79,12 +79,14 @@ disagree about goes for now and is looked at from more places.
 
 In a map that is not closed, everywhere a player walks, jumps or falls to from
 the start is inside too (`stand`): a stair onto a roof and a drop from it lead
-round the outside, and what is seen from there stays.
+round the outside, and what is seen from there stays. A body stays up with its
+middle past the edge, so the check looks from there, too: down the side of a
+ledge.
 
 A map without walls (DevTest is one) is open to the sky: all over its floor is
 inside, and a face to the void goes only if all of the inside is behind it. So
 the underside of a platform may go, and somebody who falls off it could see
-that.
+that. Its sides stay: they are seen from its edge.
 
 A face that has nodraw or caulk already is judged by the same rules. One that
 looks at the inside gets the texture most of its brush has
