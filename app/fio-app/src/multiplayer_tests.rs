@@ -80,6 +80,13 @@ fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
+    // (DM Retro is furnished with it, and a theme can be taken away: the
+    // package takes what it uses of one along.)
+    let theme = "assets/theme_1970s.fiopak";
+    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(theme), dir.join("Fio").join(theme));
+    if std::fs::hard_link(&from, &to).is_err() {
+        std::fs::copy(from, to).unwrap();
+    }
     package_of(dir, "multiplayer", map, rules)
 }
 
