@@ -472,7 +472,7 @@ above (4 cores, no graphics card), release builds with LTO, old and new turn
 about. "Before" is the branch with the review's fixes in. `Office_1970s` is
 the **Big World demonstration map**, and so the streaming's worst case, not an
 ordinary map. `BigWorld_streaming_test` is no longer shipped; it is kept with
-the test recordings in `tests/diff/fixtures/maps/`.
+the maps of the tests, in `tests/diff/maps/`.
 
 **In the container.** A tick on the office map (3,600 ticks, middle of 5 runs,
 ms):

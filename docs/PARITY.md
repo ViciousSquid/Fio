@@ -1,12 +1,17 @@
 # Parity matrix: Python Fio → Rust Fio
 
 **Python Fio was deleted from this branch on 2026-12-24, by the owner's
-decision.** This file is now the record of what was ported and of every
-deliberate difference. The `.py` files it names are in the last commit that
+decision.** This file is the record of what was ported and of every
+difference that was meant. The `.py` files it names are in the last commit that
 had them, `5c9c59b3` (`git show 5c9c59b3:engine/terrain.py`), and Python Fio 3.6
 itself is on the branch `3.6.0.0_Latest`.
 
-States: **done** (ported, tested, parity evidence), **partial** (works, gaps
+**Nothing is compared with Python any more (owner, 2026-12-26).** Fio 4.0 is a clean break. The recordings of Python Fio
+(`tests/diff/fixtures`), the tests that read them and the `platform-libm` feature are deleted; what is said of them below is how
+things were when it was written. The tests hold Fio to what is written in them, or to recordings Fio made of itself
+(`tests/diff/README.md`).
+
+States: **done** (ported, tested, compared with Python at the time), **partial** (works, gaps
 listed), **missing** (not started). "Evidence" names the test or check that
 proves it. Line counts are the Python source (tests and tools excluded).
 
@@ -22,7 +27,7 @@ proves it. Line counts are the Python source (tests and tools excluded).
   Debug Tables exports a `fio-debug-tables-v1` snapshot (RenderTable,
   EntityTable, MonsterTable, TerrainTable, Soma, gravity, portals, key
   microscope, memory). Rust's Debug Tables writes the same snapshot, so the
-  two are compared table by table on the same map and inputs, alongside
+  two were compared table by table on the same map and inputs, alongside
   pixel captures under Xvfb (`diff/python/capture_*.py`).
 * **Better is allowed.** Where a more optimised approach exists, take it
   instead of copying Python's; list it with the row's deviations.
@@ -51,10 +56,8 @@ documents about Rust. At the deletion:
   textures, sounds and maps went too (owner, 2026-12-24). What they made is
   in `assets/` and `maps/`.
 
-**The recordings stay** (`tests/diff/fixtures`, `tests/diff/maps`), and the tests hold Rust
-to them. New ones cannot be made without the scripts of `5c9c59b3`
-(`fio-rs/diff/python`): where a change is meant, change the expectation in the
-test and say so here.
+The recordings of Python stayed until 2026-12-26; they are in `f4016ebc` (`tests/diff/fixtures`), the scripts that made
+them in `5c9c59b3` (`fio-rs/diff/python`).
 
 ## Data and format
 
@@ -72,9 +75,9 @@ test and say so here.
 | Area | Python | Rust | State | Evidence / gaps |
 |---|---|---|---|---|
 | Logic, I/O, triggers, timers | `logic_*.py`, `io_system.py` | `fio-logic`, `fio-sim` | done | 174 tests; trace parity **Rust only (2026-12-24):** a trigger brush with an angled shape fires inside that shape (its planes, `trigger_table`), not in the box round it; a box fires as before; **(2026-12-27, owner):** a trigger with the action `hurt` hurts Monsters too when Monsters is ticked in its Detection Filters (`apply_monster_damage`) |
-| Player movement | `player.py` (3k) | `fio-physics::player` | done | trace parity, 8 maps × 600 ticks. **Deviation (owner, 2026-12-24):** what comes against the player's side never throws them down through a floor, up onto a wall, or into something else; they leave it by the side (`leave_box`, `fio-sim/tests/never_in_walls.rs`). `boxes_throw` plays Python's way, for its recordings. **Rust only (owner, 2026-12-25):** a solid with planes, such as a stair turned by an angle, is stepped onto as a box is: the same height, the same room above, onto a face that is ground (`step_onto`, `fio-physics/tests/player.rs`) **Deviation (Rust improvement, 2026-12-25):** a solid whose faces meet at a sharp edge is touched only within the player's radius of its own box; by its planes alone, as Python has it, a splinter of rock held the player still from more than 100 units off (`Player::beside`; not where `boxes_throw`) **Deviation (2026-12-25, `portal_fit.rs` `hull_fits`):** at a portal's exit the player is tested round (radius 25) against faces that stand at an angle to the world's axes, as when walking; Python tests the square box, whose corners reach 34.8 at 35 degrees and pushed the player off the line in a turned doorway. Walls along the axes are tested as before: `Portal_Test` and `portal_test_moving` walk the same tick for tick. |
+| Player movement | `player.py` (3k) | `fio-physics::player` | done | trace parity, 8 maps × 600 ticks. **Deviation (owner, 2026-12-24):** what comes against the player's side never throws them down through a floor, up onto a wall, or into something else; they leave it by the side (`leave_box`, `fio-sim/tests/never_in_walls.rs`). **Rust only (owner, 2026-12-25):** a solid with planes, such as a stair turned by an angle, is stepped onto as a box is: the same height, the same room above, onto a face that is ground (`step_onto`, `fio-physics/tests/player.rs`) **Deviation (Rust improvement, 2026-12-25):** a solid whose faces meet at a sharp edge is touched only within the player's radius of its own box; by its planes alone, as Python has it, a splinter of rock held the player still from more than 100 units off (`Player::beside`) **Deviation (2026-12-25, `portal_fit.rs` `hull_fits`):** at a portal's exit the player is tested round (radius 25) against faces that stand at an angle to the world's axes, as when walking; Python tests the square box, whose corners reach 34.8 at 35 degrees and pushed the player off the line in a turned doorway. Walls along the axes are tested as before: `Portal_Test` and `portal_test_moving` walk the same tick for tick. |
 | Spatial grid, LOS | `spatial_grid.py` (2k) | `fio-physics::grid` | done | ported tests |
-| Movers, doors, rotate | `mover_table.py` | `fio-sim` | done | trace parity; group followers enter the table as movers placed by `restore_placement` (`fio-sim::groups`, fixture `groups`). **Owner deviation (2026-12-16):** a player standing on a turning brush (rotating mover, swinging door, turning group follower, Rotate / carried model proxy) is orbited round its centre and their view yaw turns by the spin's vertical component (`fio-sim::ride_spin`, `fio-diff/tests/ride_spin.rs`); Python only translates the rider. **Deviation (owner, 2026-12-24):** a leaf that swings is stopped by a player it would touch as it is turned; Python's stopped for whoever was in the box round it (`leaf_into`; `leaves_are_boxes` plays Python's way) **Rust only (2026-12-24):** `door_direction` may be a direction `[x, y, z]` as well as a name, so a door in an angled wall slides along that wall; an angled leaf that swings hangs on its own edge; what stands in the way is tested against the leaf's own shape (`fio-physics::travel`) |
+| Movers, doors, rotate | `mover_table.py` | `fio-sim` | done | trace parity; group followers enter the table as movers placed by `restore_placement` (`fio-sim::groups`, fixture `groups`). **Owner deviation (2026-12-16):** a player standing on a turning brush (rotating mover, swinging door, turning group follower, Rotate / carried model proxy) is orbited round its centre and their view yaw turns by the spin's vertical component (`fio-sim::ride_spin`, `fio-diff/tests/ride_spin.rs`); Python only translates the rider. **Deviation (owner, 2026-12-24):** a leaf that swings is stopped by a player it would touch as it is turned; Python's stopped for whoever was in the box round it (`leaf_into`) **Rust only (2026-12-24):** `door_direction` may be a direction `[x, y, z]` as well as a name, so a door in an angled wall slides along that wall; an angled leaf that swings hangs on its own edge; what stands in the way is tested against the leaf's own shape (`fio-physics::travel`) |
 | Monsters | `monster_*.py` (5.7k) | `fio-ai` | done | seeing, aiming, shooting (two legs), chasing, walking and knocked through open portal pairs, the mouth's hold and a portal-aware patrol's route (`fio-ai::{portal_sight, portals}`), crossfire and infighting (12 monsters and 48), flyers and knockback bit-exact on fixture `monster_play` (12 maps, `fio-diff/tests/monster_play.rs`, every monster and projectile each tick; `platform-libm` for the last place of a heading). Deviation: `PortalSight.aim` is its scalar rule at every count (Python: NumPy from 64 agents x pairs). F7 shows what each monster sees (`ai_debug_ui.rs`). Far monsters on a streaming map think less often and parked ones not at all, under any camera (Python: only under an overhead one): "Monsters by tier" below |
 | Monsters meet bodies | `monster_physics.py` | `fio-sim::monster_physics` | done | `MonsterPhysics.after_step` after each Soma step, only with monsters (impact damage, crush against world or heavy body, heavy shove incl. flyers, shared momentum and knockback, walked-into pushes, blame); exact on fixture `monster_physics` (`monster_bodies`, `monster_bodies_wall`: per tick bodies, monster pos/health/dead/awake, pass counters). Monsters under gravity volumes too (framed axis, `walked_by` off the up, extent along the up, `_knock`, `_slide`, `_shove_along`, walked-into pushes in the floor plane), exact on `monster_gravity` and on `soma_step`'s gravity_test (the Flyer under the chamber's up gravity meets Drum_3 and the brush Crate_1). Not ported: registered actors (plugin bots) |
 | Combat | `logic_combat.py` (1.8k) | `fio-sim` | done | armed fixture; barrels in the hitscan, projectile hits and blasts (`_spend_armed`, `_set_off_blasts`) held by the explosions fixtures; `_jolt` is `Soma::impulse` through the seam (its impulse is replayed against Python's Soma in `monster_physics`); models' collision stops hitscan, projectiles, rockets, blasts and monsters' sight (fixtures `play_inputs/{behind_props, stands_on_meshes}`). **Deviations (better):** a physics Prop stops shots and the GUI aim where it is now (Python: where it stood at Play start until it is moved by hand); hitscan meets a Mesh / Simplified Prop's triangles, not its box |
@@ -573,8 +576,6 @@ monster is near and nothing here applies.
   the disk. The time a monster is owed (at most a fifth of a second) and whose
   turn it is are not in a save: after a load they start from nothing.
 * A parked monster shown by the map stays where it is until its cell is in.
-* The trace fixtures are compared with every resident monster stepping every
-  time (`MonsterAi::same_pace`), and are then Python's still.
 
 ## Monsters at rest (Rust-only, 2026-12-24)
 
@@ -1559,9 +1560,8 @@ plays as before.
 
 * A LightVolume is filed in every cell its box reaches (the circle round it, and the 16 units it fades over), parked hidden and not
   disabled, and has no tier, as a Light. Python files it in the one cell of its middle, so a hall it lights went dark while the hall
-  was live and in view. `resident_rows`, which is what Python recorded of its editor's lists, files it as Python does
-  (`Cells::volumes_as_points`); Play does not, anywhere. Python is gone, so what was recorded of its Play on such a map is
-  recorded again as Rust's: `tests/diff/trace_parity.json` and `tests/diff/portable_digests.json` (2026-12-25), by their own
+  was live and in view. Python is gone, so what was recorded of its Play on such a map is
+  recorded again as Rust's: `tests/diff/portable_digests.json` (2026-12-25), by their own
   `FIO_DIFF_BLESS=1`. With Python's filing the old digest of Office_1970s held at `9b5ab32`, so nothing else of that work moved the
   simulation. The same recording takes in what "Relays, logic gates and timers are never drawn in Play" (`35013b37`) changed of
   `class_bits` on five maps, and with it the digest of Lift_1970s_Test, which were not recorded when it went in. The trace's

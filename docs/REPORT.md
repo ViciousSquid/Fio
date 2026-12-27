@@ -67,9 +67,8 @@ and 12 workflows. All of it is in `5c9c59b3`.
 
 **A test map that was kept.** `BigWorld_streaming_test` is no longer shipped,
 as asked. It stays as test input only, at
-`tests/diff/fixtures/maps/BigWorld_streaming_test.json`, because Python's
-recorded results on it are what the streaming is compared with. Deleting it
-would lose those comparisons, and they cannot be recorded again without Python.
+`tests/diff/maps/BigWorld_streaming_test.json`: the tests of streaming and of
+old save games play it.
 
 ## 4. Speed
 

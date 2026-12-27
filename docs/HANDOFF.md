@@ -5,8 +5,8 @@ none of it unless the owner asks. Start a new session here. The other docs hold 
 detail:
 
 * `ARCHITECTURE.md`: crate layout and design rules.
-* `PARITY.md`: each Python feature, its Rust home, done/partial/missing, and
-  every deliberate deviation.
+* `PARITY.md`: the record of the port: each Python feature, its Rust home, and
+  every difference that was meant.
 * `STATUS.md`: a dated log of what each piece of work did and how it was
   tested (newest at the end).
 * `THREADING.md`: the multithreading audit, F5 (Play start) costs, and the
@@ -29,8 +29,9 @@ Fio 4.0 is the Rust program (`engine/`, `editor/`, `app/`), on branch `4.0-RUST-
 ## Owner's standing rules
 
 * **There is no Python Fio on this branch** (deleted 2026-12-24; last in
-  `5c9c59b3`). The tests hold Rust to what was recorded of it. A result may change
-  where that improves Fio: say so in PARITY.md.
+  `5c9c59b3`). Nothing is compared with it any more, and no test may be (owner,
+  2026-12-26: "4.0 is clean break from now on"). A test holds Fio to what is written in it or to
+  a recording Fio made of itself; a result may change where that improves Fio.
 * **UUIDs and the I/O system are the engine's core** (owner, many times).
   Every brush and entity has a UUID of its own, given as it is made, written
   `8-4-4-4-12` in lower case, that never changes; a copy gets a new one. The
@@ -94,18 +95,12 @@ Fio 4.0 is the Rust program (`engine/`, `editor/`, `app/`), on branch `4.0-RUST-
 ```bash
 CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --workspace --no-fail-fast
 ```
-Portable maths: 2,418 tests in 237 test programs, all passing (2026-12-23;
-57 more are `#[ignore]`: the long fuzzing runs and the timing harnesses).
+On 2026-12-23: 2,418 tests in 237 test programs, all passing (57 more were `#[ignore]`: the long fuzzing runs and the timing
+harnesses).
 
-```bash
-CARGO_PROFILE_DEV_DEBUG=0 cargo test -q --no-fail-fast -p fio-diff --features fio-diff/platform-libm --test trace --test soma_play --test soma_step --test portal_cases --test savegame -- --include-ignored
-```
-Python differential tests with platform libm. Do **not** include the
-`portable` digest test in this run: it holds only for portable maths, and
-fails under platform-libm by design.
-
-* **Python fixtures** (`tests/diff/fixtures`) are read by the tests in
-  `tests/fio-diff/tests`. Their emitters went with Python (last in `5c9c59b3`).
+* **Fio's own recordings** are in `tests/diff` (its README says what each is). When a result is meant to change, record it again
+  with `FIO_DIFF_BLESS=1 cargo test -p fio-diff`, read the difference in git, and say so in PARITY.md or STATUS.md.
+* The tests need a bigger stack in a debug build: `RUST_MIN_STACK=8388608`.
 * **A fresh container** needs `apt-get install libasound2-dev` for fio-app and fio-audio; the headless app needs `xvfb`.
 * **F5 profile:**
   ```bash
@@ -139,7 +134,7 @@ fails under platform-libm by design.
 | fio-sim | The Play session: props, pickups, portals, terrain, combat, I/O |
 | fio-editor | Editor operations |
 | fio-app | egui/wgpu app: renderer, console, forms |
-| fio-diff | Python parity tests |
+| fio-diff | Plays maps and compares them with Fio's own recordings |
 | fio-par | Parallel helpers |
 | fio-prof | Named timing scopes |
 | fio-math | Portable deterministic maths |
@@ -163,7 +158,6 @@ fails under platform-libm by design.
 * **Throwing a held body by click** (Rust-only):
   * Speed is `throw_speed(mass) = min(700, 450 * sqrt(8 / kg))`, so a 2 kg
     body goes 700, 20 kg 285, 199 kg 90.
-  * The `soma_play_throw` fixture's emitter patches Python's throw to match.
 * **Carryable physics brushes** (Rust-only, "a prop_physics is a
   prop_physics"):
   * Physics brushes have `carry_enabled` and the other carry settings.
@@ -211,8 +205,6 @@ fails under platform-libm by design.
   ARCHITECTURE.md, "Drawn terrain"). For the Terrain Editor:
   change the terrain records in the World and the view follows, rebuilding the
   chunks that differ (`Ground::adopt`); nothing else has to be told.
-  `emit_terrain_mesh_fixtures.py` writes its fixture and `capture_view.py`
-  takes `--camera` and `--no-grid`.
 * **Big World from the disk, and per-cell saves** (STATUS.md, last section;
   PARITY.md, "Disk streaming in detail"): `fio-sim/src/streaming/paging.rs`
   and `page_store.rs`. In Play on a streamed map a far object's record may be
@@ -222,8 +214,7 @@ fails under platform-libm by design.
   `Paging::may_go` in mind; `fio-diff/tests/disk_streaming.rs` compares both
   modes (`FIO_MAPS=a.json,b.json ... --ignored given_maps` for other maps), and
   `keep_in_memory` on the entity rules paging out as a cause. Code outside the
-  tick calls `App::whole_world` first. Per-cell save fixtures:
-  `emit_bigworld_save_fixtures.py` (commands at its top).
+  tick calls `App::whole_world` first.
 * **Cameras** (first person, Third Person, Overhead; `cam 1|2|3`), soldiers
   that walk, monsters seen from above.
 * **Mirrors** (`tools/mirror`, Rust-only; `mirror_views.rs`, `mirror_gfx.rs`).

@@ -3,8 +3,8 @@
 A native Rust successor to Fio 3.6, which was written in Python. That Python
 was the **behavioural specification** until it was deleted from this branch
 (2026-12-24); the `.py` files named here and in the code's comments are in
-`5c9c59b3`. What was recorded of it is in `tests/diff/fixtures`, and the tests hold Rust
-to it but for the differences PARITY.md lists.
+`5c9c59b3`. Nothing is compared with it any more (2026-12-26): the tests hold Fio to
+what is written in them and to recordings of its own. PARITY.md has what was ported and what differs.
 
 ## Core idea preserved
 
@@ -188,8 +188,7 @@ Dependency direction is strictly downward in the table above; no cycles.
   2. Monster AI keeps Python's 30 Hz schedule as a step of the tick, not a
      competing thread; within a tick, row work (monster thinking, physics
      broadphase) splits across cores with scoped threads and merges in a
-     fixed order, so results do not depend on the core count (trace parity
-     holds).
+     fixed order, so results do not depend on the core count.
   3. No locks on hot paths: hand-offs are buffer swaps and queues.
   4. Kept from Python, because they are not GIL workarounds: column tables,
      change journals and "read only what changed". In Rust they matter for
@@ -350,9 +349,7 @@ part of the engine: Fio 4 has no plugins (owner, 2026-12-25).
 * **The name.** Python calls the entity `BigWorldSettings`. Rust calls it
   `BigWorld` (owner decision). `Registry::from_dict` migrates a legacy
   `bigworldsettings` record on load and Rust saves `bigworld`; nothing else
-  about the record changes. Shipped maps keep the old name on disk (the
-  Python oracle reads them), and the differential tests normalise exactly
-  this one name.
+  about the record changes. Shipped maps keep the old name on disk.
 * **Play** (`fio-sim/src/streaming.rs`, after `plugins/bigworld/manager.py`,
   `session.py`, `tiers.py`). At Play start every non-persistent brush and
   thing is filed into 512-unit cells and parked, then the cells within the
@@ -485,22 +482,18 @@ whoever shapes it, on the CPU and not of a frame.
 
 ## Verification
 
-1. **Ported assertions.** Each crate ports the relevant Python tests
-   (`tests/**`) as Rust tests, citing the source test in a comment.
-2. **Corpus tests.** Every map under `maps` is loaded, validated and
-   round-tripped (`fio-json/tests/corpus.rs` already proves byte-identical
-   JSON for all 38 shipped maps).
-3. **Differential fixtures.** `diff/python/` holds pytest modules that drive
-   the Python implementation and write JSON fixtures into `tests/diff/fixtures/`.
-   Rust tests load the fixtures when present and compare. Regenerate with:
+1. **Each crate's own tests**, in its `tests` folder and beside the code, with what is expected written in the test.
+2. **Every shipped map** is loaded, checked, and written back the same, byte for byte (`fio-json/tests/corpus.rs`).
+3. **Plays** (`fio-diff`): maps are played with set input and compared with Fio's own recordings in `tests/diff`, or with a second
+   play that must come out the same: saved and loaded, streamed, or on other threads. `portable_digests.json` holds on every
+   system. When a result is meant to change, record it again and read the difference before committing it:
 
    ```bash
-   # in a checkout of 5c9c59b3, the last with the Python Fio
-   pytest fio-rs/diff/python -q
+   FIO_DIFF_BLESS=1 cargo test -p fio-diff
    ```
 
-4. **Trace parity.** `tools/trace_play.py` digests 600 ticks of Play per map;
-   `fio-diff` will reproduce the same digest stream once `fio-sim` exists.
+4. **Rules on the code**: `fio-math/tests/portable_calls.rs` (deterministic maths), `fio-sim/tests/no_reaching_back.rs` (what a
+   tick may look at), `fio-app/src/frame_count_tests.rs` (what a frame may do).
 
 ## Status
 
