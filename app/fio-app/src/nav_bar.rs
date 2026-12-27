@@ -243,7 +243,8 @@ impl App {
             ink: Color32::WHITE,
             ..Default::default()
         };
-        let scouts = if self.ui.nav.scout.is_some() { "Stop scout" } else { "Scout" };
+        let busy = self.ui.nav.scout.is_some() || self.ui.nav.watch.on();
+        let scouts = if busy { "Stop scout" } else { "Scout" };
         let all = |words: bool| {
             let tools: f32 = rows.iter().map(|t| button(words, t.0, t.1, false).wide(ui) + 6.0).sum();
             let first = button(words, Icon::Record, "Record", false).wide(ui) + button(words, Icon::Feet, scouts, false).wide(ui);
@@ -262,7 +263,6 @@ impl App {
             };
             self.nav_record(what);
         }
-        let busy = self.ui.nav.scout.is_some();
         let resp = row.put(ui, Button { ink: qt::p().text, ..button(words, Icon::Feet, scouts, busy) }, nid("scout"));
         self.nav_scout_button(resp);
         row.line(ui);
@@ -460,6 +460,7 @@ impl App {
             Some(None) => Some(("Test route:", "there is no way between them. Press again to try another.")),
             // (Select's makes way for a suggestion's note, and for what is chosen.)
             _ if nav.tool == Tool::Select && (!nav.picked.is_empty() || self.nav_told().is_some()) => None,
+            _ if nav.watch.on() => Some(("Scout:", "this is the way it went. Its nodes and links are there already: edit them, or press Esc to stop watching.")),
             _ if nav.scout.is_some() => Some(("Scout:", "it goes wherever its body fits. Stop scout keeps what it has found.")),
             _ => tip(nav.tool, path, nav.ends.len(), nav.volumes),
         };

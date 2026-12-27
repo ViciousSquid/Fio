@@ -8,6 +8,7 @@ use fio_editor::gizmo::Camera;
 use fio_app::view2d::View2D;
 use fio_editor::ViewKind;
 use fio_math::DVec3;
+use fio_nav::replay::Now;
 use fio_nav::{turn, Foot, Kind, LinkKind, Tone, P3};
 
 use crate::nav_ui::{Drag, GRAVITY, Line, Net, On, Pick, Shape as Look, Tool, NOTE, OFFER, PORTAL, TROUBLE};
@@ -607,8 +608,12 @@ impl App {
         }
     }
 
-    /// The scout on its way, and where it has been.
+    /// The scout on its way, and where it has been; and those that are back
+    /// and are watched.
     fn nav_draw_scout(&self, s: &Sheet) {
+        for (c, now) in self.ui.nav.watch.scouts() {
+            self.nav_draw_one(s, c, now);
+        }
         let Some(walk) = &self.ui.nav.scout else { return };
         let c = walk.colour;
         let (trail, all) = (walk.trail(), walk.seen());
@@ -625,11 +630,21 @@ impl App {
             }
         }
         if let Some(&here) = trail.last() {
-            s.dot(here, Look::Round, 1.8, c, Stroke::new(2.0, Color32::WHITE));
-            if let Some(p) = s.space.at(turn::above(here.up, here.at, 64.0)) {
-                s.p.circle(p, 13.0, faded(DARK, 0.85), Stroke::new(1.5, c));
-                crate::nav_bar::icon(s.p, p, crate::nav_bar::Icon::Feet, Color32::WHITE);
-            }
+            self.nav_draw_one(s, c, Now { foot: here, faces: [0.0; 3] });
+        }
+    }
+
+    /// One scout: a dot at its feet, an arrow the way it faces, and its sign
+    /// over it.
+    fn nav_draw_one(&self, s: &Sheet, c: Color32, Now { foot, faces }: Now) {
+        let ahead = [0, 1, 2].map(|k| foot.at[k] + faces[k] * 48.0);
+        if let (Some(p), Some(q)) = (s.space.at(foot.at), s.space.at(ahead)) {
+            s.p.line_segment([p, q], Stroke::new(3.0, Color32::WHITE));
+        }
+        s.dot(foot, Look::Round, 1.8, c, Stroke::new(2.0, Color32::WHITE));
+        if let Some(p) = s.space.at(turn::above(foot.up, foot.at, 64.0)) {
+            s.p.circle(p, 13.0, faded(DARK, 0.85), Stroke::new(1.5, c));
+            crate::nav_bar::icon(s.p, p, crate::nav_bar::Icon::Feet, Color32::WHITE);
         }
     }
 

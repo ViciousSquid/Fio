@@ -11,7 +11,7 @@ use fio_physics::MoverRuntime;
 use fio_sim::entity_rows::ModelTurn;
 use fio_sim::model_rotate::{self, RotateMotion};
 use fio_sim::movers::{hang_of, swing_settings, Hang};
-use fio_world::{Handle, Kind, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 /// One step, seconds (`dt = 0.016`): the mover previews run in whole steps.
 pub const STEP: f64 = 0.016;
@@ -333,6 +333,116 @@ impl MoverRuntime for BrushPreview {
         // (Its own, by the number it started with.)
         let own = generation >> 32 == self.generation >> 32;
         own.then(|| vec![self.brush])
+    }
+}
+
+/// Lifts drawn where a scout rides them, each with what is attached to it
+/// (`fio_sim::groups`: the members of its brush group, and the Lights on it).
+pub struct Carried {
+    lifts: Vec<Lift>,
+    generation: u64,
+}
+
+struct Lift {
+    id: String,
+    /// The lift and its followers, and the centre each was made at.
+    brushes: Vec<(Handle, [f64; 3])>,
+    /// The slots of its Lights.
+    lights: Vec<u32>,
+    by: [f64; 3],
+}
+
+impl Carried {
+    /// These movers, by UUID, where they were made. `None`: there are none.
+    pub fn of<'a>(world: &World, ids: impl Iterator<Item = &'a str>) -> Option<Carried> {
+        let lifts: Vec<Lift> = ids.filter_map(|id| Lift::of(world, id)).collect();
+        let generation = STARTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32;
+        (!lifts.is_empty()).then_some(Carried { lifts, generation })
+    }
+
+    /// The lift `id` is so far from where it was made.
+    pub fn place(&mut self, id: &str, by: [f64; 3]) {
+        if let Some(l) = self.lifts.iter_mut().find(|l| l.id == id && l.by != by) {
+            l.by = by;
+            self.generation += 1;
+        }
+    }
+
+    /// The brushes that are elsewhere now, and where.
+    pub fn away(&self) -> impl Iterator<Item = (Handle, Runtime)> + '_ {
+        let lifts = self.lifts.iter().filter(|l| l.by != [0.0; 3]);
+        lifts.flat_map(|l| l.brushes.iter().map(|&(h, home)| (h, l.now(home))))
+    }
+
+    /// The slots of the Lights that go along, and how far.
+    pub fn lights(&self) -> Vec<(u32, [f64; 3])> {
+        let lifts = self.lifts.iter().filter(|l| l.by != [0.0; 3]);
+        let all = lifts.flat_map(|l| l.lights.iter().map(|&slot| (slot, l.by)));
+        all.collect()
+    }
+}
+
+impl Lift {
+    fn of(world: &World, id: &str) -> Option<Lift> {
+        let rows = &world.brushes.records;
+        let text = |m: &Map, k: &str| {
+            let t = m.get(k).and_then(Value::as_str).unwrap_or_default();
+            t.trim().to_string()
+        };
+        let own = match world.lookup_id(id)? {
+            ObjectRef::Brush(h) => world.brushes.row(h)?,
+            ObjectRef::Thing(_) => return None,
+        };
+        let on = |r: usize, k: &str| rows[r].get(k).is_some_and(Value::truthy);
+        let group = text(&rows[own], fio_sim::groups::GROUP_KEY);
+        let members = || {
+            let all = 0..rows.len();
+            all.filter(|&r| text(&rows[r], fio_sim::groups::GROUP_KEY) == group)
+        };
+        let mut brushes = vec![own];
+        // (A group with a door in it goes with that door.)
+        let leads = !group.is_empty() && !members().any(|r| on(r, "is_door"));
+        if leads {
+            brushes.extend(members().filter(|&r| r != own && !on(r, "is_mover")));
+        }
+        let name = text(&rows[own], "name");
+        let things = &world.things;
+        let along = |r: &usize| {
+            let p = &things.props[*r];
+            let on_it = !name.is_empty() && text(p, "parent_mover") == name;
+            on_it || (leads && text(p, fio_sim::groups::GROUP_KEY) == group)
+        };
+        let lights = things.of_kind(Kind::Light).filter(along);
+        let home = |r: usize| {
+            let b = authored_box(&rows[r], &Solve);
+            (world.brushes.handle(r), [b[0], b[1], b[2]])
+        };
+        Some(Lift {
+            id: id.into(),
+            lights: lights.map(|r| things.handle(r).slot).collect(),
+            brushes: brushes.into_iter().map(home).collect(),
+            by: [0.0; 3],
+        })
+    }
+
+    fn now(&self, home: [f64; 3]) -> Runtime {
+        Runtime::moved([0, 1, 2].map(|k| home[k] + self.by[k]))
+    }
+}
+
+impl MoverRuntime for Carried {
+    fn runtime(&self, brush: Handle) -> Option<Runtime> {
+        self.away().find(|a| a.0 == brush).map(|a| a.1)
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn moved_since(&self, generation: u64) -> Option<Vec<Handle>> {
+        let own = generation >> 32 == self.generation >> 32;
+        let all = self.lifts.iter().flat_map(|l| &l.brushes);
+        own.then(|| all.map(|b| b.0).collect())
     }
 }
 

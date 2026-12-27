@@ -1536,13 +1536,17 @@ plays as before.
 * **The scout** (`scout.rs`) keeps clear of the box of each solid model that stays put (`Scene::furnish`, given by
   `fio-sim/src/model_collision.rs`); what can be pushed is left out. What it did not reach, and why: `missed.rs`. That looks at brushes under
   ordinary gravity only, not at terrain.
+* **A scout is watched after it is back** (`fio-nav/src/replay.rs`, `fio-app/src/nav_watch.rs`): its mesh is put in at once, and then its way over
+  that mesh is shown, new ground first, 25 s at most. A lift it rides is drawn where it takes it, with its brush group and Lights
+  (`preview::Carried`, a `MoverRuntime` as a mover's preview is): the World is never written. Props, decals and doors of the lift stay.
+  Who is seen is drawn by `nav_draw_one` alone. Nothing of it at Play.
 * **A map without a mesh** gets one while it is played (`fio-nav/src/scouted.rs`, `PlaySession::{nav_order, give_meshes}`, `fio-app/src/nav_itself.rs`).
   The same map gives the same mesh, UUIDs too; the tick it comes at is an input to the play, like a key, and a save has the mesh. With
   no window, and with `--ticks`, it is there before the first tick; benches have none. The mark `scouted` goes with a promotion or an edit by
   hand; `stamp` is a hash of what is solid, for making it anew. At most 75,000 places, and no map of over 60,000 objects.
 * **Flyers' nodes** have `air`, the radius of open air round them (640 at most): a flyer cuts corners in it, and strays in it.
 * **Gravity volumes**: a node keeps the way up it is for; routes, bots and lifts work in that frame (`turn.rs`).
-* Not done: scouts drawn as monsters, lifts that move in the editor, platforms that never stop, turntables. The recorder does not link jumps:
+* Not done: scouts drawn as monsters, platforms that never stop, turntables. The recorder does not link jumps:
   monsters cannot.
 * No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move.
 

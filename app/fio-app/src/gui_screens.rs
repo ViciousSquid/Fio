@@ -763,6 +763,19 @@ impl GuiScreens {
         near: f64,
         now: f64,
     ) {
+        self.sync_with(world, session, None, eye, near, now);
+    }
+
+    /// The same; `preview`: the brushes the editor draws elsewhere.
+    pub fn sync_with(
+        &mut self,
+        world: &mut World,
+        session: Option<&mut PlaySession>,
+        preview: Option<&dyn fio_physics::MoverRuntime>,
+        eye: [f64; 3],
+        near: f64,
+        now: f64,
+    ) {
         let _stage = fio_prof::tally::within("gui screens");
         let play = session.is_some();
         let changed = {
@@ -772,7 +785,8 @@ impl GuiScreens {
                 play,
                 runtime
                     .as_ref()
-                    .map(|r| r as &dyn fio_physics::MoverRuntime),
+                    .map(|r| r as &dyn fio_physics::MoverRuntime)
+                    .or(preview),
             )
         };
         let place = (eye, self.eye2, near);
