@@ -6,8 +6,7 @@
 //! The record is the terrain: the editor changes it, the World hands the
 //! new one to whoever draws or walks on it, and undo puts the old one back.
 //! What the editor offers (biomes, looks, palettes, a new terrain) is
-//! `presets.json`, written from the Python editor's own tables by
-//! `diff/python/emit_terrain_edit_fixtures.py`.
+//! `presets.json`.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;

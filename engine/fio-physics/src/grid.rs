@@ -519,9 +519,6 @@ pub struct SpatialGrid {
     /// Of those, the ones that filed every brush of the map again.
     pub filed_all: u64,
     terrain: Option<Arc<dyn Terrain>>,
-    /// Monsters see brushes only, as Python's do: for the comparison with it
-    /// (fio-diff), never for a game.
-    pub monsters_miss_terrain: bool,
     /// The solid curves' collision meshes: Python's rows flagged `curves`
     /// (met triangle by triangle by `rigid::curves`, never by their boxes).
     curves: Option<Arc<crate::rigid::curves::CurveRows>>,
@@ -1758,7 +1755,7 @@ impl SpatialGrid {
     }
     /// The terrain monsters stand on: [`Self::terrain`].
     pub fn monster_terrain(&self) -> Option<&dyn Terrain> {
-        self.terrain().filter(|_| !self.monsters_miss_terrain)
+        self.terrain()
     }
     /// `terrain_heights(x, z)`: NaN outside; `None` without a solid terrain.
     pub fn terrain_heights(&self, x: &[f64], z: &[f64]) -> Option<Vec<f64>> {
@@ -2870,7 +2867,7 @@ pub fn world_planes(shape: &Shape) -> Vec<[f64; 4]> {
 /// One row of NumPy's `(k, 3) @ (3,)` matmul (OpenBLAS `dgemv`) on the
 /// reference machine: one row (`k == 1`) is `fma(a2, b2, fma(a1, b1,
 /// a0 * b0))`, more are `fma(a2, b2, fma(a0, b0, a1 * b1))` (measured for
-/// k = 1..69; `tests/diff/fixtures/rigid_world` holds the brushes that need it).
+/// k = 1..69).
 #[inline]
 fn blas_gemv_row(a: [f64; 3], b: [f64; 3], k: usize) -> f64 {
     if k == 1 {

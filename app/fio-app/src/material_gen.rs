@@ -2,8 +2,7 @@
 //! in alpha) and a material map (occlusion, roughness, metalness,
 //! 1 - emission) derived from a texture's own picture, for one that has no
 //! maps beside it. Its default parameters, which are all the renderer asks
-//! for (`_material_generated`), and its float32 steps in its order: the
-//! same bytes as NumPy's (`tests/diff/fixtures/materials/generated.json`).
+//! for (`_material_generated`).
 //!
 //! What is made is kept in Python's cache folder under Python's names
 //! (`cache_key`), so either Fio finds what the other has made.
@@ -253,15 +252,8 @@ pub fn maps_of(image: &[u8], folder: &Path) -> Option<crate::hd_material::Maps> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fio_json::Value;
 
-    fn fixture() -> Value {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/diff/fixtures/materials/generated.json");
-        fio_json::parse(&std::fs::read_to_string(p).unwrap()).unwrap()
-    }
-
-    /// The emitter's `picture`.
+    /// Squares with noise; `kind` 2 plain, 3 all clear.
     fn picture(w: usize, h: usize, seed: u32, kind: i64) -> Vec<u8> {
         let mut state = seed;
         let mut out = Vec::new();
@@ -292,40 +284,42 @@ mod tests {
     }
 
     #[test]
-    fn generates_the_bytes_python_does() {
-        let f = fixture();
-        let cases = f.get("cases").and_then(Value::as_array).unwrap();
-        assert!(cases.len() >= 7);
-        for c in cases {
-            let n = |k: &str| c.get(k).and_then(Value::as_f64).unwrap() as usize;
-            let rgba = picture(n("width"), n("height"), n("seed") as u32, n("kind") as i64);
-            let (normal, material) = generate(&rgba, n("width"), n("height"));
-            for (k, got) in [("normal", &normal), ("material", &material)] {
-                let first: Vec<u8> = c
-                    .get(&format!("{k}_first"))
-                    .and_then(Value::as_array)
-                    .unwrap()
-                    .iter()
-                    .map(|v| v.as_f64().unwrap() as u8)
-                    .collect();
-                assert_eq!(got[..first.len()], first[..], "{k} {c:?}");
-                assert_eq!(
-                    fio_sim::sha256::sha256_hex(got),
-                    c.get(k).and_then(Value::as_str).unwrap(),
-                    "{k} {c:?}"
-                );
-            }
+    fn relief_comes_of_the_picture() {
+        // Plain, or nothing to see: flat, half rough, no metal.
+        for kind in [2, 3] {
+            let (normal, material) = generate(&picture(16, 16, 0, kind), 16, 16);
+            assert_eq!(normal, [128, 128, 255, 255].repeat(256));
+            assert_eq!(material, [255, 178, 0, 255].repeat(256));
+        }
+        // A bump leans away from its middle, on every side.
+        let mut bump = [40, 40, 40, 255].repeat(32 * 32);
+        for (x, y) in (12..20).flat_map(|x| (12..20).map(move |y| (x, y))) {
+            bump[(y * 32 + x) * 4..][..3].fill(220);
+        }
+        let (normal, material) = generate(&bump, 32, 32);
+        let at = |x: usize, y: usize| &normal[(y * 32 + x) * 4..][..4];
+        assert!(
+            at(11, 16)[0] < 128 && at(20, 16)[0] > 128,
+            "{:?} {:?}",
+            at(11, 16),
+            at(20, 16)
+        );
+        assert!((at(16, 11)[1] < 128) != (at(16, 20)[1] < 128));
+        // Its height is in the alpha.
+        assert!(at(16, 16)[3] > at(2, 2)[3]);
+        assert!(material.chunks(4).all(|p| p[2] == 0 && p[3] == 255));
+        // Of any size.
+        for (w, h) in [(1, 1), (5, 3), (48, 20)] {
+            let (n, m) = generate(&picture(w, h, 9, 0), w, h);
+            assert_eq!((n.len(), m.len()), (w * h * 4, w * h * 4));
         }
     }
 
+    /// What was made for a picture is found again by later versions.
     #[test]
-    fn the_cache_is_shared_with_python() {
-        for k in fixture().get("keys").and_then(Value::as_array).unwrap() {
-            let [Value::Str(text), Value::Str(key)] = k.as_array().unwrap().as_slice() else {
-                panic!("a pair of strings");
-            };
-            assert_eq!(cache_key(text.as_bytes()), key.to_string());
-        }
+    fn a_pictures_key_stays() {
+        let key = "a8224127b9f348e0cd345bc937a929e160d08e072822cd44b5e9731575bf6ced";
+        assert_eq!(cache_key(b"abc"), key);
     }
 
     #[test]

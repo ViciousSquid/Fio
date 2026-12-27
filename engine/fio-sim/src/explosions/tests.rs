@@ -1,5 +1,5 @@
-//! Unit tests of the explosions; the fixtures in fio-diff
-//! (`tests/explosions.rs`) hold them to Python's numbers.
+//! Unit tests of the explosions; whole plays with them are recorded in
+//! fio-diff (`tests/plays.rs`: `barrels`, `rocket`).
 //!
 //! Ported from `tests/e2e/test_explosive_barrels.py`,
 //! `tests/e2e/test_barrel_wrecks.py` and `tests/engine/test_explosions.py`

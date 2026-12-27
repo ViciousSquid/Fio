@@ -13,7 +13,7 @@
 //! where Qt's reader scales with its own smooth filter, so a thumbnail's
 //! pixels differ slightly (its size does not). The model rasteriser is
 //! Python's, in Rust, per triangle (no NumPy chunks): its picture matches
-//! Python's to rounding (fixture `asset_browser/models`). GLB models are
+//! Python's to rounding. GLB models are
 //! read by `model_glb` (`model_thumbnails.load_glb`, `render_glb_thumbnail`).
 
 use crate::asset_browser::{fit_box, scaled_keep_aspect, THUMBNAIL_EDGE};

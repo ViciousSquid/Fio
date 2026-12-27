@@ -1,0 +1,12 @@
+15: turn.OnRotateStarted()
+30: off.OnRotateStarted()
+40: on.OnRotateStopped()
+60: on.OnRotateStarted()
+    the player: (0.0 50.0 -200.0) looking 5 0
+65: turn.OnRotateStopped()
+120: turn.OnRotateStarted()
+135: swing.OnRotateStopped()
+154: on.OnRotateStopped()
+166: turn.OnRotateStopped()
+180: swing.OnRotateStarted()
+246: turn.OnRotateStopped()

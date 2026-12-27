@@ -82,7 +82,7 @@ use fio_physics::grid::aabb_of;
 use fio_physics::grid::along::Along;
 use fio_physics::num::{glm_length, glm_normalize, v3, vmul};
 use fio_physics::{MeshWorld, MoverRuntime, SpatialGrid};
-use fio_world::{Handle, Kind, World};
+use fio_world::{Handle, Kind, ObjectRef, World};
 
 use crate::explosions::{self, Blame, BlastPush, Explosions};
 use crate::gameplay::Gameplay;
@@ -1366,7 +1366,11 @@ impl Gunfire {
         for bite in hurt {
             let by = bite.by.map_or(0, |arm| 1 + usize::from(arm == HEAVY_ARM));
             if let Some(monster) = bite.monster {
-                wound(cx.parts.world, &weapons[by], monster, self.gore_level);
+                // (Written down, so that Stop takes the blood off again.)
+                let (world, writes) = (&mut *cx.parts.world, &mut *cx.parts.writes);
+                writes.begin(world, ObjectRef::Thing(monster), false);
+                wound(world, &weapons[by], monster, self.gore_level);
+                writes.flush_one(world, ObjectRef::Thing(monster));
             }
             let away: [f32; 3] = std::array::from_fn(|k| (bite.at[k] - bite.from[k]) as f32);
             let away = Vec3::new(away[0], away[1], away[2]);

@@ -201,7 +201,7 @@ fn scene(name: &str, n: usize) -> Value {
         return doc;
     }
     if name == "spread" {
-        let mut doc = read("tests/diff/fixtures/maps/BigWorld_streaming_test.json");
+        let mut doc = read("tests/diff/maps/BigWorld_streaming_test.json");
         let things = list(&mut doc, "things");
         let monster = things.iter().find(|t| is(t, "monster")).unwrap().clone();
         things.retain(|t| !is(t, "monster"));
@@ -235,7 +235,7 @@ fn scene(name: &str, n: usize) -> Value {
     }
     if name == "maze" {
         let mut prop = list(
-            &mut read("tests/diff/fixtures/maps/BigWorld_streaming_test.json"),
+            &mut read("tests/diff/maps/BigWorld_streaming_test.json"),
             "things",
         )
         .iter()

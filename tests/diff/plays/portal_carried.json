@@ -1,0 +1,20 @@
+{"about":"What is held goes through a portal with the player.",
+"level":{"version":5,
+"brushes":[
+ {"id":"id-Floor","name":"Floor","pos":[0,-8,0],"size":[4096,16,4096],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}}],
+"things":[
+ {"type":"playerstart","pos":[0.0,40.0,50.0],"properties":{"type":"playerstart","name":"Start","id":"id-start","angle":-90,"primary":true,"io_enabled":true},"io_connections":[]},
+ {"type":"portal","pos":[0,128,200],"properties":{"type":"portal","name":"In","id":"id-In","portal_target":"Out","width":200,"height":256,"rotation":[180,0,0],"angle":180,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"portal","pos":[-900,128,-300],"properties":{"type":"portal","name":"Out","id":"id-Out","portal_target":"In","width":200,"height":256,"rotation":[90,0,0],"angle":90,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"prop_physics","pos":[0,0,0],"properties":{"type":"prop_physics","io_enabled":true,"name":"Drum","id":"id-Drum","model_path":"assets/models/Oil_Drum.obj","render_mode":"model","carry_enabled":true,"drop_velocity":0.0,"drop_angular_velocity":[0.0,0.0,0.0],"collect_enabled":false,"mass":1.0,"collision_size":[0.0,0.0,0.0],"physics_enabled":true,"no_collision":false,"collision_shape":"aabb","gravity":true,"friction":0.55,"linear_damping":0.08,"angular_damping":0.12,"disabled":false,"rotation":[0,0,0],"scale":[1.0,1.0,1.0],"bounciness":0.3},"io_connections":[]}]},
+"ticks":240,
+"input":[
+ [1,{"mouse":[1570.7963267948965,350.0]}],
+ [2,{}],
+ [40,{"use":true}],
+ [41,{"mouse":[0.0,-350.0]}],
+ [42,{}],
+ [60,{"keys":"S"}],
+ [151,{}],
+ [180,{"keys":"W","mouse":[1.0,0.0]}],
+ [201,{}]]}

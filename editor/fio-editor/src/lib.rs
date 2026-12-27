@@ -5,10 +5,6 @@
 //! of `main_window.py` / `view_2d.py` that change the scene): selection,
 //! undo/redo, grid, clipboard, entity naming. The app draws it and feeds it
 //! input; Play (`fio_sim::session::PlaySession`) runs on the same world.
-//!
-//! Behavioural reference: the Python editor, driven headless by
-//! `diff/python/emit_editor_fixtures.py`; `tests/editor_fixtures.rs` replays
-//! the same gestures here and compares the saved map.
 
 pub mod area;
 pub mod arrange;

@@ -1,0 +1,112 @@
+{
+ "brushes": [
+  {
+   "brush_group": "Bank",
+   "id": "b-door",
+   "io_connections": [
+    {"input": "TurnOn", "output": "OnFullyOpen", "target": "Lamp_1", "target_id": ""},
+    {"input": "TurnOn", "output": "OnOpened", "target": "Lamp_1", "target_id": ""}
+   ],
+   "is_door": true,
+   "name": "Door_Main",
+   "pos": [0, 0, 0],
+   "size": [64, 64, 64],
+   "textures": {"north": "default.png"}
+  },
+  {
+   "color": "red",
+   "id": "b-trig",
+   "io_connections": [
+    {"input": "Opne", "output": "OnTrigger", "target": "Door_Main", "target_id": ""},
+    {"input": "Open", "output": "OnTrigger", "target": "Gone", "target_id": ""},
+    {"input": "Open", "output": "OnTrigger", "target": "", "target_id": ""},
+    {"input": "Open", "output": "OnTrigger", "target": "Bank", "target_id": ""},
+    {"input": "Fire", "output": "OnTrigger", "target": "Bank", "target_id": ""},
+    {"input": "TurnOff", "output": "OnTrigger", "target": "Lights", "target_id": ""},
+    {"input": "Boil", "output": "OnTrigger", "target": "Old name", "target_id": "vg-1"},
+    {"input": "open", "output": "OnTrigger", "target": "Old name", "target_id": "b-door"},
+    {"input": "SetTint", "output": "OnTrigger", "target": "Door_Main", "target_id": ""}
+   ],
+   "is_trigger": true,
+   "name": "Trig",
+   "pos": [0, 0, 0],
+   "size": [64, 64, 64],
+   "textures": {"north": "default.png"}
+  },
+  {
+   "id": "b-clip",
+   "name": "Clip_1",
+   "pos": [0, 0, 0],
+   "size": [64, 64, 64],
+   "textures": {"bottom": "clip.png", "east": "clip.png", "north": "clip.png", "south": "clip.png", "top": "clip.png", "west": "clip.png"}
+  },
+  {
+   "brush_group": "Bank",
+   "hidden": true,
+   "id": "b-mover",
+   "is_mover": true,
+   "name": "",
+   "pos": [0, 0, 0],
+   "size": [64, 64, 64],
+   "textures": {"north": "default.png"}
+  },
+  {"id": "b-plain", "lock": true, "name": "alpha", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {"north": "default.png"}},
+  {"id": "b-last", "is_gravity_volume": true, "name": "", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {"north": "default.png"}},
+  {"color": "blue", "hidden": true, "id": "b-tagged", "name": "Zulu", "pos": [0, 0, 0], "size": [64, 64, 64], "textures": {"north": "default.png"}}
+ ],
+ "created": "2026-01-09T14:02:03",
+ "things": [
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"brush_group": "Bank", "casts_shadows": true, "id": "l-1", "name": "Lamp_1", "type": "light"},
+   "type": "light"
+  },
+  {"io_connections": [], "pos": [0, 0, 0], "properties": {"casts_shadows": "yes", "id": "l-2", "name": "lamp_2", "type": "light"}, "type": "light"},
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"casts_shadows": "no", "hidden": true, "id": "l-3", "name": "Lamp_3", "type": "light"},
+   "type": "light"
+  },
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"id": "p-1", "name": "Node_1", "next_node": "Node_2", "type": "pathnode"},
+   "type": "pathnode"
+  },
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"id": "p-2", "name": "Node_2", "next_node": "Node_9", "type": "pathnode"},
+   "type": "pathnode"
+  },
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"id": "p-3", "name": "Node_3", "next_node": "Lamp_1", "type": "pathnode"},
+   "type": "pathnode"
+  },
+  {"io_connections": [], "pos": [0, 0, 0], "properties": {"id": "p-4", "name": "Node_4", "next_node": "", "type": "pathnode"}, "type": "pathnode"},
+  {
+   "io_connections": [
+    {"input": "Hide", "output": "OnDeath", "target": "Clip_1", "target_id": ""},
+    {"input": "Enable", "output": "OnDeath", "target": "Clip_1", "target_id": ""},
+    {"input": "Kill", "output": "OnNothing", "target": "Imp", "target_id": ""}
+   ],
+   "pos": [0, 0, 0],
+   "properties": {"id": "m-1", "name": "Imp", "type": "monster"},
+   "type": "monster"
+  },
+  {"io_connections": [], "pos": [0, 0, 0], "properties": {"id": "pr-1", "name": "Crate", "render_mode": "Model", "type": "prop"}, "type": "prop"},
+  {"io_connections": [], "pos": [0, 0, 0], "properties": {"id": "pr-2", "name": "Sign", "render_mode": "sprite", "type": "prop"}, "type": "prop"},
+  {
+   "io_connections": [],
+   "pos": [0, 0, 0],
+   "properties": {"id": "d-1", "name": "Blood", "texture": "blood\\splat.png", "type": "decal"},
+   "type": "decal"
+  }
+ ],
+ "version": 5,
+ "visgroups": [{"id": "vg-1", "ids": ["l-1", "l-2", "gone"], "name": "Lights", "visible": true}]
+}

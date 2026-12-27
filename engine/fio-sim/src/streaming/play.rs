@@ -129,6 +129,21 @@ fn bounds_of_body(
     Some(placement::world_bounds(rec, solver, Some(&pose)))
 }
 
+/// Where who is at `at` stands to what the open portals near them show, into
+/// `far`; how many.
+fn seen_through(
+    portals: &crate::portals::Portals,
+    cells: &super::Cells,
+    at: [f64; 3],
+    far: &mut [[f64; 3]; MOST_FAR_SIDES],
+) -> usize {
+    // (By the cell they are in: it takes a new one to change this.)
+    let (cs, radius) = (cells.cell_size, cells.activation_radius);
+    let cell = cell_of_point(at[0], at[2], cs);
+    let near = |p: [f64; 3]| cell_distance_sq(cell.0, cell.1, p[0], p[2], cs) <= radius * radius;
+    portals.far_sides(at, near, far)
+}
+
 impl PlaySession {
     /// Where the world is live round: each player, and the camera of the
     /// cutscene that plays. (Python has the players alone: a camera far from
@@ -147,15 +162,9 @@ impl PlaySession {
         let Some(cells) = self.streaming.as_ref().map(|s| &s.cells) else {
             return (places, n);
         };
-        let radius = cells.activation_radius;
         for i in 0..n {
-            // (By the cell they are in: it takes a new one to change this.)
-            let (cs, at) = (cells.cell_size, places[i]);
-            let cell = cell_of_point(at[0], at[2], cs);
-            let near =
-                |p: [f64; 3]| cell_distance_sq(cell.0, cell.1, p[0], p[2], cs) <= radius * radius;
             let mut far = [[0.0; 3]; MOST_FAR_SIDES];
-            let found = self.portals.far_sides(at, near, &mut far);
+            let found = seen_through(&self.portals, cells, places[i], &mut far);
             for p in &far[..found] {
                 if fio_world::reach::in_world(*p) {
                     places[n] = *p;
@@ -198,7 +207,13 @@ impl PlaySession {
             }
             let portals = self.portals.ways();
             let ways = portals.map(|(a, b)| ([a[0], a[2], a[0], a[2]], [b[0], b[2]]));
-            paging.know(&streaming.cells, &at[..n], &starts[..n_starts], ways);
+            let (cells, portals) = (&streaming.cells, &self.portals);
+            let through = |[x, z]: [f64; 2], places: &mut Vec<[f64; 2]>| {
+                let mut far = [[0.0; 3]; MOST_FAR_SIDES];
+                let found = seen_through(portals, cells, [x, 0.0, z], &mut far);
+                places.extend(far[..found].iter().map(|p| [p[0], p[2]]));
+            };
+            paging.know(cells, &at[..n], &starts[..n_starts], ways, through);
         }
         self.streamed(world, switched);
         if !switched {

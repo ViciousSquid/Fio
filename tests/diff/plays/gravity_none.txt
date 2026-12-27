@@ -1,0 +1,13 @@
+    the player: (0.0 50.0 -115.1) looking 0 0
+98: Float.OnPlayerEnter()
+    the player: (0.0 69.5 34.7) looking 0 0
+    the player: (-3.0 212.1 138.5) looking -0 0
+    the player: (-55.3 317.8 384.8) looking -1 0
+    the player: (-111.4 293.9 485.5) looking -1 0
+    the player: (-85.8 267.1 383.4) looking -1 0
+    the player: (49.9 248.3 127.2) looking -1 0
+450: Float.OnGravityChanged(down)
+460: Float.OnPlayerLeave()
+    the player: (206.7 124.1 -150.5) looking -1 0
+520: Float.OnGravityChanged(up)
+    the player: (250.6 50.0 -228.4) looking -1 0

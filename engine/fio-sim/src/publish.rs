@@ -6,9 +6,9 @@
 //! `engine/entity_table.py::EntityTable` for things) through
 //! `engine/threaded_game_state.py`. Here they are typed rows. The renderer
 //! keeps an [`EntityTable`] of its own and draws from it; a [`Frame`] is for
-//! who looks at both tables at once: the Debug Tables window and the parity
-//! harness, which alone turns them into the bytes Python's trace hashes
-//! (`fio_diff::numpy`).
+//! who looks at both tables at once: the Debug Tables window and the
+//! tests, which alone turn them into bytes for a digest
+//! (`fio_diff::columns`).
 
 use crate::brush_table::BrushTable;
 use crate::entity_table::EntityTable;

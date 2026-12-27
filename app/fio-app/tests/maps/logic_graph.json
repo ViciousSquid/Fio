@@ -1,0 +1,100 @@
+{
+ "version": 5,
+ "brushes": [
+  {
+   "pos": [0, 0, 0],
+   "size": [64, 64, 64],
+   "id": "b-pad",
+   "name": "pad",
+   "is_trigger": true,
+   "io_connections": [
+    {"output": "OnTrigger", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "t-relay"},
+    {"output": "OnTrigger", "target": "gone", "input": "Open", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "nobody"},
+    {"output": "OnTrigger", "target": "door1", "input": "Explode", "parameter": "", "delay": 0.0, "fire_once": false},
+    {"output": "OnStartTouch", "target": "old_name", "input": "TurnOn", "parameter": "red", "delay": 0.5, "fire_once": true, "target_id": "t-lamp"}
+   ]
+  },
+  {
+   "pos": [200, 0, 0],
+   "size": [64, 64, 64],
+   "id": "b-door",
+   "name": "door1",
+   "is_door": true,
+   "io_connections": [{"output": "OnFullyOpen", "target": "relay", "input": "Enable", "parameter": "", "delay": 0.0, "fire_once": false}]
+  },
+  {
+   "pos": [400, 0, 0],
+   "size": [64, 64, 64],
+   "id": "b-plain",
+   "name": "",
+   "io_connections": [{"output": "OnTrigger", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.0, "fire_once": false}]
+  },
+  {"pos": [600, 0, 0], "size": [64, 64, 64], "id": "b-wall", "name": "wall"},
+  {
+   "pos": [800, 0, 0],
+   "size": [64, 64, 64],
+   "id": "b-panel",
+   "name": "panel",
+   "textures": {"north": "tools/gui.png", "south": "wall.png"},
+   "gui_faces": {
+    "north": {
+     "elements": [
+      {"type": "button", "name": "Floor1"},
+      {"type": "button", "name": "Enter", "action": "enter"},
+      {"type": "list", "name": "Floors", "items": ["Lobby", "Roof"], "row_outputs": true}
+     ]
+    },
+    "south": {"elements": [{"type": "button", "name": "NotShown"}]}
+   },
+   "io_connections": [
+    {"output": "OnFloor1", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "t-relay"},
+    {
+     "output": "OnFloorsLobby",
+     "target": "panel",
+     "input": "SetGuiParam",
+     "parameter": "lit=1",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "b-panel"
+    },
+    {"output": "OnFloor9", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "t-relay"}
+   ]
+  }
+ ],
+ "things": [
+  {
+   "type": "logic_relay",
+   "pos": [0, 64, 0],
+   "properties": {"id": "t-relay", "name": "relay"},
+   "io_connections": [
+    {"output": "OnTrigger", "target": "door1", "input": "Open", "parameter": "", "delay": 1.25, "fire_once": false, "target_id": "b-door"},
+    {
+     "output": "OnTrigger",
+     "target": "timer_with_quite_a_long_name",
+     "input": "Start",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "t-timer"
+    }
+   ]
+  },
+  {
+   "type": "logic_timer",
+   "pos": [100, 64, 0],
+   "properties": {"id": "t-timer", "name": "timer_with_quite_a_long_name"},
+   "io_connections": [{"output": "OnTimer", "target": "relay", "input": "Trigger", "parameter": "", "delay": 0.0, "fire_once": false, "target_id": "t-relay"}]
+  },
+  {"type": "light", "pos": [200, 64, 0], "properties": {"id": "t-lamp", "name": "Lamp"}, "io_connections": []},
+  {"type": "light", "pos": [300, 64, 0], "properties": {"id": "t-lamp2", "name": "twin"}, "io_connections": []},
+  {"type": "light", "pos": [400, 64, 0], "properties": {"id": "t-lamp3", "name": "twin"}, "io_connections": []},
+  {
+   "type": "speaker",
+   "pos": [500, 64, 0],
+   "properties": {"id": "t-horn", "name": "horn"},
+   "io_connections": [{"output": "OnNothing", "target": "twin", "input": "TurnOn", "parameter": "", "delay": 0.0, "fire_once": false}]
+  },
+  {"type": "logic_state", "pos": [600, 64, 0], "properties": {"id": "t-state", "name": "state"}, "io_connections": []}
+ ],
+ "logic_graph": {"node_positions": {"t-state": {"x": 1234.0, "y": -56.5}}}
+}

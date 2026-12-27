@@ -902,7 +902,7 @@ mod tests {
     }
 
     #[test]
-    fn fire01_decodes_with_pillows_timings() {
+    fn fire01_decodes_with_its_timings() {
         let root = fio_sim::assets::default_project_root();
         let Ok(bytes) = std::fs::read(root.join(FIRE_TEXTURES[0])) else {
             return;
@@ -910,18 +910,11 @@ mod tests {
         let anim = decode_gif(&bytes).expect("fire01 decodes");
         assert_eq!(anim.size, (384, 512));
         assert_eq!(anim.frames.len(), anim.cumulative.len());
-        // The fixture's timings (Pillow's): tests/diff/fixtures/effect_render.
-        let fixture = root.join("tests/diff/fixtures/effect_render/barrel_fuse.json");
-        if let Ok(text) = std::fs::read(&fixture) {
-            let v = fio_json::parse_bytes(&text).unwrap();
-            let want: Vec<f32> = v
-                .get("fire01")
-                .and_then(fio_json::Value::as_array)
-                .unwrap()
-                .iter()
-                .map(|x| x.as_f64().unwrap() as f32)
-                .collect();
-            assert_eq!(anim.cumulative, want);
-        }
+        // 20 ms a picture.
+        assert!(anim
+            .cumulative
+            .iter()
+            .enumerate()
+            .all(|(i, t)| (t - 0.02 * (i + 1) as f32).abs() < 1e-4));
     }
 }

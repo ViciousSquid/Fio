@@ -52,14 +52,11 @@ fn output_of(total: i64) -> String {
     format!("OnRoll_{total}")
 }
 
-/// The totals `dice` has an output of its own for.
-fn own_totals(dice: &Dice) -> std::ops::RangeInclusive<i64> {
+/// The totals `dice` has an output of its own for: every one, or none if
+/// they are many.
+fn own_totals(dice: &Dice) -> Option<std::ops::RangeInclusive<i64>> {
     let (low, high) = dice.range();
-    match high - low < MOST_OUTPUTS {
-        true => low..=high,
-        // None.
-        false => 1..=0,
-    }
+    (high - low < MOST_OUTPUTS).then_some(low..=high)
 }
 
 /// The outputs of a LogicDice beyond its type's: one for each total its own
@@ -69,8 +66,9 @@ pub fn outputs_of(props: &Map) -> Vec<String> {
     if !kind.is_some_and(|t| t.eq_ignore_ascii_case(DICE)) {
         return Vec::new();
     }
-    let dice = text(Some(props), "dice").parse::<Dice>();
-    dice.map_or(Vec::new(), |d| own_totals(&d).map(output_of).collect())
+    let dice = text(Some(props), "dice").parse::<Dice>().ok();
+    let own = dice.as_ref().and_then(own_totals);
+    own.map_or(Vec::new(), |totals| totals.map(output_of).collect())
 }
 
 fn complain(host: &mut dyn IoHost, e: EntityRef, input: &str, why: &str) -> R {
@@ -177,7 +175,7 @@ fn throw(
     });
     let total = roll.total.to_string();
     io.fire_output(host, e, "OnRoll", Some(&total), None);
-    if own_totals(dice).contains(&roll.total) {
+    if own_totals(dice).is_some_and(|own| own.contains(&roll.total)) {
         io.fire_output(host, e, &output_of(roll.total), Some(&total), None);
     }
     match roll.success() {

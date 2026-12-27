@@ -1023,7 +1023,7 @@ impl Player {
             let turned = Self::turned_offsets(&mut shapes[i], offsets);
             for o in &turned {
                 let (cx, cy, cz) = (px + o[0], py + o[1], pz + o[2]);
-                if !self.boxes_throw && Self::beside(sh, [cx, cy, cz], radius) {
+                if Self::beside(sh, [cx, cy, cz], radius) {
                     continue;
                 }
                 let mut best_sd = -1e30;

@@ -1,7 +1,6 @@
 //! Monster arenas: a sealed room with several teams of awake monsters that
-//! fight until one team is left (`tests/diff/maps/Monster_Arena_*.json`, written
-//! by `diff/python/make_monster_arena.py`). The player starts in a closed
-//! box beside the arena, out of sight and reach.
+//! fight until one team is left (`tests/diff/maps/Monster_Arena_*.json`).
+//! The player starts in a closed box beside the arena, out of sight and reach.
 //!
 //! * `teams_fight_until_one_is_left`: the 4 x 12 arena. Every team takes
 //!   damage and loses monsters, the fight ends with one team standing, and
@@ -9,8 +8,6 @@
 //! * `a_big_battle_is_the_same_on_any_number_of_threads`: 8 x 64 monsters,
 //!   on one thread and on four: every record, position and health
 //!   bit-identical at every checkpoint.
-//! * The 4 x 12 arena is also a trace fixture (`tests/diff/fixtures/trace`),
-//!   emitted by Python Fio: `trace.rs` holds Rust to it tick by tick.
 //! * `arena_cost` (ignored; `--ignored --nocapture`): the AI step's cost per
 //!   arena, one thread and all cores.
 

@@ -42,8 +42,7 @@
 //! # Numerics
 //!
 //! Each NumPy reduction is summed in NumPy's order (measured on the
-//! reference machine, AVX-512, NumPy 2.5 + OpenBLAS; see
-//! `diff/python/emit_soma_player_fixtures.py`): `einsum` as
+//! reference machine, AVX-512, NumPy 2.5 + OpenBLAS): `einsum` as
 //! [`rigid::bodies`] documents; `a @ b` of two 3-vectors, a 3x3's
 //! transpose times a vector, and `(1, 3) @ (3,)` through BLAS as
 //! `fma(a2, b2, fma(a1, b1, fma(a0, b0, 0)))` ([`dot_blas`]); a C-ordered

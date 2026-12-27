@@ -1,0 +1,36 @@
+1: Hunter.OnSeePlayer(); Flyer.OnSeePlayer(); Named.OnSeePlayer()
+    the player: (700.0 50.0 150.0) looking 5 0
+    Hunter [3]: (-16.0 96.0 210.1)
+    Flyer [4]: (49.5 198.6 246.3)
+    Named [6]: (119.5 96.0 517.9)
+    Hunter [3]: (-12.0 96.0 120.2)
+    Flyer [4]: (39.1 167.2 162.6)
+    Named [6]: (199.1 96.0 475.8)
+151: A.OnDisabled(); A: shut; B: shut
+    Hunter [3]: (34.7 96.0 79.9)
+    Flyer [4]: (78.3 144.8 122.7)
+    Named [6]: (222.9 96.0 498.1)
+211: A.OnEnabled(); A: open; B: open
+    Hunter [3]: (65.1 96.0 42.0)
+    Flyer [4]: (105.3 130.4 101.0)
+    Named [6]: (222.9 96.0 497.5)
+269: Hunter walks from A to B
+273: Hunter.OnAttack(); sound assets/sounds/pain02.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 95.0
+    Hunter [3]: (649.4 96.0 108.6)
+    Flyer [4]: (73.0 108.2 31.6)
+    Named [6]: (222.9 96.0 503.1)
+323: Flyer walks from A to B
+329: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 85.0
+    Flyer [4]: (641.9 96.3 109.8)
+    Named [6]: (222.9 96.0 514.9)
+363: Hunter.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 80.0
+401: health: 100.0
+419: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 90.0
+    Named [6]: (222.9 96.0 491.8)
+453: Hunter.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 85.0
+    Named [6]: (222.9 96.0 527.9)
+509: Flyer.OnAttack(); sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 75.0
+    Named [6]: (222.9 96.0 480.9)
+543: Hunter.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of Hunter at 0.60; health: 70.0
+599: Flyer.OnAttack(); sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound bite.wav of Flyer at 0.60; health: 60.0
+    Named [6]: (222.9 96.0 515.9)

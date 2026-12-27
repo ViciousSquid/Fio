@@ -1,7 +1,11 @@
 # Fio status
 
-A subsystem is **done** only when it compiles and has meaningful tests,
-including parity evidence against the Python reference.
+A subsystem is **done** only when it compiles and has meaningful tests.
+
+**Nothing is compared with Python any more (owner, 2026-12-26).** Fio 4.0 is a clean break. The recordings of Python Fio
+(`tests/diff/fixtures`), the tests that read them and the `platform-libm` feature are deleted; what is said of them below is how
+things were when it was written. The tests hold Fio to what is written in them, or to recordings Fio made of itself
+(`tests/diff/README.md`).
 
 **This file is a diary, newest first in each part. An older line saying something is missing or not ported may have been
 overtaken since: PARITY.md has where each part stands.**

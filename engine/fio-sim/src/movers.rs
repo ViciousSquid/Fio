@@ -533,9 +533,6 @@ pub trait MoverCtx {
 pub struct MoverTable {
     pub movers: Vec<MoverRow>,
     pub doors: Vec<DoorRow>,
-    /// A leaf that swings stops for whoever is in the box round it, as
-    /// Python had it: only to compare with its recordings.
-    pub leaves_are_boxes: bool,
     mover_of: HashMap<Handle, u32>,
     door_of: HashMap<Handle, u32>,
     /// Rows that take part in a tick, ascending (see the module docs).
@@ -2160,7 +2157,7 @@ fn in_the_way<C: MoverCtx>(
         return false;
     }
     let hang = d.hang;
-    if !t.leaves_are_boxes && !t.is_swing(row) && hang.yaw != 0.0 {
+    if !t.is_swing(row) && hang.yaw != 0.0 {
         // A leaf at an angle, slid: against itself, as below.
         let (at, mv) = (d.pos, distance * (after - progress));
         let next = std::array::from_fn(|k| at[k] + d.direction[k] * mv);
@@ -2169,7 +2166,7 @@ fn in_the_way<C: MoverCtx>(
             *ground != Some(brush) && into(next) > TOUCH.max(into(at))
         });
     }
-    if t.is_swing(row) && after > 0.0 && !t.leaves_are_boxes {
+    if t.is_swing(row) && after > 0.0 {
         // The leaf as it is turned, against the round the player is to what
         // is turned: one that swings away from them is not stopped, however
         // near they are, and neither is one that takes itself off them.

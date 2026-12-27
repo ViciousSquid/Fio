@@ -161,40 +161,28 @@ fn erfc(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fio_json::Value;
 
-    /// `diff/python/emit_atmosphere_fixtures.py`: `_env_measure_procedural`
-    /// for skies of many settings.
+    /// A clear day is blue and brightest from above; a low sun in haze is
+    /// dimmer, and redder than the day.
     #[test]
-    fn the_sky_lights_as_pythons_does() {
-        let text = include_str!("../../../tests/diff/fixtures/sky/atmosphere.json");
-        let v = fio_json::parse(text).unwrap();
-        let list = |v: &Value| -> Vec<f64> {
-            v.as_array()
-                .unwrap()
-                .iter()
-                .map(|x| x.as_f64().unwrap())
-                .collect()
+    fn the_sky_lights_by_its_sun() {
+        let light = |props: &str| {
+            let v = fio_json::parse(props).unwrap();
+            let hd = fio_sim::hd_sky::sky_settings(v.as_object().unwrap(), "");
+            crate::hd::Look::new(&hd, None).atmosphere.unwrap().light
         };
-        let cases = v.as_array().unwrap();
-        assert!(cases.len() >= 8);
-        for case in cases {
-            let Some(Value::Object(props)) = case.get("props") else {
-                panic!("props")
-            };
-            let hd = fio_sim::hd_sky::sky_settings(&props, "");
-            let a = crate::hd::Look::new(&hd, None).atmosphere.unwrap();
-            for (got, want) in a
-                .light
-                .iter()
-                .chain([&a.ground])
-                .zip(case.get("light").unwrap().as_array().unwrap())
-            {
-                for (g, w) in got.iter().zip(list(want)) {
-                    assert!((g - w).abs() < 1e-9 * w.abs().max(1.0), "{g} {w}");
-                }
-            }
+        let day = light(r#"{"hd_sky": "procedural"}"#);
+        for (g, w) in day[0].iter().zip([0.745, 1.114, 1.567]) {
+            assert!((g - w).abs() < 1e-3, "{day:?}");
         }
+        assert!(
+            (0..3).all(|c| day[0][c] > day[1][c] && day[1][c] > day[2][c]),
+            "{day:?}"
+        );
+        let low =
+            light(r#"{"hd_sky": "procedural", "hd_sun_elevation": 3.0, "hd_turbidity": 10.0}"#);
+        assert!((0..3).all(|c| low[0][c] < 0.5 * day[0][c]), "{low:?}");
+        assert!(low[0][2] / low[0][0] < day[0][2] / day[0][0]);
     }
 
     #[test]

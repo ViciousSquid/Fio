@@ -4,7 +4,7 @@
 //! found, from above, or from the side for a map that is much higher than
 //! wide.
 
-use fio_math::DVec3;
+use fio_math::{det, DVec3};
 
 /// It is known not to be inside, so far: a brush is there, or the void.
 pub const OUTSIDE: u8 = 1;
@@ -134,7 +134,7 @@ impl Picture {
             };
             for j in range(y, self.h) {
                 for i in range(x, self.w) {
-                    if (i as f64 - x).hypot(j as f64 - y) <= far {
+                    if det::hypot(i as f64 - x, j as f64 - y) <= far {
                         dots[j * self.w + i] = line;
                     }
                 }
@@ -260,7 +260,7 @@ impl Known<'_> {
         if self.count(&both, 1.0).0 == 0 {
             return Before::Nothing;
         }
-        let along = (n[p.across].powi(2) + n[p.down].powi(2)).sqrt();
+        let along = (n[p.across] * n[p.across] + n[p.down] * n[p.down]).sqrt();
         let (inside, all) = self.count(&ahead(2.0), 0.0);
         match along > 0.7 && inside == all && all > 0 {
             true => Before::Wall,

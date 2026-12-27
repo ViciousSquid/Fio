@@ -153,6 +153,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 
 ## CHANGED
 
+- Fio 4.0 is a clean break from 3.6: its tests compare it with nothing but itself. Old maps and save games still open.
 - The HD_High renderer is called **Advanced**. [Advanced Renderer](https://github.com/ViciousSquid/Fio/wiki/HD_High-Renderer)
 - **Keys:** `F1` is kiosk mode, `F6` model collision, `F11` the next renderer and `F12` the connection links. [Getting started](https://github.com/ViciousSquid/Fio/wiki/Getting-started--&-Basic-Navigation)
 - **Advanced:** a lamp behind a wall no longer draws thin bright lines along the grooves of its surface.

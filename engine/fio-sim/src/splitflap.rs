@@ -311,3 +311,23 @@ impl Board {
         Some(clatter(count, now))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_laid_out_in_cells() {
+        let cells = |text: &str, rows, cols, align: &str| {
+            cells_text(&board_cells(text, rows, cols, align), cols)
+        };
+        assert_eq!(
+            cells("Oslo 9:05|on\r\ntime", 3, 6, "left"),
+            "OSLO 9|ON    |TIME  "
+        );
+        assert_eq!(cells("ab", 2, 5, "center"), " AB  |     ");
+        assert_eq!(cells("ab\ncde", 2, 5, "right"), "   AB|  CDE");
+        // What is not on the drum is a blank.
+        assert_eq!(cells("a;é\u{df}b", 1, 5, "left"), "A   B");
+    }
+}

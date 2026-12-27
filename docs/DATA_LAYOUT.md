@@ -37,8 +37,8 @@ map's tick is microseconds, and these changes do not show on it.
   them. That is right, and stays: the records are the map file, unknown keys
   included; the columns are what is read every tick.
 * The published tables were NumPy's: one byte column a field, because that is
-  what the oracle hashes. They are now typed rows laid out for the renderer;
-  the bytes are made in the test harness, where the oracle is.
+  what the comparison with Python hashed. They are now typed rows laid out for the renderer;
+  the bytes are made in the test harness.
 * Most of what made a tick slow was not the layout of anything. It was **work
   done for the whole of something when a little of it changed**: the stash of
   parked bodies repacked once for each that came back, the brush grid filed
@@ -59,7 +59,7 @@ map's tick is microseconds, and these changes do not show on it.
 | `fio_sim::writes::WriteLog` | what Play wrote and what was there before | a map from object to its changed keys | Stop, saves | keep; typed and bulk paths added |
 | `fio_sim::entity_table` | what the renderer draws of each thing | rows in the map's order that keep their place; dense columns for filters, one 32-byte row for sprites, `matrix` alone, shared `Look`s | sprites, models, lights | **changed** |
 | `fio_sim::motion` | where what moves is drawn between ticks | a dense row for each thing and brush that moved in its last step; by thing slot, where each was last (32 bytes) | the entity table, moving brushes, lights, effects, decals, portals, once a frame | new (2026-12-24) |
-| `fio_sim::brush_table` | where each brush is now | one `Row` a brush | debug tables, the parity harness (shadows resolve a row by the same rule) | **changed** |
+| `fio_sim::brush_table` | where each brush is now | one `Row` a brush | debug tables, the digests of the tests (shadows resolve a row by the same rule) | **changed** |
 | `fio_physics::SpatialGrid` | brush boxes and planes for collision, by cell | parallel columns, rows in filing order | every ray, sweep and body | keep; queries changed |
 | `soma::Soma` (`Bodies`, supports, tiers) | moving bodies | parallel `f64` columns, awake and resting together | the physics step | keep |
 | `Soma::stash` | parked bodies | the same columns, packed, in parking order | nothing until a body returns | keep; the repack is now one a batch |
@@ -102,9 +102,9 @@ last bit, on 1 and 8 workers; how that was shown, with two faults they brought
 to light put right on both sides, is in PERFORMANCE.md. Number 10 changes play
 on purpose.
 
-1. **Typed tables, with the oracle's bytes made in the harness.**
-   `EntityTable` and `BrushTable` hold Rust types; `fio_diff::numpy` turns them
-   into the columns Python hashes. The engine no longer carries a layout only
+1. **Typed tables, with the bytes of a digest made in the harness.**
+   `EntityTable` and `BrushTable` hold Rust types; `fio_diff::columns` turns them
+   into the columns a digest is made of. The engine no longer carries a layout only
    the tests want.
 2. **The broad phase hands pairs over as it finds them**
    (`SpatialGrid::visit_box_pairs`). It made two lists and five temporaries a
@@ -626,13 +626,13 @@ Written down before anything was changed (2026-12-24).
 | `Scene::sync_entities` (picked, left out by a filter) | what is named | none | no | the set of rows left out |
 | `GuiScreens::pose` | the rows changed | none | no | nothing (by the World's slot) |
 | `ViewMarks::model` | one row | none | no | nothing |
-| the oracle's bytes (`fio_diff::numpy`), the debug tables | every row | the map's | **yes**: they are Python's columns | nothing |
+| a digest's bytes (`fio_diff::columns`), the debug tables | every row | the map's | **yes** | nothing |
 | interning recipes, `light_offsets` | rows as they are read | the map's among those read in one frame: it numbers the recipes, and the runs are in that order | no | recipe numbers |
 
 Saves, the write log and the play digests do not read the table: they go by the
 World's own rows, which stay in the map's order with no gaps.
 
-So: nearly all need the map's order, only the oracle and the debug tables need
+So: nearly all need the map's order, only the digests and the debug tables need
 no gaps, and all who keep anything keep it by row.
 
 ### The ways, and the one taken
@@ -676,7 +676,7 @@ the editor's undo puts a thing back between others.
   each went, which the soldiers' steps follow. (They stayed by the old numbers
   before: after a thing went, every soldier after it took over another's.)
 * `rank` is a row's number in the map without the gaps, for the alert icons.
-* The oracle and the debug tables read a table that is always read whole, and
+* The digests and the debug tables read a table that is always read whole, and
   so has no gaps.
 * `entity_table.rs` (its tests) holds the table to one read whole in every frame, number
   for number, over 500 frames of random comings and goings; `frame_rows.rs`
@@ -1278,7 +1278,7 @@ every query of the grid.
 * A brush hidden or shown, a save, a level change: not played by the script.
   `fio-sim/src/loop_cost.rs` times the shots, the grid and the lists.
 * `BrushTable::sync` goes over every brush; no tick and no frame calls it, only
-  the debug tables and the parity harness.
+  the debug tables and the digests of the tests.
 * `EntityTable`, with the renderer's own loops, is in "The renderer's rows".
 * Terrain, saves and links have no loop that grows in a tick at rest.
 

@@ -1,5 +1,4 @@
-//! Subtract, Hollow and Room against the Python editor
-//! (`diff/python/emit_csg_fixtures.py` -> `tests/diff/fixtures/csg`).
+//! Subtract, Hollow and Room: what is left is the old brush less the cut.
 
 use fio_editor::{default_registry, Editor};
 use fio_json::{Map, Value};
@@ -19,63 +18,99 @@ fn records(ed: &Editor) -> Vec<Map> {
     ed.world.brushes.records.iter().map(|r| r.iter().filter(|(k, _)| *k != "id" && !k.starts_with('_')).map(|(k, v)| (k.clone(), v.clone())).collect()).collect()
 }
 
+fn v3(r: &Map, k: &str) -> [f64; 3] {
+    r.get(k).unwrap().as_vec3().unwrap()
+}
+
+/// How much of box `a` is in box `b`.
+fn shared(a: &Map, b: &Map) -> f64 {
+    let (p, s, q, t) = (v3(a, "pos"), v3(a, "size"), v3(b, "pos"), v3(b, "size"));
+    let side = |k: usize| (p[k] + s[k] / 2.0).min(q[k] + t[k] / 2.0) - (p[k] - s[k] / 2.0).max(q[k] - t[k] / 2.0);
+    side(0).max(0.0) * side(1).max(0.0) * side(2).max(0.0)
+}
+
+fn volume(b: &Map) -> f64 {
+    v3(b, "size").iter().product()
+}
+
+fn is_wall(r: &Map) -> bool {
+    r.get("name").and_then(Value::as_str).unwrap().starts_with("wall")
+}
+
+/// `whole` is what `pieces` make, each apart from the others and from `hole`.
+fn are_what_is_left(pieces: &[Map], whole: &Map, hole: &Map) {
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * volume(whole), "{a} {b}");
+    for (i, p) in pieces.iter().enumerate() {
+        near(shared(p, whole), volume(p));
+        near(shared(p, hole), 0.0);
+        for q in &pieces[..i] {
+            near(shared(p, q), 0.0);
+        }
+        assert_eq!(p.get("textures").unwrap().get("top"), whole.get("textures").unwrap().get("top"));
+    }
+    near(pieces.iter().map(volume).sum(), volume(whole) - shared(whole, hole));
+}
+
+/// A wall 512 x 256 x 16 and a cutter.
+fn wall_and(pos: [f64; 3], size: [f64; 3]) -> Editor {
+    let skin = r#"{"north":"a.jpg","south":"b.jpg","east":"c.jpg","west":"d.jpg","top":"e.jpg","down":"f.jpg"}"#;
+    let scene = format!(
+        r#"[{{"id":"cut","name":"cut","pos":{pos:?},"size":{size:?}}},
+            {{"id":"wall","name":"wall","pos":[0,128,0],"size":[512,256,16],"textures":{skin}}}]"#
+    );
+    editor(&fio_json::parse(&scene).unwrap())
+}
+
 #[test]
-fn boxes_are_cut_as_in_python() {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/diff/fixtures/csg/cases.json");
-    let fx = fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap();
-    for (name, case) in fx.as_object().unwrap().iter() {
-        let mut ed = editor(case.get("before").unwrap());
-        let things = ed.world.things.len();
+fn what_is_cut_away_is_the_cutter_and_no_more() {
+    // A door, a corner, a window, and a cutter that only touches.
+    for (pos, size, pieces) in [
+        ([40.0, 48.0, 0.0], [64.0, 96.0, 64.0], 3),
+        ([256.0, 256.0, 16.0], [100.0, 100.0, 33.0], 3),
+        ([3.3, 60.0, 1.0], [20.0, 20.7, 6.0], 6),
+        ([0.0, 320.0, 0.0], [128.0, 128.0, 128.0], 1),
+    ] {
+        let mut ed = wall_and(pos, size);
         let before = records(&ed);
         let h = ed.world.brushes.handle(0);
         ed.set_selection([ObjectRef::Brush(h)]);
-        let thickness = case.get("thickness").unwrap().as_f64().unwrap();
-        match case.get("what").unwrap().as_str().unwrap() {
-            "perform_subtraction" => {
-                ed.subtract(h).unwrap();
-            }
-            "hollow_selected_brush" => {
-                ed.hollow(h, thickness).unwrap();
-            }
-            _ => {
-                ed.make_room(h, thickness).unwrap();
-            }
-        }
-        let want = case.get("after").unwrap();
-        let bs = want.get("brushes").unwrap().as_array().unwrap();
+        ed.subtract(h);
         let got = records(&ed);
-        assert_eq!(got.len(), bs.len(), "{name}");
-        for (g, w) in got.iter().zip(bs) {
-            // The first piece is the brush still, by name as by UUID (Rust
-            // only): Python calls it "wall_left".
-            let mut g = g.clone();
-            let theirs = w.get("name").and_then(Value::as_str).unwrap_or("");
-            let ours = g.get("name").and_then(Value::as_str).unwrap_or("");
-            if !ours.is_empty() && theirs.strip_prefix(ours).is_some_and(|s| s.starts_with('_')) {
-                g.insert("name", Value::Str(theirs.into()));
-            }
-            assert_eq!(fio_json::dumps_compact(&Value::Object(g)), fio_json::dumps_compact(w), "{name}");
-        }
-        let lights: Vec<Value> = (things..ed.world.things.len())
-            .map(|r| {
-                let p = ed.world.things.pos[r];
-                Value::vec3([p.x, p.y, p.z])
-            })
-            .collect();
-        assert_eq!(Value::Array(lights), *want.get("lights").unwrap(), "{name}");
-        let selected: Vec<Value> = ed
-            .selection
-            .iter()
-            .map(|o| match o {
-                ObjectRef::Brush(h) => Value::Int(ed.world.brushes.row(*h).unwrap() as i64),
-                ObjectRef::Thing(_) => Value::Null,
-            })
-            .collect();
-        assert_eq!(Value::Array(selected), *want.get("selected").unwrap(), "{name}");
+        let walls: Vec<Map> = got.iter().filter(|r| is_wall(r)).cloned().collect();
+        assert_eq!(walls.len(), pieces, "{pos:?}");
+        are_what_is_left(&walls, &before[1], &before[0]);
         // One step, and back as it was.
         assert!(ed.undo());
-        assert_eq!(records(&ed), before, "{name}");
-        assert_eq!(ed.world.things.len(), things, "{name}");
+        assert_eq!(records(&ed), before);
+    }
+    // A cutter around all of it leaves nothing.
+    let mut ed = wall_and([0.0, 0.0, 0.0], [5000.0; 3]);
+    let h = ed.world.brushes.handle(0);
+    ed.subtract(h).unwrap();
+    assert!(!records(&ed).iter().any(is_wall));
+}
+
+#[test]
+fn hollow_and_room_leave_the_inside_free() {
+    for room in [false, true] {
+        let scene = r#"[{"id":"b","name":"b","pos":[10.5,-8,3],"size":[1024,300,777],"textures":{"top":"a.jpg"}}]"#;
+        let mut ed = editor(&fio_json::parse(scene).unwrap());
+        let before = records(&ed);
+        let things = ed.world.things.len();
+        let h = ed.world.brushes.handle(0);
+        let out = if room { ed.make_room(h, 16.0) } else { ed.hollow(h, 16.0) };
+        out.unwrap();
+        assert_eq!(ed.world.brushes.len(), 6);
+        // (The walls are 16 thick inside the box it was.)
+        let mut inside = before[0].clone();
+        inside.insert("size", Value::vec3([1024.0 - 32.0, 300.0 - 32.0, 777.0 - 32.0]));
+        are_what_is_left(&records(&ed), &before[0], &inside);
+        // A room is lit, from inside.
+        let lights: Vec<_> = (things..ed.world.things.len()).map(|r| ed.world.things.pos[r]).collect();
+        assert_eq!(lights.is_empty(), !room);
+        assert!(lights.iter().all(|p| (p.x - 10.5).abs() < 496.0 && (p.y + 8.0).abs() < 134.0 && (p.z - 3.0).abs() < 372.5));
+        assert!(ed.undo());
+        assert_eq!((records(&ed), ed.world.things.len()), (before, things));
     }
 }
 

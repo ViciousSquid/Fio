@@ -1,0 +1,17 @@
+{"about":"Projectiles go through open portals.",
+"level":{"version":5,
+"brushes":[
+ {"id":"id-Floor","name":"Floor","pos":[0,-8,0],"size":[4096,16,4096],"textures":{"north":"default.png","south":"default.png","east":"default.png","west":"default.png","top":"default.png","down":"default.png"}}],
+"things":[
+ {"type":"playerstart","pos":[600.0,40.0,-600.0],"properties":{"type":"playerstart","name":"Start","id":"id-start","angle":0,"primary":true,"io_enabled":true},"io_connections":[]},
+ {"type":"portal","pos":[0,128,200],"properties":{"type":"portal","name":"In","id":"id-In","portal_target":"Out","width":200,"height":256,"rotation":[180,0,0],"angle":180,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"portal","pos":[-900,128,-300],"properties":{"type":"portal","name":"Out","id":"id-Out","portal_target":"In","width":200,"height":256,"rotation":[90,0,0],"angle":90,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"portal","pos":[300,1,600],"properties":{"type":"portal","name":"Down","id":"id-Down","portal_target":"Side","width":200,"height":200,"rotation":[0,-90,0],"angle":0,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]},
+ {"type":"portal","pos":[900,200,900],"properties":{"type":"portal","name":"Side","id":"id-Side","portal_target":"Down","width":200,"height":256,"rotation":[30,0,20],"angle":30,"active":true,"color":[255,255,255],"show_rim":false,"parent_mover":"","parent_offset":[0,0,0],"parent_local_pos":null,"parent_local_yaw":0,"portal_direction":"both","io_enabled":true,"shimmer":"feather","shimmer_pulse":true,"glasses":false,"fade_distance":2048.0,"transit_sound":"","auto_open":false,"auto_open_distance":512.0},"io_connections":[]}]},
+"ticks":200,
+"do":[
+ [5,"shot",[0,128,100],[0,0,600],0,10.0,4.0],
+ [5,"shot",[40,90,0],[0,0,3000],0,10.0,4.0],
+ [6,"shot",[150,128,100],[0,0,600],0,10.0,4.0],
+ [8,"shot",[-120,300,60],[120,-80,500],0,10.0,4.0],
+ [10,"shot",[310,400,590],[5,-700,20],0,10.0,4.0]]}

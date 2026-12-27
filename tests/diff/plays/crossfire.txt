@@ -1,0 +1,68 @@
+1: M0.OnSeePlayer(); M2.OnSeePlayer(); M3.OnSeePlayer(); M4.OnSeePlayer(); M6.OnSeePlayer(); M8.OnSeePlayer(); M9.OnSeePlayer(); M10.OnSeePlayer()
+    the player: (0.0 50.0 -300.0) looking 5 0
+    M0 [1]: (-224.7 96.0 -11.0)
+    M1 [2]: (-152.1 96.0 128.8)
+    M2 [3]: (-107.4 96.0 -23.9)
+    M3 [4]: (-52.8 96.0 -28.3)
+    M4 [5]: (-225.3 96.0 130.3)
+    M5 [6]: (-167.0 96.0 210.0)
+    M6 [7]: (-105.3 96.0 122.7)
+    M7 [8]: (-87.0 96.0 210.0)
+    M8 [9]: (-221.7 96.0 276.0)
+    M9 [10]: (-159.8 96.0 273.3)
+    M10 [11]: (-98.7 96.0 271.3)
+    M11 [12]: (-101.9 96.0 291.2)
+89: M0.OnAttack(); M7.OnDamaged(20000000-0000-4000-8000-000000000004); M1.OnAttack(); M3.OnDamaged(20000000-0000-4000-8000-000000000005); M2.OnAttack(); M3.OnAttack(); M0.OnDamaged(20000000-0000-4000-8000-000000000007); M4.OnAttack(); M7.OnDamaged(20000000-0000-4000-8000-000000000008); M5.OnAttack(); M2.OnDamaged(20000000-0000-4000-8000-000000000009); M6.OnAttack(); M5.OnDamaged(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M5.OnDamaged(20000000-0000-4000-8000-000000000011); M8.OnAttack(); M5.OnDamaged(20000000-0000-4000-8000-000000000012); M9.OnAttack(); M6.OnDamaged(20000000-0000-4000-8000-000000000013); M10.OnAttack(); M5.OnDamaged(20000000-0000-4000-8000-000000000014); M5.OnDeath(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound assets/sounds/pain02.mp3 at 1.00, 512 far; sound shoot.wav of M0 at 0.60; sound shoot.wav of M1 at 0.60; sound shoot.wav of M2 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of M3 at 0.60; sound shoot.wav of M4 at 0.60; sound shoot.wav of M5 at 0.60; sound shoot.wav of M6 at 0.60; sound shoot.wav of M7 at 0.60; sound shoot.wav of M8 at 0.60; sound shoot.wav of M9 at 0.60; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; health: 79.0; M0's health: 17.0; M2's health: 29.0; M3's health: 40.0; M5's health: -6.0; M5: dead; M6's health: 53.0; M7's health: 55.0
+    M0 [1]: (-197.1 96.0 -16.6)
+    M1 [2]: (-139.0 96.0 145.2)
+    M2 [3]: (-91.7 96.0 -20.8)
+    M3 [4]: (-44.2 96.0 -72.5)
+    M4 [5]: (-183.5 96.0 50.5)
+    M6 [7]: (-92.8 96.0 112.0)
+    M8 [9]: (-189.4 96.0 192.0)
+    M9 [10]: (-135.7 96.0 186.6)
+    M10 [11]: (-83.4 96.0 182.6)
+    M11 [12]: (-123.2 96.0 230.5)
+121: health: 100.0
+179: M4.OnDamaged(20000000-0000-4000-8000-000000000003); M0.OnAttack(); M7.OnDamaged(20000000-0000-4000-8000-000000000004); M1.OnAttack(); M6.OnDamaged(20000000-0000-4000-8000-000000000005); M2.OnAttack(); M4.OnAttack(); M10.OnDamaged(20000000-0000-4000-8000-000000000009); M6.OnAttack(); M1.OnDamaged(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M2.OnDamaged(20000000-0000-4000-8000-000000000011); M8.OnAttack(); M2.OnDamaged(20000000-0000-4000-8000-000000000012); M2.OnDeath(20000000-0000-4000-8000-000000000012); M9.OnAttack(); M10.OnAttack(); M1.OnDamaged(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound shoot.wav of M0 at 0.60; sound shoot.wav of M1 at 0.60; sound shoot.wav of M2 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of M4 at 0.60; sound shoot.wav of M6 at 0.60; sound shoot.wav of M7 at 0.60; sound shoot.wav of M8 at 0.60; sound shoot.wav of M9 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; health: 68.0; M1's health: 1.0; M2's health: -6.0; M2: dead; M4's health: 49.0; M6's health: 42.0; M7's health: 45.0; M10's health: 85.0
+    M2 [3]: (-92.1 96.0 27.2)
+    M4 [5]: (-141.8 96.0 -29.2)
+    M8 [9]: (-157.0 96.0 108.0)
+    M9 [10]: (-111.5 96.0 99.9)
+    M10 [11]: (-68.0 96.0 93.9)
+    M11 [12]: (-123.7 96.0 227.6)
+181: health: 100.0
+    M3 [4]: (-32.8 96.0 -131.4)
+    M6 [7]: (-73.0 96.0 24.2)
+    M8 [9]: (-124.7 96.0 24.0)
+    M9 [10]: (-87.3 96.0 13.2)
+269: M4.OnDamaged(20000000-0000-4000-8000-000000000003); M0.OnAttack(); M11.OnDamaged(20000000-0000-4000-8000-000000000004); M1.OnAttack(); M0.OnDamaged(20000000-0000-4000-8000-000000000007); M4.OnAttack(); M3.OnDamaged(20000000-0000-4000-8000-000000000009); M6.OnAttack(); M1.OnDamaged(20000000-0000-4000-8000-000000000010); M1.OnDeath(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M9.OnDamaged(20000000-0000-4000-8000-000000000011); M8.OnAttack(); M3.OnDamaged(20000000-0000-4000-8000-000000000012); M9.OnAttack(); M6.OnDamaged(20000000-0000-4000-8000-000000000013); M10.OnAttack(); M1.OnDamaged(20000000-0000-4000-8000-000000000014); M1.OnDeath(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound shoot.wav of M0 at 0.60; sound shoot.wav of M1 at 0.60; sound shoot.wav of M4 at 0.60; sound shoot.wav of M6 at 0.60; sound shoot.wav of M7 at 0.60; sound shoot.wav of M8 at 0.60; sound shoot.wav of M9 at 0.60; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; M0's health: 4.0; M1's health: -35.0; M1: dead; M3's health: 7.0; M4's health: 40.0; M6's health: 23.0; M9's health: 76.0; M11's health: 97.0
+279: M9.OnDamaged(20000000-0000-4000-8000-000000000006); M3.OnAttack(); sound shoot.wav of M3 at 0.60; M9's health: 64.0
+    M3 [4]: (-39.1 96.0 -133.1)
+    M6 [7]: (-63.3 96.0 -16.7)
+    M7 [8]: (-79.4 96.0 165.6)
+    M8 [9]: (-92.4 96.0 -60.0)
+    M9 [10]: (-65.3 96.0 -58.4)
+    M10 [11]: (-67.4 96.0 64.0)
+    M11 [12]: (-113.5 96.0 183.8)
+359: M4.OnDamaged(20000000-0000-4000-8000-000000000003); M0.OnAttack(); M0.OnDamaged(20000000-0000-4000-8000-000000000007); M0.OnDeath(20000000-0000-4000-8000-000000000007); M4.OnAttack(); M10.OnDamaged(20000000-0000-4000-8000-000000000009); M6.OnAttack(); M6.OnDamaged(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M3.OnDamaged(20000000-0000-4000-8000-000000000011); M3.OnDeath(20000000-0000-4000-8000-000000000011); M8.OnAttack(); M3.OnDamaged(20000000-0000-4000-8000-000000000012); M3.OnDeath(20000000-0000-4000-8000-000000000012); M9.OnAttack(); M6.OnDamaged(20000000-0000-4000-8000-000000000013); M6.OnDeath(20000000-0000-4000-8000-000000000013); M10.OnAttack(); M10.OnDamaged(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound shoot.wav of M0 at 0.60; sound shoot.wav of M4 at 0.60; sound shoot.wav of M6 at 0.60; sound shoot.wav of M7 at 0.60; sound shoot.wav of M8 at 0.60; sound shoot.wav of M9 at 0.60; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; M0's health: -9.0; M0: dead; M3's health: -28.0; M3: dead; M4's health: 31.0; M6's health: -12.0; M6: dead; M10's health: 50.0
+    M7 [8]: (-64.3 96.0 76.9)
+    M8 [9]: (-60.0 96.0 -144.0)
+    M11 [12]: (-92.9 96.0 96.2)
+    M4 [5]: (-100.0 96.0 -108.9)
+    M7 [8]: (-49.2 96.0 -11.8)
+    M8 [9]: (-27.7 96.0 -228.0)
+    M9 [10]: (-41.8 96.0 -145.3)
+    M11 [12]: (-72.4 96.0 8.5)
+449: M9.OnDamaged(20000000-0000-4000-8000-000000000007); M4.OnAttack(); M4.OnDamaged(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M8.OnAttack(); M8.OnDamaged(20000000-0000-4000-8000-000000000012); M9.OnAttack(); M11.OnDamaged(20000000-0000-4000-8000-000000000013); M10.OnAttack(); M4.OnDamaged(20000000-0000-4000-8000-000000000014); M4.OnDeath(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound shoot.wav of M4 at 0.60; sound shoot.wav of M7 at 0.60; sound assets/sounds/pain03.mp3 at 1.00, 512 far; sound shoot.wav of M8 at 0.60; sound shoot.wav of M9 at 0.60; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; health: 83.0; M4's health: -5.0; M4: dead; M8's health: 68.0; M9's health: 51.0; M11's health: 78.0
+    M4 [5]: (-79.2 96.0 -148.8)
+    M7 [8]: (-34.0 96.0 -100.5)
+    M8 [9]: (-25.6 96.0 -233.6)
+    M9 [10]: (-18.3 96.0 -232.2)
+    M10 [11]: (-66.8 96.0 49.0)
+    M11 [12]: (-62.3 96.0 -32.3)
+481: health: 100.0
+539: M9.OnDamaged(20000000-0000-4000-8000-000000000010); M7.OnAttack(); M9.OnDamaged(20000000-0000-4000-8000-000000000011); M8.OnAttack(); M9.OnAttack(); M11.OnDamaged(20000000-0000-4000-8000-000000000013); M10.OnAttack(); M10.OnDamaged(20000000-0000-4000-8000-000000000014); M11.OnAttack(); sound shoot.wav of M7 at 0.60; sound shoot.wav of M8 at 0.60; sound assets/sounds/pain01.mp3 at 1.00, 512 far; sound shoot.wav of M9 at 0.60; sound shoot.wav of M10 at 0.60; sound shoot.wav of M11 at 0.60; health: 82.0; M9's health: 18.0; M10's health: 30.0; M11's health: 59.0
+    M7 [8]: (-18.9 96.0 -189.2)
+541: health: 100.0
+    M7 [8]: (-11.8 96.0 -230.6)

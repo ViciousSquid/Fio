@@ -52,7 +52,7 @@ pub(crate) fn np_minimum(a: f64, b: f64) -> f64 {
 }
 
 /// `np.linalg.norm(v)` of a 1-D vector: `sqrt(v @ v)`, OpenBLAS's `ddot`
-/// with its fused multiply-adds (`diff/python/blas_dot_model.py`).
+/// with its fused multiply-adds.
 #[inline]
 pub fn norm_ddot(v: &[f64]) -> f64 {
     ddot(v, v).sqrt()

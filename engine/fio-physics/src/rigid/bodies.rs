@@ -5,7 +5,7 @@
 //!
 //! Also the few reductions NumPy performs in an order of its own, written
 //! once here so every port uses the same one (measured on the reference
-//! machine class, AVX-512, NumPy 2.5; see `diff/python/emit_rigid_solver_fixtures.py`):
+//! machine class, AVX-512, NumPy 2.5):
 //!
 //! * `np.einsum('ij,ij->i', a, b)` and every einsum whose summed axis is
 //!   the last, contiguous one of both operands (`'nij,nj->ni'`,

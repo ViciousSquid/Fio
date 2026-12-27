@@ -23,8 +23,7 @@
 //! millions of arguments), so they stay `f64::sin` / `f64::cos`. Here the
 //! kernels' main paths are written out operation for operation (each
 //! `vfmadd` a [`f64::mul_add`], the tables and coefficients copied bit for
-//! bit), checked against NumPy on millions of arguments (`diff/python/emit_rigid_step_fixtures.py` records
-//! a sample in the fixture, compared by `fio-diff/tests/rigid_step.rs`).
+//! bit).
 //!
 //! What is not written out: the kernels' rare paths (`exp` of `|x| >=
 //! 707.7`, NaN or infinite; `arctan2` with a NaN, an infinite, a denormal

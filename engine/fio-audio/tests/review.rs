@@ -52,3 +52,28 @@ fn a_damaged_sound_is_told_of_once_and_not_as_missing() {
     );
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// Every sound the game brings decodes, at the mixer's rate, to its whole
+/// length, and is neither silent nor out of range.
+#[test]
+fn every_shipped_sound_decodes() {
+    use fio_audio::decode::{decode, decode_native, MIX_RATE};
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sounds");
+    let mut heard = 0;
+    for e in std::fs::read_dir(folder).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if ![".wav", ".mp3", ".ogg"].iter().any(|x| name.ends_with(x)) {
+            continue;
+        }
+        let bytes = std::fs::read(e.path()).unwrap();
+        let (rate, native) = decode_native(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let pcm = decode(&bytes).unwrap();
+        assert_eq!(pcm.rate, MIX_RATE);
+        let whole = (native.len() / 2) as u64 * u64::from(MIX_RATE) / u64::from(rate);
+        assert_eq!(pcm.frames() as u64, whole, "{name}");
+        let peak = pcm.samples.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.01 && peak < 1.5, "{name}: {peak}");
+        heard += 1;
+    }
+    assert!(heard >= 30, "{heard}");
+}

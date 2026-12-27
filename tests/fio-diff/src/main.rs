@@ -1,13 +1,13 @@
-//! `cargo run -p fio-diff [-- FIXTURE.json ...]`: the trace parity table.
+//! Two Debug Tables exports of Fio, made and compared without a window
+//! (`tests/diff/DEBUG_TABLES.md`).
 //!
-//! `fio-diff tables PYTHON.zip RUST.zip [--atol X] [--rtol X] [--ignore T/c,...] [-v]`:
-//! compare two Debug Tables exports (`fio_diff::tables`); exit 1 on a
-//! difference beyond the tolerances.
+//! `fio-diff export-tables MAP.json OUT.zip [--ticks N]`: the export of a
+//! map, in Edit, or in Play after N ticks of a scripted walk
+//! (`fio_sim::debug_tables::scripted`).
 //!
-//! `fio-diff export-tables MAP.json OUT.zip [--ticks N]`: the Rust export of
-//! a map, headless: Edit, or Play after N ticks of `tools/trace_play.py`'s
-//! input (`fio_sim::debug_tables::scripted`), as
-//! `diff/python/export_debug_tables.py` drives Python.
+//! `fio-diff tables A.zip B.zip [--atol X] [--rtol X] [--ignore T/c,...] [-v]`:
+//! compares two (`fio_diff::tables`); exit 1 on a difference beyond the
+//! tolerances.
 
 use std::path::PathBuf;
 
@@ -32,7 +32,7 @@ fn tables(args: &[String]) -> i32 {
         }
     }
     let [a, b] = &files[..] else {
-        eprintln!("usage: fio-diff tables PYTHON.zip RUST.zip [--atol X] [--rtol X] [--ignore T/c,...] [-v]");
+        eprintln!("usage: fio-diff tables A.zip B.zip [--atol X] [--rtol X] [--ignore T/c,...] [-v]");
         return 2;
     };
     let read = |p: &PathBuf| {
@@ -42,12 +42,7 @@ fn tables(args: &[String]) -> i32 {
         })
     };
     let (ea, eb) = (read(a), read(b));
-    let name = |e: &fio_diff::tables::Export, other: &str| {
-        if e.producer == "fio-rs" { "rust" } else if other == "python" { "a" } else { "python" }
-    };
-    let na = name(&ea, "");
-    let nb = name(&eb, na);
-    let c = fio_diff::tables::compare(&ea, &eb, (na, nb), &o);
+    let c = fio_diff::tables::compare(&ea, &eb, ("a", "b"), &o);
     print!("{}", fio_diff::tables::render(&c, verbose));
     i32::from(c.failures() > 0)
 }
@@ -84,36 +79,9 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("tables") => std::process::exit(tables(&args[1..])),
         Some("export-tables") => std::process::exit(export_tables(&args[1..])),
-        _ => {}
-    }
-    let args: Vec<PathBuf> = args.into_iter().map(Into::into).collect();
-    let files = if args.is_empty() {
-        fio_diff::fixtures()
-    } else {
-        args
-    };
-    if files.is_empty() {
-        eprintln!(
-            "no trace fixtures; run diff/python/emit_trace_fixtures.py from the Python checkout"
-        );
-        std::process::exit(2);
-    }
-    let mut bad = 0;
-    for f in files {
-        match fio_diff::replay_file(&f) {
-            Ok(r) => {
-                bad += r
-                    .components
-                    .iter()
-                    .filter(|(_, v)| *v != fio_diff::Verdict::Same)
-                    .count();
-                print!("{}", fio_diff::render(&r));
-            }
-            Err(e) => {
-                bad += 1;
-                println!("{}: error: {e}", f.display());
-            }
+        _ => {
+            eprintln!("usage: fio-diff export-tables MAP.json OUT.zip [--ticks N]\n       fio-diff tables A.zip B.zip [...]");
+            std::process::exit(2);
         }
     }
-    std::process::exit(if bad == 0 { 0 } else { 1 });
 }

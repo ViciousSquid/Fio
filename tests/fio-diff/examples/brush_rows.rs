@@ -5,9 +5,6 @@
 //! ```text
 //! cargo run -q -p fio-diff --example brush_rows -- maps/Office_Floor.json [TICKS]
 //! ```
-//!
-//! Compare with the oracle's `--dump bounds,rot,hidden` output
-//! (`diff/python/emit_trace_fixtures.py`).
 
 use fio_diff::{load_world, workspace_root};
 use fio_sim::input::TickInput;

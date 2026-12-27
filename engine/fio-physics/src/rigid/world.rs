@@ -159,8 +159,7 @@ pub fn norm_rows(v: [f64; 3]) -> f64 {
 /// one) for one row of three: NumPy's kernel adds the products in two
 /// lanes started at `+0.0`, as `((0 + p0) + p2) + (0 + p1)` -- `(p0 + p2) +
 /// p1`, never `-0.0`. Measured on the reference machine against every
-/// other order (`diff/python/emit_rigid_world_fixtures.py` records the
-/// check, `numerics`).
+/// other order.
 #[inline]
 pub fn dot_np(a: [f64; 3], b: [f64; 3]) -> f64 {
     let (p0, p1, p2) = (a[0] * b[0], a[1] * b[1], a[2] * b[2]);

@@ -170,7 +170,7 @@ impl Replay {
         let way = |a: Foot, b: Foot| {
             let (a, b) = (turn::local(up, a.at), turn::local(up, b.at));
             let (x, z) = (b[0] - a[0], b[2] - a[2]);
-            let far = x.hypot(z);
+            let far = fio_math::det::hypot(x, z);
             (far > 0.5).then(|| turn::world(up, [x / far, 0.0, z / far]))
         };
         let near = |t: f64| {

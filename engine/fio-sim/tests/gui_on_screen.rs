@@ -456,7 +456,7 @@ fn on_view(x: f64, y: f64) -> (f64, f64) {
 fn a_slider_is_pressed_dragged_and_moved_by_the_arrow_keys() {
     let (mut w, mut s) = with_sliders();
     const MENU: usize = 2;
-    let mut to = |s: &mut PlaySession, w: &mut World, x: f64, y: f64, held: bool| {
+    let to = |s: &mut PlaySession, w: &mut World, x: f64, y: f64, held: bool| {
         s.point_at_gui(0, Some(on_view(x, y)), held);
         s.tick_on(w);
         s.tick_on(w);

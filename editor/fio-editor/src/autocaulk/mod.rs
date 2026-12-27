@@ -63,7 +63,7 @@ use fio_geometry::{kinds, py, tool_textures};
 use fio_inside::cells::{self, Body, Link, Plane, Space, Whose};
 use fio_inside::{Flooded, Seed, Who, EYES, GAP, ROOM};
 use fio_json::{Map, Value};
-use fio_math::DVec3;
+use fio_math::{det, DVec3};
 use fio_world::store::brush_flags as bf;
 use fio_world::Kind;
 
@@ -959,7 +959,7 @@ fn met(sight: &Sight, rays: &[Ray], real: &(dyn Fn((u32, u32)) -> bool + Sync)) 
         let a = r.1.cross(if r.1.y.abs() < 0.9 { DVec3::Y } else { DVec3::X }).normalize_or_zero();
         let b = r.1.cross(a);
         for (k, who) in met.iter_mut().enumerate() {
-            let beside = |t: f64| sight.along(r.0 + (a * t.cos() + b * t.sin()) * 0.05, r.1)[k] == *who;
+            let beside = |t: f64| sight.along(r.0 + (a * det::cos(t) + b * det::sin(t)) * 0.05, r.1)[k] == *who;
             if who.is_some_and(|w| !real(w)) && ![0.4, 2.5, 4.6].into_iter().any(beside) {
                 *who = None;
             }
@@ -1711,7 +1711,7 @@ impl Check {
             if round == ROUNDS {
                 break;
             }
-            part(1.0 - 0.7 * 0.7f64.powi(round as i32));
+            part(1.0 - 0.7 * det::powi(0.7f64, round as i32));
             let left: Vec<(usize, usize)> = wanted.iter().copied().collect();
             let each = times * (LOOKS / left.len().max(1)).clamp(EACH[0], EACH[1]);
             let near = std::mem::take(&mut lately);

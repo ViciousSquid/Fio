@@ -11,7 +11,7 @@ said here. It takes the place of `2db7d6ca`; what came between, `git log 2db7d6c
 | **What moves is drawn between ticks**; what rests on a lift goes with it | `fio-sim/src/motion.rs`, `fio-physics` (`soma::aboard`) |
 | **Classic needs nothing of Advanced**, and goes on when Advanced cannot be made or the card is lost | `fio-app/src/advanced.rs`, `card.rs`, `gfx_app.rs` |
 | Scrolling clouds, radiosity, antialiasing, a light's colour that fades; the Advanced tab; texture memory that fits the machine | `docs/GRAPHICS.md`, `docs/STATUS.md` |
-| The Python program is gone; what was recorded of it is what the tests compare with | `tests/diff/fixtures` |
+| The Python program is gone, and so (2026-12-26) are the recordings of it the tests compared with | `docs/PARITY.md` |
 | The folders | the READMEs |
 
 **Where Python was right to the last bit and Rust now differs** is in `PARITY.md`.

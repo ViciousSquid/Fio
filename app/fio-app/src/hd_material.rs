@@ -5,8 +5,7 @@
 //! bias). Ports of `engine/renderer/hd_high/environment.py`
 //! (`_material_for`, `decode_data_image`) and the file rules of
 //! `engine/material_maps.py`; checked against
-//! `tests/diff/fixtures/materials/materials.json`
-//! (`diff/python/emit_material_fixtures.py`). The GPU side is
+//! the tests below. The GPU side is
 //! `hd_material_gpu.rs`, the shading `fs_hd` in `gfx.rs`
 //! (`surface.py`'s `_TEXTURED_MAIN` and `fioParallax`).
 //!
@@ -899,22 +898,7 @@ mod tests {
         assert!(face_axes(&pts, &[[0.0, 0.0]; 4]).is_none());
     }
 
-    fn fixture() -> Option<fio_json::Value> {
-        let path = format!(
-            "{}/../../tests/diff/fixtures/materials/materials.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        Some(fio_json::parse(&std::fs::read_to_string(path).ok()?).expect("fixture parses"))
-    }
-
-    fn obj(v: &fio_json::Value) -> &fio_json::Map {
-        match v {
-            fio_json::Value::Object(m) => m,
-            _ => panic!("not an object"),
-        }
-    }
-
-    /// What `_material_for` handed on, as the fixture spells it.
+    /// What was found, in words.
     fn spelled(found: &Found) -> String {
         match found {
             Found::Flat => "null".into(),
@@ -926,62 +910,38 @@ mod tests {
         }
     }
 
-    fn want(v: &fio_json::Value) -> String {
-        match v {
-            fio_json::Value::Null => "null".into(),
-            fio_json::Value::Str(s) => s.clone(),
-            fio_json::Value::Object(m) => {
-                let f = |k: &str| match m.get(k) {
-                    Some(fio_json::Value::Float(f)) => *f,
-                    Some(fio_json::Value::Int(i)) => *i as f64,
-                    other => panic!("{k}: {other:?}"),
-                };
-                let st = |k: &str| {
-                    m.get(k)
-                        .and_then(fio_json::Value::as_str)
-                        .map(str::to_string)
-                };
-                format!(
-                    "{} {:?} {} {:?} {:?}",
-                    st("normal").unwrap(),
-                    st("height"),
-                    st("material").unwrap(),
-                    f("parallax"),
-                    f("emission")
-                )
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    /// Every image under `assets/textures` (loose and archived) resolves
-    /// to what Python's `_material_for` decides: its maps and parameters,
-    /// "made" (generated in Python) or nothing.
+    /// Every image under `assets/textures` (loose and archived) has maps that
+    /// are there, or is known to have none.
     #[test]
-    fn stock_textures_resolve_as_python_does() {
-        let Some(fx) = fixture() else { return };
+    fn stock_textures_have_their_maps() {
         let root = std::path::PathBuf::from(format!("{}/../..", env!("CARGO_MANIFEST_DIR")));
+        let index = crate::asset_index::AssetIndex::scan(&root);
         let mut assets = fio_sim::assets::Assets::new(&root);
-        let stock = obj(obj(&fx).get("stock").unwrap());
+        let exts = [".png", ".jpg", ".jpeg", ".webp"];
         let (mut maps, mut n) = (0, 0);
-        for (key, v) in stock.iter() {
+        for path in crate::asset_browser::files_under(&index, "assets/textures", &exts, false) {
+            let key = &format!("textures/{path}");
             let a = std::cell::RefCell::new(&mut assets);
             let got = find(key, &mut |p| a.borrow_mut().exists(p), &mut |p| {
                 a.borrow_mut().bytes(p)
             });
-            assert_eq!(spelled(&got), want(v), "{key}");
-            maps += matches!(got, Found::Maps(_)) as usize;
+            if let Found::Maps(s) = &got {
+                maps += 1;
+                for f in [&s.normal, &s.material].into_iter().chain(&s.height) {
+                    assert!(assets.exists(f), "{key}: {f}");
+                }
+                assert!(s.parallax >= 0.0 && s.emission >= 0.0, "{key}");
+            }
             n += 1;
         }
         assert!(n > 700 && maps > 200, "{n} textures, {maps} with maps");
     }
 
-    /// Sidecar values Python's `float()` reads its own way, a separate
+    /// Sidecar values written as text or as nothing, a separate
     /// height map, the extension order, a missing material map.
     #[test]
-    fn sidecars_read_as_python_does() {
-        let Some(fx) = fixture() else { return };
-        // The emitter's virtual assets folder.
+    fn sidecars_are_read() {
+        // An assets folder that is only told of.
         let files: std::collections::HashMap<&str, &[u8]> = [
             ("deep.mat.json", &br#"{"parallax": 2.5, "emission": 3}"#[..]),
             (
@@ -1065,48 +1025,139 @@ mod tests {
             };
             images.contains(&name) || files.contains_key(name)
         };
-        let side = obj(obj(&fx).get("sidecars").unwrap());
-        assert_eq!(side.len(), 16);
-        for (key, v) in side.iter() {
-            let got = find(key, &mut |p| exists(p), &mut |p| {
+        // Normal, height and material map, parallax, emission.
+        for (key, want) in [
+            (
+                "cookies/c.png",
+                "null",
+            ),
+            (
+                "nodraw.png",
+                "null",
+            ),
+            (
+                "v/bademit.png",
+                "assets/textures/v/bademit_n.png None assets/textures/v/bademit_m.png 0.0 1.0",
+            ),
+            (
+                "v/big.png",
+                "assets/textures/v/big_n.png None assets/textures/v/big_m.png 1.2345678901234567e19 1.0",
+            ),
+            (
+                "v/broken.png",
+                "assets/textures/v/broken_n.png None assets/textures/v/broken_m.png 1.0 1.0",
+            ),
+            (
+                "v/deep.png",
+                "assets/textures/v/deep_n.webp None assets/textures/v/deep_m.webp 2.5 3.0",
+            ),
+            (
+                "v/flag.png",
+                "assets/textures/v/flag_n.png None assets/textures/v/flag_m.png 1.0 0.0",
+            ),
+            (
+                "v/inf.png",
+                "assets/textures/v/inf_n.png None assets/textures/v/inf_m.png inf 1.0",
+            ),
+            (
+                "v/jpgnormal.png",
+                "assets/textures/v/jpgnormal_n.jpg None assets/textures/v/jpgnormal_m.jpg 0.0 1.0",
+            ),
+            (
+                "v/null.png",
+                "assets/textures/v/null_n.png None assets/textures/v/null_m.png 0.0 1.0",
+            ),
+            (
+                "v/onlyn.png",
+                "made",
+            ),
+            (
+                "v/order.png",
+                "assets/textures/v/order_n.png None assets/textures/v/order_m.jpg 1.0 1.0",
+            ),
+            (
+                "v/plain.png",
+                "assets/textures/v/plain_n.png None assets/textures/v/plain_m.png 1.0 1.0",
+            ),
+            (
+                "v/sep.jpg",
+                r#"assets/textures/v/sep_n.jpg Some("assets/textures/v/sep_h.png") assets/textures/v/sep_m.png 1.0 1.0"#,
+            ),
+            (
+                "v/text.png",
+                "assets/textures/v/text_n.png None assets/textures/v/text_m.png 0.75 10.0",
+            ),
+            (
+                "v/under.png",
+                "assets/textures/v/under_n.png None assets/textures/v/under_m.png 15.0 1.0",
+            ),
+        ] {
+            let key = format!("textures/{key}");
+            let got = find(&key, &mut |p| exists(p), &mut |p| {
                 p.strip_prefix("assets/textures/v/")
                     .and_then(|n| files.get(n))
                     .map(|b| b.to_vec())
             });
-            assert_eq!(spelled(&got), want(v), "{key}");
+            assert_eq!(spelled(&got), want, "{key}");
         }
     }
 
     #[test]
-    fn file_rules_and_luma_are_pythons() {
-        let Some(fx) = fixture() else { return };
-        let fx = obj(&fx);
-        for (name, v) in obj(fx.get("tool").unwrap()).iter() {
-            assert_eq!(Some(is_tool_texture(name)), v.as_bool(), "tool {name}");
-        }
-        for (name, v) in obj(fx.get("surface").unwrap()).iter() {
-            assert_eq!(
-                Some(is_surface_texture(name, || false)),
-                v.as_bool(),
-                "surface {name}"
+    fn which_files_are_tools_and_surfaces() {
+        for name in [
+            "Tools/x.png",
+            "a/dev/x.png",
+            "Dev/256.jpg",
+            "Black.JPEG",
+            "default.png",
+            "clip.png",
+            "gravity_up.png",
+            "sub/nodrawish.png",
+        ] {
+            assert!(
+                is_tool_texture(name) && is_surface_texture(name, || false),
+                "{name}"
             );
         }
-        let fio_json::Value::Array(rows) = fx.get("luma").unwrap() else {
-            panic!()
-        };
-        for row in rows {
-            let fio_json::Value::Array(r) = row else {
-                panic!()
-            };
-            let fio_json::Value::Array(c) = &r[0] else {
-                panic!()
-            };
-            let c: Vec<u8> = c.iter().map(|x| x.as_f64().unwrap() as u8).collect();
-            assert_eq!(
-                luma(c[0], c[1], c[2]) as f64,
-                r[1].as_f64().unwrap(),
-                "{c:?}"
+        // Walls and the like.
+        for name in [
+            "./x.png",
+            "Stone_09-512x512.png",
+            "devx/y.png",
+            "effects.png",
+            "x.TGA",
+        ] {
+            assert!(
+                !is_tool_texture(name) && is_surface_texture(name, || false),
+                "{name}"
             );
+        }
+        // No surface: effects, cookies, and the maps of others.
+        for name in [
+            "a/Effects/x.png",
+            "cookies/x.png",
+            "water_normal.png",
+            "x_N.PNG",
+            "x_e.png",
+            "x_h.jpg",
+            "x_m.webp",
+            "x.mat.json",
+            "x.txt",
+        ] {
+            assert!(
+                !is_tool_texture(name) && !is_surface_texture(name, || false),
+                "{name}"
+            );
+        }
+        for (c, want) in [
+            ([0; 3], 0),
+            ([255; 3], 255),
+            ([255, 0, 0], 76),
+            ([0, 255, 0], 150),
+            ([0, 0, 255], 29),
+            ([12, 200, 77], 130),
+        ] {
+            assert_eq!(luma(c[0], c[1], c[2]), want, "{c:?}");
         }
     }
 

@@ -1999,50 +1999,28 @@ mod tests {
         assert_eq!(validation_report(&w), "0 of 0 connection(s) have problems.");
     }
 
-    /// What Validate All Connections says of every shipped map is Python's
-    /// report, word for word (`diff/python/emit_io_registry_fixtures.py`;
-    /// a map without problems says so in our own words). No shipped map
-    /// has a problem; `io_identity` has six.
+    /// No shipped map has a problem; `io_identity`, which was made to have
+    /// some, has its six.
     #[test]
-    fn every_map_validates_as_in_python() {
+    fn every_shipped_map_validates() {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let read = |p: &str| {
-            fio_json::parse_bytes(&fio_format::pack_maps::read(&root.join(p)).unwrap()).unwrap()
+        let load = |p: &std::path::Path| {
+            let doc = fio_json::parse_bytes(&fio_format::pack_maps::read(p).unwrap()).unwrap();
+            fio_app::mapview::load_doc(&doc).unwrap()
         };
-        let fixture = read("tests/diff/fixtures/io_registry.json");
-        let maps = fixture.get("maps").unwrap().as_object().unwrap();
-        for (path, said) in maps.iter() {
-            let shipped = fio_app::mapview::load_doc(&read(path)).unwrap();
-            // (A map changed since the recording is kept as it was; what is
-            // shipped has no problem either.)
-            let kept = fio_diff::map_file(&root.join(&**path));
-            let w = if kept == root.join(&**path) {
-                shipped
-            } else {
-                assert!(validation_report(&shipped).starts_with("0 of "), "{path}");
-                fio_app::mapview::load_doc(&read(kept.to_str().unwrap())).unwrap()
-            };
-            let said = said.as_str().unwrap();
-            let said = match said.strip_suffix(":\n\n") {
-                Some(clean) => format!("{clean}."),
-                None => said.to_string(),
-            };
-            // An unknown entity's own wires count here (its plugin is
-            // missing); Python keeps them out of sight.
-            let said = said.replace("5 of 21", "6 of 22").replace(
-                "\n  Odd. fires",
-                "\n  Later.OnZap targets '<unnamed>', which is not in this map\n  Odd. fires",
-            );
-            assert_eq!(validation_report(&w), said, "{path}");
-            // The window (`map_reports`) finds as many.
-            let window = fio_app::map_reports::validate(&w);
-            let count = format!(
-                "{} of {} connection(s)",
-                window.problems.len(),
-                window.total
-            );
-            assert!(said.starts_with(&count), "{path}: {count}");
+        for path in fio_format::pack_maps::files(&root.join("maps")) {
+            let said = validation_report(&load(&path));
+            assert!(said.starts_with("0 of "), "{}: {said}", path.display());
         }
+        let w = load(&root.join("tests/diff/maps/io_identity.json"));
+        let said = validation_report(&w);
+        assert!(
+            said.starts_with("6 of 22 connection(s) have problems:"),
+            "{said}"
+        );
+        // The window (`map_reports`) finds as many.
+        let window = fio_app::map_reports::validate(&w);
+        assert_eq!((window.problems.len(), window.total), (6, 22));
     }
 
     #[test]

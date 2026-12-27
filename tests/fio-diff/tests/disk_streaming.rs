@@ -75,6 +75,18 @@ impl Play {
         self.session.step_monster_ai(&mut self.world);
     }
 
+    /// A second goes by, and as much more as the disk still needs.
+    fn calm(&mut self) {
+        for t in 0..2000 {
+            self.step(&Step::default());
+            if t >= 60 && self.session.paging_settled() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("never settled: {:?}", self.counts());
+    }
+
     fn counts(&self) -> PagingCounts {
         self.session.paging(&self.world).expect("from the disk")
     }
@@ -101,7 +113,7 @@ fn differ(a: &Map, b: &Map) -> String {
         .collect()
 }
 
-/// What Play made, without what it drew by lot (Python's `uuid4` and an
+/// What Play made, without what it drew by lot (a new object's id and an
 /// effect's seed): in memory twice, those differ as well.
 fn made(props: &Map) -> Map {
     let mut props = props.clone();
@@ -200,8 +212,8 @@ fn same_tables(at: &str, a: &mut Play, b: &mut Play) {
     for p in [&mut *a, &mut *b] {
         PlaySession::publish(&p.world, Some(&p.session), &mut p.frame);
     }
-    for n in fio_diff::numpy::names() {
-        let column = |p: &Play| fio_diff::numpy::column(&p.frame, n).unwrap();
+    for n in fio_diff::columns::names() {
+        let column = |p: &Play| fio_diff::columns::column(&p.frame, n).unwrap();
         assert!(column(a) == column(b), "{at}: published {n}");
     }
 }
@@ -756,7 +768,7 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
             b.step(&Step::default());
             same(&format!("{at}, then {t}"), a, b);
             std::thread::sleep(Duration::from_millis(1));
-            if t > 20 && b.session.paging_settled() {
+            if t > 60 && b.session.paging_settled() {
                 return;
             }
         }
@@ -784,11 +796,9 @@ fn the_places_a_player_may_be_put_are_read_ahead() {
         rest(a, b, at);
     };
     let at_first = |a: &mut Play, b: &mut Play| {
-        for _ in 0..60 {
-            a.step(&Step::default());
-            b.step(&Step::default());
-        }
-        assert!(b.counts().away > 500, "{:?}", b.counts());
+        rest(a, b, "the start");
+        // (Not the second: the trigger leads there; nor the third: a portal shows it.)
+        assert!(b.counts().away > 400, "{:?}", b.counts());
     };
     at_first(&mut a, &mut b);
     // Into the trigger: it leads to the second clearing.
@@ -1021,7 +1031,7 @@ fn what_streams_from_the_disk() {
     assert!(with(r#""enabled":true"#));
     assert!(
         with(r#""enabled":true,"disk_streaming":false"#),
-        "Python's default is no choice"
+        "the default, written by an old map, is no choice"
     );
     assert!(!with(
         r#""enabled":true,"disk_streaming":true,"keep_in_memory":true"#
@@ -1073,16 +1083,16 @@ fn a_load_is_the_same_from_the_disk() {
 fn an_edit_in_play_finds_the_object_and_keeps_it() {
     let doc = hard_map();
     let mut p = Play::on_disk(&doc, &options(|_| {}));
-    let calm = |p: &mut Play| (0..60).for_each(|_| p.step(&Step::default()));
-    calm(&mut p);
+    p.calm();
     let light = |p: &Play, n: &str| {
         let r = p.world.things.names.iter().position(|x| **x == *n).unwrap();
         (r, ObjectRef::Thing(p.world.things.handle(r)))
     };
-    let ((r, held), (s, named)) = (light(&p, "l80"), light(&p, "l85"));
+    // (Far from the player, and from where the portal beside them leads.)
+    let ((r, held), (s, _)) = (light(&p, "l45"), light(&p, "l50"));
     assert!(p.world.things.is_away(r) && p.world.things.is_away(s));
     p.session.hold(&mut p.world, &[held]);
-    calm(&mut p);
+    p.calm();
     assert!(!p.world.things.is_away(r) && p.world.things.is_away(s));
     // An edit aims a clock at the other.
     p.session.whole_world(&mut p.world);
@@ -1090,10 +1100,9 @@ fn an_edit_in_play_finds_the_object_and_keeps_it() {
     let (_, clock) = light(&p, "Far_Clock");
     let log = p.session.write_log_mut();
     log.write_keys(&mut p.world, clock, &["note"], false, |m| {
-        m.insert("note", Value::Str("l85".into()));
+        m.insert("note", Value::Str("l50".into()));
     });
     p.session.hold(&mut p.world, &[]);
-    calm(&mut p);
-    let _ = named;
+    p.calm();
     assert!(p.world.things.is_away(r) && !p.world.things.is_away(s));
 }

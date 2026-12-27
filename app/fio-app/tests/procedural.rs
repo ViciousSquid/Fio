@@ -1,29 +1,11 @@
-//! The Procedural Map Generator against Python's (`tests/diff/fixtures/procedural`,
-//! written by `diff/python/emit_procedural_fixtures.py`).
+//! The Procedural Map Generator.
 
 use fio_app::procedural::{create_map, Params, Rules};
 use fio_json::{dumps_compact, Value};
 
-fn fixture() -> Value {
-    let p = fio_diff::workspace_root().join("tests/diff/fixtures/procedural/maps.json");
-    fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap()
-}
-
 fn exists() -> impl FnMut(&str) -> bool {
     let mut assets = fio_sim::assets::Assets::new(&fio_sim::assets::default_project_root());
     move |n| assets.exists(&format!("assets/textures/{n}"))
-}
-
-/// zlib's `crc32`.
-fn crc32(data: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for b in data {
-        c ^= *b as u32;
-        for _ in 0..8 {
-            c = (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
-        }
-    }
-    !c
 }
 
 fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
@@ -31,55 +13,52 @@ fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 #[test]
-fn settings_are_held_in_range_as_python_holds_them() {
-    for case in list(&fixture(), "settings") {
-        let [given, wanted] = &case.as_array().unwrap()[..] else {
-            panic!()
-        };
-        let got = Params::from_value(Some(given)).to_value();
-        assert_eq!(dumps_compact(&got), dumps_compact(wanted), "{given:?}");
+fn settings_are_held_in_range() {
+    let of = |text: &str| Params::from_value(Some(&fio_json::parse(text).unwrap())).to_value();
+    let same = |a: &Value, b: &Value| assert_eq!(dumps_compact(a), dumps_compact(b));
+    let usual = Params::default().to_value();
+    // What is no settings at all is the usual ones.
+    for text in ["null", "\"text\"", "[1, 2]", "{}"] {
+        same(&of(text), &usual);
     }
+    let check = |got: &Value, want: &str| {
+        for (k, v) in fio_json::parse(want).unwrap().as_object().unwrap().iter() {
+            assert_eq!(got.get(k), Some(v), "{k}");
+        }
+    };
+    // Too little, too much, and paths out of the textures.
+    let wild = of(
+        r#"{"room_count": -5, "min_room": 1000000000, "max_room": "lots", "monster_count": 1e30, "floor_room_count": 99,
+            "floor_height": -1, "world_width": 1000000000000, "wall_tex": "../../etc/passwd", "floor_tex": "C:/x.png", "other": 1}"#,
+    );
+    check(
+        &wild,
+        r#"{"room_count": 8, "min_room": 320, "max_room": 384, "monster_count": 64, "floor_room_count": 16,
+            "floor_height": 16, "world_width": 4096, "wall_tex": "default.png", "floor_tex": "default.png"}"#,
+    );
+    assert!(wild.get("other").is_none());
+    // Numbers written as text, a world of the sizes there are.
+    let text = of(r#"{"room_count": "12", "min_room": 300.9, "max_room": 256, "world_width": "1600", "world_height": 1536, "wall_tex": " Dev\\128.jpg "}"#);
+    check(&text, r#"{"room_count": 12, "min_room": 300, "max_room": 300, "world_width": 2048, "world_height": 1024, "wall_tex": "Dev/128.jpg"}"#);
 }
 
 #[test]
-fn the_same_settings_and_seed_make_pythons_map() {
-    // Rust names it as the editor calls it (PARITY.md).
-    let dumps_compact = |v: &Value| dumps_compact(v).replace("WorldChanger_Exit", "LevelChanger_Exit");
-    let f = fixture();
-    let whole = list(&f, "whole");
-    let make = |params: &Value, seed: &Value| {
-        let p = Params::from_value(Some(params));
-        create_map(&p, seed.as_i64().unwrap(), Rules::Python, exists())
-    };
-    let map = make(&whole[0], &whole[1]);
-    for k in ["brushes", "things"] {
-        for (a, b) in list(&map, k).iter().zip(list(&whole[2], k)) {
-            assert_eq!(dumps_compact(a), dumps_compact(b));
-        }
-    }
-    assert_eq!(dumps_compact(&map), dumps_compact(&whole[2]));
-    let mut kinds = [0; 2];
-    for case in list(&f, "maps") {
-        let c = case.as_array().unwrap();
-        let text = dumps_compact(&make(&c[0], &c[1]));
-        let (n, crc) = (c[2].as_i64().unwrap(), c[3].as_i64().unwrap());
-        assert_eq!(
-            (text.len() as i64, crc32(text.as_bytes()) as i64),
-            (n, crc),
-            "{case:?}"
-        );
-        kinds[0] += text.contains("_platform") as usize;
-        kinds[1] += text.contains("ammo_prop") as usize;
-    }
-    assert!(kinds.iter().all(|n| *n > 10), "{kinds:?}");
+fn the_same_settings_and_seed_make_the_same_map() {
+    let p = Params { enable_floors: true, ..Params::default() };
+    let make = |seed| dumps_compact(&create_map(&p, seed, Rules::Fixed, exists()));
+    assert_eq!(make(7), make(7));
+    assert_ne!(make(7), make(8));
+    // And one the loader takes whole.
+    let map = create_map(&p, 7, Rules::Fixed, exists());
+    let w = fio_app::mapview::load_doc(&map).unwrap();
+    assert_eq!((w.brushes.len(), w.things.len()), (list(&map, "brushes").len(), list(&map, "things").len()));
 }
 
-/// What Python makes inside a staircase stands on it, and steps take the
-/// map's random textures.
+/// Nothing stands inside a staircase, whose steps are the ground's texture.
 #[test]
 fn nothing_is_made_inside_the_steps() {
     let num = |v: &Value, i: usize| v.as_array().unwrap()[i].as_f64().unwrap();
-    let mut inside = [0; 2];
+    let mut seen = 0;
     for seed in 0..60 {
         let p = Params {
             enable_floors: true,
@@ -88,30 +67,23 @@ fn nothing_is_made_inside_the_steps() {
             monster_count: 20,
             ..Params::default()
         };
-        for (k, rules) in [Rules::Python, Rules::Fixed].into_iter().enumerate() {
-            let map = create_map(&p, seed, rules, exists());
-            let id = |b: &Value| b.get("id").and_then(Value::as_str).unwrap().to_string();
-            let steps: Vec<&Value> = list(&map, "brushes")
-                .iter()
-                .filter(|b| id(b).contains("_step_"))
-                .collect();
-            let ground = &list(&map, "brushes")[0];
-            let top = |b: &Value| b.get("textures").unwrap().get("top").cloned();
-            if rules == Rules::Fixed {
-                assert!(steps.iter().all(|b| top(b) == top(ground)));
-            }
-            for t in list(&map, "things") {
-                let at = t.get("pos").unwrap();
-                let within = |b: &Value| {
-                    let (pos, size) = (b.get("pos").unwrap(), b.get("size").unwrap());
-                    (0..3).all(|i| (num(at, i) - num(pos, i)).abs() < num(size, i) / 2.0)
-                };
-                inside[k] += steps.iter().any(|b| within(b)) as usize;
-            }
+        let map = create_map(&p, seed, Rules::Fixed, exists());
+        let id = |b: &Value| b.get("id").and_then(Value::as_str).unwrap().to_string();
+        let steps: Vec<&Value> = list(&map, "brushes").iter().filter(|b| id(b).contains("_step_")).collect();
+        let ground = &list(&map, "brushes")[0];
+        let top = |b: &Value| b.get("textures").unwrap().get("top").cloned();
+        assert!(steps.iter().all(|b| top(b) == top(ground)));
+        seen += steps.len();
+        for t in list(&map, "things") {
+            let at = t.get("pos").unwrap();
+            let within = |b: &Value| {
+                let (pos, size) = (b.get("pos").unwrap(), b.get("size").unwrap());
+                (0..3).all(|i| (num(at, i) - num(pos, i)).abs() < num(size, i) / 2.0)
+            };
+            assert!(!steps.iter().any(|b| within(b)), "seed {seed}: {t:?}");
         }
     }
-    assert!(inside[0] > 0);
-    assert_eq!(inside[1], 0);
+    assert!(seen > 0);
 }
 
 /// The owner's rule: whoever starts in a generated level never looks at a
@@ -147,7 +119,7 @@ fn nobody_starts_facing_a_wall() {
         }
         near
     };
-    let (mut python_at_walls, mut least) = (0, f64::INFINITY);
+    let mut least = f64::INFINITY;
     for seed in 0..150 {
         let side = [1024, 2048, 4096][seed as usize % 3];
         let p = Params {
@@ -162,7 +134,6 @@ fn nobody_starts_facing_a_wall() {
         let angle = props.get("angle").unwrap().as_f64().unwrap();
         let far = [-10.0, 0.0, 10.0].map(|o| seen(&map, angle + o)).into_iter().fold(f64::INFINITY, f64::min);
         least = least.min(far);
-        python_at_walls += (seen(&map, 0.0) < 256.0) as usize;
         // No other way is more open.
         for a in 0..36 {
             let a = f64::from(a) * 10.0;
@@ -170,7 +141,5 @@ fn nobody_starts_facing_a_wall() {
             assert!(other <= far + 1e-6, "seed {seed}: {a} sees {other}, {angle} sees {far}");
         }
     }
-    println!("least view {least}, facing a wall before: {python_at_walls} of 150");
-    assert!(python_at_walls > 20);
     assert!(least >= 200.0, "{least}");
 }

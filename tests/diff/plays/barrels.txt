@@ -1,0 +1,13 @@
+10: c1.OnExplode(); c1_explosion.OnExplode(); sound assets/sounds/explode.mp3 at 1.00
+20: c2.OnExplode(); c2_explosion.OnExplode(); sound assets/sounds/explode.mp3 at 1.00
+    the player: (0.0 50.0 300.0) looking 5 0
+    c2 [2]: (118.0 22.2 -400.0)
+    c3 [3]: (318.4 38.1 -400.0)
+    c1_explosion [4]: (0.0 0.0 -400.0)
+    c2_explosion [5]: (145.9 2.7 -400.0)
+64: c1_explosion.OnExplodeFinished()
+74: c2_explosion.OnExplodeFinished()
+100: c3.OnExplode(); c3_explosion.OnExplode(); sound assets/sounds/explode.mp3 at 1.00
+    c3 [3]: (358.4 72.9 -400.0)
+    c3_explosion [6]: (378.9 7.8 -400.0)
+153: c3_explosion.OnExplodeFinished()

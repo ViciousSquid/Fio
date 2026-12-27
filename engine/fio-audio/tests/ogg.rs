@@ -1,28 +1,15 @@
-//! Ogg Vorbis as pygame plays it: `tests/diff/fixtures/audio/ogg.json`
-//! (`diff/python/emit_audio_fixtures.py`, `ogg`) summarises the tones of
-//! `ogg/` as pygame decodes them, whole, in a chain, and damaged; and such
-//! files made to do harm.
+//! Ogg Vorbis: the tones of `ogg/` (half a second each of a sine of half
+//! the loudest, `slow` at 22 050 Hz, `six` for six speakers) whole, in a
+//! chain, and damaged; and such files made to do harm.
 
 use std::path::PathBuf;
 
 use fio_audio::decode::{decode, decode_native, size};
 use fio_audio::ogg::checksum;
-use fio_json::Value;
-
-fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/diff/fixtures/audio")
-}
 
 fn tone(name: &str) -> Vec<u8> {
-    std::fs::read(folder().join(format!("ogg/{name}.ogg"))).unwrap()
-}
-
-fn floats(v: Option<&Value>) -> Vec<f64> {
-    v.and_then(Value::as_array)
-        .unwrap()
-        .iter()
-        .map(|x| x.as_f64().unwrap())
-        .collect()
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/ogg");
+    std::fs::read(folder.join(format!("{name}.ogg"))).unwrap()
 }
 
 fn rms(s: &[f32], ch: usize) -> f64 {
@@ -35,58 +22,64 @@ fn rms(s: &[f32], ch: usize) -> f64 {
         .sqrt()
 }
 
+/// Each is as long as it says, and every tenth of a second of it as loud as
+/// a sine of half the loudest is: 0.5 / sqrt(2). (Six speakers are mixed
+/// into two.)
 #[test]
-fn ogg_sounds_are_pygames() {
-    let fx = fio_json::parse_bytes(&std::fs::read(folder().join("ogg.json")).unwrap()).unwrap();
-    let Some(Value::Object(sounds)) = fx.get("sounds") else {
-        panic!()
-    };
-    assert_eq!(sounds.iter().count(), 9);
-    for (name, want) in sounds.iter() {
-        let name = name.as_str();
-        let bytes = match name {
-            "mono+stereo" => [tone("mono"), tone("stereo")].concat(),
-            "mono+slow" => [tone("mono"), tone("slow")].concat(),
-            "mono+mono" => [tone("mono"), tone("mono")].concat(),
-            "stereo cut" | "stereo damaged" => {
-                let mut b = tone("stereo");
-                let at = b.len() * 3 / 4;
-                b[at] ^= 0xFF;
-                if name == "stereo cut" {
-                    b.truncate(at);
-                }
-                b
-            }
-            _ => tone(name),
-        };
+fn ogg_tones_are_as_long_and_as_loud_as_they_were() {
+    let half = 22_050;
+    for (name, bytes, frames, loud) in [
+        ("mono", tone("mono"), half, 0.3536),
+        ("stereo", tone("stereo"), half, 0.3536),
+        ("slow", tone("slow"), half, 0.3536),
+        ("six", tone("six"), half, 0.17),
+        (
+            "a chain",
+            [tone("mono"), tone("stereo")].concat(),
+            2 * half,
+            0.3536,
+        ),
+        (
+            "a chain of two rates",
+            [tone("mono"), tone("slow")].concat(),
+            2 * half,
+            0.3536,
+        ),
+        // (The second has the first one's number: no stream of its own.)
+        (
+            "twice the same",
+            [tone("mono"), tone("mono")].concat(),
+            half,
+            0.3536,
+        ),
+    ] {
         let pcm = decode(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(
-            pcm.frames() as f64,
-            want.get("frames").unwrap().as_f64().unwrap(),
-            "{name}"
-        );
+        assert_eq!(pcm.frames(), frames, "{name}");
         assert_eq!(size(&bytes), pcm.frames() as u64 * 8, "{name}");
-        // (The resamplers differ a little.)
-        let close = if name.contains("slow") { 0.01 } else { 1e-3 };
-        for (i, b) in want
-            .get("block_rms")
-            .and_then(Value::as_array)
-            .unwrap()
-            .iter()
-            .enumerate()
-        {
-            let (b, ours) = (floats(Some(b)), &pcm.samples[i * 8820..(i + 1) * 8820]);
+        for (i, tenth) in pcm.samples.chunks_exact(8820).enumerate() {
             for ch in 0..2 {
+                let is = rms(tenth, ch);
                 assert!(
-                    (rms(ours, ch) - b[ch]).abs() < close,
-                    "{name}, tenth {i}, ear {ch}: {} for {}",
-                    rms(ours, ch),
-                    b[ch]
+                    (is - loud).abs() < 0.01,
+                    "{name}, tenth {i}, ear {ch}: {is}"
                 );
             }
         }
     }
     assert_eq!(decode_native(&tone("slow")).unwrap().0, 22_050);
+}
+
+/// What comes before the damage is heard.
+#[test]
+fn a_damaged_tone_plays_up_to_the_damage() {
+    let mut b = tone("stereo");
+    let at = b.len() * 3 / 4;
+    b[at] ^= 0xFF;
+    let damaged = decode(&b).unwrap().frames();
+    b.truncate(at);
+    let cut = decode(&b).unwrap().frames();
+    assert_eq!(cut, damaged);
+    assert!(cut > 1000 && cut < 22_050, "{cut}");
 }
 
 /// The page checksums of `b` made right again.

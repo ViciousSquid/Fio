@@ -67,8 +67,7 @@ pub const BUNTING_TEXTURES: [&str; 2] = ["bunting_orange_green.png", "bunting_vi
 /// a Player Start (and, by its preset, a team's flag).
 pub const ENGINE_ONLY_MODELS: [&str; 2] = ["assets/models/barrel_shard.obj", "assets/models/menu_stand.obj"];
 /// `gameplay_sounds()` (each `sound_key`): the sounds the engine plays by
-/// itself, which the Audio tab leaves out. Held against Python's set by the
-/// `asset_browser` fixture.
+/// itself, which the Audio tab leaves out.
 pub const GAMEPLAY_SOUNDS: [&str; 17] = [
     "assets/sounds/death.mp3",
     "assets/sounds/door_slide.wav",

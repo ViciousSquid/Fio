@@ -1,0 +1,4 @@
+{"about":"The player is carried by a group of brushes that turns.",
+"map":"tests/diff/maps/brush_groups.json",
+"ticks":600,
+"player":[-180.0,94.0,-250.0]}

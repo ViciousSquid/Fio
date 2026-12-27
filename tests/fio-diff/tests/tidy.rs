@@ -1,27 +1,17 @@
-//! Goals and receptacles in Play: against Python's Tidy plugin, which they
-//! began as (`fixtures/tidy.json`, recorded with it: the player turns, picks
-//! up, and puts away; receptacles fill, refuse and are emptied; goals
-//! count), and what is Fio 4's own.
-//!
-//! Every tick of the recording: the prompt, what is held, each Prop's place
-//! and whether it can be carried, and every output fired with its value.
-//! What is meant to differ (docs/PARITY.md, "Goals and receptacles"):
-//! a Prop that can be picked up says so, where the goals' line would be;
-//! `OnTidied` is `OnPutAway`; the line shows every goal, and one that is done
-//! for six seconds; an emptied slot is filled before a new one is begun.
+//! Goals and receptacles in Play. The player's whole round of putting away
+//! (turns, picks up, puts away; receptacles fill, refuse and are emptied; goals
+//! count) is `tests/diff/plays/putting_away.json`, which `plays.rs` plays.
 
-use fio_diff::{load_world_doc, workspace_root};
+use fio_diff::{input_of, load_world_doc, workspace_root};
 use fio_format::savegame as doc;
 use fio_json::Value;
 use fio_sim::input::TickInput;
 use fio_sim::PlaySession;
 use fio_world::{Handle, World};
 
-fn fixture() -> Value {
-    fio_json::parse_bytes(
-        &std::fs::read(workspace_root().join("tests/diff/fixtures/tidy.json")).unwrap(),
-    )
-    .unwrap()
+fn round() -> Value {
+    let path = workspace_root().join("tests/diff/plays/putting_away.json");
+    fio_json::parse_bytes(&std::fs::read(path).unwrap()).unwrap()
 }
 
 fn find(world: &World, name: &str) -> Handle {
@@ -46,153 +36,38 @@ fn carried(world: &World, h: Handle) -> bool {
         .is_some_and(Value::truthy)
 }
 
-/// The frame's inputs and look, then its tick.
-fn tick(s: &mut PlaySession, world: &mut World, frame: &Value) {
-    for io in frame.get("io").unwrap().as_array().unwrap() {
-        let io = io.as_array().unwrap();
-        s.fire_input(world, io[0].as_str().unwrap(), io[1].as_str().unwrap(), "");
-    }
-    if let Some(look) = frame.get("look").and_then(Value::as_array) {
-        (s.players.body.angle, s.players.body.pitch) =
-            (look[0].as_f64().unwrap(), look[1].as_f64().unwrap());
-    }
-    let input = TickInput {
-        use_key: frame.get("use").is_some_and(Value::truthy),
-        ..Default::default()
-    };
-    s.step(world, &input);
-}
-
-/// The line of goals at tick `i` of the recording: "all", which Python
-/// showed, and "books", which it had and did not show. None: within two
-/// ticks of when one that is done leaves the screen.
-fn goals_line(i: usize, pythons: &str) -> Option<String> {
-    const SHOWN: usize = 360;
-    let books = match i {
-        ..166 => "Tidied: 0/2",
-        166..472 => "Tidied: 1/2",
-        _ => "Tidied: 2/2  — All done!",
-    };
-    let near = |done: usize| (done + SHOWN - 2..=done + SHOWN + 2).contains(&i);
-    if near(472) || near(1121) {
-        return None;
-    }
-    let mut lines = Vec::new();
-    // ("all" is done at 1121, and off from 1137 to 1178.)
-    match i {
-        ..1121 => lines.push(pythons),
-        1121..1137 | 1178.. if i < 1121 + SHOWN => lines.push("Tidied: 4/4  — All done!"),
-        _ => {}
-    }
-    if i < 472 + SHOWN {
-        lines.push(books);
-    }
-    Some(lines.join("   "))
-}
-
-#[test]
-fn putting_away_is_pythons_tick_for_tick() {
-    let fixture = fixture();
-    let mut world = load_world_doc(fixture.get("level").unwrap()).unwrap();
-    let before = fio_json::dumps_compact(&world.to_level());
-    let mut s = PlaySession::start(&mut world).unwrap();
-    s.gameplay.state.outputs = Some(Vec::new());
-    let props = ["book1", "book2", "book3", "cup", "drum"].map(|n| find(&world, n));
-    let mut furthest = 0.0f64;
-    for (i, frame) in fixture
-        .get("frames")
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .iter()
-        .enumerate()
-    {
-        tick(&mut s, &mut world, frame);
-        let hud = frame
-            .get("hud")
-            .and_then(Value::as_str)
-            .unwrap()
-            .replace("[E]", "[RMB]");
-        let hud = if hud.starts_with("Tidied: ") {
-            goals_line(i, &hud)
-        } else {
-            Some(hud)
-        };
-        // (What can be picked up says so here, where Python has the goal.)
-        let hud =
-            hud.filter(|h| s.players.hud.hud_message != "[RMB] Pick up" || h.starts_with('['));
-        if let Some(hud) = hud {
-            assert_eq!(s.players.hud.hud_message, hud, "tick {i}");
-        }
-        let held = s
-            .players
-            .hands
-            .held_thing()
-            .map(|h| world.things.names[world.things.row(h).unwrap()].to_string());
-        assert_eq!(
-            held.as_deref(),
-            frame.get("held").and_then(Value::as_str),
-            "tick {i}"
-        );
-        let fired: Vec<Value> = std::mem::take(s.gameplay.state.outputs.as_mut().unwrap())
-            .into_iter()
-            // This port's alone (PARITY: OnRest of physics Props).
-            .filter(|f| f.1 != "OnRest")
-            .map(|(who, output, value)| {
-                let output = if output == "OnPutAway" {
-                    "OnTidied".into()
-                } else {
-                    output
-                };
-                Value::Array(vec![
-                    Value::Str(who.into()),
-                    Value::Str(output.into()),
-                    value.map_or(Value::Null, |v| Value::Str(v.into())),
-                ])
-            })
-            .collect();
-        assert_eq!(
-            &Value::Array(fired),
-            frame.get("fired").unwrap(),
-            "tick {i}"
-        );
-        for (n, (h, want)) in props
-            .iter()
-            .zip(frame.get("props").unwrap().as_array().unwrap())
-            .enumerate()
-        {
-            let want = want.as_array().unwrap();
-            assert_eq!(Value::Bool(carried(&world, *h)), want[1], "tick {i}");
-            // Python puts the first book, taken out and put back, where the
-            // second one is; here it has its own slot again.
-            if n == 0 && (969..1137).contains(&i) {
+/// The round's first `ticks`: looking about, what is told to the shelf, and
+/// the use key.
+fn play_round(s: &mut PlaySession, world: &mut World, round: &Value, ticks: i64) {
+    let mut input = TickInput::default();
+    let rows = |key: &str| round.get(key).unwrap().as_array().unwrap().iter();
+    let (mut looks, mut keys) = (rows("do").peekable(), rows("input").peekable());
+    for t in 1..=ticks {
+        let due = |row: &&Value| row.as_array().unwrap()[0].as_i64().unwrap() <= t;
+        while let Some(look) = looks.next_if(due) {
+            let look = look.as_array().unwrap();
+            let text = |i: usize| look[i].as_str().unwrap();
+            if text(1) == "input" {
+                s.fire_input(world, text(2), text(3), text(4));
                 continue;
             }
-            let at = world.things.pos[world.things.row(*h).unwrap()].to_array();
-            for (a, b) in at.iter().zip(want[0].as_array().unwrap()) {
-                furthest = furthest.max((a - b.as_f64().unwrap()).abs());
-            }
+            assert_eq!(text(1), "look", "tick {t}");
+            s.players.body.angle = look[2].as_f64().unwrap();
+            s.players.body.pitch = look[3].as_f64().unwrap();
         }
-        assert!(
-            furthest < 1e-6,
-            "tick {i}: a Prop is {furthest} from Python's"
-        );
-        if i == 1000 {
-            let at = |n: usize| world.things.pos[world.things.row(props[n]).unwrap()];
-            assert!((at(0) - at(1)).length() > 20.0, "two books in one slot");
+        while let Some(held) = keys.next_if(due) {
+            input = input_of(&held.as_array().unwrap()[1]);
         }
+        s.step(world, &input);
     }
-    s.stop(&mut world);
-    // (As the map loads: `from_tidy` brought it up to date.)
-    assert_eq!(fio_json::dumps_compact(&world.to_level()), before);
 }
 
 /// What is put away stays so through a save, into a new session too; when
 /// Play stops, everything is as it was.
 #[test]
 fn what_is_put_away_is_in_a_saved_game() {
-    let fixture = fixture();
-    let level = fixture.get("level").unwrap();
+    let round = round();
+    let level = round.get("level").unwrap();
     let load = || load_world_doc(level).unwrap();
     let mut world = load();
     let mut s = PlaySession::start(&mut world).unwrap();
@@ -201,9 +76,7 @@ fn what_is_put_away_is_in_a_saved_game() {
         world.things.pos[world.things.row(book).unwrap()]
     };
     // The first book is in the shelf by then.
-    for frame in &fixture.get("frames").unwrap().as_array().unwrap()[..200] {
-        tick(&mut s, &mut world, frame);
-    }
+    play_round(&mut s, &mut world, &round, 200);
     let shown = |s: &PlaySession| s.players.hud.hud_message.clone();
     assert_eq!(shown(&s), "Tidied: 1/4   Tidied: 1/2");
     let book = find(&world, "book1");

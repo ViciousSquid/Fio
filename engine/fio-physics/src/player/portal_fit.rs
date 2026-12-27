@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_player_is_round_to_a_turned_wall_only() {
         let wall = |deg: f64| {
-            let (s, c) = f64::to_radians(deg).sin_cos();
+            let (s, c) = fio_math::det::sin_cos(f64::to_radians(deg));
             Shape {
                 planes: vec![[c, 0.0, -s, 0.0], [-c, 0.0, s, 8.0]],
                 bounds: None,
@@ -234,7 +234,7 @@ mod tests {
             }
         };
         let meets = |deg: f64, gap: f64, round: bool| {
-            let (s, c) = f64::to_radians(deg).sin_cos();
+            let (s, c) = fio_math::det::sin_cos(f64::to_radians(deg));
             let at = [c * gap, 0.0, -s * gap];
             let half = [25.0, 50.0, 25.0];
             box_meets_shape(

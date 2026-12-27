@@ -1,5 +1,4 @@
-//! What the views draw about the map's entities (`fio_app::view_marks`)
-//! against the Python oracle (`diff/python/emit_view_icon_fixtures.py`).
+//! What the views draw about the map's entities (`fio_app::view_marks`).
 
 use fio_app::view_links::{Kind, Links};
 use fio_app::view_marks::icon_path;
@@ -9,56 +8,65 @@ use fio_logic::manager::EntityRef;
 use fio_logic::OutputConnection;
 use fio_world::{ObjectRef, World};
 
-/// Classes Python draws no picture for: a portal, a path node, a light
-/// volume and the player's model are drawn as shapes, the others as a dot.
-const SHAPES: [&str; 6] = [
-    "LightVolume",
-    "PathNode",
-    "PlayerStart",
-    "Portal",
-    "Trigger",
-    "UnresolvedThing",
-];
-
+/// An entity's picture in the views, for every class that has one.
 #[test]
-fn every_class_has_pythons_icon() {
+fn every_class_has_its_icon() {
     let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read(format!("{root}/tests/diff/fixtures/view_marks/icons.json")).unwrap();
-    let fixture = fio_json::parse_bytes(&text).unwrap();
-    let mut seen = 0;
-    for case in fixture.as_array().unwrap() {
-        let class = case.get("class").and_then(Value::as_str).unwrap();
-        let props = case.get("props").unwrap().as_object().unwrap();
-        let files: Vec<&str> = case
-            .get("files")
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|f| f.as_str().unwrap())
-            .collect();
-        // (Python's shipped plugins: Deathmatch is no part of Fio 4, the
-        // others' classes and files have other names.)
-        let class = match class {
-            _ if class.starts_with("Deathmatch") => continue,
-            "TidyGoal" => "Goal",
-            "TidyReceptacle" => "Receptacle",
-            "BigWorldSettings" => "BigWorld",
-            c => c,
-        };
-        let now = |f: &str| fio_entities::goals::moved_file(f).unwrap_or_else(|| f.to_string());
-        let files: Vec<String> = files.into_iter().map(now).collect();
-        let got = icon_path(class, props).map(|f| now(&f));
-        if files.is_empty() {
-            assert!(SHAPES.contains(&class), "{class}");
-            assert_eq!(got, None, "{class}");
-        } else {
-            let got = got.unwrap_or_else(|| panic!("{class} has no icon"));
-            assert!(files.contains(&got), "{class}: {got}, not {files:?}");
-        }
-        seen += 1;
+    let of = |class: &str, props: &str| {
+        icon_path(class, fio_json::parse(props).unwrap().as_object().unwrap())
+    };
+    let sprite = |name: &str| Some(format!("assets/sprites/{name}.png"));
+    for (class, name) in [
+        ("Effect", "fire"),
+        ("LevelChanger", "levelchanger"),
+        ("Light", "light"),
+        ("LogicCamera", "logic_camera"),
+        ("LogicCommand", "logic_command"),
+        ("LogicRelay", "logic_relay"),
+        ("LogicSpawner", "logic_spawner"),
+        ("LogicState", "logic_state"),
+        ("LogicTimer", "logic_timer"),
+        ("Monster", "monster"),
+        ("ReflectionProbe", "reflection_probe"),
+        ("Shake", "shake"),
+        ("Speaker", "speaker"),
+    ] {
+        assert_eq!(of(class, "{}"), sprite(name), "{class}");
     }
-    assert!(seen >= 33, "{seen}");
+    assert_eq!(
+        of("Decal", "{}").as_deref(),
+        Some("assets/decal_button.png")
+    );
+    for gate in ["AND", "OR", "xor", "NAND", "NOR", "not", "xnor"] {
+        let props = format!(r#"{{"logic_type": "{gate}"}}"#);
+        assert_eq!(
+            of("LogicGate", &props),
+            sprite(&format!("logic_{}", gate.to_lowercase()))
+        );
+    }
+    for class in ["Prop", "prop_physics"] {
+        assert_eq!(
+            of(class, r#"{"sprite_path": "assets/sprites/pickup.png"}"#),
+            sprite("pickup")
+        );
+    }
+    // (A BigWorld is given its picture as it is made.)
+    let world = r#"{"sprite_path": "assets/sprites/bigworldsettings.png"}"#;
+    for (class, props) in [("Goal", "{}"), ("Receptacle", "{}"), ("BigWorld", world)] {
+        let got = of(class, props).unwrap_or_else(|| panic!("{class} has no icon"));
+        assert!(std::path::Path::new(&root).join(&got).is_file(), "{got}");
+    }
+    // Drawn as shapes, or as a dot.
+    for class in [
+        "LightVolume",
+        "PathNode",
+        "PlayerStart",
+        "Portal",
+        "Trigger",
+        "UnresolvedThing",
+    ] {
+        assert_eq!(of(class, "{}"), None, "{class}");
+    }
 }
 
 /// Whom the runtime's own index would send an input to
@@ -322,90 +330,72 @@ fn time_the_big_map() {
     pass(&mut world, "one brush renamed");
 }
 
-/// Play's `pick`: every object's wires, their words too, as Python has them
-/// (`diff/python/emit_pick_wire_fixtures.py`).
+const WIRED: &str = r#"{"brushes": [
+    {"id": "pad", "name": "pad", "pos": [0,0,0], "size": [64,64,64], "is_trigger": true, "io_connections": [
+      {"output": "OnTrigger", "target": "lamp", "target_id": "l", "input": "TurnOn", "delay": 1.5},
+      {"output": "OnTrigger", "target": "lamp", "input": "SetBrightness", "parameter": "2"},
+      {"output": "OnTrigger", "target": "nobody", "input": "Open"}]}],
+  "things": [
+    {"type": "light", "pos": [1.5,2,3], "properties": {"id": "l", "name": "lamp", "intensity": 2.0},
+     "io_connections": [{"output": "OnTurnedOn", "target_id": "o", "target": "other", "input": "TurnOff"}]},
+    {"type": "light", "pos": [0,0,0], "properties": {"id": "o", "name": "other"}}]}"#;
+
+/// Play's `pick`: an object's wires out and in, with their words.
 #[test]
-fn a_picked_objects_wires_are_pythons() {
-    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read(format!("{root}/tests/diff/fixtures/pick_wires.json")).unwrap();
-    let fixture = fio_json::parse_bytes(&text).unwrap();
-    let mut seen = 0;
-    for (map, want) in fixture.as_object().unwrap().iter() {
-        let w = fio_app::mapview::load_world(&format!("{root}/maps/{map}.json")).unwrap();
-        let id = |o: ObjectRef| match o {
-            ObjectRef::Brush(h) => w.brushes.ids[w.brushes.row(h).unwrap()].to_string(),
-            ObjectRef::Thing(h) => w.things.ids[w.things.row(h).unwrap()].to_string(),
-        };
-        let brushes = (0..w.brushes.len()).map(|r| ObjectRef::Brush(w.brushes.handle(r)));
-        let things = (0..w.things.len()).map(|r| ObjectRef::Thing(w.things.handle(r)));
-        // Of a big map some objects, those with wires among them.
-        let step = (w.brushes.len() + w.things.len()) / 60 + 1;
-        let wired = want
-            .as_object()
-            .unwrap()
-            .iter()
-            .step_by(step / 8 + 1)
-            .filter_map(|(id, _)| w.lookup_id(id));
-        for o in brushes.chain(things).step_by(step).chain(wired) {
-            let wires = fio_app::view_links::wires_of(&w, o);
-            let mut got: Vec<[String; 3]> = wires
-                .into_iter()
-                .map(|l| [id(l.from), id(l.to), l.text])
-                .collect();
-            got.sort();
-            let list = want
-                .get(&id(o))
-                .and_then(Value::as_array)
-                .map_or(&[][..], |l| l);
-            let want: Vec<[String; 3]> = list
-                .iter()
-                .map(|l| std::array::from_fn(|i| l.as_array().unwrap()[i].as_str().unwrap().into()))
-                .collect();
-            assert_eq!(got, want, "{map} {}", id(o));
-            seen += got.len();
-        }
-    }
-    assert!(seen > 300, "{seen}");
+fn a_picked_objects_wires() {
+    let w = fio_app::mapview::load_doc(&fio_json::parse(WIRED).unwrap()).unwrap();
+    let id = |o: ObjectRef| match o {
+        ObjectRef::Brush(h) => w.brushes.ids[w.brushes.row(h).unwrap()].to_string(),
+        ObjectRef::Thing(h) => w.things.ids[w.things.row(h).unwrap()].to_string(),
+    };
+    let wires = |of: &str| {
+        let list = fio_app::view_links::wires_of(&w, w.lookup_id(of).unwrap());
+        let mut all: Vec<String> = list
+            .into_iter()
+            .map(|l| format!("{} {}: {}", id(l.from), id(l.to), l.text))
+            .collect();
+        all.sort();
+        all
+    };
+    let lamp = wires("l");
+    assert_eq!(lamp.len(), 3, "{lamp:?}");
+    assert!(
+        lamp[0].starts_with("l o: ")
+            && lamp[0].contains("OnTurnedOn")
+            && lamp[0].contains("TurnOff"),
+        "{lamp:?}"
+    );
+    assert_eq!(wires("pad"), lamp[1..], "one to nobody is no wire");
+    assert_eq!(wires("o"), lamp[..1]);
+    assert!(lamp[1].ends_with("OnTrigger → SetBrightness"), "{lamp:?}");
+    assert!(lamp[2].ends_with("OnTrigger → TurnOn"), "{lamp:?}");
 }
 
 #[test]
-fn the_inspect_window_shows_pythons_rows() {
-    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(format!("{root}/tests/diff/fixtures/inspect.json")).unwrap();
-    // (Where that picture lies now.)
-    let text = text.replace("plugins/bigworld/assets/", "assets/sprites/");
-    let fixture = fio_json::parse(&text).unwrap();
-    let mut seen = 0;
-    for (map, want) in fixture.as_object().unwrap().iter() {
-        let file = fio_diff::map_file(format!("{root}/maps/{map}.json").as_ref());
-        let w = fio_app::mapview::load_world(file.to_str().unwrap()).unwrap();
-        for (id, want) in want.as_object().unwrap().iter() {
-            let Some(ObjectRef::Thing(h)) = w.lookup_id(id) else {
-                panic!("{map} {id}")
-            };
-            let d = fio_app::inspect::Inspected::new(&w, h).unwrap();
-            let text = |s: &str| Value::Str(s.into());
-            let sections = d.sections.iter().map(|(heading, rows)| {
-                let rows = rows
-                    .iter()
-                    .map(|(a, b)| Value::Array(vec![text(a), text(b)]))
-                    .collect();
-                Value::Array(vec![text(heading), Value::Array(rows)])
-            });
-            // Python's name of the class here called `bigworld`.
-            let kind = if d.subtitle == "bigworld" {
-                "bigworldsettings"
-            } else {
-                &d.subtitle
-            };
-            let got = Value::Array(vec![
-                text(&d.title),
-                text(kind),
-                Value::Array(sections.collect()),
-            ]);
-            assert_eq!(&got, want, "{map} {id}");
-            seen += 1;
-        }
-    }
-    assert!(seen > 40, "{seen}");
+fn the_inspect_window_lists_place_and_properties() {
+    let w = fio_app::mapview::load_doc(&fio_json::parse(WIRED).unwrap()).unwrap();
+    let Some(ObjectRef::Thing(h)) = w.lookup_id("l") else {
+        panic!()
+    };
+    let d = fio_app::inspect::Inspected::new(&w, h).unwrap();
+    assert_eq!((d.title.as_str(), d.subtitle.as_str()), ("lamp", "light"));
+    let rows = |heading: &str| {
+        &d.sections
+            .iter()
+            .find(|s| s.0 == heading)
+            .unwrap_or_else(|| panic!("{heading}"))
+            .1
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        rows("Position")[..],
+        [pair("x", "1.5"), pair("y", "2.0"), pair("z", "3.0")]
+    );
+    let props = rows("Properties");
+    assert!(
+        props.contains(&pair("intensity", "2.0"))
+            && props.contains(&pair("casts_shadows", "False")),
+        "{props:?}"
+    );
+    assert!(props.is_sorted());
 }

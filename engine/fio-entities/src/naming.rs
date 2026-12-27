@@ -14,9 +14,6 @@ pub trait IdGen: Send {
 }
 
 /// Deterministic ids `00000000-0000-4000-8000-<n:012>` for n = 1, 2, ...
-///
-/// The differential fixtures (`diff/python/test_emit_entity_fixtures.py`)
-/// patch `uuid.uuid4` to yield exactly this sequence.
 #[derive(Clone, Debug, Default)]
 pub struct SequentialIds {
     pub issued: u64,

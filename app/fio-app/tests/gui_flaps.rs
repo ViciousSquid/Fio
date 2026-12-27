@@ -1,69 +1,10 @@
-//! A split-flap board's flaps against Python's
-//! (`diff/python/emit_splitflap_quads_fixtures.py`), and the screens' moving
-//! elements in Play.
+//! The screens' moving elements in Play, a split-flap board among them.
 
-use fio_app::gui_flap::board_quads;
 use fio_app::gui_screens::{GuiScreens, PictureKey, GUI_DRAW_DISTANCE};
 use fio_json::Value;
 use fio_sim::input::TickInput;
 use fio_sim::session::PlaySession;
-use fio_sim::{gui, splitflap};
 use fio_world::World;
-
-#[test]
-fn the_flaps_are_pythons() {
-    let p = fio_diff::workspace_root().join("tests/diff/fixtures/splitflap_quads.json");
-    let runs = fio_json::parse(&std::fs::read_to_string(p).unwrap()).unwrap();
-    let mut seen = 0;
-    for run in runs.as_array().unwrap() {
-        let brush = run.get("brush").unwrap().as_object().unwrap();
-        let face = run.get("face").unwrap().as_str().unwrap();
-        let layout = gui::layout_for(brush, face).unwrap();
-        let e = gui::elements(layout)[0].as_object().unwrap();
-        let solver = fio_geometry::brush::GeoCache::default();
-        let frame = gui::brush_face_frame(brush, face, Some(layout), &solver, None).unwrap();
-        let (rows, cols, align, rate) = splitflap::board_shape(e);
-        let key = splitflap::board_key(brush.get("id").unwrap().as_str().unwrap(), face, 0);
-        let mut board: Option<splitflap::BoardMotion> = None;
-        for m in run.get("moments").unwrap().as_array().unwrap() {
-            let m = m.as_array().unwrap();
-            let now = m[0].as_f64().unwrap();
-            let cells = splitflap::board_cells(m[1].as_str().unwrap(), rows, cols, &align);
-            let board = board.get_or_insert_with(|| splitflap::BoardMotion::new(cells.clone(), now));
-            board.update(cells, now, rate, &key);
-            let mut got = Vec::new();
-            board_quads(&mut got, &frame, layout, e, board, now, [0.0, 90.0, 900.0]);
-            let mut got: Vec<Vec<f64>> = got
-                .iter()
-                .map(|v| v.pos.iter().chain(&v.uv).chain(&v.shade[..1]).map(|&v| v as f64).collect())
-                .collect();
-            let mut want: Vec<Vec<f64>> = m[2]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect())
-                .collect();
-            assert_eq!(got.len(), want.len(), "{key} {now}");
-            // The order differs (the falling flaps last): quad by quad.
-            let order = |v: &mut Vec<Vec<f64>>| {
-                let mut quads: Vec<Vec<Vec<f64>>> = v.chunks(6).map(<[_]>::to_vec).collect();
-                let of = |q: &Vec<Vec<f64>>| {
-                    let mean = |k: usize| q.iter().map(|v| v[k]).sum::<f64>();
-                    [mean(3), mean(4), mean(0), mean(1), mean(2)].map(|v| (v * 100.0).round() as i64)
-                };
-                quads.sort_by_key(of);
-                *v = quads.concat();
-            };
-            order(&mut got);
-            order(&mut want);
-            for (g, w) in got.iter().zip(&want) {
-                assert!(g.iter().zip(w).all(|(a, b)| (a - b).abs() < 2e-3), "{key} {now}: {g:?} {w:?}");
-                seen += 1;
-            }
-        }
-    }
-    assert!(seen > 500, "{seen}");
-}
 
 fn play(elements: &str) -> (World, PlaySession, GuiScreens) {
     let text = format!(

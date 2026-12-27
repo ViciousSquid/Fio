@@ -6,8 +6,7 @@
 //! `engine/camera.py::get_front_vector`, and pygame's `Channel.set_volume`
 //! (`Mix_Volume` / `Mix_SetPanning`). The numbers follow Python's types:
 //! the source, listener and pan in float32 (NumPy float32, PyGLM `vec3`),
-//! the gain and the pan angle in float64. Checked against Python by
-//! `tests/spatial_fixture.rs` (`tests/diff/fixtures/audio/spatial.json`).
+//! the gain and the pan angle in float64.
 
 /// The listener: the camera's position and front vector (PyGLM float32).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -167,6 +166,20 @@ mod tests {
         // Straight above: no pan, equal power.
         let (_, a, b) = spatial_mix(&l, Some([0.0, 50.0, 0.0]), 512.0, false);
         assert!((a - b).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_channel_has_its_sounds_volume_its_kinds_and_its_place() {
+        let l = Listener { pos: [0.0; 3], front: front_from_yaw_pitch(-90.0, 0.0) };
+        let at = |global, volume, kind| channel_volume(&l, Some([0.0, 0.0, -256.0]), 512.0, global, volume, kind);
+        // Straight ahead, half way to the radius: half as loud, in the middle.
+        let ChannelVolume::Stereo(left, right) = at(false, 0.5, 0.8) else { panic!() };
+        assert!((left - right).abs() < 1e-6);
+        assert!((left - 0.5 * 0.8 * 0.5 * 0.5f64.sqrt()).abs() < 1e-6, "{left}");
+        assert_eq!(at(true, 0.5, 0.8), ChannelVolume::Mono(0.4));
+        assert_eq!(channel_volume(&l, None, 512.0, false, 7.0, -1.0), ChannelVolume::Mono(0.0));
+        // Out of earshot.
+        assert_eq!(channel_volume(&l, Some([0.0, 0.0, 600.0]), 512.0, false, 1.0, 1.0), ChannelVolume::Stereo(0.0, 0.0));
     }
 
     #[test]

@@ -1,15 +1,14 @@
-//! Debug Tables comparison: two `fio-debug-tables-v1` exports (Python's
-//! Debug > Debug Tables > Export, or `diff/python/export_debug_tables.py`,
-//! against `fio-app --debug-tables-export` / [`fio_sim::debug_tables`]),
-//! table by table and column by column.
+//! Debug Tables comparison: two `fio-debug-tables-v1` exports (Debug > Debug
+//! Tables > Export, `fio-app --debug-tables-export`, or
+//! [`crate::export_tables`]), table by table and column by column.
 //!
-//! Rows are matched by authored id (`row_ids.json`, which both headless
-//! exporters write) where a row has one, else by position among the rows
+//! Rows are matched by authored id (`row_ids.json`, which the headless
+//! exports have) where a row has one, else by position among the rows
 //! without one; only the live rows (`memory.json`'s `count`) are compared,
 //! so the capacity either side allocated does not matter. Floats compare
 //! within `atol + rtol * max(|a|, |b|)` (NaN equals NaN); integers and
 //! booleans exactly. A table or column one side does not have is listed,
-//! not failed (absence is explicit; `tests/diff/DEBUG_TABLES.md` maps them);
+//! not failed (absence is explicit);
 //! [`Comparison::failures`] counts what both have and disagree on.
 
 use std::collections::{BTreeMap, HashMap};
@@ -41,7 +40,7 @@ pub struct Export {
     pub tables: BTreeMap<String, ExTable>,
     pub pipeline: Value,
     pub visible_brush_slots: Option<Array>,
-    /// `producer` from the manifest (`fio-rs`), else `python`.
+    /// `producer` from the manifest.
     pub producer: String,
 }
 
@@ -60,7 +59,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Export, String> {
     if manifest.get("format").and_then(Value::as_str) != Some(fio_sim::debug_tables::FORMAT) {
         return Err("manifest.json: not fio-debug-tables-v1".into());
     }
-    let producer = manifest.get("producer").and_then(Value::as_str).unwrap_or("python").to_string();
+    let producer = manifest.get("producer").and_then(Value::as_str).unwrap_or("").to_string();
     let pipeline = text(&mut z, "pipeline.json")?.unwrap_or(Value::Null);
     let memory = text(&mut z, "memory.json")?.ok_or("no memory.json")?;
     let row_ids = text(&mut z, "row_ids.json")?;
@@ -80,8 +79,8 @@ pub fn read(bytes: Vec<u8>) -> Result<Export, String> {
                     table.fields.push((name.to_string(), a));
                 }
             }
-            // Python's field order is its column order; memory.json was
-            // written sorted, so take the zip's member order instead.
+            // memory.json is sorted; the columns' own order is that of the
+            // zip's members.
             let order: HashMap<&str, usize> = names
                 .iter()
                 .enumerate()
@@ -212,8 +211,7 @@ impl Comparison {
 
 /// Pair the live rows of two tables: by id where both sides have the id;
 /// then a row without an id on one side pairs, in row order, with a row
-/// left over on the other (Python's brush bodies have no id in Soma's
-/// index, Rust's carry their brush's). Rows with different ids on both
+/// left over on the other. Rows with different ids on both
 /// sides stay unpaired and are listed.
 fn pair_rows(a: &ExTable, b: &ExTable) -> (Vec<(usize, usize)>, bool, Vec<String>, Vec<String>) {
     let (Some(ia), Some(ib)) = (&a.ids, &b.ids) else {
@@ -357,7 +355,7 @@ fn compare_list(a: &Array, b: &Array) -> ColumnVerdict {
     }
 }
 
-/// Compare `a` (the reference: Python) against `b` (Rust).
+/// Compares `a`, the reference, with `b`.
 pub fn compare(a: &Export, b: &Export, names: (&str, &str), o: &Opts) -> Comparison {
     let ignored = |s: &str| o.ignore.iter().any(|i| i == s);
     let play = |e: &Export| e.pipeline.get("is_play_mode").is_some_and(Value::truthy);

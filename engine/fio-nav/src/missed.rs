@@ -285,7 +285,7 @@ fn why(scene: &Scene, mesh: &Mesh, squares: &[P3], ground: &[P3]) -> (String, St
         let (x, z) = cell(q);
         let beside = (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (x + dx, z + dz)));
         // (Up counts for more than along.)
-        let far = |g: &P3| (q[0] - g[0]).hypot(q[2] - g[2]) + 2.0 * (q[1] - g[1]).abs();
+        let far = |g: &P3| fio_math::det::hypot(q[0] - g[0], q[2] - g[2]) + 2.0 * (q[1] - g[1]).abs();
         let best = beside.filter_map(|c| by_cell.get(&c)).flatten().map(|g| (far(g), *g)).min_by(|a, b| a.0.total_cmp(&b.0));
         pairs.extend(best.map(|(d, g)| (d, g, *q)));
     }

@@ -15,8 +15,6 @@
 //!   `pair`, `PLAY_WORKERS` of numbers, `,` between;
 //! * `PLAY_DUMP`: a tick at which the state itself is written, as text;
 //! * `PLAY_DISK`: the far cells of a Big World are kept on the disk;
-//! * `PLAY_MISS_TERRAIN`: monsters do not stand on terrain (they did not before
-//!   December 2026), so that what else there is can be compared;
 //! * `PLAY_TIME`: times only: the median, the mean, the 99th percentile and the
 //!   worst of the ticks;
 //! * `PLAY_SPANS`: with `PLAY_TIME`, that many of the worst ticks stage by
@@ -439,7 +437,6 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
         return "no Player Start\n".into();
     };
     assert!(s.game.is_none(), "a map with no game code has a game"); // newer only
-    s.grid.monsters_miss_terrain = std::env::var_os("PLAY_MISS_TERRAIN").is_some(); // newer only
     let mut on_disk = false;
     if std::env::var_os("PLAY_DISK").is_some() {
         let dir = std::env::temp_dir().join("fio-play-digest");
@@ -507,8 +504,8 @@ fn play(map: &Path, script: Script, ticks: u64, dump: Option<(u64, &Path)>) -> S
             continue;
         }
         PlaySession::publish(w, Some(&s), &mut frame);
-        for name in fio_diff::numpy::names() {
-            drawn.update(&fio_diff::numpy::column(&frame, name).unwrap());
+        for name in fio_diff::columns::names() {
+            drawn.update(&fio_diff::columns::column(&frame, name).unwrap());
         }
         for sound in s.take_sounds() {
             let _ = writeln!(heard, "{t} {sound:?}");

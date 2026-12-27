@@ -1,0 +1,405 @@
+brush.cleartint(): nothing
+brush.glowoff(): T.glow_off: unset -> true
+brush.glowon(): nothing
+brush.hide(): T.hidden: unset -> true
+brush.settint(): nothing
+brush.settint(10 20 30): T.tint: unset -> [10,20,30]
+brush.settint(red): nothing
+brush.show(): T.hidden: unset -> false
+brush.toggle(): T.disabled: unset -> true
+brush.toggleglow(): T.glow_off: unset -> true
+brush.togglevisibility(): T.hidden: unset -> true
+decal.cleartext(): nothing
+decal.setfont(): nothing
+decal.setfont(nonesuch): nothing
+decal.settext(): nothing
+decal.settext(Hello): T.text: "" -> "Hello"
+decal.settextcolor(): nothing
+decal.settextcolor(red): nothing
+decal.settextcolor(#12abcd): nothing
+decal.settint(): nothing
+decal.settint(10 20 30): T.tint: [1.0,1.0,1.0] -> [0.0392156862745098,0.0784313725490196,0.11764705882352941]
+decal.settint(red): nothing
+door.cleartint(): nothing
+door.close(): nothing
+door.glowoff(): T.glow_off: unset -> true
+door.glowon(): nothing
+door.hide(): T.hidden: unset -> true
+door.lock(): T.door_locked: unset -> true
+door.open(): T.OnOpen()@0; sound door_slide.wav@1; T.OnFullyOpen()@13; T.OnClose()@32; sound door_slide.wav@32; T.OnFullyClosed()@45
+door.reverse(): T.OnOpen()@0; sound door_slide.wav@1; T.OnFullyOpen()@13; T.OnClose()@32; sound door_slide.wav@32; T.OnFullyClosed()@45
+door.setspeed(): T.speed: unset -> 128.0
+door.setspeed(2): T.speed: unset -> 2.0
+door.setspeed(junk): nothing
+door.settint(): nothing
+door.settint(10 20 30): T.tint: unset -> [10,20,30]
+door.settint(red): nothing
+door.show(): T.hidden: unset -> false
+door.stop(): nothing
+door.toggle(): T.OnOpen()@0; sound door_slide.wav@1; T.OnFullyOpen()@13; T.OnClose()@32; sound door_slide.wav@32; T.OnFullyClosed()@45
+door.toggleglow(): T.glow_off: unset -> true
+door.togglevisibility(): T.hidden: unset -> true
+door.unlock(): T.door_locked: unset -> false
+effect.explode(): T.OnExplode()@0; sound assets/sounds/explode.mp3@0; T.OnExplodeFinished()@31
+effect.setcustomgif(): nothing
+effect.setcustomgif(assets/gifs/x.gif): T.OnChanged(assets/gifs/x.gif)@0; T.custom_gif: "" -> "assets/gifs/x.gif"
+effect.setemitter(): nothing
+effect.setemitter(steam): T.OnChanged(STEAM)@0; T.emitter: "NONE" -> "STEAM"
+effect.setemitter(soot): nothing
+effect.setfiretexture(): nothing
+effect.setfiretexture(2): T.OnChanged(assets/textures/effects/fire02.gif)@0; T.fire_texture: "assets/textures/effects/fire01.gif" -> "assets/textures/effects/fire02.gif"
+effect.setfiretexture(junk): nothing
+effect.setloop(): T.OnChanged(true)@0
+effect.setloop(on): T.OnChanged(true)@0
+effect.setloop(maybe): T.OnChanged(true)@0
+effect.setorbtexture(): nothing
+effect.setorbtexture(2): T.OnChanged(assets/textures/effects/orb02.gif)@0; T.orb_texture: "assets/textures/effects/orb01.gif" -> "assets/textures/effects/orb02.gif"
+effect.setorbtexture(junk): nothing
+effect.settype(): nothing
+effect.settype(orb): T.OnChanged(ORB)@0; T.effect_type: "FIRE" -> "ORB"; T.height: 46.0 -> 32.0
+effect.settype(nothing): nothing
+goal.add(): T.OnProgress(1/10)@0
+goal.add(a,3): nothing
+goal.add(a,x): nothing
+goal.disable(): T.disabled: false -> true
+goal.enable(): nothing
+goal.reset(): nothing
+goal.setcount(): nothing
+goal.setcount(2): T.OnProgress(2/10)@0
+goal.setcount(junk): nothing
+goal.settarget(): T.OnProgress(0)@0; T.target: "10" -> "all"
+goal.settarget(P3): nothing
+goal.settarget(nobody): nothing
+goal.subtract(): nothing
+goal.subtract(a,3): nothing
+goal.subtract(a,x): nothing
+gravity.disable(): T.OnDisabled()@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> false; T.gravity_strength: unset -> 1.0
+gravity.enable(): T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.flipgravity(): T.OnGravityChanged(up)@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "up"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setblendtime(): T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setblendtime(2): T.gravity_blend_time: unset -> 2.0; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setblendtime(junk): T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setgravity(): nothing
+gravity.setgravity(up): T.OnGravityChanged(up)@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "up"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setgravity(0 1 0.2): T.OnGravityChanged(up)@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "up"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setgravity(sideways): nothing
+gravity.setstrength(): T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.setstrength(2): T.OnGravityChanged(down)@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 2.0
+gravity.setstrength(junk): T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> true; T.gravity_strength: unset -> 1.0
+gravity.toggle(): T.OnDisabled()@0; T.gravity_blend_time: unset -> 0.5; T.gravity_direction: unset -> "down"; T.gravity_enabled: unset -> false; T.gravity_strength: unset -> 1.0
+levelchanger.changelevel(): to Some("maps/NextMap.json") at "Lobby"
+levelchanger.changelevel(Other): to Some("maps/Other.json") at ""
+levelchanger.trigger(): to Some("maps/NextMap.json") at "Lobby"
+levelchanger.trigger(b): to Some("maps/b.json") at ""
+light.disableshadows(): T.OnShadowsDisabled()@0
+light.enableshadows(): T.OnShadowsEnabled()@0; T.casts_shadows: false -> true
+light.fadein(): T.OnTurnedOn()@0
+light.fadein(0.1): T.OnTurnedOn()@0
+light.fadeout(): T.intensity: 1.0 -> 0.24999999999999933
+light.fadeout(0.1): T.OnTurnedOff()@7; T.intensity: 1.0 -> 0.0; T.state: "on" -> "off"
+light.hide(): T.hidden: unset -> true
+light.setbrightness(): nothing
+light.setbrightness(2): T.intensity: 1.0 -> 2.0
+light.setbrightness(junk): nothing
+light.setcolor(): nothing
+light.setcolor(10 20 30): T.colour: [255,255,255] -> [10,20,30]
+light.setcolor(red): nothing
+light.show(): T.hidden: unset -> false
+light.startpath(): nothing
+light.stoppath(): nothing
+light.toggle(): T.OnTurnedOff()@0; T.state: "on" -> "off"
+light.togglepath(): nothing
+light.toggleshadows(): T.OnShadowsEnabled()@0; T.casts_shadows: false -> true
+light.togglevisibility(): T.hidden: unset -> true
+light.turnoff(): T.OnTurnedOff()@0; T.state: "on" -> "off"
+light.turnon(): T.OnTurnedOn()@0
+logic_camera.endview(): nothing
+logic_camera.lookat(): nothing
+logic_camera.lookat(N2): nothing
+logic_camera.lookat(nowhere): nothing
+logic_camera.pause(): nothing
+logic_camera.resume(): nothing
+logic_camera.setspeed(): nothing
+logic_camera.setspeed(2): nothing
+logic_camera.setspeed(junk): nothing
+logic_camera.showview(): nothing
+logic_camera.start(): T.OnStart()@0; N1.OnCameraArrived()@1; T.OnReachNode()@1; N2.OnCameraArrived()@21; T.OnReachNode()@21; T.OnFinished()@21
+logic_camera.stop(): nothing
+logic_command.disable(): T.disabled: false -> true
+logic_command.enable(): nothing
+logic_command.runcommand(): T.OnCommand(echo one)@0; console "echo one"
+logic_command.runcommand(echo hi): T.OnCommand(echo hi)@0; console "echo hi"
+logic_command.setcommand(): T.command: "echo one" -> ""
+logic_command.setcommand(echo hi): T.command: "echo one" -> "echo hi"
+logic_command.trigger(): T.OnCommand(echo one)@0; console "echo one"
+logic_command.trigger(b): T.OnCommand(b)@0; console "b"
+logic_dice.check(): nothing
+logic_dice.clearresults(): nothing
+logic_dice.disable(): T.disabled: false -> true
+logic_dice.enable(): nothing
+logic_dice.getresult(): T.OnNoResult()@0
+logic_dice.odds(): nothing
+logic_dice.randomnumber(): nothing
+logic_dice.roll(): T.OnRoll(1)@0; T.OnRoll_1(1)@0
+logic_dice.setdice(): nothing
+logic_dice.setdice(2): nothing
+logic_dice.setdice(junk): nothing
+logic_dice.setseed(): nothing
+logic_dice.setseed(2): T.seed: "" -> "2"
+logic_dice.setseed(junk): T.seed: "" -> "junk"
+logic_dice.settarget(): nothing
+logic_dice.settarget(P3): nothing
+logic_dice.settarget(nobody): nothing
+logic_gate.clearinput(): T.OnFalse()@0
+logic_gate.clearinput(b): T.OnFalse()@0
+logic_gate.disable(): T.disabled: unset -> true
+logic_gate.enable(): T.disabled: unset -> false
+logic_gate.evaluate(): T.OnFalse()@0
+logic_gate.reset(): nothing
+logic_gate.toggle(): T.disabled: unset -> true
+logic_gate.toggleinput(): T.OnTrigger()@0
+logic_gate.toggleinput(b): T.OnTrigger()@0
+logic_gate.trigger(): T.OnTrigger()@0
+logic_gate.trigger(b): T.OnTrigger()@0
+logic_relay.cancelpending(): nothing
+logic_relay.disable(): T.disabled: false -> true
+logic_relay.enable(): nothing
+logic_relay.reset(): nothing
+logic_relay.toggle(): T.disabled: false -> true
+logic_relay.trigger(): T.OnTrigger()@0
+logic_relay.trigger(b): T.OnTrigger(b)@0
+logic_spawner.disable(): T.disabled: unset -> true
+logic_spawner.enable(): T.disabled: unset -> false
+logic_spawner.resetcount(): nothing
+logic_spawner.setmaxspawn(): nothing
+logic_spawner.setmaxspawn(2): T.max_spawn: 0 -> 2
+logic_spawner.setmaxspawn(junk): nothing
+logic_spawner.setspawncount(): nothing
+logic_spawner.setspawncount(2): T.spawn_count: 1 -> 2
+logic_spawner.setspawncount(junk): nothing
+logic_spawner.setspawntype(): nothing
+logic_spawner.setspawntype(Speaker): T.spawn_type: "light" -> "Speaker"
+logic_spawner.setspawntype(nothing): nothing
+logic_spawner.settargetnode(): nothing
+logic_spawner.settargetnode(N2): T.target_node: "" -> "N2"
+logic_spawner.settargetnode(nowhere): T.target_node: "" -> "nowhere"
+logic_spawner.spawn(): T.OnSpawn(a UUID)@0; new.light: unset -> 1
+logic_spawner.toggle(): T.disabled: unset -> true
+logic_state.add(): nothing
+logic_state.add(a,3): T.OnValueSet(a=4)@0; T.OnValueChanged(a=4)@0; T.[a]: 1 -> 4
+logic_state.add(a,x): T.OnValueSet(a=1)@0
+logic_state.clamp(): nothing
+logic_state.clamp(a,2,3): T.OnValueSet(a=2)@0; T.OnValueChanged(a=2)@0; T.[a]: 1 -> 2
+logic_state.clearall(): T.[a]: 1 -> unset; T.[f]: 1.5 -> unset; T.[flag]: true -> unset; T.[word]: "hello" -> unset
+logic_state.clearkey(): nothing
+logic_state.clearkey(a): T.OnValueCleared(a)@0; T.OnKeyCleared(a)@0; T.[a]: 1 -> unset
+logic_state.clearkey(flag): T.OnValueCleared(flag)@0; T.OnKeyCleared(flag)@0; T.[flag]: true -> unset
+logic_state.clearkey(none): nothing
+logic_state.clearobjectstate(): nothing
+logic_state.compare(): nothing
+logic_state.compare(a==1): T.OnTrue(1)@0; T.OnCompareTrue(1)@0
+logic_state.compare(a>3): T.OnFalse(1)@0; T.OnCompareFalse(1)@0
+logic_state.copyfrom(): nothing
+logic_state.copyfrom(other): T.OnValueSet()@0; T.[k]: unset -> "v"
+logic_state.copyvalue(): nothing
+logic_state.copyvalue(a,z): T.OnValueSet(z=1)@0; T.OnValueChanged(z=1)@0; T.[z]: unset -> 1
+logic_state.copyvalue(other.k,z): T.OnValueSet(z=v)@0; T.OnValueChanged(z=v)@0; T.[z]: unset -> "v"
+logic_state.decrement(): nothing
+logic_state.decrement(a): T.OnValueSet(a=0)@0; T.OnValueChanged(a=0)@0; T.[a]: 1 -> 0
+logic_state.decrement(fresh): T.OnValueSet(fresh=-1)@0; T.OnValueChanged(fresh=-1)@0; T.[fresh]: unset -> -1
+logic_state.divide(): nothing
+logic_state.divide(a,3): T.OnValueSet(a=0.3333333333333333)@0; T.OnValueChanged(a=0.3333333333333333)@0; T.[a]: 1 -> 0.3333333333333333
+logic_state.divide(a,x): T.OnStoreFull(a)@0
+logic_state.exists(): nothing
+logic_state.exists(a): T.OnTrue(a)@0; T.OnCompareTrue(a)@0
+logic_state.exists(flag): T.OnTrue(flag)@0; T.OnCompareTrue(flag)@0
+logic_state.exists(none): T.OnFalse(none)@0; T.OnCompareFalse(none)@0
+logic_state.getobjectvalue(): T.OnKeyNotFound()@0
+logic_state.getobjectvalue(seen): T.OnKeyNotFound()@0
+logic_state.getvalue(): T.OnKeyNotFound()@0
+logic_state.getvalue(a): T.OnValueRead(1)@0
+logic_state.getvalue(flag): T.OnValueRead(true)@0
+logic_state.getvalue(none): T.OnKeyNotFound(none)@0
+logic_state.increment(): nothing
+logic_state.increment(a): T.OnValueSet(a=2)@0; T.OnValueChanged(a=2)@0; T.[a]: 1 -> 2
+logic_state.increment(fresh): T.OnValueSet(fresh=1)@0; T.OnValueChanged(fresh=1)@0; T.[fresh]: unset -> 1
+logic_state.max(): nothing
+logic_state.max(a,3): T.OnValueSet(a=3)@0; T.OnValueChanged(a=3)@0; T.[a]: 1 -> 3
+logic_state.max(a,x): T.OnValueSet(a=1)@0
+logic_state.min(): nothing
+logic_state.min(a,3): T.OnValueSet(a=1)@0
+logic_state.min(a,x): T.OnValueSet(a=0)@0; T.OnValueChanged(a=0)@0; T.[a]: 1 -> 0
+logic_state.missing(): nothing
+logic_state.missing(a): T.OnFalse(a)@0; T.OnCompareFalse(a)@0
+logic_state.missing(flag): T.OnFalse(flag)@0; T.OnCompareFalse(flag)@0
+logic_state.missing(none): T.OnTrue(none)@0; T.OnCompareTrue(none)@0
+logic_state.multiply(): nothing
+logic_state.multiply(a,3): T.OnValueSet(a=3)@0; T.OnValueChanged(a=3)@0; T.[a]: 1 -> 3
+logic_state.multiply(a,x): T.OnValueSet(a=0)@0; T.OnValueChanged(a=0)@0; T.[a]: 1 -> 0
+logic_state.setobjectvalue(): nothing
+logic_state.setobjectvalue(seen=1): nothing
+logic_state.setvalue(): nothing
+logic_state.setvalue(a=5): T.OnValueSet(a=5)@0; T.OnValueChanged(a=5)@0; T.[a]: 1 -> 5
+logic_state.setvalue(b=word): T.OnValueSet(b=word)@0; T.OnValueChanged(b=word)@0; T.[b]: unset -> "word"
+logic_state.setvalue(=5): T.OnStoreFull()@0
+logic_state.subtract(): nothing
+logic_state.subtract(a,3): T.OnValueSet(a=-2)@0; T.OnValueChanged(a=-2)@0; T.[a]: 1 -> -2
+logic_state.subtract(a,x): T.OnValueSet(a=1)@0
+logic_state.testvalue(): nothing
+logic_state.testvalue(a==1): T.OnTrue(1)@0; T.OnCompareTrue(1)@0
+logic_state.testvalue(a>3): T.OnFalse(1)@0; T.OnCompareFalse(1)@0
+logic_state.toggle(): nothing
+logic_state.toggle(a): T.OnValueSet(a=false)@0; T.OnValueChanged(a=false)@0; T.[a]: 1 -> false
+logic_state.toggle(flag): T.OnValueSet(flag=false)@0; T.OnValueChanged(flag=false)@0; T.[flag]: true -> false
+logic_state.toggle(none): T.OnValueSet(none=true)@0; T.OnValueChanged(none=true)@0; T.[none]: unset -> true
+logic_timer.disable(): nothing
+logic_timer.enable(): T.OnTimer()@13; T.OnTimer()@26; T.OnTimer()@39; T.timer_enabled: false -> true
+logic_timer.firetimer(): T.OnTimer()@0
+logic_timer.hideonscreen(): nothing
+logic_timer.resettimer(): nothing
+logic_timer.setscreentext(): nothing
+logic_timer.setscreentext(Boom in): T.screen_text: "" -> "Boom in"
+logic_timer.settime(): nothing
+logic_timer.settime(2): T.interval: 0.2 -> 2.0
+logic_timer.settime(junk): nothing
+logic_timer.showonscreen(): T.show_on_screen: false -> true
+logic_timer.start(): T.OnTimer()@13; T.OnTimer()@26; T.OnTimer()@39; T.timer_enabled: false -> true
+logic_timer.stop(): nothing
+logic_timer.toggle(): T.OnTimer()@13; T.OnTimer()@26; T.OnTimer()@39; T.timer_enabled: false -> true
+logic_timer.toggleonscreen(): T.show_on_screen: false -> true
+monster.checkitem(): nothing
+monster.disable(): T.disabled: unset -> true
+monster.enable(): T.disabled: unset -> false
+monster.giveammo(): nothing
+monster.givehealth(): nothing
+monster.giveitem(): nothing
+monster.hide(): T.hidden: unset -> true
+monster.kill(): T.OnDeath()@0
+monster.respawn(): T.OnRespawn()@0
+monster.respawn(55): T.OnRespawn()@0; T.health: 80 -> 55
+monster.sethealth(): nothing
+monster.sethealth(55): T.health: 80 -> 55
+monster.settarget(): T.target_name: unset -> ""
+monster.settarget(P3): T.target_name: unset -> "P3"
+monster.settarget(nobody): T.target_name: unset -> "nobody"
+monster.show(): T.hidden: unset -> false
+monster.sleep(): nothing
+monster.takeitem(): nothing
+monster.togglevisibility(): T.hidden: unset -> true
+monster.wake(): T.OnSeePlayer()@2; T.angle: 0.0 -> 270.0; T.awake: false -> true; T.is at: 600.0 64.0 0.0 -> 534.0 96.0 0.0; T.triggered: true -> false; T.alert_icon: unset -> 2; T.is_shooting: unset -> false
+mover.cleartint(): nothing
+mover.close(): T.OnFullyOpen()@13; T.OnFullyClosed()@25; T.OnFullyOpen()@37; T.is at: 600.0 64.0 0.0 -> 605.9 64.0 0.0; T.start_on: unset -> true
+mover.disable(): T.start_on: unset -> false
+mover.enable(): T.OnFullyOpen()@12; T.OnFullyClosed()@24; T.OnFullyOpen()@36; T.is at: 600.0 64.0 0.0 -> 602.5 64.0 0.0; T.start_on: unset -> true
+mover.followpath(): T.is at: 600.0 64.0 0.0 -> 600.0 64.0 150.0; T.start_on: unset -> true
+mover.followpath(N2): T.is at: 600.0 64.0 0.0 -> 653.0 64.0 53.0; T.path_target: "N1" -> "N2"; T.start_on: unset -> true
+mover.followpath(nowhere): T.OnFullyOpen()@13; T.OnFullyClosed()@25; T.OnFullyOpen()@37; T.is at: 600.0 64.0 0.0 -> 605.9 64.0 0.0; T.path_target: "N1" -> "nowhere"; T.start_on: unset -> true
+mover.glowoff(): T.glow_off: unset -> true
+mover.glowon(): nothing
+mover.hide(): T.hidden: unset -> true
+mover.movetopathnode(): T.is at: 600.0 64.0 0.0 -> 600.0 64.0 150.0; T.start_on: unset -> true
+mover.movetopathnode(N2): T.is at: 600.0 64.0 0.0 -> 653.0 64.0 53.0; T.start_on: unset -> true
+mover.movetopathnode(nowhere): nothing
+mover.open(): T.OnFullyOpen()@12; T.OnFullyClosed()@24; T.OnFullyOpen()@36; T.is at: 600.0 64.0 0.0 -> 602.5 64.0 0.0; T.start_on: unset -> true
+mover.reverse(): nothing
+mover.setpathtarget(): nothing
+mover.setpathtarget(N2): T.path_target: "N1" -> "N2"
+mover.setpathtarget(nowhere): T.path_target: "N1" -> "nowhere"
+mover.setposition(): nothing
+mover.setposition(2): nothing
+mover.setposition(junk): nothing
+mover.setspeed(): T.speed: 200 -> 64.0
+mover.setspeed(2): T.speed: 200 -> 2.0
+mover.setspeed(junk): nothing
+mover.settint(): nothing
+mover.settint(10 20 30): T.tint: unset -> [10,20,30]
+mover.settint(red): nothing
+mover.show(): T.hidden: unset -> false
+mover.stop(): T.start_on: unset -> false
+mover.stoppath(): nothing
+mover.toggle(): T.OnFullyOpen()@12; T.OnFullyClosed()@24; T.OnFullyOpen()@36; T.is at: 600.0 64.0 0.0 -> 602.5 64.0 0.0; T.start_on: unset -> true
+mover.toggleglow(): T.glow_off: unset -> true
+mover.togglevisibility(): T.hidden: unset -> true
+path_node.toggle(): T.disabled: unset -> true
+portal.disable(): T.OnDisabled()@0; P2.active: true -> false; T.active: true -> false
+portal.dooroflightoff(): T.glare: unset -> false
+portal.dooroflighton(): T.glare: unset -> true
+portal.enable(): T.OnEnabled()@0
+portal.hiderim(): T.show_rim: true -> false
+portal.lightthroughoff(): T.light_through: unset -> false
+portal.lightthroughon(): T.light_through: unset -> true
+portal.rimlightoff(): T.rim_light: unset -> false
+portal.rimlighton(): T.rim_light: unset -> true
+portal.setcolor(): nothing
+portal.setcolor(10 20 30): T.color: [255,255,255] -> [10,20,30]
+portal.setcolor(red): nothing
+portal.setheight(): nothing
+portal.setheight(2): T.height: 256.0 -> 16.0
+portal.setheight(junk): nothing
+portal.settarget(): nothing
+portal.settarget(P3): T.portal_target: "P2" -> "P3"
+portal.settarget(nobody): T.portal_target: "P2" -> "nobody"
+portal.setwidth(): nothing
+portal.setwidth(2): T.width: 128.0 -> 16.0
+portal.setwidth(junk): nothing
+portal.showrim(): nothing
+portal.toggle(): T.OnToggled()@0; P2.active: true -> false; T.active: true -> false
+prop.collect(): T.OnCollected()@0; sound weaponswitch.mp3@1; T.collect_collected: false -> true
+prop.damage(): nothing
+prop.damage(5): nothing
+prop.damage(200): nothing
+prop.disable(): T.disabled: false -> true
+prop.drop(): nothing
+prop.enable(): nothing
+prop.explode(): nothing
+prop.hide(): T.hidden: unset -> true
+prop.reset(): nothing
+prop.respawn(): T.OnRespawn()@0
+prop.respawn(55): T.OnRespawn()@0
+prop.reverserotate(): nothing
+prop.setrotatespeed(): nothing
+prop.setrotatespeed(2): nothing
+prop.setrotatespeed(junk): nothing
+prop.setvalue(): nothing
+prop.setvalue(7): T.collect_value: 25 -> 7
+prop.show(): T.hidden: unset -> false
+prop.startrotate(): nothing
+prop.stoprotate(): nothing
+prop.togglerotate(): nothing
+prop.togglevisibility(): T.hidden: unset -> true
+prop.wake(): nothing
+receptacle.disable(): T.disabled: false -> true
+receptacle.enable(): nothing
+receptacle.reset(): nothing
+section.toggle(): nothing
+section.turnoff(): nothing
+section.turnon(): nothing
+shake.shake(): T.OnShake()@0
+shake.shake(0.1): T.OnShake()@0
+shake.stop(): nothing
+speaker.hide(): T.hidden: unset -> true
+speaker.playsound(): T.OnSoundStarted()@0; sound assets/sounds/activate.wav@0; T.state: "off" -> "on"
+speaker.setvolume(): nothing
+speaker.setvolume(2): nothing
+speaker.setvolume(junk): nothing
+speaker.show(): T.hidden: unset -> false
+speaker.stopsound(): T.OnSoundFinished()@0; the sound stops@0
+speaker.toggle(): T.OnSoundStarted()@0; sound assets/sounds/activate.wav@0; T.state: "off" -> "on"
+speaker.togglevisibility(): T.hidden: unset -> true
+trigger.cleartint(): nothing
+trigger.disable(): T.disabled: unset -> true
+trigger.enable(): T.disabled: unset -> false
+trigger.hide(): T.hidden: unset -> true
+trigger.reset(): nothing
+trigger.settargetnode(): nothing
+trigger.settargetnode(N2): T.target_node: unset -> "N2"
+trigger.settargetnode(nowhere): T.target_node: unset -> "nowhere"
+trigger.settint(): nothing
+trigger.settint(10 20 30): T.tint: unset -> [10,20,30]
+trigger.settint(red): nothing
+trigger.show(): T.hidden: unset -> false
+trigger.teleport(): nothing
+trigger.teleport(N2): T.OnTeleport()@0
+trigger.toggle(): T.disabled: unset -> true
+trigger.togglevisibility(): T.hidden: unset -> true
+trigger.touchtest(): nothing

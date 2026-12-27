@@ -34,6 +34,9 @@ fn hall(way: &str, player: P3, people: &[String]) -> World {
         brush("ceiling", [0.0, 512.0, -512.0], [1600.0, 528.0, 512.0], ""),
         brush("w1", [792.0, 0.0, -512.0], [808.0, 512.0, 340.0], ""),
         brush("w2", [792.0, 0.0, 460.0], [808.0, 512.0, 512.0], ""),
+        // (Its sides, or one who falls off the ceiling's edge gets round.)
+        brush("s1", [0.0, 0.0, -528.0], [1600.0, 512.0, -512.0], ""),
+        brush("s2", [0.0, 0.0, 512.0], [1600.0, 512.0, 528.0], ""),
         brush("volume", [0.0, 0.0, -512.0], [1600.0, 512.0, 512.0], &volume),
     ];
     let start = thing("playerstart", "Start", player, r#","primary":true,"angle":0"#);

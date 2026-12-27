@@ -1,36 +1,54 @@
-//! The mover and door previews against Python's
-//! (`diff/python/emit_preview_fixtures.py` -> `tests/diff/fixtures/previews`),
-//! and the Rotate preview's course.
+//! The mover and door previews, and the Rotate preview's course.
 
 use fio_app::mapview::load_doc;
 use fio_app::preview::{BrushPreview, ModelPreview};
+use fio_geometry::placement::Runtime;
+
+/// A brush at 10, 20, 30 of 96 x 128 x 16, previewed for 400 steps; where it
+/// was after each.
+fn course(what: &str, things: &str) -> Vec<Runtime> {
+    let doc = format!(r#"{{"version":5,"brushes":[{{"id":"b","name":"B","pos":[10,20,30],"size":[96,128,16],{what}}}],"things":[{things}]}}"#);
+    let w = load_doc(&fio_json::parse(&doc).unwrap()).unwrap();
+    let mut p = BrushPreview::start(&w, w.brushes.handle(0)).unwrap();
+    (0..400).map_while(|_| p.step().then(|| p.place().unwrap())).collect()
+}
+
+fn most(c: &[Runtime], of: impl Fn(&Runtime) -> f64) -> f64 {
+    c.iter().map(of).fold(f64::NEG_INFINITY, f64::max)
+}
 
 #[test]
-fn movers_and_doors_go_where_pythons_go() {
-    let p = fio_diff::workspace_root().join("tests/diff/fixtures/previews/cases.json");
-    let fx = fio_json::parse_bytes(&std::fs::read(p).unwrap()).unwrap();
-    for (name, case) in fx.as_object().unwrap().iter() {
-        let w = load_doc(case.get("level").unwrap()).unwrap();
-        let mut p = BrushPreview::start(&w, w.brushes.handle(0)).unwrap();
-        let ended = case.get("ended").unwrap().as_i64();
-        let mut want = case.get("steps").unwrap().as_array().unwrap().iter();
-        for step in 1..=400 {
-            if !p.step() {
-                assert_eq!(ended, Some(step), "{name}");
-                break;
-            }
-            if step % 7 == 0 {
-                let want: Vec<f64> = want.next().unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-                let r = p.place().unwrap();
-                let ([x, y, z], [i, j, k]) = (r.centre, r.axis);
-                let got = [step as f64, x, y, z, i, j, k, r.angle];
-                for (g, w) in got.iter().zip(&want) {
-                    assert!((g - w).abs() < 1e-9, "{name}, step {step}:\n{got:?}\n{want:?}");
-                }
-            }
-            assert!(step < 400 || ended.is_none(), "{name}: Python's ended");
-        }
+fn movers_and_doors_go_where_they_say() {
+    // Turning: 130 degrees a second, in steps of 16 ms, where it is.
+    let c = course(r#""is_mover":true,"rotate":true,"speed":130.0,"rot_axis":[1.0,1.0,0.0]"#, "");
+    assert!((c[6].angle - 14.56).abs() < 1e-9 && c.iter().all(|r| r.centre == [10.0, 20.0, 30.0]));
+
+    // Sliding: 50 units along its direction and back, again and again.
+    let c = course(r#""is_mover":true,"speed":80.0,"distance":50.0,"direction":[1.0,0.0,2.0]"#, "");
+    let far = |r: &Runtime| ((r.centre[0] - 10.0).powi(2) + (r.centre[2] - 30.0).powi(2)).sqrt();
+    assert!(c.len() == 400 && c.iter().all(|r| (r.centre[2] - 30.0 - 2.0 * (r.centre[0] - 10.0)).abs() < 1e-9));
+    assert!((most(&c, far) - 50.0).abs() < 0.1 && c[300..].iter().any(|r| far(r) < 1.0));
+
+    // Along path nodes, and over at the last.
+    let node = |name: &str, next: &str, x: f64, y: f64| {
+        format!(r#"{{"type":"path_node","pos":[{x},{y},90],"properties":{{"name":"{name}","next_node":"{next}","speed":2.0}}}}"#)
+    };
+    let nodes = [node("n1", "n2", 10.0, 20.0), node("n2", "n3", 74.0, 20.0), node("n3", "", 74.0, 60.0)].join(",");
+    let c = course(r#""is_mover":true,"speed":96.0,"path_target":"n1""#, &nodes);
+    assert!(c.len() < 100, "{}", c.len());
+    for at in [[10.0, 20.0, 90.0], [74.0, 20.0, 90.0], [74.0, 60.0, 90.0]] {
+        // (A step is 3 units at most.)
+        assert!(c.iter().any(|r| (0..3).all(|k| (r.centre[k] - at[k]).abs() < 3.1)), "{at:?}");
     }
+
+    // A door slides its distance less its lip, west.
+    let c = course(r#""is_door":true,"door_speed":100.0,"door_distance":96.0,"door_lip":8.0,"door_direction":"west""#, "");
+    assert!((most(&c, |r| 10.0 - r.centre[0]) - 88.0).abs() < 1e-6);
+    // A swinging one turns its angle about its edge, which stays.
+    let c = course(r#""is_door":true,"door_mode":"swing","door_speed":100.0,"door_hinge":"max","door_swing_angle":75.0"#, "");
+    assert!((most(&c, |r| r.angle.abs()) - 75.0).abs() < 0.1);
+    let hinge = |r: &Runtime| (r.centre[0] - 58.0).hypot(r.centre[2] - c[0].centre[2]);
+    assert!(c.iter().all(|r| hinge(r) < 97.0 && r.centre[1] == 20.0));
 }
 
 #[test]

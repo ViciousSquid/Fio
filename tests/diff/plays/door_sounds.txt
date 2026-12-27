@@ -1,0 +1,15 @@
+5: slide.OnOpen(); swing.OnOpen(); sound door_slide.wav at 1.00, 900 far; sound door_swing_open.wav at 1.00, 900 far
+40: slide.OnClose(); swing.OnClose(); sound door_slide.wav at 1.00, 900 far
+48: slide.OnOpen(); sound door_slide.wav at 1.00, 900 far
+56: slide.OnFullyOpen()
+    the player: (0.0 50.0 0.0) looking 5 0
+    slide (6): (300.0 184.0 -300.0)
+    swing (7): (-300.9 64.0 -314.0)
+75: swing.OnFullyClosed()
+90: slide.OnClose(); swing.OnOpen(); sound door_slide.wav at 1.00, 900 far; sound door_swing_open.wav at 1.00, 900 far
+110: slide.OnOpen()
+119: slide.OnFullyOpen()
+    swing (7): (-307.3 64.0 -329.7)
+150: swing.OnClose()
+    swing (7): (-306.2 64.0 -328.0)
+    swing (7): (-300.1 64.0 -309.0)

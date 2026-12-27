@@ -1,8 +1,6 @@
 //! The GUI screens of the shipped test maps, as the 3D view finds them:
 //! brush GUI faces, Props' model screens, the built-in terminal picture;
-//! each baked once it is seen from in front. The counts are Python's
-//! (`gui_surface.gui_faces` over the brushes; `gui_models.screen_names`,
-//! `layouts` and `shared_screen` over the Props).
+//! each baked once it is seen from in front.
 
 use fio_app::gui_screens::{GuiScreens, PictureKey};
 use fio_diff::{load_world, workspace_root};
@@ -46,6 +44,14 @@ fn the_gui_test_maps_screens_are_found_and_drawn() {
 
 #[test]
 fn the_office_terminals_show_the_built_in_picture() {
-    let (own, terminal, _) = screens("maps/Office_1970s.json", false);
-    assert_eq!((own, terminal), (48, 366));
+    let map = "maps/Office_1970s.json";
+    let (own, terminal, _) = screens(map, false);
+    // As many as the map says: a terminal's model has one screen.
+    let w = load_world(&workspace_root().join(map)).unwrap();
+    let says = |p: &fio_json::Map| {
+        p.get("screen_picture").and_then(fio_json::Value::as_str) == Some("terminal")
+    };
+    let told = w.things.props.iter().filter(|p| says(p)).count();
+    assert!(told > 300 && own > 40, "{told} terminals, {own} others");
+    assert_eq!(terminal, told);
 }
