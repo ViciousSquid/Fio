@@ -29,6 +29,87 @@ pub struct GameAudio {
     pub view: AudioView,
     /// This frame's requests (kept: no allocation once warm).
     queue: Vec<SoundRequest>,
+    engines: Engines,
+}
+
+/// What a rocket sounds like as it flies.
+const ENGINE: &str = "rocket_engine.wav";
+/// How far off it is heard, in world units, and how loud.
+const ENGINE_HEARD: f64 = 1400.0;
+const ENGINE_VOLUME: f64 = 0.8;
+/// The rockets' owner numbers: apart from the things' and the fires'.
+const ENGINES: u64 = 1 << 62;
+
+/// A rocket in flight: which it is, how fast and how far it has flown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rocket {
+    owner: i64,
+    vel: [f32; 3],
+    flown: f32,
+    at: [f32; 3],
+}
+
+/// The engines of the rockets in flight. The simulation tells them by no
+/// name: one flies straight, so it is known again by who fired it and its
+/// course.
+#[derive(Default)]
+struct Engines {
+    on: Vec<(u64, Rocket)>,
+    next: u64,
+}
+
+impl Engines {
+    /// The rockets are these now: engines start, go along and stop.
+    fn follow(&mut self, now: &[Rocket], out: &mut Vec<Request>) {
+        let mut was = std::mem::take(&mut self.on);
+        for r in now {
+            let known = was.iter().position(|(_, w)| {
+                (w.owner, w.vel.map(f32::to_bits)) == (r.owner, r.vel.map(f32::to_bits))
+                    && w.flown <= r.flown
+            });
+            let position = r.at.map(f64::from);
+            let key = match known {
+                Some(i) => {
+                    let (owner, _) = was.remove(i);
+                    out.push(Request::Move { owner, position });
+                    owner
+                }
+                None => {
+                    self.next += 1;
+                    let owner = ENGINES | self.next;
+                    out.push(Request::Play(Play {
+                        file: ENGINE.into(),
+                        volume: ENGINE_VOLUME,
+                        looping: true,
+                        owner: Some(owner),
+                        wanted_by: String::new(),
+                        position: Some(position),
+                        radius: Some(ENGINE_HEARD),
+                        global: false,
+                    }));
+                    owner
+                }
+            };
+            self.on.push((key, *r));
+        }
+        out.extend(was.iter().map(|&(owner, _)| Request::Stop { owner }));
+    }
+}
+
+/// The rockets of `s` in flight, where they are drawn.
+fn rockets(s: &PlaySession) -> Vec<Rocket> {
+    let store = &s.monsters.combat.projectiles;
+    let armed = s.gunfire.armed().iter().enumerate();
+    // (One that carries a light alone is no rocket.)
+    armed
+        .filter(|(i, a)| *i < store.len() && a.is_some_and(|a| a.blast[1] > 0.0))
+        .map(|(i, _)| Rocket {
+            owner: store.owner_id[i],
+            vel: store.vel[i],
+            flown: store.distance[i],
+            at: s.drawn_shot(i),
+        })
+        .collect()
 }
 
 /// The owner as the view's number: a thing's handle, a fire's apart.
@@ -136,6 +217,7 @@ impl GameAudio {
         GameAudio {
             view,
             queue: Vec::new(),
+            engines: Engines::default(),
         }
     }
 
@@ -172,11 +254,14 @@ impl GameAudio {
         world: &World,
         listeners: &[Listener],
     ) {
+        let mut flying = Vec::new();
         if let Some(s) = session {
             s.drain_sounds(&mut self.queue);
             place(&mut self.queue, &s.motion);
+            flying = rockets(s);
         }
-        let requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
+        let mut requests: Vec<Request> = self.queue.drain(..).map(|r| request(world, &r)).collect();
+        self.engines.follow(&flying, &mut requests);
         self.view.frame_at(requests, listeners);
     }
 
@@ -187,6 +272,7 @@ impl GameAudio {
             s.gameplay.state.sounds.clear();
         }
         self.queue.clear();
+        self.engines.on.clear();
         self.view.stop_all();
     }
 
@@ -228,6 +314,43 @@ mod tests {
                 "assets/sounds/step.wav"
             ]
         );
+    }
+
+    /// Each rocket has one engine from its launch to its end, whichever row
+    /// of the simulation's it is in.
+    #[test]
+    fn a_rocket_is_heard_as_long_as_it_flies() {
+        let rocket = |owner, x: f32, flown| Rocket {
+            owner,
+            vel: [x, 0.0, 0.0],
+            flown,
+            at: [flown, 0.0, 0.0],
+        };
+        let mut e = Engines::default();
+        let mut step = |now: &[Rocket]| {
+            let mut out = Vec::new();
+            e.follow(now, &mut out);
+            out.iter()
+                .map(|r| match r {
+                    Request::Play(p) => ('+', p.owner.unwrap() & 0xFF, p.position.unwrap()[0]),
+                    Request::Move { owner, position } => ('>', owner & 0xFF, position[0]),
+                    Request::Stop { owner } => ('-', owner & 0xFF, 0.0),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(step(&[rocket(1, 950.0, 0.0)]), [('+', 1, 0.0)]);
+        let two = [rocket(2, 950.0, 0.0), rocket(1, 950.0, 16.0)];
+        assert_eq!(step(&two), [('+', 2, 0.0), ('>', 1, 16.0)]);
+        assert_eq!(
+            step(&[rocket(2, 950.0, 16.0)]),
+            [('>', 2, 16.0), ('-', 1, 0.0)]
+        );
+        // The next of the same shooter's, on the same course.
+        let new = [rocket(2, 950.0, 0.0)];
+        assert_eq!(step(&new), [('+', 3, 0.0), ('-', 2, 0.0)]);
+        assert_eq!(step(&[]), [('-', 3, 0.0)]);
+        let root = fio_sim::assets::default_project_root();
+        assert!(root.join("assets/sounds").join(ENGINE).is_file());
     }
 
     #[test]
