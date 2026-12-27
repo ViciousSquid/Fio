@@ -35,7 +35,8 @@
 //! A player who is put elsewhere in one tick would have to wait, so what is
 //! round the places known of beforehand is read ahead ([`Paging::know`]):
 //! where one who is dead or falling out of the map starts again, and the far
-//! side of each portal and teleport trigger a player is near. Only a jump
+//! side of each portal and teleport trigger a player is near (with what a
+//! portal shows from there). Only a jump
 //! nobody could tell of (a script's, the console's) is waited for, and what
 //! is switched on at once is read before what is further off.
 //!
@@ -695,13 +696,16 @@ impl Paging {
 
     /// After [`Paging::look`]: players are about to start again at `starts`,
     /// and the portals lead as `portals` says. What a player would find
-    /// there is read ahead. A compare until somebody has moved.
+    /// there is read ahead, and what they would see from there through a
+    /// portal: `through` puts the far sides seen from a place to the list. A
+    /// compare until somebody has moved.
     pub fn know(
         &mut self,
         cells: &Cells,
         players: Players,
         starts: &[[f64; 3]],
         portals: impl Iterator<Item = Way>,
+        through: impl Fn([f64; 2], &mut Vec<[f64; 2]>),
     ) {
         let moved = std::mem::take(&mut self.strode);
         if self.failed || !(moved || self.starts != starts) {
@@ -726,9 +730,13 @@ impl Paging {
         let far = (0..players.len()).map(|i| cells.radii(i).0);
         // (Nobody lands on the spot to a unit.)
         let far = far.fold(0.0, f64::max) + STRIDE;
-        let places = self.starts.iter().map(|s| [s[0], s[2]]);
+        let mut places: Vec<[f64; 2]> = self.starts.iter().map(|s| [s[0], s[2]]).collect();
+        places.extend(&self.leads);
+        for i in 0..places.len() {
+            through(places[i], &mut places);
+        }
         let known: FastSet<Cell> = places
-            .chain(self.leads.iter().copied())
+            .into_iter()
             .flat_map(|[x, z]| cells_within(&cells.ids, x, z, far, cells.cell_size))
             .collect();
         if known != self.known {
