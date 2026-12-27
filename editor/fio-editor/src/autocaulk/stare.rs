@@ -110,6 +110,23 @@ fn anywhere(pts: &[DVec3], dice: &mut Dice) -> DVec3 {
     pts[0] + (pts[i] - pts[0]) * a + (pts[i + 1] - pts[0]) * b
 }
 
+/// A place on a face, or in an opening: every other one near its border. What
+/// is seen of a face that hardly is begins there, and a look through a slit
+/// goes along one.
+fn likely(pts: &[DVec3], dice: &mut Dice) -> DVec3 {
+    let p = anywhere(pts, dice);
+    if dice.next() < 0.5 {
+        return p;
+    }
+    let i = ((dice.next() * pts.len() as f64) as usize).min(pts.len() - 1);
+    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+    let near = |v: f64| v * v * v;
+    // (Near one of its corners, half of the time.)
+    let along = if dice.next() < 0.5 { near(dice.next()) } else { dice.next() };
+    let (a, b) = if dice.next() < 0.5 { (a, b) } else { (b, a) };
+    (a + (b - a) * along).lerp(p, near(dice.next()).max(1e-4))
+}
+
 /// Up to `looks` looks from a face (`out` is its normal): toward the
 /// `places`, toward the openings the void is seen through (`holes`: their
 /// corners), and anywhere. The first that meets somebody who sees a hidden
@@ -128,12 +145,12 @@ pub fn from_a_face(
     dice: &mut Dice,
 ) -> (Option<(DVec3, DVec3)>, usize) {
     for n in 0..looks {
-        let from = anywhere(pts, dice) + out * 0.02;
+        let from = likely(pts, dice) + out * 0.02;
         let one = |list: usize, dice: &mut Dice| (dice.next() * list as f64) as usize;
         let to = match n % 4 {
             0 | 1 if !holes.is_empty() => {
                 let hole = one(holes.len(), dice);
-                anywhere(holes[hole], dice)
+                likely(holes[hole], dice)
             }
             0..=2 if !places.is_empty() => places[one(places.len(), dice)],
             _ => from + dice.way(),
@@ -174,7 +191,7 @@ pub fn openings_from<'a>(
     let mut to = |gap: &&Vec<DVec3>| {
         gap.iter().any(|p| p.dot(out) > d + 0.05)
             && (0..looks).any(|_| {
-                let (from, to) = (anywhere(pts, dice) + out * 0.02, anywhere(gap, dice));
+                let (from, to) = (likely(pts, dice) + out * 0.02, likely(gap, dice));
                 let far = from.distance(to);
                 let dir = (to - from) / far.max(1e-9);
                 dir.dot(out) > 1e-4 && solid.far(from, dir) >= far - 0.02

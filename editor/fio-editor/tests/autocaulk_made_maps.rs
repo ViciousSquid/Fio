@@ -232,7 +232,18 @@ impl Truth {
             if (eye[k] - plane) * out <= 0.0 {
                 continue;
             }
-            let mut to = [0, 1, 2].map(|k| lo[k] + (hi[k] - lo[k]) * (0.001 + 0.998 * dice.next()));
+            // Half of the looks go near a border of the side: what little is
+            // seen of one through a slit is mostly there.
+            let slim = dice.next() < 0.5;
+            let mut to = [0, 1, 2].map(|k| {
+                let (at, end) = (dice.next(), dice.next());
+                let at = match slim && end < 0.7 {
+                    true if end < 0.35 => at.powi(4),
+                    true => 1.0 - at.powi(4),
+                    false => at,
+                };
+                lo[k] + (hi[k] - lo[k]) * (0.001 + 0.998 * at)
+            });
             to[k] = plane + out;
             if self.clear(eye, to) && !drawn_over(to) {
                 return Some(eye);
@@ -358,7 +369,7 @@ struct Score {
 /// So many looks are for a face that is in the air, and so many for one that
 /// is and lost its texture.
 const LOOKS: usize = 2_000;
-const CLOSER: usize = 20_000;
+const CLOSER: usize = 60_000;
 /// So many pictures a map, and so many pixels each.
 const VIEWS: usize = 60;
 const PIXELS: usize = 6_000;
@@ -473,7 +484,9 @@ fn many(seeds: impl Iterator<Item = i64>) {
 
 #[test]
 fn twenty_made_maps() {
-    many(0..20);
+    // (And two that were hard: a way out over a roof, and a slit that shows a
+    // strip of a wall.)
+    many((0..20).chain([5073, 7256]));
 }
 
 /// `cargo test --release -p fio-editor --test autocaulk_made_maps -- --ignored --nocapture`
