@@ -289,6 +289,8 @@ impl App {
             "firing" => self.cmd_firing(a),
             "trail" => self.cmd_trail(a),
             "above" => self.cmd_above(a),
+            "spectate" => self.cmd_spectate(a),
+            "always_run" => self.cmd_always_run(a),
             "sound" => self.cmd_sound(a),
             "pause" => self.cmd_pause(a),
             "each" => self.cmd_each(a, from_map),

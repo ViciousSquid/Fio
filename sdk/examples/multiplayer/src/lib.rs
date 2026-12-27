@@ -68,6 +68,10 @@ const MINUTE: u32 = 3600;
 /// on foot, in the air and with a weapon.
 const HASTE: u32 = 10;
 const HASTENS: f64 = 2.0;
+/// A bot's walk, as a share of its run; and once in so many seconds of only
+/// looking about it begins one.
+const STROLLS: f64 = 0.65;
+const STROLL_ONCE_IN: f64 = 12.0;
 /// Its picture, which the HUD shows as it does a key, and its numbers.
 const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
 const NUMBERS: &str = "assets/sprites/multiplayer/count";
@@ -154,12 +158,13 @@ pub const ROWS: [&str; 11] = [
     "Game", "Humans", "Arena", "Map", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
 ];
 /// The menu has room for as many arenas; the others come as one goes along.
-pub const ARENAS_SHOWN: usize = 3;
+pub const ARENAS_SHOWN: usize = 6;
 /// Whether the row `name` is a slider, else how many buttons the map has for
 /// it.
 fn parts(name: &str) -> (bool, usize) {
     match name {
         "Map" | "Bots" | "Limit" | "Time" => (true, 0),
+        "Arena" => (false, ARENAS_SHOWN),
         "Mode" => (false, 5),
         "Skill" => (false, 3),
         "Side" | "Humans" | "Kinds" => (false, 2),
@@ -259,6 +264,8 @@ struct Fighter {
     /// in its inventory in so many ticks. (The console brings it back, some
     /// time after it is asked.)
     bare: u32,
+    /// Seconds for which it walks: with nobody about, one need not run.
+    stroll: u32,
 }
 
 /// A supply of the map.
@@ -465,6 +472,7 @@ impl Multiplayer {
         wrong.iter().for_each(|line| fio.log(line));
         (self.settings, self.arenas) = (settings, arenas);
         fio.helpers(1);
+        fio.command("always_run on");
         for output in [
             "OnDeath",
             "OnPlayerDeath",
@@ -765,6 +773,38 @@ impl Multiplayer {
                 self.pace(fio, i);
             }
         }
+        self.show_whom(fio);
+    }
+
+    /// Each second: a bot that only looks about for somebody may walk a
+    /// while; with anything to do it runs.
+    fn strolls(&mut self, fio: &Fio) {
+        for i in 0..self.fighters.len() {
+            let f = &mut self.fighters[i];
+            if !f.bot || !f.here() {
+                continue;
+            }
+            let idle = matches!(f.wants, Want::Prowl(_)) && f.haste == 0;
+            let was = f.stroll > 0;
+            f.stroll = match f.stroll {
+                _ if !idle => 0,
+                0 if fio.random() * STROLL_ONCE_IN < 1.0 => 2 + (fio.random() * 4.0) as u32,
+                left => left.saturating_sub(1),
+            };
+            if was != (f.stroll > 0) {
+                self.pace(fio, i);
+            }
+        }
+    }
+
+    /// Who spectates may look through the eyes of these.
+    fn show_whom(&self, fio: &Fio) {
+        if !self.watching {
+            return;
+        }
+        let bots = self.fighters.iter().filter(|f| f.bot && !f.out);
+        let ids: Vec<&str> = bots.map(|f| &f.id[..]).collect();
+        fio.command(&format!("spectate {} | V: join", ids.join(" ")));
     }
 
     /// How fast fighter `i` is, and how fast it shoots.
@@ -772,6 +812,7 @@ impl Multiplayer {
         let f = &self.fighters[i];
         let times = if f.haste > 0 { HASTENS } else { 1.0 };
         let own = match f.bot {
+            true if f.stroll > 0 => f.skill.speed() * STROLLS,
             true => f.skill.speed() * f.mind.pace(&self.arena),
             false => 1.0,
         };
@@ -1331,7 +1372,8 @@ impl Multiplayer {
         }
         match self.phase {
             Phase::Waiting => lines.push("Esc: the menu".into()),
-            _ if self.watching => lines.push("Spectating.  V: join".into()),
+            // (Fio shows the controls, for a while.)
+            _ if self.watching => {}
             Phase::Fighting => {
                 for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
                     if f.haste > 0 && f.id == "!player" {
@@ -1643,6 +1685,11 @@ impl Multiplayer {
                 }
             }
             _ => {}
+        }
+        if on {
+            self.show_whom(fio);
+        } else {
+            fio.command("spectate off");
         }
         self.show_scores(fio);
         self.show_status(fio);
@@ -2477,6 +2524,7 @@ impl Game for Multiplayer {
             }
         }
         if self.ticks % TICKS as u32 == 0 {
+            self.strolls(fio);
             self.join(fio);
             self.put_away(fio);
             if self.phase != Phase::Waiting {

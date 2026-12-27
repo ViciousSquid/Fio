@@ -827,7 +827,9 @@ pub struct Scene {
     pub filtered_version: u64,
     /// The versions of it and of the entity table's rows that the sprites and
     /// models last took.
-    left_out_seen: (u64, u64),
+    left_out_seen: (u64, u64, Option<fio_world::Handle>),
+    /// Whom the view is through the eyes of: not drawn (`watching.rs`).
+    pub watched: Option<fio_world::Handle>,
     /// The same for the decals.
     placed_seen: u64,
     /// The entities' lights that are lit (`light_color`, `light_params` and
@@ -1111,7 +1113,8 @@ impl Scene {
             editing: false,
             filtered: HashSet::new(),
             filtered_version: 0,
-            left_out_seen: (0, 0),
+            left_out_seen: (0, 0, None),
+            watched: None,
             placed_seen: 0,
             textures: None,
             lights: Default::default(),
@@ -2660,7 +2663,8 @@ impl Scene {
         }
         self.sprites.set_views(&views, now, textures.as_mut());
         // (By row, of which there are new ones now and then.)
-        let key = (self.filtered_version, self.entities.rows_version());
+        let watched = self.watched;
+        let key = (self.filtered_version, self.entities.rows_version(), watched);
         if self.left_out_seen != key {
             self.left_out_seen = key;
             fio_prof::tally::rows(self.filtered.len());
@@ -2675,6 +2679,7 @@ impl Scene {
                 .filtered
                 .iter()
                 .filter_map(row)
+                .chain(watched.and_then(|h| self.entities.row(h)))
                 .map(|r| r as u32)
                 .collect();
             self.sprites.leave_out(&rows);

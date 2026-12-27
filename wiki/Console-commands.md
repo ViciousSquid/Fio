@@ -187,6 +187,8 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `firing` | | `<who> <times>` | See [firing](#firing-trail-and-above). |
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
 | `above` | | `<who> [picture]` | See [above](#firing-trail-and-above). |
+| `spectate` | | `<who> ... [\| more]`, or `off` | In Play: left click sees through the eyes of these Monsters in turn, with their health and ammunition on the HUD, right click follows one from behind, Space flies free. What stands after the bar is shown with the controls: `spectate Rook Fern \| V: join`. |
+| `always_run` | | `[on\|off]` | In Play: players run, and walk with Shift held. Off when Play begins; Multiplayer switches it on. |
 | `sound` | | `<file> [place]` | Plays a sound once, as a Speaker would, with no Speaker: at the place, heard up to 512 units away, or everywhere. The file is one in `assets/sounds` (`hit.mp3`) or `assets/music` (`music/theme.ogg`); put it in quotes if its name has blanks. For a loop, or a sound to be stopped again, use a [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker). A `.fiopak` takes the sounds its commands name. |
 | `pause` | | `[on\|off]` | Opens or closes the pause menu, as **Esc** does. The world stands still behind it, so no timer or wire can close it again. |
 | `quitgame` | | none | Asks the player whether to quit the game, with the question the pause menu's Quit asks. Yes stops Play and leaves kiosk mode; it never closes Fio. After a No a map or a game cannot ask again for 10 seconds. |

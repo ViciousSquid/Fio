@@ -226,6 +226,7 @@ mod uploads;
 mod view2d_tools;
 mod view3d_tools;
 mod view_hold;
+mod watching;
 mod view_messages;
 mod view_overlay_ui;
 mod view_strip;
@@ -366,6 +367,8 @@ pub(crate) struct App {
     play_cam: Option<Camera>,
     /// What the HUD needs to know of it.
     play_view: hud::View,
+    /// Who is watched by one who spectates (`watching.rs`).
+    watching: watching::Watching,
     /// Play's GUI screens: right mouse (use), Tab, and the use prompt (`gui_zoom.rs`).
     pub(crate) gui_play: gui_zoom::PlayGui,
     /// Play's key indicators (`key_hud`).
@@ -655,7 +658,11 @@ impl App {
             right: k(KeyCode::KeyD),
             jump: k(KeyCode::Space),
             crouch: k(KeyCode::KeyC),
-            sprint: k(KeyCode::ShiftLeft) || k(KeyCode::ShiftRight),
+            // (macOS tells of Shift as of a change of the modifiers, not always
+            // as of a key. The second player's Shift is not the first's.)
+            sprint: k(KeyCode::ShiftLeft)
+                || k(KeyCode::ShiftRight)
+                || self.mods.shift_key() && self.grabbed && self.split.shown.is_none(),
         }
     }
 
@@ -768,7 +775,11 @@ impl App {
         let run = !self.world_paused();
         // (With commands still to be run there is no tick before them.)
         let ticks = run && s.gameplay.state.commands_due == 0;
-        let (mut dx, dy) = std::mem::take(&mut self.mouse);
+        let mut mouse = std::mem::take(&mut self.mouse);
+        let before = self.watching.at().and(self.play_cam);
+        self.feed_watching(&mut held, &mut mouse, if run { dt } else { 0.0 });
+        let freed = before.filter(|_| self.watching.at().is_none());
+        let (mut dx, dy) = mouse;
         dx += self.opts.turn;
         if run {
             s.add_mouse(dx, dy);
@@ -782,6 +793,11 @@ impl App {
                 s.queue_weapon_slot(slot);
             }
             self.gui_play.feed(&mut s, self.view_sizes[0], PLAY_FOV);
+        }
+        if freed.is_some() {
+            self.session = Some(s);
+            self.leave_watched(freed);
+            s = self.session.take().expect("just put there");
         }
         s.flyer_in_settings = self.scene.looks.map(|l| l.flies());
         self.feed_game_keys(&mut s, run);
@@ -831,9 +847,18 @@ impl App {
         if let Some(w) = &wobble {
             cam = shaken_camera(cam, w);
         }
+        let watched = self.watched_camera(if run { dt } else { 0.0 });
         let s = self.session.as_ref().unwrap();
-        self.play_cam = Some(cam);
         self.play_view = hud::View::of(s, 0);
+        if let Some((theirs, mode)) = watched {
+            cam = theirs;
+            self.play_view = hud::View {
+                mode,
+                aim: None,
+                player: cam.pos.map(f64::from),
+            };
+        }
+        self.play_cam = Some(cam);
         self.gui_play.read(s);
         let interaction = &s.players.hud;
         self.key_hud
@@ -844,7 +869,10 @@ impl App {
             s.gui_prompt(),
         );
         self.play_hud.packaged = self.package.is_some() && self.kiosk.on;
-        self.play_hud.read(&self.ed.world, s);
+        match self.watched_has() {
+            Some(has) => self.play_hud.show_watched(has),
+            None => self.play_hud.read(&self.ed.world, s),
+        }
         self.play_hud.images.read(s, &self.root);
         self.take_options();
         self.gui_over.read(self.session.as_mut(), &self.ed.world);
@@ -861,7 +889,7 @@ impl App {
         }
         let s = self.session.as_ref().unwrap();
         self.hud = Some((s.player_health(), s.ticks));
-        let player = !s.cutscene.takes_view();
+        let player = !s.cutscene.takes_view() && watched.is_none();
         let under = player && s.players.body.eye_underwater;
         self.underwater = under.then(|| water_tint(&s.players.body));
         // The lens it leaves wet; it stands still while the game does.
@@ -975,6 +1003,7 @@ impl App {
         self.gui_over.read(None, &self.ed.world);
         self.key_hud.clear();
         self.play_hud.clear();
+        self.watching = Default::default();
         self.slot = None;
         self.game_input.clear();
         if let Some(mut s) = self.session.take() {
@@ -2543,6 +2572,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
         lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
+        watching: Default::default(),
         gui_play: Default::default(),
         key_hud: Default::default(),
         play_hud: Default::default(),
@@ -3208,6 +3238,7 @@ fn main() {
         lens: Default::default(),
         play_cam: None,
         play_view: Default::default(),
+        watching: Default::default(),
         gui_play: Default::default(),
         key_hud: Default::default(),
         play_hud: Default::default(),

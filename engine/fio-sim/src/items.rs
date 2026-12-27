@@ -217,8 +217,10 @@ fn shipped(slot: usize) -> Item {
             w.muzzle_flash = "assets/sprites/gun3HUD_flash.png".into();
             w.projectile_speed = 950.0;
             w.splash_damage = 100;
-            w.splash_radius = 160.0;
-            w.splash_force = 500.0;
+            // (As far as a barrel's, and with more of a push: 160 and 500
+            // hardly showed. Owner, 2026-12-27.)
+            w.splash_radius = 300.0;
+            w.splash_force = 750.0;
             w.light_radius = 400.0;
             w.light_intensity = 3.0;
             w.light_colour = [255, 170, 80];

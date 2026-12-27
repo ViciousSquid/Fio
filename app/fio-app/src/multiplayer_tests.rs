@@ -72,7 +72,11 @@ fn shipped() -> PathBuf {
 }
 
 pub(crate) fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
-    for from in ["assets/sprites/multiplayer", "assets/sprites/multiplayer/count", "assets/textures/multiplayer"] {
+    for from in [
+        "assets/sprites/multiplayer",
+        "assets/sprites/multiplayer/count",
+        "assets/textures/multiplayer",
+    ] {
         let to = dir.join("Fio").join(from);
         std::fs::create_dir_all(&to).unwrap();
         let files = std::fs::read_dir(example("multiplayer").join(from)).unwrap();
@@ -189,7 +193,10 @@ fn fios_menu_is_a_tab_on_the_games() {
         a.gui_over.read(a.session.as_mut(), &a.ed.world);
         a.gui_over.game = a.game_title();
         let (ctx, root) = (a.egui_ctx.clone(), a.root.clone());
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
         let mut out = ctx.run_ui(input, |ui| a.gui_over.draw(ui.painter(), 0, screen, &root));
         out.textures_delta.clear();
     };
@@ -198,7 +205,8 @@ fn fios_menu_is_a_tab_on_the_games() {
     // Up to the top edge, the tab is somewhere along it.
     let mut found = false;
     for step in 0..90 {
-        a.session.as_mut().unwrap().players[0].gui.pointer = Some((f64::from(step) * 0.02 - 0.88, 0.015));
+        a.session.as_mut().unwrap().players[0].gui.pointer =
+            Some((f64::from(step) * 0.02 - 0.88, 0.015));
         draw(&mut a);
         found = a.fio_tab_click();
         if found {
@@ -395,7 +403,11 @@ fn the_package_in_packages_is_up_to_date() {
     // package takes what it uses of one along.)
     let theme = "assets/theme_1970s.fiopak";
     std::fs::create_dir_all(dir.join("Fio/assets")).unwrap();
-    std::fs::copy(fio_sim::assets::default_project_root().join(theme), dir.join("Fio").join(theme)).unwrap();
+    std::fs::copy(
+        fio_sim::assets::default_project_root().join(theme),
+        dir.join("Fio").join(theme),
+    )
+    .unwrap();
     let new = PackageSession::open(&whole(&dir, "courtyard", &[])).unwrap();
     let shipped = PackageSession::open(&shipped()).unwrap();
     assert_eq!(shipped.names, new.names);
@@ -514,7 +526,9 @@ fn a_match_is_saved_in_a_slot_of_its_own() {
 
 /// The menu's row of that title: `Mode`.
 fn row_at(a: &mut App, title: &str) -> Option<&'static str> {
-    let rows = ["Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time"];
+    let rows = [
+        "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
+    ];
     let mut rows = rows.into_iter();
     rows.find(|r| on_screen(a, "Menu", &format!("{r}Label")).as_deref() == Some(title))
 }
@@ -776,7 +790,13 @@ fn a_character_is_chosen_for_each_player() {
             "Angel: Angel",
         ];
         let name = |t: &&str| who.starts_with(&t[..t.find(':').unwrap()]);
-        let all = all.map(|t| if name(&t) { format!("*{who}") } else { t.into() });
+        let all = all.map(|t| {
+            if name(&t) {
+                format!("*{who}")
+            } else {
+                t.into()
+            }
+        });
         all.to_vec()
     };
     assert_eq!(tiles(&mut a), shown("Yours: Player"));
@@ -790,7 +810,10 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Look5");
     press(&mut a, "Colour7");
     let blue = tiles(&mut a);
-    assert_eq!(blue[4..], ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]);
+    assert_eq!(
+        blue[4..],
+        ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]
+    );
     press(&mut a, "Colour4");
     assert_eq!(tiles(&mut a)[4], "*Hazmat: Hazmat", "his own orange");
     press(&mut a, "Look6");
@@ -858,7 +881,10 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "CharacterBack");
     turn(&mut a, "MODE", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a), ["*Flyer: Red flyer", "Angel: Angel, #d73c32"]);
+    assert_eq!(
+        tiles(&mut a),
+        ["*Flyer: Red flyer", "Angel: Angel, #d73c32"]
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1031,7 +1057,12 @@ fn everybody_flies_in_the_flying_modes() {
         ("crossfire", "flying_flags", 90, 384.0),
         ("fortress", "flying_flags", 90, 512.0),
     ] {
-        let rules = [("menu", "no"), ("mode", mode), ("bots", "8"), ("time_limit", "0")];
+        let rules = [
+            ("menu", "no"),
+            ("mode", mode),
+            ("bots", "8"),
+            ("time_limit", "0"),
+        ];
         let mut a = package(&dir, map, &rules);
         run(&mut a, SECOND);
         let s = a.session.as_ref().unwrap();
@@ -1057,7 +1088,11 @@ fn everybody_flies_in_the_flying_modes() {
             .collect();
         tints.sort();
         tints.dedup();
-        assert_eq!(tints.len(), if mode == "flying" { 8 } else { 2 }, "{tints:?}");
+        assert_eq!(
+            tints.len(),
+            if mode == "flying" { 8 } else { 2 },
+            "{tints:?}"
+        );
         let mut highest = 0.0f64;
         // (The console keeps only its last lines.)
         let mut taken = false;
@@ -1113,7 +1148,9 @@ fn a_bot_given_a_weapon_knows_it_has_it() {
     command(&mut a, &format!("give {name} gun2"));
     command(&mut a, &format!("fire {name} GiveItem knows Haste 5"));
     go(&mut a, &name, [370.0, 96.0, 0.0]);
-    let has = |a: &App| property(a, &name, "above").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
+    let has = |a: &App| {
+        property(a, &name, "above").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+    };
     let mut waited = 0;
     while !has(&a) && waited < 20 {
         run(&mut a, SECOND);
@@ -1129,16 +1166,23 @@ fn a_bot_given_a_weapon_knows_it_has_it() {
 fn every_arena_has_one_haste() {
     let of = example("multiplayer");
     let list = std::fs::read_to_string(of.join("game/data/arenas.txt")).unwrap();
-    let arenas: std::collections::BTreeSet<&str> =
-        list.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_whitespace().next()).collect();
+    let arenas: std::collections::BTreeSet<&str> = list
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
     assert!(arenas.len() >= 3);
     for arena in arenas {
         let map = std::fs::read_to_string(of.join(format!("maps/{arena}.json"))).unwrap();
         let map = fio_json::parse(&map).unwrap();
         let things = map.get("things").unwrap().as_array().unwrap();
         let name = |t: &&Value| {
-            let name = t.get("properties").and_then(|p| p.get("name")).and_then(Value::as_str);
-            t.get("type").and_then(Value::as_str) == Some("prop_physics") && name.is_some_and(|n| n.starts_with("Haste"))
+            let name = t
+                .get("properties")
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str);
+            t.get("type").and_then(Value::as_str) == Some("prop_physics")
+                && name.is_some_and(|n| n.starts_with("Haste"))
         };
         assert_eq!(things.iter().filter(name).count(), 1, "{arena}");
     }
@@ -1150,12 +1194,19 @@ fn every_arena_has_one_haste() {
 #[test]
 fn a_fence_stands_only_while_there_are_flags() {
     let _one = one_package();
-    for (mode, stands) in [("free", false), ("teams", false), ("flags", true), ("flying_flags", true), ("flying", false)] {
+    for (mode, stands) in [
+        ("free", false),
+        ("teams", false),
+        ("flags", true),
+        ("flying_flags", true),
+        ("flying", false),
+    ] {
         let dir = folder("multiplayer-fence");
         let project = dir.join("multiplayer");
         crate::example_game_tests::copy(&example("multiplayer"), &project);
         let rules = project.join("game/data/match.txt");
-        let text = std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\n");
+        let text =
+            std::fs::read_to_string(&rules).unwrap() + &format!("menu no\nmode {mode}\nbots 0\n");
         std::fs::write(rules, text).unwrap();
         let file = project.join("maps/fortress.json");
         let mut map = fio_json::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
@@ -1164,18 +1215,46 @@ fn a_fence_stands_only_while_there_are_flags() {
             let Value::Array(list) = list else { panic!() };
             list.push(fio_json::parse(what).unwrap());
         };
-        let nav: Value = fio_json::parse(&std::fs::read_to_string(project.join("navigation/fortress.json")).unwrap()).unwrap();
-        let first = |key: &str| nav.get("meshes").unwrap().as_array().unwrap()[0].get(key).unwrap().as_array().unwrap()[0].clone();
-        let link = first("links").get("id").unwrap().as_str().unwrap().to_string();
-        add(&mut map, "brushes", r#"{"id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0001", "name": "Fence", "pos": [600, 64, 600], "size": [200, 128, 8]}"#);
-        for (n, name, brush, way) in [(2, "Flags on", "Show", "Disable"), (3, "Flags off", "Hide", "Enable")] {
-            add(&mut map, "things", &format!(
-                r#"{{"type": "logic_relay", "pos": [0, 40, {n}], "properties": {{"type": "logic_relay", "name": "{name}", "id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f000{n}", "io_enabled": true}},
+        let nav: Value = fio_json::parse(
+            &std::fs::read_to_string(project.join("navigation/fortress.json")).unwrap(),
+        )
+        .unwrap();
+        let first = |key: &str| {
+            nav.get("meshes").unwrap().as_array().unwrap()[0]
+                .get(key)
+                .unwrap()
+                .as_array()
+                .unwrap()[0]
+                .clone()
+        };
+        let link = first("links")
+            .get("id")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        add(
+            &mut map,
+            "brushes",
+            r#"{"id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0001", "name": "Fence", "pos": [600, 64, 600], "size": [200, 128, 8]}"#,
+        );
+        for (n, name, brush, way) in [
+            (2, "Flags on", "Show", "Disable"),
+            (3, "Flags off", "Hide", "Enable"),
+        ] {
+            add(
+                &mut map,
+                "things",
+                &format!(
+                    r#"{{"type": "logic_relay", "pos": [0, 40, {n}], "properties": {{"type": "logic_relay", "name": "{name}", "id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f000{n}", "io_enabled": true}},
                 "io_connections": [{{"output": "OnTrigger", "target": "Fence group", "input": "{brush}"}}, {{"output": "OnTrigger", "target": "{link}", "input": "{way}"}}]}}"#
-            ));
+                ),
+            );
         }
         let groups = r#"[{"id": "6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0004", "name": "Fence group", "ids": ["6b1f0a5e-0a53-4b55-9d8e-3f6f1c1f0001"]}]"#;
-        map.as_object_mut().unwrap().insert("visgroups", fio_json::parse(groups).unwrap());
+        map.as_object_mut()
+            .unwrap()
+            .insert("visgroups", fio_json::parse(groups).unwrap());
         std::fs::write(&file, fio_json::dumps_compact(&map)).unwrap();
         let out = dir.join("fence.fiopak");
         let mut a = crate::example_game_tests::app(&dir, Some(&file));
@@ -1195,7 +1274,15 @@ fn a_fence_stands_only_while_there_are_flags() {
         walks_and_shoots(&mut a, true, 60);
         let at = a.session.as_ref().unwrap().players[0].body.pos;
         assert!((at.z > 600.0) == stands && at.z < 690.0, "{mode}: {at:?}");
-        let nav = a.session.as_ref().unwrap().monsters.ai.nav.as_ref().unwrap();
+        let nav = a
+            .session
+            .as_ref()
+            .unwrap()
+            .monsters
+            .ai
+            .nav
+            .as_ref()
+            .unwrap();
         let on = nav.doc.meshes[0].links[0].on;
         assert_eq!(on, !stands, "{mode}");
         drop(a);
@@ -1209,11 +1296,17 @@ fn a_fence_stands_only_while_there_are_flags() {
 fn who_is_not_in_the_match_is_not_seen() {
     let _one = one_package();
     let dir = folder("multiplayer-unseen");
-    let mut a = package(&dir, "crossfire", &[("menu", "no"), ("bots", "2"), ("time_limit", "0")]);
+    let mut a = package(
+        &dir,
+        "crossfire",
+        &[("menu", "no"), ("bots", "2"), ("time_limit", "0")],
+    );
     run(&mut a, 30);
     a.sync_scene();
     let shown = |a: &App, name: &str| {
-        let ObjectRef::Thing(h) = named(a, name) else { panic!() };
+        let ObjectRef::Thing(h) = named(a, name) else {
+            panic!()
+        };
         let row = a.scene.entities.row(h).unwrap();
         a.scene.sprites.shows(row as u32)
     };
@@ -1234,7 +1327,12 @@ fn who_is_not_in_the_match_is_not_seen() {
 fn who_walks_begins_with_a_pistol_and_who_flies_with_the_mouth() {
     let _one = one_package();
     let dir = folder("multiplayer-pistol");
-    let rules = [("menu", "no"), ("mixed", "yes"), ("bots", "6"), ("time_limit", "0")];
+    let rules = [
+        ("menu", "no"),
+        ("mixed", "yes"),
+        ("bots", "6"),
+        ("time_limit", "0"),
+    ];
     let mut a = package(&dir, "courtyard", &rules);
     run(&mut a, 20);
     let armed = |a: &App| {
@@ -1243,18 +1341,32 @@ fn who_walks_begins_with_a_pistol_and_who_flies_with_the_mouth() {
         (format!("{:?}", arms.weapons), s.players[0].body.flies)
     };
     let first = armed(&a);
-    assert!(first.0 == "[true, false, false, false, false]" && !first.1, "{first:?}");
-    let bots: Vec<String> = rows(&mut a).into_iter().filter(|r| r.bot && !r.out).map(|r| r.name).collect();
+    assert!(
+        first.0 == "[true, false, false, false, false]" && !first.1,
+        "{first:?}"
+    );
+    let bots: Vec<String> = rows(&mut a)
+        .into_iter()
+        .filter(|r| r.bot && !r.out)
+        .map(|r| r.name)
+        .collect();
     let mut fly = 0;
     for bot in &bots {
         let has = inventory(&a, bot);
         let flies = property(&a, bot, "monster_type").unwrap().as_str() == Some("flying");
         fly += usize::from(flies);
         assert_eq!(has.contains_key("gun1"), !flies, "{bot}: {has:?}");
-        assert!(!has.contains_key("gun2") && !has.contains_key("gun3"), "{bot}: {has:?}");
+        assert!(
+            !has.contains_key("gun2") && !has.contains_key("gun3"),
+            "{bot}: {has:?}"
+        );
     }
     // (You are one of a side; four and four.)
-    assert!(bots.len() == 6 && (3..=4).contains(&fly), "{fly} of {}", bots.len());
+    assert!(
+        bots.len() == 6 && (3..=4).contains(&fly),
+        "{fly} of {}",
+        bots.len()
+    );
     kill_you(&mut a, &bots[0]);
     run(&mut a, 5 * SECOND);
     assert_eq!(armed(&a), first);
@@ -1267,7 +1379,10 @@ fn who_walks_begins_with_a_pistol_and_who_flies_with_the_mouth() {
     press(&mut a, "Play");
     run(&mut a, 20);
     let now = armed(&a);
-    assert!(now.1 && now.0 == "[false, false, false, false, false]", "{now:?}");
+    assert!(
+        now.1 && now.0 == "[false, false, false, false, false]",
+        "{now:?}"
+    );
     assert_eq!(character(&a, "character"), "Angel");
     for bot in &bots {
         let kind = property(&a, bot, "monster_type").unwrap();
@@ -1295,7 +1410,9 @@ fn walks_and_shoots(a: &mut App, walks: bool, ticks: usize) -> (f64, u64) {
         a.session.as_mut().unwrap().players[0].input.hold(held);
         run(a, 1);
     }
-    a.session.as_mut().unwrap().players[0].input.hold(PlayerInput::default());
+    a.session.as_mut().unwrap().players[0]
+        .input
+        .hold(PlayerInput::default());
     let after = now(a);
     let (dx, dz) = (after.0[0] - before.0[0], after.0[2] - before.0[2]);
     (dx.hypot(dz).into(), after.1 - before.1)
@@ -1308,7 +1425,10 @@ const NUMBERS: &str = "assets/sprites/multiplayer/count";
 /// the icon among the keys of the HUD, and the pace of walking and shooting.
 fn hasty(a: &App) -> (bool, String, bool, [f64; 2]) {
     let p = &a.session.as_ref().unwrap().players[0];
-    let icon = p.keys.iter().any(|k| k == "assets/sprites/multiplayer/haste.png");
+    let icon = p
+        .keys
+        .iter()
+        .any(|k| k == "assets/sprites/multiplayer/haste.png");
     let above = p.above.trim_start_matches(NUMBERS).to_string();
     (p.trail, above, icon, [p.body.speed_scale, p.arms.fires])
 }
@@ -1352,7 +1472,10 @@ fn haste_is_twice_as_fast_for_ten_seconds_and_back_after_sixty() {
         [walked, pistol as f64, shotgun as f64]
     };
     let usual = measures(&mut a);
-    assert!(usual[0] > 50.0 && usual[1] == 10.0 && usual[2] >= 3.0, "{usual:?}");
+    assert!(
+        usual[0] > 50.0 && usual[1] == 10.0 && usual[2] >= 3.0,
+        "{usual:?}"
+    );
     run(&mut a, 30);
 
     go(&mut a, "!player", HASTE);
@@ -1361,8 +1484,14 @@ fn haste_is_twice_as_fast_for_ten_seconds_and_back_after_sixty() {
     assert_eq!(begins, (true, "/10.png".into(), true, [2.0, 2.0]));
     let away = |a: &App| {
         let s = a.session.as_ref().unwrap();
-        let ObjectRef::Thing(h) = named(a, "Haste") else { panic!() };
-        s.pickups.coming_back().iter().find(|t| t.0 == h).map(|t| t.1)
+        let ObjectRef::Thing(h) = named(a, "Haste") else {
+            panic!()
+        };
+        s.pickups
+            .coming_back()
+            .iter()
+            .find(|t| t.0 == h)
+            .map(|t| t.1)
     };
     let left = away(&a).unwrap();
     assert!(left > 59.8 && left <= 60.0, "{left}");
@@ -1375,9 +1504,15 @@ fn haste_is_twice_as_fast_for_ten_seconds_and_back_after_sixty() {
     assert!(a.session.as_ref().unwrap().pickups.taken_in.is_empty());
     let times: Vec<f64> = (0..3).map(|i| quick[i] / usual[i]).collect();
     println!("{usual:?} {quick:?}");
-    assert!(times[..2].iter().all(|t| (t - 2.0).abs() < 0.05), "{quick:?} {usual:?}");
+    assert!(
+        times[..2].iter().all(|t| (t - 2.0).abs() < 0.05),
+        "{quick:?} {usual:?}"
+    );
     // (One shot more or less may fall into those seconds.)
-    assert!((quick[2] - 2.0 * usual[2]).abs() <= 1.0, "{quick:?} {usual:?}");
+    assert!(
+        (quick[2] - 2.0 * usual[2]).abs() <= 1.0,
+        "{quick:?} {usual:?}"
+    );
     // Ten seconds, not one tick more, and the number goes down with them.
     let mut seen = vec![hasty(&a).1];
     while hasty(&a).0 {
@@ -1422,7 +1557,12 @@ fn a_bot_has_haste_as_a_player_has() {
         let n = |key: &str| of(key).and_then(|v| v.as_f64()).unwrap_or(1.0);
         let trail = of("trail").is_some_and(|v| v.as_bool() == Some(true));
         let above = of("above").and_then(|v| v.as_str().map(String::from));
-        (trail, above.unwrap_or_default(), n("speed_scale"), n("fire_scale"))
+        (
+            trail,
+            above.unwrap_or_default(),
+            n("speed_scale"),
+            n("fire_scale"),
+        )
     };
     let before = has(&a);
     assert_eq!((before.0, &*before.1, before.3), (false, "", 1.0));
@@ -1430,7 +1570,10 @@ fn a_bot_has_haste_as_a_player_has() {
     command(&mut a, &format!("setpos {name} 800 96 0"));
     run(&mut a, 6);
     let now = has(&a);
-    assert_eq!((now.0, now.1.as_str(), now.3), (true, "assets/sprites/multiplayer/count/10.png", 2.0));
+    assert_eq!(
+        (now.0, now.1.as_str(), now.3),
+        (true, "assets/sprites/multiplayer/count/10.png", 2.0)
+    );
     // (It has learned a little in between, too.)
     assert!((now.2 / before.2 - 2.0).abs() < 0.06, "{now:?} {before:?}");
     run(&mut a, 3 * SECOND);
@@ -1438,7 +1581,13 @@ fn a_bot_has_haste_as_a_player_has() {
     let mid = everything(&mut a);
     let there = |a: &App| {
         let coming = a.session.as_ref().unwrap().pickups.coming_back().to_vec();
-        (has(a), coming.into_iter().map(|t| t.1.to_bits()).collect::<Vec<_>>())
+        (
+            has(a),
+            coming
+                .into_iter()
+                .map(|t| t.1.to_bits())
+                .collect::<Vec<_>>(),
+        )
     };
     let kept = there(&a);
     run(&mut a, 7 * SECOND);
@@ -1522,7 +1671,9 @@ fn who_watches_flies_about_unseen_and_comes_back() {
     assert_eq!(me(&a), (true, false, 100.0));
     assert!(row(&mut a, "You").out);
     // It begins where the arena's camera is, looking as that does.
-    let ObjectRef::Thing(camera) = named(&a, "Overlook") else { panic!() };
+    let ObjectRef::Thing(camera) = named(&a, "Overlook") else {
+        panic!()
+    };
     let t = &a.ed.world.things;
     let r = t.row(camera).unwrap();
     let there = fio_sim::views::eye(t.pos[r].to_array(), &t.props[r]);
@@ -1591,7 +1742,9 @@ fn a_match_that_is_over_is_seen_from_the_arenas_camera() {
         let seen = |a: &App| a.session.as_ref().unwrap().cutscene.views.camera();
         assert_eq!(seen(&a), None);
         run(&mut a, 3 * SECOND);
-        let ObjectRef::Thing(camera) = named(&a, "Overlook") else { panic!() };
+        let ObjectRef::Thing(camera) = named(&a, "Overlook") else {
+            panic!()
+        };
         assert_eq!(seen(&a), Some(camera), "{arena}");
         assert!(a.session.as_ref().unwrap().cutscene.takes_view());
         // (`R` begins again.)
@@ -2252,14 +2405,23 @@ fn bots_that_know_many_arenas_play_on() {
     let known = std::fs::read_to_string(data.join("practice.json")).unwrap();
     let known = fio_json::parse(&known).unwrap();
     let minds = known.get("minds").and_then(Value::as_object).unwrap();
-    let mind = |bot: &str| format!(r#""{bot}":{{"experience":900,"maps":{{"courtyard":{page},{maps}}}}}"#);
+    let mind =
+        |bot: &str| format!(r#""{bot}":{{"experience":900,"maps":{{"courtyard":{page},{maps}}}}}"#);
     let minds: Vec<_> = minds.iter().map(|(bot, _)| mind(bot.as_str())).collect();
     let known = format!(r#"{{"minds":{{{}}}}}"#, minds.join(","));
     std::fs::write(data.join("practice.json"), known).unwrap();
     let rules = std::fs::read_to_string(data.join("match.txt")).unwrap();
-    std::fs::write(data.join("match.txt"), rules + "\n\nmenu no\nmode free\nbots 8\n").unwrap();
+    std::fs::write(
+        data.join("match.txt"),
+        rules + "\n\nmenu no\nmode free\nbots 8\n",
+    )
+    .unwrap();
     let map = project.join("maps/courtyard.json");
-    let ed = fio_editor::Editor::open(&map, fio_editor::default_registry(None), crate::new_context());
+    let ed = fio_editor::Editor::open(
+        &map,
+        fio_editor::default_registry(None),
+        crate::new_context(),
+    );
     let mut a = crate::headless_app(ed.unwrap(), project);
     a.nav_map_changed();
     a.toggle_play();
@@ -2272,5 +2434,203 @@ fn bots_that_know_many_arenas_play_on() {
     let (_, mind) = mind.iter().next().unwrap();
     let maps = mind.get("maps").and_then(Value::as_object).unwrap();
     assert_eq!(maps.iter().count(), 17, "all of it is written");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Frames of Play, as the window makes them.
+fn frames(a: &mut App, n: usize) {
+    for _ in 0..n {
+        a.play_frame(1.0 / 60.0 + 1e-10);
+        // (The ticks run on a thread of their own meanwhile.)
+        a.sim_home();
+    }
+}
+
+/// Who spectates sees through a bot's eyes, with that bot's health, weapon and
+/// shots on the HUD; from behind it; and flies on from there.
+#[test]
+fn who_spectates_sees_what_a_bot_sees_and_has() {
+    let _one = one_package();
+    let dir = folder("multiplayer-eyes");
+    let rules = [("menu", "no"), ("bots", "3"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, SECOND);
+    tap(&mut a, KeyCode::KeyV);
+    frames(&mut a, 5);
+    assert!(a.watching.on() && a.watching.at().is_none());
+    a.shot = true;
+    frames(&mut a, 2);
+    let first = a.watching.at().expect("somebody's eyes");
+    let mut looked = 0;
+    for _ in 0..20 {
+        frames(&mut a, 30);
+        let world = &a.ed.world;
+        let p = &world.things.props[world.things.row(first).unwrap()];
+        let n = |k: &str| p.get(k).and_then(fio_json::Value::as_f64).unwrap_or(0.0);
+        let dead = p.get("dead").is_some_and(fio_json::Value::truthy);
+        let hud = &a.play_hud.state;
+        assert_eq!(hud.health, if dead { 0.0 } else { n("health") });
+        assert!(hud.active.is_some() && hud.ammo > 0 || dead, "{hud:?}");
+        let cam = a.play_cam.unwrap();
+        let row = a.scene.entities.row(first).unwrap();
+        let at = a.scene.entities.pos(row);
+        assert!((f64::from(cam.pos[0]) - at[0]).hypot(f64::from(cam.pos[2]) - at[2]) < 0.1);
+        looked += usize::from(!dead);
+    }
+    assert!(looked > 5 && a.scene.watched == Some(first));
+    // From behind: the one it is, seen from some way off.
+    a.press_use();
+    frames(&mut a, SECOND);
+    assert_eq!((a.watching.at(), a.scene.watched), (Some(first), None));
+    a.shot = true;
+    frames(&mut a, 2);
+    a.shot = true;
+    frames(&mut a, 2);
+    assert!(a.watching.at().is_some_and(|h| h != first), "the next one");
+    let cam = a.play_cam.unwrap().pos;
+    a.keys.insert(KeyCode::Space);
+    frames(&mut a, 2);
+    a.keys.remove(&KeyCode::Space);
+    assert_eq!(a.watching.at(), None);
+    let eye = a.session.as_ref().unwrap().eye_now().pos;
+    let far = (0..3)
+        .map(|k| (eye[k] - f64::from(cam[k])).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    assert!(far < 60.0, "{far}");
+    tap(&mut a, KeyCode::KeyV);
+    frames(&mut a, 30);
+    assert!(!a.watching.on() && a.play_hud.state.health == 100.0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A player runs, and walks with Shift; bots run too.
+#[test]
+fn everybody_runs() {
+    let _one = one_package();
+    let dir = folder("multiplayer-run");
+    let rules = [
+        ("menu", "no"),
+        ("bots", "4"),
+        ("time_limit", "0"),
+        ("protection", "100"),
+    ];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, SECOND);
+    let fastest = |a: &mut App, shift: bool| {
+        a.keys.insert(KeyCode::KeyW);
+        if shift {
+            a.keys.insert(KeyCode::ShiftLeft);
+        }
+        let mut most = 0.0f64;
+        for _ in 0..40 {
+            frames(a, 1);
+            let v = a.session.as_ref().unwrap().players[0].body.velocity;
+            most = most.max(f64::from(v.x).hypot(f64::from(v.z)));
+        }
+        a.keys.clear();
+        frames(a, 40);
+        most
+    };
+    let (runs, walks) = (fastest(&mut a, false), fastest(&mut a, true));
+    assert!(
+        (280.0..310.0).contains(&runs) && (180.0..210.0).contains(&walks),
+        "{runs} {walks}"
+    );
+    // The bots, by how far they get in half a second.
+    let bots: Vec<_> = {
+        let t = &a.ed.world.things;
+        (0..t.len())
+            .filter(|&r| &*t.kind[r] == "monster")
+            .map(|r| t.handle(r))
+            .collect()
+    };
+    let at = |a: &App| {
+        bots.iter()
+            .map(|h| a.ed.world.things.pos[a.ed.world.things.row(*h).unwrap()])
+            .collect::<Vec<_>>()
+    };
+    let mut speeds = Vec::new();
+    for _ in 0..60 {
+        let was = at(&a);
+        frames(&mut a, SECOND / 2);
+        speeds.extend(
+            at(&a)
+                .iter()
+                .zip(&was)
+                .map(|(b, a)| (*b - *a).length() * 2.0)
+                .filter(|v| (20.0..500.0).contains(v)),
+        );
+    }
+    speeds.sort_by(f64::total_cmp);
+    let (half, top) = (speeds[speeds.len() / 2], speeds[speeds.len() * 9 / 10]);
+    println!("bots: half over {half:.0}, a tenth over {top:.0} units a second");
+    assert!(half > 200.0 && top > 250.0, "{half} {top}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A rocket that meets the floor beside a bot hurts it and throws it.
+#[test]
+fn a_rocket_beside_somebody_hurts_and_pushes() {
+    let _one = one_package();
+    let dir = folder("multiplayer-rocket");
+    let rules = [("menu", "no"), ("bots", "1"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    frames(&mut a, 3 * SECOND);
+    let bot = {
+        let t = &a.ed.world.things;
+        let shown = |r: &usize| &*t.kind[*r] == "monster" && !t.is_off(*r);
+        t.handle((0..t.len()).find(shown).unwrap())
+    };
+    let look = |a: &App| {
+        let t = &a.ed.world.things;
+        let r = t.row(bot).unwrap();
+        (
+            t.pos[r],
+            t.props[r]
+                .get("health")
+                .and_then(fio_json::Value::as_f64)
+                .unwrap(),
+        )
+    };
+    let s = a.session.as_mut().unwrap();
+    s.players[0].body.angle = 0.0;
+    s.players[0].body.pitch = -0.6;
+    command(&mut a, "give !player gun3");
+    command(&mut a, "give !player rockets 5");
+    let me = a.session.as_ref().unwrap().players[0].body.pos;
+    // Where the rocket comes down is some 130 in front; the bot 120 beside it.
+    let id = format!(
+        "{}",
+        a.ed.world.things.props[a.ed.world.things.row(bot).unwrap()]
+            .get("id")
+            .and_then(fio_json::Value::as_str)
+            .unwrap_or("Rook")
+    );
+    let y = look(&a).0.y;
+    a.slot = Some(3);
+    frames(&mut a, 60);
+    // (As the shot is fired: it does not stand still.)
+    command(
+        &mut a,
+        &format!("setpos {id} {} {y} {}", me.x + 120.0, me.z + 130.0),
+    );
+    let (from, before) = look(&a);
+    a.shot = true;
+    let mut fast = 0.0f64;
+    let mut last = from;
+    for _ in 0..25 {
+        frames(&mut a, 1);
+        let at = look(&a).0;
+        fast = fast.max((at - last).length() * 60.0);
+        last = at;
+    }
+    let after = look(&a).1;
+    let blasts = a.session.as_ref().unwrap().gunfire.projectile_blasts;
+    println!(
+        "rocket: {blasts} blasts, health {before} to {after}, at most {fast:.0} units a second"
+    );
+    assert!(blasts > 0 && after < before - 15.0, "{before} {after}");
+    assert!(fast > 340.0, "thrown, not only running: {fast}");
     std::fs::remove_dir_all(dir).unwrap();
 }

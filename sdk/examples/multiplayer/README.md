@@ -35,7 +35,9 @@ team's colour. The game is for a single player, local, or over the Internet, and
 only the rows that matter for it show. SAVE OR LEAVE, on the cog's page, is Fio's own pause menu, and so are the **Fio** tab on the menu and **Shift+Escape**. JOIN, and a local or Internet game, connect the machines; playing one match
 together over the connection is still to come in Fio. **Escape** (or **M**) brings the match up again and puts it away, **Tab** shows
 the scores, **R** begins again and **V** leaves the match to spectate, and comes back into it. To spectate from the start, press **SPECTATE** beside NEXT on the match page: the bots fight
-and you fly about unseen (with fewer than two bots chosen there are two). **F9** adds a second player.
+and you fly about unseen (with fewer than two bots chosen there are two). **Left click** sees through a
+player's eyes, with their health and ammunition, and again through the next one's; **right click** follows one from behind, and the mouse turns the
+camera about them; **Space** flies free again. Everybody runs; hold **Shift** to walk. **F9** adds a second player.
 
 ## To play it
 

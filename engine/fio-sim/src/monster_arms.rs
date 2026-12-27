@@ -41,7 +41,7 @@ fn worth(slot: usize, w: &WeaponSpec, distance: f64) -> Option<f64> {
     Some(match w.mode {
         Mode::None => return None,
         // Never where its own blast would reach it.
-        Mode::Projectile if distance <= w.splash_radius * 1.25 => return None,
+        Mode::Projectile if distance <= w.splash_radius => return None,
         Mode::Projectile => (hit + w.splash_damage as f64) * DODGED,
         Mode::Hitscan | Mode::Melee => hit * lands(slot, w, distance),
     })

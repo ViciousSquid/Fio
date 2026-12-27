@@ -8,8 +8,8 @@ use crate::drawn::{Begin as _, Draw as _};
 use std::time::{Duration, Instant};
 
 /// How long it stays grey, and how long the colour takes to come in.
-pub const WAIT: Duration = Duration::from_secs(3);
-pub const FADE: Duration = Duration::from_secs(3);
+pub const WAIT: Duration = Duration::from_millis(700);
+pub const FADE: Duration = Duration::from_millis(1100);
 
 /// How much grey is left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

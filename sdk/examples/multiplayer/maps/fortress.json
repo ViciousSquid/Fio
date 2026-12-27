@@ -8491,6 +8491,144 @@
        "page": "Match"
       },
       {
+       "type": "button",
+       "name": "Arena4",
+       "rect": [
+        650,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Arena5",
+       "rect": [
+        650,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Arena6",
+       "rect": [
+        650,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
        "type": "text",
        "name": "ModeLabel",
        "rect": [

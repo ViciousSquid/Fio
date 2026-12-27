@@ -55,6 +55,12 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Barrels that come back.** **Comes back after**, a new setting of a Prop that explodes: the seconds until it stands there again. Example: 20. Off (0) by default. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#barrels-that-come-back)
 - **Easy, Normal and Hard bots.** Normal is the start: each bot has its own skill. On Easy they have a handicap. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#skill)
 - **Bots on foot and in the air in one match**: **BOTS ARE: MIXED** in Multiplayer's menu.
+- **Spectate through a player's eyes.** Left click shows what a player sees, with their health, weapon and ammunition on the HUD; left click again: the next. Right click follows one from behind: turn the camera about them with the mouse, and five seconds after it goes back behind by itself. Space flies free. The controls show for a few seconds and fade.
+- **Everybody runs in Multiplayer.** Players run, and walk with Shift held; bots run too (they walked), and walk only now and then, with nobody about. Haste is twice a run. In every game Shift is now heard on a Mac also where the system tells of it only as a modifier.
+- **All arenas are in Multiplayer's menu at once**, DM Retro and CTF Tunnel first: they were hidden behind a slider.
+- **Rockets blast as barrels do**: 300 units far (it was 160) and with half as much push again. Example: one that lands beside somebody throws them.
+- Console: `spectate` and `always_run`.
+- Fio is grey for less than two seconds as it opens (it was six).
 - **You hear a rocket coming.** Its engine rumbles as it flies, louder the nearer it is, from the side it is on. Example: you hear one pass before you see it.
 - **The dead stay where they fell.** Whoever comes back to life leaves their body behind. 500 lie about at most: one more, and the oldest goes. An Angel leaves nothing, and a body on a lift rides along. **Settings > Play Modes > Corpses remain** switches it off; choosing the gore level Verhoeven switches it on. Example: after ten minutes you see where a match was fought.
 - **Everybody begins with a pistol** in Multiplayer, those who fly with their mouth. The shotgun and the rocket launcher are for the map to have.

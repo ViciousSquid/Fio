@@ -71,6 +71,8 @@ pub const MAP_MAY: &[&str] = &[
     "firing",
     "trail",
     "above",
+    "spectate",
+    "always_run",
     "sound",
     "pause",
     "portal_create",

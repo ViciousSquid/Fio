@@ -1277,6 +1277,7 @@ impl App {
                     self.play_view,
                     &mut self.key_hud,
                 );
+                self.watching.draw(&painter, one);
                 if let Some((two, half)) = two {
                     let split = &mut self.split;
                     let keys = [&mut self.key_hud, &mut split.key_hud];
@@ -1296,7 +1297,8 @@ impl App {
                     self.gui_over.yours = self.scene.looks;
                     self.gui_over.game = self.game_title();
                     if (0..2).any(|p| self.gui_over.wants_times(p)) {
-                        self.gui_over.times = self.tools.stats.times(fio_app::sysmon::POINTS).collect();
+                        self.gui_over.times =
+                            self.tools.stats.times(fio_app::sysmon::POINTS).collect();
                     }
                     self.gui_over.draw(&painter, 0, one, &self.root);
                     if let Some((_, half)) = two {
@@ -1337,8 +1339,7 @@ impl App {
         }
         // A right drag in the view looks about while the button is held
         // (`_editor_right_mouse_held`); WASD, Space and C then move.
-        let holding =
-            self.ui.press3.is_some() || self.ui.link.is_some() || self.ui.aim.is_some();
+        let holding = self.ui.press3.is_some() || self.ui.link.is_some() || self.ui.aim.is_some();
         if resp.drag_started_by(PointerButton::Secondary) && !self.rmb_look && !holding {
             self.rmb_look = true;
             self.sync_look();

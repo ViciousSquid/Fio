@@ -382,6 +382,8 @@ pub struct PlaySession {
     /// (`crate::game_keys`): the primary one.
     pub(crate) keys_from: String,
     pub ticks: u64,
+    /// The players run, and walk with Shift held (`always_run`; Rust only).
+    pub always_run: bool,
     /// What this Play's random numbers come from.
     pub seed: u64,
     /// `time.perf_counter()` as the gameplay reads it: see [`CLOCK_START`].
@@ -748,6 +750,7 @@ impl PlaySession {
             game_run: Default::default(),
             keys_from: crate::game_keys::giver(world),
             ticks: 0,
+            always_run: false,
             clock: CLOCK_START,
             write_log,
             gameplay,
@@ -1706,7 +1709,7 @@ impl PlaySession {
             z: input.move_z as f32,
             jump: input.does(Action::Jump),
             crouch: input.does(Action::Crouch),
-            sprint: input.does(Action::Sprint),
+            sprint: input.does(Action::Sprint) != self.always_run,
         };
         let (look, turn) = (input.look, input.turn);
         if p.gui.holds_player() {

@@ -266,6 +266,14 @@ impl MonsterAi {
         }
     }
 
+    /// The monster that `monster` is after, if it is one.
+    pub fn after(&self, world: &World, monster: Handle) -> Option<Handle> {
+        match self.fact(world, monster).aggro {
+            crate::roll::Aggro::On(foe) => Some(foe),
+            _ => None,
+        }
+    }
+
     /// Up, dressed and about: able to take anything.
     pub fn about(&self, world: &World, monster: Handle) -> bool {
         let t = &world.things;

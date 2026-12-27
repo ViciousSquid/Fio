@@ -79,12 +79,13 @@ choice!(
 );
 
 impl Skill {
-    /// Times a monster's usual speed.
+    /// Times a monster's usual speed (90 units a second): they run, as a
+    /// player does with Shift held (300).
     pub fn speed(self) -> f64 {
         match self {
-            Skill::Easy => 1.7,
-            Skill::Hard => 2.6,
-            _ => 2.2,
+            Skill::Easy => 2.7,
+            Skill::Hard => 3.8,
+            _ => 3.4,
         }
     }
 
@@ -572,7 +573,10 @@ mod tests {
 
     #[test]
     fn every_row_is_set_to_all_it_shows_and_is_kept() {
-        let shipped = shipped();
+        let mut shipped = shipped();
+        // All that ships is seen at once; with the player's own, not all.
+        assert!(shipped.len() <= crate::ARENAS_SHOWN);
+        shipped.extend(own_maps("Mine\nYours"));
         let all = Settings {
             game: With::Local,
             mode: Mode::Teams,
@@ -637,14 +641,14 @@ mod tests {
         // An arena brings what it is best with; the same again does not.
         let mut s = Settings::default();
         s.set_row("Arena", 1, &arenas);
-        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 5));
+        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 7));
         s.bots = 3;
         s.set_row("Arena", 1, &arenas);
         assert_eq!((s.arena, s.bots), (1, 3));
         // In the air it is the same game, to the same score.
         s.mode = Mode::Flying;
         assert!(!s.teams() && s.limit() == 0);
-        s.set_row("Arena", 2, &arenas);
+        s.set_row("Arena", 3, &arenas);
         assert_eq!(s.mode, Mode::FlyingFlags);
         assert!(s.teams() && s.limit() == 10);
     }
@@ -661,11 +665,11 @@ mod tests {
         assert_eq!(arenas[first + 1].file, "_SHOWCASE");
         let mut s = Settings::default();
         s.set_row("Map", 1, &arenas);
-        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 5));
+        assert_eq!((s.arena, s.mode, s.bots), (1, Mode::Flags, 7));
         s.set_row("Map", first, &arenas);
         assert_eq!((s.arena, s.mode, s.bots), (first, Mode::Free, 4));
         (s.mode, s.bots) = (Mode::Teams, 7);
-        s.set_row("Arena", 2, &arenas);
+        s.set_row("Arena", 4, &arenas);
         assert_eq!((s.arena, s.mode, s.bots), (first + 1, Mode::Teams, 7));
         s.set_row("Map", 99, &arenas);
         assert_eq!(s.arena, first + 1);
@@ -675,7 +679,7 @@ mod tests {
     /// map that is none of them stands at the end.
     #[test]
     fn the_menu_goes_along_a_long_list_of_arenas() {
-        let text: String = (0..6)
+        let text: String = (0..9)
             .map(|i| format!("a{i} free 2 A{i}: some words\n"))
             .collect();
         let (arenas, wrong) = arenas(&text);
@@ -685,15 +689,15 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let mut s = Settings::default();
-        assert_eq!(shown(&s), ("A0 A1 A2".into(), 0));
+        assert_eq!(shown(&s), ("A0 A1 A2 A3 A4 A5".into(), 0));
         s.set_row("Arena", 2, &arenas);
-        assert_eq!(shown(&s), ("A1 A2 A3".into(), 1));
-        for _ in 0..5 {
-            s.set_row("Arena", 2, &arenas);
+        assert_eq!(shown(&s), ("A1 A2 A3 A4 A5 A6".into(), 1));
+        for _ in 0..6 {
+            s.set_row("Arena", 5, &arenas);
         }
-        assert_eq!(shown(&s), ("A3 A4 A5".into(), 2));
-        s.arena = 6;
-        assert_eq!(shown(&s), ("A4 A5 THIS MAP".into(), 2));
+        assert_eq!(shown(&s), ("A3 A4 A5 A6 A7 A8".into(), 5));
+        s.arena = 9;
+        assert_eq!(shown(&s), ("A4 A5 A6 A7 A8 THIS MAP".into(), 5));
         s.set_row("Arena", 0, &arenas);
         assert_eq!(s.arena, 4);
     }

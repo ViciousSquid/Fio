@@ -564,6 +564,36 @@ impl PlaySession {
         add(eye.pos, scale(d, near))
     }
 
+    /// The camera behind and above `at`, looking along `angle` and `pitch`,
+    /// as near as the walls let it; `reach` is how far back it was, 0 to 1.
+    pub fn behind(
+        &mut self,
+        world: &World,
+        at: [f64; 3],
+        angle: f64,
+        pitch: f64,
+        reach: &mut f64,
+        dt: f64,
+    ) -> Eye {
+        self.gunfire.targets.refresh(world);
+        let mut eye = Eye {
+            pos: at,
+            angle,
+            pitch,
+            basis: None,
+        };
+        let whole = add([0.0, ABOVE, 0.0], scale(eye.dir(), -BACK));
+        let length = norm(whole);
+        let room = self.clear(at, scale(whole, 1.0 / length), length, MARGIN) / length;
+        *reach = if room < *reach {
+            room
+        } else {
+            room + (*reach - room) * det::exp(-EASE_OUT * dt)
+        };
+        eye.pos = add(at, scale(whole, *reach));
+        eye
+    }
+
     /// How far a ray gets, up to `reach`, before it comes within `margin`
     /// of a brush, a curve, a solid model or the ground. What shots pass
     /// (clip brushes) does not count, nor does a loose body.

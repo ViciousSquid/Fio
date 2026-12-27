@@ -909,6 +909,20 @@ impl PlayHud {
         }
     }
 
+    /// What the one watched has, instead of the player's own.
+    pub(crate) fn show_watched(&mut self, has: crate::watching::Has) {
+        let s = &mut self.state;
+        // (Fired: fewer shots for the same weapon.)
+        if s.active == has.slot && has.slot.is_some() && has.ammo < s.ammo {
+            self.flash_frames = MUZZLE_FLASH_FRAMES;
+        }
+        (s.health, s.armor, s.ammo) = (has.health, 0.0, has.ammo);
+        (s.active, s.shown, s.offset) = (has.slot, has.slot, 0.0);
+        (s.dead, s.death) = (false, None);
+        s.keys.clear();
+        (self.no_hands, self.mouth) = (has.flies, has.flies);
+    }
+
     /// Whether something on the HUD is moving (a fade, a flash, a mark).
     pub(crate) fn animating(&self) -> bool {
         self.switch_at.is_some()

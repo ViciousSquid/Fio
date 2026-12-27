@@ -1,8 +1,8 @@
 # The arenas in the menu: a map's file name, the mode and the number of bots it
 # is best with, what it is called and, after a colon, a few words on it. Its
 # picture is beside the map, by its name: maps/courtyard.png.
+DM_Retro   free    7  DM Retro: An office tower of 1976, two floors
+CTF_Tunnel flags   7  CTF Tunnel: A boring machine broke into a cave
 courtyard  free   4  Courtyard: Open, everyone against everyone
 crossfire  flags  5  Crossfire: Small, a flag at each end
 fortress   flags  7  Fortress: Two keeps, a flag in each
-CTF_Tunnel flags   7  CTF Tunnel: A boring machine broke into a cave
-DM_Retro   free    7  DM Retro: An office tower of 1976, two floors

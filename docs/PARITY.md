@@ -1648,4 +1648,6 @@ plays as before.
 * A lamp's shadow map is drawn again in the parts a change shows in; faces nobody is near enough to see by wait; a lamp whose light
   ends far from the player has a smaller map (half from 512 units, a quarter from 1,536); a model under a texel across in a map is
   left out of it; a model that moves less than 0.05 units is as it was to the lamps (STATUS.md, "Lamps' shadow maps, drawn in parts").
+- **Spectating** (`watching.rs`, `spectate <who> ...`; Rust only): a camera in the eyes of a monster, or behind it with the player's third-person distances, instead of the player's own; the HUD reads that monster's stock. The game's code says who. The one looked through is left out of the picture.
+- **always_run** (`PlaySession::always_run`; Rust only, off): Shift turned about. **Rockets** (Rust only, owner): the blast is 300 far with force 750 (160 and 500 in 3.6); a monster fires one from as far as its blast.
 - **Corpses remain** (Settings > Play Modes, on; Rust only): whoever comes back to life in Play leaves their body where it fell, 500 at most, drawn alone (`Sprites::leave`): nothing in the simulation or a saved game knows of them. Loading a game clears them.

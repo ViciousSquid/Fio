@@ -341,6 +341,10 @@ impl App {
 
     /// Play's use button: the right mouse button, or a key bound to `use`.
     pub(crate) fn press_use(&mut self) {
+        if self.watching.on() && self.play_hud.state.level_complete.is_none() {
+            self.watching.right = true;
+            return;
+        }
         if self.play_hud.state.level_complete.is_some() {
             self.confirm_level_complete();
         } else if !self.play_hud.state.dead || self.gui_play.points() {
