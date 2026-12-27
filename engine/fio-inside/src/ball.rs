@@ -1,13 +1,13 @@
 //! What is outside for certain: a big ball is rolled round the map, over it
 //! and under it, and wherever a part of it gets to is the void. It does not
 //! fit through a hole in a wall or a gap under a roof, but it falls into a
-//! courtyard. (The cells of [`super::cells`] cannot say that: open air that
+//! courtyard. (The cells of [`crate::cells`] cannot say that: open air that
 //! is cut into many of them looks narrow in each.)
 //!
 //! On a grid. A brush fills every box of it that it touches, so a thin wall
 //! has no holes in it.
 
-use super::cells::Plane;
+use crate::cells::Plane;
 use fio_math::DVec3;
 
 /// How large the ball is: it falls into what is about two of these wide.

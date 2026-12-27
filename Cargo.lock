@@ -930,6 +930,7 @@ dependencies = [
  "fio-entities",
  "fio-format",
  "fio-geometry",
+ "fio-inside",
  "fio-json",
  "fio-logic",
  "fio-math",
@@ -979,6 +980,14 @@ dependencies = [
  "fio-format",
  "fio-json",
  "fio-math",
+]
+
+[[package]]
+name = "fio-inside"
+version = "0.1.0"
+dependencies = [
+ "fio-math",
+ "fio-par",
 ]
 
 [[package]]

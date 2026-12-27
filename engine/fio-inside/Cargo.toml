@@ -1,0 +1,11 @@
+[package]
+name = "fio-inside"
+description = "Where a map is inside and where it is void: the air between its walls in convex cells, and a flood from the players and one from outside that meet where it is narrowest."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fio-math = { workspace = true }
+fio-par = { path = "../fio-par" }

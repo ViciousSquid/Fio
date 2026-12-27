@@ -22,9 +22,9 @@
 //!   of every portal and the cameras ([`Who::must`]). Anything else, a lamp
 //!   or a crate, counts only where it is not out in the void: it may stand
 //!   there by mistake. With nobody in the map the rooms are inside
-//!   ([`rooms`]).
+//!   ([`fio_inside::rooms`]).
 //! * **The void begins where a big ball gets to** that is rolled round the map
-//!   ([`ball`]). It does not fit through a hole, so a room with a hole in it
+//!   ([`fio_inside::ball`]). It does not fit through a hole, so a room with a hole in it
 //!   is still a room, and it falls into a courtyard, which is open.
 //! * **The two meet where it is narrowest** ([`cells::Space::part`]). Both
 //!   spread by the widest opening there is, so a gap under a ceiling, a
@@ -48,9 +48,7 @@
 //! Nodraw does not touch the light: a brush throws the shadow of its whole
 //! solid, whatever its faces have (`fio_app::shadow_maps::Caster`).
 
-pub mod ball;
 pub mod clip;
-pub mod cells;
 pub mod picture;
 pub mod sight;
 mod stare;
@@ -62,6 +60,8 @@ use fio_geometry::brush::{self, Solve};
 use fio_geometry::convex::ConvexGeometry;
 use fio_geometry::faces::{self, MaterialEdit};
 use fio_geometry::{kinds, py, tool_textures};
+use fio_inside::cells::{self, Body, Link, Plane, Space, Whose};
+use fio_inside::{Flooded, Seed, Who, EYES, GAP, ROOM};
 use fio_json::{Map, Value};
 use fio_math::DVec3;
 use fio_world::store::brush_flags as bf;
@@ -69,20 +69,9 @@ use fio_world::Kind;
 
 use crate::editor::Editor;
 use crate::face_texture::settle_clip;
-use cells::{Body, Leaf, Link, Plane, Space, Whose};
-use ball::Ball;
 use picture::{Before, Picture, Span};
 use sight::{Look, Shape, Sight};
 use stare::{Dice, Room};
-
-/// By an opening narrower than this the void is not said to come in: a gap
-/// between two brushes of a careless builder.
-pub const GAP: f64 = 2.0;
-/// A room nobody is in, in a map with nobody in it, is a room if a player
-/// can stand in it.
-const ROOM: [f64; 3] = [50.0, 100.0, 50.0];
-/// A player's eyes over the floor.
-const EYES: f64 = 84.0;
 
 /// Where the void comes in to the players.
 #[derive(Clone, Debug, PartialEq)]
@@ -585,31 +574,6 @@ impl Editor {
 
 // -- the flood ---------------------------------------------------------------------
 
-/// Somebody or something of the map.
-#[derive(Clone, Debug)]
-struct Who {
-    /// It is inside, whatever is around it: a Player Start, a portal's end, a
-    /// camera, a navigation node. Other things may lie about in the void.
-    must: bool,
-    at: DVec3,
-}
-
-/// [`Who`], in the space.
-struct Seed {
-    must: bool,
-    /// The cells it is in, or, stood in a wall, those beside it.
-    cells: Vec<u32>,
-    places: Vec<DVec3>,
-    /// It is out in the void.
-    gone: bool,
-}
-
-/// (`opened` empty: none is.)
-fn is_open(leaf: &Leaf, opened: &[bool]) -> bool {
-    let looked_into = |w: &u32| opened.get(*w as usize) == Some(&true);
-    !leaf.solid && leaf.windows.iter().all(looked_into)
-}
-
 impl Editor {
     fn caulk_who(&self) -> Vec<Who> {
         let t = &self.world.things;
@@ -653,182 +617,6 @@ impl Editor {
         .filter_map(one)
         .collect()
     }
-}
-
-fn seeds(who: &[Who], space: &Space, ball: &Ball) -> Vec<Seed> {
-    let solid = |p: DVec3| space.leaves[space.at(p) as usize].solid;
-    let seed = |w: &Who| {
-        const WAYS: [f64; 3] = [4.0, 16.0, 48.0];
-        let to = |k: usize, far: f64| {
-            let mut q = w.at;
-            q[k] += far;
-            q
-        };
-        // (The ball is not told close to a wall: what is open to where it gets
-        // is where it gets.)
-        let out = |k: usize, s: f64, from: f64| {
-            let clear = |far: f64| (0..=8).all(|i| !solid(to(k, s * (from + (far - from) * i as f64 / 8.0))));
-            let far = |f: &&f64| **f >= from && ball.reached(to(k, s * **f));
-            WAYS.iter().filter(far).any(|f| clear(*f))
-        };
-        let sides = || (0..3).flat_map(|k| [(k, 1.0), (k, -1.0)]);
-        let mut places = Vec::new();
-        if solid(w.at) {
-            for (k, s) in sides() {
-                let free = WAYS.iter().filter(|f| !solid(to(k, s * **f)));
-                places.extend(free.map(|f| (to(k, s * f), out(k, s, *f))));
-            }
-        } else {
-            let on_a_wall = !w.must && sides().any(|(k, s)| solid(to(k, s * 4.0)));
-            let gone = ball.reached(w.at) || (on_a_wall && sides().any(|(k, s)| out(k, s, 0.0)));
-            places.push((w.at, gone));
-        }
-        // (Behind the wall a lamp or a decal is stuck to is the void.)
-        if places.iter().any(|p| !p.1) {
-            places.retain(|p| !p.1);
-        }
-        let gone = places.iter().all(|p| p.1);
-        let places: Vec<DVec3> = places.into_iter().map(|p| p.0).collect();
-        let mut cells: Vec<u32> = places.iter().map(|p| space.at(*p)).collect();
-        cells.sort_unstable();
-        cells.dedup();
-        Seed {
-            must: w.must,
-            cells,
-            places,
-            gone,
-        }
-    };
-    who.iter().map(seed).collect()
-}
-
-/// The most floors whose air is told from the rest, in an open map.
-const FLOORS: usize = 160;
-
-/// Right up from a flat thing with these corners, to `top`.
-fn column(floor: &[DVec3], from: f64, top: f64) -> Body {
-    let flat = |y: f64| floor.iter().map(|p| DVec3::new(p.x, y, p.z)).collect::<Vec<_>>();
-    let (low, high) = (flat(from), flat(top));
-    let up = DVec3::new(0.0, 1.0, 0.0);
-    let mid = cells::middle(&low);
-    let mut sides = vec![
-        (Plane { n: -up, d: -from }, low.clone()),
-        (Plane { n: up, d: top }, high.clone()),
-    ];
-    for i in 0..low.len() {
-        let k = (i + 1) % low.len();
-        let n = (low[k] - low[i]).cross(up).normalize_or_zero();
-        if n.length_squared() < 0.5 {
-            continue;
-        }
-        let n = if n.dot(mid - low[i]) > 0.0 { -n } else { n };
-        sides.push((Plane { n, d: n.dot(low[i]) }, vec![low[i], low[k], high[k], high[i]]));
-    }
-    let (mut lo, mut hi) = (low[0], high[0]);
-    for p in &low {
-        lo = lo.min(*p);
-        hi = hi.max(DVec3::new(p.x, top, p.z));
-    }
-    Body {
-        sides,
-        lo,
-        hi,
-        window: true,
-    }
-}
-
-/// The floor a brush has: its side that looks up, if anybody can stand there.
-fn floor(i: &Item) -> Option<&FaceOf> {
-    let f = i.faces.iter().max_by(|a, b| a.at.n.y.total_cmp(&b.at.n.y))?;
-    (f.at.n.y > 0.7 && cells::width(&f.pts) >= STRIDE).then_some(f)
-}
-
-/// The floors `feet` are on, the largest first.
-fn stood_on<'a>(bodies: &[&'a Item], feet: &[DVec3]) -> Vec<&'a FaceOf> {
-    let on = fio_par::map(bodies, 8, |i| {
-        let i: &'a Item = i;
-        let f = floor(i)?;
-        let (lo, hi) = i.shape.bounds();
-        let over = |p: &DVec3| {
-            p.x > lo.x
-                && p.x < hi.x
-                && p.z > lo.z
-                && p.z < hi.z
-                && (0.0..EYES + 8.0).contains(&f.at.off(*p))
-                && i.faces.iter().all(|s| s.at.n.y.abs() > 0.1 || s.at.off(*p) < 0.0)
-        };
-        let size = (hi.x - lo.x) * (hi.z - lo.z);
-        feet.iter().any(over).then_some((size, f))
-    });
-    let mut on: Vec<(f64, &FaceOf)> = on.into_iter().flatten().collect();
-    on.sort_by(|a, b| b.0.total_cmp(&a.0));
-    on.into_iter().take(FLOORS).map(|f| f.1).collect()
-}
-
-/// The cells that are the void's for certain: those the ball got to, most of
-/// them, and those flat against a wall that open wide onto one.
-fn sky(space: &Space, ball: &Ball) -> Vec<bool> {
-    // How much of a cell is so: its corners, not to the very end, and twice
-    // its middle.
-    let most = |l: usize, so: &dyn Fn(DVec3) -> bool| {
-        let corners = space.corners(l as u32);
-        let mid = cells::middle(corners);
-        let many = corners.iter().filter(|p| so(mid.lerp(**p, 0.7))).count();
-        2 * (many + 2 * usize::from(so(mid))) > corners.len() + 2
-    };
-    let all = space.leaves.len();
-    let mut sky = fio_par::map_range(all, 256, |l| {
-        !space.leaves[l].solid && most(l, &|p| ball.reached(p))
-    });
-    let flat = fio_par::map_range(all, 256, |l| {
-        !space.leaves[l].solid && !sky[l] && most(l, &|p| ball.unsure(p))
-    });
-    for _ in 0..3 {
-        let more = fio_par::map_range(all, 256, |l| {
-            let thick = space.thick(l as u32).max(GAP);
-            let mut links = space.links(l as u32).iter();
-            flat[l] && !sky[l] && links.any(|k| sky[k.to as usize] && k.width > thick)
-        });
-        sky.iter_mut().zip(more).for_each(|(s, m)| *s |= m);
-    }
-    sky
-}
-
-/// The closed rooms of a map with nobody in it, by a place in each: where the
-/// void has only holes to, if any.
-fn rooms(space: &Space, sky: &[bool]) -> Vec<Seed> {
-    let open = |l: u32| is_open(&space.leaves[l as usize], &[]) && !sky[l as usize];
-    let mut done = vec![false; space.leaves.len()];
-    let mut out = Vec::new();
-    for l in 0..space.leaves.len() as u32 {
-        if done[l as usize] || !open(l) {
-            continue;
-        }
-        let part = space.room(l, &open);
-        let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-        let mut largest = (0.0, l);
-        for &i in &part {
-            done[i as usize] = true;
-            let (mut a, mut b) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-            for p in space.corners(i) {
-                (a, b) = (a.min(*p), b.max(*p));
-            }
-            let s = b - a;
-            if s.x * s.y * s.z > largest.0 {
-                largest = (s.x * s.y * s.z, i);
-            }
-            (lo, hi) = (lo.min(a), hi.max(b));
-        }
-        if (0..3).all(|k| hi[k] - lo[k] >= ROOM[k]) {
-            out.push(Seed {
-                must: false,
-                gone: false,
-                cells: vec![largest.1],
-                places: vec![cells::middle(space.corners(largest.1))],
-            });
-        }
-    }
-    out
 }
 
 /// What the work tells while it is at it.
@@ -1388,122 +1176,12 @@ impl Job {
             .collect();
         let brushes = fio_par::map(&bodies, 64, |i| draw.picture.spans(i.shape.verts()));
         draw.add(false, 0, brushes);
-        let mut space = Space::of(&cut);
-        // (Only brushes are in the way until here.)
-        let mut opened: Vec<bool> = at_item.iter().map(|i| into[*i]).collect();
-        let solids: Vec<ball::Solid> = cut
-            .iter()
-            .map(|b| ball::Solid {
-                sides: b.sides.iter().map(|s| &s.0).collect(),
-                lo: b.lo,
-                hi: b.hi,
-            })
-            .collect();
-        let ball = Ball::roll(&solids, space.lo + DVec3::splat(cells::RIM), space.hi - DVec3::splat(cells::RIM));
-        let mut sky = sky(&space, &ball);
-        let mut void = space.void(&|l| is_open(&space.leaves[l as usize], &opened));
-        let out = |s: &Seed| s.gone || s.places.iter().all(|p| ball.reached(*p));
-
-        // Who the inside begins with.
-        let mut seeds = seeds(who, &space, &ball);
-        seeds.retain(|s| !s.cells.is_empty());
-        if seeds.iter().any(|s| s.must || !out(s)) {
-            seeds.retain(|s| s.must || !out(s));
-        } else {
-            let rooms = rooms(&space, &sky);
-            if !rooms.is_empty() {
-                seeds = rooms;
-            }
-        }
-        let widest = |seeds: &[Seed], void: &[f64]| {
-            let all = seeds.iter().flat_map(|s| s.cells.iter());
-            all.map(|&l| void[l as usize]).fold(0.0, f64::max)
-        };
-        let mut leak = widest(&seeds, &void);
-        let mut on_foot = Vec::new();
-        if leak >= GAP {
-            on_foot = stand(&items, self.walls.clone(), &seeds, &space);
-        }
-        let under_the_sky = !ground.is_empty() || seeds.iter().any(out);
-        if under_the_sky {
-            // The air over the floors is told from the air beside them.
-            let (low, high) = (space.lo.y + cells::RIM, space.hi.y - cells::RIM + 2.0 * EYES);
-            let floors = stood_on(&bodies, &on_foot);
-            let mut columns: Vec<Body> = Vec::new();
-            for [a, b] in ground {
-                let at = |x: usize, z: usize| DVec3::new([a, b][x][0], 0.0, [a, b][z][1]);
-                columns.push(column(&[at(0, 0), at(1, 0), at(1, 1), at(0, 1)], low - EYES, high));
-            }
-            columns.extend(floors.iter().map(|f| {
-                let from = f.pts.iter().map(|p| p.y).fold(f64::MAX, f64::min);
-                column(&f.pts, from, high)
-            }));
-            opened.resize(bodies.len() + columns.len(), true);
-            space = Space::of(&cut.iter().cloned().chain(columns).collect::<Vec<_>>());
-            for s in &mut seeds {
-                s.cells = s.places.iter().map(|p| space.at(*p)).collect();
-            }
-            sky = self::sky(&space, &ball);
-            void = space.void(&|l| is_open(&space.leaves[l as usize], &opened));
-            // Over a terrain everywhere is where players are; over a floor
-            // they are where they get to, and what is as low as they are is
-            // not the sky.
-            let first = bodies.len() + ground.len();
-            let mut on_ground = Seed {
-                must: true,
-                gone: false,
-                cells: Vec::new(),
-                places: Vec::new(),
-            };
-            for l in 0..space.leaves.len() as u32 {
-                let over = space.leaves[l as usize].windows.iter().map(|w| *w as usize);
-                let terrain = over.clone().any(|w| w >= bodies.len() && w < first);
-                if terrain && sky[l as usize] {
-                    on_ground.cells.push(l);
-                    on_ground.places.push(cells::middle(space.corners(l)));
-                }
-                let tops = over.filter(|w| *w >= first).map(|w| {
-                    let pts = floors[w - first].pts.iter();
-                    pts.map(|p| p.y).fold(f64::MIN, f64::max)
-                });
-                let low = space.corners(l).iter().map(|p| p.y).fold(f64::MAX, f64::min);
-                sky[l as usize] &= low >= tops.fold(f64::MIN, f64::max) + EYES;
-            }
-            seeds.push(on_ground);
-        }
-        // (There are two places for each: at the eyes, and low.)
-        let feet: Vec<DVec3> = (on_foot.windows(2))
-            .filter(|w| w[0].x == w[1].x && w[0].z == w[1].z && (w[0].y - w[1].y - EYES + 24.0).abs() < 0.01)
-            .map(|w| w[0])
-            .collect();
-        if !on_foot.is_empty() {
-            seeds.push(Seed {
-                must: true,
-                gone: false,
-                cells: on_foot.iter().map(|p| space.at(*p)).collect(),
-                places: on_foot,
-            });
-        }
-        if under_the_sky {
-            leak = leak.max(widest(&seeds, &void));
-        }
-        report.no_room = seeds.iter().all(|s| s.cells.is_empty());
-
-        // The inside and the void.
-        let mut from: Vec<u32> = seeds.iter().flat_map(|s| s.cells.iter().copied()).collect();
-        if report.no_room {
-            from = (0..space.leaves.len() as u32)
-                .filter(|l| is_open(&space.leaves[*l as usize], &opened))
-                .collect();
-        }
-        let whose = {
-            let open = |l: u32| is_open(&space.leaves[l as usize], &opened);
-            let mut whose = space.part(&from, GAP, &sky, &open, &mut |cells, void| draw.cells(&space, cells, !void));
-            if !report.no_room {
-                space.trim(&mut whose, &from);
-            }
-            whose
-        };
+        let on_foot = &mut |seeds: &[Seed], space: &Space| stand(&items, self.walls.clone(), seeds, space);
+        let found = fio_inside::flood(&cut, who, ground, on_foot, &mut |space, cells, void| {
+            draw.cells(space, cells, !void);
+        });
+        let Flooded { space, whose, void, seeds, feet, leak, open: under_the_sky, no_room, opened } = found;
+        report.no_room = no_room;
         // A brush with a face that is not drawn is looked into, if that face is
         // seen: by a look, for one that only lies at a crack somewhere would
         // open all that is behind it.
