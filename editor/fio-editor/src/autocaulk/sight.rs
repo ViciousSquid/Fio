@@ -97,8 +97,8 @@ impl Sight {
         (self.boxes[me].at, self.boxes[me].n) = (second, 0);
     }
 
-    /// The faces that are seen along a ray though nothing is drawn there,
-    /// the nearest of each sort: [`Look::Gone`], [`Look::Bare`].
+    /// The nearest face that is seen along a ray though nothing is drawn
+    /// there: one that is [`Look::Gone`], or one that is [`Look::Bare`].
     pub fn along(&self, o: DVec3, dir: DVec3) -> [Option<SideRef>; 2] {
         self.look(o, dir).1
     }
@@ -110,7 +110,7 @@ impl Sight {
 
     fn look(&self, o: DVec3, dir: DVec3) -> (f64, [Option<SideRef>; 2]) {
         let mut drawn = f64::MAX;
-        let mut seen: [(f64, Option<SideRef>); 2] = [(f64::MAX, None); 2];
+        let mut seen: (f64, [Option<SideRef>; 2]) = (f64::MAX, [None; 2]);
         let inv = [1.0 / dir.x, 1.0 / dir.y, 1.0 / dir.z];
         // Where a ray comes into a box, if it does before `far`.
         let enters = |b: &Box_, far: f64| {
@@ -164,13 +164,13 @@ impl Sight {
                 match shape.sides[side as usize].1 {
                     Look::Drawn if shape.stops => drawn = drawn.min(t),
                     Look::Drawn => {}
-                    Look::Gone if t < seen[0].0 => seen[0] = (t, who),
-                    Look::Bare if t < seen[1].0 => seen[1] = (t, who),
+                    Look::Gone if t < seen.0 => seen = (t, [who, None]),
+                    Look::Bare if t < seen.0 => seen = (t, [None, who]),
                     _ => {}
                 }
             }
         }
-        (drawn, seen.map(|(t, who)| who.filter(|_| t < drawn - NEARER)))
+        (drawn, if seen.0 < drawn - NEARER { seen.1 } else { [None; 2] })
     }
 
     /// Whether a box fits there.

@@ -1823,6 +1823,8 @@ impl Check {
         let (mut rays, looks) = look(&sight, items, &list, &|k| goes[k.0][k.1].unsure, &from, &plan.holes, &first);
         report.looks = looks;
         let mut back = BTreeSet::new();
+        let mut bare = Seen::new();
+        let mut again_all = false;
         // The looks that meet what is not drawn.
         let mut open: Vec<Ray> = Vec::new();
         // Then long looks from what is left of the faces air touches, till
@@ -1833,9 +1835,15 @@ impl Check {
             // (A face that comes back only hides more, or bares what is
             // behind it to a look that ended there.)
             loop {
-                let [seen, bare] = met(&sight, &rays, &real);
-                bare.keys().for_each(|k| _ = wanted.remove(k));
-                if seen.is_empty() {
+                let [seen, more] = met(&sight, &rays, &real);
+                // (Then what is behind it is seen, too.)
+                for (k, at) in more {
+                    wanted.remove(&k);
+                    sight.shapes[k.0].sides[k.1].1 = Look::Air;
+                    bare.insert(k, at);
+                    again_all = true;
+                }
+                if seen.is_empty() && !std::mem::take(&mut again_all) {
                     break;
                 }
                 for k in seen.keys() {
@@ -1877,18 +1885,18 @@ impl Check {
             });
             report.looks += found.iter().map(|f| f.1).sum::<usize>();
             rays = found.into_iter().filter_map(|f| f.0).collect();
-            if met(&sight, &rays, &real)[0].is_empty() {
+            if met(&sight, &rays, &real).iter().all(Seen::is_empty) {
                 let (new, looks) = again(&sight, &plan.space, &plan.from, &from, round as u64);
                 report.looks += looks;
                 rays.extend(new);
             }
-            if met(&sight, &rays, &real)[0].is_empty() {
+            if met(&sight, &rays, &real).iter().all(Seen::is_empty) {
                 open.append(&mut rays);
                 break;
             }
         }
         open = through(&sight, open);
-        let [left, bare] = met(&sight, &open, &real);
+        let [left, _] = met(&sight, &open, &real);
         // All there is to say against it.
         (report.seen, report.seen_at) = (left.len(), told(items, &left));
         (report.bare, report.bare_at) = (bare.len(), told(items, &bare));
