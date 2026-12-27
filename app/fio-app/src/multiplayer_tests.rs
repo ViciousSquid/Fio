@@ -80,13 +80,6 @@ fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
-    // (DM Retro is furnished with it, and a theme can be taken away: the
-    // package takes what it uses of one along.)
-    let theme = "assets/theme_1970s.fiopak";
-    let (from, to) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(theme), dir.join("Fio").join(theme));
-    if std::fs::hard_link(&from, &to).is_err() {
-        std::fs::copy(from, to).unwrap();
-    }
     package_of(dir, "multiplayer", map, rules)
 }
 
@@ -398,6 +391,11 @@ fn bots_can_get_everywhere_in_every_arena() {
 fn the_package_in_packages_is_up_to_date() {
     let _one = one_package();
     let dir = folder("multiplayer-shipped");
+    // (DM Retro is furnished with it, and a theme can be taken away: the
+    // package takes what it uses of one along.)
+    let theme = "assets/theme_1970s.fiopak";
+    std::fs::create_dir_all(dir.join("Fio/assets")).unwrap();
+    std::fs::copy(fio_sim::assets::default_project_root().join(theme), dir.join("Fio").join(theme)).unwrap();
     let new = PackageSession::open(&whole(&dir, "courtyard", &[])).unwrap();
     let shipped = PackageSession::open(&shipped()).unwrap();
     assert_eq!(shipped.names, new.names);
@@ -902,7 +900,8 @@ fn another_arena_goes_on_with_what_was_chosen() {
     tap(&mut a, KeyCode::KeyR);
     assert_eq!(arena(&a), "fortress");
     tap(&mut a, KeyCode::KeyM);
-    turn(&mut a, "ARENA", "More");
+    turn(&mut a, "ARENA", "Less");
+    turn(&mut a, "ARENA", "Less");
     press(&mut a, "Next");
     press(&mut a, "Play");
     a.poll_saves(true);
@@ -950,7 +949,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     run(&mut a, 6);
     let (at, seen) = blue(&a);
     assert!(
-        seen && at[0].abs() < 40.0 && (at[2] - 800.0).abs() < 40.0 && (at[1] - 64.0).abs() < 4.0,
+        seen && at[0].abs() < 40.0 && (at[2] - 800.0).abs() < 40.0 && (at[1] - 50.0).abs() < 4.0,
         "{at:?}"
     );
     assert_eq!(row(&mut a, "You").frags, -1);

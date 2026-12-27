@@ -531,12 +531,14 @@ mod tests {
         );
         assert_eq!(s.time_limit, 15 * 60);
         assert_eq!(arenas("a free 2 A b\nc free\nd what 1 D\n").1.len(), 2);
-        assert_eq!(shipped().len(), 3);
+        assert_eq!(shipped().len(), 5);
     }
 
     #[test]
     fn every_row_is_set_to_all_it_shows_and_is_kept() {
-        let arenas = shipped();
+        // (As many as are shown at once: the next test has more.)
+        let mut arenas = shipped();
+        arenas.truncate(crate::ARENAS_SHOWN);
         let all = Settings {
             game: With::Local,
             mode: Mode::Teams,

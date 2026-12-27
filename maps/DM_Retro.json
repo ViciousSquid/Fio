@@ -210846,6 +210846,29 @@
     "command": "map courtyard"
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_camera",
+   "pos": [
+    -60.0,
+    450.0,
+    -300.0
+   ],
+   "properties": {
+    "type": "logic_camera",
+    "name": "Overlook",
+    "id": "19e31be9-a9e1-5185-9005-1a4e62aec0f3",
+    "io_enabled": true,
+    "view_at_start": false,
+    "view_for_spectators": true,
+    "view_at_end": true,
+    "rotation": [
+     2.0,
+     -40.0,
+     0.0
+    ]
+   },
+   "io_connections": []
   }
  ],
  "created": "2026-12-27T12:00:00"
