@@ -339,7 +339,11 @@ Deliberate differences of picture or method; everything else is meant to match.
 * **Far from the origin** depths are worked out from the eye, which keeps close surfaces apart;
   Python's flicker there (the edge of Office_1970s' wall map).
 * **The sky light of a large map** follows the view as Python's does, but the next piece is worked
-  out on a thread while the last one serves; only a jump out of it waits.
+  out on a thread while the last one serves; only a jump out of it waits. Up to 4 million cells of 32
+  or 48 units a map is had whole instead (`LARGE_CELL_SIZES`): past its window the light is an open
+  sky's, so the far side of a portal in a cave was pale until one stood in it, and the step through waited.
+* **Through a portal** Advanced's view has the occlusion and reflections of the player's own
+  (`Camera::cut_depth` undoes the slanted near plane); a mirror's and a probe's do without.
 * **`radiosity`** (owner; Python has none): a console command, off when Fio starts, with which
   Advanced's sky light goes on from the surfaces it meets, up to 5 times. Off, the picture is as it was.
   A map says with its primary PlayerStart's `radiosity` (a box under the sky's rows) whether it is loaded
@@ -624,6 +628,14 @@ the monster's own properties say otherwise (`limited_ammo`, `ammo`,
   path is searched for. One it gets no nearer to for 1 s is given up for 5 s.
 * `collect_by` (everyone, players, monsters) is new on a pickup; the player
   passes by one for monsters only, the `Collect` input too.
+* **Rockets are counted apart** (owner, 2026-12-27; Python has one number for
+  every weapon): `WeaponSpec.rockets` (`"ammo_type": "rockets"` in an item's
+  definition, written only then), `Arms::rockets`, the collect type and pickup
+  effect `rockets`. A monster has its rockets as the item `rockets` (at most 20;
+  a launcher the map gives it with none named has 10). A save from before, which
+  has no `player_rockets`, gives one with the launcher as many as its ammo.
+* **A pickup taken shrinks into its taker** (`Pickups::taken_in`, 0.28 s, only
+  to be seen): weapons, ammunition, health, and whatever has a `coin`.
 * `OnCollected` has the monster as its activator, and the player who took it when it was a player (in Python the pickup itself, so
   `!activator` in a LogicCommand found nobody; `console_tests::a_map_knows_who_took_a_pickup`). New on a monster: inputs
   `GiveHealth`, `GiveAmmo`; outputs `OnPickup`, `OnLowAmmo`, `OnOutOfAmmo`.

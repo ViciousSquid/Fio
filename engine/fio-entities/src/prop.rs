@@ -18,9 +18,11 @@ pub const KEY_SPRITES: [(&str, &str); 3] = [
 ];
 pub const DEFAULT_KEY_NAME: &str = "blue_key";
 /// (`event`, Rust only: it gives nothing by itself; what taking it does is
-/// up to its `OnCollected`.)
-pub const COLLECT_TYPES: [&str; 5] = ["health", "ammo", "item", "key", "event"];
+/// up to its `OnCollected`. `rockets`, too: what the rocket launcher shoots;
+/// `ammo` is for every other weapon.)
+pub const COLLECT_TYPES: [&str; 6] = ["health", "ammo", "rockets", "item", "key", "event"];
 pub const AMMO_SPRITE: &str = "assets/sprites/ammo.png";
+pub const ROCKETS_SPRITE: &str = "assets/sprites/rockets.png";
 pub const HEALTH_SPRITE: &str = "assets/sprites/health.png";
 pub const PICKUP_SPRITE: &str = "assets/sprites/pickup.png";
 /// `engine.items.ITEM_IDS`; each one's shipped `world_sprite` is
@@ -276,6 +278,7 @@ pub fn collect_sprite_path(props: &Map) -> Value {
             Value::Str(item.unwrap_or_else(|| PICKUP_SPRITE.into()))
         }
         Some("ammo") => s(AMMO_SPRITE),
+        Some("rockets") => s(ROCKETS_SPRITE),
         _ => props
             .get("collect_custom_sprite")
             .filter(|v| v.truthy())
@@ -391,8 +394,12 @@ pub fn prop_init(c: &mut Ctor<'_>) {
         let t = is_model && topples_by_default(c.get("model_path"));
         c.set("topples", b(t));
     }
-    if c.get("collect_type").and_then(Value::as_str) == Some("ammo") && !authored_collect_value {
-        c.set("collect_value", i(8));
+    if !authored_collect_value {
+        match c.get("collect_type").and_then(Value::as_str) {
+            Some("ammo") => c.set("collect_value", i(8)),
+            Some("rockets") => c.set("collect_value", i(3)),
+            _ => {}
+        }
     }
     if c.get("collect_enabled").is_some_and(Value::truthy) && !authored_sprite_path {
         let sp = collect_sprite_path(&c.props);

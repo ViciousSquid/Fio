@@ -4572,6 +4572,7 @@ impl Gfx {
             cam.pos.map(f64::from),
             f.map(f64::from),
             up.map(f64::from),
+            near_clip,
             |c| {
                 let r = fio_app::portal_views::screen_rect(c, &vp, viewport, near_clip, true);
                 r[2] > 0 && r[3] > 0
@@ -4609,6 +4610,9 @@ impl Gfx {
             };
             self.draw_inner_view(enc, slot, &vcam, size, clear, hd);
         }
+        // (With its occlusion and reflections: the other side is to look the
+        // same through the portal as from behind it.)
+        let resolves = hd && self.hd_effects().resolves();
         let pictures: Vec<&wgpu::TextureView> = (0..views.len())
             .map(|i| {
                 let t = self.targets[PORTAL_SLOT + i]
@@ -4617,6 +4621,7 @@ impl Gfx {
                 match (hd, t.hd.as_ref()) {
                     // The view's light before the finish: the 3D view's
                     // finish grades it with the rest of the frame.
+                    (true, Some(x)) if resolves => &x.resolved,
                     (true, Some(x)) => &x.hdr,
                     _ => &t.view,
                 }
@@ -5246,7 +5251,7 @@ impl Gfx {
                 }
                 let resolved =
                     self.draw_stages(enc, slot, &view, &plan, None, Some((x, frame)), &mut work);
-                // A portal view stays light (`x.hdr`, never resolved): the
+                // A portal view stays light (`x.resolved`, or `x.hdr`): the
                 // 3D view's finish grades it with the rest of its frame.
                 if slot < PORTAL_SLOT {
                     a.post.finish(enc, x, frame, resolved, &t.view);
@@ -5295,10 +5300,9 @@ impl Gfx {
         let tn = (cam.fov_y.to_radians() / 2.0).tan();
         let (f, s, up) = cam.basis();
         let mut fx = self.hd_effects();
-        if slot >= PORTAL_SLOT {
-            // A portal view's depth is its oblique projection's: the
-            // occlusion and reflections that read it back are left to the
-            // 3D view's own frame.
+        if slot >= MIRROR_SLOT {
+            // (A mirror's picture, and a probe's, do without: they are
+            // never stepped into, as a portal's is.)
             fx.ambient_occlusion = 0.0;
             fx.reflections = false;
         }
@@ -5314,6 +5318,7 @@ impl Gfx {
                 far / (near - far),
                 near * far / (near - far),
             ],
+            cut: cam.cut_depth(aspect, far),
             size: t.size,
             time: self.clock,
             indoor: env.indoor(),

@@ -247,6 +247,7 @@ pub struct Loadout {
     pub active: Option<usize>,
     pub weapons: [bool; 5],
     pub ammo: i64,
+    pub rockets: i64,
 }
 
 /// One player's weapons (`LogicCombat`'s own state).
@@ -264,6 +265,8 @@ pub struct Arms {
     pub weapons: [bool; 5],
     /// `player_ammo`.
     pub ammo: i64,
+    /// What the rocket launcher shoots (Rust only).
+    pub rockets: i64,
     /// `_last_player_shot_time`.
     pub last_shot: f64,
     /// When a flyer last bit whom it touched ([`Gunfire::bite`]).
@@ -300,6 +303,7 @@ impl Default for Arms {
             active: None,
             weapons: [false; 5],
             ammo: 0,
+            rockets: 0,
             last_shot: f64::NEG_INFINITY,
             last_bite: f64::NEG_INFINITY,
             fires: 1.0,
@@ -495,12 +499,14 @@ impl Arms {
             active: self.active,
             weapons: self.weapons,
             ammo: self.ammo,
+            rockets: self.rockets,
         }
     }
 
     /// `restore_loadout(loadout)`, once Play has started on the new level.
     pub fn restore_loadout(&mut self, l: Loadout) {
-        (self.active, self.weapons, self.ammo) = (l.active, l.weapons, l.ammo);
+        (self.active, self.weapons) = (l.active, l.weapons);
+        (self.ammo, self.rockets) = (l.ammo, l.rockets);
     }
 
     /// `active_weapon` as an item id.
@@ -533,6 +539,13 @@ impl Arms {
         if let Some(ammo) = runtime.get("player_ammo").and_then(Value::as_f64) {
             self.ammo = ammo as i64;
         }
+        // (One from before rockets were counted apart: what it had was for
+        // the launcher as well.)
+        self.rockets = match runtime.get("player_rockets").and_then(Value::as_f64) {
+            Some(rockets) => rockets as i64,
+            None if self.weapons[2] => self.ammo,
+            None => 0,
+        };
         self.last_shot = last_shot.unwrap_or(f64::NEG_INFINITY);
         self.switch = None;
         self.switch_sounds = 0;
@@ -549,7 +562,11 @@ impl Arms {
         if !self.weapons[slot] {
             self.weapons[slot] = true;
             if weapon.ammo != 0 {
-                self.ammo = self.ammo.max(weapon.ammo);
+                let has = match weapon.rockets {
+                    true => &mut self.rockets,
+                    false => &mut self.ammo,
+                };
+                *has = weapon.ammo.max(*has);
             }
         }
         if switch {
@@ -738,8 +755,23 @@ impl Arms {
                 && self.switch.is_none()
                 && self.gui_lower == 0.0
                 && now - self.last_shot >= w.cooldown / self.fires
-                && self.ammo >= w.ammo_per_shot
+                && self.shots_for(w) >= w.ammo_per_shot
         })
+    }
+
+    /// What it has of what `weapon` shoots.
+    pub fn shots_for(&self, weapon: &WeaponSpec) -> i64 {
+        match weapon.rockets {
+            true => self.rockets,
+            false => self.ammo,
+        }
+    }
+
+    /// The shots left for the weapon it holds, or is about to.
+    pub fn shots_left(&self) -> i64 {
+        let held = self.active.filter(|_| !self.uses_mouth());
+        let held = held.and_then(|slot| self.items.by_slot(slot)?.weapon.as_ref());
+        held.map_or(self.ammo, |w| self.shots_for(w)).max(0)
     }
 }
 
@@ -806,7 +838,10 @@ impl Gunfire {
         // (A flyer's own shots have no weapon's name, as the monsters'.)
         let held = arms.active.filter(|_| !arms.uses_mouth());
         let id = held.map_or("", |slot| ITEM_IDS[slot]);
-        arms.ammo -= weapon.ammo_per_shot;
+        match weapon.rockets {
+            true => arms.rockets -= weapon.ammo_per_shot,
+            false => arms.ammo -= weapon.ammo_per_shot,
+        }
         arms.last_shot = now;
         arms.muzzle_flash_active = true;
         arms.shots += 1;
@@ -2923,7 +2958,7 @@ mod tests {
             s.step(&mut w, &TickInput::default());
         }
         shoot(&mut s, &mut w);
-        assert_eq!(s.players.arms.ammo, 9);
+        assert_eq!((s.players.arms.rockets, s.players.arms.ammo), (9, 0));
         let store = &s.monsters.combat.projectiles;
         assert_eq!(store.len(), 1);
         assert_eq!(

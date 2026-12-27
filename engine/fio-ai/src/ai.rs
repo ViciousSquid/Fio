@@ -2494,7 +2494,10 @@ impl MonsterAi {
         // (One that uses weapons has its mouth where a walker has a pistol,
         // which costs no shots.)
         if !bit && !(mouth && f.armed()) {
-            self.spend_shot(cx, thing, weapon.as_ref().map_or(1, |w| w.ammo));
+            match weapon.as_ref().filter(|w| w.rockets) {
+                Some(w) => self.spend_rockets(cx, thing, w.ammo),
+                None => self.spend_shot(cx, thing, weapon.as_ref().map_or(1, |w| w.ammo)),
+            }
         }
         self.note(|| {
             let foe = aggro_monster.map_or("player".into(), |a| name_of(cx.world, a));

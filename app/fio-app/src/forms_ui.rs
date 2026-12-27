@@ -2890,9 +2890,10 @@ fn collect_row(
         }
         Collect::Kind => {
             label_cell(ui, "Collect as", enabled);
-            const KINDS: [(&str, &str); 5] = [
+            const KINDS: [(&str, &str); 6] = [
                 ("health", "Health"),
-                ("ammo", "Ammo"),
+                ("ammo", "Shotgun ammo"),
+                ("rockets", "Rocket ammo"),
                 ("item", "Item"),
                 ("key", "Key"),
                 ("event", "Event only"),
@@ -2900,7 +2901,8 @@ fn collect_row(
             let current = fio_entities::prop::collect_kind(b);
             let mut idx = KINDS.iter().position(|(k, _)| *k == current).unwrap_or(0);
             let labels: Vec<&str> = KINDS.iter().map(|(_, l)| *l).collect();
-            if combo(ui, "collect-kind", 120.0, &mut idx, &labels, enabled)
+            let t = "What it gives. Shotgun ammo is for every weapon that uses ammo but the rocket\nlauncher, your own items too. Rocket ammo is for the rocket launcher.\nThe pistol needs none. For example: 3 rockets on the way to a rocket launcher.";
+            if combo_tip(ui, "collect-kind", 120.0, &mut idx, &labels, enabled, t)
                 && KINDS[idx].0 != current
             {
                 forms::set_collect_type(b, KINDS[idx].0, &st.lists.items);

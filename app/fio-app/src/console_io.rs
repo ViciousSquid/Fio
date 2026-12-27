@@ -260,10 +260,10 @@ impl App {
         match kind.as_str() {
             "prop" => {
                 if parts.len() < 2 {
-                    return self.log("Error", "Usage: spawn prop <health|ammo|gun1|gun2|gun3|custom1|custom2|key> [value]");
+                    return self.log("Error", "Usage: spawn prop <health|ammo|rockets|gun1|gun2|gun3|custom1|custom2|key> [value]");
                 }
                 let item = parts[1];
-                let value = parts.get(2).copied().unwrap_or("25");
+                let value = parts.get(2).copied().unwrap_or(if item == "rockets" { "3" } else { "25" });
                 let collect_type = if fio_sim::items::ITEM_IDS.contains(&item) { "item" } else { item };
                 let mut ctor = Map::new();
                 ctor.insert("carry_enabled", Value::Bool(false));
@@ -281,6 +281,12 @@ impl App {
                     }
                     "health" => {
                         props.insert("sprite_path", str_("assets/sprites/health.png"));
+                    }
+                    "ammo" => {
+                        props.insert("sprite_path", str_(fio_entities::prop::AMMO_SPRITE));
+                    }
+                    "rockets" => {
+                        props.insert("sprite_path", str_(fio_entities::prop::ROCKETS_SPRITE));
                     }
                     "key" => {
                         // The default key: the new prop names none of its own.

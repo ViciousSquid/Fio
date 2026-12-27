@@ -29,10 +29,13 @@ const ALIGNS: [(&str, &str); 3] = [
     ("Centre", "center"),
     ("Left hand", "left"),
 ];
+/// What a weapon of one's own shoots.
+const AMMO_TYPES: [(&str, &str); 2] = [("Shotgun ammo", "ammo"), ("Rocket ammo", "rockets")];
 const ACTIVATIONS: [(&str, &str); 2] = [("Walk over", "walk_over"), ("Use", "use")];
-const EFFECTS: [(&str, &str); 5] = [
+const EFFECTS: [(&str, &str); 6] = [
     ("Health", "health"),
-    ("Ammo", "ammo"),
+    ("Shotgun ammo", "ammo"),
+    ("Rocket ammo", "rockets"),
     ("Armor", "armor"),
     ("Weapon", "weapon"),
     ("Key", "key"),
@@ -367,6 +370,7 @@ impl ItemsWin {
                     s(0.0, 45.0, 0.5, 1, "°"),
                 );
             });
+            choice(ui, p, In::Weapon, "Uses:", "ammo_type", &AMMO_TYPES);
             number(
                 ui,
                 p,

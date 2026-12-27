@@ -62,7 +62,7 @@ A key is written as `F5`, `K` or `Ctrl+K`; anything else is refused with `bind: 
 | --- | --- | --- | --- |
 | `list` | `entities`, `ents`, `ls` | none | Lists every brush (`name [Trigger\|Mover\|Door\|Brush]`) and every thing (`name (type=...)`). |
 | `ent` | `info` | `<name>` | Brush: prints its first 20 keys and its I/O connections. Thing: prints every property. |
-| `spawn` | | `prop <health\|ammo\|gun1\|gun2\|gun3\|custom1\|custom2\|key> [value]` | Adds a collectible `prop_physics` at `[0, 0, 0]` named `Prop_<item>_<n>`, with collision off so it stays where it is spawned. `value` (default `25`) is stored as `collect_value`. `gun1`/`gun2`/`gun3`/`custom1`/`custom2` spawn that [item](https://github.com/ViciousSquid/Fio/wiki/Items)'s pickup (`collect_type = item`, sprite from the map's item definitions). |
+| `spawn` | | `prop <health\|ammo\|rockets\|gun1\|gun2\|gun3\|custom1\|custom2\|key> [value]` | Adds a collectible `prop_physics` at `[0, 0, 0]` named `Prop_<item>_<n>`, with collision off so it stays where it is spawned. `value` (default `25`) is stored as `collect_value`. `gun1`/`gun2`/`gun3`/`custom1`/`custom2` spawn that [item](https://github.com/ViciousSquid/Fio/wiki/Items)'s pickup (`collect_type = item`, sprite from the map's item definitions). |
 | `spawn` | | `light` | Adds a Light at `[0, 100, 0]` named `Light_<n>`. |
 | `spawn` | | `playerstart [name]` (also `player_start`, `start`) | Editor only. Places a PlayerStart on the floor ahead of the camera and selects it. |
 | `spawn` | | `worldchanger` (or `levelchanger`) | Adds a WorldChanger at `[0, 40, 0]` named `WorldChanger_<n>` with `target_map = "Simple_Map_Test.json"`. |
@@ -199,6 +199,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `<what>` | The player | A Monster |
 | --- | --- | --- |
 | `health`, `ammo` | The amount (default `25`), health up to 100 | The same, up to what it began with. Ammo needs its **Limited ammo** |
+| `rockets` | The amount (default `25`), for the rocket launcher | The same, up to 20. It needs its **Limited ammo** |
 | `armour` | The amount (default `25`), up to 100 | An item of that name |
 | `key <name>` | The key | The key, in its inventory |
 | `gun1`, `gun2`, `gun3`, `custom1`, `custom2` | That item, as if picked up | That item, in its inventory |
@@ -219,8 +220,8 @@ PoisonPool.OnTrigger → Cmd.RunCommand   (parameter: "hurt !activator 10")
 
 `take <who> <what> [amount]` is `give` the other way round. The amount may be `all`; without one it is 25 `ammo` or `armour`, or one item.
 
-- From the player: `ammo`, `armour`, `key <name>`, a weapon (`gun1`…) or `all`, which is every weapon, key, shot and armour. The next weapon comes to hand. Health is `hurt`'s.
-- From a Monster: any item it carries, `ammo` with its **Limited ammo**, or `all`. It fires `OnItemTaken`.
+- From the player: `ammo`, `rockets`, `armour`, `key <name>`, a weapon (`gun1`…) or `all`, which is every weapon, key, shot and armour. The next weapon comes to hand. Health is `hurt`'s.
+- From a Monster: any item it carries (`rockets` is one), `ammo` with its **Limited ammo**, or `all`. It fires `OnItemTaken`.
 - When there is too little, nothing is taken and a Monster fires `OnItemMissing`.
 
 ### push

@@ -46,19 +46,22 @@ fn worth(slot: usize, w: &WeaponSpec, distance: f64) -> Option<f64> {
 /// The weapon a monster shoots with at `distance`, of those it carries and
 /// has the shots for.
 pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<WeaponShot> {
-    let ammo = if stock.limited() {
-        stock.ammo()
-    } else {
-        i64::MAX
-    };
     let carried = stock.carried();
+    let ammo = |rockets: bool| match (stock.limited(), rockets) {
+        (false, _) => i64::MAX,
+        (true, true) => carried.count(supplies::ROCKETS),
+        (true, false) => stock.ammo(),
+    };
     let mut best: Option<(f64, usize, &WeaponSpec)> = None;
     for (slot, id) in ITEM_IDS.iter().enumerate() {
         let Some(w) = items.by_slot(slot).and_then(|i| i.weapon.as_ref()) else {
             continue;
         };
         let blasts = w.splash_damage > 0 && w.splash_radius > 0.0;
-        if w.ammo_per_shot > ammo || carried.count(id) == 0 || (blasts && stock.no_blast()) {
+        if w.ammo_per_shot > ammo(w.rockets)
+            || carried.count(id) == 0
+            || (blasts && stock.no_blast())
+        {
             continue;
         }
         let Some(mut worth) = worth(slot, w, distance) else {
@@ -93,6 +96,7 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
         damage: scaled((w.damage * w.pellets.max(1)) as f64).round() as i64,
         interval: w.cooldown.max(MONSTER_SHOOT_INTERVAL),
         ammo: w.ammo_per_shot,
+        rockets: w.rockets,
         sound: w.sound.clone(),
         flight,
     })
@@ -103,7 +107,10 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
 /// stays with the body.
 pub(crate) fn droppable(p: &Map) -> Vec<(String, Map)> {
     let mut items = inventory::contents(p);
-    items.retain(|(name, _)| ITEM_IDS.contains(&name.as_str()) || name.ends_with("_key"));
+    let rockets = |name: &str| name == supplies::ROCKETS && supplies::limited(p);
+    items.retain(|(name, _)| {
+        rockets(name) || ITEM_IDS.contains(&name.as_str()) || name.ends_with("_key")
+    });
     if supplies::limited(p) && truthy(p, "inventory_enabled") && supplies::ammo(p) > 0 {
         items.push((supplies::AMMO.into(), supplies::ammo(p)));
     }
@@ -111,6 +118,7 @@ pub(crate) fn droppable(p: &Map) -> Vec<(String, Map)> {
         let mut kit = Map::new();
         let kind = match name.as_str() {
             supplies::AMMO => "ammo",
+            supplies::ROCKETS => "rockets",
             id if ITEM_IDS.contains(&id) => "item",
             _ => "key",
         };
@@ -121,7 +129,7 @@ pub(crate) fn droppable(p: &Map) -> Vec<(String, Map)> {
         kit.insert("collect_activation", Value::Str("walk_over".into()));
         kit.insert("collect_type", Value::Str(kind.into()));
         match kind {
-            "ammo" => kit.insert("collect_value", Value::Int(n)),
+            "ammo" | "rockets" => kit.insert("collect_value", Value::Int(n)),
             "item" => kit.insert("collect_item", Value::Str(name.as_str().into())),
             _ => kit.insert("collect_key_name", Value::Str(name.as_str().into())),
         };

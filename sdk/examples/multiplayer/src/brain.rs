@@ -25,6 +25,8 @@ pub struct Bot {
     pub at: P3,
     pub health: f32,
     pub ammo: f32,
+    /// What the rocket launcher shoots, counted apart.
+    pub rockets: f32,
     /// How far the nearest enemy it sees or hears is, or [`f32::MAX`].
     pub enemy: f32,
     /// How far the place is where it last knew an enemy to be that it now
@@ -109,18 +111,22 @@ pub enum Kind {
     Health,
     Ammo,
     Shotgun,
+    /// The launcher.
     Rockets,
     /// Twice as fast, in walking and in shooting, for a few seconds.
     Haste,
+    /// More for the launcher.
+    Reload,
 }
 
 impl Kind {
-    const ALL: [Kind; 5] = [
+    const ALL: [Kind; 6] = [
         Kind::Health,
         Kind::Ammo,
         Kind::Shotgun,
         Kind::Rockets,
         Kind::Haste,
+        Kind::Reload,
     ];
 }
 
@@ -196,10 +202,21 @@ fn rockets(far: f32) -> f32 {
     rises(far, 200.0, 300.0) * 0.9
 }
 
+impl Bot {
+    /// It has the weapon, and shots for it.
+    fn can(&self, arm: u8) -> bool {
+        let shots = if arm == ROCKETS {
+            self.rockets
+        } else {
+            self.ammo
+        };
+        self.arms & arm != 0 && shots >= 1.0
+    }
+}
+
 /// The best it can do at `far` with what it has, and shots for.
 fn power(bot: &Bot, far: f32) -> f32 {
-    let has = |arm| bot.arms & arm != 0 && bot.ammo >= 1.0;
-    let with = |arm, power| if has(arm) { power } else { 0.0 };
+    let with = |arm, power| if bot.can(arm) { power } else { 0.0 };
     let own = if bot.flies { mouth(far) } else { PISTOL };
     own.max(with(SHOTGUN, shotgun(far)))
         .max(with(ROCKETS, rockets(far)))
@@ -208,15 +225,14 @@ fn power(bot: &Bot, far: f32) -> f32 {
 /// What a shot at `far` does with the best it has, and how often such a one
 /// meets who tries to get out of its way.
 fn blow(bot: &Bot, far: f32) -> (f32, f32) {
-    let has = |arm| bot.arms & arm != 0 && bot.ammo >= 1.0;
     let mut best = match bot.flies {
         true => (40.0, 0.9 - 0.6 * rises(far, 200.0, 1000.0)),
         false => (25.0, 1.0),
     };
     let other = [
-        (has(SHOTGUN), 75.0 * shotgun(far), 1.0),
+        (bot.can(SHOTGUN), 75.0 * shotgun(far), 1.0),
         // (In no hurry: seen coming, the more so from afar.)
-        (has(ROCKETS) && far > 200.0, 150.0, 0.5),
+        (bot.can(ROCKETS) && far > 200.0, 150.0, 0.5),
     ];
     for (_, damage, meets) in other.into_iter().filter(|o| o.0) {
         if damage * meets > best.0 * best.1 {
@@ -302,11 +318,13 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
         arms if arms & other != 0 => is.second_weapon,
         _ => is.first_weapon,
     };
+    let more = |arm| if bot.arms & arm != 0 { is.ammo } else { 0.15 };
     let need = match supply.kind {
         Kind::Health => (is.health * hurt(bot, is)).max(is.top_up * falls(bot.health, 50.0, 100.0)),
-        // The pistol needs none: with nothing else it is for later.
-        Kind::Ammo if bot.arms == 0 => 0.15 * falls(bot.ammo, 2.0, 14.0),
-        Kind::Ammo => is.ammo * falls(bot.ammo, 2.0, 14.0),
+        // The pistol needs none: without the weapon for them they are for
+        // later. (A box of rockets is three, which is a lot.)
+        Kind::Ammo => more(SHOTGUN) * falls(bot.ammo, 2.0, 14.0),
+        Kind::Reload => more(ROCKETS) * falls(bot.rockets, 1.0, 10.0),
         Kind::Shotgun => wants(SHOTGUN, ROCKETS),
         Kind::Rockets => wants(ROCKETS, SHOTGUN),
         // Good for anybody at any time, but for who has it.
@@ -389,7 +407,7 @@ pub fn choose(bot: &Bot, supplies: &[Supply], busy: &[Busy], seen: &[P3], is: &R
 
 // The job and its answer, as bytes.
 
-const NUMBERS: usize = 11;
+const NUMBERS: usize = 12;
 const BOT: usize = 7 + 4 * NUMBERS;
 const SUPPLY: usize = 2 + 4 * 4;
 const BUSY: usize = 4 * 5;
@@ -448,7 +466,7 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
         let more = [b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far];
-        for n in [x, y, z, b.health, b.ammo].iter().chain(&more) {
+        for n in [x, y, z, b.health, b.ammo, b.rockets].iter().chain(&more) {
             job.extend(n.to_le_bytes());
         }
         for s in &c.supplies {
@@ -476,7 +494,8 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
     let (supplies, rest) = rest.split_at(supplies * SUPPLY);
     let (busy, rest) = rest.split_at(busy * BUSY);
     let (seen, rest) = rest.split_at(seen * SEEN);
-    let [x, y, z, health, ammo, enemy, trail, grudge, aim, nerve, task_far] = numbers(&b[7..]);
+    let [x, y, z, health, ammo, rockets, enemy, trail, grudge, aim, nerve, task_far] =
+        numbers(&b[7..]);
     let bot = Bot {
         who: b[0],
         arms: b[1],
@@ -491,6 +510,7 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
         at: [x, y, z],
         health,
         ammo,
+        rockets,
         enemy,
         trail,
         grudge,
@@ -588,6 +608,7 @@ mod tests {
         Bot {
             health: 100.0,
             ammo: 20.0,
+            rockets: 10.0,
             enemy: f32::MAX,
             trail: f32::MAX,
             aim: 0.8,
@@ -722,6 +743,7 @@ mod tests {
         let with = |arms, ammo| Bot {
             arms,
             ammo,
+            rockets: ammo,
             ..bot()
         };
         // Near: the shotgun. Far: rockets. Without shots: the pistol.
@@ -767,14 +789,25 @@ mod tests {
         assert_eq!(goes(SHOTGUN), Want::Supply(7));
         assert_eq!(goes(ROCKETS), Want::Supply(9));
         assert_eq!(goes(SHOTGUN | ROCKETS), Want::Fight);
-        // Shells are for who has something to put them in.
-        let ammo = Supply {
-            kind: Kind::Ammo,
-            ..HEALTH
+        // Shells are for who has a shotgun to put them in, rockets for who has
+        // the launcher; each has its own.
+        for (kind, arm, other) in [
+            (Kind::Ammo, SHOTGUN, ROCKETS),
+            (Kind::Reload, ROCKETS, SHOTGUN),
+        ] {
+            let more = Supply { kind, ..HEALTH };
+            let goes = |arms| choose(&with(arms, 1.0), &[more], &[], &[]);
+            assert_eq!(goes(arm), Want::Supply(4));
+            assert_eq!([goes(other), goes(0)], [Want::Fight; 2]);
+            assert!(supply(&with(0, 1.0), &more, &[]) < 0.2);
+        }
+        let shells = |ammo, rockets| Bot {
+            ammo,
+            rockets,
+            ..with(SHOTGUN | ROCKETS, 0.0)
         };
-        let goes = |arms| choose(&with(arms, 1.0), &[ammo], &[], &[]);
-        assert_eq!([goes(ROCKETS), goes(0)], [Want::Supply(4), Want::Fight]);
-        assert!(supply(&with(0, 1.0), &ammo, &[]) < 0.2);
+        assert_eq!(power(&shells(9.0, 0.0), 900.0), PISTOL.max(shotgun(900.0)));
+        assert_eq!(power(&shells(0.0, 3.0), 150.0), PISTOL);
     }
 
     #[test]

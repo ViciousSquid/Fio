@@ -24,6 +24,11 @@ pub const SPREAD: f64 = 220.0;
 /// `CELL_SIZES`, `MAX_CELLS`.
 pub const CELL_SIZES: [f64; 3] = [16.0, 24.0, 32.0];
 pub const MAX_CELLS: i64 = 1_400_000;
+/// A map too large for that has them all the same as long as it can be had
+/// whole with these: a window is worked out anew as the view goes, and what
+/// lies outside it, through a portal, is lit as if under the open sky.
+pub const LARGE_CELL_SIZES: [f64; 2] = [32.0, 48.0];
+pub const LARGE_MAX_CELLS: i64 = 4_000_000;
 /// `FOLLOW_CELLS`, `FOLLOW_LAYERS`, `FOLLOW_STEP`.
 pub const FOLLOW_CELLS: i64 = 160;
 pub const FOLLOW_LAYERS: i64 = 48;
@@ -64,11 +69,13 @@ impl Grid {
 /// `grid_for`: the grid for casters bounded by `low` .. `high`, seen from
 /// `camera` (used only when the map is too large for one grid).
 pub fn grid_for(low: [f64; 3], high: [f64; 3], camera: Option<[f64; 3]>) -> Grid {
-    for cell in CELL_SIZES {
+    let usual = CELL_SIZES.map(|cell| (cell, MAX_CELLS));
+    let large = LARGE_CELL_SIZES.map(|cell| (cell, LARGE_MAX_CELLS));
+    for (cell, most) in usual.into_iter().chain(large) {
         let first = low.map(|v| (v / cell).floor() - MARGIN);
         let last = high.map(|v| (v / cell).ceil() + MARGIN);
         let shape: [i64; 3] = [0, 1, 2].map(|a| (last[a] - first[a]) as i64);
-        if shape[0] * shape[1] * shape[2] <= MAX_CELLS {
+        if shape[0] * shape[1] * shape[2] <= most {
             return Grid {
                 origin: first.map(|v| v * cell),
                 cell,

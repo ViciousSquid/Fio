@@ -253,6 +253,9 @@ fn capture_arms(arms: &crate::combat::Arms, out: &mut Map) {
         Value::Array(weapons.into_iter().map(Value::Str).collect()),
     );
     out.insert("player_ammo", Value::Int(arms.ammo.max(0)));
+    if arms.rockets > 0 || arms.weapons[2] {
+        out.insert("player_rockets", Value::Int(arms.rockets.max(0)));
+    }
 }
 
 /// The hints that have been shown, and are being.

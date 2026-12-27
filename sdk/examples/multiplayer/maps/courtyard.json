@@ -5158,6 +5158,38 @@
   {
    "type": "prop_physics",
    "pos": [
+    800.0,
+    50.0,
+    560.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Rockets",
+    "id": "8c289834-409f-59cd-8d10-65b824a10b31",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "rockets",
+    "collect_value": 3,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/rockets.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
     -800.0,
     50.0,
     0.0

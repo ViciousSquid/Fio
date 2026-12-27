@@ -517,7 +517,7 @@ a401507c assets/sounds/weaponswitch.mp3
 b37931f2 assets/sprites/alert_investigating.png
 2878592c assets/sprites/alert_lost.png
 4d055fa2 assets/sprites/alert_seen.png
-6e2199af assets/sprites/ammo.png
+5b27af52 assets/sprites/ammo.png
 5d491d0d assets/sprites/bigworldsettings.png
 ccf4c8cf assets/sprites/bluekey.png
 fc560b7f assets/sprites/count/0.png
@@ -1513,6 +1513,7 @@ a7f3a869 assets/sprites/player.png
 0430f092 assets/sprites/redkey.png
 29b797dd assets/sprites/reflection_probe.png
 6163bdfe assets/sprites/rocket.png
+5d117833 assets/sprites/rockets.png
 493ccf68 assets/sprites/shake.png
 ab182d51 assets/sprites/speaker.png
 0d642e2e assets/sprites/topdown/README.md
