@@ -241,6 +241,27 @@ pub struct BloodDecal {
     pub born: f64,
 }
 
+/// Where the last shots went off, for their light (`muzzle_lights` in the
+/// app). Nothing in the simulation goes by it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Flashes {
+    pub count: u64,
+    at: [[f64; 3]; 8],
+}
+
+impl Flashes {
+    pub fn note(&mut self, at: [f64; 3]) {
+        self.at[(self.count % 8) as usize] = at;
+        self.count += 1;
+    }
+
+    /// The last `n`, of the eight there are.
+    pub fn last(&self, n: u64) -> impl Iterator<Item = [f64; 3]> + '_ {
+        let n = n.min(8).min(self.count);
+        (self.count - n..self.count).map(|k| self.at[(k % 8) as usize])
+    }
+}
+
 /// The weapons and ammunition the player carries through a level change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Loadout {
@@ -856,6 +877,11 @@ impl Gunfire {
         }
         let (origin, dir) = aim(&cx.parts.players.body);
         let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
+        if held.is_some() {
+            let ahead = [dir.x, dir.y, dir.z].map(|v| f64::from(v) * 36.0);
+            let at = std::array::from_fn(|k| origin64[k] + ahead[k]);
+            cx.monsters.combat.flashes.note(at);
+        }
         if held.is_none() && self.touches(cx, origin64, dir) {
             weapon = items::bite();
         }

@@ -2379,6 +2379,13 @@ impl MonsterAi {
         let arm = weapon.as_ref().map_or("", |w| w.id);
         // (A flyer with nothing better in reach uses its mouth.)
         let mouth = flying && weapon.is_none();
+        if !mouth {
+            let to = target_eye - monster_eye;
+            let far = (to.x * to.x + to.y * to.y + to.z * to.z).sqrt().max(1.0);
+            let (e, k) = (monster_eye, 36.0 / far);
+            let at = [e.x + to.x * k, e.y + to.y * k, e.z + to.z * k];
+            cx.host.flash(at.map(f64::from));
+        }
         if mouth || flight.is_some() {
             // ---- Flying monsters: bite if very close, else projectile ----
             // (and anybody's rocket)

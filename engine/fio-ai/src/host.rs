@@ -361,6 +361,8 @@ pub trait MonsterHost {
     fn supply_at(&self, _world: &World, _pickup: Handle, _want: Want<'_>) -> Option<[f64; 3]> {
         None
     }
+    /// A monster's gun went off: its muzzle is `at`.
+    fn flash(&mut self, _at: [f64; 3]) {}
     /// The best shot a monster has at `distance` with the weapons it
     /// carries and the ammo it has; `None` with none it can use.
     fn weapon_shot(&self, _stock: &Stock, _distance: f64) -> Option<WeaponShot> {

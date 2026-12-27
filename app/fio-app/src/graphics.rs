@@ -400,6 +400,13 @@ rows! {
         tip: "The shimmer over fires and explosions, and the warp behind whatever flies: a red flyer's has a touch of red.\n\
               Costs a copy of the picture while there is some.",
     }
+    MuzzleLight {
+        label: "Muzzle light",
+        key: "muzzle_light",
+        shaders: &[],
+        tip: "A shot fired in the dark lights what is near for a moment. Example: a gun fight in an unlit tunnel.\n\
+              Where it is light already there is none, and it costs nothing. It casts no shadows.",
+    }
     Clouds {
         label: "Clouds",
         key: "clouds",

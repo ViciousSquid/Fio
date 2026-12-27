@@ -851,6 +851,7 @@ pub struct Scene {
     pub aux_lights: crate::aux_lights::AuxLights,
     /// The light Play's portals give ([`Scene::sync_portal_lights`]).
     pub portal_lights: crate::portal_lights::PortalLights,
+    pub muzzle_lights: crate::muzzle_lights::MuzzleLights,
     /// The portals (their rows) whose picture the last frame drew, as the
     /// renderer says.
     pub portals_in_view: Vec<usize>,
@@ -1122,6 +1123,7 @@ impl Scene {
             standing_version: 0,
             aux_lights: Default::default(),
             portal_lights: Default::default(),
+            muzzle_lights: Default::default(),
             portals_in_view: Vec::new(),
             cookies: Vec::new(),
             sun_lamps: Default::default(),
@@ -2980,6 +2982,42 @@ impl Scene {
         };
         let changed = self.portal_lights.sync(&frame, &mut self.lights);
         self.lights_version += u64::from(changed);
+    }
+
+    /// The light of the shots that just went off, where it is dark
+    /// (`muzzle_lights`), seen from `eye` looking `ahead`.
+    pub fn sync_muzzle_lights(
+        &mut self,
+        world: &World,
+        session: Option<&fio_sim::session::PlaySession>,
+        eye: [f64; 3],
+        ahead: [f64; 3],
+    ) {
+        let on = self.graphics.on(crate::graphics::Knob::MuzzleLight);
+        let Some(s) = session.filter(|_| on) else {
+            self.muzzle_lights.clear();
+            return;
+        };
+        let _stage = fio_prof::tally::within("muzzle lights");
+        let v = |p: [f64; 3]| fio_math::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32);
+        // (Light comes in through a pane, and past what nobody sees.)
+        let glass = |h: fio_world::Handle| {
+            let row = world.brushes.row(h);
+            row.map(|row| &world.brushes.records[row]).is_some_and(|r| {
+                let shader = r.get("shader").and_then(|v| v.as_str());
+                matches!(shader, Some("Glass" | "Glow" | "Fog" | "Water"))
+            })
+        };
+        self.muzzle_lights.sync(&crate::muzzle_lights::Frame {
+            flashes: &s.monsters.combat.flashes,
+            clock: s.render_clock(),
+            eye,
+            ahead,
+            lights: &self.lights,
+            others: &self.aux_lights.rows,
+            sun: self.look.sun.map(|sun| sun.dir),
+            sight: &|a, b| s.grid.sight_past(v(a), v(b), true, glass),
+        });
     }
 
     /// The Effects for a frame at `now` (Play's render clock, or the

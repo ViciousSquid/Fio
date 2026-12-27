@@ -59,6 +59,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **An Angel leaves nothing behind.** When it dies its wings are drawn into its eye, and it goes out like a light.
 - **Things for one kind of match only** in Multiplayer. Example: a fence that stands only when you play for the flags. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#to-make-them-good-in-an-arena-of-your-own)
 - **Flyers bend the air behind them** as they go: waves in the flyer's own colour that begin on its back. It is part of **Heat haze** in Settings > Graphics.
+- **Gunfire lights up the dark.** A shot in a dark place lights what is near for a moment, a player's and a monster's alike. Where it is light already nothing is added. **Muzzle light** in Settings > Graphics, on by default.
 - **A pickup that does what you say.** *Collect as* **Event only** gives nothing by itself: wire its `OnCollected`. It can turn as a coin and count down until it is back. [Entities](https://github.com/ViciousSquid/Fio/wiki/Entities-(Things)#a-pickup-of-your-own)
 - **`firing`, `trail` and `above`**, commands for power-ups of your own. Example: `firing !activator 2`. [Console commands](https://github.com/ViciousSquid/Fio/wiki/Console-commands#firing-trail-and-above)
 - **Flying monsters in any colour.** A flying monster has a **Colour**, and a new one is charcoal. Those in older maps stay red or blue. Example: a purple one that guards the exit.

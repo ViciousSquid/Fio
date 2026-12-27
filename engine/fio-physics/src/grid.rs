@@ -2494,6 +2494,17 @@ impl SpatialGrid {
     /// `has_line_of_sight(start, end, doors)`: no solid box (sight passes
     /// clip brushes) blocks the segment, `start`/`end` as PyGLM vectors.
     pub fn has_line_of_sight(&self, start: Vec3, end: Vec3, doors: bool) -> bool {
+        self.sight_past(start, end, doors, |_| false)
+    }
+
+    /// The same past the brushes that `through` lets it.
+    pub fn sight_past(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        doors: bool,
+        through: impl Fn(Handle) -> bool,
+    ) -> bool {
         let ray = end - start;
         let ray_len = glm_length(ray);
         if (ray_len as f64) < 0.001 {
@@ -2509,7 +2520,10 @@ impl SpatialGrid {
         for coord in &coords {
             if let Some(cell) = self.los.get(coord) {
                 for &row in &cell.statics {
-                    if seen.insert(row) && slab_blocks(&self.aabb[row as usize], o, d, limit) {
+                    if seen.insert(row)
+                        && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                        && !through(self.handles[row as usize])
+                    {
                         return false;
                     }
                 }
@@ -2522,7 +2536,10 @@ impl SpatialGrid {
                     if !doors && self.any_doors && self.kinds[row as usize] & kind::DOOR != 0 {
                         continue;
                     }
-                    if seen.insert(row) && slab_blocks(&self.aabb[row as usize], o, d, limit) {
+                    if seen.insert(row)
+                        && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                        && !through(self.handles[row as usize])
+                    {
                         return false;
                     }
                 }
@@ -2533,7 +2550,10 @@ impl SpatialGrid {
             if !doors && self.kinds[row as usize] & kind::DOOR != 0 {
                 continue;
             }
-            if seen.insert(row) && slab_blocks(&self.aabb[row as usize], o, d, limit) {
+            if seen.insert(row)
+                && slab_blocks(&self.aabb[row as usize], o, d, limit)
+                && !through(self.handles[row as usize])
+            {
                 return false;
             }
         }

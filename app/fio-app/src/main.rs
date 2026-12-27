@@ -1397,6 +1397,9 @@ impl App {
         );
         // The light the portals give.
         (self.scene).sync_portal_lights(self.session.as_ref(), eye);
+        let ahead = self.gfx.as_ref().and_then(|g| g.last_look);
+        let ahead = ahead.unwrap_or_default();
+        (self.scene).sync_muzzle_lights(&self.ed.world, self.session.as_ref(), eye, ahead);
         // The 3D view's finish: the map's HD look, or in Play the sky
         // cycle's moment (two compares unless one of them changed).
         self.scene.sync_look(&self.ed.world, self.session.as_ref());

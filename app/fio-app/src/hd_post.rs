@@ -889,9 +889,10 @@ impl EdgeFilter {
         size: [u32; 2],
     ) -> EdgeTarget {
         let view = texture(device, size, self.format, 1).create_view(&Default::default());
-        // Of the block the shader reads `fxaa` alone, the last row.
+        // Of the block the shader reads `fxaa` alone, the last row but one.
         let mut u = [0.0f32; PU_FLOATS];
-        u[PU_FLOATS - 4..].copy_from_slice(&[1.0 / size[0] as f32, 1.0 / size[1] as f32, 1.0, 0.0]);
+        let row = PU_FLOATS - 8..PU_FLOATS - 4;
+        u[row].copy_from_slice(&[1.0 / size[0] as f32, 1.0 / size[1] as f32, 1.0, 0.0]);
         let ubuf = uniform_buffer(device);
         queue.write_buffer(&ubuf, 0, bytemuck::cast_slice(&u));
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };

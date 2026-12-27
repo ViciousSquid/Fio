@@ -95,6 +95,7 @@ pub mod monster_looks;
 pub mod placed_decals;
 pub mod platform;
 pub mod play;
+pub mod muzzle_lights;
 pub mod portal_lights;
 pub mod portal_views;
 pub mod prefs;

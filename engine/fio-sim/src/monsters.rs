@@ -83,6 +83,8 @@ pub struct Combat {
     /// Who has been hurt this tick, for the blood
     /// ([`crate::combat::Gunfire::bleed_hurt`]).
     pub hurt: Vec<crate::combat::Hurt>,
+    /// Where the last shots went off, the players' and the monsters'.
+    pub flashes: crate::combat::Flashes,
 }
 
 impl Combat {
@@ -95,6 +97,7 @@ impl Combat {
             projectile_owner: None,
             armed: Vec::new(),
             hurt: Vec::new(),
+            flashes: Default::default(),
         }
     }
 }
@@ -165,6 +168,9 @@ impl MonsterHost for Host<'_> {
     }
     fn weapon_shot(&self, stock: &Stock, distance: f64) -> Option<WeaponShot> {
         crate::monster_arms::choose(stock, &self.players.arms.items, distance)
+    }
+    fn flash(&mut self, at: [f64; 3]) {
+        self.combat.flashes.note(at);
     }
     fn monster_through_portal(&mut self, monster: Handle, from: Handle, to: Handle) {
         self.portal_transits.push((monster, from, to));

@@ -1819,7 +1819,7 @@ pub struct Gfx {
     /// fire changes its intensity alone).
     /// (Effects' lights, their lamps, the armed projectiles' lights and
     /// how many) last packed.
-    fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), usize)>,
+    fx_lights_seen: Option<(u64, (u64, u64, u64), (u64, u64, u64), (usize, u64))>,
     /// Whether Advanced's own sun shone then ([`Gfx::own_sun`]).
     own_sun_seen: bool,
     reach_seen: Option<Vec<fio_app::lightgrid::Reach>>,
@@ -3513,7 +3513,8 @@ impl Gfx {
             + scene.sprites.rocket_lights.len()
             + scene.caustics.lights.len()
             + scene.aux_lights.rows.len()
-            + scene.portal_lights.rims.len();
+            + scene.portal_lights.rims.len()
+            + scene.muzzle_lights.rows.len();
         let eyes = [self.last_cam, scene.eye2.unwrap_or(self.last_cam)];
         let look = self.last_look.filter(|_| scene.eye2.is_none());
         let most = self.lights_taken as usize * 128;
@@ -3541,7 +3542,7 @@ impl Gfx {
                 aux.version,
                 scene.caustics.version,
             ),
-            rockets.len(),
+            (rockets.len(), scene.muzzle_lights.version),
         );
         let own_sun = self.own_sun(true);
         let sun_changed = std::mem::replace(&mut self.own_sun_seen, own_sun) != own_sun;
@@ -3553,8 +3554,10 @@ impl Gfx {
             // Light thing is a row of `light_slots`).
             let lamps_moved = sun_changed
                 || self.lights_seen != Some(scene.lights_version)
-                || self.fx_lights_seen.map(|f| (f.1 .0, f.1 .1, f.2 .2, f.3))
-                    != Some((fx_seen.1 .0, fx_seen.1 .1, fx_seen.2 .2, fx_seen.3));
+                || self
+                    .fx_lights_seen
+                    .map(|f| (f.1 .0, f.1 .1, f.2 .2, f.3 .0))
+                    != Some((fx_seen.1 .0, fx_seen.1 .1, fx_seen.2 .2, fx_seen.3 .0));
             self.lights_seen = Some(scene.lights_version);
             self.fx_lights_seen = Some(fx_seen);
             // The entities' lights and the Effects' in slot order (an
@@ -3582,6 +3585,9 @@ impl Gfx {
             sizes.extend(screen_sizes);
             // And the portals' rims (portal_lights.rs).
             rows.extend(&scene.portal_lights.rims);
+            // And the shots' (muzzle_lights.rs).
+            rows.extend(&scene.muzzle_lights.rows);
+            sizes.resize(rows.len(), 0.0);
             sizes.resize(rows.len(), 0.0);
             let packed: Vec<f32> = rows
                 .iter()
