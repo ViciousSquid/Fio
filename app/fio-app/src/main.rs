@@ -1082,6 +1082,9 @@ impl App {
                 s.set_camera_mode(self.ui.camera_mode);
                 s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
             }
+            self.scene
+                .sprites
+                .keep_bodies(self.ui.settings.prefs.corpses_remain);
             self.ui.status = match &self.session {
                 Some(s) => format!("Playing from PlayerStart {:?}", s.start.pos),
                 None => "No PlayerStart: place one (right-click a 2D view) to Play".into(),

@@ -3110,7 +3110,7 @@ impl Scene {
         slots.dedup();
         self.poses_looked = slots.len();
         fio_prof::tally::rows(slots.len());
-        let mut mirrors = false;
+        let (mut mirrors, mut carried) = (false, Vec::new());
         for slot in slots {
             let item = self.brushes.get_mut(slot as usize);
             let Some(it) = item.and_then(Option::as_mut) else {
@@ -3142,6 +3142,11 @@ impl Scene {
             if it.posed_at == Some(rt) {
                 continue;
             }
+            // (What lies on it goes along.)
+            let was = it.posed_at.map_or(home, |r| r.centre);
+            let by: [f64; 3] = std::array::from_fn(|k| rt.centre[k] - was[k]);
+            let at = |c: [f64; 3]| std::array::from_fn(|k| c[k] + was[k] - home[k]);
+            carried.push((at(it.lo), at(it.hi), by));
             let pose = crate::see_through::Pose::new(home, &rt);
             // Its shadow goes with it (a new caster: the shadow pass places
             // it again).
@@ -3156,6 +3161,7 @@ impl Scene {
             self.posed.insert(slot);
             wrote = true;
         }
+        self.sprites.carry(&carried);
         if wrote {
             // (No mirror among them: those there are stand.)
             if !mirrors && self.mirrors.seen == Some(self.generation) {

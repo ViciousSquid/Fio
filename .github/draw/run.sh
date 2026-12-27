@@ -11,6 +11,6 @@ bin=$(grep Executable "$out/build.txt" | sed 's/.*(\(.*\))/\1/'); case $bin in /
 cp "$bin" "$RUNNER_TEMP/fio-tests"
 root=$PWD
 (cd app/fio-app; export CARGO_MANIFEST_DIR=$PWD FILM_OUT="$out"
-# DM_Retro at noon, in the morning, in the evening; and once more, the other way round.
+# DM_Retro at noon, in the morning, in the evening; and once more, the other way round. With 0, 100 and 500 bodies about.
 for r in 2 15 18 18 15 2; do PERF_ROLL=$r PERF_NAME=DM_Retro "$RUNNER_TEMP/fio-tests" --exact multiplayer_tests::map_perf --ignored --nocapture 2>&1 | tee -a "$out/perf_all.txt" | grep -aE "PERF|MUZZLE|BODIES|panick"; done)
 rm -f "$RUNNER_TEMP"/fio-now "$RUNNER_TEMP"/fio-tests; ls -la "$out"

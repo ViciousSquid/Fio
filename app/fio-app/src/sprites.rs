@@ -671,6 +671,8 @@ struct Living {
 /// How many bodies lie about of those who have come back to life: one more,
 /// and the oldest goes.
 pub const BODIES: usize = 500;
+/// How far a body may lie above or in what carries it.
+const CARRIES: f64 = 24.0;
 
 /// Somebody who has died and sinks into their remains (`melting`).
 struct Sinking {
@@ -763,6 +765,8 @@ pub struct Sprites {
     lying: std::collections::BTreeMap<u32, SpriteInstance>,
     /// The bodies left behind, the oldest first: at most [`BODIES`].
     remains: std::collections::VecDeque<SpriteInstance>,
+    /// None are left behind (Settings > Corpses remain, off).
+    no_bodies: bool,
     imploding: Vec<Imploding>,
     beat: u64,
     pictures_version: u64,
@@ -1690,10 +1694,42 @@ impl Sprites {
 
     /// `body` lies there from now on.
     pub fn leave(&mut self, body: SpriteInstance) {
+        if self.no_bodies {
+            return;
+        }
         if self.remains.len() >= BODIES {
             self.remains.pop_front();
         }
         self.remains.push_back(body);
+    }
+
+    /// Brushes have moved, from between these corners by so much: the bodies
+    /// that lay on them have too.
+    pub fn carry(&mut self, moved: &[([f64; 3], [f64; 3], [f64; 3])]) {
+        if moved.is_empty() {
+            return;
+        }
+        for body in &mut self.remains {
+            let [x, y, z] = body.pos.map(f64::from);
+            let feet = y - f64::from(body.size[1]) / 2.0;
+            let under = moved.iter().find(|(lo, hi, _)| {
+                (lo[0]..=hi[0]).contains(&x)
+                    && (lo[2]..=hi[2]).contains(&z)
+                    && (feet - hi[1]).abs() <= CARRIES
+            });
+            if let Some((_, _, by)) = under {
+                body.pos = std::array::from_fn(|k| body.pos[k] + by[k] as f32);
+            }
+        }
+    }
+
+    /// Whether whoever comes back to life leaves a body. Those that lie about
+    /// go too when it is switched off.
+    pub fn keep_bodies(&mut self, on: bool) {
+        self.no_bodies = !on;
+        if !on {
+            self.remains.clear();
+        }
     }
 
     /// No bodies lie about any more: another game, or an earlier one.
@@ -2764,6 +2800,21 @@ mod tests {
         assert_eq!(s.remains.len(), BODIES);
         assert_eq!((s.remains[0].pos[0], s.lying.len()), (1.0, 1));
         assert_eq!(s.remains[BODIES - 1].pos[0], BODIES as f32);
+        // A lift under the first takes it up, and leaves the others.
+        let low = f64::from(s.remains[0].pos[1] - s.remains[0].size[1] / 2.0);
+        let was = [s.remains[0].pos[1], s.remains[5].pos[1]];
+        let lift = ([0.0, low - 16.0, -9.0], [1.5, low, 9.0], [0.0, 64.0, 0.0]);
+        s.carry(&[lift, lift]);
+        let now = [s.remains[0].pos[1], s.remains[5].pos[1]];
+        assert_eq!(now, [was[0] + 64.0, was[1]]);
+        // Switched off, they go and none are left; on again, they are.
+        let one = s.remains[0];
+        s.keep_bodies(false);
+        s.leave(one);
+        assert_eq!(s.remains.len(), 0);
+        s.keep_bodies(true);
+        s.leave(one);
+        assert_eq!(s.remains.len(), 1);
         s.forget_bodies();
         assert_eq!(s.remains.len() + s.lying.len(), 0);
     }

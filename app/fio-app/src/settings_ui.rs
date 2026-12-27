@@ -157,16 +157,18 @@ impl Bound<'_> {
         sid(("settings", section.to_string(), key.to_string()))
     }
 
-    fn check(&mut self, r: Rect, section: &str, key: &str) {
+    fn check(&mut self, r: Rect, section: &str, key: &str) -> egui::Response {
         let f = field(section, key);
         let Field::Check { label, .. } = *f else {
             unreachable!()
         };
         let mut on = self.form.checked(f);
         let id = self.id(section, key);
-        if qt::check(self.ui, r, id, &mut on, label).clicked() {
+        let seen = qt::check(self.ui, r, id, &mut on, label);
+        if seen.clicked() {
             self.form.set_checked(f, on);
         }
+        seen
     }
 
     fn spin(&mut self, r: Rect, section: &str, key: &str, step: i64) {
@@ -759,7 +761,7 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
         ui,
         form: &mut win.form,
     };
-    let g = rows.row(group_h(COMBO_H + 6.0 + CHECK_H));
+    let g = rows.row(group_h(COMBO_H + (6.0 + CHECK_H) * 2.0));
     group_frame(b.ui, g, "Gameplay", qt::p().border);
     let mut r = Rows::new(inner(g), 6.0);
     let (pl, gl) = (b.text_w("Physics:"), b.text_w("Gore:"));
@@ -778,10 +780,18 @@ fn play_modes_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin) {
     qt::label(b.ui, c[0], "Physics:", qt::p().text);
     b.combo(c[1], "Settings", "physics_mode");
     qt::label(b.ui, c[3], "Gore:", qt::p().text);
+    let gore = b.form.get("Settings", "gore").to_string();
     b.combo(c[4], "Settings", "gore");
+    b.form.gore_chosen(&gore);
     let [a, c2] = halves(r.row(CHECK_H));
     b.check(a, "Display", "show_hud");
     b.check(c2, "Settings", "restore_world_on_stop");
+    b.check(r.row(CHECK_H), "Settings", "corpses_remain")
+        .on_hover_text(
+            "Whoever comes back to life in a match leaves their body where it fell. \
+             500 stay at most, then the oldest goes. Example: after ten minutes \
+             you see where the fighting was. Choosing Verhoeven switches it on.",
+        );
 
     let desc = st::save_mode_desc(b.form.get("Settings", "save_mode"));
     let g = rows.row(group_h(COMBO_H + 6.0 + 20.0));

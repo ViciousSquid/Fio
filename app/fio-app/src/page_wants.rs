@@ -33,6 +33,9 @@ impl App {
     /// nothing (`Settings::prefs`).
     pub(crate) fn apply_prefs(&mut self) {
         self.sim_home();
+        self.scene
+            .sprites
+            .keep_bodies(self.ui.settings.prefs.corpses_remain);
         if let Some(s) = self.session.as_mut() {
             s.gunfire.set_gore_level(self.ui.settings.prefs.gore);
         }

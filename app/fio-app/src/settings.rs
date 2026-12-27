@@ -888,6 +888,8 @@ pub const SETTINGS_TABS: &[Tab] = &[
                         "restore_world_on_stop",
                         true,
                     ),
+                    // Rust only.
+                    check("Corpses remain", "Settings", "corpses_remain", true),
                 ],
             ),
             g(
@@ -1342,6 +1344,15 @@ impl Form {
                 parse_bool(self.get(section, key)).unwrap_or(false)
             }
             _ => false,
+        }
+    }
+
+    /// The gore level was `was` and has been chosen anew: Verhoeven has the
+    /// corpses remain. (They can be switched off again.)
+    pub fn gore_chosen(&mut self, was: &str) {
+        let now = self.get("Settings", "gore");
+        if now == "3" && now != was {
+            self.set("Settings", "corpses_remain", py_bool(true).into());
         }
     }
 
@@ -1964,5 +1975,21 @@ mod tests {
         assert_eq!(recent_files(&t).len(), RECENT_MAX);
         assert_eq!(recent_files(&t)[0], "/m/6.json");
         assert!(recent_files("[History]\nrecent_files = oops\n").is_empty());
+    }
+
+    #[test]
+    fn verhoeven_has_the_corpses_remain() {
+        let mut f = Form::load("[Settings]\ngore = 1\ncorpses_remain = False\n");
+        let corpses = |f: &Form| f.get("Settings", "corpses_remain") == "True";
+        f.set("Settings", "gore", "2".into());
+        f.gore_chosen("1");
+        assert!(!corpses(&f));
+        f.set("Settings", "gore", "3".into());
+        f.gore_chosen("2");
+        assert!(corpses(&f));
+        // Switched off again it stays off.
+        f.set("Settings", "corpses_remain", "False".into());
+        f.gore_chosen("3");
+        assert!(!corpses(&f));
     }
 }

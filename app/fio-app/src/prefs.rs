@@ -137,6 +137,9 @@ pub struct Prefs {
     /// The screen's own scale is followed.
     pub high_dpi: bool,
     pub gore: usize,
+    /// Whoever comes back to life leaves their body behind
+    /// (`Sprites::BODIES` at most).
+    pub corpses_remain: bool,
     pub physics: bool,
     /// Leaving Play puts the world back as authored; off, what Play changed
     /// stays. (Python's fallback is off; this editor has always restored.)
@@ -185,6 +188,7 @@ impl Prefs {
             ui_scale: get_ini(text, "Display", "ui_scale").and_then(|v| parse_ui_scale(&v)),
             high_dpi: flag(text, "Display", "high_dpi_scaling", true),
             gore: gore_level(text),
+            corpses_remain: flag(text, "Settings", "corpses_remain", true),
             physics: physics_on(text),
             restore_world: flag(text, "Settings", "restore_world_on_stop", true),
             run_game_code: flag(text, "Settings", "run_game_code", true),
