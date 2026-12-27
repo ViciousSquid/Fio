@@ -516,6 +516,7 @@ fn many(seeds: impl Iterator<Item = i64>) {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "takes an hour in a debug build: CI runs it in release")]
 fn twenty_made_maps() {
     // (And two that were hard: a way out over a roof, and a slit that shows a
     // strip of a wall.)
@@ -534,6 +535,7 @@ fn five_hundred_made_maps() {
 /// The same map moved, and with its brushes in another order: the same faces.
 /// Turned or mirrored: the same but for one in twenty.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "takes an hour in a debug build: CI runs it in release")]
 fn the_same_map_lying_another_way_gives_the_same_faces() {
     // How it lies: where x and z come from, their signs, and how far moved.
     let ways: [(bool, V, V); 6] = [
@@ -602,6 +604,7 @@ fn the_same_map_lying_another_way_gives_the_same_faces() {
 /// A second run finds nothing more, undo gives the same file again, and any
 /// number of cores comes to the same.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "takes an hour in a debug build: CI runs it in release")]
 fn it_can_be_run_again_undone_and_on_any_number_of_cores() {
     for seed in [2, 5, 11] {
         let map = made(seed);

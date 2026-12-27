@@ -138,6 +138,33 @@ jobs:
           done <<< "$(git diff --name-status --find-renames -l 9999 --diff-filter=AMR "$base" "$GITHUB_SHA" -- '*.rs')"
           exit $failed
 
+  # Works through whole maps look by look: too much for a debug build.
+  autocaulk:
+    name: Autocaulk on made maps (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            engine
+            editor
+            app
+            tests
+            sdk
+            maps
+            assets
+          sparse-checkout-cone-mode: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - run: cargo test --release -p fio-editor --test autocaulk_made_maps
+
   portable:
     name: Same simulation on ${{ matrix.os }}
     strategy:
