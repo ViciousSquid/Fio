@@ -2160,10 +2160,20 @@ impl Sprites {
         let players = s.players.iter().enumerate();
         let players =
             players.map(|(n, p)| (&*p.above, if p.vitals.dead { None } else { place(n) }));
-        for (above, there) in monsters.chain(players) {
-            let (false, Some((at, tall))) = (above.is_empty(), there) else {
+        for (worn, there) in monsters.chain(players) {
+            let (false, Some((at, tall))) = (worn.is_empty(), there) else {
                 continue;
             };
+            let (above, body) = over_and_on(worn);
+            if let Some(t) = Some(body).filter(|b| !b.is_empty()).and_then(&mut tex) {
+                play.push(SpriteInstance {
+                    offset: [0.0, tall as f32 * 0.1],
+                    ..SpriteInstance::billboard(at.map(|v| v as f32), ON_BODY_SIZE, t)
+                });
+            }
+            if above.is_empty() {
+                continue;
+            }
             // (Of one that counts down the next is loaded before it is due.)
             if let Some(next) = counts_down(above) {
                 tex(&next);
@@ -2179,9 +2189,9 @@ impl Sprites {
         for (who, lines) in s.hurt_numbers.shown() {
             use fio_sim::hurt_numbers::Whose;
             let there = match who {
-                Whose::Player(n) => place(n).map(|(at, tall)| (at, tall, !s.players[n].above.is_empty())),
+                Whose::Player(n) => place(n).map(|(at, tall)| (at, tall, !over_and_on(&s.players[n].above).0.is_empty())),
                 Whose::Monster(h) => table.row(h).filter(|r| table.visible(*r)).map(|r| {
-                    let wears = table.worn().any(|(row, _, above)| row == r && !above.is_empty());
+                    let wears = table.worn().any(|(row, _, worn)| row == r && !over_and_on(worn).0.is_empty());
                     (table.pos(r), f64::from(table.sprite_size(r)[1]), wears)
                 }),
             };
@@ -2555,6 +2565,8 @@ impl Sinking {
 /// those over a player's head (owner).
 const AWAY_ALPHA: f32 = 0.8;
 
+/// A picture on somebody's body: the flag they carry.
+const ON_BODY_SIZE: [f32; 2] = [84.0, 84.0];
 /// How large the picture above somebody's head is.
 const ABOVE_SIZE: [f32; 2] = [44.0, 44.0];
 
@@ -2603,6 +2615,13 @@ fn count_of(left: f64, high: f32) -> Vec<(usize, [f32; 2], f32)> {
         (usize::from(d - b'0'), [48.0 * unit, 80.0 * unit], across)
     };
     digits.bytes().enumerate().map(each).collect()
+}
+
+/// What `above` gave somebody: the picture over their head and, after a bar,
+/// the one on their body.
+fn over_and_on(worn: &str) -> (&str, &str) {
+    let (above, body) = worn.split_once('|').unwrap_or((worn, ""));
+    (above.trim(), body.trim())
 }
 
 /// The picture after `path` in a row that counts down: `.../9.png` after

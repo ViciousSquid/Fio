@@ -59,14 +59,6 @@ impl Mode {
             on_foot => on_foot,
         }
     }
-
-    /// The same in the air: with teams there is only one.
-    pub fn in_the_air(self) -> Mode {
-        match self.on_foot() {
-            Mode::Flags => Mode::FlyingFlags,
-            _ => Mode::Flying,
-        }
-    }
 }
 choice!(
     /// Whom it is played with.

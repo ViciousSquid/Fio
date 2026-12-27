@@ -976,6 +976,14 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     assert_eq!(blue(&a), ([900.0, 50.0, 0.0], true));
     go(&mut a, "!player", BLUE);
     assert!(!blue(&a).1, "it is carried");
+    // Whoever carries it wears it, and keeps their own colours.
+    let worn = |a: &App| a.session.as_ref().unwrap().players[0].above.clone();
+    assert!(
+        worn(&a).ends_with("| assets/sprites/multiplayer/blue_flag.png"),
+        "{}",
+        worn(&a)
+    );
+    assert_eq!(character(&a, "character"), "Marine, Helmet, #d73c32");
     assert_eq!(
         on_screen(&mut a, "Status", "status").as_deref(),
         Some("Red flag: home      Blue flag: with You")
@@ -991,6 +999,7 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
         seen && at[0].abs() < 40.0 && (at[2] - 800.0).abs() < 40.0 && (at[1] - 50.0).abs() < 4.0,
         "{at:?}"
     );
+    assert_eq!(worn(&a), "");
     assert_eq!(row(&mut a, "You").frags, -1);
     run(&mut a, 4 * SECOND);
     assert_eq!(blue(&a).0[2], at[2], "not yet");

@@ -792,15 +792,17 @@ impl App {
         }
     }
 
-    /// `above <who> [picture]`: shown over their heads; none takes it away.
+    /// `above <who> [picture] [| picture]`: shown over their heads and, after
+    /// the bar, on their bodies; none takes it away.
     pub(crate) fn cmd_above(&mut self, a: &str) {
         let a = a.trim();
-        let (who, picture) = match a.find("assets/") {
+        let begins = [a.find("assets/"), a.find('|')];
+        let (who, picture) = match begins.into_iter().flatten().min() {
             Some(at) => (a[..at].trim_end(), a[at..].trim()),
             None => (a, ""),
         };
         if who.is_empty() {
-            return self.log("Error", "Usage: above <!player or monster> [picture]   (example: above !player assets/sprites/health.png; without a picture: nothing)");
+            return self.log("Error", "Usage: above <!player or monster> [picture]   (example: above !player assets/sprites/health.png; after a |: on the body; without a picture: nothing)");
         }
         let value = Value::Str(picture.into());
         if self.give_each("above", who, fio_ai::props::ABOVE, value, |p| {

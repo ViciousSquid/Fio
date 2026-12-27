@@ -74,6 +74,11 @@ const STROLLS: f64 = 0.65;
 const STROLL_ONCE_IN: f64 = 12.0;
 /// Its picture, which the HUD shows as it does a key, and its numbers.
 const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
+/// The red flag and the blue one, as whoever carries it wears it.
+const FLAGS: [&str; 2] = [
+    "assets/sprites/multiplayer/red_flag.png",
+    "assets/sprites/multiplayer/blue_flag.png",
+];
 const NUMBERS: &str = "assets/sprites/multiplayer/count";
 /// A bot is off to where Haste comes back so many ticks before it does.
 const EARLY: u32 = 240;
@@ -200,7 +205,6 @@ const TILES_AT: usize = 262;
 
 /// The teams' colours, and of who has a flag, as a character has them.
 const SUITS: [&str; 2] = ["#d73c32", "#3c73e1"];
-const GOLD_SUIT: &str = "#ffc828";
 pub const TEAMS: [(&str, &str); 2] = [("Red", "[215, 60, 50]"), ("Blue", "[60, 115, 225]")];
 /// From how high up who flies looks round a place, or twice that.
 const ALOFT: f64 = 75.0;
@@ -214,8 +218,6 @@ const SUPPLY_UP: f64 = 50.0;
 const FLAG_UP: f64 = 50.0;
 /// A dead player who does not click is back after so many ticks.
 const PLAYER_WAITS: u32 = 30 * TICKS as u32;
-/// Whoever has a flag is this colour.
-const GOLD: &str = "[255, 200, 40]";
 /// Fio's word for the players' own side; the other team is just another.
 const OURS: &str = "player";
 const THEIRS: &str = "1";
@@ -843,12 +845,27 @@ impl Multiplayer {
         self.fighters[i].haste = HASTE * TICKS as u32;
         let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
         fio.command(&format!("trail {id} on"));
-        fio.command(&format!("above {id} {NUMBERS}/{HASTE}.png"));
         if !bot {
             fio.command(&format!("give {id} key {HASTE_ICON}"));
         }
+        self.wear(fio, i);
         self.pace(fio, i);
         self.show_status(fio);
+    }
+
+    /// What fighter `i` is seen with: over the head how long Haste lasts, and
+    /// on the body the flag they carry.
+    fn wear(&self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        let over = match f.haste.div_ceil(TICKS as u32) {
+            0 => String::new(),
+            left => format!("{NUMBERS}/{left}.png"),
+        };
+        let on = match self.flags.iter().position(|flag| flag.at == At::With(i)) {
+            Some(flag) => format!("| {}", FLAGS[flag]),
+            None => String::new(),
+        };
+        fio.command(&format!("above {} {over} {on}", f.id));
     }
 
     /// It is over for fighter `i`: all as it was.
@@ -858,7 +875,7 @@ impl Multiplayer {
         }
         let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
         fio.command(&format!("trail {id} off"));
-        fio.command(&format!("above {id}"));
+        self.wear(fio, i);
         if !bot {
             fio.command(&format!("take {id} key {HASTE_ICON}"));
         }
@@ -877,8 +894,7 @@ impl Multiplayer {
                     if f.haste % TICKS as u32 != 0 {
                         continue;
                     }
-                    let left = f.haste / TICKS as u32;
-                    fio.command(&format!("above {} {NUMBERS}/{left}.png", f.id));
+                    self.wear(fio, i);
                 }
             }
             self.show_status(fio);
@@ -898,7 +914,6 @@ impl Multiplayer {
         place: usize,
         look: usize,
         team: Option<usize>,
-        gold: bool,
     ) -> String {
         let all = CASTS[of.cast()];
         let look = look.min(all.len() - 1);
@@ -912,16 +927,16 @@ impl Multiplayer {
             };
         };
         match one {
-            ("Flyer", _) if gold => format!("{} flyer, {GOLD_SUIT}", TEAMS[team].0),
             ("Flyer", _) => format!("{} flyer", TEAMS[team].0),
-            (_, suit) => format!("{suit}, {}", if gold { GOLD_SUIT } else { SUITS[team] }),
+            (_, suit) => format!("{suit}, {}", SUITS[team]),
         }
     }
 
-    /// The colour of `i`: gold with a flag, else its team's, else its own.
+    /// How `i` is seen: in the team's colour, else in its own, and with the
+    /// flag it carries.
     fn dress(&self, fio: &Fio, i: usize) {
         let f = &self.fighters[i];
-        let carries = self.flags.iter().any(|flag| flag.at == At::With(i));
+        self.wear(fio, i);
         if !f.bot {
             let team = self.settings.teams().then_some(f.team);
             let place = f.place();
@@ -931,7 +946,7 @@ impl Multiplayer {
                 n => format!("character_{}", n + 1),
             };
             let who = match (
-                Self::character(&self.settings, place, look, team, carries),
+                Self::character(&self.settings, place, look, team),
                 place,
             ) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),
@@ -941,11 +956,10 @@ impl Multiplayer {
                 fio.set_property(self.start, &key, &who);
             }
         } else {
-            let tint = match (carries, self.settings.teams()) {
-                (true, _) => GOLD,
-                (_, true) if f.flies => SKINS[f.team],
-                (_, true) => TEAMS[f.team].1,
-                _ => &f.tint,
+            let tint = match self.settings.teams() {
+                true if f.flies => SKINS[f.team],
+                true => TEAMS[f.team].1,
+                false => &f.tint,
             };
             fio.set_property(f.who, "tint", tint);
         }
@@ -1097,7 +1111,7 @@ impl Multiplayer {
             let (place, id) = (f.place(), &f.id);
             fio.command(&format!("take {id} all"));
             let look = self.settings.look(place);
-            let who = Self::character(&self.settings, place, look, None, false);
+            let who = Self::character(&self.settings, place, look, None);
             let flies = ["flyer", "angel"]
                 .iter()
                 .any(|f| who.to_lowercase().starts_with(f));
@@ -1241,6 +1255,7 @@ impl Multiplayer {
         let at = lower(floor.map_or(f.floor(), |hit| hit.at), -FLAG_UP);
         let wait = ticks(self.settings.flag_return);
         if let Some(flag) = flags::drop(&mut self.flags, i, at, wait) {
+            self.wear(fio, i);
             self.put_flag(fio, flag);
             let line = format!(
                 "{} dropped the {} flag",
@@ -1612,7 +1627,7 @@ impl Multiplayer {
                 continue;
             }
             let who = match (
-                Self::character(chosen, self.whose, tile, team, false),
+                Self::character(chosen, self.whose, tile, team),
                 self.whose,
             ) {
                 (who, n) if who == "Player" && n > 0 => format!("Player {}", n + 1),

@@ -186,7 +186,7 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `speed` | | `<world\|sky\|who> <times>` | See [speed](#speed). |
 | `firing` | | `<who> <times>` | See [firing](#firing-trail-and-above). |
 | `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
-| `above` | | `<who> [picture]` | See [above](#firing-trail-and-above). |
+| `above` | | `<who> [picture] [\| picture]` | See [above](#firing-trail-and-above). |
 | `alert_marks` | | `on` or `off` | In Play: whether ! and ? show over the heads of Monsters. Example: `alert_marks off`. |
 | `damage_numbers` | | `on` or `off` | In Play: shows over whoever is hit what it cost them, the newest on top. Example: `damage_numbers on`. |
 | `deathcam` | | `<killer> [\| what is said]`, or `off` | In Play: the camera follows this Monster and the mouse turns it, as for a player it has killed. Example: `deathcam Gooch \| Killed by Gooch with Pistol`. |

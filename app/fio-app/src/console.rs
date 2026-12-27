@@ -956,7 +956,7 @@ pub const HELP_SECTIONS: &[HelpSection] = &[
         (&["speed"], "<world, sky, !player or monster> <times> - Play: how fast it goes, 1 as usual: all of the world, day and night alone, or one of them"),
         (&["firing"], "<!player or monster> <times> - Play: how fast it shoots, 1 as usual"),
         (&["trail"], "<!player or monster> [on|off] - Play: it leaves the trail behind it that flyers do"),
-        (&["above"], "<!player or monster> [picture] - Play: a picture of assets/ over its head; without one, nothing"),
+        (&["above"], "<!player or monster> [picture] [| picture] - Play: a picture of assets/ over its head and, after the bar, one on its body; without one, nothing"),
         (&["spectate"], "<who> ... [| more] - Play: left click sees through the eyes of these, right click from behind them, Space flies free; off: no more   (example: spectate Rook Fern | V: join)"),
         (&["always_run"], "[on|off] - Play: players run, and walk with Shift held"),
         (&["damage_numbers"], "[on|off] - Play: what a hit took is seen over the head of whoever it hit, as -14"),
