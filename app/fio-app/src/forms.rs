@@ -1304,7 +1304,7 @@ pub const TRIGGER: &[Field] = &[
         label: "Action",
         items: ACTIONS,
         default: "target",
-        tip: "target — fire I/O outputs\nhurt — damage player\nteleport — move player to PathNode",
+        tip: "target — fire I/O outputs\nhurt — damage who comes in and stays in: the player, and Monsters too when ticked\nin Detection Filters (e.g. spikes on a ceiling that hurt flying monsters)\nteleport — move player to PathNode",
     },
     Field::Choice {
         key: "trigger_save",

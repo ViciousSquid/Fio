@@ -201,6 +201,8 @@ pub struct GameState {
     /// Things a trigger teleported, for the physics world
     /// (`physics_world.sync_entity_position(activator, wake=True)`).
     pub bodies_moved: Vec<Handle>,
+    /// The monsters `hurt` triggers struck this tick, and how hard.
+    pub monsters_struck: Vec<(Handle, i64)>,
     /// The reverse I/O index a LogicGate counts its expected inputs from
     /// `world_runtime.monster_spawn_health`: each monster's authored health
     /// at Play start, by UUID, for a `Respawn` without a parameter.
@@ -1573,6 +1575,11 @@ impl<'a> TriggerHost for Host<'a> {
         self.players
             .pending_damage
             .push((damage, Blow::new("trigger", By::Nobody)));
+    }
+    fn apply_monster_damage(&mut self, monster: EntityRef, damage: i64) {
+        if let Some(h) = self.index.thing_handle(monster) {
+            self.state.monsters_struck.push((h, damage));
+        }
     }
     fn show_use_prompt(&mut self, prompt: &str, is_default: bool) {
         if is_default {

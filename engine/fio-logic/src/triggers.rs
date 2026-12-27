@@ -366,6 +366,8 @@ pub trait TriggerHost: IoHost {
         false
     }
     fn apply_player_damage(&mut self, _damage: i64) {}
+    /// A `hurt` trigger's damage to a monster in it.
+    fn apply_monster_damage(&mut self, _monster: EntityRef, _damage: i64) {}
     fn begin_dolly(&mut self, _key: &TriggerKey, _trigger: EntityRef) {}
     fn end_dolly(&mut self, _key: &TriggerKey) {}
     fn reset_dolly(&mut self) {}
@@ -394,6 +396,8 @@ pub struct TriggerRuntime {
     wrong_way: BTreeSet<(TriggerKey, u32)>,
     /// `hurt_trigger_timers`, each of a player in it.
     pub hurt_timers: Vec<((TriggerKey, u32), f64)>,
+    /// The same of a monster in it.
+    monster_timers: Vec<((TriggerKey, EntityRef), f64)>,
     /// Who is in which trigger, by its place in `Table::slots`.
     contacts: Vec<(u32, Vec<Contact>)>,
     /// `player_in_triggers`: those any player is in.
@@ -534,6 +538,15 @@ impl TriggerRuntime {
             FIRST_PLAYER => k.to_json(),
             id => Value::Array(vec![k.to_json(), Value::Int(id.into())]),
         });
+        let monsters = self.monster_timers.iter().filter_map(|((k, e), v)| {
+            let who = Some(id(*e)).filter(|id| !id.is_empty())?;
+            Some(Value::Array(vec![
+                k.to_json(),
+                Value::Float(*v),
+                Value::Str(who),
+            ]))
+        });
+        let monsters: Vec<Value> = monsters.collect();
         let used = self.table.seen().into_iter().map(|(k, g)| {
             let age = self.generation(k.1) - g;
             (k, age as f64)
@@ -545,6 +558,7 @@ impl TriggerRuntime {
             ("once_open", keys(&self.once_open)),
             ("wrong_way", Value::Array(wrong_way.collect())),
             ("hurt", theirs(&self.hurt_timers)),
+            ("hurt_monsters", Value::Array(monsters)),
             ("poll", Value::Float(self.poll_elapsed)),
             ("polls", pairs(&self.table.polls())),
             ("used", theirs(&used)),
@@ -609,6 +623,12 @@ impl TriggerRuntime {
         };
         self.wrong_way = list("wrong_way").iter().filter_map(wrong).collect();
         self.hurt_timers = theirs("hurt");
+        let monster = |v: &Value| {
+            let row = v.as_array()?;
+            let who = find(row.get(2)?.as_str()?)?.entity?;
+            Some(((key(row.first()?)?, who), time(row.get(1)?)?))
+        };
+        self.monster_timers = list("hurt_monsters").iter().filter_map(monster).collect();
         self.poll_elapsed = saved
             .get("poll")
             .and_then(time)
@@ -992,6 +1012,7 @@ impl IoManager {
             self.on_trigger_enter(host, entry.brush, &key, Contact::player(player.id));
         }
 
+        self.hurt_monsters(host, due);
         // Persistent hurt triggers, for the triggers sampled now.
         if self.triggers.player_in_triggers.is_empty() {
             return;
@@ -1028,6 +1049,33 @@ impl IoManager {
                 }
                 host.act_as_player(0);
             }
+        }
+    }
+
+    /// The monsters that stay in a `hurt` trigger sampled now are hurt again,
+    /// as a player is.
+    fn hurt_monsters<H: TriggerHost>(&mut self, host: &mut H, due: &[u32]) {
+        if self.triggers.monster_timers.is_empty() {
+            return;
+        }
+        let mut struck = Vec::new();
+        let table = &self.triggers.table;
+        for ((key, who), left) in &mut self.triggers.monster_timers {
+            let slot = table.slot_of(key);
+            let Some(slot) = slot.filter(|s| table.is_among(*s, due).is_some()) else {
+                continue;
+            };
+            let brush = table.slots[slot as usize].brush;
+            let rule = brush.and_then(|b| table.rule_of(b)).filter(|r| r.hurts);
+            let Some(rule) = rule else { continue };
+            *left -= rule.interval;
+            if *left <= 0.0 {
+                *left = HURT_INTERVAL;
+                struck.push((*who, rule.damage));
+            }
+        }
+        for (who, damage) in struck {
+            host.apply_monster_damage(who, damage);
         }
     }
 
@@ -1139,6 +1187,10 @@ impl IoManager {
             }
             let timers = &mut self.triggers.hurt_timers;
             timers.retain(|((k, id), _)| *k != key || !exited(&Contact::player(*id)));
+            let monsters = &mut self.triggers.monster_timers;
+            monsters.retain(|((k, e), _)| {
+                *k != key || !exited(&Contact::thing(ActorCategory::Monsters, *e))
+            });
         }
         self.triggers.contacts = new;
         if moved {
@@ -1236,6 +1288,17 @@ impl IoManager {
                         set_kv(
                             &mut self.triggers.hurt_timers,
                             &(key.clone(), c.player),
+                            HURT_INTERVAL,
+                        );
+                    }
+                }
+                if let (ActorCategory::Monsters, Some(who)) = (c.category, c.entity) {
+                    let damage = host.props(brush).map(trigger_damage).unwrap_or(10);
+                    host.apply_monster_damage(who, damage);
+                    if !once {
+                        set_kv(
+                            &mut self.triggers.monster_timers,
+                            &(key.clone(), who),
                             HURT_INTERVAL,
                         );
                     }

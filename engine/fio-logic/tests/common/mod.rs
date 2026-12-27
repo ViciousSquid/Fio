@@ -58,6 +58,8 @@ pub struct MockHost {
     pub damage: Vec<i64>,
     /// Whom each of `damage` was done to.
     pub hurt: Vec<u32>,
+    /// The monsters `hurt` triggers struck, and how hard.
+    pub struck: Vec<(EntityRef, i64)>,
     pub prompts: Vec<(String, bool)>,
     pub monster_spawn_health: Vec<(String, i64)>,
     pub player_inside: Option<bool>,
@@ -495,6 +497,9 @@ impl TriggerHost for MockHost {
     fn apply_player_damage(&mut self, damage: i64) {
         self.damage.push(damage);
         self.hurt.push(self.player().map_or(0, |p| p.id));
+    }
+    fn apply_monster_damage(&mut self, monster: EntityRef, damage: i64) {
+        self.struck.push((monster, damage));
     }
     fn trigger_event(&mut self, event: TriggerEvent) {
         match event {

@@ -149,7 +149,7 @@ Behaviour:
 * On activation, by `trigger_action`:
   * `target` — fires `OnStartTouch`, then `OnTrigger`, with the activator as chain activator.
   * `teleport` — moves the activator to `target_node` (the player's velocity is zeroed), then fires `OnTeleport`. `OnTrigger` is **not** fired.
-  * `hurt` — damages the player by `hurt_amount` on entry and again while the player stays inside: once per poll at the default 1.0 s interval, every 0.5 s at 0.5 s or 0.25 s. No output is fired; Props and Monsters are unaffected. Damage goes through armour first and is ignored in god mode.
+  * `hurt` — damages who comes in by `hurt_amount`, and again while they stay inside: once per poll at the default 1.0 s interval, every 0.5 s at 0.5 s or 0.25 s. It hurts who is ticked in **Detection Filters**: Player, Monsters or both (*new in 4.0*; before, only the player was hurt). Example: spikes on a cave roof, one trigger around a group of them, Player and Monsters ticked: whoever flies into them is hurt. No output is fired and Props are unaffected. A player's armour takes its share first, and god mode ignores it.
 * Then the `trigger_save` command runs, and a `Once` trigger is spent.
 * **Dolly Zoom.** A trigger can also run the Dolly Zoom (the camera moves while its field of view changes, so the background seems to stretch): tick **Dolly Zoom** (`dolly_zoom`) on the Trigger tab and set `dolly_direction`, `dolly_strength`, `dolly_max_fov`, `dolly_ease_in` and `dolly_return_time`. The 2D views show which way it runs.
 

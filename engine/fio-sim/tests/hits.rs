@@ -178,6 +178,30 @@ fn a_shot_is_asked_about_once_a_pellet_and_its_killer_told() {
     assert!(hits.windows(2).all(|p| p[1].health == p[0].health - p[0].damage), "one after the other");
 }
 
+/// Spikes: a `hurt` trigger with Monsters ticked wears down who flies into it,
+/// and nobody beside it. The game is asked, as for every blow.
+#[test]
+fn a_hurt_trigger_hurts_who_flies_into_it() {
+    let spikes = |who: &str, amount: i64| {
+        format!(r#",{{"pos":[600,96,0],"size":[200,200,200],"id":"spikes","is_trigger":true,"trigger_type":"Multiple","trigger_activation":"touch","trigger_action":"hurt","hurt_amount":{amount},"trigger_poll_interval":0.25,"trigger_filters":{who}}}"#)
+    };
+    let flyer = r#","monster_type":"flying""#;
+    let things = format!("{}{}", asleep(M, 600, 0, flyer), asleep(N, 900, 0, flyer));
+    let after = |who: &str, amount: i64, ticks: usize| {
+        let (mut w, mut s) = play("", &spikes(who, amount), &things);
+        let asked = judge(&mut s, |hit| hit.damage);
+        run(&mut s, &mut w, ticks);
+        let blows = taken(&asked).iter().filter(|h| h.victim == M).count() as i64;
+        (blows, health(&w, M), health(&w, N))
+    };
+    let (blows, hurt, beside) = after(r#"["player","monsters"]"#, 15, 40);
+    assert!(blows > 0);
+    assert_eq!((hurt, beside), (60 - 15 * blows, 60));
+    assert_eq!(after(r#"["player","monsters"]"#, 60, 40), (1, 0, 60), "it dies of it");
+    // Player alone ticked, as every map before: monsters pass through.
+    assert_eq!(after(r#"["player"]"#, 60, 100), (0, 60, 60));
+}
+
 #[test]
 fn a_blow_turned_to_nothing_leaves_no_trace() {
     let both = format!("{}{}", asleep(M, 0, -400, ""), hunter(N, -700, ""));

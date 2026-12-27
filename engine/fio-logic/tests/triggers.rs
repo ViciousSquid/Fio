@@ -169,6 +169,37 @@ fn either_player_sets_a_trigger_off() {
     assert_eq!(io.triggers.player_in_triggers.len(), 1);
 }
 
+/// Spikes hurt who is ticked in Detection Filters, Monsters as Players: at
+/// once, then as long as they stay.
+#[test]
+fn a_hurt_trigger_hurts_the_monsters_it_is_told_to() {
+    let hurt = |filters: &[&str]| {
+        let filters = Value::Array(filters.iter().map(|f| s(f)).collect());
+        let extra = [("trigger_action", s("hurt")), ("hurt_amount", Value::Int(7)), ("trigger_poll_interval", Value::Float(0.25)), ("trigger_filters", filters)];
+        filters_logic([5.0; 3], &[], &[[5.0; 3], [500.0; 3]], &extra)
+    };
+    let (mut io, mut host, _) = hurt(&["player"]);
+    (0..8).for_each(|_| io.poll_triggers(&mut host, false, None));
+    assert_eq!((host.hurt.len(), host.struck.len()), (5, 0), "players alone, as ever");
+
+    let (mut io, mut host, _) = hurt(&["player", "monsters"]);
+    (0..4).for_each(|_| io.poll_triggers(&mut host, false, None));
+    let who = *io.triggers.contacts(&key1()).iter().find(|c| c.entity.is_some()).unwrap();
+    let in_it = who.entity.unwrap();
+    assert_eq!(host.name(in_it), "monster0");
+    assert_eq!(host.struck, [(in_it, 7); 3], "on entry, then twice a second");
+    // A save keeps its time.
+    let name = |e: EntityRef| format!("{}", e.0);
+    let saved = io.triggers.to_saved(name);
+    let mut again = IoManager::new();
+    again.triggers.restore_saved(&saved, |_| Some(who));
+    assert_eq!(again.triggers.to_saved(name), saved);
+    // Out of it: no more.
+    host.ents[in_it.0 as usize].pos = [500.0; 3];
+    (0..8).for_each(|_| io.poll_triggers(&mut host, false, None));
+    assert_eq!(host.struck.len(), 3);
+}
+
 #[test]
 fn a_hurt_trigger_hurts_each_player_in_it_on_their_own_time() {
     let (mut io, mut host, _) = once_logic(Some("Multiple"), &[("trigger_action", s("hurt")), ("hurt_amount", Value::Int(10))]);

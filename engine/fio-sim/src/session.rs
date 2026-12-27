@@ -2235,6 +2235,13 @@ impl PlaySession {
                 self.strike_player(world, place, damage as f64, &blow);
             }
         }
+        for (h, damage) in std::mem::take(&mut self.gameplay.state.monsters_struck) {
+            // What lies dead in the trigger is not hurt again.
+            if fio_ai::host::props_of(world, h).is_some_and(|p| fio_ai::supplies::health(p) > 0) {
+                let blow = Blow::new("trigger", fio_ai::blow::By::Nobody);
+                self.hurt_monster(world, h, damage, blow);
+            }
+        }
         tally::stage("goals");
         // After the triggers and before the portals: putting away takes the
         // prompt's place, the goals' line only a place that is free.
