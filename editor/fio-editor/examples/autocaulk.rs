@@ -5,6 +5,9 @@
 //!
 //! `CLIP=1` adds collision clip brushes first, `CLIP=only` does nothing else.
 //!
+//! `GIVE_BACK=0` leaves faces that have nodraw already as they are, though
+//! they can be seen.
+//!
 //! `PICTURE=shape.ppm` writes the shape it finds, `ONLY=1` stops there.
 
 use fio_editor::Editor;
@@ -28,7 +31,7 @@ fn main() {
             return ed.save_as(&to).expect("saved");
         }
     }
-    let job = ed.caulk_job();
+    let job = ed.caulk_job_with(std::env::var("GIVE_BACK").as_deref() != Ok("0"));
     println!("gathered {:.2} s", start.elapsed().as_secs_f64());
     let plan = std::sync::Arc::new(job.work(&|t| {
         use fio_editor::autocaulk::Told;

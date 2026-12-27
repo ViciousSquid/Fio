@@ -122,7 +122,11 @@ pub struct Report {
     /// Faces with nodraw that can still be seen, and where one is.
     pub seen: usize,
     pub seen_at: Option<(DVec3, String)>,
-    /// Of those that had nodraw or caulk before, that can be seen.
+    /// Faces that had nodraw or caulk before, were seen, and have a texture
+    /// again ([`Editor::caulk_job_with`]).
+    pub given_back: usize,
+    /// Of those that had nodraw or caulk before, that can be seen and were
+    /// left as they are.
     pub bare: usize,
     pub bare_at: Option<(DVec3, String)>,
     /// The map is not closed. (Nothing to be mended for Autocaulk.)
@@ -204,6 +208,13 @@ impl Report {
                 _ => "no nodraw face can be seen.".into(),
             };
         }
+        if self.given_back > 0 {
+            out += &format!(
+                " {} had nodraw or caulk before and could be seen: {} given a texture back.",
+                count(self.given_back, "other face", "other faces"),
+                if self.given_back == 1 { "it was" } else { "they were" }
+            );
+        }
         if let Some((at, name)) = &self.bare_at {
             out += &format!(
                 " {} had nodraw or caulk before and can be seen, one at {} on {name}.",
@@ -263,6 +274,8 @@ struct FaceOf {
     /// Nothing is drawn on it; and it is to be left as it is.
     bare: bool,
     kept: bool,
+    /// It had nodraw before, and is to have a texture if it can be seen.
+    old: bool,
 }
 
 impl Item {
@@ -274,6 +287,23 @@ impl Item {
         }
         // Nothing of it is drawn: a plain nodraw brush now.
         settle_clip(rec);
+    }
+
+    /// The texture most of it has: for a face that has none.
+    fn most(&self, rec: &Map) -> Option<String> {
+        let mut all: BTreeMap<&str, f64> = BTreeMap::new();
+        for f in &self.faces {
+            let t = self.texture(rec, f);
+            if !t.is_empty() && !tools_own(t) {
+                *all.entry(t).or_default() += cells::area(&f.pts);
+            }
+        }
+        // (The first of those that have as much.)
+        let more = |a: Option<(String, f64)>, (t, n): (&str, f64)| match a {
+            Some(a) if a.1 >= n => Some(a),
+            _ => Some((t.to_string(), n)),
+        };
+        all.into_iter().fold(None, more).map(|m| m.0)
     }
 
     /// It as it is drawn, any face that is not looked through.
@@ -430,7 +460,7 @@ fn role(holes: &HashSet<String>, rec: &Map, flags: u16, textures: &[&str]) -> Ro
 
 impl Editor {
     /// The brushes that take part, by row.
-    fn caulk_items(&self, chosen: &HashSet<usize>) -> Vec<Item> {
+    fn caulk_items(&self, chosen: &HashSet<usize>, give_back: bool) -> Vec<Item> {
         let b = &self.world.brushes;
         let (wired, holes) = (Wired::of(self), &self.see_through_textures);
         // What touches a section may be away with it.
@@ -466,6 +496,7 @@ impl Editor {
                         pts,
                         bare: false,
                         kept: false,
+                        old: false,
                     }
                 })
                 .collect();
@@ -491,6 +522,14 @@ impl Editor {
             let told: Vec<(bool, bool)> = textures.iter().map(|t| (bare(t), tools_own(t))).collect();
             for (f, t) in item.faces.iter_mut().zip(told) {
                 (f.bare, f.kept) = t;
+            }
+            // (A brush with nothing drawn on it is meant to be so.)
+            if give_back && role.blocks && role.ours && item.chosen && item.most(rec).is_some() {
+                let nodraw = |t: &str| faces::is_nodraw_texture(t) || faces::texture_stem(t) == "caulk";
+                let old: Vec<bool> = item.faces.iter().map(|f| nodraw(item.texture(rec, f))).collect();
+                for (f, _) in item.faces.iter_mut().zip(old).filter(|f| f.1) {
+                    (f.old, f.bare, f.kept) = (true, false, false);
+                }
             }
             (role.blocks || role.ours).then_some(item)
         })
@@ -1163,6 +1202,9 @@ struct Goes {
     /// The picture and the cells disagree: it goes if the check sees nothing
     /// of it from many more places than it looks at others from.
     unsure: bool,
+    /// It has nodraw already ([`FaceOf::old`]); and it is at the inside.
+    old: bool,
+    inside: bool,
 }
 
 /// The map as Autocaulk needs it, to be worked out on another thread.
@@ -1226,6 +1268,13 @@ impl PartialEq for Plan {
 impl Editor {
     /// What there is to work on: the selected brushes, all with none selected.
     pub fn caulk_job(&self) -> Job {
+        self.caulk_job_with(true)
+    }
+
+    /// With `give_back`, faces that have nodraw or caulk already are looked at
+    /// too: one of the inside that can be seen gets the texture most of its
+    /// brush has.
+    pub fn caulk_job_with(&self, give_back: bool) -> Job {
         let chosen: HashSet<usize> = self
             .selection
             .iter()
@@ -1240,7 +1289,7 @@ impl Editor {
             let by = |k: usize| a[k].total_cmp(&b[k]);
             by(0).then(by(1)).then(by(2))
         };
-        let mut items = self.caulk_items(&chosen);
+        let mut items = self.caulk_items(&chosen, give_back);
         items.sort_by(|a, b| {
             let (a, b) = (a.shape.bounds(), b.shape.bounds());
             first(a.0, b.0).then(first(a.1, b.1))
@@ -1526,6 +1575,9 @@ impl Job {
                     air,
                     ..Default::default()
                 };
+                if f.old {
+                    return Goes { gone: true, old: true, void: void && !seen, inside: seen, ..stays };
+                }
                 if !i.role.ours || !i.chosen || f.kept {
                     return stays;
                 }
@@ -1545,11 +1597,13 @@ impl Job {
                         Before::Wall => void && !seen,
                         Before::Some => false,
                     },
+                    old: false,
+                    inside: seen,
                 }
             };
             i.faces.iter().map(face).collect()
         });
-        let many = |g: &dyn Fn(&Goes) -> bool| goes.iter().flatten().filter(|f| f.gone && g(f)).count();
+        let many = |g: &dyn Fn(&Goes) -> bool| goes.iter().flatten().filter(|f| f.gone && !f.old && g(f)).count();
         (report.void, report.covered) = (many(&|g| g.void), many(&|g| !g.void));
         report.by_picture = many(&|g| g.picture);
         report.unsure = many(&|g| g.unsure);
@@ -1558,8 +1612,8 @@ impl Job {
             let all = items.iter().flat_map(|i| i.faces.iter());
             all.filter(f).map(|f| f.pts.len() - 2).collect()
         };
-        report.already = faces(&|f| f.bare).len();
-        let drawn: usize = faces(&|f| !f.bare).iter().sum();
+        report.already = faces(&|f| f.bare || f.old).len();
+        let drawn: usize = faces(&|f| !f.bare && !f.old).iter().sum();
         report.triangles = (drawn, drawn);
         Ok(Plan {
             opened: into.to_vec(),
@@ -1658,6 +1712,7 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
 /// ends it.
 pub struct Check {
     plan: Arc<Plan>,
+    /// (With those that had nodraw before.)
     gone: BTreeSet<(usize, usize)>,
     /// The snapshot: every brush that was changed, as it was.
     was: BTreeMap<usize, Map>,
@@ -1703,7 +1758,7 @@ impl Editor {
             .map(|&i| (i, self.world.brushes.records[items[i].row].clone()))
             .collect();
         self.begin("Autocaulk");
-        self.caulk(items, &was, &gone, &all);
+        self.caulk(plan, &was, &gone, &all);
         let step = self.commit_net();
         Check {
             plan: plan.clone(),
@@ -1728,14 +1783,14 @@ impl Editor {
             return report;
         }
         let items = &check.plan.items;
-        if check.step && self.revision == check.revision && check.gone.is_empty() {
+        if check.step && self.revision == check.revision && check.gone.iter().all(|&(i, f)| check.plan.goes[i][f].old) && report.given_back == 0 {
             // All of it is as it was: no step.
             self.undo();
             self.history.redo.pop();
             return report;
         }
         if check.step && self.revision == check.revision {
-            self.amend_top(|ed| ed.caulk(items, &check.was, &check.gone, &back));
+            self.amend_top(|ed| ed.caulk(&check.plan, &check.was, &check.gone, &back));
             return report;
         }
         self.begin("Autocaulk");
@@ -1748,25 +1803,34 @@ impl Editor {
             })
         };
         let back = back.iter().copied().filter(same).collect();
-        self.caulk(items, &check.was, &check.gone, &back);
+        self.caulk(&check.plan, &check.was, &check.gone, &back);
         self.commit_net();
         report
     }
 
     /// Give the brushes `which` nodraw on the faces `gone` says, and on the
-    /// others what they had.
+    /// others what they had: a texture, if they had none.
     fn caulk(
         &mut self,
-        items: &[Item],
+        plan: &Plan,
         was: &BTreeMap<usize, Map>,
         gone: &BTreeSet<(usize, usize)>,
         which: &BTreeSet<usize>,
     ) {
         for &i in which {
             let mut rec = was[&i].clone();
-            let faces: Vec<usize> = gone.range((i, 0)..(i + 1, 0)).map(|g| g.1).collect();
-            items[i].give(&mut rec, &faces);
-            let h = self.world.brushes.handle(items[i].row);
+            let (item, goes) = (&plan.items[i], &plan.goes[i]);
+            let faces = gone.range((i, 0)..(i + 1, 0)).map(|g| g.1).filter(|f| !goes[*f].old);
+            let faces: Vec<usize> = faces.collect();
+            let back = (0..goes.len()).filter(|f| goes[*f].old && !gone.contains(&(i, *f)));
+            if let Some(most) = item.most(&rec) {
+                for f in back {
+                    let edit = MaterialEdit::default().texture(most.as_str());
+                    faces::set_face_material(&mut rec, &item.faces[f].key, &edit);
+                }
+            }
+            item.give(&mut rec, &faces);
+            let h = self.world.brushes.handle(item.row);
             self.edit_brush(h, |r| *r = rec);
         }
     }
@@ -1795,12 +1859,12 @@ impl Check {
     /// The faces of a brush that got nodraw.
     fn all_of(&self, i: usize) -> Vec<usize> {
         let faces = self.plan.goes[i].iter().enumerate();
-        faces.filter(|(_, g)| g.gone).map(|(f, _)| f).collect()
+        faces.filter(|(_, g)| g.gone && !g.old).map(|(f, _)| f).collect()
     }
 
     /// How many faces got nodraw.
     pub fn given(&self) -> usize {
-        self.gone.len()
+        self.gone.iter().filter(|g| !self.plan.goes[g.0][g.1].old).count()
     }
 
     /// Look for them from all over the inside. `tell` hears how much of the
@@ -1809,7 +1873,7 @@ impl Check {
         let plan = self.plan.clone();
         let (items, goes) = (&plan.items, &plan.goes);
         let mut report = plan.report.clone();
-        let applied = self.gone.len();
+        let applied = self.given();
         let mut sight = Sight::new(std::mem::take(&mut self.shapes));
         for &(i, f) in &self.gone {
             sight.shapes[i].sides[f].1 = Look::Gone;
@@ -1856,7 +1920,12 @@ impl Check {
             // (A face that comes back only hides more, or bares what is
             // behind it to a look that ended there.)
             loop {
-                let [seen, more] = met(&sight, &rays, &real);
+                let [mut seen, mut more] = met(&sight, &rays, &real);
+                // (An old one out in the void, seen through a window: it is
+                // left as it is.)
+                let left = |k: &(usize, usize)| goes[k.0][k.1].old && !goes[k.0][k.1].inside;
+                let old: Vec<_> = seen.keys().copied().filter(|k| left(k)).collect();
+                more.extend(old.into_iter().filter_map(|k| seen.remove(&k).map(|at| (k, at))));
                 // (Then what is behind it is seen, too.)
                 for (k, at) in more {
                     wanted.remove(&k);
@@ -1921,15 +1990,20 @@ impl Check {
         // All there is to say against it.
         (report.seen, report.seen_at) = (left.len(), told(items, &left));
         (report.bare, report.bare_at) = (bare.len(), told(items, &bare));
-        let gone = &self.gone;
+        let (old, gone): (BTreeSet<(usize, usize)>, BTreeSet<_>) =
+            self.gone.iter().partition(|k| goes[k.0][k.1].old);
         report.put_back = applied - gone.len();
+        report.given_back = goes.iter().flatten().filter(|g| g.old).count() - old.len();
         let unsure = |k: &&(usize, usize)| goes[k.0][k.1].unsure;
         report.unsure_gone = gone.iter().filter(unsure).count();
         let void = |k: &&(usize, usize)| goes[k.0][k.1].void;
         report.void = gone.iter().filter(void).count();
         report.covered = gone.len() - report.void;
         let less: usize = gone.iter().map(|&(i, f)| items[i].faces[f].pts.len() - 2).sum();
-        report.triangles.1 = report.triangles.0 - less;
+        let more = goes.iter().enumerate().flat_map(|(i, g)| (0..g.len()).map(move |f| (i, f)));
+        let more = more.filter(|k| goes[k.0][k.1].old && !old.contains(k));
+        let more: usize = more.map(|(i, f)| items[i].faces[f].pts.len() - 2).sum();
+        report.triangles.1 = report.triangles.0 + more - less;
         Checked {
             check: self,
             back,

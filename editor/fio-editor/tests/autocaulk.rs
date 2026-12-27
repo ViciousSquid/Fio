@@ -892,3 +892,42 @@ fn clip_brushes_shut_no_way_on_a_map() {
     println!("{}\n{r:?}\nplaces tried {tried}, shut {}: {:?}", r.text(), shut.len(), &shut[..shut.len().min(12)]);
     assert!(shut.is_empty());
 }
+
+/// Faces that had nodraw before and can be seen get the texture of their brush
+/// back; an unseen one, and a brush with nothing drawn on it, stay.
+#[test]
+fn nodraw_that_can_be_seen_gets_a_texture_back() {
+    let mut l = sealed();
+    l.block("crate", [100.0, 0.0, 100.0], [160.0, 60.0, 160.0], "");
+    l.block("nothing", [300.0, 0.0, 100.0], [360.0, 60.0, 160.0], "");
+    let mut ed = l.open();
+    let nodraw = |ed: &mut Editor, name: &str, tags: &[&str]| {
+        let row = ed.world.brushes.records.iter().position(|r| r.get("name").and_then(Value::as_str) == Some(name));
+        let h = ed.world.brushes.handle(row.unwrap());
+        ed.edit_brush(h, |r| {
+            for t in tags {
+                let edit = faces::MaterialEdit::default().texture("tools/nodraw.jpg");
+                faces::set_face_material(r, t, &edit);
+            }
+        });
+    };
+    ed.begin("by hand");
+    nodraw(&mut ed, "crate", &["top", "down"]);
+    nodraw(&mut ed, "nothing", &["top", "down", "north", "south", "east", "west"]);
+    ed.commit();
+    let was = ed.world.brushes.records.clone();
+    let r = ed.autocaulk();
+    assert_eq!((r.given_back, r.seen), (1, 0), "{}", r.text());
+    assert_eq!(drawn(&ed, "crate"), "south north west east top");
+    assert_eq!(drawn(&ed, "nothing"), "");
+    // Once more: nothing. And one undo.
+    let again = ed.autocaulk();
+    assert_eq!((again.applied(), again.given_back), (0, 0), "{}", again.text());
+    ed.undo();
+    assert_eq!(ed.world.brushes.records, was);
+    // Or not at all.
+    let plan = Arc::new(ed.caulk_job_with(false).work(&|_| {}));
+    let r = ed.apply_caulk(&plan);
+    assert_eq!((r.given_back, drawn(&ed, "crate").as_str()), (0, "south north west east"));
+    assert!(r.bare > 0);
+}

@@ -193,7 +193,7 @@ pub fn middle(poly: &[DVec3]) -> DVec3 {
     sum / poly.len().max(1) as f64
 }
 
-fn area(p: &[DVec3]) -> f64 {
+pub fn area(p: &[DVec3]) -> f64 {
     let fan = (1..p.len().max(2) - 1).map(|i| (p[i] - p[0]).cross(p[i + 1] - p[0]));
     fan.fold(DVec3::ZERO, |a, b| a + b).length() * 0.5
 }
