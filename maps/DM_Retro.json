@@ -5902,8 +5902,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 323
+   }
   },
   {
    "id": "31c70ae2-f00f-50f7-9f84-39e3d2a63948",
@@ -7051,8 +7050,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 93
+   }
   },
   {
    "id": "2a2c99eb-b070-51ba-a5be-dd9c8c93f337",
@@ -9560,8 +9558,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 39
+   }
   },
   {
    "id": "09826db5-4f68-5019-994c-4c41e29c026f",
@@ -12404,8 +12401,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 324
+   }
   },
   {
    "id": "92e94204-3476-52cc-8064-7b5c4a7a1057",
@@ -12595,8 +12591,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 325
+   }
   },
   {
    "id": "04dc67cf-0555-5ecc-ac89-c687cfe85589",
@@ -13744,8 +13739,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 95
+   }
   },
   {
    "id": "ccfaece0-8a71-538b-bdfa-dee37fdd4e92",
@@ -14316,8 +14310,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 7
+   }
   },
   {
    "id": "6c8a7cb5-0d1a-543c-982b-25762040c759",
@@ -20705,8 +20698,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 269
+   }
   },
   {
    "id": "731582e4-f80f-513c-b377-3aa864573de2",
@@ -20924,8 +20916,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 81
+   }
   },
   {
    "id": "1f0e3df1-71ee-56b4-bd06-c49668c358c0",
@@ -25152,8 +25143,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 187
+   }
   },
   {
    "id": "1e12be4d-76f2-5659-a16b-46150f69a635",
@@ -25343,8 +25333,7 @@
       "face": "south"
      }
     ]
-   },
-   "_geo_epoch": 374
+   }
   },
   {
    "id": "bd7ddfbd-0af0-53f8-8efa-23fd07e9810b",
@@ -25534,8 +25523,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 270
+   }
   },
   {
    "id": "102b74bc-e6e2-56f9-8c56-7005d637bd77",
@@ -25726,8 +25714,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 339
+   }
   },
   {
    "id": "17464f11-3f0b-529f-a706-2c28faecefda",
@@ -25918,8 +25905,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 38
+   }
   },
   {
    "id": "abe22504-9168-5371-800a-356373a8612d",
@@ -26109,8 +26095,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 98
+   }
   },
   {
    "id": "c0d9bf09-39c8-588a-b4e9-37c20508ed56",
@@ -26488,8 +26473,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 40
+   }
   },
   {
    "id": "3fffa150-5ca1-5ed5-951f-d233d90736d0",
@@ -27062,8 +27046,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 370
+   }
   },
   {
    "id": "62df8266-a360-56ca-a43a-9dd400f98ec1",
@@ -27254,8 +27237,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 377
+   }
   },
   {
    "id": "4d757dc1-edb5-5970-9b4b-d4a9a786fb0c",
@@ -27445,8 +27427,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 376
+   }
   },
   {
    "id": "760f8c64-39ee-5642-a4da-1964190648a2",
@@ -27829,8 +27810,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 99
+   }
   },
   {
    "id": "df8d9274-e427-5d12-9417-42aa70b6f7a1",
@@ -28209,8 +28189,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 349
+   }
   },
   {
    "id": "de4f5631-3118-5927-99af-ed6ffd9a09bb",
@@ -28566,7 +28545,7 @@
        0.7071067811865476
       ],
       "d": 135.76450198781708,
-      "texture": "map2/concrete_boards.webp",
+      "texture": "tools/nodraw.jpg",
       "uv_u": [
        -0.7071067811865476,
        0.0,
@@ -28589,7 +28568,7 @@
      }
     ]
    },
-   "_geo_epoch": 348
+   "_geo_epoch": 19
   },
   {
    "id": "3b6e6af0-d653-5764-9782-7d97383dd4d9",
@@ -28781,8 +28760,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 195
+   }
   },
   {
    "id": "2de7553a-7460-50b3-ad55-1cec515db034",
@@ -28973,8 +28951,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 314
+   }
   },
   {
    "id": "58dd017a-98ca-57d3-bc8f-427ad30c15cd",
@@ -29165,8 +29142,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 340
+   }
   },
   {
    "id": "86270d2a-b345-5b98-9acc-dc93bb256193",
@@ -30521,8 +30497,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 228
+   }
   },
   {
    "id": "5dbee184-ce8a-5cc6-9b41-4f9fcff13b66",
@@ -31493,8 +31468,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 174
+   }
   },
   {
    "id": "63426bf0-0509-536f-8c0a-2d0f25910168",
@@ -31686,8 +31660,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 176
+   }
   },
   {
    "id": "11777762-f0a3-51ae-b07b-2e66459650cc",
@@ -32274,8 +32247,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 175
+   }
   },
   {
    "id": "3d6b9d4b-1839-5833-9813-9a8c415820ae",
@@ -32467,8 +32439,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 307
+   }
   },
   {
    "id": "d8eb515b-a1a8-5d40-bd8e-19380cd5c351",
@@ -32660,8 +32631,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 308
+   }
   },
   {
    "id": "683f8824-29c6-537a-81d7-a637ecc8145c",
@@ -33846,7 +33816,7 @@
        1.0
       ],
       "d": 16.0,
-      "texture": "caulk.jpg",
+      "texture": "map2/plaster_float.webp",
       "uv_u": [
        -1.0,
        0.0,
@@ -34012,7 +33982,8 @@
       "face": "south"
      }
     ]
-   }
+   },
+   "_geo_epoch": 18
   },
   {
    "id": "6dae25af-a9b0-5fdd-8ca5-53d7ebd3e55f",
@@ -35156,7 +35127,7 @@
        0.0
       ],
       "d": 672.0,
-      "texture": "caulk.jpg",
+      "texture": "map2/walnut_plain.webp",
       "uv_u": [
        -0.0,
        0.0,
@@ -35292,7 +35263,8 @@
       "face": "top"
      }
     ]
-   }
+   },
+   "_geo_epoch": 21
   },
   {
    "id": "75de5631-31d2-5d05-81d2-e03263652b38",
@@ -35675,8 +35647,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 92
+   }
   },
   {
    "id": "750f37d9-32f2-5a99-8dec-687336d56bf0",
@@ -35815,7 +35786,7 @@
        0.0
       ],
       "d": 16.0,
-      "texture": "caulk.jpg",
+      "texture": "map2/ceiling_mineral.webp",
       "uv_u": [
        1.0,
        0.0,
@@ -35844,7 +35815,7 @@
        1.0
       ],
       "d": 636.0,
-      "texture": "caulk.jpg",
+      "texture": "map2/ceiling_mineral.webp",
       "uv_u": [
        -1.0,
        0.0,
@@ -35868,7 +35839,7 @@
      }
     ]
    },
-   "_geo_epoch": 10
+   "_geo_epoch": 6
   },
   {
    "id": "9c49f5ef-750b-5dae-9eca-3d1ba0269238",
@@ -36900,7 +36871,7 @@
        1.0
       ],
       "d": 16.0,
-      "texture": "caulk.jpg",
+      "texture": "map2/concrete_boards.webp",
       "uv_u": [
        -1.0,
        0.0,
@@ -37010,7 +36981,8 @@
       "face": "top"
      }
     ]
-   }
+   },
+   "_geo_epoch": 2
   },
   {
    "id": "2ce1a22a-a867-59e2-9608-a1c5522e7fc9",
@@ -47167,8 +47139,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 262
+   "no_collision": true
   },
   {
    "id": "890b586a-5d08-5445-aff8-f696e7c77e4f",
@@ -50267,8 +50238,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 352
+   "no_collision": true
   },
   {
    "id": "96482a05-a9eb-53c1-9768-ffa6b84c0e05",
@@ -50461,8 +50431,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 351
+   "no_collision": true
   },
   {
    "id": "f2f5c44c-b5f8-5cba-a869-00782068334e",
@@ -50655,8 +50624,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 350
+   "no_collision": true
   },
   {
    "id": "46711d9b-d101-539d-a9f3-1b31d7c4aad3",
@@ -50848,8 +50816,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 48
+   }
   },
   {
    "id": "cb3894ac-9aef-5209-9033-c44102db9fe2",
@@ -51630,8 +51597,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 356
+   "no_collision": true
   },
   {
    "id": "0979d474-6ee0-55b0-9310-9845ee1a2552",
@@ -51824,8 +51790,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 355
+   "no_collision": true
   },
   {
    "id": "15ae9c34-d361-5e42-8ea2-597ecca98e0f",
@@ -52018,8 +51983,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 354
+   "no_collision": true
   },
   {
    "id": "353145f2-d48f-5ef7-98c0-2c344b3571fd",
@@ -52211,8 +52175,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 353
+   }
   },
   {
    "id": "27606ef2-f09e-53c5-8a85-c6c85bd9748d",
@@ -52993,8 +52956,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 363
+   "no_collision": true
   },
   {
    "id": "b0429d0b-019c-5c2e-9ebc-6db5c59035a5",
@@ -53187,8 +53149,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 358
+   "no_collision": true
   },
   {
    "id": "b6447502-9957-5ee9-b270-3cf26301dcbf",
@@ -53381,8 +53342,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 357
+   "no_collision": true
   },
   {
    "id": "3b5dab60-5669-5095-99cd-7af9b9cb43dc",
@@ -53574,8 +53534,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 137
+   }
   },
   {
    "id": "e762512f-07b2-5cee-b386-873ee8ddfa04",
@@ -54356,8 +54315,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 218
+   "no_collision": true
   },
   {
    "id": "3496d83a-64c9-57d2-ba83-1427b492adfe",
@@ -54550,8 +54508,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 204
+   "no_collision": true
   },
   {
    "id": "7e82c773-adb3-5126-aa9b-498be588663f",
@@ -54744,8 +54701,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 196
+   "no_collision": true
   },
   {
    "id": "508a3cac-e1c0-593f-a206-ffdbd7da9558",
@@ -55718,8 +55674,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 373
+   "no_collision": true
   },
   {
    "id": "bd021dfc-a9c0-5ab0-b84d-b2dd5225d5a0",
@@ -55912,8 +55867,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 372
+   "no_collision": true
   },
   {
    "id": "4fea396e-e998-5e2b-811a-7ad428bea877",
@@ -56106,8 +56060,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 371
+   "no_collision": true
   },
   {
    "id": "c3d995c1-ee46-5890-862e-3e45340ba42a",
@@ -56276,7 +56229,7 @@
        1.0
       ],
       "d": 12.0,
-      "texture": "tools/nodraw.jpg",
+      "texture": "map2/walnut_band.webp",
       "uv_u": [
        -1.0,
        0.0,
@@ -56300,7 +56253,7 @@
      }
     ]
    },
-   "_geo_epoch": 253
+   "_geo_epoch": 100
   },
   {
    "id": "2780fafd-1c02-5ada-b576-b3bbc00921bc",
@@ -57081,8 +57034,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 380
+   "no_collision": true
   },
   {
    "id": "56738b1a-118b-5f21-962b-4c244572f8f3",
@@ -57275,8 +57227,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 379
+   "no_collision": true
   },
   {
    "id": "0c46c660-e067-53e5-bc5a-7fb34eee3979",
@@ -57469,8 +57420,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 378
+   "no_collision": true
   },
   {
    "id": "693f1ba0-4fcb-51e8-b893-585ff9626955",
@@ -57662,8 +57612,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 296
+   }
   },
   {
    "id": "56941797-855a-5bc8-8f40-b19f7c9064e4",
@@ -58444,8 +58393,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 365
+   "no_collision": true
   },
   {
    "id": "2f3d7496-841b-5144-8aa3-a71c22baaeb7",
@@ -58638,8 +58586,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 364
+   "no_collision": true
   },
   {
    "id": "04dfa823-eba8-5c82-9ba4-fe9b3bc51617",
@@ -58831,8 +58778,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 163
+   }
   },
   {
    "id": "6cd42a29-87e2-53f2-afa0-1e05575f3a50",
@@ -61945,8 +61891,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 6
+   "no_collision": true
   },
   {
    "id": "e79e08c7-f85b-5032-925c-afcf462699a5",
@@ -62139,8 +62084,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 5
+   "no_collision": true
   },
   {
    "id": "9b0c7e56-0b77-5752-9f6f-2aa4709bfde9",
@@ -62333,8 +62277,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 4
+   "no_collision": true
   },
   {
    "id": "687bfcea-6bc3-5621-ba30-2a180fe7b5f1",
@@ -62526,8 +62469,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 2
+   }
   },
   {
    "id": "50548428-5168-5094-9c31-8349c0eec81f",
@@ -62911,8 +62853,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 3
+   }
   },
   {
    "id": "7a2ebc85-e00f-5de0-abd8-afd94f9ff04c",
@@ -65051,8 +64992,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 347
+   "no_collision": true
   },
   {
    "id": "dfdb65f9-7bf5-5f92-ad21-afd5395fa6fa",
@@ -75275,8 +75215,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 282
+   }
   },
   {
    "id": "63a68dc0-4a27-5d21-87de-4ea70b806d97",
@@ -75466,8 +75405,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 249
+   }
   },
   {
    "id": "45ba8c1e-4e48-5720-bc40-cc1a4421ca51",
@@ -75655,8 +75593,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 250
+   }
   },
   {
    "id": "c41078ad-1e57-5478-8115-f6a1ce9b84ea",
@@ -76038,8 +75975,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 263
+   }
   },
   {
    "id": "91312c2a-2ed2-5a8b-8a82-48eac347ce7b",
@@ -76229,8 +76165,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 264
+   }
   },
   {
    "id": "9ae6bf5b-4b3c-523a-bac2-c1b9beb55a79",
@@ -78320,8 +78255,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 217
+   }
   },
   {
    "id": "47ae1643-7fcd-5714-b11e-8fb2fcfafb7c",
@@ -78512,8 +78446,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 245
+   "no_collision": true
   },
   {
    "id": "219b3c27-7d04-52c8-ba28-9a43dc7f09c9",
@@ -78704,8 +78637,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 281
+   "no_collision": true
   },
   {
    "id": "74e1e21d-3a20-56f9-86b8-102228f5459f",
@@ -78896,8 +78828,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 78
+   }
   },
   {
    "id": "3aac41d1-3c00-545d-9f26-9dac271a2c8f",
@@ -79664,8 +79595,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 226
+   }
   },
   {
    "id": "c5a0d8c4-0038-5d79-9ec5-789589d63aba",
@@ -79855,8 +79785,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 227
+   }
   },
   {
    "id": "bcfd162b-7280-5b56-a882-5b79446c2ff4",
@@ -80046,8 +79975,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 46
+   }
   },
   {
    "id": "52a51d9b-7382-53b1-8334-cbefde319b29",
@@ -80237,8 +80165,7 @@
       "face": "south"
      }
     ]
-   },
-   "_geo_epoch": 243
+   }
   },
   {
    "id": "14d1da97-3a6b-59b1-8305-a425a5af33df",
@@ -80428,8 +80355,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 283
+   }
   },
   {
    "id": "5ebc6a88-5588-5a48-976b-54cfd8660d40",
@@ -80620,8 +80546,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 315
+   }
   },
   {
    "id": "11a7bddd-cf28-505d-8c5d-504172f82179",
@@ -80811,8 +80736,7 @@
       "face": "south"
      }
     ]
-   },
-   "_geo_epoch": 280
+   }
   },
   {
    "id": "213e2f89-8d96-5fc8-80b6-a5e98544e6bf",
@@ -81003,8 +80927,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 284
+   }
   },
   {
    "id": "5f17bcfd-6ac8-5fff-8c12-b1c8e31c36b8",
@@ -81194,8 +81117,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 80
+   }
   },
   {
    "id": "f987668b-9540-5b50-9464-85cfedb766db",
@@ -81764,8 +81686,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 216
+   }
   },
   {
    "id": "9e494992-d798-5071-a5b5-045a9a02e216",
@@ -81955,8 +81876,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 241
+   }
   },
   {
    "id": "79283934-eeb7-56c2-8def-cdf09d0fbd74",
@@ -82144,8 +82064,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 206
+   }
   },
   {
    "id": "497ee5cd-c9bc-5a5d-a716-6a152179fe7c",
@@ -82333,8 +82252,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 158
+   }
   },
   {
    "id": "0b983d94-39ae-568c-9589-5c3b55908830",
@@ -82525,8 +82443,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 91
+   }
   },
   {
    "id": "fbf0732e-ac87-55cb-8490-7591ff3def4c",
@@ -82717,8 +82634,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 47
+   }
   },
   {
    "id": "57d76662-5e9c-5100-a3a6-0d6c49334391",
@@ -82908,8 +82824,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 37
+   }
   },
   {
    "id": "ef69a2b0-13c6-597a-af8e-f90cedeec4b1",
@@ -83099,8 +83014,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 36
+   }
   },
   {
    "id": "08c5b91d-35c9-510c-adef-699c57553905",
@@ -83291,8 +83205,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 30
+   }
   },
   {
    "id": "caf0b1e0-2ff7-575a-ba7d-49da692a9986",
@@ -83482,8 +83395,7 @@
       "face": "south"
      }
     ]
-   },
-   "_geo_epoch": 33
+   }
   },
   {
    "id": "12c9df7a-e1a0-57a9-8ea9-855a4195df45",
@@ -83673,8 +83585,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 32
+   }
   },
   {
    "id": "7e338bfe-6fe4-5eac-86a2-059f44ae1aab",
@@ -83864,8 +83775,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 34
+   }
   },
   {
    "id": "1ccba2a0-842d-582a-8dfa-f2f67f61c4d9",
@@ -96954,8 +96864,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 335
+   }
   },
   {
    "id": "35507380-937d-52fe-a36b-7e94a8c37b82",
@@ -97772,8 +97681,7 @@
       "face": "east"
      }
     ]
-   },
-   "_geo_epoch": 77
+   }
   },
   {
    "id": "1130af23-75c9-570c-a966-43709e0fd6ee",
@@ -97964,8 +97872,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 74
+   }
   },
   {
    "id": "aa9152dd-1e38-56aa-9074-62ec362b180c",
@@ -98153,8 +98060,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 75
+   }
   },
   {
    "id": "983367c3-caa5-558a-bd22-7a860f63ce22",
@@ -98724,8 +98630,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 225
+   }
   },
   {
    "id": "b3bcbc62-5c34-59c9-b016-e1f0cefba3c1",
@@ -98916,8 +98821,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 199
+   }
   },
   {
    "id": "50cc2892-8edf-5769-8674-61c9ca529bca",
@@ -99108,8 +99012,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 240
+   }
   },
   {
    "id": "f98b9b7e-6415-58a1-8749-41ae842db15d",
@@ -99297,8 +99200,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 223
+   }
   },
   {
    "id": "75367523-b2ce-5a3f-bc4d-2cae66851686",
@@ -99680,8 +99582,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 61
+   }
   },
   {
    "id": "c2501423-2766-5103-b39b-4b18b5af88a4",
@@ -99869,8 +99770,7 @@
       "face": "top"
      }
     ]
-   },
-   "_geo_epoch": 60
+   }
   },
   {
    "id": "ff482a3a-f8fd-54af-9261-6cea75d33572",
@@ -100252,8 +100152,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 289
+   }
   },
   {
    "id": "dcaaf736-09c9-541a-b49d-389380685c46",
@@ -100441,8 +100340,7 @@
       ]
      }
     ]
-   },
-   "_geo_epoch": 291
+   }
   },
   {
    "id": "1e69f47d-5298-59a1-b257-1d9f08e092cb",
@@ -100634,8 +100532,7 @@
       "face": "north"
      }
     ]
-   },
-   "_geo_epoch": 104
+   }
   },
   {
    "id": "ade2a1b0-11f0-51fc-a802-132ee58df222",
@@ -104868,8 +104765,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 108
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "55f71f08-4e0f-5811-944b-e16a7c68e787",
@@ -105062,8 +104958,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 107
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "26455cb9-d386-5530-962d-6cabf127d3be",
@@ -105256,8 +105151,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 186
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "101c0a4c-8e57-5753-9d4b-d7f47a64bd49",
@@ -105450,8 +105344,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 110
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "5381c91a-7ca9-54ad-9d17-95136d1c17bd",
@@ -105644,8 +105537,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 171
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "cb7d302f-a69f-5811-b1e0-e846c34bf894",
@@ -105838,8 +105730,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 129
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "379fce0b-e2ee-5cc0-8cec-5386175aa18a",
@@ -106425,8 +106316,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 116
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "cd9ba1be-30e4-54e0-8a25-0b28e745fb8b",
@@ -106619,8 +106509,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 113
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "61248945-a890-5d46-9489-1bdd03f331b6",
@@ -106813,8 +106702,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 181
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "0d048c15-99d3-5670-a19b-8b0ee381c5a7",
@@ -107007,8 +106895,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 122
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "1e29ce9f-c31e-5a41-8a03-65ed0b5b686e",
@@ -107201,8 +107088,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 119
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "13b53f22-5ec3-5cfd-83bc-deff77ec5bca",
@@ -107395,8 +107281,7 @@
      }
     ]
    },
-   "brush_group": "Elevator_Car",
-   "_geo_epoch": 184
+   "brush_group": "Elevator_Car"
   },
   {
    "id": "a9baf606-5a9d-5b20-87ab-fdaffa306e69",
@@ -107624,6 +107509,15 @@
      "delay": 0.0,
      "fire_once": false,
      "target_id": "5272dc71-4c34-5555-90a8-d2b47126041c"
+    },
+    {
+     "output": "OnFullyClosed",
+     "target": "Elevator pit",
+     "input": "TouchTest",
+     "parameter": "",
+     "delay": 0.2,
+     "fire_once": false,
+     "target_id": "09342667-b541-56bb-82e6-c67e629d90ce"
     }
    ]
   },
@@ -111225,6 +111119,218 @@
      "delay": 0.0,
      "fire_once": false,
      "target_id": "59a05bd3-bdd6-59b4-a9d2-86cc88a4cd04"
+    }
+   ]
+  },
+  {
+   "id": "09342667-b541-56bb-82e6-c67e629d90ce",
+   "name": "Elevator pit",
+   "pos": [
+    -16.0,
+    40.0,
+    -82.0
+   ],
+   "size": [
+    348.0,
+    112.0,
+    188.0
+   ],
+   "geometry": {
+    "planes": [
+     {
+      "n": [
+       0.0,
+       0.0,
+       -1.0
+      ],
+      "d": 94.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       2.71875,
+       0.5625
+      ],
+      "uv_shift": [
+       0.515625,
+       0.0625
+      ],
+      "face": "south"
+     },
+     {
+      "n": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "d": 56.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       2.71875,
+       1.0625
+      ],
+      "uv_shift": [
+       0.515625,
+       0.890625
+      ],
+      "face": "down"
+     },
+     {
+      "n": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "d": 174.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       -0.0,
+       0.0,
+       1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0625,
+       0.5625
+      ],
+      "uv_shift": [
+       0.890625,
+       0.0625
+      ],
+      "face": "east"
+     },
+     {
+      "n": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "d": 174.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       -0.0,
+       0.0,
+       -1.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       1.0625,
+       0.5625
+      ],
+      "uv_shift": [
+       0.046875,
+       0.0625
+      ],
+      "face": "west"
+     },
+     {
+      "n": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "d": 56.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       2.71875,
+       1.0625
+      ],
+      "uv_shift": [
+       0.515625,
+       0.890625
+      ],
+      "face": "top"
+     },
+     {
+      "n": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "d": 94.0,
+      "texture": "tools/trigger.jpg",
+      "uv_u": [
+       -1.0,
+       0.0,
+       0.0
+      ],
+      "uv_v": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "uv_angle": 0.0,
+      "uv_scale": [
+       2.71875,
+       0.5625
+      ],
+      "uv_shift": [
+       0.765625,
+       0.0625
+      ],
+      "face": "north"
+     }
+    ]
+   },
+   "is_trigger": true,
+   "trigger_type": "Multiple",
+   "trigger_activation": "touch",
+   "trigger_action": "target",
+   "trigger_filters": [
+    "player",
+    "monsters"
+   ],
+   "trigger_poll_interval": 0.25,
+   "io_connections": [
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Let_Out",
+     "input": "Trigger",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "a7a47371-13c9-5292-ac73-cb9c9f3765f2"
     }
    ]
   },
@@ -114874,8 +114980,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 144
+   "no_collision": true
   },
   {
    "id": "d5930649-28f1-50a0-b877-da3cacce8588",
@@ -115092,8 +115197,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 130
+   "no_collision": true
   },
   {
    "id": "3a950901-6d94-5095-b97e-7e40b9e8e559",
@@ -116068,8 +116172,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 332
+   "no_collision": true
   },
   {
    "id": "4b6ef9db-e935-5d09-8f15-08bcde4a33bb",
@@ -116286,8 +116389,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 334
+   "no_collision": true
   },
   {
    "id": "e14973e0-e523-59e4-9faf-8d86b03dee85",
@@ -116533,8 +116635,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 336
+   "no_collision": true
   },
   {
    "id": "4fec2e68-4038-55b8-b19c-cfcbc68dd49b",
@@ -116781,8 +116882,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 337
+   "no_collision": true
   },
   {
    "id": "30cb8b55-f362-54b2-a061-456f59284a0b",
@@ -116973,8 +117073,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 338
+   "no_collision": true
   },
   {
    "id": "eef03ba7-7818-5e7a-948e-f3be5fe9fa04",
@@ -117380,8 +117479,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 67
+   "no_collision": true
   },
   {
    "id": "13b25f65-74b5-5831-ad5f-680b35904942",
@@ -117598,8 +117696,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 58
+   "no_collision": true
   },
   {
    "id": "4f42bc06-fffb-5e87-b0da-c26a40da6de8",
@@ -132837,8 +132934,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 164
+   "no_collision": true
   },
   {
    "id": "99fe463e-1fc7-5db8-9a6f-24ba963a8dde",
@@ -133031,8 +133127,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 169
+   "no_collision": true
   },
   {
    "id": "6d6c740d-fd05-53df-befb-376aa77ff7fd",
@@ -134880,7 +134975,7 @@
        0.0
       ],
       "d": 2.0,
-      "texture": "map2/bronze_satin.webp",
+      "texture": "tools/nodraw.jpg",
       "uv_u": [
        -0.0,
        0.0,
@@ -134962,7 +135057,8 @@
      }
     ]
    },
-   "no_collision": true
+   "no_collision": true,
+   "_geo_epoch": 138
   },
   {
    "id": "e757b294-91b8-5ae6-bfe6-563a6b556284",
@@ -156160,12 +156256,12 @@
    "id": "7b420e0d-274b-59c7-9387-4726bb40db28",
    "name": "Desk 2 clip",
    "pos": [
-    304.5,
+    280.0,
     43.5,
     614.0
    ],
    "size": [
-    159.0,
+    208.0,
     87.0,
     52.0
    ],
@@ -156235,7 +156331,7 @@
        0.0,
        0.0
       ],
-      "d": 79.5,
+      "d": 104.0,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -156264,7 +156360,7 @@
        0.0,
        0.0
       ],
-      "d": 79.5,
+      "d": 104.0,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -166010,8 +166106,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 90
+   "no_collision": true
   },
   {
    "id": "27dbea56-df25-5029-9cff-c5548268b0df",
@@ -166204,8 +166299,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 252
+   "no_collision": true
   },
   {
    "id": "d9dc3958-0115-5446-9ba2-41799175e19f",
@@ -166398,8 +166492,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 293
+   "no_collision": true
   },
   {
    "id": "34861b81-c98c-5de0-93cf-ca93ea6dcd0e",
@@ -166592,8 +166685,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 321
+   "no_collision": true
   },
   {
    "id": "82d310a6-b991-562d-8a51-6459de38a2fe",
@@ -166786,8 +166878,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 134
+   "no_collision": true
   },
   {
    "id": "777cd647-7913-5dba-8e43-03aa1c7ffca7",
@@ -166980,8 +167071,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 136
+   "no_collision": true
   },
   {
    "id": "20d54bf5-42e0-5948-a413-48d06de010d6",
@@ -167174,8 +167264,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 143
+   "no_collision": true
   },
   {
    "id": "8a4bd978-99f0-5ae9-a307-1f6073d349b6",
@@ -167368,8 +167457,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 146
+   "no_collision": true
   },
   {
    "id": "b8786b77-5002-5051-9429-27343263b7c5",
@@ -167562,8 +167650,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 360
+   "no_collision": true
   },
   {
    "id": "d0e6bdc5-754b-5b19-9567-0906e4a13fc8",
@@ -167756,8 +167843,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 362
+   "no_collision": true
   },
   {
    "id": "fe5ca0d2-bea6-5ca9-a5e7-1a9d024536bc",
@@ -167950,8 +168036,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 173
+   "no_collision": true
   },
   {
    "id": "738a2ea4-facb-50ec-a8ce-de51d3dcbd0a",
@@ -168144,8 +168229,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 178
+   "no_collision": true
   },
   {
    "id": "1604d6db-2cde-5b93-965b-b179df2f7374",
@@ -168338,8 +168422,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 194
+   "no_collision": true
   },
   {
    "id": "3f5381b4-fb87-58f2-96de-5462339878f4",
@@ -168532,8 +168615,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 198
+   "no_collision": true
   },
   {
    "id": "6e7bfcd5-25e6-510d-9f35-d36719153caf",
@@ -168726,8 +168808,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 367
+   "no_collision": true
   },
   {
    "id": "e2f3ac96-4e6d-5b36-b3f8-10b31131524e",
@@ -168920,8 +169001,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 369
+   "no_collision": true
   },
   {
    "id": "5593fe0e-3b6e-5fbe-9384-a1c05c258fce",
@@ -169114,8 +169194,7 @@
      }
     ]
    },
-   "no_collision": true,
-   "_geo_epoch": 221
+   "no_collision": true
   },
   {
    "id": "7f71e686-a80b-54bd-b0cd-f3ae06841651",
@@ -206241,6 +206320,24 @@
      "delay": 0.1,
      "fire_once": false,
      "target_id": "3a5af6ed-9193-52ff-814e-fdfcab7c7074"
+    },
+    {
+     "output": "OnMoverArrived",
+     "target": "Elevator_Let_Out",
+     "input": "Enable",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "a7a47371-13c9-5292-ac73-cb9c9f3765f2"
+    },
+    {
+     "output": "OnMoverArrived",
+     "target": "Elevator pit",
+     "input": "TouchTest",
+     "parameter": "",
+     "delay": 0.1,
+     "fire_once": false,
+     "target_id": "09342667-b541-56bb-82e6-c67e629d90ce"
     }
    ]
   },
@@ -206426,6 +206523,15 @@
      "delay": 0.0,
      "fire_once": false,
      "target_id": "3a5af6ed-9193-52ff-814e-fdfcab7c7074"
+    },
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Let_Out",
+     "input": "Disable",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "a7a47371-13c9-5292-ac73-cb9c9f3765f2"
     }
    ]
   },
@@ -210794,6 +210900,60 @@
     ]
    },
    "io_connections": []
+  },
+  {
+   "type": "logic_relay",
+   "pos": [
+    -16.0,
+    472.0,
+    -80.0
+   ],
+   "properties": {
+    "type": "logic_relay",
+    "name": "Elevator_Let_Out",
+    "id": "a7a47371-13c9-5292-ac73-cb9c9f3765f2",
+    "io_enabled": true,
+    "disabled": true,
+    "fire_once": false
+   },
+   "io_connections": [
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Door_1_L",
+     "input": "Open",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "a9baf606-5a9d-5b20-87ab-fdaffa306e69"
+    },
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Door_1_R",
+     "input": "Open",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "29b039f2-ed13-5615-8f6d-69412ba5d66e"
+    },
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Door_1_L2",
+     "input": "Open",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "13984e23-6007-58fe-9172-e06cab6f1026"
+    },
+    {
+     "output": "OnTrigger",
+     "target": "Elevator_Door_1_R2",
+     "input": "Open",
+     "parameter": "",
+     "delay": 0.0,
+     "fire_once": false,
+     "target_id": "1cf7754e-6c32-5f46-83b7-45a85c782772"
+    }
+   ]
   }
  ],
  "created": "2026-12-27T12:00:00"
