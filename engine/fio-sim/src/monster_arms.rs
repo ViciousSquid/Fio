@@ -24,6 +24,14 @@ const DODGED: f64 = 0.5;
 /// It keeps the weapon in its hand unless another is this much better.
 const BOTHER: f64 = 1.2;
 
+/// The share of a shot that lands on somebody `distance` away.
+fn lands(slot: usize, w: &WeaponSpec, distance: f64) -> f64 {
+    if w.mode != Mode::Hitscan || (slot != 1 && w.spread <= 0.0) {
+        return 1.0;
+    }
+    1.0 - 0.8 * ((distance - CLOSE) / (FAR - CLOSE)).clamp(0.0, 1.0)
+}
+
 /// How good `w` (in `slot`) is at `distance`; `None`: not to be used there.
 fn worth(slot: usize, w: &WeaponSpec, distance: f64) -> Option<f64> {
     if distance > w.range {
@@ -35,11 +43,7 @@ fn worth(slot: usize, w: &WeaponSpec, distance: f64) -> Option<f64> {
         // Never where its own blast would reach it.
         Mode::Projectile if distance <= w.splash_radius * 1.25 => return None,
         Mode::Projectile => (hit + w.splash_damage as f64) * DODGED,
-        Mode::Hitscan if slot == 1 || w.spread > 0.0 => {
-            let off = ((distance - CLOSE) / (FAR - CLOSE)).clamp(0.0, 1.0);
-            hit * (1.0 - 0.8 * off)
-        }
-        Mode::Hitscan | Mode::Melee => hit,
+        Mode::Hitscan | Mode::Melee => hit * lands(slot, w, distance),
     })
 }
 
@@ -93,7 +97,8 @@ pub fn choose(stock: &Stock, items: &ItemRegistry, distance: f64) -> Option<Weap
     });
     Some(WeaponShot {
         id: ITEM_IDS[slot],
-        damage: scaled((w.damage * w.pellets.max(1)) as f64).round() as i64,
+        damage: scaled((w.damage * w.pellets.max(1)) as f64 * lands(slot, w, distance)).round()
+            as i64,
         interval: w.cooldown.max(MONSTER_SHOOT_INTERVAL),
         ammo: w.ammo_per_shot,
         rockets: w.rockets,

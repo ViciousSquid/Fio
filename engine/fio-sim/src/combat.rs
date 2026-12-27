@@ -996,13 +996,17 @@ impl Gunfire {
     ) -> bool {
         let reach = weapon.range;
         let pellets = weapon.pellets.max(1) as usize;
+        let turn = match weapon.as_one {
+            true => cx.parts.players.arms.shots as f64,
+            false => 0.0,
+        };
         // Every ray traces against one instant of the world: the brushes
         // first, then one snapshot of the monsters.
         let mut rays: Vec<(Vec3, f64, Option<Vec3>)> = Vec::with_capacity(pellets);
         {
             let walls = walls!(cx);
             for pellet in 0..pellets {
-                let d = scatter(dir, weapon.spread, pellet);
+                let d = scatter(dir, weapon.spread, [pellet, pellets], turn);
                 let (dist, point) = walls.trace(origin, d, reach);
                 rays.push((d, dist, point));
             }
@@ -1067,7 +1071,8 @@ impl Gunfire {
                 }
             }
         }
-        let mut wounded: Vec<u32> = Vec::new();
+        let mut wounded: Vec<(u32, i64)> = Vec::new();
+        let mut shares: Vec<i64> = Vec::new();
         // `_hitscan_monster_snapshot()`: the shootable monsters, in things
         // order, with their hit spheres.
         self.monsters.clear();
@@ -1128,16 +1133,46 @@ impl Gunfire {
         let physics = &mut *cx.physics;
         cx.monsters
             .with_ai(parts, cx.gameplay, cx.grid, now, |ai, ax| {
+                // How many pellets each ray stands for: the first of those
+                // that meet somebody for all of them, where they are one blow.
+                let mut met = Vec::new();
+                if weapon.as_one {
+                    met.extend(rays.iter().enumerate().map(|(k, &(d, wall, _))| {
+                        trace_monsters(origin, d, reach, wall, centres, radii, hits);
+                        hits.retain(|h| meets_body(origin, d, centres[h.1], radii[h.1]));
+                        let monster = hits.first().map(|h| Met::Monster(h.1));
+                        monster
+                            .or(struck[k].map(Met::Player))
+                            .or(barrels[k].map(Met::Barrel))
+                    }));
+                }
+                shares.extend((0..rays.len()).map(|k| {
+                    let Some(who) = met.get(k).filter(|m| m.is_some()) else {
+                        return 1;
+                    };
+                    match met[..k].contains(who) {
+                        true => 0,
+                        false => met[k..].iter().filter(|m| *m == who).count() as i64,
+                    }
+                }));
                 for (k, &(d, wall, point)) in rays.iter().enumerate() {
+                    let share = shares[k];
+                    if share == 0 {
+                        continue;
+                    }
                     trace_monsters(origin, d, reach, wall, centres, radii, hits);
+                    if weapon.as_one {
+                        hits.retain(|h| meets_body(origin, d, centres[h.1], radii[h.1]));
+                    }
                     let target = hits
                         .iter()
                         .map(|&(_, row)| (monsters[row], row))
                         .find(|(m, _)| !killed.contains(m));
                     if let Some((target, hit_row)) = target {
-                        // Each pellet is a blow of its own: the game's code
-                        // is asked about each.
-                        let Some(damage) = fio_ai::blow::lands(ax, target, weapon.damage, &blow)
+                        // (Else each pellet is a blow of its own: the game's
+                        // code is asked about each.)
+                        let Some(damage) =
+                            fio_ai::blow::lands(ax, target, weapon.damage * share, &blow)
                         else {
                             continue;
                         };
@@ -1181,12 +1216,12 @@ impl Gunfire {
                         continue;
                     }
                     if let Some(id) = struck[k] {
-                        wounded.push(id);
+                        wounded.push((id, weapon.damage * share));
                         continue;
                     }
                     any_miss = true;
                     if let Some(barrel) = barrels[k] {
-                        let damage = weapon.damage as f64;
+                        let damage = (weapon.damage * share) as f64;
                         let blame = Some(Blame::Player(shooter));
                         let (world, host) = (&*ax.world, &mut *ax.host);
                         let damage =
@@ -1218,7 +1253,7 @@ impl Gunfire {
                     ai.shot_landed(ax, origin64, landed);
                 }
             });
-        for id in wounded {
+        for (id, damage) in wounded {
             let Some(place) = cx.parts.players.place(id) else {
                 continue;
             };
@@ -1227,7 +1262,7 @@ impl Gunfire {
                 cx.parts.world,
                 cx.parts.players,
                 place,
-                weapon.damage as f64,
+                damage as f64,
                 &blow,
                 &mut cx.gameplay.state,
                 &mut cx.monsters.combat.rng,
@@ -1852,15 +1887,15 @@ fn glm_cross(a: Vec3, b: Vec3) -> Vec3 {
     )
 }
 
-/// `_scatter(direction, spread, pellet)`: a fixed sunflower pattern across
-/// the cone; unchanged at spread 0.
-pub fn scatter(direction: Vec3, spread: f64, pellet: usize) -> Vec3 {
+/// `_scatter(direction, spread, pellet)`: a sunflower pattern across the cone,
+/// `turn` (in radians) round its middle; unchanged at spread 0.
+pub fn scatter(direction: Vec3, spread: f64, [pellet, of]: [usize; 2], turn: f64) -> Vec3 {
     if spread <= 0.0 {
         return direction;
     }
     let golden = 2.399963229728653;
-    let radius = radians(spread) * ((pellet as f64 + 0.5) / 8.0).sqrt();
-    let angle = pellet as f64 * golden;
+    let radius = radians(spread) * ((pellet as f64 + 0.5) / of.max(8) as f64).sqrt();
+    let angle = pellet as f64 * golden + turn;
     let mut right = glm_cross(direction, Vec3::new(0.0, 1.0, 0.0));
     if (glm_length(right) as f64) < 1e-6 {
         right = Vec3::new(1.0, 0.0, 0.0);
@@ -2445,6 +2480,24 @@ pub fn trace_monsters(
     out.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap().then(x.1.cmp(&y.1)));
 }
 
+/// Whether a pellet that meets a monster's sphere meets what is seen of it
+/// too, and does not pass beside: the sphere is half as wide again as its
+/// picture, which is kind to a single bullet and would catch a whole cone.
+fn meets_body(origin: Vec3, dir: Vec3, centre: [f32; 3], radius: f64) -> bool {
+    let along = (dir.x * dir.x + dir.z * dir.z).sqrt();
+    let (x, z) = (centre[0] - origin.x, centre[2] - origin.z);
+    // (From straight above or below there is no beside.)
+    along < 0.2 || (x * dir.z - z * dir.x).abs() / along <= radius as f32 * (2.0 / 3.0)
+}
+
+/// Whom a pellet meets: a monster by its row in the snapshot.
+#[derive(Clone, Copy, PartialEq)]
+enum Met {
+    Monster(usize),
+    Player(u32),
+    Barrel(Handle),
+}
+
 /// `_wound(weapon, monster)`: more blood on its sprite per hit.
 fn wound(world: &mut World, weapon: &WeaponSpec, monster: Handle, gore: usize) {
     let (light, heavy) = WOUND_PER_HIT[gore.min(WOUND_PER_HIT.len() - 1)];
@@ -2618,19 +2671,19 @@ mod tests {
     #[test]
     fn scatter_is_a_fixed_cone() {
         let d = glm_normalize(Vec3::new(0.3, 0.1, -0.9));
-        assert_eq!(scatter(d, 0.0, 3), d);
+        assert_eq!(scatter(d, 0.0, [3, 8], 1.0), d);
         for pellet in 0..8 {
-            let s = scatter(d, 4.0, pellet);
+            let s = scatter(d, 4.0, [pellet, 8], 0.0);
             assert!((glm_length(s) - 1.0).abs() < 1e-6);
             let cos = s.x * d.x + s.y * d.y + s.z * d.z;
             assert!(
                 cos > det::cos((4.0f32).to_radians()) - 1e-4,
                 "pellet {pellet}"
             );
-            assert_eq!(s, scatter(d, 4.0, pellet));
+            assert_eq!(s, scatter(d, 4.0, [pellet, 5], 0.0));
         }
         // Straight up: the cone's frame falls back to +x.
-        let up = scatter(Vec3::new(0.0, 1.0, 0.0), 4.0, 1);
+        let up = scatter(Vec3::new(0.0, 1.0, 0.0), 4.0, [1, 8], 0.0);
         assert!(up.y > 0.99);
     }
 

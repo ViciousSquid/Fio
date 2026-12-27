@@ -19,6 +19,7 @@ use crate::App;
 
 /// One scout that is watched.
 struct Watched {
+    flies: bool,
     colour: Color32,
     replay: Replay,
     /// The seconds since it began.
@@ -42,10 +43,10 @@ impl Watch {
         !self.all.is_empty()
     }
 
-    /// The scouts, each with its mesh's colour.
-    pub fn scouts(&self) -> impl Iterator<Item = (Color32, Now)> + '_ {
+    /// The scouts, each with its mesh's colour and whether it flies.
+    pub fn scouts(&self) -> impl Iterator<Item = (Color32, bool, Now)> + '_ {
         let all = self.all.iter();
-        all.filter_map(|w| Some((w.colour, w.replay.now(w.at)?)))
+        all.filter_map(|w| Some((w.colour, w.flies, w.replay.now(w.at)?)))
     }
 
     /// The lifts that are drawn elsewhere. (Only those who walk ride.)
@@ -79,7 +80,7 @@ impl UiState {
 
 impl App {
     /// Show the way of a scout whose mesh was just put into the map.
-    pub(crate) fn nav_watch(&mut self, colour: Color32, replay: Replay) {
+    pub(crate) fn nav_watch(&mut self, colour: Color32, flies: bool, replay: Replay) {
         // (Another's may be on: this mesh is new to it.)
         self.ui.nav.watch.of = None;
         if replay.is_empty() || self.playing() {
@@ -87,6 +88,7 @@ impl App {
         }
         let lifts = Carried::of(&self.ed.world, replay.lifts(0.0).map(|l| l.0));
         self.ui.nav.watch.all.push(Watched {
+            flies,
             colour,
             replay,
             at: 0.0,

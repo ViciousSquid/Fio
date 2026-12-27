@@ -169,6 +169,7 @@ mod nav_draw;
 mod nav_edit;
 mod nav_guide;
 mod nav_itself;
+mod nav_looks;
 mod nav_panel;
 mod nav_play;
 mod nav_scout;

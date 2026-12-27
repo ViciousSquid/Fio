@@ -74,7 +74,7 @@ A scout:
 
 ### Watch it go
 
-The nodes and links are there as soon as the scout is done, often in less than a second. Then Fio shows you the way it went, in the 3D and the 2D views. Example: you see it cross the ground floor, step into the lift, and go up with it.
+The nodes and links are there as soon as the scout is done, often in less than a second. Then Fio shows you the way it went, in the 3D and the 2D views: a man in a hazmat suit for walkers, a flying monster for flyers. Example: you see it cross the ground floor, step into the lift, and go up with it.
 
 - A lift that the scout rides moves with it, along its real way. This is only a picture: nothing in your map changes, and the lift is back in its place afterwards.
 - It takes 25 seconds or so at most. In a large map the scout goes faster, and you may see only a part of its way.

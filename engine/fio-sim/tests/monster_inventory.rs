@@ -161,8 +161,8 @@ fn it_takes_up_a_weapon() {
     assert!(said(&mut s).contains(&("OnPickup".into(), Some("gun2".into()))));
     run(&mut s, &mut w, 2.0);
     assert_eq!(hand(&w).as_deref(), Some("gun2"));
-    // 10 with a pistol: 30 with this.
-    assert_eq!((s.player_health(), has(&w, "ammo")), (70.0, 7));
+    // 10 with a pistol: 31 with this.
+    assert_eq!((s.player_health(), has(&w, "ammo")), (69.0, 7));
     s.stop(&mut w);
     assert_eq!((has(&w, "gun2"), hand(&w)), (0, None));
 }
@@ -208,7 +208,7 @@ fn it_switches_by_distance_and_ammo() {
 /// one who is further off though it has just found the shotgun.
 #[test]
 fn what_it_found_last_is_not_what_it_takes() {
-    for (x, had, found, want) in [(150, "gun2", "gun3", "gun2"), (700, "gun3", "gun2", "gun3"), (450, "gun2", "gun3", "gun3")] {
+    for (x, had, found, want) in [(150, "gun2", "gun3", "gun2"), (700, "gun3", "gun2", "gun3"), (600, "gun2", "gun3", "gun3")] {
         let more = format!(r#"{PACK},"inventory":{{"gun1":1,"{had}":1}},"uses_weapons":true,"limited_ammo":true,"ammo":9"#);
         let gun = pickup("G", [x, 20], &format!(r#""collect_type":"item","collect_item":"{found}""#));
         let (mut w, mut s) = play(&[monster([x, 0], &more), gun], "");

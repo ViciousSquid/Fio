@@ -282,8 +282,8 @@ fn spawn_adds_named_entities_one_step_each() {
         "{shown:?}"
     );
     assert_eq!(a.ed.selection, [thing(&a, "second")]);
-    assert_eq!(a.ed.world.things.len(), things + 6);
-    for _ in 0..6 {
+    assert_eq!(a.ed.world.things.len(), things + 7);
+    for _ in 0..7 {
         undo(&mut a);
     }
     assert_eq!(level(&a), before);

@@ -42,6 +42,11 @@ pub struct WeaponSpec {
     pub cooldown: f64,
     pub pellets: i64,
     pub spread: f64,
+    /// All the pellets that hit somebody are one blow, those that pass beside
+    /// a monster's body go by, and the pattern is turned from shot to shot:
+    /// the shotgun's. One's own weapons strike once
+    /// a pellet, always in the same pattern.
+    pub as_one: bool,
     pub ammo: i64,
     pub ammo_per_shot: i64,
     /// It shoots rockets, which are counted apart from other ammunition.
@@ -125,6 +130,7 @@ fn default_weapon() -> WeaponSpec {
         cooldown: 0.0,
         pellets: 1,
         spread: 0.0,
+        as_one: false,
         ammo: 0,
         ammo_per_shot: 0,
         rockets: false,
@@ -157,13 +163,13 @@ pub fn mouth() -> &'static WeaponSpec {
     })
 }
 
-/// What it does instead to whom it touches: a bite, twice as hard, as a
-/// flying monster's.
+/// What it does instead to whom it touches: a bite, as hard as its shot.
+/// (A flying monster's is twice as hard as its own: but it strikes far less
+/// often, and people have 100 health.)
 pub fn bite() -> WeaponSpec {
     let mouth = mouth();
     WeaponSpec {
         mode: Mode::Melee,
-        damage: mouth.damage * 2,
         range: bite_reach(0.0),
         sound: BITE_SOUND.into(),
         ..mouth.clone()
@@ -190,7 +196,8 @@ fn shipped(slot: usize) -> Item {
         }
         1 => {
             w.mode = Mode::Hitscan;
-            w.damage = 75;
+            (w.damage, w.pellets) = (11, 7);
+            (w.spread, w.as_one) = (5.6, true);
             w.cooldown = 1.0;
             w.ammo = 8;
             w.ammo_per_shot = 1;
@@ -684,7 +691,8 @@ mod tests {
         assert_eq!((pistol.ammo, pistol.ammo_per_shot), (0, 0));
         assert_eq!(pistol.cooldown, 0.0);
         let shotgun = reg.resolve("gun2").unwrap().weapon.clone().unwrap();
-        assert_eq!((shotgun.damage, shotgun.cooldown), (75, 1.0));
+        assert_eq!((shotgun.damage, shotgun.pellets), (11, 7));
+        assert_eq!((shotgun.spread, shotgun.cooldown), (5.6, 1.0));
         assert_eq!((shotgun.ammo, shotgun.ammo_per_shot), (8, 1));
         let rocket = reg.resolve("gun3").unwrap().weapon.clone().unwrap();
         assert_eq!(rocket.mode, Mode::Projectile);

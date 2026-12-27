@@ -178,6 +178,37 @@ fn a_shot_is_asked_about_once_a_pellet_and_its_killer_told() {
     assert!(hits.windows(2).all(|p| p[1].health == p[0].health - p[0].damage), "one after the other");
 }
 
+/// The shotgun's pellets spread: from near all of them land, from afar the
+/// fewer the farther. What lands is one blow, with a mark on the wall for
+/// every pellet that went by, and no two shots make the same pattern.
+#[test]
+fn a_shotgun_spreads() {
+    let shot = |z: i32| {
+        let (mut w, mut s) = play(&gun("gun2"), "", &asleep(M, 0, z, r#","health":6000"#));
+        run(&mut s, &mut w, 30);
+        let asked = judge(&mut s, |h| h.damage);
+        fire(&mut s, &mut w, 0);
+        let hits = taken(&asked);
+        assert!(hits.len() <= 1, "one blow: {hits:?}");
+        let by = s.gunfire.marks.len() as i64;
+        let landed = hits.first().map_or(0, |h| h.damage as i64);
+        assert_eq!(landed + 11 * by, 77, "{landed} landed, {by} went by");
+        landed
+    };
+    let landed = [-200, -500, -650, -950].map(shot);
+    assert_eq!(landed[..3], [77; 3]);
+    assert!((22..77).contains(&landed[3]), "{landed:?}");
+
+    let (mut w, mut s) = play(&gun("gun2"), "", "");
+    run(&mut s, &mut w, 30);
+    fire(&mut s, &mut w, 0);
+    run(&mut s, &mut w, 70);
+    fire(&mut s, &mut w, 0);
+    let marks: Vec<_> = s.gunfire.marks.iter().map(|m| m.pos.to_array()).collect();
+    assert_eq!(marks.len(), 14);
+    assert!(marks[..7].iter().all(|m| !marks[7..].contains(m)));
+}
+
 /// Spikes: a `hurt` trigger with Monsters ticked wears down who flies into it,
 /// and nobody beside it. The game is asked, as for every blow.
 #[test]

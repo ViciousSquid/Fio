@@ -611,8 +611,8 @@ impl App {
     /// The scout on its way, and where it has been; and those that are back
     /// and are watched.
     fn nav_draw_scout(&self, s: &Sheet) {
-        for (c, now) in self.ui.nav.watch.scouts() {
-            self.nav_draw_one(s, c, now);
+        for (c, flies, now) in self.ui.nav.watch.scouts() {
+            self.nav_draw_one(s, c, flies, now);
         }
         let Some(walk) = &self.ui.nav.scout else { return };
         let c = walk.colour;
@@ -630,18 +630,31 @@ impl App {
             }
         }
         if let Some(&here) = trail.last() {
-            self.nav_draw_one(s, c, Now { foot: here, faces: [0.0; 3] });
+            // (The way it went last.)
+            let before = trail.len().checked_sub(2).map_or(here.at, |i| trail[i].at);
+            let went = turn::local(here.up, here.at);
+            let was = turn::local(here.up, before);
+            let far = (went[0] - was[0]).hypot(went[2] - was[2]);
+            let faces = match far > 0.01 {
+                true => [0, 1, 2].map(|k| (here.at[k] - before[k]) / far),
+                false => [0.0; 3],
+            };
+            self.nav_draw_one(s, c, walk.flies, Now { foot: here, faces });
         }
     }
 
-    /// One scout: a dot at its feet, an arrow the way it faces, and its sign
-    /// over it.
-    fn nav_draw_one(&self, s: &Sheet, c: Color32, Now { foot, faces }: Now) {
+    /// One scout: a dot at its feet, an arrow the way it faces, and the
+    /// monster it is; its sign over it where its picture is not there.
+    fn nav_draw_one(&self, s: &Sheet, c: Color32, flies: bool, now: Now) {
+        let Now { foot, faces } = now;
         let ahead = [0, 1, 2].map(|k| foot.at[k] + faces[k] * 48.0);
         if let (Some(p), Some(q)) = (s.space.at(foot.at), s.space.at(ahead)) {
             s.p.line_segment([p, q], Stroke::new(3.0, Color32::WHITE));
         }
         s.dot(foot, Look::Round, 1.8, c, Stroke::new(2.0, Color32::WHITE));
+        if crate::nav_looks::draw(s.p, &s.space, &self.root, flies, now) {
+            return;
+        }
         if let Some(p) = s.space.at(turn::above(foot.up, foot.at, 64.0)) {
             s.p.circle(p, 13.0, faded(DARK, 0.85), Stroke::new(1.5, c));
             crate::nav_bar::icon(s.p, p, crate::nav_bar::Icon::Feet, Color32::WHITE);

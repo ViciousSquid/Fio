@@ -634,6 +634,10 @@ the monster's own properties say otherwise (`limited_ammo`, `ammo`,
   effect `rockets`. A monster has its rockets as the item `rockets` (at most 20;
   a launcher the map gives it with none named has 10). A save from before, which
   has no `player_rockets`, gives one with the launcher as many as its ammo.
+* **The shotgun spreads** (owner; Python's is one straight ray of 75): 7 pellets
+  of 11 over a cone of 5.6 degrees, turned from shot to shot (`WeaponSpec.as_one`:
+  those that hit the same one are one blow, one `OnDamaged`, one wound). A
+  monster's loses with distance instead, down to a fifth at 1024 units.
 * **A pickup taken shrinks into its taker** (`Pickups::taken_in`, 0.28 s, only
   to be seen): weapons, ammunition, health, and whatever has a `coin`.
 * `OnCollected` has the monster as its activator, and the player who took it when it was a player (in Python the pickup itself, so
@@ -1306,7 +1310,8 @@ follows its entity by UUID through Stop.
   for twice its damage. Python's bite reaches 80 and it holds at 85, so it
   spat from there. A weapon that hurts more is used instead, a rocket never.
   It draws blood (marks, a spurt, the wound on the sprite) and has a sound of
-  its own, `bite.wav`; a player's bite likewise.
+  its own, `bite.wav`; a player's bite likewise, but for as much as its shot
+  (40, two a second).
 * **Rust only** (owner): an Angel that dies in Play goes in on itself in 0.6 s
   and is not drawn dead. (The editor shows its dead picture.) Only what is
   drawn differs: the monster is dead at once and falls as before.

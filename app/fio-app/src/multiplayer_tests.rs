@@ -2080,7 +2080,7 @@ fn bots_that_have_played_for_long_are_better() {
         .find(|f| f.to_string_lossy().ends_with("-memory.json"))
         .unwrap();
     let mind = |r: &Row| {
-        let knows = r#""Health West": 50, "Health East": 50, "Shotgun North": 50, "Ammo South": 50, "Rocket Launcher": 50"#;
+        let knows = r#""Health West": 50, "Health East": 50, "Shotgun North": 50, "Ammo South": 50, "Rockets": 50, "Rocket Launcher": 50"#;
         format!(
             r#""{}": {{"experience": 6000, "maps": {{"crossfire": {{"visited": 300, "knowledge": 2000, "knows": {{{knows}}}}}}}}}"#,
             r.name
@@ -2126,6 +2126,7 @@ fn a_bot_fetches_what_it_lacks() {
         "Health East",
         "Shotgun North",
         "Ammo South",
+        "Rockets",
         "Rocket Launcher",
     ];
     let number = |a: &App, key: &str| property(a, &name, key).and_then(|v| v.as_f64()).unwrap();

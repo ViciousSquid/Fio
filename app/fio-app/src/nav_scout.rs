@@ -44,6 +44,7 @@ pub(crate) struct Walk {
     /// The name of the mesh it is for.
     name: String,
     pub colour: Color32,
+    pub flies: bool,
     hear: Receiver<Heard>,
     stop: Arc<AtomicBool>,
     been: Vec<Foot>,
@@ -192,6 +193,7 @@ impl App {
         self.ui.nav.scout = Some(Walk {
             name: mesh.name.clone(),
             colour: rgb(mesh.colour),
+            flies,
             hear,
             stop: stop.clone(),
             been: Vec::new(),
@@ -270,7 +272,7 @@ impl App {
             self.ui.status += &format!(". {} not reached: see Suggestions", if matter == 1 { "1 floor was".into() } else { format!("{matter} floors were") });
         }
         self.nav_missed(&mesh.id, not);
-        self.nav_watch(w.colour, if w.unseen { Replay::default() } else { way });
+        self.nav_watch(w.colour, w.flies, if w.unseen { Replay::default() } else { way });
         if w.then {
             let said = std::mem::take(&mut self.ui.status);
             let watch = std::mem::take(&mut self.ui.nav.watch);

@@ -518,7 +518,25 @@ impl Look {
         size: [u32; 2],
         head_only: bool,
     ) -> Option<RgbaImage> {
-        let path = self.picture(&format!("{pose}_1"));
+        let mut img = self.image(root, &format!("{pose}_1"))?;
+        if head_only {
+            img = image::imageops::crop_imm(&img, 58, 0, 140, 130).to_image();
+        }
+        let [wide, high] = match self.flies() {
+            true => [size[0], size[0] * img.height() / img.width().max(1)],
+            false => size,
+        };
+        Some(image::imageops::resize(
+            &img,
+            wide,
+            high,
+            image::imageops::FilterType::Triangle,
+        ))
+    }
+
+    /// One of the look's pictures, in its colour.
+    pub fn image(&self, root: &std::path::Path, name: &str) -> Option<RgbaImage> {
+        let path = self.picture(name);
         let from = parts(&path);
         let read = |p: &str| {
             let file = std::fs::read(root.join(p)).ok();
@@ -542,19 +560,7 @@ impl Look {
                 }
             }
         }
-        if head_only {
-            img = image::imageops::crop_imm(&img, 58, 0, 140, 130).to_image();
-        }
-        let [wide, high] = match self.flies() {
-            true => [size[0], size[0] * img.height() / img.width().max(1)],
-            false => size,
-        };
-        Some(image::imageops::resize(
-            &img,
-            wide,
-            high,
-            image::imageops::FilterType::Triangle,
-        ))
+        Some(img)
     }
 }
 
