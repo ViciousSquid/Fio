@@ -1,0 +1,30 @@
+newmtl cord
+Kd 0.08 0.06 0.05
+Ks .1 .1 .1
+Pr 0.6
+Pm 0
+illum 2
+
+newmtl dome
+Kd 0.7 0.25 0.06
+Ks .1 .1 .1
+Pr 0.22
+Pm 0
+illum 2
+
+newmtl inn
+Ke .55 .34 .12
+Kd 0.95 0.8 0.55
+Ks .1 .1 .1
+Pr 0.5
+Pm 0
+illum 2
+
+newmtl bulb
+Ke 1.6 1.15 .6
+Kd 1 0.86 0.6
+Ks .1 .1 .1
+Pr 0.4
+Pm 0
+illum 2
+

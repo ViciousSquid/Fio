@@ -483,6 +483,31 @@ fn it_climbs_steep_stairs_but_no_low_wall() {
     assert!(feet(&w, "m")[0] < 0.0, "{:?}", feet(&w, "m"));
 }
 
+/// On a ramp it stands on the slope, not on the ramp's box: a tall ramp's
+/// is over its head, and it would float above a low one.
+#[test]
+fn it_walks_up_a_ramp_on_its_slope() {
+    // 256 up in 512.
+    let n = 1.25f64.sqrt();
+    let plane = |x: f64, y: f64, z: f64, d: f64| format!(r#"{{"n":[{x},{y},{z}],"d":{d},"texture":"default.png"}}"#);
+    let planes = [plane(-0.5 / n, 1.0 / n, 0.0, 0.0), plane(0.0, -1.0, 0.0, 128.0), plane(1.0, 0.0, 0.0, 256.0), plane(0.0, 0.0, 1.0, 200.0), plane(0.0, 0.0, -1.0, 200.0)];
+    let ramp = brush("ramp", [0.0, 0.0, -200.0], [512.0, 256.0, 200.0], &format!(r#","geometry":{{"planes":[{}]}}"#, planes.join(",")));
+    let all = [ramp, brush("top", [512.0, 0.0, -200.0], [1200.0, 256.0, 200.0], "")];
+    let nav = mesh(&[[-300.0, 0.0, 0.0], [700.0, 256.0, 0.0]], &[(0, 1, LinkKind::Walk, "")]);
+    let mut w = world(FAR, &all, &[person("m", [-400.0, 0.0, 0.0], r#","non_hostile":true,"walk_to":"900 256 0""#)]);
+    let mut s = play(&mut w, Some(&nav));
+    let mut seen = 0;
+    for _ in 0..90 {
+        run(&mut s, &mut w, 0.2);
+        let at = feet(&w, "m");
+        if (20.0..490.0).contains(&at[0]) {
+            assert!((at[1] - at[0] / 2.0).abs() < 8.0, "{at:?} is not on the slope");
+            seen += 1;
+        }
+    }
+    assert!(seen > 3 && near(feet(&w, "m"), [900.0, 256.0, 0.0], 40.0), "{seen} {:?}", feet(&w, "m"));
+}
+
 /// A wire that names a link by its UUID.
 #[test]
 fn wires_switch_links() {

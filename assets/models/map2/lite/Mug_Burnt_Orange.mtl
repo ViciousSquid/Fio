@@ -1,0 +1,27 @@
+newmtl clay_unglazed
+Kd 0.5703 0.4822 0.3861
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.850
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_burnt_orange
+Kd 0.6809 0.3161 0.1260
+Ks 0.9000 0.9000 0.9000
+Ns 500.0
+Pr 0.080
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_cream
+Kd 0.8969 0.8646 0.7598
+Ks 0.9000 0.9000 0.9000
+Ns 400.0
+Pr 0.110
+Pm 0.000
+d 1.0
+illum 2
+

@@ -1,0 +1,27 @@
+newmtl pa_cone_dark
+Kd 0.1000 0.1000 0.1000
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl pa_grille
+Kd 0.6157 0.6075 0.5830
+Ks 0.4000 0.4000 0.4000
+Ns 60.0
+Pr 0.500
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl pa_rim_cream
+Kd 0.8494 0.8332 0.7844
+Ks 0.3000 0.3000 0.3000
+Ns 40.0
+Pr 0.600
+Pm 0.000
+d 1.0
+illum 2
+

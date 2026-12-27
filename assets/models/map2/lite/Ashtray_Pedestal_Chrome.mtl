@@ -1,0 +1,72 @@
+newmtl ash_dark
+Kd 0.2979 0.2898 0.2816
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.970
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl ash_grey
+Kd 0.4669 0.4588 0.4424
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.970
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl char_black
+Kd 0.0586 0.0504 0.0463
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl cig_paper
+Kd 0.9344 0.9262 0.9017
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.820
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl cork_tipping
+Kd 0.7234 0.5211 0.3265
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.620
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl filter_end
+Kd 0.8783 0.8460 0.7492
+Ks 0.0200 0.0200 0.0200
+Ns 4.0
+Pr 0.960
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl steel_black_enamel
+Kd 0.0350 0.0350 0.0375
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.280
+Pm 0.200
+d 1.0
+illum 2
+

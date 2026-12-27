@@ -1,0 +1,28 @@
+newmtl brass
+Kd 0.7173 0.5924 0.3426
+Ks 0.9000 0.8000 0.5000
+Ns 300.0
+Pr 0.250
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl hardboard
+Kd 0.2433 0.1707 0.1142
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl wood_walnut
+Kd 0.2791 0.1907 0.1263
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.340
+Pm 0.000
+d 1.0
+map_Kd 1970s/breakroom/wood_walnut.png
+illum 2
+

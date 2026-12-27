@@ -1,0 +1,36 @@
+newmtl clay_unglazed
+Kd 0.5703 0.4822 0.3861
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.850
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl coffee_dregs
+Kd 0.1472 0.0824 0.0459
+Ks 0.8000 0.8000 0.8000
+Ns 500.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl coffee_stain_dry
+Kd 0.3464 0.2109 0.1233
+Ks 0.1000 0.1000 0.1000
+Ns 20.0
+Pr 0.600
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glaze_mustard
+Kd 0.7132 0.5526 0.2006
+Ks 0.9000 0.9000 0.9000
+Ns 400.0
+Pr 0.120
+Pm 0.000
+d 1.0
+illum 2
+

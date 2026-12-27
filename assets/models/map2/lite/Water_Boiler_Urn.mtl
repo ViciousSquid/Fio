@@ -1,0 +1,73 @@
+newmtl bakelite_brown
+Kd 0.1487 0.0920 0.0595
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.250
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl coffee_milky
+Kd 0.4252 0.2977 0.2020
+Ks 0.8000 0.8000 0.8000
+Ns 400.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl glass_clear
+Kd 0.8620 0.9028 0.9028
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 0.22
+illum 2
+
+newmtl pilot_red
+Kd 0.7830 0.2191 0.1589
+Ks 0.8000 0.8000 0.8000
+Ns 300.0
+Pr 0.200
+Pm 0.000
+d 1.0
+Ke 1.2 0.2 0.1
+illum 2
+
+newmtl rubber_black
+Kd 0.0350 0.0350 0.0350
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.850
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl stainless
+Kd 0.7000 0.7000 0.7000
+Ks 0.9000 0.9000 0.9000
+Ns 300.0
+Pr 0.240
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl stainless_brushed
+Kd 0.6200 0.6200 0.6200
+Ks 0.8000 0.8000 0.8000
+Ns 160.0
+Pr 0.360
+Pm 1.000
+d 1.0
+illum 2
+

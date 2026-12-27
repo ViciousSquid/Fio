@@ -528,6 +528,17 @@ impl MonsterAi {
             true => self.flatten(way / dist),
             false => None,
         };
+        // (Over or under it, on another floor: it is there once the mesh knows
+        // no way.)
+        let half = f.sprite_height / 2.0;
+        let floors = f64::from(target.y - here.y).abs() > half + 48.0;
+        if direction.is_none() && floors && !flying && self.nav.is_some() {
+            let speed = MONSTER_MOVE_SPEED * f.speed;
+            if self.nav_walk(cx, monster, flying, here, target, speed, delta).is_some() {
+                self.states.get_mut(&monster).expect("state").sidestep = None;
+                return true;
+            }
+        }
         let Some(direction) = direction else {
             pop_prop(cx.world, monster, WALK_TO);
             let st = self.states.get_mut(&monster).expect("state");

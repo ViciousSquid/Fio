@@ -1,0 +1,54 @@
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl felt_brown
+Kd 0.2827 0.2101 0.1536
+Ks 0.0300 0.0300 0.0300
+Ns 4.0
+Pr 0.920
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl hat_band
+Kd 0.0870 0.0707 0.0625
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.600
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl mac_beige
+Kd 0.6275 0.5476 0.4198
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.850
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_black
+Kd 0.0450 0.0450 0.0475
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.420
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl scarf_red
+Kd 0.4731 0.1364 0.1207
+Ks 0.0300 0.0300 0.0300
+Ns 4.0
+Pr 0.950
+Pm 0.000
+d 1.0
+illum 2
+

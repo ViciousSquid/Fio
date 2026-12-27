@@ -1,0 +1,37 @@
+newmtl books
+Kd 0.4196 0.2995 0.2354
+Ks 0.2000 0.2000 0.2000
+Ns 30.0
+Pr 0.620
+Pm 0.000
+d 1.0
+map_Kd 1970s/breakroom/book_spines.png
+illum 2
+
+newmtl glass_amber
+Kd 0.4900 0.2946 0.1227
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.040
+Pm 0.000
+d 0.7
+illum 2
+
+newmtl glaze_orange
+Kd 0.6858 0.3510 0.1379
+Ks 1.0000 1.0000 1.0000
+Ns 600.0
+Pr 0.100
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_page
+Kd 0.8389 0.8067 0.7098
+Ks 0.0300 0.0300 0.0300
+Ns 6.0
+Pr 0.920
+Pm 0.000
+d 1.0
+illum 2
+

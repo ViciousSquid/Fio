@@ -1,0 +1,37 @@
+newmtl bulb_lit
+Kd 0.9791 0.9467 0.8659
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.400
+Pm 0.000
+d 1.0
+Ke 4.0 3.6 3.0
+illum 2
+
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl enamel_white
+Kd 0.9166 0.9166 0.8921
+Ks 0.5000 0.5000 0.5000
+Ns 140.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl steel_dark
+Kd 0.1600 0.1600 0.1682
+Ks 0.5000 0.5000 0.5000
+Ns 120.0
+Pr 0.380
+Pm 0.850
+d 1.0
+illum 2
+

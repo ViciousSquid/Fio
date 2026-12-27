@@ -1,0 +1,8 @@
+newmtl crystal
+Kd 1 1 1
+Ks 0.5 0.5 0.5
+Pr 0.08
+Pm 0.4
+d 1.0
+illum 2
+map_Kd map2/Chandelier.webp

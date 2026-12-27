@@ -1,0 +1,27 @@
+newmtl enamel_red
+Kd 0.5940 0.0890 0.0814
+Ks 0.7000 0.7000 0.7000
+Ns 300.0
+Pr 0.220
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_white
+Kd 0.9477 0.9477 0.9313
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_black
+Kd 0.0450 0.0450 0.0475
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.420
+Pm 0.000
+d 1.0
+illum 2
+

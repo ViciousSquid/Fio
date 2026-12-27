@@ -1,0 +1,109 @@
+newmtl aluminium_satin
+Kd 0.7395 0.7395 0.7476
+Ks 0.8000 0.8000 0.8000
+Ns 200.0
+Pr 0.320
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl cover_pad
+Kd 0.8967 0.8967 0.8722
+Ks 0.0500 0.0500 0.0500
+Ns 6.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_beige
+Kd 0.8131 0.7649 0.6524
+Ks 0.5000 0.5000 0.5000
+Ns 120.0
+Pr 0.360
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_brown
+Kd 0.2952 0.1909 0.1188
+Ks 0.5000 0.5000 0.5000
+Ns 120.0
+Pr 0.380
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl enamel_brown_dark
+Kd 0.1228 0.0862 0.0618
+Ks 0.4000 0.4000 0.4000
+Ns 90.0
+Pr 0.450
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl key_dark
+Kd 0.0992 0.0951 0.0910
+Ks 0.2500 0.2500 0.2500
+Ns 50.0
+Pr 0.500
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl panel_brown
+Kd 0.1045 0.0759 0.0556
+Ks 0.6000 0.6000 0.6000
+Ns 200.0
+Pr 0.300
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl paper_form
+Kd 0.8978 0.8978 0.8814
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+map_Kd 1970s/props/prop_form_requisition.png
+illum 2
+
+newmtl paper_white
+Kd 0.9366 0.9366 0.9121
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_beige_dark
+Kd 0.5369 0.5044 0.4396
+Ks 0.2000 0.2000 0.2000
+Ns 40.0
+Pr 0.500
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl platen_glass
+Kd 0.0736 0.0981 0.0981
+Ks 1.0000 1.0000 1.0000
+Ns 900.0
+Pr 0.030
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl recess_dark
+Kd 0.0500 0.0500 0.0500
+Ks 0.0500 0.0500 0.0500
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+

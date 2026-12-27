@@ -2177,15 +2177,9 @@ impl SpatialGrid {
         let skip = Self::skip_bit(passes);
         let mut best: Option<f64> = None;
         let test = |row: u32, best: &mut Option<f64>| {
-            let b = &self.bounds[row as usize];
-            if b[0] <= x
-                && x <= b[3]
-                && b[2] <= z
-                && z <= b[5]
-                && b[4] <= start_y
-                && best.map_or(true, |y| b[4] > y)
-            {
-                *best = Some(b[4]);
+            let top = self.top_under(row, x, z, start_y, passes);
+            if top > best.unwrap_or(f64::NEG_INFINITY) {
+                *best = Some(top);
             }
         };
         for &row in self.index.cell(cell) {
@@ -2229,6 +2223,26 @@ impl SpatialGrid {
         })
     }
 
+    /// How high `row` is at `(x, z)`, if it is under it and no higher than
+    /// `most`; minus infinity otherwise. A monster stands on a ramp's slope,
+    /// anything else on its box.
+    #[inline]
+    fn top_under(&self, row: u32, x: f64, z: f64, most: f64, passes: u32) -> f64 {
+        let b = &self.bounds[row as usize];
+        if !(b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5]) {
+            return f64::NEG_INFINITY;
+        }
+        let top = match &self.shape[row as usize] {
+            Some(_) if passes == PASS_MONSTERS => self.column(row, x, z).1,
+            _ => b[4],
+        };
+        if top <= most {
+            top
+        } else {
+            f64::NEG_INFINITY // (or its slope is not under it: NaN)
+        }
+    }
+
     /// One ray of [`SpatialGrid::raycast_down_batch`].
     #[inline]
     fn raycast_down_one(&self, x: f64, z: f64, sy: f64, passes: u32) -> f64 {
@@ -2244,10 +2258,7 @@ impl SpatialGrid {
             if passes != 0 && self.passes[row as usize] as u32 & passes != 0 {
                 continue;
             }
-            let b = &self.bounds[row as usize];
-            if b[0] <= x && x <= b[3] && b[2] <= z && z <= b[5] && b[4] <= sy && b[4] > out {
-                out = b[4];
-            }
+            out = out.max(self.top_under(row, x, z, sy, passes));
         }
         if out == f64::NEG_INFINITY {
             f64::NAN

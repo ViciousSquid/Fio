@@ -1,0 +1,165 @@
+newmtl leaf_dead
+Ka 0.360 0.235 0.095
+Kd 0.3600 0.2350 0.0950
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.800
+Pm 0
+illum 2
+
+newmtl leaf_edge
+Ka 0.660 0.620 0.270
+Kd 0.6600 0.6200 0.2700
+Ks 0.04 0.04 0.04
+Ns 11
+d 1
+Pr 0.420
+Pm 0
+illum 2
+
+newmtl stem
+Ka 0.270 0.300 0.120
+Kd 0.2700 0.3000 0.1200
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.800
+Pm 0
+illum 2
+
+newmtl bark
+Ka 1.000 1.000 1.000
+Kd 1.0000 1.0000 1.0000
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.900
+Pm 0
+illum 2
+
+map_Kd map2/bark_tree.webp
+
+newmtl soil
+Ka 0.130 0.085 0.050
+Kd 0.1300 0.0850 0.0500
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.950
+Pm 0
+illum 2
+
+newmtl cord
+Ka 0.860 0.790 0.630
+Kd 0.8600 0.7900 0.6300
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.950
+Pm 0
+illum 2
+
+newmtl pot_orange
+Ka 0.800 0.330 0.070
+Kd 0.8000 0.3300 0.0700
+Ks 0.04 0.04 0.04
+Ns 34
+d 1
+Pr 0.240
+Pm 0
+illum 2
+
+newmtl pot_cream
+Ka 0.890 0.850 0.730
+Kd 0.8900 0.8500 0.7300
+Ks 0.04 0.04 0.04
+Ns 138
+d 1
+Pr 0.120
+Pm 0
+illum 2
+
+newmtl pot_brown
+Ka 0.320 0.170 0.085
+Kd 0.3200 0.1700 0.0850
+Ks 0.04 0.04 0.04
+Ns 138
+d 1
+Pr 0.120
+Pm 0
+illum 2
+
+newmtl pot_mustard
+Ka 0.800 0.550 0.130
+Kd 0.8000 0.5500 0.1300
+Ks 0.04 0.04 0.04
+Ns 138
+d 1
+Pr 0.120
+Pm 0
+illum 2
+
+newmtl wicker
+Ka 0.620 0.430 0.220
+Kd 0.6200 0.4300 0.2200
+Ks 0.04 0.04 0.04
+Ns 4
+d 1
+Pr 0.850
+Pm 0
+illum 2
+
+newmtl timber
+Ka 0.600 0.360 0.140
+Kd 0.6000 0.3600 0.1400
+Ks 0.04 0.04 0.04
+Ns 16
+d 1
+Pr 0.350
+Pm 0
+illum 2
+
+newmtl sprays
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+Pr 0.42
+Pm 0
+illum 2
+map_Kd map2/sprays.webp
+
+newmtl drape_sheet
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+Pr 0.42
+Pm 0
+illum 2
+map_Kd map2/drape_sheet.webp
+
+newmtl climber_sheet
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.05 0.05 0.05
+Ns 20
+d 1
+Pr 0.42
+Pm 0
+illum 2
+map_Kd map2/climber_sheet.webp
+
+newmtl leaves
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.04 0.04 0.04
+Ns 12
+d 1
+Pr 0.4
+Pm 0
+illum 2
+map_Kd map2/leaves_atlas.webp

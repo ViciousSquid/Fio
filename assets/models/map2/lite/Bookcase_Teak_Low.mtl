@@ -1,0 +1,28 @@
+newmtl brass
+Kd 0.7173 0.5924 0.3426
+Ks 0.9000 0.8000 0.5000
+Ns 300.0
+Pr 0.250
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl hardboard
+Kd 0.2433 0.1707 0.1142
+Ks 0.1000 0.1000 0.1000
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl wood_teak
+Kd 0.4116 0.2686 0.1653
+Ks 0.5000 0.5000 0.5000
+Ns 150.0
+Pr 0.420
+Pm 0.000
+d 1.0
+map_Kd 1970s/breakroom/wood_teak.png
+illum 2
+

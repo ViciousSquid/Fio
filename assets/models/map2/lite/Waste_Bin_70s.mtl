@@ -1,0 +1,21 @@
+newmtl bin
+Kd 0.62 0.26 0.09
+Ks .1 .1 .1
+Pr 0.4
+Pm 0
+illum 2
+
+newmtl in
+Kd 0.16 0.08 0.04
+Ks .1 .1 .1
+Pr 0.6
+Pm 0
+illum 2
+
+newmtl paper
+Kd 0.72 0.68 0.58
+Ks .1 .1 .1
+Pr 0.9
+Pm 0
+illum 2
+

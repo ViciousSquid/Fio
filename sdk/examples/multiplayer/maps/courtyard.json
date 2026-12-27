@@ -5294,7 +5294,39 @@
     "command": "map fortress"
    },
    "io_connections": []
+  },  {
+   "type": "logic_command",
+   "pos": [
+    192.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To CTF Tunnel",
+    "id": "06f8aae2-73e8-5dce-9aee-85674a4ac069",
+    "io_enabled": true,
+    "command": "map CTF_Tunnel"
+   },
+   "io_connections": []
   },
+  {
+   "type": "logic_command",
+   "pos": [
+    256.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "To DM Retro",
+    "id": "ea0958cc-9073-56be-965b-d89ce48a10f7",
+    "io_enabled": true,
+    "command": "map DM_Retro"
+   },
+   "io_connections": []
+  },
+
   {
    "type": "logic_state",
    "pos": [

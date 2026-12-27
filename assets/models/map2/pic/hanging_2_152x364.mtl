@@ -1,0 +1,10 @@
+newmtl pic
+Ka 1 1 1
+Kd 1 1 1
+Ks 0.05 0.05 0.05
+Ns 4
+d 1
+Pr 0.95
+Pm 0
+illum 2
+map_Kd map2/pic/hanging_2.webp
