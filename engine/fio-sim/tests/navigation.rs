@@ -428,6 +428,61 @@ fn it_steps_through_a_portal() {
     assert!(p[0] < 0.0, "{p:?}");
 }
 
+/// A wall that is turned stands in nobody's way with the corners of its box.
+#[test]
+fn it_steps_through_a_portal_in_a_turned_wall() {
+    // Two walls, each turned by 22.5 degrees, a portal on each.
+    let (c, s) = (22.5f64.to_radians().cos(), 22.5f64.to_radians().sin());
+    let turned = |id: &str, at: [f64; 3], yaw: f64| {
+        let (n, r) = ([yaw.to_radians().sin(), yaw.to_radians().cos()], [yaw.to_radians().cos(), -yaw.to_radians().sin()]);
+        let plane = |x: f64, y: f64, z: f64, d: f64| format!(r#"{{"n":[{x},{y},{z}],"d":{d},"texture":"default.png"}}"#);
+        let planes = [plane(0.0, 1.0, 0.0, 256.0), plane(0.0, -1.0, 0.0, 256.0), plane(n[0], 0.0, n[1], 16.0), plane(-n[0], 0.0, -n[1], 16.0), plane(r[0], 0.0, r[1], 300.0), plane(-r[0], 0.0, -r[1], 300.0)];
+        let (x, z) = (300.0 * c + 16.0 * s, 300.0 * s + 16.0 * c);
+        brush(id, [at[0] - x, at[1] - 256.0, at[2] - z], [at[0] + x, at[1] + 256.0, at[2] + z], &format!(r#","geometry":{{"planes":[{}]}}"#, planes.join(",")))
+    };
+    // (And one between them: there is no other way.)
+    let between = brush("w3", [992.0, 0.0, -2048.0], [1008.0, 512.0, 4096.0], "");
+    let walls = [turned("w1", [0.0, 256.0, 1000.0], 157.5), turned("w2", [2000.0, 256.0, 1000.0], 202.5), between];
+    let out = |x: f64, yaw: f64, d: f64| [x + yaw.to_radians().sin() * d, 0.0, 1000.0 + yaw.to_radians().cos() * d];
+    let portal = |id: &str, to: &str, x: f64, yaw: f64| {
+        let p = out(x, yaw, 17.0);
+        thing("portal", id, [p[0], 144.0, p[2]], &format!(r#","type":"portal","portal_target":"{to}","width":240,"height":288,"rotation":[{yaw},0,0],"active":true,"portal_direction":"both""#))
+    };
+    let nav = mesh(
+        &[out(0.0, 157.5, 300.0), out(0.0, 157.5, 76.0), out(2000.0, 202.5, 76.0), out(2000.0, 202.5, 300.0)],
+        &[(0, 1, LinkKind::Walk, ""), (1, 2, LinkKind::Portal, "p"), (2, 3, LinkKind::Walk, "")],
+    );
+    let (from, to) = (out(0.0, 157.5, 400.0), out(2000.0, 202.5, 400.0));
+    let walk = format!(r#","non_hostile":true,"walk_to":"{} 0 {}""#, to[0], to[2]);
+    let mut w = world(FAR, &walls, &[person("m", from, &walk), portal("p", "q", 0.0, 157.5), portal("q", "p", 2000.0, 202.5)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 20.0);
+    assert!(near(feet(&w, "m"), to, 60.0), "{:?} instead of {to:?}", feet(&w, "m"));
+}
+
+/// Stairs as steep as people build them: 16 up for every 16 on. And a wall
+/// lower than half a body is still a wall.
+#[test]
+fn it_climbs_steep_stairs_but_no_low_wall() {
+    let mut all: Vec<String> = (0..6).map(|k| {
+        let k = f64::from(k);
+        brush(&format!("s{k}"), [k * 16.0, 0.0, -200.0], [96.0, 16.0 + k * 16.0, 200.0], "")
+    }).collect();
+    all.push(brush("top", [96.0, 0.0, -200.0], [600.0, 96.0, 200.0], ""));
+    let nav = mesh(&[[-300.0, 0.0, 0.0], [300.0, 96.0, 0.0]], &[(0, 1, LinkKind::Walk, "")]);
+    let up = r#","non_hostile":true,"walk_to":"400 96 0""#;
+    let mut w = world(FAR, &all, &[person("m", [-400.0, 0.0, 0.0], up)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 15.0);
+    assert!(near(feet(&w, "m"), [400.0, 96.0, 0.0], 40.0), "{:?}", feet(&w, "m"));
+
+    let low = [brush("low", [0.0, 0.0, -2048.0], [16.0, 30.0, 2048.0], "")];
+    let mut w = world(FAR, &low, &[person("m", [-400.0, 0.0, 0.0], TO)]);
+    let mut s = play(&mut w, Some(&nav));
+    run(&mut s, &mut w, 15.0);
+    assert!(feet(&w, "m")[0] < 0.0, "{:?}", feet(&w, "m"));
+}
+
 /// A wire that names a link by its UUID.
 #[test]
 fn wires_switch_links() {

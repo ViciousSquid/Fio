@@ -44,6 +44,37 @@ impl Block<'_> {
             })
     }
 
+    /// Whether it is something the body that fills `lo..hi` climbs as it goes
+    /// on: a stair or a slope before it, up to 45 degrees. Its feet are where
+    /// its middle is, so what it reaches with its sides may be higher than a
+    /// step by as much as it is away. (`lo` is a step above its feet.)
+    pub fn climbs(&self, lo: P3, hi: P3) -> bool {
+        let half = (hi[0] - lo[0]) * 0.5;
+        let at = [lo[0] + half, lo[2] + half];
+        if self.planes.is_empty() {
+            let out = |k: usize, at: f64| (self.lo[k] - at).max(at - self.hi[k]);
+            return self.hi[1] <= lo[1] + out(0, at[0]).max(out(2, at[1])).max(0.0);
+        }
+        // Nothing of it is in what is left of the body with its lower edges
+        // cut off.
+        let mut sides = self.planes.to_vec();
+        for k in 0..3 {
+            let mut n = [0.0; 4];
+            (n[k], n[3]) = (1.0, hi[k] - TOUCH);
+            sides.push(n);
+            (n[k], n[3]) = (-1.0, -lo[k] - TOUCH);
+            sides.push(n);
+        }
+        for (k, at) in [(0, at[0]), (2, at[1])] {
+            for sign in [1.0, -1.0] {
+                let mut n = [0.0, -1.0, 0.0, sign * at - lo[1]];
+                n[k] = sign;
+                sides.push(n);
+            }
+        }
+        fio_physics::grid::furthest(&sides, [0.0, 1.0, 0.0]).is_none()
+    }
+
     /// Its top over `(x, z)`.
     pub fn top(&self, x: f64, z: f64) -> Option<f64> {
         if x < self.lo[0] || x > self.hi[0] || z < self.lo[2] || z > self.hi[2] {
@@ -261,7 +292,9 @@ pub fn box_of(feet: P3, wide: f64, tall: f64, step_up: f64) -> (P3, P3) {
 /// Whether a body stands at `feet` without touching a wall.
 pub fn stands(walls: &impl Walls, feet: P3, wide: f64, tall: f64, step_up: f64) -> bool {
     let (lo, hi) = box_of(feet, wide, tall, step_up);
-    !walls.each(lo, hi, &mut |b| b.is_wall() && b.meets(lo, hi))
+    !walls.each(lo, hi, &mut |b| {
+        b.is_wall() && b.meets(lo, hi) && (step_up <= 0.0 || !b.climbs(lo, hi))
+    })
 }
 
 /// What a body of `mesh`'s size meets going straight from `a` to `b`. It may

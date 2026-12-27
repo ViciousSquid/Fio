@@ -237,7 +237,7 @@ impl Book {
             one(EXPERIENCE, all.and_then(|a| a.get(EXPERIENCE)));
             &[AGGRO]
         } else {
-            for of in [VISITED, KNOWLEDGE] {
+            for of in [KNOWLEDGE, VISITED] {
                 let n = all.and_then(|a| a.get(&format!("{of}{arena}")));
                 one(of.trim_end(), n);
             }

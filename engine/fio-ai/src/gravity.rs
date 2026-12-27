@@ -41,7 +41,6 @@ use fio_math::Vec3;
 use fio_physics::gravity_volumes::{GravityVolumes, AFFECTS_MONSTERS, GRACE_TIME, ZERO_G};
 use fio_physics::grid::kind;
 use fio_physics::num::{floor_i, py_floordiv};
-use fio_physics::portal_holes::HOLE_FRONT;
 use fio_physics::SpatialGrid;
 use fio_world::fasthash::FastSet as HashSet;
 use fio_world::spatial::filed_in;
@@ -158,13 +157,13 @@ fn cell_index(x: f64, size: f64) -> i64 {
 /// Python's `_boxes` yields them: per cell (x, then z) its static boxes,
 /// then its movers and doors where they are now; then the movers off their
 /// filed travel. Brushes monsters pass through are left out. `f` gets each
-/// box and whether it can move, and returns true to stop; the result is
+/// row, its box and whether it can move, and returns true to stop; the result is
 /// whether it stopped.
 pub(crate) fn each_box(
     grid: &SpatialGrid,
     lo: &[f64; 3],
     hi: &[f64; 3],
-    mut f: impl FnMut(&[f64; 6], bool) -> bool,
+    mut f: impl FnMut(u32, &[f64; 6], bool) -> bool,
 ) -> bool {
     let size = grid.cell_size;
     let (cx0, cx1) = (floor_i(lo[0] / size), floor_i(hi[0] / size));
@@ -185,7 +184,7 @@ pub(crate) fn each_box(
                 if !one && !seen.insert(row) {
                     continue;
                 }
-                if f(grid.row_bounds(row), moving) {
+                if f(row, grid.row_bounds(row), moving) {
                     return true;
                 }
             }
@@ -198,7 +197,7 @@ pub(crate) fn each_box(
         if one && cells.get(&(cx0, cz0)).is_some_and(|b| b.contains(&row)) {
             continue; // yielded with its cell
         }
-        if f(grid.row_bounds(row), true) {
+        if f(row, grid.row_bounds(row), true) {
             return true;
         }
     }
@@ -696,7 +695,7 @@ impl MonsterAi {
             }
             mouths = sight.mouths(point, depth);
         }
-        let blocked = each_box(grid, &lo, &hi, |b, _| {
+        let blocked = each_box(grid, &lo, &hi, |row, b, _| {
             hi[0] > b[0]
                 && lo[0] < b[3]
                 && hi[1] > b[1]
@@ -706,7 +705,7 @@ impl MonsterAi {
                 && mouths
                     .pairs
                     .iter()
-                    .all(|&k| sight.front(k as usize, b) > HOLE_FRONT)
+                    .all(|&k| sight.in_front(k as usize, grid, row, b, &lo, &hi))
         });
         Wall {
             blocked,
@@ -758,7 +757,7 @@ impl MonsterAi {
         };
         let mut best: Option<f64> = None;
         let mut moving = false;
-        each_box(grid, &lo, &hi, |b, live| {
+        each_box(grid, &lo, &hi, |_, b, live| {
             if !(b[i] <= pos[i] && pos[i] <= b[3 + i] && b[j] <= pos[j] && pos[j] <= b[3 + j]) {
                 return false;
             }

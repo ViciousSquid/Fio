@@ -1996,7 +1996,52 @@ impl SpatialGrid {
     #[inline]
     fn box_hits(&self, row: u32, m: &[f64; 6]) -> bool {
         let b = &self.bounds[row as usize];
-        m[3] > b[0] && m[0] < b[3] && m[4] > b[1] && m[1] < b[4] && m[5] > b[2] && m[2] < b[5]
+        m[3] > b[0]
+            && m[0] < b[3]
+            && m[4] > b[1]
+            && m[1] < b[4]
+            && m[5] > b[2]
+            && m[2] < b[5]
+            && self.shape_meets(row, m)
+    }
+
+    /// Whether a box that meets `row`'s bounds meets the brush itself: not
+    /// so where one side of an angled brush has all of the box outside it.
+    #[inline]
+    pub fn shape_meets(&self, row: u32, m: &[f64; 6]) -> bool {
+        let Some(shape) = &self.shape[row as usize] else {
+            return true;
+        };
+        let k = shape.planes.len();
+        shape.planes.iter().all(|p| {
+            let [x, y, z, d] = world_plane(p, shape.frame.as_ref(), k);
+            // The box's corner furthest inside this side.
+            let c = |n: f64, i: usize| n * if n > 0.0 { m[i] } else { m[3 + i] };
+            c(x, 0) + c(y, 1) + c(z, 2) < d
+        })
+    }
+
+    /// Whether any of `row`'s brush inside the box `m` reaches further along
+    /// `n` than `d`.
+    pub fn reaches_past(&self, row: u32, m: &[f64; 6], n: [f64; 3], d: f64) -> bool {
+        let mut sides: Vec<[f64; 4]> = Vec::with_capacity(16);
+        for i in 0..3 {
+            let mut out = [0.0; 3];
+            out[i] = 1.0;
+            sides.push([out[0], out[1], out[2], m[3 + i]]);
+            sides.push([-out[0], -out[1], -out[2], -m[i]]);
+        }
+        match &self.shape[row as usize] {
+            Some(shape) => sides.extend(world_planes(shape)),
+            None => {
+                let b = &self.bounds[row as usize];
+                for i in 0..3 {
+                    sides[2 * i][3] = sides[2 * i][3].min(b[3 + i]);
+                    sides[2 * i + 1][3] = sides[2 * i + 1][3].min(-b[i]);
+                }
+            }
+        }
+        furthest(&sides, n).is_some_and(|f| f > d)
     }
 
     /// `overlaps_wall(mx, my, mz, margin, passes)`: a monster box
@@ -2751,6 +2796,54 @@ fn mover_shape(m: &MoverRow, k: u8, rt: Option<&Runtime>) -> Option<Arc<Shape>> 
         bounds: Some(([cx - hx, cy - hy, cz - hz], [cx + hx, cy + hy, cz + hz])),
         frame: Some(Frame::new([cx, cy, cz], r.centre, Some(rotation))),
     }))
+}
+
+/// How far the solid inside `sides` (`n . p <= d`; it must be bounded)
+/// reaches along `n`: `None` when nothing is inside all of them. Its corners
+/// lie on the lines where two sides meet, so each line is cut to what is
+/// inside the others.
+pub fn furthest(sides: &[[f64; 4]], n: [f64; 3]) -> Option<f64> {
+    let dot = |a: &[f64; 4], p: &[f64; 3]| a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
+    let cross = |a: &[f64; 3], b: &[f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let mut best: Option<f64> = None;
+    for (i, a) in sides.iter().enumerate() {
+        for b in &sides[..i] {
+            let (na, nb) = ([a[0], a[1], a[2]], [b[0], b[1], b[2]]);
+            let along = cross(&na, &nb);
+            let size = along.iter().map(|v| v * v).sum::<f64>();
+            if size < 1e-9 {
+                continue;
+            }
+            let (u, v) = (cross(&nb, &along), cross(&along, &na));
+            let at: [f64; 3] = std::array::from_fn(|k| (a[3] * u[k] + b[3] * v[k]) / size);
+            let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
+            for c in sides {
+                let (speed, room) = (dot(c, &along), c[3] - dot(c, &at));
+                if speed.abs() < 1e-9 {
+                    if room < -1e-6 {
+                        t1 = f64::NEG_INFINITY;
+                    }
+                } else if speed > 0.0 {
+                    t1 = t1.min(room / speed);
+                } else {
+                    t0 = t0.max(room / speed);
+                }
+            }
+            if t0 <= t1 && t0.is_finite() && t1.is_finite() {
+                for t in [t0, t1] {
+                    let f = (0..3).map(|k| n[k] * (at[k] + along[k] * t)).sum::<f64>();
+                    best = Some(best.map_or(f, |b| b.max(f)));
+                }
+            }
+        }
+    }
+    best
 }
 
 /// `_world_planes(brush)`: the shape's planes in world space.
