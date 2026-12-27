@@ -1006,6 +1006,9 @@ fn flags_are_taken_dropped_brought_back_and_captured() {
     run(&mut a, 2 * SECOND);
     assert_eq!(blue(&a), ([900.0, 50.0, 0.0], true));
 
+    // (A click brings the player back.)
+    a.shot = true;
+    frames(&mut a, 30);
     for captures in 1..=3 {
         go(&mut a, "!player", BLUE);
         go(&mut a, "!player", RED);

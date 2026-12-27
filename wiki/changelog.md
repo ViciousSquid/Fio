@@ -10,7 +10,7 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 - **Damage over heads.** In Multiplayer a hit shows its damage in red over who was hit, such as -14, for two seconds.
 - **Rocket jumps.** A rocket at your feet throws you up, and costs you health. Bots do it to reach a ledge.
 - **Bots clear their way.** A bot that a Prop stands in the way of goes round it, or picks it up and throws it aside. One with 20 health or less looks for a health pickup first.
-- **New Oil Barrels.** Photographs of real drums, in Blue, Orange, Avocado, Black and White. White takes any colour. A barrel that explodes is always red, and no other is. **Variant** is a row of the Prop's properties. A full drum weighs 190 kg unless you set another mass.
+- **New Oil Barrels.** Photographs of real drums, in Blue, Orange, Avocado, Black and White. White takes any colour. A barrel that explodes is always red, and no other is. **Variant** is a row of the Prop's properties. A drum is 70 units tall, and a full one weighs 190 kg unless you set another mass.
 - **Fio's logo covers a game package while it starts**, until the game's own menu is up.
 - **An Image on a GUI can change in Play.** `SetGuiText` with `picture,maps/DM_Retro` shows the picture of that map.
 - A map can have things in more than one way, told by a die at each Play: an object's `variations` names a die and what is otherwise on each of its sides, or what several objects hand round among themselves (see the wiki page Variations). A side can also repaint a brush's faces or change the time of day. Example: DM_Retro is an orange office in one game and an avocado one in the next. Nothing changes in a map without it, Stop puts everything back, and all who play together see the same throw.

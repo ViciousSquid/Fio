@@ -1607,7 +1607,7 @@ plays as before.
 
 ## Barrels
 
-The Oil Barrel's looks are Rust's own (`fio-entities::prop`): Blue, Orange, Avocado, Black, White (tinted by the Prop's colour), and Red for those that explode and only those; Python's grey one is shown Blue. The preset weighs 190 kg (Python: 20). Textures are made from CC0 photographs of Poly Haven (rusty_metal_03/04/05, rust_coarse_01, green_metal_rust).
+The Oil Barrel's looks are Rust's own (`fio-entities::prop`): Blue, Orange, Avocado, Black, White (tinted by the Prop's colour), and Red for those that explode and only those; Python's grey one is shown Blue. The preset weighs 190 kg (Python: 20) and is 70 high (Python: 65.18). Textures are made from CC0 photographs of Poly Haven (rusty_metal_03/04/05, rust_coarse_01, green_metal_rust).
 
 * A physics object dropped, thrown or struck at more than 450 units a second is damaged, and at 950 goes off at once.
   Impact damage, unticked, stops it.

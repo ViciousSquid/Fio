@@ -282,10 +282,10 @@ mod tests {
         assert_eq!(b, ([-1.0, 0.0, -1.0], [1.0, 4.0, 1.0]));
     }
 
-    /// The oil drum's body, as `debug_soma.py` printed it for _SHOWCASE
-    /// (`half`, `off` before the cylinder's radius is averaged).
+    /// The oil drum stands on its origin, 70 high (Rust only, the owner's
+    /// size; Python's is 65.18).
     #[test]
-    fn oil_drum_box_matches_python() {
+    fn oil_drum_is_70_high() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut assets = Assets::new(&root);
         let mut cache = ModelBounds::default();
@@ -293,9 +293,9 @@ mod tests {
             return;
         };
         let (centre, half) = body_local_box(Some(&bounds), [1.0; 3]);
-        assert_eq!(centre[1], 32.59097140039057);
-        assert_eq!(half[1], 32.59097440039068);
-        assert_eq!(0.5 * (half[0] + half[2]), 22.82135581970215);
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+        assert!(near(centre[1], 35.0) && near(half[1], 35.0), "{centre:?} {half:?}");
+        assert!(near(0.5 * (half[0] + half[2]), 24.508), "{half:?}");
     }
 
     /// Reading every model at once on the pool gives the bounds reading
