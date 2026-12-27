@@ -78,7 +78,7 @@ window, the file, the reset button, `--bench-rows` and the tests take it from th
 | Surface depth | `parallax` | - | yes | 1 | | row; `r_parallax` (0 to 4); a map's command for its Play | up to 20 reads a near pixel |
 | Light cookies | `light_cookies` | yes | yes | on | on | row off; light's own `cookie_texture` | 1.3 MB a picture; one read a pixel |
 | Fog volumes | `fog_volumes` | yes | yes | full | half the steps | row; brush `fog_style` | 32 to 56 steps a pixel; 2 small 3D textures |
-| Heat haze | `heat_haze` | yes | yes | on | off | row off; effect's own `heat_haze` | a copy of the picture |
+| Heat haze, and the air flyers bend behind them | `heat_haze` | yes | yes | on | off | row off; effect's own `heat_haze` | a copy of the picture; all flyers' trails are one draw call, and those too far off to be seen none |
 | Clouds | `clouds` | yes | yes | on | on | row off; map `hd_clouds`, `hd_cloud_*` | one read a pixel of sky; 1.4 MB |
 | Water caustics | `water_caustics` | yes | yes | on | off | row off; brush `water_caustics` | one lamp a water, its pattern worked out a pixel |
 | Water ripples | `water_ripples` | yes | yes | on | on | row off | 3 reads a pixel of water; its picture |

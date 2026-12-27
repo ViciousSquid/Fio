@@ -2318,7 +2318,13 @@ impl PlaySession {
             me.arms.step_slot(-1);
         }
         me.arms.take_switch_sounds(&mut self.gameplay.state.sounds);
-        if !me.last.does(Action::Fire) {
+        self.gunfire.bite(&mut combat_cx!(self, world, now));
+        if !self.players.me().last.does(Action::Fire) {
+            // (A click's further shots, of one who shoots faster.)
+            if self.players.arms.more.is_some() && !self.players.dead() {
+                self.gunfire
+                    .shoots(&mut combat_cx!(self, world, now), false);
+            }
             return;
         }
         // Aimed at a screen, the fire button presses it (no shot); a Zoom
@@ -2344,8 +2350,7 @@ impl PlaySession {
                 return;
             }
         }
-        self.gunfire
-            .handle_shooting(&mut combat_cx!(self, world, now));
+        self.gunfire.shoots(&mut combat_cx!(self, world, now), true);
     }
 
     /// The sounds asked for since the last call, in order
@@ -2709,12 +2714,15 @@ impl PlaySession {
 
     /// The console's `speed`, of player `id` (0: the first).
     pub fn set_player_speed(&mut self, id: u32, times: f64) -> bool {
-        let slot =
-            self.players
-                .iter_mut()
-                .enumerate()
-                .find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
-        slot.map(|(_, p)| p.body.speed_scale = times).is_some()
+        let p = self.player_named(id);
+        p.map(|p| p.body.speed_scale = times).is_some()
+    }
+
+    /// Player `id` as the console names them (0: the first).
+    pub fn player_named(&mut self, id: u32) -> Option<&mut crate::players::PlayerSlot> {
+        let mut all = self.players.iter_mut().enumerate();
+        let it = all.find(|(n, p)| if id == 0 { *n == 0 } else { p.id == id });
+        it.map(|(_, p)| p)
     }
 
     /// The console's `sound`: played once, at `at` or everywhere, by the

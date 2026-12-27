@@ -11,10 +11,10 @@ use fio_logic::{player_word, PLAYER_TOKEN};
 use fio_world::ObjectRef;
 
 /// The commands `each` runs: those whose first word is whom they act on.
-const EACH: [&str; 30] = [
+const EACH: [&str; 33] = [
     "setprop", "set", "getprop", "get", "hide", "show", "tint", "fire", "ent_fire", "send", "trigger", "toggle",
     "connect", "disconnect", "monster_kill", "kill_monster", "monster_revive", "setpos", "teleport", "walkto", "give",
-    "hurt", "angle", "take", "push", "respawn", "clone", "speed", "ent", "info",
+    "hurt", "angle", "take", "push", "respawn", "clone", "speed", "firing", "trail", "above", "ent", "info",
 ];
 
 const HURT_USAGE: &str = "Usage: hurt <monster, !player or explosive Prop> <amount> [by <whom>] [with <kind>]   (example: hurt Goblin 20 by !player with melee)";
@@ -489,6 +489,71 @@ impl App {
             }
         }
         self.log("Info", format!("Speed of {who}: {times}"));
+    }
+
+    /// `firing <who> <times>`: how fast they shoot, 1 as usual.
+    pub(crate) fn cmd_firing(&mut self, a: &str) {
+        use fio_ai::props::{FIRE_SCALE, LEAST_FIRE, MOST_SPEED};
+        let parts = a.trim().rsplit_once(char::is_whitespace);
+        let Some((who, times)) = parts.and_then(|(who, n)| Some((who.trim_end(), n.parse::<f64>().ok().filter(|n| *n >= 0.0 && n.is_finite())?))) else {
+            return self.log("Error", "Usage: firing <!player or monster> <times>   (example: firing !player 2; 1 is as usual)");
+        };
+        let times = times.clamp(LEAST_FIRE, MOST_SPEED);
+        if self.give_each("firing", who, FIRE_SCALE, Value::Float(times), |p| p.arms.fires = times) {
+            self.log("Info", format!("{who} shoots {times} times as fast as usual"));
+        }
+    }
+
+    /// `trail <who> [on|off]`: a flyer's trail behind them.
+    pub(crate) fn cmd_trail(&mut self, a: &str) {
+        let (who, on) = match a.trim().rsplit_once(char::is_whitespace) {
+            Some((who, "on")) => (who.trim_end(), true),
+            Some((who, "off")) => (who.trim_end(), false),
+            _ => (a.trim(), true),
+        };
+        if who.is_empty() {
+            return self.log("Error", "Usage: trail <!player or monster> [on|off]   (example: trail !player on)");
+        }
+        if self.give_each("trail", who, fio_ai::props::TRAIL, Value::Bool(on), |p| p.trail = on) {
+            self.log("Info", format!("{who} {} a trail", if on { "leaves" } else { "no longer leaves" }));
+        }
+    }
+
+    /// `above <who> [picture]`: shown over their heads; none takes it away.
+    pub(crate) fn cmd_above(&mut self, a: &str) {
+        let a = a.trim();
+        let (who, picture) = match a.find("assets/") {
+            Some(at) => (a[..at].trim_end(), a[at..].trim()),
+            None => (a, ""),
+        };
+        if who.is_empty() {
+            return self.log("Error", "Usage: above <!player or monster> [picture]   (example: above !player assets/sprites/health.png; without a picture: nothing)");
+        }
+        let value = Value::Str(picture.into());
+        if self.give_each("above", who, fio_ai::props::ABOVE, value, |p| p.above = picture.into()) {
+            self.log("Info", format!("Above {who}: {}", if picture.is_empty() { "nothing" } else { picture }));
+        }
+    }
+
+    /// A player's by `to`, a monster's as its property `key`. False: nobody.
+    fn give_each(&mut self, cmd: &str, who: &str, key: &str, value: Value, to: impl FnOnce(&mut fio_sim::players::PlayerSlot)) -> bool {
+        if !self.require_play(cmd) {
+            return false;
+        }
+        if let Some(id) = player_word(who) {
+            let player = self.session.as_mut().and_then(|s| s.player_named(id));
+            if let Some(p) = player {
+                to(p);
+                return true;
+            }
+            self.log("Error", format!("There is no player '{who}'"));
+            return false;
+        }
+        let Some((_, h)) = self.monster(who, "") else {
+            return false;
+        };
+        self.write_prop(ObjectRef::Thing(h), key, value);
+        true
     }
 
     /// `sound <file> [place]`: a Speaker's sound, once, with no Speaker.

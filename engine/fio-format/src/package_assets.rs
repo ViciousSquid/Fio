@@ -56,6 +56,11 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                     let of = if says("cable_bunting", "vintage") { "vintage" } else { "orange_green" };
                     out.insert(format!("bunting_{of}.png"));
                 }
+                // The numbers a pickup counts down with until it is back.
+                if let Some(folder) = m.get("respawn_counts").and_then(Value::as_str).filter(|f| !f.is_empty()) {
+                    let most = m.get("collect_respawn_time").and_then(Value::as_f64).unwrap_or(20.0);
+                    out.extend((1..=most.ceil().clamp(0.0, 999.0) as u32).map(|n| format!("{folder}/{n}.png")));
+                }
                 for (k, v) in m {
                     if &**k == "textures" {
                         if let Value::Object(faces) = v {

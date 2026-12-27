@@ -14,7 +14,9 @@ pub const KEY_SPRITES: [(&str, &str); 3] = [
     ("yellow_key", "assets/sprites/yellowkey.png"),
 ];
 pub const DEFAULT_KEY_NAME: &str = "blue_key";
-pub const COLLECT_TYPES: [&str; 4] = ["health", "ammo", "item", "key"];
+/// (`event`, Rust only: it gives nothing by itself; what taking it does is
+/// up to its `OnCollected`.)
+pub const COLLECT_TYPES: [&str; 5] = ["health", "ammo", "item", "key", "event"];
 pub const AMMO_SPRITE: &str = "assets/sprites/ammo.png";
 pub const HEALTH_SPRITE: &str = "assets/sprites/health.png";
 pub const PICKUP_SPRITE: &str = "assets/sprites/pickup.png";
@@ -103,13 +105,14 @@ pub fn prop_defaults() -> Vec<(&'static str, Value)> {
     ]
 }
 
-const PHYSICS_SETTINGS_EXTRA: [&str; 20] = [
+const PHYSICS_SETTINGS_EXTRA: [&str; 21] = [
     "physics_enabled",
     "bounciness",
     "rolls",
     "topples",
     "explosive",
     "explosive_health",
+    "explosive_respawn",
     "explosion_damage",
     "explosion_radius",
     "explosion_force",

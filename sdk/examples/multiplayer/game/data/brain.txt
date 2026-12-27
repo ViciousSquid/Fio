@@ -27,6 +27,8 @@ second_weapon  0.38  # the other weapon to one who has one
 fetch_far      1530  # one this far away is worth a third
 late           0.4   # times its worth when somebody else will be there first
 watched        0.48  # how much a hurt bot keeps away from health at a busy place
+haste          1.1   # Haste, twice as fast at everything for a while
+hasty          0.3   # more for a fight or a flag to one who has it, which will not last
 #
 # With nobody in sight
 prowl          0.17  # going to a busy place

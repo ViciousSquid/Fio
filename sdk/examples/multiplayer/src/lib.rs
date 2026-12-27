@@ -57,6 +57,17 @@ const ALMOST: f32 = 600.0;
 const REVENGE: u32 = 1200;
 const MOST_AGGRO: u32 = 20;
 const MINUTE: u32 = 3600;
+/// Haste: how long it lasts, in seconds; and what it does to how fast one is,
+/// on foot, in the air and with a weapon.
+const HASTE: u32 = 10;
+const HASTENS: f64 = 2.0;
+/// Its picture, which the HUD shows as it does a key, and its numbers.
+const HASTE_ICON: &str = "assets/sprites/multiplayer/haste.png";
+const NUMBERS: &str = "assets/sprites/multiplayer/count";
+/// A bot is off to where Haste comes back so many ticks before it does.
+const EARLY: u32 = 240;
+/// With the skill Easy the bots shoot only so many times as often as usual.
+const HANDICAP: f64 = 0.7;
 /// See [`Fighter::bare`].
 const BARE: u32 = 8;
 /// Kills told of at once.
@@ -66,7 +77,7 @@ const GUARDS: usize = 3;
 /// How long the way to another arena may take before it is given up.
 const GOING: u32 = 600;
 /// Those to choose from without teams: `Player` is as in Settings.
-const CHARACTERS: [(&str, &str); 7] = [
+const CHARACTERS: [(&str, &str); 8] = [
     ("Yours", "Player"),
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
@@ -74,15 +85,17 @@ const CHARACTERS: [(&str, &str); 7] = [
     ("Brute", "Brute"),
     ("Hazmat", "Hazmat"),
     ("Flyer", "Flyer"),
+    ("Angel", "Angel"),
 ];
 /// With teams: a suit in the team's colour, and the team's own flyer. (The
 /// menu's choices are kept by number: what is new comes last.)
-const UNIFORMS: [(&str, &str); 5] = [
+const UNIFORMS: [(&str, &str); 6] = [
     ("Marine", "Marine, Helmet"),
     ("No helmet", "Marine, No helmet"),
     ("Hood", "Marine, Hood"),
     ("Flyer", "flyer"),
     ("Hazmat", "Hazmat"),
+    ("Angel", "Angel"),
 ];
 /// The colours to pick from, for whoever is in no team.
 pub const COLOURS: [&str; 8] = [
@@ -90,13 +103,20 @@ pub const COLOURS: [&str; 8] = [
 ];
 /// Who takes a colour, by what their character begins with, and which is the
 /// one they come in.
-pub const KINDS: [(&str, usize); 3] = [("Marine", 5), ("Hazmat", 3), ("Flyer", 0)];
+pub const KINDS: [(&str, usize); 4] = [("Marine", 5), ("Hazmat", 3), ("Flyer", 0), ("Angel", 1)];
 /// Where everybody flies, without teams and with them.
-const FLYERS: [(&str, &str); 1] = [("Flyer", "Flyer")];
+const FLYERS: [(&str, &str); 2] = [("Flyer", "Flyer"), ("Angel", "Angel")];
+const TEAM_FLYERS: [(&str, &str); 2] = [("Flyer", "flyer"), ("Angel", "Angel")];
 /// Whom the players choose among ([`Settings::cast`]).
-pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &[("Flyer", "flyer")]];
-/// A bot on foot and one that flies: what it is, how wide and high.
-const BODIES: [(&str, &str, &str); 2] = [("human", "128", "192"), ("flying", "160", "160")];
+pub const CASTS: [&[(&str, &str)]; 4] = [&CHARACTERS, &UNIFORMS, &FLYERS, &TEAM_FLYERS];
+/// A bot on foot, one that flies and an Angel: what it is, how wide and high.
+const BODIES: [[&str; 4]; 3] = [
+    ["human", "<None>", "128", "192"],
+    ["flying", "<None>", "160", "160"],
+    ["flying", "angel", "192", "132"],
+];
+/// One in so many bots that fly is an Angel.
+const ANGELS: f64 = 12.0;
 /// The teams' flying bots: as red and as blue as their players who fly.
 const SKINS: [&str; 2] = ["[255, 22, 18]", "[33, 61, 255]"];
 /// What a flying bot's own shot does: as much as a player's.
@@ -113,8 +133,8 @@ const OPTIONS: [&str; 6] = [
 /// The colour of what has just been changed in the menu.
 const CHANGED: &str = "#46be64";
 /// The menu's rows for a match, from the top.
-pub const ROWS: [&str; 9] = [
-    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Skill", "Limit", "Time",
+pub const ROWS: [&str; 10] = [
+    "Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time",
 ];
 /// The menu has room for as many arenas; the others come as one goes along.
 pub const ARENAS_SHOWN: usize = 3;
@@ -124,8 +144,8 @@ fn parts(name: &str) -> (bool, usize) {
     match name {
         "Bots" | "Limit" | "Time" => (true, 0),
         "Mode" => (false, 5),
-        "Skill" => (false, 4),
-        "Side" | "Humans" => (false, 2),
+        "Skill" => (false, 3),
+        "Side" | "Humans" | "Kinds" => (false, 2),
         _ => (false, 3),
     }
 }
@@ -147,9 +167,9 @@ fn a_line(all: usize) -> usize {
     }
 }
 /// The characters' tiles, side by side, as wide and as far apart and down.
-const TILES: usize = 7;
-const TILE: usize = 186;
-const TILE_GAP: usize = 14;
+const TILES: usize = 8;
+const TILE: usize = 176;
+const TILE_GAP: usize = 12;
 const TILES_AT: usize = 262;
 
 /// The teams' colours, and of who has a flag, as a character has them.
@@ -210,6 +230,10 @@ struct Fighter {
     /// The weapons it has besides the pistol ([`brain::SHOTGUN`]).
     arms: u8,
     guard: bool,
+    /// Ticks of Haste it has left.
+    haste: u32,
+    /// It is a bot that flies.
+    flies: bool,
     wants: Want,
     /// Where it was last.
     at: [f64; 3],
@@ -228,6 +252,8 @@ struct Lies {
     at: [f64; 3],
     /// Ticks after which it is back.
     wait: u32,
+    /// The tick at which it is back, of one that shows it (Haste).
+    due: u32,
 }
 
 impl Fighter {
@@ -409,6 +435,7 @@ impl Multiplayer {
                 _ if says("collect_enabled") != "true" => return None,
                 "health" => Kind::Health,
                 "ammo" => Kind::Ammo,
+                "event" if says("name").starts_with("Haste") => Kind::Haste,
                 "item" if says("collect_item") == "gun3" => Kind::Rockets,
                 "item" => Kind::Shotgun,
                 _ => return None,
@@ -419,6 +446,7 @@ impl Multiplayer {
                 name: says("name"),
                 at: fio.position(*who)?,
                 wait: ticks(says("collect_respawn_time").parse().unwrap_or(20.0)),
+                due: 0,
             })
         };
         self.supplies = fio.find("prop_physics").iter().filter_map(kind).collect();
@@ -458,6 +486,7 @@ impl Multiplayer {
                 title,
                 bot: true,
                 tint: fio.property(who, "tint").unwrap_or_default(),
+                flies: fio.property(who, "monster_type").as_deref() == Some("flying"),
                 out: true,
                 ..Fighter::default()
             });
@@ -542,7 +571,7 @@ impl Multiplayer {
             guards[f.team] += 1;
             f.guard = guards[f.team] % GUARDS == 0;
             f.skill = match self.settings.skill {
-                Skill::Mixed => {
+                Skill::Normal => {
                     let own = fio.property(f.who, "skill").unwrap_or_default();
                     Skill::of(&own).unwrap_or(Skill::Normal)
                 }
@@ -556,21 +585,88 @@ impl Multiplayer {
             };
             fio.set_property(f.who, "team", of);
             fio.set_property(f.who, "careful_fire", "true");
-            let flies = self.settings.mode.flies();
-            let (kind, wide, high) = BODIES[usize::from(flies)];
+            // Mixed, every other one of a side flies.
+            let mixed = self.settings.mixed && guards[f.team] % 2 == 1;
+            f.flies = self.settings.mode.flies() || mixed;
+            let angel = f.flies && fio.random() * ANGELS < 1.0;
+            let [kind, variant, wide, high] = BODIES[usize::from(f.flies) + usize::from(angel)];
             for (key, value) in [
                 ("monster_type", kind),
                 ("sprite_width", wide),
                 ("sprite_height", high),
-                ("variant", "<None>"),
+                ("variant", variant),
             ] {
                 fio.set_property(f.who, key, value);
             }
-            if flies {
+            if f.flies {
                 fio.set_property(f.who, "damage", MOUTH);
             }
-            let speed = f.skill.speed() * f.mind.pace(&self.arena);
-            fio.command(&format!("speed {} {speed:.3}", f.id));
+        }
+        for i in 0..self.fighters.len() {
+            if self.fighters[i].bot && !self.fighters[i].out {
+                self.pace(fio, i);
+            }
+        }
+    }
+
+    /// How fast fighter `i` is, and how fast it shoots.
+    fn pace(&self, fio: &Fio, i: usize) {
+        let f = &self.fighters[i];
+        let times = if f.haste > 0 { HASTENS } else { 1.0 };
+        let own = match f.bot {
+            true => f.skill.speed() * f.mind.pace(&self.arena),
+            false => 1.0,
+        };
+        let easy = f.bot && self.settings.skill == Skill::Easy;
+        let fires = times * if easy { HANDICAP } else { 1.0 };
+        fio.command(&format!("speed {} {:.3}", f.id, own * times));
+        fio.command(&format!("firing {} {fires:.3}", f.id));
+    }
+
+    /// Fighter `i` has taken Haste.
+    fn hasten(&mut self, fio: &Fio, i: usize) {
+        self.fighters[i].haste = HASTE * TICKS as u32;
+        let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
+        fio.command(&format!("trail {id} on"));
+        fio.command(&format!("above {id} {NUMBERS}/{HASTE}.png"));
+        if !bot {
+            fio.command(&format!("give {id} key {HASTE_ICON}"));
+        }
+        self.pace(fio, i);
+        self.show_status(fio);
+    }
+
+    /// It is over for fighter `i`: all as it was.
+    fn calm(&mut self, fio: &Fio, i: usize) {
+        if std::mem::take(&mut self.fighters[i].haste) == 0 {
+            return;
+        }
+        let (id, bot) = (&self.fighters[i].id, self.fighters[i].bot);
+        fio.command(&format!("trail {id} off"));
+        fio.command(&format!("above {id}"));
+        if !bot {
+            fio.command(&format!("take {id} key {HASTE_ICON}"));
+        }
+        self.pace(fio, i);
+    }
+
+    /// A tick of Haste, for those who have it.
+    fn step_haste(&mut self, fio: &Fio) {
+        for i in 0..self.fighters.len() {
+            let f = &mut self.fighters[i];
+            match f.haste {
+                0 => continue,
+                1 => self.calm(fio, i),
+                left => {
+                    f.haste = left - 1;
+                    if f.haste % TICKS as u32 != 0 {
+                        continue;
+                    }
+                    let left = f.haste / TICKS as u32;
+                    fio.command(&format!("above {} {NUMBERS}/{left}.png", f.id));
+                }
+            }
+            self.show_status(fio);
         }
     }
 
@@ -632,7 +728,7 @@ impl Multiplayer {
         } else {
             let tint = match (carries, self.settings.teams()) {
                 (true, _) => GOLD,
-                (_, true) if self.settings.mode.flies() => SKINS[f.team],
+                (_, true) if f.flies => SKINS[f.team],
                 (_, true) => TEAMS[f.team].1,
                 _ => &f.tint,
             };
@@ -641,6 +737,9 @@ impl Multiplayer {
     }
 
     fn begin_match(&mut self, fio: &Fio) {
+        for i in 0..self.fighters.len() {
+            self.calm(fio, i);
+        }
         self.settings = self.chosen.clone();
         if self.flags_on() && self.flag_props.iter().any(|p| p.is_none()) {
             let mode = match self.settings.mode.flies() {
@@ -684,7 +783,8 @@ impl Multiplayer {
                 self.bring_back(fio, i);
             }
         }
-        for supply in &self.supplies {
+        for supply in &mut self.supplies {
+            supply.due = 0;
             fio.input(supply.who, "Respawn", "");
         }
         // (M shows the match again, not where the menu began or ended.)
@@ -700,6 +800,9 @@ impl Multiplayer {
 
     fn end_match(&mut self, fio: &Fio) {
         (self.phase, self.ticks) = (Phase::Over, 0);
+        for i in 0..self.fighters.len() {
+            self.calm(fio, i);
+        }
         for f in self.fighters.iter().filter(|f| f.bot && !f.out) {
             fio.input(f.who, "Disable", "");
         }
@@ -736,12 +839,18 @@ impl Multiplayer {
         let start = fio.name(*start).unwrap_or_default();
         fio.command(&format!("respawn {} {start}", f.id));
         if !f.bot {
-            // With what everybody begins with, not with what one died with:
-            // a flyer has its mouth.
-            let all = ["take {} all", "give {} gun1", "give {} gun2"];
-            let few = if self.settings.mode.flies() { 1 } else { 3 };
-            for line in &all[..few] {
-                fio.command(&line.replace("{}", &f.id));
+            // With a pistol, not with what one died with: a flyer has its
+            // mouth. (One who is it in Settings alone has both, in one slot,
+            // and shoots with its mouth.)
+            let (place, id) = (f.place(), &f.id);
+            fio.command(&format!("take {id} all"));
+            let look = self.settings.look(place);
+            let who = Self::character(&self.settings, place, look, None, false);
+            let flies = ["flyer", "angel"]
+                .iter()
+                .any(|f| who.to_lowercase().starts_with(f));
+            if !flies && !self.settings.mode.flies() {
+                fio.command(&format!("give {id} gun1"));
             }
         }
         self.dress(fio, i);
@@ -752,6 +861,7 @@ impl Multiplayer {
         if self.phase != Phase::Fighting || !self.fighters[victim].here() {
             return;
         }
+        self.calm(fio, victim);
         let wait = ticks(self.settings.respawn);
         let v = &mut self.fighters[victim];
         (v.deaths, v.away) = (v.deaths + 1, Some(wait));
@@ -1032,6 +1142,10 @@ impl Multiplayer {
             _ if self.watching => lines.push("Watching.  V: join".into()),
             Phase::Fighting => {
                 for f in self.fighters.iter().filter(|f| !f.bot && !f.out) {
+                    if f.haste > 0 && f.id == "!player" {
+                        // (One does not see what is above one's own head.)
+                        lines.push(format!("Haste: {}", f.haste.div_ceil(TICKS as u32)));
+                    }
                     let Some(left) = f.away else { continue };
                     let (who, are) = if f.id == "!player" {
                         ("You", "are")
@@ -1195,7 +1309,7 @@ impl Multiplayer {
         }
         self.write(fio, MENU, "Whose", &whose);
         let hint = match names[look].0 {
-            "Flyer" => "Look where you want to go. Space up, C down. Touch to bite.",
+            "Flyer" | "Angel" => "Look where you want to go. Space up, C down. Touch to bite.",
             "Yours" => "As in Settings > Appearance.",
             _ => "",
         };
@@ -1546,10 +1660,18 @@ impl Multiplayer {
             }
             let lies = &self.supplies[which];
             let gone = fio.property(lies.who, "collect_collected").as_deref() == Some("true");
-            let (name, wait) = (lies.name.clone(), lies.wait);
+            let (name, wait, due) = (lies.name.clone(), lies.wait, lies.due);
+            let counts = gone
+                && fio
+                    .property(lies.who, "respawn_counts")
+                    .is_some_and(|c| !c.is_empty());
             let mind = &mut self.fighters[i].mind;
             if mind.sees_supply(which, &name, gone, wait, now) {
                 self.learns(fio, i, &format!("{}{name}", lessons::KNOWS), 1);
+            }
+            if counts {
+                // It says itself when it is back, to whoever looks.
+                self.fighters[i].mind.back[which] = due.saturating_sub(EARLY);
             }
         }
         if self.flags_on() {
@@ -1674,7 +1796,9 @@ impl Multiplayer {
                 mates: (seen.len() - count) as u8,
                 nerve: f.skill.nerve(),
                 guard: f.guard,
-                flies: self.settings.mode.flies(),
+                flies: f.flies,
+                hasty: f.haste > 0,
+                foe_hasty: nearest.is_some_and(|s| self.fighters[s.0].haste > 0),
                 task,
                 task_far: apart(f.floor(), to),
                 wants: f.wants,
@@ -1741,6 +1865,15 @@ impl Multiplayer {
             if f.here() && f.bare == 0 {
                 let has = fio.property(f.who, "inventory").unwrap_or_default();
                 let mut has = lessons::carried(&has);
+                // (And a weapon that a wire gave it, or took.)
+                let got = |gun, arm| {
+                    if has.get(gun).is_some_and(|n| *n > 0) {
+                        arm
+                    } else {
+                        0
+                    }
+                };
+                f.arms = got("gun2", brain::SHOTGUN) | got("gun3", brain::ROCKETS);
                 has.retain(|k, n| *n > 0 && !matches!(&**k, "gun1" | "gun2" | "gun3" | "ammo"));
                 f.mind.knows = has;
             }
@@ -1762,7 +1895,10 @@ impl Multiplayer {
             // (To its place: it stops short of a thing.)
             Want::Supply(which) => {
                 let supply = self.supplies.get(usize::from(which));
-                (supply.map(|s| spot(lower(s.at, SUPPLY_UP))), true)
+                // (While it waits for Haste it defends itself.)
+                let waits = supply.is_some_and(|s| s.due > self.ticks);
+                let runs = !waits || mind.view.is_none();
+                (supply.map(|s| spot(lower(s.at, SUPPLY_UP))), runs)
             }
             Want::Task => (
                 (task != Task::None).then(|| spot(at)),
@@ -1774,7 +1910,7 @@ impl Multiplayer {
                 let trail = mind.quarry(self.foes_of(i), self.ticks);
                 let looks = mind.goes.map(|g| {
                     let place = lower(self.spots[g.0].2.at, PLAYER_UP);
-                    self.aloft(fio, place, g.0 + g.1 as usize)
+                    self.aloft(fio, self.fighters[i].flies, place, g.0 + g.1 as usize)
                 });
                 (trail.map(|t| t.1.at).or(looks).map(spot), false)
             }
@@ -1800,9 +1936,9 @@ impl Multiplayer {
 
     /// Who flies looks round from the floor at `place`, or from higher up, if
     /// there is room: by `turn`.
-    fn aloft(&self, fio: &Fio, place: [f64; 3], turn: usize) -> [f64; 3] {
+    fn aloft(&self, fio: &Fio, flies: bool, place: [f64; 3], turn: usize) -> [f64; 3] {
         let up = ALOFT * (turn % 3) as f64;
-        if !self.settings.mode.flies() || up == 0.0 {
+        if !flies || up == 0.0 {
             return place;
         }
         let roof = lower(place, -up - 2.0 * BOT_UP);
@@ -1824,7 +1960,7 @@ impl Multiplayer {
             f.bare = f.bare.saturating_sub(1);
             if f.here() && f.bare == 1 {
                 f.bare = 0;
-                if self.settings.mode.flies() {
+                if f.flies {
                     // (The map gave it a pistol: a flyer has its mouth.)
                     fio.input(f.who, "TakeItem", "gun1 1");
                 }
@@ -1864,6 +2000,7 @@ impl Multiplayer {
         if waits {
             self.show_status(fio);
         }
+        self.step_haste(fio);
         if self.flags_on() {
             self.step_flags(fio);
         }
@@ -1932,6 +2069,12 @@ impl Multiplayer {
             if f.bare > 0 {
                 text += &format!("bare\t{}\n", f.bare);
             }
+            if f.haste > 0 {
+                text += &format!("haste\t{}\n", f.haste);
+            }
+        }
+        for (n, s) in self.supplies.iter().enumerate().filter(|s| s.1.due > 0) {
+            text += &format!("due\t{n}\t{}\n", s.due);
         }
         text
     }
@@ -2004,9 +2147,16 @@ impl Multiplayer {
                     f.at = [next!(), next!(), next!()];
                     f.tint = words.next()?.into();
                     f.title = words.next()?.into();
+                    let is = fio.property(f.who, "monster_type");
+                    f.flies = f.bot && is.as_deref() == Some("flying");
                     self.fighters.push(f);
                 }
                 "bare" => self.fighters.last_mut()?.bare = next!(),
+                "haste" => self.fighters.last_mut()?.haste = next!(),
+                "due" => {
+                    let n: usize = next!();
+                    self.supplies.get_mut(n)?.due = next!();
+                }
                 _ => self.fighters.last_mut()?.mind.give_back(what, rest)?,
             }
         }
@@ -2132,6 +2282,10 @@ impl Game for Multiplayer {
                 let which = self.supplies.iter().position(|s| s.who == source);
                 if let (Some(which), Some(by)) = (which, self.place_of(activator)) {
                     self.taken(fio, which, by);
+                    if self.supplies[which].kind == Kind::Haste {
+                        self.supplies[which].due = self.ticks + self.supplies[which].wait;
+                        self.hasten(fio, by);
+                    }
                 }
             }
             "OnGuiPress" if source == self.screens[MENU] => self.pressed(fio, value),

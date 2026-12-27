@@ -116,6 +116,7 @@ pub mod skylight;
 pub mod smooth_brushes;
 pub mod sound;
 pub mod sprites;
+pub mod trails;
 pub mod sysmon;
 pub mod terrain;
 pub mod texture_budget;

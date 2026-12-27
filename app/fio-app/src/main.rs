@@ -31,7 +31,8 @@
 //! the player's place and look), `--blood-demo` (or `--blood-demo=GORE`, 0..3; script three shotgun hits
 //! in Play and capture the authored blood materials), `--cam x,y,z,yaw,pitch`
 //! (the editor's 3D camera only), `--film FILE` (every second frame of the
-//! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`), `--turn N`
+//! 3D view, for `ffmpeg -f image2pipe -c:v ppm -r 30 -i FILE`; with
+//! `--no-window` too), `--turn N`
 //! (mouse travel per frame in Play), `--path "x,z;x,z,r;..."` with `--path-log
 //! FILE` (the player walks from place to place: walk_path.rs), `--no-window`
 //! with `--view-size WxH` and `--shot x,y,z,yaw,pitch=FILE` (the 3D view drawn

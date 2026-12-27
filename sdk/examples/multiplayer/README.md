@@ -14,7 +14,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
-| `assets/sprites/multiplayer` | The flags |
+| `assets/sprites/multiplayer` | The flags, Haste and its numbers |
 | `assets/textures/multiplayer` | The menu's frame, its two figures and the cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
@@ -53,6 +53,11 @@ has all three arenas, whichever it is made from.
   through walls; of the flags a team tells each other, by the LogicStates `Red knows` and `Blue knows`. What each knows is in
   its inventory (`knows Health West`), and is kept for the next play: the longer they play the better they get.
   **Debug > Bot Brains** shows it. To have them forget, delete `game-Multiplayer-...-memory.json` from Fio's saves.
+* Who walks begins with a pistol, who flies with their mouth. There is no other weapon to begin with, and none for close by but a flyer's
+  bite, which comes by itself when it touches somebody. The shotgun and the rocket launcher lie in the map, if it has them.
+* **Haste** (a Prop called `Haste`, *Collect as* **Event only**): twice as fast on foot, in the air and with a weapon, for 10 seconds. It
+  is back after its **Respawn time**, 60 seconds here, and its place counts them.
+* `skill` is `easy`, `normal` or `hard`, `mixed` says whether half of the bots fly in the modes on foot.
 * The bots know the weapons: the pistol never runs out, the shotgun is for close by, rockets are for far away. They fetch
   a weapon they lack, health when hurt, and ammo when it runs low and what they have needs it.
 * In the flying modes everybody has only their mouth to begin with, whose slow ball never runs out, and picks up weapons as ever. A

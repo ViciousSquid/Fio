@@ -2096,7 +2096,7 @@ impl MonsterAi {
             // ---- Shooting ----
             let shoot_timer = {
                 let st = self.states.get_mut(&thing).expect("state");
-                st.shoot_timer -= delta;
+                st.shoot_timer -= delta * f.fires;
                 st.shoot_timer
             };
             let reach = bite_reach(f.sprite_height);

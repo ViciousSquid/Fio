@@ -23,6 +23,7 @@
 use fio_app::drawn::Draw as _;
 use fio_app::effects::{DecalInstance, FireInstance};
 use fio_app::graphics::Knob;
+use fio_app::trails::{TrailRow, TRAIL_FLOATS};
 use fio_sim::effect_render::{
     EXPLOSION_FLOATS, HAZE_FLOATS, PARTICLES_PER_EMITTER, PARTICLE_FLOATS, PARTICLE_PRESETS,
 };
@@ -82,11 +83,15 @@ struct Anim {
     bind: wgpu::BindGroup,
 }
 
+/// A flyer's haze: a ribbon of 24 pieces, and a patch for one seen end on.
+const TRAIL_VERTICES: u32 = 2 * 25 + 6;
+
 struct Pipes {
     fire: crate::later::RenderPipeline,
     explosion: crate::later::RenderPipeline,
     explosion_haze: crate::later::RenderPipeline,
     heat_haze: crate::later::RenderPipeline,
+    trail: crate::later::RenderPipeline,
     particle: crate::later::RenderPipeline,
     decal: crate::later::RenderPipeline,
     /// Additive wet reflection/specular response, rendered after the stain.
@@ -127,6 +132,7 @@ pub struct Effects {
     explosions: Rows,
     explosion_haze: bool,
     hazes: Rows,
+    trails: Rows,
     particles: Rows,
     decals: Rows,
     drops: Rows,
@@ -353,6 +359,10 @@ impl Pipes {
             wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         const HAZE_ATTRS: [wgpu::VertexAttribute; 2] =
             wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
+        const TRAIL_ATTRS: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4
+        ];
         const DECAL_ATTRS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4
@@ -448,6 +458,17 @@ impl Pipes {
                 vs: "heat_haze_vs",
                 fs: "heat_haze_fs",
                 buffers: vec![Some(inst(24, &HAZE_ATTRS))],
+                blend: colour_only,
+                strip: true,
+                cull: None,
+                depth: lequal,
+            }),
+            trail: pipe(P {
+                module: &module,
+                layout: &fx,
+                vs: "trail_vs",
+                fs: "trail_fs",
+                buffers: vec![Some(inst(4 * TRAIL_FLOATS, &TRAIL_ATTRS))],
                 blend: colour_only,
                 strip: true,
                 cull: None,
@@ -608,6 +629,7 @@ impl Effects {
             explosions: Rows::new(d, "explosions", vertex),
             explosion_haze: false,
             hazes: Rows::new(d, "hazes", vertex),
+            trails: Rows::new(d, "trails", vertex),
             particles: Rows::new(d, "particles", storage),
             decals: Rows::new(d, "decals", vertex),
             drops: Rows::new(d, "drops of blood", vertex),
@@ -647,12 +669,18 @@ impl ScenePass for Effects {
         let mut moved = false;
         if self.drawn != drawn {
             self.drawn = drawn;
-            for rows in [&mut self.hazes, &mut self.particles, &mut self.decals] {
+            for rows in [
+                &mut self.hazes,
+                &mut self.trails,
+                &mut self.particles,
+                &mut self.decals,
+            ] {
                 rows.seen = None;
             }
             moved = true;
         }
         let hazes = if drawn.haze { &fx.hazes[..] } else { &[] };
+        let trails = if drawn.haze { &fx.trails.rows[..] } else { &[] };
         let particles = if drawn.particles > 0 {
             &fx.particles[..]
         } else {
@@ -741,6 +769,13 @@ impl ScenePass for Effects {
             hazes.len(),
         );
         s.uploaded += n;
+        let (n, _) = self.trails.sync(
+            s,
+            fx.trails.version,
+            bytemuck::cast_slice::<TrailRow, u8>(trails),
+            trails.len(),
+        );
+        s.uploaded += n;
         let (n, grown) = self.particles.sync(
             s,
             fx.particles_version,
@@ -783,6 +818,7 @@ impl ScenePass for Effects {
             self.fires.seen,
             self.explosions.seen,
             self.hazes.seen,
+            self.trails.seen,
             self.particles.seen,
             self.decals.seen,
             self.drops.seen,
@@ -813,6 +849,9 @@ impl ScenePass for Effects {
         }
         if self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze) {
             r.before(Stage::Haze, Read::COLOUR);
+        }
+        if self.trails.count > 0 {
+            r.before(Stage::Translucent, Read::COLOUR);
         }
     }
 
@@ -946,8 +985,15 @@ impl ScenePass for Effects {
                     pass.draw_strip(0..4, 0..self.explosions.count);
                 }
             }
-            // Blood in the air: after the sprites, in front of whose it flies.
+            // After the sprites, which it pulls out of shape. Then blood in
+            // the air, in front of whose it flies.
             Stage::Translucent => {
+                if let (Some(fx), true) = (fx, self.trails.count > 0) {
+                    pass.set_pipeline(&p.trail);
+                    pass.set_bind_group(3, fx, &[]);
+                    pass.set_vertex_buffer(0, self.trails.buf.slice(..));
+                    pass.draw_strip(0..TRAIL_VERTICES, 0..self.trails.count);
+                }
                 if let (Some(fx), true) = (fx, self.drops.count > 0) {
                     pass.set_pipeline(&p.drop);
                     pass.set_bind_group(3, fx, &[]);
@@ -1199,6 +1245,152 @@ fn heat_haze(i: HazeO, hd: bool) -> vec4<f32> {
 }
 @fragment fn heat_haze_fs(i: HazeO) -> @location(0) vec4<f32> { return heat_haze(i, false); }
 @fragment fn heat_haze_fs_hd(i: HazeO) -> @location(0) vec4<f32> { return heat_haze(i, true); }
+
+// ---- The haze behind whoever flies (trails.rs) ----
+// A ribbon along the way it came, from ahead of its middle to the end of its
+// tail. What is drawn at one place along it is what was nearer its middle, so
+// that its back half is drawn out over the way; at its rims and its end
+// everything is where it was, so there is no seam.
+struct TrailO {
+    @builtin(position) pos: vec4<f32>,
+    // Across, and along (0 its middle, 1 the end; less than 0 ahead).
+    @location(0) at: vec2<f32>,
+    // To what is drawn here, in parts of the view, times its depth, and that
+    // depth: the one through the other goes evenly over the view.
+    @location(1) towards: vec3<f32>,
+    @location(2) @interpolate(flat) seed: f32,
+    @location(3) strength: f32,
+    // 1: the patch.
+    @location(4) @interpolate(flat) spot: f32,
+    @location(5) @interpolate(flat) colour: vec4<f32>,
+    // How high the waves are: less the farther away it is.
+    @location(6) @interpolate(flat) waves: f32,
+};
+const TRAIL_PIECES: f32 = 24.0;
+fn trail_point(p: ptr<function, array<vec3<f32>, 9>>, x: f32) -> vec3<f32> {
+    // Through every point, smoothly.
+    let f = clamp(x, 0.0, 1.0) * 6.0;
+    let i = min(u32(f), 5u);
+    let t = f - f32(i);
+    let a = (*p)[i]; let b = (*p)[i + 1u]; let c = (*p)[i + 2u]; let d = (*p)[i + 3u];
+    return 0.5 * ((2.0 * b) + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+}
+// Where what is drawn at `x` is taken from.
+fn trail_from(x: f32, face: f32) -> f32 {
+    if (x <= face || face >= 0.95) { return x; }
+    let a = 0.28;
+    let y = (x - face) / (1.0 - face);
+    // Softly from none of it to all.
+    let pulled = y * (a + (1.0 - a) * y * y);
+    return face + (1.0 - face) * mix(y, pulled, smoothstep(0.0, 0.12, y));
+}
+fn trail_uv(p: vec3<f32>) -> vec2<f32> {
+    let c = clip_of(p);
+    return vec2<f32>(0.5, -0.5) * c.xy / max(c.w, 1.0) + vec2<f32>(0.5);
+}
+@vertex fn trail_vs(@builtin(vertex_index) index: u32, @location(0) at: vec4<f32>, @location(1) colour: vec4<f32>,
+                    @location(2) how: vec4<f32>, @location(3) p0: vec4<f32>, @location(4) p1: vec4<f32>,
+                    @location(5) p2: vec4<f32>, @location(6) p3: vec4<f32>, @location(7) p4: vec4<f32>) -> TrailO {
+    // (Between the ribbon and the patch, the last and the first again.)
+    let vi = select(select(index, 49u, index == 50u), 52u, index == 51u);
+    let size = how.x;
+    let first = p0.xyz;
+    var p = array<vec3<f32>, 9>(2.0 * at.xyz - first, at.xyz, first, vec3<f32>(p0.w, p1.xy), vec3<f32>(p1.zw, p2.x),
+        p2.yzw, p3.xyz, vec3<f32>(p3.w, p4.xy), vec3<f32>(0.0));
+    p[8] = 2.0 * p[7] - p[6];
+    let to_eye = normalize(u.cam.xyz - at.xyz);
+    let away = normalize(at.xyz - p[3]);
+    var o: TrailO;
+    // How much it is seen from the side.
+    let beside = smoothstep(0.3, 0.75, length(cross(away, to_eye)));
+    o.waves = clamp(4.5 * size / max(distance(at.xyz, u.cam.xyz), 1.0), 0.0, 1.5);
+    let near = smoothstep(0.8, 1.6, distance(at.xyz, u.cam.xyz) / size);
+    var to = vec2<f32>(0.0);
+    o.seed = at.w;
+    o.colour = colour;
+    // Where it begins to be drawn out, in its own size from its middle: its
+    // face never is. From the side and from behind that is its back; the more
+    // its face is seen, or the less it goes the way it looks, the farther out,
+    // till nothing of it is touched and only space behind it is.
+    let looks = vec3<f32>(p4.z, 0.0, p4.w);
+    var face = 0.2;
+    if (dot(looks, looks) > 0.5) {
+        let flat = vec3<f32>(to_eye.x, 0.0, to_eye.z);
+        let seen = dot(looks, flat / max(length(flat), 1e-3));
+        face = mix(0.06, 0.55, max(smoothstep(-0.35, 0.4, seen), 1.0 - smoothstep(-0.1, 0.85, dot(looks, away))));
+    }
+    face = face * size / how.z;
+    var wp: vec3<f32>;
+    if (vi < 50u) {
+        let ahead = 0.5 * size / how.z;
+        let y = mix(-ahead, 1.0, f32(vi >> 1u) / TRAIL_PIECES);
+        let side = f32(vi & 1u) * 2.0 - 1.0;
+        var c = trail_point(&p, y);
+        let e = 0.02;
+        var way = trail_point(&p, max(y, 0.0) + e) - trail_point(&p, max(y, 0.0) - e * step(e, y));
+        if (y < 0.0) { c = at.xyz + (at.xyz - first) / max(distance(at.xyz, first), 1e-3) * (-y * how.z); }
+        var across = cross(way, to_eye);
+        across = across / max(length(across), 1e-4) * (0.62 * size);
+        wp = c + across * side;
+        let source = trail_point(&p, trail_from(y, face));
+        o.at = vec2<f32>(side, y);
+        // (Nothing is taken from beside or behind whoever looks.)
+        let deep = min(clip_of(source).w, clip_of(c).w) / size;
+        if (y > 0.0) { to = (trail_uv(source) - trail_uv(c)) * smoothstep(0.1, 0.5, deep); }
+        o.strength = beside * near * how.y;
+        o.spot = 0.0;
+    } else {
+        let k = vi - 52u;
+        let a = vec2<f32>(f32(k & 1u) * 2.0 - 1.0, f32(k >> 1u) * 2.0 - 1.0);
+        wp = at.xyz + (u.right.xyz * a.x + u.up.xyz * a.y) * (0.95 * size);
+        o.at = a;
+        to = trail_uv(at.xyz) - trail_uv(wp);
+        // (None of one that comes: its tail is hidden behind it.)
+        o.strength = (1.0 - beside) * smoothstep(0.3, 0.8, dot(away, to_eye)) * near * how.y;
+        o.spot = 1.0;
+    }
+    // In front of its own picture.
+    o.pos = clip_of(wp + to_eye * min(0.5 * size, 0.4 * distance(wp, u.cam.xyz)));
+    o.towards = vec3<f32>(to * o.pos.w, o.pos.w);
+    if (o.strength <= 0.0) { o.pos = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
+    return o;
+}
+fn trail(i: TrailO, hd: bool) -> vec4<f32> {
+    let t = fx.a.x + i.seed * 7.31;
+    let uv = i.pos.xy / fx.b.zw;
+    let to = i.towards.xy / max(i.towards.z, 1e-3);
+    var by = vec2<f32>(0.0);
+    var glow = 0.0;
+    if (i.spot > 0.5) {
+        // Going away: drawn out towards whoever looks.
+        let r = length(i.at);
+        let edge = max(1.0 - r * r, 0.0);
+        if (edge <= 0.0) { discard; }
+        let turn = atan2(i.at.y, i.at.x);
+        let rays = 0.5 + 0.5 * sin(turn * 7.0 + sin(turn * 3.0 + t) * 1.2);
+        by = to * (0.36 * smoothstep(0.25, 0.7, r) * edge * edge * (0.9 + 0.2 * rays)) * i.strength;
+        glow = edge * edge * smoothstep(0.35, 0.8, r) * (0.6 + 0.4 * rays) * i.strength;
+    } else {
+        let x = i.at.x;
+        let y = i.at.y;
+        let rim = pow(max(1.0 - x * x, 0.0), 1.3);
+        let behind_it = max(y, 0.0);
+        by = to * rim * i.strength;
+        let fade = smoothstep(0.12, 0.35, behind_it) * pow(max(1.0 - behind_it, 0.0), 1.2);
+        glow = rim * fade * i.strength;
+        // Space itself in waves, out behind it.
+        let wave = sin(y * 24.0 - t * 11.0 + 2.5 * x * x);
+        by += to / max(length(to), 1e-5) * wave * 0.009 * i.waves * fade * rim * i.strength;
+        glow = glow * (0.7 + 0.6 * wave);
+    }
+    var c = textureSampleLevel(frame_colour, frame_samp, clamp(uv + by, vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
+    if (hd) { c = scene_to_display(c); }
+    c = mix(c, i.colour.rgb, clamp(i.colour.a * glow, 0.0, 1.0));
+    if (hd) { c = display_to_scene(c); }
+    return vec4<f32>(c, 1.0);
+}
+@fragment fn trail_fs(i: TrailO) -> @location(0) vec4<f32> { return trail(i, false); }
+@fragment fn trail_fs_hd(i: TrailO) -> @location(0) vec4<f32> { return trail(i, true); }
 
 // ---- Particles: particle.vert / particle.frag, stateless ----
 struct PO {

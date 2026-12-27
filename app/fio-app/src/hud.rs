@@ -1412,7 +1412,11 @@ impl PlayHud {
         }
         let keys = self.state.keys.clone();
         for (name, r) in keys.iter().zip(key_rects) {
-            let path = fio_entities::prop::key_sprite_path(name);
+            // (A game's own "key" may be called by its picture.)
+            let path = match name.starts_with("assets/") {
+                true => &**name,
+                false => fio_entities::prop::key_sprite_path(name),
+            };
             let at = o + vec2(r[0] as f32, r[1] as f32);
             match self.pictures.size(root, path) {
                 Some([pw, ph]) => {

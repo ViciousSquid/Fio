@@ -421,6 +421,12 @@ pub struct EntityTable {
     sprite: Vec<SpriteRow>,
     /// The rows with an icon over their heads (`monster_alert`), by row.
     alerts: BTreeMap<u32, u8>,
+    /// The monsters that leave a trail, or have a picture above them
+    /// (`fio_ai::props`), by row.
+    worn: BTreeMap<u32, (bool, String)>,
+    /// The pickups that show how long they are away (`respawn_counts`): the
+    /// folder their numbers are in, by row.
+    counts: BTreeMap<u32, String>,
     /// The rows written, for readers that patch what they built rather than
     /// rebuild it: see [`EntityTable::changes_since`]. Its version moves with
     /// every change to a row or to which are visible.
@@ -638,6 +644,16 @@ impl EntityTable {
     pub fn alerts(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
         self.alerts.iter().map(|(&row, &a)| (row as usize, a))
     }
+    /// The monsters that leave a flyer's trail though they may walk, or have
+    /// a picture above their heads.
+    pub fn worn(&self) -> impl Iterator<Item = (usize, bool, &str)> + '_ {
+        let all = self.worn.iter();
+        all.map(|(&row, (trail, above))| (row as usize, *trail, &**above))
+    }
+    /// Where the numbers are that `row` shows for as long as it is away.
+    pub fn counts(&self, row: usize) -> Option<&str> {
+        self.counts.get(&(row as u32)).map(|f| &**f)
+    }
     /// What the pickup in `slot` is drawn with (None: not one).
     #[inline]
     pub fn pickup(&self, slot: usize) -> Option<PickupRow> {
@@ -698,6 +714,23 @@ impl EntityTable {
             0 => self.alerts.remove(&(row as u32)),
             _ => self.alerts.insert(row as u32, alert),
         };
+        if self.class_bits[row] & ENT_PROP != 0 {
+            match props.get("respawn_counts").and_then(Value::as_str) {
+                Some(folder) => drop(self.counts.insert(row as u32, folder.into())),
+                None if self.counts.is_empty() => {}
+                None => drop(self.counts.remove(&(row as u32))),
+            }
+        }
+        let trail = props.get(fio_ai::props::TRAIL).is_some_and(Value::truthy);
+        let above = props.get(fio_ai::props::ABOVE).and_then(Value::as_str);
+        let worn = trail || above.is_some_and(|a| !a.is_empty());
+        let there = !self.hidden[row] && !props.get("dead").is_some_and(Value::truthy);
+        if worn && there && self.class_bits[row] & ENT_MONSTER != 0 {
+            let above = above.unwrap_or_default().to_string();
+            self.worn.insert(row as u32, (trail, above));
+        } else if !self.worn.is_empty() {
+            self.worn.remove(&(row as u32));
+        }
     }
 
     /// `refresh_rows` for one slot: `_resolve_row`, then the position. `at`:
@@ -943,6 +976,12 @@ impl EntityTable {
         let alerts = std::mem::take(&mut self.alerts);
         let renumbered = |(row, alert)| Some((self.renumbered(row)?, alert));
         self.alerts = alerts.into_iter().filter_map(renumbered).collect();
+        let worn = std::mem::take(&mut self.worn);
+        let renumbered = |(row, w)| Some((self.renumbered(row)?, w));
+        self.worn = worn.into_iter().filter_map(renumbered).collect();
+        let counts = std::mem::take(&mut self.counts);
+        let renumbered = |(row, c)| Some((self.renumbered(row)?, c));
+        self.counts = counts.into_iter().filter_map(renumbered).collect();
         carry(&mut self.state, &from, RowState::default());
         carry(&mut self.sources, &from, NO_SOURCE);
         self.place.clear();
@@ -1003,6 +1042,8 @@ impl EntityTable {
             ..SpriteRow::NEW
         };
         self.alerts.remove(&(row as u32));
+        self.worn.remove(&(row as u32));
+        self.counts.remove(&(row as u32));
         self.state[row] = RowState {
             gone: true,
             ..RowState::default()

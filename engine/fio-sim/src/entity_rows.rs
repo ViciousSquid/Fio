@@ -465,6 +465,7 @@ pub fn monster_sprite_candidates(
     }
 
     let mut candidates: SpriteRecipe = Vec::new();
+    let mut beat = None;
     if let Some(Value::Str(custom)) = custom.filter(|v| v.truthy()) {
         let clean = custom.replacen("assets/", "", 1);
         let (name, dir) = split_path(&clean);
@@ -472,6 +473,15 @@ pub fn monster_sprite_candidates(
     }
     let filename = format!("{sprite_type}.png");
     let base_folder = format!("sprites/monsters/{mtype}");
+    // One that a game brings turns with who looks at it, whichever its view.
+    let own_flyer = mtype == "flying"
+        && crate::character::is_own_flyers(&format!("flying/{variant_text}"))
+        && !matches!(&*variant_text, "" | "<None>");
+    if own_flyer {
+        let name = if dead { "dead" } else { "1" };
+        let name = format!("{}{name}.png", crate::character::BEAT);
+        beat = Some((name, format!("{base_folder}/{variant_text}")));
+    }
     let has_variant = match variant {
         None => true, // the default '<None>' is truthy, then excluded below
         Some(v) => v.truthy(),
@@ -502,6 +512,7 @@ pub fn monster_sprite_candidates(
         Some(rotation) if sprite_type != "dead" => {
             key.push_str(&format!("_rotation_{rotation}"));
             let mut out: SpriteRecipe = Vec::with_capacity(candidates.len() * 2);
+            out.extend(beat.map(|(name, folder)| (key.clone(), name, folder, true)));
             for (_, name, folder, cache) in &candidates {
                 out.push((
                     key.clone(),
@@ -515,7 +526,12 @@ pub fn monster_sprite_candidates(
             }
             out
         }
-        _ => candidates,
+        _ => {
+            if let Some((name, folder)) = beat {
+                candidates.insert(0, (key, name, folder, true));
+            }
+            candidates
+        }
     }
 }
 
@@ -688,6 +704,16 @@ pub struct PickupRow {
     pub icon: Option<u8>,
     pub lit: bool,
     pub phase: f32,
+    /// A game's own picture that turns as a coin (Rust only), and the colour
+    /// of its edge: the property `coin`.
+    pub coin: Option<[u8; 3]>,
+}
+
+/// The property `coin`: `[r, g, b]`, 0 to 255.
+fn coin_of(props: &Map) -> Option<[u8; 3]> {
+    let c = props.get("coin")?.as_array().filter(|c| c.len() == 3)?;
+    let part = |v: &Value| v.as_f64().map(|v| v.round().clamp(0.0, 255.0) as u8);
+    Some([part(&c[0])?, part(&c[1])?, part(&c[2])?])
 }
 
 impl PickupRow {
@@ -695,7 +721,8 @@ impl PickupRow {
     pub fn of(props: &Map) -> Option<PickupRow> {
         let icon = icon_of(props).map(|i| i as u8);
         let lit = is_lit_pickup(props);
-        (icon.is_some() || lit).then(|| {
+        let coin = coin_of(props);
+        (icon.is_some() || lit || coin.is_some()).then(|| {
             let id = match props.get("id") {
                 Some(v) if v.truthy() => fio_entities::pyval::py_str(v),
                 _ => String::new(),
@@ -704,6 +731,7 @@ impl PickupRow {
                 icon,
                 lit,
                 phase: spin_phase(&id),
+                coin,
             }
         })
     }
@@ -1214,34 +1242,46 @@ mod tests {
     /// them for `_SHOWCASE.json`'s variant monsters.
     #[test]
     fn monster_recipes_follow_variant_and_rotation() {
-        let props = obj(&[("monster_type", s("flying")), ("variant", s("variant1"))]);
+        let props = obj(&[("monster_type", s("human")), ("variant", s("variant1"))]);
         let idle = monster_sprite_candidates(&props, MonsterState::Live, None);
         assert_eq!(
             idle,
             vec![
                 (
-                    "msprite_flying_variant1_idle_".into(),
+                    "msprite_human_variant1_idle_".into(),
                     "idle.png".into(),
-                    "sprites/monsters/flying/variant1".into(),
+                    "sprites/monsters/human/variant1".into(),
                     true
                 ),
                 (
-                    "msprite_flying_variant1_idle_".into(),
+                    "msprite_human_variant1_idle_".into(),
                     "idle.png".into(),
-                    "sprites/monsters/flying".into(),
+                    "sprites/monsters/human".into(),
                     true
                 ),
             ]
         );
         let shoot = monster_sprite_candidates(&props, MonsterState::Shooting, Some(2));
         assert_eq!(shoot.len(), 8);
-        assert_eq!(shoot[0].0, "msprite_flying_variant1_shoot__rotation_2");
+        assert_eq!(shoot[0].0, "msprite_human_variant1_shoot__rotation_2");
         assert_eq!(shoot[0].1, "shoot_2.png");
         assert_eq!(shoot[2].1, "idle_2.png");
         assert_eq!(shoot[4].1, "shoot.png");
         let dead = monster_sprite_candidates(&props, MonsterState::Dead, Some(2));
         assert_eq!(dead.len(), 4);
-        assert_eq!(dead[0].0, "msprite_flying_variant1_dead_");
+        assert_eq!(dead[0].0, "msprite_human_variant1_dead_");
+        // The Angel's is one picture, whichever way it looks.
+        let props = obj(&[("monster_type", s("flying")), ("variant", s("angel"))]);
+        for (state, name) in [
+            (MonsterState::Shooting, "fly_1.png"),
+            (MonsterState::Dead, "fly_dead.png"),
+        ] {
+            let first = &monster_sprite_candidates(&props, state, Some(2))[0];
+            assert_eq!(
+                (&*first.1, &*first.2),
+                (name, "sprites/monsters/flying/angel")
+            );
+        }
         let plain = monster_sprite_candidates(&Map::new(), MonsterState::Live, Some(1));
         assert_eq!(
             plain,

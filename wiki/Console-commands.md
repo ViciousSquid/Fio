@@ -88,7 +88,7 @@ each red hide
 each player give ammo 50
 ```
 
-It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone` and `speed`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
+It runs `setprop`, `getprop`, `hide`, `show`, `tint`, `ent`, `fire`, `send`, `trigger`, `toggle`, `connect`, `disconnect`, `monster_kill`, `monster_revive`, `setpos`, `angle`, `walkto`, `give`, `take`, `hurt`, `push`, `respawn`, `clone`, `speed`, `firing`, `trail` and `above`. In the editor all of it is one undo step. It answers with one line: how many it ran on, and how many could not.
 
 ## I/O
 
@@ -183,6 +183,9 @@ A frozen body stays where it is and cannot be carried. Clicking another target s
 | `respawn` | `monster_revive` | `<who> [place]` | Brings back the player, a Monster or a Prop, at the place or, with none, where it began. The player comes back with full health, no armour and everything carried, and faces the way a PlayerStart does. A Monster gets back the health, ammo and items it began with, is shown, and fires `OnRespawn`. In the editor it makes a dead Monster alive again where it is. |
 | `clone` | | `<name> [place]` | Makes another of an entity, at the place or 32 units beside the original, with a name (`Goblin (copy)`) and always a UUID of its own. In the editor it is the editor's own Clone, for brushes too, and one undo step. In Play the copy is as the original began this Play, wires included, is shown even when the original is hidden, and is gone at Stop; brushes are not cloned in Play. For a wire that tells you the new UUID, use a Spawner. |
 | `speed` | | `<world\|sky\|who> <times>` | See [speed](#speed). |
+| `firing` | | `<who> <times>` | See [firing](#firing-trail-and-above). |
+| `trail` | | `<who> [on\|off]` | See [trail](#firing-trail-and-above). |
+| `above` | | `<who> [picture]` | See [above](#firing-trail-and-above). |
 | `sound` | | `<file> [place]` | Plays a sound once, as a Speaker would, with no Speaker: at the place, heard up to 512 units away, or everywhere. The file is one in `assets/sounds` (`hit.mp3`) or `assets/music` (`music/theme.ogg`); put it in quotes if its name has blanks. For a loop, or a sound to be stopped again, use a [Speaker](https://github.com/ViciousSquid/Fio/wiki/Speaker). A `.fiopak` takes the sounds its commands name. |
 | `pause` | | `[on\|off]` | Opens or closes the pause menu, as **Esc** does. The world stands still behind it, so no timer or wire can close it again. |
 | `quitgame` | | none | Asks the player whether to quit the game, with the question the pause menu's Quit asks. Yes stops Play and leaves kiosk mode; it never closes Fio. After a No a map or a game cannot ask again for 10 seconds. |
@@ -239,10 +242,10 @@ Start.OnPlayerDeath → Cmd.RunCommand   (parameter: "respawn !player Temple")
 
 | `<what>` | Range | Effect |
 | --- | --- | --- |
-| `world` | 0.05..4 | Everything: players, monsters, bodies, doors, timers, day and night |
+| `world` | 0.05..8 | Everything: players, monsters, bodies, doors, timers, day and night |
 | `sky` | 0..10000 | Day and night alone (the map's sky cycle), as `skycycle speed` |
-| `!player` | 0..4 | How fast that player walks and swims; `0` roots them to the spot |
-| a Monster | 0..4 | How fast it walks or flies; it shoots as often as ever |
+| `!player` | 0..8 | How fast that player walks and swims; `0` roots them to the spot |
+| a Monster | 0..8 | How fast it walks or flies; it shoots as often as ever ([firing](#firing-trail-and-above) changes that) |
 
 Movers and doors have a speed of their own: `setprop <name> speed <units a second>`. Save games keep all of them.
 
@@ -253,6 +256,20 @@ Bed.OnGuiPress     → Cmd.RunCommand   (parameter: "speed sky 100")
 Slow.OnTrigger     → Cmd.RunCommand   (parameter: "each monster speed 0.5")
 Flag.OnCollected   → Cmd.RunCommand   (parameter: "sound flag.wav Base")
 ```
+
+### firing, trail and above
+
+*New in 4.0.* Three more for a power-up, for a player or a Monster. Save games keep them.
+
+| Command | Example | Effect |
+| --- | --- | --- |
+| `firing <who> <times>` | `firing !player 2` | How fast they shoot: 0.05 to 8, `1` as usual. A weapon that has no wait between shots, like the pistol, shoots twice for each click at `2` |
+| `trail <who> [on\|off]` | `trail Goblin` | The waves in the air that flying monsters leave behind them, for somebody who walks too |
+| `above <who> [picture]` | `above !player assets/sprites/health.png` | A picture over their head. Without a picture: nothing |
+
+Pictures called by a number, `9.png` in the same folder as `10.png`, are loaded one ahead, so a countdown does not flicker.
+
+A player can also hold a "key" that is only a picture: `give !player key assets/sprites/health.png` shows it on the HUD where keys are, and `take !player key assets/sprites/health.png` takes it away.
 
 ## Physics (dynamic bodies)
 

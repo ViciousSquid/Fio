@@ -132,6 +132,10 @@ pub struct PlayerSlot {
     pub input: InputState,
     pub vitals: Vitals,
     pub arms: Arms,
+    /// It leaves a flyer's trail, and the picture above its head (none:
+    /// empty): the console's `trail` and `above`.
+    pub trail: bool,
+    pub above: String,
     /// `player_runtime.collected_keys`.
     pub keys: BTreeSet<String>,
     /// What the hands carry.
@@ -193,6 +197,8 @@ impl PlayerSlot {
             input: InputState::default(),
             vitals: Vitals::default(),
             arms,
+            trail: false,
+            above: String::new(),
             keys: BTreeSet::new(),
             hands: Hands::default(),
             gui: GuiHand::default(),

@@ -15,7 +15,7 @@ pub const SHADOW_SOFTNESS_DEFAULT: f64 = 1.25;
 pub const SHADOW_BIAS_DEFAULT: f64 = 1.0;
 /// `engine.monster_constants`.
 pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
-pub const MONSTER_VARIANTS: [&str; 1] = ["variant1"]; // the same for both types
+pub const MONSTER_VARIANTS: [&str; 1] = ["variant1"]; // (a flying one is blue)
 /// Rust only (owner): a human Python does not have, in a hazmat suit. Not
 /// among those a spawner draws at random, which are Python's.
 pub const HUMAN_LOOKS: [&str; 1] = ["hazmat"];
@@ -38,6 +38,20 @@ pub fn helmets_of(variant: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
+/// Rust only (owner): a flying monster that is a winged eye, always turned to
+/// who looks at it, its wings beating: the folder of its pictures.
+pub const ANGEL: &str = "angel";
+/// The colour of a flying `variant1` of old maps, which is any flyer in blue.
+pub const BLUE_SKIN: [i64; 3] = [33, 61, 255];
+
+/// How large a `variant` of a type is drawn, until it is given a size.
+pub fn monster_size(t: &str, variant: &str) -> (i64, i64) {
+    match (t, variant) {
+        ("flying", ANGEL) => (192, 132),
+        _ => monster_sprite_size(t),
+    }
+}
+
 pub fn monster_sprite_size(t: &str) -> (i64, i64) {
     match t {
         "human" => (128, 192),
@@ -403,18 +417,31 @@ pub fn monster_init(c: &mut Ctor<'_>) {
         c.setdefault("helmet", s("<None>"));
         c.setdefault("tint", Value::Array(vec![i(255); 3]));
     }
+    if monster_type == "flying" && c.get("variant").and_then(Value::as_str) == Some("variant1") {
+        c.setdefault("tint", Value::Array(BLUE_SKIN.map(i).to_vec()));
+        c.set("variant", s("<None>"));
+    }
     let variant = match c.get("variant") {
         None => "<None>".to_string(),
         Some(Value::Str(v)) if v == "<None>" || MONSTER_VARIANTS.contains(&v.as_str()) => v.clone(),
         Some(Value::Str(v)) if monster_type == "human" && HUMAN_LOOKS.contains(&v.as_str()) => {
             v.clone()
         }
+        // A game may bring a flyer of its own (Rust only): the name of the
+        // folder its pictures are in.
+        Some(Value::Str(v)) if monster_type == "flying" && is_folder(v) => v.clone(),
         Some(_) => "<None>".to_string(),
     };
+    let (w, h) = monster_size(&monster_type, &variant);
     c.set("variant", Value::Str(variant));
-    let (w, h) = monster_sprite_size(&monster_type);
     c.setdefault("sprite_width", i(w));
     c.setdefault("sprite_height", i(h));
+}
+
+/// A plain name: small letters, digits and `_`, no longer than a word.
+fn is_folder(name: &str) -> bool {
+    let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_';
+    (1..=32).contains(&name.len()) && name.bytes().all(plain)
 }
 
 fn trigger_init(c: &mut Ctor<'_>) {

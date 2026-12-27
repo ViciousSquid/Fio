@@ -65,6 +65,7 @@ Everything else gets a score. It does what has the highest one.
 | Fetch **health** | how hurt it is | distance, somebody nearer to it, a busy place |
 | Fetch **ammo** | how little it has left | distance, somebody nearer to it |
 | Fetch a **weapon** | having only the pistol | distance, somebody nearer to it |
+| Fetch **Haste** | always worth a lot | having it, distance, somebody nearer to it |
 | Do its **job for the flag** | how close it is to doing it | |
 | **Visit a busy place** | how busy it is, how its fights went there | distance, being hurt, a bot that is there already |
 
@@ -86,6 +87,15 @@ Everything else gets a score. It does what has the highest one.
 ### It does not walk on rails
 
 The navigation's route is something to stay near. Now and then a bot goes a stretch of its own, and comes back to the route when it is lost or stuck. A bot that is new to an arena wanders more. With the flag it keeps to the route. This is the Monster setting **Strays from its route**.
+
+## Haste
+
+The power-up with the winged foot. Who has it walks, flies and shoots twice as fast for 10 seconds. The bots know that:
+
+- **They want it** more than a weapon or a scratch mended.
+- **They make use of it.** A bot that has it goes for fights and flags it would leave alone otherwise, because it will not last.
+- **They reckon with it.** In working out who would win, one with Haste counts as shooting twice for each shot of the other. So a bot that is hurt gets out of the way of an enemy who has it.
+- **They learn when it is back.** Its place counts down for all to see. A bot that has looked at the number sets out so as to be there when it comes, and defends itself while it waits. One that has not seen it does not know.
 
 ## The weapons
 
@@ -155,7 +165,15 @@ Fio counts each trip along each link of the navigation, by bots and players alik
 
 ### Skill
 
-What you choose in the menu. It is the most a bot can get to; practice brings it there.
+**BOT SKILL** in the menu:
+
+| | The bots |
+| :--- | :--- |
+| **Easy** | All of them are the Easy of the table below, and have a handicap besides: they shoot only 7 times where others shoot 10 |
+| **Normal** (the start) | Each has its own, from the map: some easy, some normal, some hard |
+| **Hard** | All of them are hard |
+
+A bot's skill is the most it can get to; practice brings it there.
 
 | | Easy | Normal | Hard |
 | :--- | :--- | :--- | :--- |
@@ -167,7 +185,7 @@ Hard bots also take fights with worse chances, and go to the busiest places.
 
 ### How its numbers were found
 
-What a bot weighs with is a table of 28 numbers, `game/data/brain.txt`: what a fight is worth, how far is too far for a health pack, and so on. They were set by hand first and then **trained**: bots with slightly different numbers played matches against each other, and the numbers moved towards the winners'. That was done before Fio was shipped, and is the same for every bot. What each bot learns while you play is the table above.
+What a bot weighs with is a table of 30 numbers, `game/data/brain.txt`: what a fight is worth, how far is too far for a health pack, and so on. They were set by hand first and then **trained**: bots with slightly different numbers played matches against each other, and the numbers moved towards the winners'. That was done before Fio was shipped, and is the same for every bot. What each bot learns while you play is the table above.
 
 You can change the numbers with a text editor, or train your own: see the README in `sdk/examples/multiplayer`.
 

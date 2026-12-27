@@ -869,6 +869,7 @@ impl Baker {
             under = round;
         }
         let who = crate::monster_looks::Look::named(gui::character_of(e).unwrap_or_default());
+        let who = who.or_plain(|p| self.assets.exists(p));
         let (aw, ah) = (w - 2.0 * round, h - round - under);
         if let Some(img) = who.portrait(self.assets.root(), "idle", look_tile::PORTRAIT, false) {
             let src = Picture { w: img.width(), h: img.height(), px: img.into_raw() };

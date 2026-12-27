@@ -1601,7 +1601,7 @@
        "name": "HumansLabel",
        "rect": [
         100,
-        232,
+        228,
         210,
         44
        ],
@@ -1621,7 +1621,7 @@
        "name": "Humans1",
        "rect": [
         310,
-        232,
+        228,
         164,
         44
        ],
@@ -1667,7 +1667,7 @@
        "name": "Humans2",
        "rect": [
         480,
-        232,
+        228,
         164,
         44
        ],
@@ -1713,7 +1713,7 @@
        "name": "ArenaLabel",
        "rect": [
         100,
-        288,
+        280,
         210,
         44
        ],
@@ -1733,7 +1733,7 @@
        "name": "Arena1",
        "rect": [
         310,
-        288,
+        280,
         164,
         44
        ],
@@ -1779,7 +1779,7 @@
        "name": "Arena2",
        "rect": [
         480,
-        288,
+        280,
         164,
         44
        ],
@@ -1825,7 +1825,7 @@
        "name": "Arena3",
        "rect": [
         650,
-        288,
+        280,
         164,
         44
        ],
@@ -1871,7 +1871,7 @@
        "name": "ModeLabel",
        "rect": [
         100,
-        344,
+        332,
         210,
         44
        ],
@@ -1891,7 +1891,7 @@
        "name": "Mode1",
        "rect": [
         310,
-        344,
+        332,
         164,
         44
        ],
@@ -1937,7 +1937,7 @@
        "name": "Mode2",
        "rect": [
         480,
-        344,
+        332,
         164,
         44
        ],
@@ -1983,7 +1983,7 @@
        "name": "Mode3",
        "rect": [
         650,
-        344,
+        332,
         164,
         44
        ],
@@ -2029,7 +2029,7 @@
        "name": "Mode4",
        "rect": [
         820,
-        344,
+        332,
         164,
         44
        ],
@@ -2075,7 +2075,7 @@
        "name": "Mode5",
        "rect": [
         990,
-        344,
+        332,
         164,
         44
        ],
@@ -2121,7 +2121,7 @@
        "name": "SideLabel",
        "rect": [
         100,
-        400,
+        384,
         210,
         44
        ],
@@ -2141,7 +2141,7 @@
        "name": "Side1",
        "rect": [
         310,
-        400,
+        384,
         164,
         44
        ],
@@ -2187,7 +2187,7 @@
        "name": "Side2",
        "rect": [
         480,
-        400,
+        384,
         164,
         44
        ],
@@ -2233,7 +2233,7 @@
        "name": "BotsLabel",
        "rect": [
         100,
-        456,
+        436,
         210,
         44
        ],
@@ -2253,7 +2253,7 @@
        "name": "Bots",
        "rect": [
         310,
-        461,
+        441,
         520,
         34
        ],
@@ -2291,7 +2291,7 @@
        "name": "BotsValue",
        "rect": [
         850,
-        456,
+        436,
         170,
         44
        ],
@@ -2308,14 +2308,126 @@
       },
       {
        "type": "text",
-       "name": "SkillLabel",
+       "name": "KindsLabel",
        "rect": [
         100,
-        512,
+        488,
         210,
         44
        ],
-       "text": "SKILL",
+       "text": "BOTS ARE",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Kinds1",
+       "rect": [
+        310,
+        488,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Kinds",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Kinds2",
+       "rect": [
+        480,
+        488,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Kinds",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "SkillLabel",
+       "rect": [
+        100,
+        540,
+        210,
+        44
+       ],
+       "text": "BOT SKILL",
        "font": "VT323",
        "size": 32,
        "colour": [
@@ -2331,7 +2443,7 @@
        "name": "Skill1",
        "rect": [
         310,
-        512,
+        540,
         164,
         44
        ],
@@ -2377,7 +2489,7 @@
        "name": "Skill2",
        "rect": [
         480,
-        512,
+        540,
         164,
         44
        ],
@@ -2423,53 +2535,7 @@
        "name": "Skill3",
        "rect": [
         650,
-        512,
-        164,
-        44
-       ],
-       "text": "",
-       "font": "VT323",
-       "size": 26,
-       "colour": [
-        205,
-        110,
-        20
-       ],
-       "fill": [
-        28,
-        20,
-        13
-       ],
-       "border": [
-        91,
-        52,
-        16
-       ],
-       "align": "center",
-       "group": "Skill",
-       "chosen_fill": [
-        176,
-        80,
-        0
-       ],
-       "chosen_colour": [
-        255,
-        255,
-        255
-       ],
-       "chosen_border": [
-        255,
-        138,
-        20
-       ],
-       "page": "Match"
-      },
-      {
-       "type": "button",
-       "name": "Skill4",
-       "rect": [
-        820,
-        512,
+        540,
         164,
         44
        ],
@@ -2515,7 +2581,7 @@
        "name": "LimitLabel",
        "rect": [
         100,
-        568,
+        592,
         210,
         44
        ],
@@ -2535,7 +2601,7 @@
        "name": "Limit",
        "rect": [
         310,
-        573,
+        597,
         520,
         34
        ],
@@ -2573,7 +2639,7 @@
        "name": "LimitValue",
        "rect": [
         850,
-        568,
+        592,
         170,
         44
        ],
@@ -2593,7 +2659,7 @@
        "name": "TimeLabel",
        "rect": [
         100,
-        624,
+        644,
         210,
         44
        ],
@@ -2613,7 +2679,7 @@
        "name": "Time",
        "rect": [
         310,
-        629,
+        649,
         520,
         34
        ],
@@ -2651,7 +2717,7 @@
        "name": "TimeValue",
        "rect": [
         850,
-        624,
+        644,
         170,
         44
        ],
@@ -3095,9 +3161,9 @@
        "type": "button",
        "name": "Look1",
        "rect": [
-        107,
+        54,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3127,9 +3193,9 @@
        "type": "button",
        "name": "Look2",
        "rect": [
-        307,
+        242,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3158,9 +3224,9 @@
        "type": "button",
        "name": "Look3",
        "rect": [
-        507,
+        430,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3189,9 +3255,9 @@
        "type": "button",
        "name": "Look4",
        "rect": [
-        707,
+        618,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3220,9 +3286,9 @@
        "type": "button",
        "name": "Look5",
        "rect": [
-        907,
+        806,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3251,9 +3317,9 @@
        "type": "button",
        "name": "Look6",
        "rect": [
-        1107,
+        994,
         262,
-        186,
+        176,
         330
        ],
        "text": "",
@@ -3282,9 +3348,40 @@
        "type": "button",
        "name": "Look7",
        "rect": [
-        1307,
+        1182,
         262,
-        186,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look8",
+       "rect": [
+        1370,
+        262,
+        176,
         330
        ],
        "text": "",
@@ -5004,6 +5101,43 @@
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    800.0,
+    50.0,
+    0.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Haste",
+    "id": "37d0a242-6c47-59b1-885b-d388e4f6044e",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_type": "event",
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "collect_respawn_time": 60,
+    "sprite_path": "assets/sprites/multiplayer/haste.png",
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": false,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "coin": [
+     245,
+     232,
+     197
+    ],
+    "respawn_counts": "assets/sprites/multiplayer/count"
    },
    "io_connections": []
   },

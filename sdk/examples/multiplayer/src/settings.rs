@@ -71,8 +71,9 @@ choice!(
     With { Single "single" "Single Player", Local "local" "Local", Internet "internet" "Internet" }
 );
 choice!(
-    /// How good the bots are.
-    Skill { Mixed "mixed" "Mixed", Easy "easy" "Easy", Normal "normal" "Normal", Hard "hard" "Hard" }
+    /// How good a bot is; of a match: how good they are, where Normal is
+    /// each its own, as the map has them.
+    Skill { Normal "normal" "Normal", Easy "easy" "Easy", Hard "hard" "Hard" }
 );
 
 impl Skill {
@@ -132,6 +133,8 @@ pub struct Settings {
     /// in no list.
     pub arena: usize,
     pub bots: usize,
+    /// Half of the bots fly, where not everybody does.
+    pub mixed: bool,
     pub skill: Skill,
     /// The score that ends a match, for each mode on foot, and the same in
     /// the air; 0 for none.
@@ -166,7 +169,8 @@ impl Default for Settings {
             mode: Mode::Free,
             arena: 0,
             bots: 4,
-            skill: Skill::Mixed,
+            mixed: false,
+            skill: Skill::Normal,
             limits: [0, 0, 10],
             time_limit: 900,
             side: 0,
@@ -250,8 +254,11 @@ impl Settings {
             "mode" => self.mode = Mode::of(value)?,
             "arena" => self.arena = number()? as usize,
             "bots" => self.bots = value.parse().ok().filter(|n| *n <= MOST_BOTS)?,
+            // (What it was called before.)
+            "skill" if value == "mixed" => self.skill = Skill::Normal,
             "skill" => self.skill = Skill::of(value)?,
             "frag_limit" => self.limits[0] = number()? as i32,
+            "mixed" => self.mixed = yes()?,
             "team_limit" => self.limits[1] = number()? as i32,
             "capture_limit" => self.limits[2] = number()? as i32,
             "time_limit" => self.time_limit = number()? as u32,
@@ -293,12 +300,13 @@ impl Settings {
         let chosen: String = chosen.map(|(n, l)| format!("{n} {}\n", looks(l))).collect();
         let colours = self.colours.map(looks).join(" ");
         format!(
-            "game {}\nmode {}\narena {}\nbots {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
+            "game {}\nmode {}\narena {}\nbots {}\nmixed {}\nskill {}\nfrag_limit {frags}\nteam_limit {team}\n\
              capture_limit {captures}\ntime_limit {}\nside {}\nhumans {}\n{chosen}colours {colours}\n",
             self.game.word(),
             self.mode.word(),
             self.arena,
             self.bots,
+            if self.mixed { "yes" } else { "no" },
             self.skill.word(),
             self.time_limit,
             self.side,
@@ -371,6 +379,7 @@ impl Settings {
                 }
             }
             "Bots" => self.bots = at.min(MOST_BOTS),
+            "Kinds" => self.mixed = at > 0,
             "Skill" => self.skill = of(&SKILLS, at),
             "Limit" => {
                 self.limits[self.mode.on_foot() as usize] = of(self.limits_to_choose(), at);
@@ -429,9 +438,18 @@ impl Settings {
             rows.push(pick("Side", "YOUR TEAM", teams, self.side));
         }
         rows.push(slide("Bots", "BOTS", self.bots, self.bots.to_string()));
+        if self.bots > 0 && !self.mode.flies() {
+            let kinds = loud(["On foot", "Mixed"].into_iter());
+            rows.push(pick("Kinds", "BOTS ARE", kinds, usize::from(self.mixed)));
+        }
         if self.bots > 0 {
             let skills = loud(SKILLS.iter().map(|s| s.title()));
-            rows.push(pick("Skill", "SKILL", skills, place(&SKILLS, self.skill)));
+            rows.push(pick(
+                "Skill",
+                "BOT SKILL",
+                skills,
+                place(&SKILLS, self.skill),
+            ));
         }
         let limit = match (self.limit(), self.mode.on_foot()) {
             (0, _) => "NO LIMIT".into(),
@@ -452,9 +470,8 @@ impl Settings {
     }
 }
 
-/// The bots' skill as the menu has it: from the easiest on, and at the end
-/// each bot its own.
-const SKILLS: [Skill; 4] = [Skill::Easy, Skill::Normal, Skill::Hard, Skill::Mixed];
+/// The bots' skill as the menu has it: from the easiest on.
+const SKILLS: [Skill; 3] = [Skill::Easy, Skill::Normal, Skill::Hard];
 /// The times a match may last, in seconds; the last is for ever.
 const TIMES: [u32; 6] = [120, 300, 600, 900, 1800, 0];
 

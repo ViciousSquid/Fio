@@ -395,6 +395,8 @@ pub struct Effects {
     pub explosions_version: u64,
     pub particles_version: u64,
     pub hazes_version: u64,
+    /// The haze behind whoever flies, made before [`Effects::sync`].
+    pub trails: crate::trails::Trails,
     pub decals_version: u64,
     pub drops_version: u64,
     /// The render clock wrapped for the shaders, and whether anything drawn
@@ -421,6 +423,9 @@ pub struct Effects {
     /// When the editor's clock started (its Effects animate from it).
     editor_start: Option<std::time::Instant>,
 }
+
+/// How far from the eye a haze is drawn.
+pub(crate) const HAZE_REACH: f64 = fio_sim::effect_render::HAZE_DISTANCE;
 
 impl Effects {
     /// The things journal named `slots` (or, `None`, everything may have
@@ -513,6 +518,7 @@ impl Effects {
         };
         self.table.sync(world, store, changed);
         self.table.place(world, session.map(|s| &s.motion));
+        let trails = !self.trails.rows.is_empty();
         if self.table.rows.is_empty()
             && self.lights.is_empty()
             && self.explosions.is_empty()
@@ -521,7 +527,10 @@ impl Effects {
             && self.hazes.is_empty()
         {
             self.sync_drops(session, now);
-            self.animating = !self.drops.is_empty();
+            self.animating = !self.drops.is_empty() || trails;
+            if trails {
+                self.time = self.table.shader_time(now);
+            }
             self.sync_scorches(session, now, &mut textures);
             return;
         }
@@ -574,7 +583,8 @@ impl Effects {
         self.animating = any_alive
             || self.played.is_some()
             || !self.particles.is_empty()
-            || !self.drops.is_empty();
+            || !self.drops.is_empty()
+            || trails;
     }
 
     /// The fire billboards (`draw_fire_effects_instanced`): every live
@@ -828,6 +838,7 @@ impl Effects {
             self.explosions_version,
             self.particles_version,
             self.hazes_version,
+            self.trails.version,
             self.decals_version,
             self.drops_version,
         )

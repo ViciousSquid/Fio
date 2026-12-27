@@ -6329,7 +6329,12 @@
                 "patrol": false,
                 "patrol_target": "",
                 "patrol_mode": "loop",
-                "variant": "variant1",
+                "variant": "<None>",
+                "tint": [
+                    33,
+                    61,
+                    255
+                ],
                 "sprite_width": 160,
                 "sprite_height": 160,
                 "sight": 512,

@@ -183,8 +183,16 @@ pub fn floor_i(x: f64) -> i64 {
 /// How much faster than usual a monster walks and flies: the console's
 /// `speed` (Rust only), 1 unless it has been set.
 pub const SPEED_SCALE: &str = "speed_scale";
+/// The same for how fast it shoots: the console's `firing`.
+pub const FIRE_SCALE: &str = "fire_scale";
+/// It leaves a flyer's trail behind it as it goes: the console's `trail`.
+pub const TRAIL: &str = "trail";
+/// The picture shown above its head: the console's `above`.
+pub const ABOVE: &str = "above";
 /// The most `speed` multiplies by.
-pub const MOST_SPEED: f64 = 4.0;
+pub const MOST_SPEED: f64 = 8.0;
+/// The least `firing` does.
+pub const LEAST_FIRE: f64 = 0.05;
 
 pub fn pace(p: &Map) -> f64 {
     p.get(SPEED_SCALE).map_or(1.0, pace_of)

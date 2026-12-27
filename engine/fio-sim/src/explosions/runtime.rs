@@ -77,6 +77,8 @@ pub struct Explosions {
     pub pending: Vec<(f64, Handle)>,
     /// `exploded`: `(prop, hidden before)`.
     pub exploded: Vec<(Handle, bool)>,
+    /// Those of them that come back, and when (`explosive_respawn`).
+    pub coming: Vec<(Handle, f64)>,
     /// `burning`.
     pub burning: Vec<Burning>,
     /// `husks`.
@@ -142,6 +144,7 @@ impl Default for Explosions {
             damage_taken: Vec::new(),
             pending: Vec::new(),
             exploded: Vec::new(),
+            coming: Vec::new(),
             burning: Vec::new(),
             husks: Vec::new(),
             tinted: Vec::new(),
@@ -252,6 +255,7 @@ impl Explosions {
         self.damage_taken.clear();
         self.pending.clear();
         self.exploded.clear();
+        self.coming.clear();
         self.burning.clear();
         self.husks.clear();
         self.tinted.clear();
@@ -379,6 +383,11 @@ impl Explosions {
                     }
                     Asked::RespawnProp(_) => {
                         cx.pickups.respawn_prop(&mut pcx, h);
+                        // (One that blew up stands again.)
+                        if self.is_exploded(h) {
+                            self.coming.retain(|c| c.0 != h);
+                            self.coming.push((h, cx.now));
+                        }
                     }
                     Asked::ResetProp(_) => cx.pickups.reset_prop(&mut pcx, h),
                     Asked::Goal(_, ask) => cx.pickups.ask_goal(&mut pcx, h, ask),
@@ -1074,6 +1083,9 @@ impl Explosions {
         if !self.transient_due.is_empty() {
             self.clear_transient(cx);
         }
+        if self.coming.iter().any(|c| c.1 <= now) {
+            self.come_back(cx);
+        }
         if self.pending.is_empty() || !self.pending.iter().any(|p| p.0 <= now) {
             return;
         }
@@ -1254,6 +1266,71 @@ impl Explosions {
         self.wrecks_due = left.fold(f64::INFINITY, f64::min);
         if !hidden.is_empty() || !expired.is_empty() {
             self.sync_bodies(cx, &hidden, &expired);
+        }
+    }
+
+    /// Whoever blew up and is due stands again where the map has it, whole,
+    /// unless somebody is in its place: then once they have gone.
+    fn come_back(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        let due: Vec<Handle> = self
+            .coming
+            .iter()
+            .filter(|c| c.1 <= now)
+            .map(|c| c.0)
+            .collect();
+        for h in due {
+            let world = &*cx.parts.world;
+            let Some(home) = cx.parts.writes.authored_pos(world, h).map(|p| p.to_array()) else {
+                self.coming.retain(|c| c.0 != h);
+                continue;
+            };
+            let (lo, hi) = self.box_of(world, cx.parts.root, h);
+            let wide = (hi[0] - lo[0]).max(hi[2] - lo[2]) * 0.5 + 40.0;
+            let high = (hi[1] - lo[1]) * 0.5 + 96.0;
+            let in_it = |at: [f64; 3]| {
+                (at[0] - home[0]).abs() < wide
+                    && (at[2] - home[2]).abs() < wide
+                    && (at[1] - home[1]).abs() < high
+            };
+            let mut players = cx.parts.players.iter().filter(|p| !p.vitals.dead);
+            let taken = players
+                .any(|p| in_it([p.body.pos.x, p.body.pos.y, p.body.pos.z].map(f64::from)))
+                || (0..world.things.len()).any(|r| {
+                    let p = &world.things.props[r];
+                    in_it(world.things.pos[r].to_array())
+                        && &*world.things.kind[r] == "monster"
+                        && !p.get("dead").is_some_and(Value::truthy)
+                        && !world.things.hidden(r)
+                });
+            if taken {
+                if let Some(c) = self.coming.iter_mut().find(|c| c.0 == h) {
+                    c.1 = now + 0.5;
+                }
+                continue;
+            }
+            self.coming.retain(|c| c.0 != h);
+            let was = self.exploded.iter().find(|e| e.0 == h).is_some_and(|e| e.1);
+            self.exploded.retain(|e| e.0 != h);
+            self.husks.retain(|k| k.prop != h);
+            if let Some(i) = self.tinted.iter().position(|t| t.0 == h) {
+                let (_, tint) = self.tinted.remove(i);
+                set_tint(&mut cx.parts, h, tint);
+            }
+            self.standing = None;
+            set_hidden(&mut cx.parts, h, was);
+            cx.gameplay.state.things_touched = true;
+            self.sync_bodies(cx, &[h], &[]);
+            let mut pcx = crate::pickups::Cx {
+                parts: cx.parts.reborrow(),
+                gameplay: &mut *cx.gameplay,
+                grid: cx.grid,
+                kill_height: cx.kill_height,
+                physics: &mut *cx.physics,
+                portals: None,
+            };
+            cx.pickups.stands_again(&mut pcx, h);
+            self.fire_output(cx, h, "OnRespawn", None);
         }
     }
 
@@ -1497,6 +1574,11 @@ impl Explosions {
         self.put_out(cx, h);
         self.exploded.push((h, truthy(&props, "hidden")));
         self.damage_taken.retain(|e| e.0 != h);
+        self.coming.retain(|c| c.0 != h);
+        let after = finite(props.get("explosive_respawn"), 0.0);
+        if after > 0.0 {
+            self.coming.push((h, cx.now + after));
+        }
         self.drop_explosive(h);
         let wreck = wreck_of(&props);
         if !(wreck != "pieces" && self.husk(cx, h)) {
@@ -1955,6 +2037,12 @@ impl Explosions {
                 exploded.insert(ident(h).as_str(), Value::Bool(was));
             }
         }
+        let mut coming = Map::new();
+        for &(h, when) in &self.coming {
+            if !ident(h).is_empty() {
+                coming.insert(ident(h).as_str(), Value::Float((when - now).max(0.0)));
+            }
+        }
         let mut husks = Map::new();
         for husk in &self.husks {
             if !ident(husk.prop).is_empty() {
@@ -1969,6 +2057,9 @@ impl Explosions {
         out.insert("burning", Value::Object(burning));
         out.insert("exploded", Value::Object(exploded));
         out.insert("husks", Value::Object(husks));
+        if !coming.is_empty() {
+            out.insert("coming", Value::Object(coming));
+        }
         Value::Object(out)
     }
 
@@ -2007,6 +2098,11 @@ impl Explosions {
         for (ident, was) in items("exploded") {
             if let Some(h) = by_id(&ident) {
                 self.exploded.push((h, was.truthy()));
+            }
+        }
+        for (ident, left) in items("coming") {
+            if let Some(h) = by_id(&ident) {
+                self.coming.push((h, now + finite(Some(&left), 0.0)));
             }
         }
         for (ident, saved) in items("husks") {

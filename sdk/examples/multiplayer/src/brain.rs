@@ -43,6 +43,9 @@ pub struct Bot {
     pub guard: bool,
     /// It has its mouth where others have a pistol.
     pub flies: bool,
+    /// It has Haste, and so has the enemy it knows of.
+    pub hasty: bool,
+    pub foe_hasty: bool,
     pub task: Task,
     /// How far away what its task is about is.
     pub task_far: f32,
@@ -107,10 +110,18 @@ pub enum Kind {
     Ammo,
     Shotgun,
     Rockets,
+    /// Twice as fast, in walking and in shooting, for a few seconds.
+    Haste,
 }
 
 impl Kind {
-    const ALL: [Kind; 4] = [Kind::Health, Kind::Ammo, Kind::Shotgun, Kind::Rockets];
+    const ALL: [Kind; 5] = [
+        Kind::Health,
+        Kind::Ammo,
+        Kind::Shotgun,
+        Kind::Rockets,
+        Kind::Haste,
+    ];
 }
 
 /// A supply the bot has come across and thinks is there.
@@ -221,9 +232,11 @@ pub fn odds(bot: &Bot, is: &Rules) -> f32 {
     let (damage, meets) = blow(bot, bot.enemy);
     let needs = (100.0 / damage).ceil() as u32;
     let stands = (bot.health / is.their_damage).ceil().max(1.0) as u32;
-    let mine = bot.aim * meets;
+    // (Who has Haste shoots twice while the other shoots once.)
+    let twice = |is| if is { 2.0 } else { 1.0 };
+    let mine = bot.aim * meets * twice(bot.hasty);
     let sides = f32::from(bot.foes.max(1)) / (1.0 + f32::from(bot.mates));
-    let theirs = is.their_aim * sides;
+    let theirs = is.their_aim * sides * twice(bot.foe_hasty);
     let next = f64::from(mine / (mine + theirs).max(1e-3));
     fio_dice::probability::at_least(needs, needs + stands - 1, next) as f32
 }
@@ -243,7 +256,8 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
     let strong = power(bot, bot.enemy);
     // Somebody was there a moment ago.
     let trail = falls(bot.trail, 300.0, is.trail_far).min(1.0 - near);
-    let ill = 0.2 * bot.grudge;
+    // (Haste does not last: it is made use of.)
+    let ill = 0.2 * bot.grudge + if bot.hasty { is.hasty } else { 0.0 };
     weigh(&[
         (
             near.min(1.0 - hurt),
@@ -259,17 +273,19 @@ fn fight(bot: &Bot, is: &Rules) -> f32 {
 
 fn task(bot: &Bot, is: &Rules) -> f32 {
     let there = falls(bot.task_far, 150.0, 1200.0);
-    match bot.task {
-        Task::None => 0.0,
-        // (No question: [`must`].)
-        Task::Carry => 2.0,
-        Task::Recover => is.recover + 0.4 * there,
-        Task::Chase => is.chase + if bot.guard { 0.15 } else { 0.0 } + 0.2 * there,
-        // The last few steps are run, whoever is about.
-        Task::Take => is.take + 0.2 * there + 0.4 * falls(bot.task_far, 100.0, 400.0),
-        Task::Guard => is.guard,
-        Task::Break => is.thief + 0.2 * there,
-    }
+    let quick = if bot.hasty { is.hasty } else { 0.0 };
+    quick.min(f32::from(bot.task != Task::None))
+        + match bot.task {
+            Task::None => 0.0,
+            // (No question: [`must`].)
+            Task::Carry => 2.0,
+            Task::Recover => is.recover + 0.4 * there,
+            Task::Chase => is.chase + if bot.guard { 0.15 } else { 0.0 } + 0.2 * there,
+            // The last few steps are run, whoever is about.
+            Task::Take => is.take + 0.2 * there + 0.4 * falls(bot.task_far, 100.0, 400.0),
+            Task::Guard => is.guard,
+            Task::Break => is.thief + 0.2 * there,
+        }
 }
 
 fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
@@ -287,6 +303,9 @@ fn supply(bot: &Bot, supply: &Supply, seen: &[P3], is: &Rules) -> f32 {
         Kind::Ammo => is.ammo * falls(bot.ammo, 2.0, 14.0),
         Kind::Shotgun => wants(SHOTGUN, ROCKETS),
         Kind::Rockets => wants(ROCKETS, SHOTGUN),
+        // Good for anybody at any time, but for who has it.
+        Kind::Haste if bot.hasty => 0.0,
+        Kind::Haste => is.haste,
     };
     let far = distance(bot.at, supply.at);
     // Somebody it sees will be there first.
@@ -418,7 +437,8 @@ pub fn job(rules: &[Rules; 2], cases: &[Case]) -> Vec<u8> {
         let sizes = [c.supplies.len(), c.busy.len(), c.seen.len()];
         job.extend(sizes.map(|n| n as u8));
         job.extend([b.who, b.arms, b.foes, b.mates]);
-        let is = u8::from(b.guard) | u8::from(b.flies) << 1;
+        let is = [b.guard, b.flies, b.hasty, b.foe_hasty];
+        let is = (0..).zip(is).map(|(n, is)| u8::from(is) << n).sum();
         job.extend([is, b.task as u8, b.wants.byte()]);
         let [x, y, z] = b.at;
         let more = [b.enemy, b.trail, b.grudge, b.aim, b.nerve, b.task_far];
@@ -458,6 +478,8 @@ fn case(job: &[u8]) -> (Case, &[u8]) {
         mates: b[3],
         guard: b[4] & 1 != 0,
         flies: b[4] & 2 != 0,
+        hasty: b[4] & 4 != 0,
+        foe_hasty: b[4] & 8 != 0,
         task: Task::ALL[usize::from(b[5])],
         wants: Want::of(b[6]),
         at: [x, y, z],
@@ -614,6 +636,78 @@ mod tests {
         assert_eq!(
             wants,
             [(0, Want::Supply(4)), (1, Want::Supply(9)), (2, Want::Fight)]
+        );
+    }
+
+    #[test]
+    fn it_wants_haste_makes_use_of_it_and_minds_who_has_it() {
+        let haste = Supply {
+            which: 6,
+            kind: Kind::Haste,
+            at: [0.0, 0.0, -400.0],
+            heat: 0.0,
+        };
+        let calm = Bot {
+            arms: 0,
+            health: 80.0,
+            ..bot()
+        };
+        // Rather than a weapon as near, or a scratch mended; not twice.
+        let near = Supply {
+            at: [400.0, 0.0, 0.0],
+            ..HEALTH
+        };
+        let goes = |hasty| choose(&Bot { hasty, ..calm }, &[haste, WEAPON, near], &[], &[]);
+        assert_eq!(
+            [goes(false), goes(true)],
+            [Want::Supply(6), Want::Supply(9)]
+        );
+        // With an enemy before it, it fights: more so with Haste.
+        let meets = Bot {
+            enemy: 500.0,
+            foes: 1,
+            health: 60.0,
+            ..bot()
+        };
+        let quick = Bot {
+            hasty: true,
+            ..meets
+        };
+        let slow = Bot {
+            foe_hasty: true,
+            ..meets
+        };
+        assert!(odds(&quick) > odds(&meets));
+        assert!(odds(&slow) < odds(&meets));
+        assert!(fight(&quick) > fight(&meets) && fight(&meets) >= fight(&slow));
+        // Hurt, it gets away from one who has it sooner.
+        let hurt = |foe_hasty| Bot {
+            enemy: 500.0,
+            foes: 1,
+            health: 50.0,
+            nerve: 0.2,
+            foe_hasty,
+            ..bot()
+        };
+        assert_eq!(must(&hurt(true), &[HEALTH]), Some(Want::Supply(4)));
+        // And a flag is gone for with it that is let be without.
+        let flag = |hasty| Bot {
+            task: Task::Take,
+            task_far: 900.0,
+            hasty,
+            ..bot()
+        };
+        let is = Rules::default();
+        assert!(task(&flag(true), &is) > task(&flag(false), &is) + 0.2);
+        assert_eq!(
+            task(
+                &Bot {
+                    hasty: true,
+                    ..bot()
+                },
+                &is
+            ),
+            0.0
         );
     }
 

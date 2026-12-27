@@ -12,7 +12,7 @@ use crate::sysmon_ui::SysMon;
 use crate::App;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind};
 use fio_app::look_tile;
-use fio_app::monster_looks::{Look, CHARACTERS, ORANGE};
+use fio_app::monster_looks::{Look, CHARACTERS, FLYERS, ORANGE};
 use fio_app::settings::{self as st, Field, Form, ViewLayout, SETTINGS_TABS, TOOLTIP_CHOICES};
 use fio_entities::core_types::{helmets_of, HELMETS};
 
@@ -62,7 +62,7 @@ pub(crate) struct SettingsWin {
     /// Whose character the Appearance tab shows, and its pictures: four
     /// characters, then three helmets, each with the look it shows.
     player: usize,
-    looks: [Option<(Look, egui::TextureHandle)>; 11],
+    looks: [Option<(Look, egui::TextureHandle)>; 7 + STEPS],
     prompt: Option<Prompt>,
     /// Whether this computer can run Advanced, or why not.
     pub advanced: Result<(), String>,
@@ -909,7 +909,13 @@ fn character_group(
     let cells = columns(r.row(146.0), &[None; 4], 6.0);
     let who = |i: usize| CHARACTERS[i].0;
     let shown = |i: usize| Look::of_player(1, [who(i), "", &v[2], &v[3], &v[4]]);
-    let (step, wait) = look_tile::step(ui.input(|i| i.time));
+    let (step, wait) = look_tile::step_of(&look, ui.input(|i| i.time));
+    let step = step
+        % if look.beats() {
+            look.beat_of(root).clamp(1, STEPS)
+        } else {
+            4
+        };
     let (pose, lift) = look_tile::pose(&look, Some(step));
     let men: Vec<_> = (0..CHARACTERS.len())
         .map(|i| match who(i) == look.who() {
@@ -933,6 +939,16 @@ fn character_group(
             ));
         }
     }
+    // Who the flyer is, where another's helmets are.
+    let mut flyers = Vec::new();
+    for (i, (folder, _)) in FLYERS.iter().enumerate().filter(|_| look.flies()) {
+        let is = *folder == look.variant;
+        let shown = match is {
+            true => look,
+            false => Look::of_player(1, [folder, "", "", "", &v[4]]),
+        };
+        flyers.push((*folder, is, picture(4 + i, shown, "idle", [140, 140])));
+    }
     for (i, cell) in cells.iter().enumerate() {
         if look_choice(
             ui,
@@ -949,6 +965,13 @@ fn character_group(
                 keys[1],
                 helmets_of(who(i)).first().map_or("", |h| *h).into(),
             );
+        }
+    }
+    for (i, (folder, is, tex)) in flyers.iter().enumerate() {
+        let name = FLYERS[i].1;
+        let id = sid(("flyer", i));
+        if look_choice(ui, cells2[i], id, tex.as_ref(), name, *is, (mark, 0.0)) {
+            win.form.set("Appearance", keys[0], folder.to_string());
         }
     }
     for (i, (helmet, tex)) in heads.iter().enumerate() {
@@ -996,6 +1019,9 @@ fn character_group(
         }
     }
 }
+
+/// As many pictures as whoever moves the most has.
+const STEPS: usize = 16;
 
 fn appearance_tab(ui: &mut egui::Ui, page: Rect, win: &mut SettingsWin, root: &std::path::Path) {
     let mut rows = Rows::new(page, 8.0);

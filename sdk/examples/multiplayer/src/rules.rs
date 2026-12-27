@@ -56,6 +56,8 @@ rules! {
     fetch_far 1000.0 5000.0,
     late 0.1 1.0,
     watched 0.0 0.8,
+    haste 0.2 1.6,
+    hasty 0.0 0.8,
     // Looking for somebody.
     prowl 0.0 0.9,
     prowl_won 0.0 1.0,

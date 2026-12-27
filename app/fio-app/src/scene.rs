@@ -23,6 +23,7 @@ use crate::holes::Holes;
 use crate::mapview::brush_mesh;
 use crate::mesh_table::{self, Corner, FaceRow, Mesh, ObjectRow, Tables, POSE_ROWS};
 use crate::sprites::Figure;
+use crate::trails::{Flyer, Who};
 use fio_editor::ViewKind;
 use fio_geometry::{brush, faces};
 use fio_json::{Map, Value};
@@ -860,6 +861,8 @@ pub struct Scene {
     /// The Effects' rows, scorch decals and lights (`effects`): synced by
     /// [`Scene::sync_effects`].
     pub effects: crate::effects::Effects,
+    /// The entity table's version when its flyers were last looked for.
+    flown: Option<u64>,
     /// The placed decals' rows and images (`placed_decals`): synced with
     /// the entities.
     pub placed: crate::placed_decals::PlacedDecals,
@@ -1016,6 +1019,67 @@ fn tint_seg(mut s: Seg, role: Role, sel: bool) -> Seg {
     s
 }
 
+/// Whether the monster in `row` flies and is alive.
+fn a_flyer(entities: &fio_sim::entity_table::EntityTable, row: usize) -> Option<i32> {
+    let key = match entities.sprite_directions(row) {
+        Some(views) => views[0],
+        None => entities.sprite_key(row),
+    };
+    let recipe = entities.sprite_recipes().get(usize::try_from(key).ok()?)?;
+    let name = recipe.first()?.0.strip_prefix("msprite_flying_")?;
+    (!name.contains("dead_") && !entities.hidden(row)).then_some(key)
+}
+
+/// Which way one looks who is turned by `angle`; one that always looks at
+/// whoever looks at it: no way.
+fn ahead(always: bool, angle: f64) -> [f64; 2] {
+    if always {
+        [0.0; 2]
+    } else {
+        [angle.sin(), angle.cos()]
+    }
+}
+
+/// How `who` is drawn, if they are there and can fly.
+fn flyer(
+    entities: &fio_sim::entity_table::EntityTable,
+    sprites: &crate::sprites::Sprites,
+    players: &[Figure],
+    who: Who,
+) -> Option<Flyer> {
+    match who {
+        Who::Monster(slot, gen) => {
+            let row = entities.row(fio_world::Handle { slot, gen })?;
+            let given = entities.worn().any(|w| w.0 == row && w.1);
+            let key = match a_flyer(entities, row) {
+                None if given => entities.sprite_key(row),
+                key => key?,
+            };
+            let [wide, high] = entities.sprite_size(row).map(f64::from);
+            let turns = sprites.beats(key);
+            Some(Flyer {
+                at: entities.pos(row),
+                size: if turns { 0.5 * (wide + high) } else { high },
+                faces: ahead(turns, entities.monster_angle(row).to_radians()),
+                colour: sprites.tint_of(key).unwrap_or([1.0; 3]),
+            })
+        }
+        Who::Player(place) => {
+            let f = players.iter().find(|f| f.player == place)?;
+            let dead = matches!(
+                f.body.pose,
+                fio_sim::play_camera::Pose::Marine { dead: true, .. }
+            );
+            ((f.look.flies() || f.trail) && !dead).then(|| Flyer {
+                at: f.body.pos,
+                size: f.body.size[1],
+                faces: ahead(f.look.beats(), f.body.angle),
+                colour: f.look.colour().unwrap_or([1.0; 3]),
+            })
+        }
+    }
+}
+
 impl Scene {
     pub fn new() -> Scene {
         let mut scene = Scene {
@@ -1059,6 +1123,7 @@ impl Scene {
             cookies: Vec::new(),
             sun_lamps: Default::default(),
             effects: Default::default(),
+            flown: None,
             placed: Default::default(),
             registry: None,
             entities: Default::default(),
@@ -1157,6 +1222,7 @@ impl Scene {
             &mut fx.explosions_version,
             &mut fx.particles_version,
             &mut fx.hazes_version,
+            &mut fx.trails.version,
             &mut fx.decals_version,
             &mut fx.drops_version,
             &mut fx.lights_version,
@@ -2499,6 +2565,7 @@ impl Scene {
             player: player as u32,
             body,
             look: looks[player.min(1)],
+            trail: session.is_some_and(|s| s.players.get(player).is_some_and(|p| p.trail)),
         };
         let count = session.map_or(0, |s| s.players.len());
         // Each player as everyone else and every mirror sees them, and as
@@ -2513,6 +2580,35 @@ impl Scene {
             let rest = others.iter().filter(move |f| f.player != i as u32).cloned();
             own(i).into_iter().chain(rest).collect::<Vec<_>>()
         };
+        // Those who fly, among whom the table says moved.
+        let moved = self.flown.and_then(|v| self.entities.changes_since(v));
+        self.flown = Some(self.entities.version());
+        let rows = match (moved, session) {
+            (_, None) => Vec::new(),
+            (Some(moved), _) => moved.to_vec(),
+            (None, _) => (0..self.entities.count() as u32).collect(),
+        };
+        let entities = &self.entities;
+        let monsters = rows.into_iter().filter_map(|row| {
+            a_flyer(entities, row as usize)?;
+            let h = entities.handle(row as usize)?;
+            Some(Who::Monster(h.slot, h.gen))
+        });
+        // (And whoever walks and was given a trail.)
+        let given = entities.worn().filter(|w| w.1).filter_map(|w| {
+            let walks = a_flyer(entities, w.0).is_none();
+            let h = entities
+                .handle(w.0)
+                .filter(|_| walks && session.is_some())?;
+            Some(Who::Monster(h.slot, h.gen))
+        });
+        let players = others.iter().map(|f| Who::Player(f.player));
+        self.effects.trails.sync(
+            monsters.chain(given).chain(players),
+            |who| flyer(entities, &self.sprites, &others, who),
+            now,
+            &[eye, self.eye2.unwrap_or(eye)],
+        );
         let own_eyes = [0, 1].map(|i| own(i).is_none());
         self.sprites
             .set_players(&view_of(0), eye, now, textures.as_mut());

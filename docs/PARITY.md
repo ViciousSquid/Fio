@@ -1286,6 +1286,17 @@ follows its entity by UUID through Stop.
   white one (`flying/white`, of Python's `variant1` drawing) in their `tint`;
   without one, red or blue by `variant`. The property editor has a Colour for
   them instead of a Variant, and gives a new one charcoal (64, 68, 75).
+  Since then their Variant is Flyer or **Angel** (`flying/angel`, owner): one
+  picture that always faces who looks, of 16 frames, in any `tint` but for
+  its eye. Python's `flying/variant1` is gone: a map that has it opens as the
+  plain flyer in blue. **Rust only** as well: a walking player or monster can
+  have a flyer's trail (`trail`), a picture above its head (`above`) and shoot
+  faster (`fire_scale`; `firing`), and a pickup can be of the type `event`,
+  which gives nothing, turn as a coin (`coin`, its edge's colour) and count
+  down with pictures until it is back (`respawn_counts`, their folder). A Prop
+  that blew up can come back (`explosive_respawn`, seconds; the input
+  `Respawn`), and a saved game keeps how long it has to wait. A thing that is
+  hidden in Play is not drawn, whatever it is: Python hid models only.
   Looks only. A picture with the other head is put together as it loads
   (`fio-app::monster_looks`) from the body's and a strip with the head. Fio
   3.6 shows `hazmat` and every colour as the green soldier, and every head as it

@@ -203,6 +203,40 @@ fn capture_player(p: &fio_physics::Player) -> Value {
     Value::Object(m)
 }
 
+/// What the console's `firing`, `trail` and `above` gave a player.
+fn capture_haste(p: &crate::players::PlayerSlot, out: &mut Map) {
+    if p.arms.fires != 1.0 {
+        out.insert("fires", Value::Float(p.arms.fires));
+    }
+    if let Some((n, at)) = p.arms.more {
+        out.insert("more_shots", floats([f64::from(n), at]));
+    }
+    if p.trail {
+        out.insert("trail", Value::Bool(true));
+    }
+    if !p.above.is_empty() {
+        out.insert("above", Value::Str(p.above.clone()));
+    }
+}
+
+/// (`rebase`: a saved time of the session clock, on this session's.)
+fn restore_haste(
+    p: &mut crate::players::PlayerSlot,
+    data: &Map,
+    rebase: impl Fn(f64) -> Option<f64>,
+) {
+    let more = data.get("more_shots").and_then(Value::as_array);
+    p.arms.more = more.and_then(|m| {
+        let at = rebase(m.get(1)?.as_f64()?)?;
+        Some((m[0].as_f64()?.clamp(0.0, 4.0) as u32, at))
+    });
+    let fires = number(data, "fires").unwrap_or(1.0);
+    p.arms.fires = fires.clamp(fio_ai::props::LEAST_FIRE, fio_ai::props::MOST_SPEED);
+    p.trail = truthy(data, "trail");
+    let above = data.get("above").and_then(Value::as_str);
+    p.above = above.unwrap_or_default().into();
+}
+
 /// A player's weapons and ammunition, by the names Python has for them.
 fn capture_arms(arms: &crate::combat::Arms, out: &mut Map) {
     let held = arms
@@ -260,6 +294,10 @@ fn capture_slot(p: &PlayerSlot) -> Value {
     if p.arms.last_shot.is_finite() {
         out.insert("last_shot", Value::Float(p.arms.last_shot));
     }
+    if p.arms.last_bite.is_finite() {
+        out.insert("last_bite", Value::Float(p.arms.last_bite));
+    }
+    capture_haste(p, &mut out);
     let keys = p.keys.iter().cloned().map(Value::Str).collect();
     out.insert("collected_keys", Value::Array(keys));
     out.insert("current_hud_message", Value::Str(p.hud.hud_message.clone()));
@@ -748,6 +786,10 @@ impl PlaySession {
         if self.players.arms.last_shot.is_finite() {
             out.insert("last_shot", Value::Float(self.players.arms.last_shot));
         }
+        if self.players.arms.last_bite.is_finite() {
+            out.insert("last_bite", Value::Float(self.players.arms.last_bite));
+        }
+        capture_haste(&self.players, &mut out);
         capture_hints(&self.players.hud, &mut out);
         let mut put = |key: &str, m: Map| {
             if !m.is_empty() {
@@ -1029,10 +1071,14 @@ impl PlaySession {
                 p.waterwalk_timer = 0.0;
             }
             restore_vitals(&mut p.vitals, data);
-            let last_shot = number(data, "last_shot")
-                .zip(saved_clock)
-                .map(|(t, was)| now - (was - t));
-            p.arms.restore(data, last_shot);
+            let last = |key| {
+                number(data, key)
+                    .zip(saved_clock)
+                    .map(|(t, was)| now - (was - t))
+            };
+            p.arms.restore(data, last("last_shot"));
+            p.arms.last_bite = last("last_bite").unwrap_or(f64::NEG_INFINITY);
+            restore_haste(p, data, |t| saved_clock.map(|was| now - (was - t)));
             p.keys = text_set(data, "collected_keys");
             if let Some(text) = data.get("current_hud_message").and_then(Value::as_str) {
                 p.hud.set_message(text);
@@ -1205,6 +1251,9 @@ impl PlaySession {
         }
         let last_shot = number(rust, "last_shot").and_then(rebase);
         self.players.arms.restore(runtime, last_shot);
+        let last_bite = number(rust, "last_bite").and_then(rebase);
+        self.players.arms.last_bite = last_bite.unwrap_or(f64::NEG_INFINITY);
+        restore_haste(&mut self.players, rust, rebase);
         self.players.keys = text_set(runtime, "collected_keys");
 
         self.restore_movers(world, runtime, brush_ids);

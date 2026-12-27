@@ -12,7 +12,7 @@ use egui::{
 };
 use fio_sim::play_camera::WALK_FPS;
 
-use crate::monster_looks::Look;
+use crate::monster_looks::{Look, BEAT_RATE};
 
 pub const BACK: [u8; 3] = [0x55, 0x56, 0x60];
 /// How plain one is that is not chosen: at rest, and under the pointer.
@@ -149,10 +149,21 @@ pub fn step(time: f64) -> (usize, Duration) {
     (at as usize % 4, Duration::from_secs_f64(wait))
 }
 
+/// The same for `look`, whose wings may beat faster than others walk.
+pub fn step_of(look: &Look, time: f64) -> (usize, Duration) {
+    if !look.beats() {
+        return step(time);
+    }
+    let at = time * BEAT_RATE;
+    let wait = ((1.0 - at.fract()) / BEAT_RATE).max(0.01);
+    (at as usize, Duration::from_secs_f64(wait))
+}
+
 /// The picture of a step (`None`: standing still), and how far up it is.
 pub fn pose(look: &Look, step: Option<usize>) -> (String, f32) {
     match step {
         None => ("idle".into(), 0.0),
+        Some(n) if look.beats() => (format!("{}{}", fio_sim::character::BEAT, n + 1), 0.0),
         Some(n) if look.flies() => {
             let mouth = if n < 2 { "idle" } else { "shoot" };
             (mouth.into(), [0.0, 3.0, 5.0, 3.0][n % 4])
@@ -177,7 +188,11 @@ pub fn portrait(
 
 /// Portraits made so far.
 #[derive(Default)]
-pub struct Portraits(HashMap<(Look, String), Option<TextureHandle>>);
+pub struct Portraits(
+    HashMap<(Look, String), Option<TextureHandle>>,
+    /// How many pictures the beat of a flyer's wings has.
+    HashMap<Look, usize>,
+);
 
 impl Portraits {
     pub fn get(
@@ -187,9 +202,29 @@ impl Portraits {
         look: &Look,
         pose: &str,
     ) -> Option<TextureHandle> {
-        let made = self.0.entry((*look, pose.to_string()));
-        made.or_insert_with(|| portrait(ctx, root, look, pose, PORTRAIT))
-            .clone()
+        // (A beat of wings, from the first again after the last.)
+        let beat = pose.strip_prefix(fio_sim::character::BEAT);
+        let pose = match beat
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+        {
+            Some(n) => {
+                let pictures = *self.1.entry(*look).or_insert_with(|| look.beat_of(root));
+                format!(
+                    "{}{}",
+                    fio_sim::character::BEAT,
+                    1 + (n - 1) % pictures.max(1)
+                )
+            }
+            None => pose.to_string(),
+        };
+        let made = self.0.entry((*look, pose.clone()));
+        made.or_insert_with(|| {
+            // One whose pictures are not there is a plain flyer.
+            let made = portrait(ctx, root, look, &pose, PORTRAIT);
+            made.or_else(|| portrait(ctx, root, &look.or_plain(|_| false), "idle", PORTRAIT))
+        })
+        .clone()
     }
 }
 

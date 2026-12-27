@@ -88,6 +88,7 @@ Start.OnKeyUp    → Board.GuiOff
 | `Brute` | The third of Settings |
 | `Player`, `Player 2` | As that player chose in **Settings > Appearance**. A flyer chosen there flies |
 | `Flyer`, `Red flyer`, `Blue flyer` | A flying monster: charcoal, red, blue, or any colour: `Flyer, #8020c0`. It **flies**: look where you want to go; jump goes up, crouch goes down. It shoots from its mouth, without end: a slow ball that does 40 damage, two a second. Whom it touches it bites instead, for 80. It can take up weapons as well: `1` is always its mouth, the other weapons have their usual keys, and no hands are shown. When it dies it falls |
+| `Angel` | The other flying monster: many wings and one eye, always facing you, its wings beating. Pale silver, or any colour: `Angel, #3c73e1` (dark ones are made lighter, and its eye keeps its own). Otherwise as `Flyer` |
 
 It can be changed while playing, and saved games keep it: `set Start character Blue flyer`. A name Fio does not know is reported by **Validate All Connections**. To let the player choose, see [characters on a GUI](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#characters).
 

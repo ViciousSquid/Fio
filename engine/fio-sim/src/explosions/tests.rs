@@ -144,6 +144,53 @@ fn without_a_burn_it_goes_after_its_delay() {
     assert_eq!(ex.pending.len(), 1);
 }
 
+/// With `explosive_respawn` it is back after so many seconds, whole, to blow
+/// up again; not while somebody stands in its place; and a saved game knows
+/// how long it has to wait. `Respawn` brings one back that would not come.
+#[test]
+fn a_barrel_that_blew_up_comes_back() {
+    let mut world = level(&format!(
+        "{}{}",
+        barrel("b1", 0.0, -900.0, r#","explosive_respawn":2"#),
+        barrel("b2", 700.0, 700.0, "")
+    ));
+    let mut s = PlaySession::start(&mut world).unwrap();
+    let (b1, b2) = (handle(&world, "b1"), handle(&world, "b2"));
+    let ticks = |s: &mut PlaySession, w: &mut World, n: usize| (0..n).for_each(|_| s.step(w, &TickInput::default()));
+    let hidden = |w: &World, h| w.things.hidden(w.things.row(h).unwrap());
+    ticks(&mut s, &mut world, 1);
+    for time in 0..2 {
+        s.fire_input(&mut world, "b1", "Damage", "30");
+        ticks(&mut s, &mut world, 2);
+        assert!(s.explosions.is_exploded(b1) && hidden(&world, b1), "{time}");
+        ticks(&mut s, &mut world, 110);
+        assert!(s.explosions.is_exploded(b1));
+        if time == 1 {
+            // (The first player stands there until later.)
+            let at = world.things.pos[world.things.row(b1).unwrap()];
+            s.players[0].body.pos = fio_math::Vec3::new(at.x as f32, at.y as f32, at.z as f32);
+            ticks(&mut s, &mut world, 60);
+            assert!(s.explosions.is_exploded(b1));
+            s.players[0].body.pos.x = 600.0;
+            ticks(&mut s, &mut world, 40);
+        } else {
+            ticks(&mut s, &mut world, 15);
+        }
+        assert!(!s.explosions.is_exploded(b1) && !hidden(&world, b1), "{time}");
+    }
+    s.fire_input(&mut world, "b2", "Damage", "30");
+    ticks(&mut s, &mut world, 600);
+    assert!(s.explosions.is_exploded(b2));
+    s.fire_input(&mut world, "b2", "Respawn", "");
+    ticks(&mut s, &mut world, 3);
+    assert!(!s.explosions.is_exploded(b2) && !hidden(&world, b2));
+    s.fire_input(&mut world, "b1", "Damage", "30");
+    ticks(&mut s, &mut world, 30);
+    let saved = s.explosions.capture(&world, s.clock);
+    let left = saved.get("coming").and_then(|c| c.as_object()).and_then(|c| c.iter().next()?.1.as_f64());
+    assert!(left.is_some_and(|l| (1.4..1.6).contains(&l)), "{left:?}");
+}
+
 #[test]
 fn the_damage_input_blows_a_barrel_up_and_stop_puts_it_back() {
     let mut world = level(&format!(

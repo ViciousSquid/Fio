@@ -4,12 +4,14 @@
 # game is `single`, `local` or `internet`: whom it is played with.
 # mode is `free` (free for all), `teams` or `flags` (capture the flag); with everybody a flying monster,
 # `flying` (deathmatch) or `flying_flags` (capture the flag).
-# skill is `easy`, `normal`, `hard` or `mixed` (each bot its own, from the map).
+# mixed is `yes` when half of the bots are to fly in the modes on foot too.
+# skill is `easy` (the bots have a handicap), `normal` (each bot its own, from the map) or `hard`.
 # A limit of 0 is none: by default nobody wins by frags, a match lasts 15 minutes. The times are in seconds.
 game           single
 mode           free
 bots           4
-skill          mixed
+mixed          no
+skill          normal
 frag_limit     0
 team_limit     0
 capture_limit  10

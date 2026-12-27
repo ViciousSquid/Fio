@@ -477,6 +477,8 @@ pub fn top_images(path: &str) -> Option<(String, Option<[String; 4]>)> {
     let pose = name.strip_suffix(".png")?;
     let pose = pose.split_once('_').map_or(pose, |(pose, _)| pose);
     let walk = match pose {
+        // (One that turns with who looks at it lies as it is.)
+        "fly" => return Some((path.to_string(), None)),
         "idle" => Some("walk"),
         "shoot" => Some("shoot_walk"),
         "dead" => None,
@@ -631,6 +633,8 @@ pub struct Figure {
     pub player: u32,
     pub body: Body,
     pub look: Look,
+    /// It leaves a flyer's trail though it may walk.
+    pub trail: bool,
 }
 
 /// How the player's body stands: [`SpriteInstance::fixed_yaw`].
@@ -676,6 +680,8 @@ pub struct Sprites {
     pub portal_second: usize,
     /// Which looks' pictures are loaded, standing up and from above.
     bodies: std::collections::HashSet<(Look, bool)>,
+    /// The beat of the wings of the players' looks, by variant.
+    beat_of: std::collections::HashMap<&'static str, Vec<String>>,
     /// The soldiers' steps by slot, the walk picture each wears now, and a
     /// list of those to draw again.
     gaits: std::collections::HashMap<u32, Gait>,
@@ -693,6 +699,13 @@ pub struct Sprites {
     /// still to come; and a version that moves as they do.
     walks_waiting: Vec<u32>,
     tops_waiting: Vec<u32>,
+    /// The beat of a flyer's wings, for a recipe that has one, those whose
+    /// pictures are still to come, the rows that show one, and how many beats
+    /// Play has come (0 while editing).
+    beat_by_recipe: std::collections::BTreeMap<u32, Top>,
+    beats_waiting: Vec<u32>,
+    beating: std::collections::BTreeSet<u32>,
+    beat: u64,
     pictures_version: u64,
     /// Seen from straight above (Overhead): the monsters lie flat, in their
     /// pictures from above, by recipe.
@@ -775,6 +788,19 @@ impl Sprites {
         }
     }
 
+    /// The colour of a recipe's monster, if it takes one.
+    pub(crate) fn tint_of(&self, key: i32) -> Option<[f32; 3]> {
+        self.tint_by_recipe
+            .get(usize::try_from(key).ok()?)
+            .copied()?
+    }
+
+    /// Whether a recipe's monster always faces who looks at it, its wings
+    /// beating.
+    pub(crate) fn beats(&self, key: i32) -> bool {
+        u32::try_from(key).is_ok_and(|k| self.beat_by_recipe.contains_key(&k))
+    }
+
     /// Show the players as `figures`.
     pub fn set_players(
         &mut self,
@@ -815,6 +841,7 @@ impl Sprites {
         };
         for f in figures {
             let b = &f.body;
+            let look = f.look.or_plain(|p| t.has(p));
             let ground = matches!(b.pose, Pose::Ground { .. });
             let grounded = ground || matches!(b.pose, Pose::Marine { grounded: true, .. });
             let at = [b.pos[0], b.pos[2]];
@@ -828,25 +855,47 @@ impl Sprites {
             // (Only the suit's colour: the same pictures.)
             let pictures = Look {
                 tint: [255; 3],
-                ..f.look
+                ..look
             };
             if self.bodies.insert((pictures, ground)) {
-                t.preload_paths(body_images(&f.look, b.pose).iter().map(String::as_str));
+                t.preload_paths(body_images(&look, b.pose).iter().map(String::as_str));
+                if let Some(beat) = look.beats().then(|| look.picture("idle_1")) {
+                    let all = crate::monster_looks::beat(&beat, |p| t.has(p)).unwrap_or_default();
+                    t.preload_paths(all.iter().map(String::as_str));
+                    self.beat_of.insert(look.variant, all);
+                }
             }
             // Until a step's or a shot's picture has loaded the player
             // stands, and that picture is always there: never unseen.
-            let path = body_image(&f.look, b, eye, walk);
-            let still = body_image(&f.look, &standing(b), eye, None);
+            let mut path = body_image(&look, b, eye, walk);
+            let still = body_image(&look, &standing(b), eye, None);
+            let dead = matches!(b.pose, Pose::Marine { dead: true, .. });
+            if let Some(all) = self
+                .beat_of
+                .get(look.variant)
+                .filter(|b| !dead && !b.is_empty())
+            {
+                path = all[crate::monster_looks::beat_at(all.len(), now, f.player)].clone();
+            }
             let own = t
                 .resolve_path(&path)
                 .filter(|id| path != still && t.is_shown(*id));
             let Some(tex) = own.or_else(|| t.show_now(&still)) else {
                 continue;
             };
-            let tint = f.look.colour();
-            // (A flyer is as wide as high.)
-            let size = if f.look.flies() {
-                [b.size[1]; 2]
+            let tint = look.colour();
+            // (A flyer is as wide as high, one that a game brought as wide as
+            // its picture.)
+            let size = if look.flies() {
+                let (w, h) = t.size_of(tex);
+                if look.beats() {
+                    // (An Angel is lower than a flyer and wider, as those
+                    // among the monsters are: 132 high where that is 160.)
+                    let high = b.size[1] * 132.0 / 160.0;
+                    [high * f64::from(w) / f64::from(h.max(1)), high]
+                } else {
+                    [b.size[1]; 2]
+                }
             } else {
                 b.size
             };
@@ -890,6 +939,7 @@ impl Sprites {
         if self.above {
             self.load_tops(textures);
         }
+        self.load_beats(textures);
         fio_prof::tally::rows(self.walks_waiting.len());
         let mut named = Vec::new();
         for &recipe in &self.walks_waiting {
@@ -924,6 +974,30 @@ impl Sprites {
             }
             matches!(walk, Walk::Loading(_))
         });
+    }
+
+    /// The same for the beats of wings.
+    fn load_beats(&mut self, textures: &mut crate::textures::Textures) {
+        fio_prof::tally::rows(self.beats_waiting.len());
+        for recipe in std::mem::take(&mut self.beats_waiting) {
+            let Some(b) = self.beat_by_recipe.get_mut(&recipe) else {
+                continue;
+            };
+            if b.ids.is_empty() {
+                let all = crate::monster_looks::beat(&b.paths[0], |p| textures.has(p));
+                b.paths = all.unwrap_or_default();
+                textures.preload_paths(b.paths.iter().map(String::as_str));
+                b.ids = (b.paths.iter())
+                    .filter_map(|p| textures.lookup_path(p))
+                    .collect();
+            }
+            if b.ids.iter().all(|&id| textures.is_shown(id)) {
+                b.ready = !b.ids.is_empty();
+                self.pictures_version += 1;
+            } else {
+                self.beats_waiting.push(recipe);
+            }
+        }
     }
 
     /// The same for the pictures from above.
@@ -971,6 +1045,10 @@ impl Sprites {
     pub fn step_walkers(&mut self, table: &EntityTable, now: Option<f64>) {
         self.rows_read = 0;
         self.renumber(table);
+        let beat = now.map_or(0, |t| (t * crate::monster_looks::BEAT_RATE) as u64);
+        if std::mem::replace(&mut self.beat, beat) != beat {
+            self.touched.extend(&self.beating);
+        }
         let Some(now) = now else {
             if !self.gaits.is_empty() {
                 self.gaits.clear();
@@ -1050,6 +1128,7 @@ impl Sprites {
             .filter_map(|(row, step)| Some((now(row)?, step)))
             .collect();
         self.stepping = self.stepping.iter().filter_map(|&row| now(row)).collect();
+        self.beating = self.beating.iter().filter_map(|&row| now(row)).collect();
         for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
             *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
@@ -1140,16 +1219,18 @@ impl Sprites {
             });
             let (tex, path) = tex.map_or((None, None), |(t, p)| (Some(t), p));
             let walk = path.as_deref().and_then(walk_images);
-            self.tint_by_recipe.push(
-                path.as_deref()
-                    .and_then(crate::monster_looks::own_colour)
-                    .map(|own| {
-                        recipe
-                            .first()
-                            .and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0))
-                            .unwrap_or(own.map(|c| f32::from(c) / 255.0))
-                    }),
-            );
+            let own = path.as_deref().and_then(crate::monster_looks::own_colour);
+            let brought = path.as_deref().and_then(crate::monster_looks::own_flyer);
+            self.tint_by_recipe.push(own.map(|own| {
+                let tint = recipe
+                    .first()
+                    .and_then(|r| fio_sim::entity_rows::tint_of_key(&r.0))
+                    .unwrap_or(own.map(|c| f32::from(c) / 255.0));
+                match brought {
+                    Some(_) => crate::monster_looks::seen_in(tint),
+                    None => tint,
+                }
+            }));
             self.top_by_recipe
                 .push(path.as_deref().and_then(top_images).map(|(still, steps)| {
                     Top {
@@ -1164,6 +1245,16 @@ impl Sprites {
             let id = self.walk_by_recipe.len() as u32;
             if walk.is_some() {
                 self.walks_waiting.push(id);
+            }
+            if let Some(first) = path.filter(|p| crate::monster_looks::beat(p, |_| false).is_some())
+            {
+                let beat = Top {
+                    paths: vec![first],
+                    ids: Vec::new(),
+                    ready: false,
+                };
+                self.beat_by_recipe.insert(id, beat);
+                self.beats_waiting.push(id);
             }
             if self.top_by_recipe.last().is_some_and(Option::is_some) {
                 self.tops_waiting.push(id);
@@ -1339,6 +1430,17 @@ impl Sprites {
                 tex = Some(ids[usize::from(n)]);
             }
         }
+        if let Some(b) = u32::try_from(key)
+            .ok()
+            .and_then(|k| self.beat_by_recipe.get(&k))
+        {
+            self.beating.insert(row);
+            if b.ready {
+                let phase = table.handle(slot).map_or(0, |h| h.slot);
+                let at = (self.beat + 5 * u64::from(phase)) % b.ids.len() as u64;
+                tex = Some(b.ids[at as usize]);
+            }
+        }
         let (mut size, mut yaw) = (table.sprite_size(slot), table.sprite_fixed_yaw(slot));
         // One standing along another up (a gravity volume) stays so.
         let top = usize::try_from(key)
@@ -1356,6 +1458,7 @@ impl Sprites {
             yaw = (-40000.0 - 1000.0 * turn.rem_euclid(std::f64::consts::TAU)) as f32;
         }
         let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
+        let mut alpha = table.render_alpha(slot);
         if let Some(p) = pickup {
             if let Some(icon) = p.icon {
                 let icon = usize::from(icon);
@@ -1375,6 +1478,24 @@ impl Sprites {
                     ];
                 }
                 edge = edge_colour(self.look.neon, icon);
+            } else if let Some(rim) = p.coin {
+                // A game's own: a coin whatever the look.
+                let clock = frame.map_or(0.0, |f| f.clock);
+                let turn = if self.look.rotates {
+                    spin_angle(clock, p.phase)
+                } else {
+                    0.0
+                };
+                let round = f32::from(SPIN_ROUND);
+                spin = [round, turn, spin_thickness(SPIN_ROUND), 0.0];
+                edge = rgb(rim);
+                // It comes back with a pulse, not faded in.
+                let there = f64::from(table.render_alpha(slot));
+                if there < 1.0 {
+                    let pulse = coin_pulse(there * fio_sim::pickups::RESPAWN_FADE_DURATION);
+                    size = size.map(|s| s * pulse as f32);
+                    alpha = 1.0;
+                }
             }
             if p.lit {
                 spin[3] = 1.0;
@@ -1400,7 +1521,7 @@ impl Sprites {
             pos: pos.map(|v| v as f32),
             size,
             fixed_yaw: yaw,
-            alpha: table.render_alpha(slot) + table.sprite_wound(slot),
+            alpha: alpha + table.sprite_wound(slot),
             tex: tex?,
             spin,
             edge,
@@ -1475,6 +1596,9 @@ impl Sprites {
                     .iter()
                     .filter_map(|(_, name, folder, _)| sprite_path(name, folder))
                     .find(|p| t.has(p));
+                let beat =
+                    (found.as_deref()).and_then(|p| crate::monster_looks::beat(p, |p| t.has(p)));
+                paths.extend(beat.into_iter().flatten());
                 let walk = found
                     .as_deref()
                     .and_then(walk_images)
@@ -1762,6 +1886,83 @@ impl Sprites {
             let at = alert_icon_pos(table.pos(row), tall, table.rank(row), s.render_clock());
             play.push(SpriteInstance::billboard(at, ALERT_ICON_SIZE, t));
         }
+        // The picture over whoever has one, and coins going into whoever took
+        // them.
+        let place = |slot: usize| s.body_seen(slot).map(|b| (b.pos, b.size[1]));
+        let monsters = table.worn().map(|(row, _, above)| {
+            let tall = f64::from(table.sprite_size(row)[1]);
+            (above, Some((table.pos(row), tall)))
+        });
+        let players = s.players.iter().enumerate();
+        let players =
+            players.map(|(n, p)| (&*p.above, if p.vitals.dead { None } else { place(n) }));
+        for (above, there) in monsters.chain(players) {
+            let (false, Some((at, tall))) = (above.is_empty(), there) else {
+                continue;
+            };
+            // (Of one that counts down the next is loaded before it is due.)
+            if let Some(next) = counts_down(above) {
+                tex(&next);
+            }
+            let Some(t) = tex(above) else {
+                continue;
+            };
+            let rise = tall * 0.5 + ALERT_ICON_GAP + f64::from(ABOVE_SIZE[1]) * 0.5;
+            let at = [at[0], at[1] + rise, at[2]].map(|v| v as f32);
+            play.push(SpriteInstance::billboard(at, ABOVE_SIZE, t));
+        }
+        // Where a pickup that says so was: the seconds until it is back.
+        for &(h, left) in s.pickups.coming_back() {
+            let Some(row) = table.row(h) else { continue };
+            let Some(folder) = table.counts(row) else {
+                continue;
+            };
+            let number = left.ceil() as u32;
+            let picture = format!("{folder}/{number}.png");
+            tex(&counts_down(&picture).unwrap_or_default());
+            if let Some(t) = tex(&picture).filter(|_| number > 0) {
+                let at = table.pos(row).map(|v| v as f32);
+                play.push(SpriteInstance::billboard(
+                    at,
+                    table.sprite_size(row).map(|s| s as f32),
+                    t,
+                ));
+            }
+        }
+        for taken in &s.pickups.taken_in {
+            let Some(row) = table.row(taken.coin) else {
+                continue;
+            };
+            let to = match taken.by {
+                fio_sim::pickups::Taker::Monster(h) => table.row(h).map(|r| table.pos(r)),
+                fio_sim::pickups::Taker::Player(id) => {
+                    let n = s.players.iter().position(|p| p.id == id);
+                    n.and_then(place).map(|p| p.0)
+                }
+            };
+            let recipe = table.sprite_recipes().get(table.sprite_key(row) as usize);
+            let path = recipe.and_then(|r| sprite_path(&r.first()?.1, &r.first()?.2));
+            let (Some(to), Some(coin), Some(t)) = (
+                to,
+                table.pickup(row).and_then(|p| p.coin),
+                path.and_then(|p| tex(&p)),
+            ) else {
+                continue;
+            };
+            let gone = (1.0 - taken.left / fio_sim::pickups::TAKES_IN).clamp(0.0, 1.0);
+            let (at, way) = (table.pos(row), gone * gone * (3.0 - 2.0 * gone));
+            let at: [f64; 3] = std::array::from_fn(|k| at[k] + (to[k] - at[k]) * way);
+            let size = table
+                .sprite_size(row)
+                .map(|s| s * (1.0 - gone * gone) as f32);
+            // (Faster round and round.)
+            let turn = spin_angle(s.render_clock() + 1.5 * gone, 0.0);
+            play.push(SpriteInstance {
+                spin: [f32::from(SPIN_ROUND), turn, spin_thickness(SPIN_ROUND), 0.0],
+                edge: rgb(coin),
+                ..SpriteInstance::billboard(at.map(|v| v as f32), size, t)
+            });
+        }
         if play != self.play || rockets != self.rockets {
             self.play = play;
             self.rockets = rockets;
@@ -1817,6 +2018,7 @@ impl Sprites {
                 self.gaits.remove(&row);
                 self.walking.remove(&row);
                 self.stepping.remove(&row);
+                self.beating.remove(&row);
                 self.pickup_light.remove(&row);
             }
             match (self.sprite_rows.binary_search(&row), is) {
@@ -1842,9 +2044,17 @@ impl Sprites {
         }
     }
 
+    /// Whether `row` is among the pictures of the world.
+    pub fn shows(&self, row: u32) -> bool {
+        self.sprite_rows.binary_search(&row).is_ok()
+    }
+
     fn is_sprite(&self, table: &EntityTable, row: u32, play: bool) -> bool {
         let slot = row as usize;
+        // (Hidden in Play is not to be seen, whatever it is drawn as. Python
+        // hid models only: a hidden monster stood there still.)
         table.visible(slot)
+            && !(play && table.hidden(slot))
             && !self.left_out.contains(&row)
             && render_kind(table.class_bits(slot), table.hidden(slot), !play) & KIND_SPRITE != 0
     }
@@ -1852,9 +2062,9 @@ impl Sprites {
     /// `row`, a sprite's if `shown`, spins or is lit as its pickup says.
     fn note_pickup(&mut self, table: &EntityTable, row: u32, shown: bool) {
         let pickup = table.pickup(row as usize).filter(|_| shown);
-        match pickup.and_then(|p| p.icon) {
-            Some(_) => self.spins.insert(row),
-            None => self.spins.remove(&row),
+        match pickup.is_some_and(|p| p.icon.is_some() || p.coin.is_some()) {
+            true => self.spins.insert(row),
+            false => self.spins.remove(&row),
         };
         let at = table.pos(row as usize);
         let was = match pickup.is_some_and(|p| p.lit) {
@@ -1910,6 +2120,31 @@ pub fn alert_icon_pos(pos: [f64; 3], tall: f64, row: usize, clock: f64) -> [f32;
         (pos[1] + rise + ALERT_ICON_BOB * phase.sin()) as f32,
         pos[2] as f32,
     ]
+}
+
+/// How large the picture above somebody's head is.
+const ABOVE_SIZE: [f32; 2] = [44.0, 44.0];
+
+/// How large a coin is `t` seconds after it has come back: from a dot to a
+/// little more than it is, and down to that.
+fn coin_pulse(t: f64) -> f64 {
+    const GROWS: f64 = 0.3;
+    const SETTLES: f64 = 0.2;
+    let ease = |t: f64| t * t * (3.0 - 2.0 * t);
+    match t {
+        t if t < GROWS => 1.1 * ease(t.max(0.0) / GROWS),
+        t if t < GROWS + SETTLES => 1.1 - 0.1 * ease((t - GROWS) / SETTLES),
+        _ => 1.0,
+    }
+}
+
+/// The picture after `path` in a row that counts down: `.../9.png` after
+/// `.../10.png`.
+fn counts_down(path: &str) -> Option<String> {
+    let (folder, name) = path.rsplit_once('/')?;
+    let (n, end) = name.split_once('.')?;
+    let next = n.parse::<u32>().ok()?.checked_sub(1)?;
+    Some(format!("{folder}/{next}.{end}"))
 }
 
 /// `CUBE_POSITIONS * 2`: a 2-unit cube's 36 corners about its centre.
@@ -2472,7 +2707,6 @@ mod tests {
             "human/hazmat",
             "human/hazmat/white",
             "flying",
-            "flying/variant1",
             "flying/white",
         ] {
             for name in ["idle_3", "shoot_8", "dead"] {

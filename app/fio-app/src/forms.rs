@@ -804,6 +804,23 @@ pub fn set_thing(p: &mut Map, key: &str, value: Value) {
             p.insert("sprite_height", Value::Int(h));
             p.insert("variant", Value::Str("<None>".into()));
         }
+        // A flyer's size goes with who it is, and so does the colour it is
+        // new in.
+        "variant" if p.get("monster_type").and_then(Value::as_str) == Some("flying") => {
+            use fio_entities::core_types::{monster_size, ANGEL};
+            let angel = value.as_str() == Some(ANGEL);
+            let grey = fio_sim::character::CHARCOAL.map(|c| Value::Int(i64::from(c)));
+            let grey = Value::Array(grey.to_vec());
+            match (angel, p.get("tint")) {
+                (true, Some(tint)) if *tint == grey => drop(p.remove("tint")),
+                (false, None) => drop(p.insert("tint", grey)),
+                _ => {}
+            }
+            let (w, h) = monster_size("flying", value.as_str().unwrap_or_default());
+            p.insert(key, value);
+            p.insert("sprite_width", Value::Int(w));
+            p.insert("sprite_height", Value::Int(h));
+        }
         // update_visibility: a spawner of anything but monsters keeps no
         // monster settings.
         "spawn_type" => {
@@ -909,7 +926,7 @@ pub const MONSTER_TYPES: [&str; 2] = ["human", "flying"];
 pub fn monster_variants(kind: &str) -> &'static [&'static str] {
     match kind {
         "human" => &["<None>", "variant1", "hazmat"],
-        "flying" => &["<None>", "variant1"],
+        "flying" => &["<None>", fio_entities::core_types::ANGEL],
         _ => &["<None>"],
     }
 }
@@ -3430,6 +3447,7 @@ pub fn model_presets(model_path: &str) -> (Vec<String>, usize) {
 pub fn collection_owns_sprite(p: &Map) -> bool {
     let kind = text_of(p, "collect_type", "health").to_lowercase();
     p.get("collect_enabled").is_some_and(Value::truthy)
+        && kind != "event"
         && fio_entities::prop::COLLECT_TYPES.contains(&kind.as_str())
 }
 
@@ -3597,6 +3615,8 @@ pub fn set_collect_type(p: &mut Map, kind: &str, items: &Items) {
             show_item(p, &get_or(p, "collect_item", "gun1"), items);
         }
         "key" => show_key(p, &get_or(p, "collect_key_name", DEFAULT_KEY_NAME)),
+        // (It keeps the picture it has: its outputs say what it does.)
+        "event" => set_thing(p, "collect_activation", Value::Str("walk_over".into())),
         _ => {
             set_thing(p, "collect_activation", Value::Str("walk_over".into()));
             set_thing(p, "collect_value", Value::Int(8));
@@ -3888,8 +3908,17 @@ pub const COLLECT: &[Field] = &[
         fields: &[
             Field::Heading("Collection"),
             Field::Collect(Collect::Kind),
-            Field::When { cond: Cond::CollectsAs("item"), fields: &[Field::Collect(Collect::Item)] },
-            Field::When { cond: Cond::CollectsAs("key"), fields: &[Field::Collect(Collect::Key), Field::Collect(Collect::Activation)] },
+            Field::When {
+                cond: Cond::CollectsAs("item"),
+                fields: &[Field::Collect(Collect::Item)],
+            },
+            Field::When {
+                cond: Cond::CollectsAs("key"),
+                fields: &[
+                    Field::Collect(Collect::Key),
+                    Field::Collect(Collect::Activation),
+                ],
+            },
             Field::When {
                 cond: Cond::CollectsAs("health"),
                 fields: &[
@@ -3915,7 +3944,7 @@ pub const COLLECT: &[Field] = &[
                     label: "Who can collect?",
                     items: COLLECTED_BY,
                     default: "everyone",
-                    tip: "Who may take it. Monsters only take health and ammo,\nand only those set to collect them.",
+                    tip: "Who may take it. Monsters only take what they\nare set to collect.",
                 }],
             },
             Field::Collect(Collect::Respawn),
@@ -4362,6 +4391,19 @@ pub const EXPLOSIVE: &[Field] = &[
                 default: true,
                 invert: false,
                 tip: "A hard hit -- a long drop, or being hurled into a wall -- damages it by how hard it hit, and can set it off.",
+            },
+            Field::Spin {
+                key: "explosive_respawn",
+                label: "Comes back after",
+                min: 0.0,
+                max: 9999.0,
+                step: 1.0,
+                decimals: 0,
+                suffix: " s",
+                default: 0.0,
+                store: Store::Float,
+                tip: "Seconds after it blew up until it stands where it was again, whole. 0: never. It waits while somebody stands in its place.\n\
+                      Example: 20 for a barrel in a multiplayer map.",
             },
             Field::Flames("this prop"),
         ],
@@ -5782,7 +5824,8 @@ mod tests {
             "burn_time",
             "fuse",
             "scorch",
-            "impact_damage"
+            "impact_damage",
+            "explosive_respawn"
         ]));
         // A plain billboard Prop shows its Sprite Path.
         let plain = map(&[("type", s("prop")), ("render_mode", s("billboard"))]);

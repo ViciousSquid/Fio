@@ -920,7 +920,7 @@ pub fn create_map(
                 ("patrol", false.into()),
                 ("patrol_target", "".into()),
                 ("patrol_mode", "loop".into()),
-                ("variant", "variant1".into()),
+                ("variant", if human { "variant1" } else { "<None>" }.into()),
                 ("sprite_width", 160.into()),
                 ("sprite_height", 160.into()),
                 ("sight", 512.into()),

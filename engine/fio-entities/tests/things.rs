@@ -675,7 +675,16 @@ fn monster_type_and_variant() {
         r#"{"type": "monster", "properties": {"monster_type": "flying", "variant": "variant1"}}"#,
     );
     assert_eq!(f.properties.get("sprite_width"), Some(&Value::Int(160)));
-    assert_eq!(f.properties.get("variant"), Some(&Value::from("variant1")));
+    // Any flyer in blue; the Angel is another, and as large as it is.
+    assert_eq!(f.properties.get("variant"), Some(&Value::from("<None>")));
+    assert!(f.properties.contains_key("tint"));
+    let a = load(
+        &r,
+        &mut c,
+        r#"{"type": "monster", "properties": {"monster_type": "flying", "variant": "angel"}}"#,
+    );
+    assert_eq!(a.properties.get("variant"), Some(&Value::from("angel")));
+    assert_eq!(a.properties.get("sprite_width"), Some(&Value::Int(192)));
 }
 
 // Decal: decal_type dropped, default texture from the project's images.

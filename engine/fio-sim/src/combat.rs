@@ -255,6 +255,14 @@ pub struct Arms {
     pub ammo: i64,
     /// `_last_player_shot_time`.
     pub last_shot: f64,
+    /// When a flyer last bit whom it touched ([`Gunfire::bite`]).
+    pub last_bite: f64,
+    /// How much faster than usual it shoots: the console's `firing`.
+    pub fires: f64,
+    /// The shots still to come by themselves, and when the next goes off: a
+    /// weapon that waits for nothing but the click shoots so many times for
+    /// each, one who shoots twice as fast.
+    pub more: Option<(u32, f64)>,
     /// `_switch`.
     pub switch: Option<Phase>,
     /// `hud_weapon`.
@@ -282,6 +290,9 @@ impl Default for Arms {
             weapons: [false; 5],
             ammo: 0,
             last_shot: f64::NEG_INFINITY,
+            last_bite: f64::NEG_INFINITY,
+            fires: 1.0,
+            more: None,
             switch: None,
             hud_weapon: None,
             weapon_offset: 0.0,
@@ -715,7 +726,7 @@ impl Arms {
             w.fires()
                 && self.switch.is_none()
                 && self.gui_lower == 0.0
-                && now - self.last_shot >= w.cooldown
+                && now - self.last_shot >= w.cooldown / self.fires
                 && self.ammo >= w.ammo_per_shot
         })
     }
@@ -739,7 +750,31 @@ pub(crate) fn ray_box(o: [f64; 3], d: [f64; 3], lo: [f64; 3], hi: [f64; 3]) -> O
     (near <= far).then_some(near)
 }
 
+/// Between a click's shots, where it gives more than one ([`Arms::more`]).
+const AGAIN: f64 = 0.08;
+
 impl Gunfire {
+    /// The fire button was pressed (`clicked`), or not: a shot, if it can be.
+    pub fn shoots(&mut self, cx: &mut Cx<'_>, clicked: bool) {
+        let now = cx.now;
+        let due = cx.parts.players.arms.more.filter(|m| now >= m.1);
+        if !(clicked || due.is_some()) {
+            return;
+        }
+        let went = self.handle_shooting(cx);
+        let arms = &mut cx.parts.players.arms;
+        let extra = match arms.held_weapon() {
+            Some(w) if went && clicked && w.cooldown <= 0.0 => {
+                (arms.fires as u32).saturating_sub(1)
+            }
+            _ => 0,
+        };
+        // (One that cannot shoot now has lost them.)
+        let left = arms.more.filter(|_| went).map_or(0, |m| m.0) + extra;
+        let left = left.saturating_sub(u32::from(!clicked));
+        arms.more = (left > 0).then_some((left.min(4), now + AGAIN));
+    }
+
     /// Whether the last pass took the projectile in `row` through a portal.
     pub(crate) fn came_through(&self, row: usize) -> bool {
         self.through.contains(&row)
@@ -797,6 +832,37 @@ impl Gunfire {
                 .emit(origin64, "gunfire", weapon.noise, now);
         }
         true
+    }
+
+    /// A flyer bites whom it presses against, by itself, whatever it holds
+    /// (owner): as often as its mouth can. Only what is before it.
+    pub fn bite(&mut self, cx: &mut Cx<'_>) {
+        let (now, body) = (cx.now, &cx.parts.players.body);
+        let arms = &cx.parts.players.arms;
+        let mouth = items::mouth();
+        let every = mouth.cooldown / arms.fires;
+        let ready =
+            now - arms.last_bite >= every && (!arms.uses_mouth() || now - arms.last_shot >= every);
+        if !arms.mouth || !ready || cx.parts.players.vitals.dead {
+            return;
+        }
+        let (origin, dir) = aim(body);
+        let origin64 = [origin.x as f64, origin.y as f64, origin.z as f64];
+        if !self.touches(cx, origin64, dir) {
+            return;
+        }
+        let arms = &mut cx.parts.players.arms;
+        arms.last_bite = now;
+        if arms.uses_mouth() {
+            arms.last_shot = now;
+        }
+        let bite = items::bite();
+        if !bite.sound.is_empty() {
+            let play = crate::sounds::Play::new(bite.sound.clone(), 1.0);
+            let sounds = &mut cx.gameplay.state.sounds;
+            sounds.push(crate::sounds::SoundRequest::Play(play));
+        }
+        self.fire_rays(cx, &bite, "", origin, dir);
     }
 
     /// Whether a flyer that looks along `dir` from `origin` has someone it may

@@ -504,7 +504,7 @@ fn draw_characters(painter: &egui::Painter, (at, place): (Rect, usize), g: &Scre
         let yours = fio_sim::character::in_settings(who).and_then(|p| tools.yours.get(p));
         let look = yours.copied().unwrap_or_else(|| Look::named(who));
         let chosen = gui::flag(e, gui::CHOSEN, false);
-        let (step, wait) = look_tile::step(time);
+        let (step, wait) = look_tile::step_of(&look, time);
         let (pose, lift) = look_tile::pose(&look, chosen.then_some(step));
         if chosen {
             ctx.request_repaint_after(wait);

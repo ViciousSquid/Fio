@@ -4,6 +4,10 @@
 //! ([`crate::gui::character_of`]).
 //!
 //! `Marine, No helmet, #c62828`: a name, then what is to differ, in any order.
+//! `Flyer, Angel`: the flyer whose pictures are in the folder `flying/angel`;
+//! a game can bring more of them.
+
+use std::sync::{Mutex, PoisonError};
 
 use fio_entities::core_types::{helmets_of, HELMETS};
 use fio_json::{Map, Value};
@@ -13,18 +17,51 @@ use crate::session::PlaySession;
 
 /// Every character: its name, and where its pictures are (a human monster's
 /// variant, or a flying one's folder).
-pub const CHARACTERS: [(&str, &str); 5] = [
+pub const CHARACTERS: [(&str, &str); 6] = [
     ("Marine", "<None>"),
     ("Brute", "variant1"),
     ("Hazmat", "hazmat"),
-    ("Red flyer", RED_FLYER),
-    ("Blue flyer", BLUE_FLYER),
+    ("Red flyer", FLYER),
+    ("Blue flyer", FLYER),
+    ("Angel", ANGEL),
 ];
-pub const RED_FLYER: &str = "flying";
-pub const BLUE_FLYER: &str = "flying/variant1";
+pub const FLYER: &str = "flying";
+pub const ANGEL: &str = "flying/angel";
+/// What makes one a `Blue flyer`.
+pub const BLUE: [u8; 3] = [33, 61, 255];
 /// A new flying monster's colour, and of who is a `Flyer` without another
 /// (owner). Those in maps without one are red or blue, by their variant.
 pub const CHARCOAL: [u8; 3] = [64, 68, 75];
+/// How the names begin of a flyer's pictures that always faces who looks at
+/// it: `fly_1.png` and on, its wings' beat, and `fly_dead.png`.
+pub const BEAT: &str = "fly_";
+/// So many such flyers are known by name; more are plain ones.
+const OWN_FLYERS: usize = 64;
+
+/// The folder of such a flyer, kept for as long as Fio runs.
+fn own_flyer(word: &str) -> &'static str {
+    static KNOWN: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let folder = format!("{FLYER}/{word}");
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(k) = known.iter().find(|k| **k == folder) {
+        return k;
+    }
+    if known.len() == OWN_FLYERS {
+        return FLYER;
+    }
+    known.push(Box::leak(folder.into_boxed_str()));
+    known[known.len() - 1]
+}
+
+/// Whether the pictures in this folder are of a flying monster.
+pub fn is_flyers(variant: &str) -> bool {
+    variant == FLYER || variant.starts_with("flying/")
+}
+
+/// Whether they are of one like the Angel: it always faces who looks at it.
+pub fn is_own_flyers(variant: &str) -> bool {
+    is_flyers(variant) && variant != FLYER
+}
 /// The property, for the first player.
 pub const CHARACTER: &str = "character";
 
@@ -83,18 +120,29 @@ impl Character {
         let mut who = Character {
             variant,
             helmet: None,
-            tint: flyer.then_some(CHARCOAL),
+            tint: match plain(name).as_str() {
+                "blueflyer" => Some(BLUE),
+                _ => flyer.then_some(CHARCOAL),
+            },
         };
+        let mut coloured = false;
         for word in words {
             if let Some(hex) = word.strip_prefix('#').filter(|h| h.len() == 6) {
                 let c = u32::from_str_radix(hex, 16).map_err(|_| word.to_string())?;
                 who.tint = Some([(c >> 16) as u8, (c >> 8) as u8, c as u8]);
+                coloured = true;
                 continue;
             }
             let wanted = match plain(word).as_str() {
                 "nohelmet" | "none" | "bare" => HELMETS[0].0,
                 "helmet" | "variant1" => HELMETS[1].0,
                 "hood" | "variant2" => HELMETS[2].0,
+                own if who.flies() && !own.is_empty() => {
+                    who.variant = own_flyer(own);
+                    // (In its own colour, unless it is given one.)
+                    who.tint = who.tint.filter(|_| coloured);
+                    continue;
+                }
                 _ => return Err(word.into()),
             };
             // (One that he cannot wear he does not.)
@@ -104,7 +152,7 @@ impl Character {
     }
 
     pub fn flies(&self) -> bool {
-        matches!(self.variant, RED_FLYER | BLUE_FLYER)
+        is_flyers(self.variant)
     }
 }
 
@@ -178,6 +226,17 @@ mod tests {
         assert!(flyer.flies() && flyer.tint == red);
         assert_eq!(read("Flyer").tint, Some(CHARCOAL));
         assert_eq!(read("Red flyer").tint, None);
+        for (text, tint) in [
+            ("Flyer, Angel", None),
+            ("Angel", None),
+            ("Angel, #c62828", red),
+            ("Flyer, #c62828, angel", red),
+            ("Flyer, Angel, #c62828", red),
+        ] {
+            let angel = read(text);
+            assert_eq!((angel.variant, angel.tint), ("flying/angel", tint));
+            assert!(angel.flies() && is_own_flyers(angel.variant));
+        }
         for (text, flies) in [
             ("red flyer", true),
             ("Blue_Flyer", true),

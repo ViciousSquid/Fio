@@ -622,6 +622,8 @@ pub struct Pickups {
     pub goals: crate::goals::Goals,
     /// `collected_ids`, in collection order.
     collected: Vec<Handle>,
+    /// The coins just taken.
+    pub taken_in: Vec<TakenIn>,
     /// `respawn_timers`: Prop -> seconds remaining, in dict order.
     respawn_timers: Vec<(Handle, f64)>,
     /// `respawn_fades`: Prop -> seconds remaining, in dict order.
@@ -849,6 +851,11 @@ impl Pickups {
         &self.props
     }
 
+    /// The pickups that are to come back, and in how many seconds.
+    pub fn coming_back(&self) -> &[(Handle, f64)] {
+        &self.respawn_timers
+    }
+
     /// `collected_ids`.
     pub fn collected(&self) -> &[Handle] {
         &self.collected
@@ -910,6 +917,10 @@ impl Pickups {
     /// hands, in order.
     pub fn tick(&mut self, cx: &mut Cx<'_>, delta: f64) {
         self.refresh(cx.parts.world, cx.parts.players);
+        self.taken_in.retain_mut(|t| {
+            t.left -= delta;
+            t.left > 0.0
+        });
         self.update_respawns(cx, delta);
         self.update_respawn_fades(cx, delta);
         self.update_falling(cx, delta);
@@ -1118,6 +1129,7 @@ impl Pickups {
         // in Python it is the Prop itself).
         let by = cx.gameplay.state.start;
         let by = by.filter(|&h| cx.parts.world.things.row(h).is_some());
+        self.take_in(cx, h, Taker::Player(cx.parts.players.id));
         self.taken(cx, h, item_respawn, by);
         true
     }
@@ -1125,6 +1137,14 @@ impl Pickups {
     /// `h` has been collected, by `by`: out of sight, the word
     /// goes out, and its wait begins if it comes back (`item_respawn`: what
     /// a pickup item's definition says of that).
+    fn take_in(&mut self, cx: &Cx<'_>, coin: Handle, by: Taker) {
+        if cx.props(coin).is_some_and(|p| p.contains_key("coin")) {
+            self.taken_in.retain(|t| t.coin != coin);
+            let left = TAKES_IN;
+            self.taken_in.push(TakenIn { coin, by, left });
+        }
+    }
+
     fn taken(
         &mut self,
         cx: &mut Cx<'_>,
@@ -1250,10 +1270,12 @@ impl Pickups {
                     writes.push(inventory::with(p, &name, 1));
                     name
                 }
+                Supply::Event => String::new(),
             };
             for (key, value) in writes {
                 cx.set(m, key, value);
             }
+            self.take_in(cx, h, Taker::Monster(m));
             self.taken(cx, h, again, Some(m));
             cx.fire_by(m, "OnPickup", Some(&told), None);
             // (What that set off may have hurt those after it.)
@@ -1286,7 +1308,10 @@ impl Pickups {
             };
             let q = world.things.pos[r].to_array();
             let far = length([q[0] - at[0], q[1] - at[1], q[2] - at[2]]);
-            if far <= range && supply_at(world, players, h, want).is_some() {
+            // (What gives nothing is taken in passing, not looked for.)
+            let event = world.things.props[r].get("collect_type");
+            let event = event.and_then(Value::as_str) == Some("event");
+            if far <= range && !event && supply_at(world, players, h, want).is_some() {
                 near.push((far, h, q));
             }
         }
@@ -1302,6 +1327,12 @@ impl Pickups {
         if cx.props(h).is_some_and(|p| !truthy(p, "parent_mover")) {
             self.back_home(cx, h);
         }
+    }
+
+    /// A Prop that blew up is whole again: at home, and fading in.
+    pub(crate) fn stands_again(&mut self, cx: &mut Cx<'_>, h: Handle) {
+        self.back_home(cx, h);
+        self.start_respawn_fade(h);
     }
 
     /// `h` where it was placed, as it stood there, and still.
@@ -2190,6 +2221,27 @@ fn collectable(p: &Map) -> bool {
     truthy(p, "collect_enabled") && !truthy(p, "collect_collected")
 }
 
+/// How long a coin takes to shrink into whoever took it, in seconds.
+pub const TAKES_IN: f64 = 0.28;
+
+/// Who took a coin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taker {
+    Monster(Handle),
+    /// By [`crate::players::PlayerSlot::id`].
+    Player(u32),
+}
+
+/// A coin (the property `coin`) on its way into whoever took it: only to be
+/// seen, the taking is done.
+#[derive(Clone, Copy, Debug)]
+pub struct TakenIn {
+    pub coin: Handle,
+    pub by: Taker,
+    /// Seconds to go, of [`TAKES_IN`].
+    pub left: f64,
+}
+
 /// "Who can collect?" (`collect_by`; Rust only): everyone unless it says.
 fn for_players(p: &Map) -> bool {
     p.get("collect_by").and_then(Value::as_str) != Some("monsters")
@@ -2203,6 +2255,8 @@ enum Supply {
     /// The weapon's item name, and the shots it comes with.
     Weapon(&'static str, i64),
     Key(String),
+    /// Nothing: its `OnCollected` says what it does.
+    Event,
 }
 
 /// What a monster gets from a pickup lying about; armour, and what is taken
@@ -2228,6 +2282,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
     {
         "health" => Supply::Health(value()),
         "ammo" => Supply::Ammo(value()),
+        "event" => Supply::Event,
         "key" => Supply::Key(
             p.get("collect_key_name")
                 .map_or("blue_key".into(), fio_geometry::py::py_str),
@@ -2250,7 +2305,7 @@ fn supply_of(world: &World, h: Handle, arms: &Arms) -> Option<Supply> {
     match &got {
         Supply::Health(n) | Supply::Ammo(n) => *n > 0,
         Supply::Key(name) => !name.is_empty(),
-        Supply::Weapon(..) => true,
+        Supply::Weapon(..) | Supply::Event => true,
     }
     .then_some(got)
 }
@@ -2275,6 +2330,7 @@ pub(crate) fn supply_at(
         Supply::Ammo(_) => want.ammo,
         Supply::Weapon(id, _) => lacks(want.weapons, id),
         Supply::Key(name) => lacks(want.keys, &name),
+        Supply::Event => true,
     };
     (wanted && !in_hands(players, ObjectRef::Thing(h))).then(|| world.things.pos[r].to_array())
 }

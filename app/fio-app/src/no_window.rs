@@ -143,8 +143,15 @@ impl App {
             if let Some(at) = shot.at {
                 self.stand(at);
             }
-            for _ in 0..frames {
+            for n in 0..frames {
                 self.frame_unseen(size)?;
+                let film = self.opts.film.as_ref().filter(|_| n % 2 == 0);
+                if let (Some(f), Some(g)) = (film, &self.gfx) {
+                    use std::io::Write;
+                    let c = g.read_target(0).ok_or("no 3D view")?;
+                    let put = f.borrow_mut().write_all(&c.ppm());
+                    put.map_err(|e| format!("--film: {e}"))?;
+                }
             }
             let g = self.gfx.as_ref().ok_or("no renderer")?;
             let c = g.read_target(0).ok_or("no 3D view")?;

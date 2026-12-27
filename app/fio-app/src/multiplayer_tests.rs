@@ -71,11 +71,11 @@ fn shipped() -> PathBuf {
 }
 
 fn whole(dir: &Path, map: &str, rules: &[(&str, &str)]) -> PathBuf {
-    for from in ["assets/sprites/multiplayer", "assets/textures/multiplayer"] {
+    for from in ["assets/sprites/multiplayer", "assets/sprites/multiplayer/count", "assets/textures/multiplayer"] {
         let to = dir.join("Fio").join(from);
         std::fs::create_dir_all(&to).unwrap();
         let files = std::fs::read_dir(example("multiplayer").join(from)).unwrap();
-        for f in files.flatten() {
+        for f in files.flatten().filter(|f| f.path().is_file()) {
             std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
         }
     }
@@ -507,7 +507,7 @@ fn a_match_is_saved_in_a_slot_of_its_own() {
 
 /// The menu's row of that title: `Mode`.
 fn row_at(a: &mut App, title: &str) -> Option<&'static str> {
-    let rows = ["Game", "Humans", "Arena", "Mode", "Side", "Bots", "Skill", "Limit", "Time"];
+    let rows = ["Game", "Humans", "Arena", "Mode", "Side", "Bots", "Kinds", "Skill", "Limit", "Time"];
     let mut rows = rows.into_iter();
     rows.find(|r| on_screen(a, "Menu", &format!("{r}Label")).as_deref() == Some(title))
 }
@@ -608,8 +608,8 @@ fn a_match_is_set_up_in_the_menu() {
     for _ in 0..3 {
         turn(&mut a, "SCORE TO WIN", "More");
     }
-    turn(&mut a, "SKILL", "Less");
-    let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "SKILL"]
+    turn(&mut a, "BOT SKILL", "More");
+    let shown: Vec<_> = ["BOTS", "YOUR TEAM", "SCORE TO WIN", "BOT SKILL"]
         .map(|r| set_to(&mut a, r).unwrap())
         .into();
     assert_eq!(shown, ["2", "BLUE", "15 FRAGS", "HARD"]);
@@ -767,6 +767,7 @@ fn a_character_is_chosen_for_each_player() {
             "Brute: Brute",
             "Hazmat: Hazmat",
             "Flyer: Flyer",
+            "Angel: Angel",
         ];
         let name = |t: &&str| who.starts_with(&t[..t.find(':').unwrap()]);
         let all = all.map(|t| if name(&t) { format!("*{who}") } else { t.into() });
@@ -783,11 +784,15 @@ fn a_character_is_chosen_for_each_player() {
     press(&mut a, "Look6");
     press(&mut a, "Colour7");
     let blue = tiles(&mut a);
-    assert_eq!(blue[5..], ["*Hazmat: Hazmat, #3c73e1", purple]);
+    assert_eq!(blue[5..], ["*Hazmat: Hazmat, #3c73e1", purple, "Angel: Angel"]);
     press(&mut a, "Colour4");
     assert_eq!(tiles(&mut a)[5], "*Hazmat: Hazmat", "his own orange");
     press(&mut a, "Look7");
     press(&mut a, "Colour1");
+    press(&mut a, "Look8");
+    press(&mut a, "Colour3");
+    assert_eq!(tiles(&mut a)[7], "*Angel: Angel, #d73c32");
+    press(&mut a, "Colour2");
     press(&mut a, "Look2");
     assert_eq!(tiles(&mut a), shown("Marine: Marine, Helmet"));
     press(&mut a, "CharacterBack");
@@ -797,7 +802,7 @@ fn a_character_is_chosen_for_each_player() {
     turn(&mut a, "GAME", "More");
     turn(&mut a, "PLAYERS HERE", "More");
     press(&mut a, "NextLocal");
-    // All five, the hazmat suit in the team's colour as well.
+    // All six, the hazmat suit in the team's colour as well.
     let shown = |at: usize| {
         let mut all = [
             "Marine: Marine, Helmet, #3c73e1",
@@ -805,6 +810,7 @@ fn a_character_is_chosen_for_each_player() {
             "Hood: Marine, Hood, #3c73e1",
             "Flyer: Blue flyer",
             "Hazmat: Hazmat, #3c73e1",
+            "Angel: Angel, #3c73e1",
         ]
         .map(String::from);
         all[at].insert(0, '*');
@@ -843,11 +849,11 @@ fn a_character_is_chosen_for_each_player() {
     turn(&mut a, "MODE", "More");
     assert_eq!(set_to(&mut a, "MODE").as_deref(), Some("FLYING DEATHMATCH"));
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a), ["*Flyer: Flyer"]);
+    assert_eq!(tiles(&mut a), ["*Flyer: Flyer", "Angel: Angel"]);
     press(&mut a, "CharacterBack");
     turn(&mut a, "MODE", "More");
     press(&mut a, "Next");
-    assert_eq!(tiles(&mut a), ["*Flyer: Red flyer"]);
+    assert_eq!(tiles(&mut a), ["*Flyer: Red flyer", "Angel: Angel, #d73c32"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -859,7 +865,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     let mut a = package(&dir, "courtyard", &[]);
     run(&mut a, 10);
     press(&mut a, "Host");
-    turn(&mut a, "SKILL", "More");
+    turn(&mut a, "BOT SKILL", "More");
     turn(&mut a, "ARENA", "Less");
     let shown: Vec<_> = ["ARENA", "MODE", "BOTS"]
         .map(|r| set_to(&mut a, r).unwrap())
@@ -879,7 +885,7 @@ fn another_arena_goes_on_with_what_was_chosen() {
     );
     assert_eq!(rows(&mut a).iter().filter(|r| r.bot && !r.out).count(), 6);
     assert!(
-        state(&mut a).contains("now\tskill easy"),
+        state(&mut a).contains("now\tskill hard"),
         "{}",
         state(&mut a)
     );
@@ -1086,6 +1092,277 @@ fn everybody_flies_in_the_flying_modes() {
             assert!(!a.session.as_ref().unwrap().players[0].body.flies);
         }
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A bot that a wire gave the shotgun has it, and does not wait where the
+/// arena's is for one it cannot take: it goes for Haste, which it knows of.
+#[test]
+fn a_bot_given_a_weapon_knows_it_has_it() {
+    let _one = one_package();
+    let dir = folder("multiplayer-given");
+    let (mut a, name) = one_bot(&dir);
+    go(&mut a, "!player", [-1000.0, 50.0, -1000.0]);
+    command(&mut a, "notarget on");
+    command(&mut a, &format!("give {name} gun2"));
+    command(&mut a, &format!("fire {name} GiveItem knows Haste 5"));
+    go(&mut a, &name, [370.0, 96.0, 0.0]);
+    let has = |a: &App| property(a, &name, "above").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
+    let mut waited = 0;
+    while !has(&a) && waited < 20 {
+        run(&mut a, SECOND);
+        waited += 1;
+    }
+    assert!(waited < 20, "{}", state(&mut a));
+    drop(a);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Bots that are not in the match, and the flags where there are none, are
+/// not to be seen.
+#[test]
+fn who_is_not_in_the_match_is_not_seen() {
+    let _one = one_package();
+    let dir = folder("multiplayer-unseen");
+    let mut a = package(&dir, "crossfire", &[("menu", "no"), ("bots", "2"), ("time_limit", "0")]);
+    run(&mut a, 30);
+    a.sync_scene();
+    let shown = |a: &App, name: &str| {
+        let ObjectRef::Thing(h) = named(a, name) else { panic!() };
+        let row = a.scene.entities.row(h).unwrap();
+        a.scene.sprites.shows(row as u32)
+    };
+    let all = rows(&mut a);
+    assert_eq!(all.iter().filter(|r| r.bot && !r.out).count(), 2);
+    for r in all.iter().filter(|r| r.bot) {
+        assert_eq!(shown(&a, &r.name), !r.out, "{}", r.name);
+    }
+    assert!(!shown(&a, "Red flag") && !shown(&a, "Blue flag"));
+    drop(a);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Everybody begins with a pistol, and one who flies with the mouth alone;
+/// after dying it is the same. With bots of both kinds half of a side fly, as
+/// the menu says.
+#[test]
+fn who_walks_begins_with_a_pistol_and_who_flies_with_the_mouth() {
+    let _one = one_package();
+    let dir = folder("multiplayer-pistol");
+    let rules = [("menu", "no"), ("mixed", "yes"), ("bots", "6"), ("time_limit", "0")];
+    let mut a = package(&dir, "courtyard", &rules);
+    run(&mut a, 20);
+    let armed = |a: &App| {
+        let s = a.session.as_ref().unwrap();
+        let arms = &s.players[0].arms;
+        (format!("{:?}", arms.weapons), s.players[0].body.flies)
+    };
+    let first = armed(&a);
+    assert!(first.0 == "[true, false, false, false, false]" && !first.1, "{first:?}");
+    let bots: Vec<String> = rows(&mut a).into_iter().filter(|r| r.bot && !r.out).map(|r| r.name).collect();
+    let mut fly = 0;
+    for bot in &bots {
+        let has = inventory(&a, bot);
+        let flies = property(&a, bot, "monster_type").unwrap().as_str() == Some("flying");
+        fly += usize::from(flies);
+        assert_eq!(has.contains_key("gun1"), !flies, "{bot}: {has:?}");
+        assert!(!has.contains_key("gun2") && !has.contains_key("gun3"), "{bot}: {has:?}");
+    }
+    // (You are one of a side; four and four.)
+    assert!(bots.len() == 6 && (3..=4).contains(&fly), "{fly} of {}", bots.len());
+    kill_you(&mut a, &bots[0]);
+    run(&mut a, 5 * SECOND);
+    assert_eq!(armed(&a), first);
+    // As an Angel, from the menu.
+    tap(&mut a, KeyCode::KeyM);
+    assert_eq!(set_to(&mut a, "BOTS ARE").as_deref(), Some("MIXED"));
+    turn(&mut a, "BOTS ARE", "Less");
+    press(&mut a, "Next");
+    press(&mut a, "Look8");
+    press(&mut a, "Play");
+    run(&mut a, 20);
+    let now = armed(&a);
+    assert!(now.1 && now.0 == "[false, false, false, false, false]", "{now:?}");
+    assert_eq!(character(&a, "character"), "Angel");
+    for bot in &bots {
+        let kind = property(&a, bot, "monster_type").unwrap();
+        assert_eq!(kind.as_str(), Some("human"), "{bot}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The first player walks or shoots for so many ticks: how far they came, and
+/// how many shots went off.
+fn walks_and_shoots(a: &mut App, walks: bool, ticks: usize) -> (f64, u64) {
+    use fio_sim::input::{Action, Actions, PlayerInput};
+    let now = |a: &App| {
+        let p = &a.session.as_ref().unwrap().players[0];
+        (p.body.pos.to_array(), p.arms.shots)
+    };
+    let before = now(a);
+    for _ in 0..ticks {
+        let mut held = PlayerInput::default();
+        if walks {
+            held.move_z = 1.0;
+        } else {
+            held.actions = Actions::NONE.with(Action::Fire);
+        }
+        a.session.as_mut().unwrap().players[0].input.hold(held);
+        run(a, 1);
+    }
+    a.session.as_mut().unwrap().players[0].input.hold(PlayerInput::default());
+    let after = now(a);
+    let (dx, dz) = (after.0[0] - before.0[0], after.0[2] - before.0[2]);
+    (dx.hypot(dz).into(), after.1 - before.1)
+}
+
+const HASTE: [f64; 3] = [800.0, 60.0, 0.0];
+const NUMBERS: &str = "assets/sprites/multiplayer/count";
+
+/// What one sees of a player's Haste: the trail, the number above the head,
+/// the icon among the keys of the HUD, and the pace of walking and shooting.
+fn hasty(a: &App) -> (bool, String, bool, [f64; 2]) {
+    let p = &a.session.as_ref().unwrap().players[0];
+    let icon = p.keys.iter().any(|k| k == "assets/sprites/multiplayer/haste.png");
+    let above = p.above.trim_start_matches(NUMBERS).to_string();
+    (p.trail, above, icon, [p.body.speed_scale, p.arms.fires])
+}
+
+/// The owner: "Haste grants 2x movement speed and 2x firing speed. The
+/// duration is 10 seconds", with a trail and a timer that go away then; "when
+/// collected it is replaced with a countdown timer (from 60 to 0 - respawns at
+/// 0)" and "cannot be collected" until then.
+#[test]
+fn haste_is_twice_as_fast_for_ten_seconds_and_back_after_sixty() {
+    let _one = one_package();
+    let dir = folder("multiplayer-haste");
+    let mut a = package(&dir, "courtyard", &ALONE);
+    run(&mut a, 4 * SECOND);
+    let calm = (false, String::new(), false, [1.0, 1.0]);
+    assert_eq!(hasty(&a), calm);
+    // (A long straight way with nothing in it.)
+    let open = [-600.0, 60.0, -900.0];
+    let measures = |a: &mut App| {
+        go(a, "!player", open);
+        a.session.as_mut().unwrap().players[0].body.angle = 0.0;
+        // (Once it is as fast as it gets.)
+        walks_and_shoots(a, true, 20);
+        let walked = walks_and_shoots(a, true, 30).0;
+        // Ten clicks with the pistol, four a second; and the shotgun, whose
+        // button is held down.
+        let of = |a: &App| a.session.as_ref().unwrap().players[0].arms.shots;
+        let before = of(a);
+        for _ in 0..10 {
+            walks_and_shoots(a, false, 1);
+            run(a, 14);
+        }
+        let pistol = of(a) - before;
+        command(a, "give !player gun2");
+        a.session.as_mut().unwrap().players[0].arms.ammo = 99;
+        run(a, 60);
+        walks_and_shoots(a, false, 40);
+        let shotgun = walks_and_shoots(a, false, 150).1;
+        command(a, "take !player gun2");
+        run(a, 60);
+        [walked, pistol as f64, shotgun as f64]
+    };
+    let usual = measures(&mut a);
+    assert!(usual[0] > 50.0 && usual[1] == 10.0 && usual[2] >= 3.0, "{usual:?}");
+    run(&mut a, 30);
+
+    go(&mut a, "!player", HASTE);
+    let taken = said(&a, "Collected");
+    let begins = hasty(&a);
+    assert_eq!(begins, (true, "/10.png".into(), true, [2.0, 2.0]));
+    let away = |a: &App| {
+        let s = a.session.as_ref().unwrap();
+        let ObjectRef::Thing(h) = named(a, "Haste") else { panic!() };
+        s.pickups.coming_back().iter().find(|t| t.0 == h).map(|t| t.1)
+    };
+    let left = away(&a).unwrap();
+    assert!(left > 59.8 && left <= 60.0, "{left}");
+    // (It shrinks into who took it, for a moment.)
+    assert_eq!(a.session.as_ref().unwrap().pickups.taken_in.len(), 1);
+    let mut ran = 1;
+    let before = a.session.as_ref().unwrap().ticks;
+    let quick = measures(&mut a);
+    ran += (a.session.as_ref().unwrap().ticks - before) as usize;
+    assert!(a.session.as_ref().unwrap().pickups.taken_in.is_empty());
+    let times: Vec<f64> = (0..3).map(|i| quick[i] / usual[i]).collect();
+    println!("{usual:?} {quick:?}");
+    assert!(times[..2].iter().all(|t| (t - 2.0).abs() < 0.05), "{quick:?} {usual:?}");
+    // (One shot more or less may fall into those seconds.)
+    assert!((quick[2] - 2.0 * usual[2]).abs() <= 1.0, "{quick:?} {usual:?}");
+    // Ten seconds, not one tick more, and the number goes down with them.
+    let mut seen = vec![hasty(&a).1];
+    while hasty(&a).0 {
+        assert_eq!(hasty(&a).3, [2.0, 2.0]);
+        if seen.last() != Some(&hasty(&a).1) {
+            seen.push(hasty(&a).1);
+        }
+        run(&mut a, 1);
+        ran += 1;
+        assert!(ran < 700);
+    }
+    assert!((595..=605).contains(&ran), "{ran} ticks");
+    assert_eq!(seen.last().unwrap(), "/1.png");
+    assert_eq!(hasty(&a), calm);
+
+    // Back at the place it is a number, and nobody can take it.
+    go(&mut a, "!player", HASTE);
+    while away(&a).is_some_and(|t| t > 0.05) {
+        run(&mut a, 1);
+        assert_eq!(hasty(&a), calm);
+    }
+    assert_eq!(said(&a, "Collected"), taken);
+    run(&mut a, 6);
+    assert!(hasty(&a).0, "it is back, and taken by who stands there");
+    // Whoever dies has it no more.
+    a.session.as_mut().unwrap().players[0].vitals.health = 1.0;
+    command(&mut a, "hurt !player 500");
+    run(&mut a, 5);
+    assert_eq!(hasty(&a), calm);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A bot with Haste is as fast, for as long, and leaves a trail; a saved game
+/// keeps it, and what is left of it. The word `Haste` it has learned.
+#[test]
+fn a_bot_has_haste_as_a_player_has() {
+    let _one = one_package();
+    let dir = folder("multiplayer-haste-bot");
+    let (mut a, name) = one_bot(&dir);
+    let has = |a: &App| {
+        let of = |key: &str| property(a, &name, key);
+        let n = |key: &str| of(key).and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let trail = of("trail").is_some_and(|v| v.as_bool() == Some(true));
+        let above = of("above").and_then(|v| v.as_str().map(String::from));
+        (trail, above.unwrap_or_default(), n("speed_scale"), n("fire_scale"))
+    };
+    let before = has(&a);
+    assert_eq!((before.0, &*before.1, before.3), (false, "", 1.0));
+    go(&mut a, "!player", [-900.0, 50.0, -900.0]);
+    command(&mut a, &format!("setpos {name} 800 96 0"));
+    run(&mut a, 6);
+    let now = has(&a);
+    assert_eq!((now.0, now.1.as_str(), now.3), (true, "assets/sprites/multiplayer/count/10.png", 2.0));
+    // (It has learned a little in between, too.)
+    assert!((now.2 / before.2 - 2.0).abs() < 0.06, "{now:?} {before:?}");
+    run(&mut a, 3 * SECOND);
+    command(&mut a, "save haste");
+    let mid = everything(&mut a);
+    let there = |a: &App| {
+        let coming = a.session.as_ref().unwrap().pickups.coming_back().to_vec();
+        (has(a), coming.into_iter().map(|t| t.1.to_bits()).collect::<Vec<_>>())
+    };
+    let kept = there(&a);
+    run(&mut a, 7 * SECOND);
+    assert_eq!(has(&a).0, false);
+    let on = everything(&mut a);
+    command(&mut a, "load haste");
+    assert_eq!((everything(&mut a), there(&a)), (mid, kept));
+    run(&mut a, 7 * SECOND);
+    assert_eq!(everything(&mut a), on);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1296,7 +1573,8 @@ fn bots_learn_where_an_arena_is_busy() {
     );
     let mut prowled = 0;
     let mut heard = 0;
-    for _ in 0..180 {
+    // (Five minutes: only late in them is any place known to be busy.)
+    for _ in 0..300 {
         run(&mut a, SECOND);
         let state = state(&mut a);
         for l in state.lines().filter_map(|l| l.strip_prefix("fighter\t")) {
@@ -1334,7 +1612,7 @@ fn bots_learn_where_an_arena_is_busy() {
     assert_eq!(played.len(), 4);
     assert!(played
         .iter()
-        .all(|m| m["experience"] == 3 && m["knowledge courtyard"] == 3));
+        .all(|m| m["experience"] == 5 && m["knowledge courtyard"] == 5));
     assert!(played.windows(2).any(|w| w[0] != w[1]));
     // Another match in the same arena goes on with what they know.
     tap(&mut a, KeyCode::KeyR);

@@ -866,11 +866,12 @@ fn variant_names(kind: &str, variants: &[&'static str]) -> Vec<&'static str> {
 
 const FLYER_TIP: &str = "The colour of its skin. Its horns, eye and mouth stay as they are.\nExample: purple, for one that stands out from the red ones.";
 
-/// What a flying monster is until it is given a colour: maps of before say it
-/// by its variant.
+const VARIANT_TIP: &str = "Who it is.\nExample: Angel, a winged eye that always looks at you, instead of the usual flyer.";
+
+/// What a flying monster is until it is given a colour.
 fn flyer_colour(b: &Map) -> [u8; 3] {
     match &*forms::text_of(b, "variant", "<None>") {
-        "variant1" => fio_app::monster_looks::BLUE,
+        fio_entities::core_types::ANGEL => fio_app::monster_looks::PALE,
         _ => fio_app::monster_looks::RED,
     }
 }
@@ -1398,7 +1399,16 @@ fn row(
             ui.end_row();
             let kind = forms::text_of(b, "monster_type", "human");
             if kind == "flying" {
-                // (One monster, of any colour: there is nothing else to choose.)
+                label_cell(ui, "Variant", enabled);
+                let variants = forms::monster_variants(&kind);
+                let cur = forms::text_of(b, "variant", "<None>");
+                let mut idx = variants.iter().position(|v| *v == cur).unwrap_or(0);
+                let names = variant_names(&kind, variants);
+                if combo_tip(ui, "variant", 130.0, &mut idx, &names, enabled, VARIANT_TIP) {
+                    let to = Value::Str(variants[idx].into());
+                    put(st.thing, b, "variant", to, refused);
+                }
+                ui.end_row();
                 label_cell(ui, "Colour", enabled);
                 let mut rgb = forms::rgb255(b, "tint", flyer_colour(b));
                 let r = crate::qt::colour_button(ui, &mut rgb, enabled);
@@ -2046,8 +2056,23 @@ fn row(
             let cur = forms::text_of(&sp, "variant", "<None>");
             let mut vi = variants.iter().position(|v| *v == cur).unwrap_or(0);
             let flies = shown_type == "flying";
-            label_cell(ui, if flies { "Colour" } else { "Variant" }, on);
+            label_cell(ui, "Variant", on);
+            let names = variant_names(shown_type, variants);
+            let hint = if flies { VARIANT_TIP } else { "Sprite variant" };
+            if combo_tip(ui, "spawn_variant", 130.0, &mut vi, &names, on, hint) {
+                forms::set_spawned(b, |sp| {
+                    let own = ["sprite_width", "sprite_height"].map(|k| sp.contains_key(k));
+                    forms::set_thing(sp, "variant", Value::Str(variants[vi].into()));
+                    for (k, own) in ["sprite_width", "sprite_height"].into_iter().zip(own) {
+                        if !own {
+                            sp.remove(k);
+                        }
+                    }
+                });
+            }
             if flies {
+                ui.end_row();
+                label_cell(ui, "Colour", on);
                 let mut rgb = forms::rgb255(&sp, "tint", flyer_colour(&sp));
                 let r = crate::qt::colour_button(ui, &mut rgb, on);
                 if tip(r, FLYER_TIP).changed() {
@@ -2056,18 +2081,6 @@ fn row(
                         sp.insert("tint", Value::Array(rgb));
                     });
                 }
-            } else if combo_tip(
-                ui,
-                "spawn_variant",
-                130.0,
-                &mut vi,
-                &variant_names(shown_type, variants),
-                on,
-                "Sprite variant",
-            ) {
-                forms::set_spawned(b, |sp| {
-                    sp.insert("variant", Value::Str(variants[vi].into()));
-                });
             }
             if shown_type == "human" && !random {
                 if let Some(own) = suit_colour(variants[vi]) {
@@ -2836,11 +2849,12 @@ fn collect_row(
         }
         Collect::Kind => {
             label_cell(ui, "Collect as", enabled);
-            const KINDS: [(&str, &str); 4] = [
+            const KINDS: [(&str, &str); 5] = [
                 ("health", "Health"),
                 ("ammo", "Ammo"),
                 ("item", "Item"),
                 ("key", "Key"),
+                ("event", "Event only"),
             ];
             let current = fio_entities::prop::collect_kind(b);
             let mut idx = KINDS.iter().position(|(k, _)| *k == current).unwrap_or(0);

@@ -27,7 +27,10 @@ use crate::facing;
 use crate::host::monster_handles;
 use crate::patrol::{patrol_mode, PatrolMode, WALK_TO};
 use crate::projectile::{owner_handle, owner_key};
-use crate::props::{hostile, pace_of, py_float, py_int, Side, Whom, SPEED_SCALE, TEAM_PLAYER};
+use crate::props::{
+    hostile, pace_of, py_float, py_int, Side, Whom, FIRE_SCALE, LEAST_FIRE, SPEED_SCALE,
+    TEAM_PLAYER,
+};
 use crate::supplies::{Kit, DEFAULT_AMMO};
 
 /// Sides by number: none, the player's, and each team from there on as its
@@ -103,6 +106,8 @@ pub(crate) struct Fact {
     pub damage: i64,
     pub side: u32,
     pub speed: f64,
+    /// How much faster than usual it shoots.
+    pub fires: f64,
     pub sprite_height: f64,
     pub sprite_width: f64,
     /// As wide as it goes through a portal.
@@ -168,6 +173,7 @@ impl Fact {
             damage: 20,
             side: NO_SIDE,
             speed: 1.0,
+            fires: 1.0,
             sprite_height: 128.0,
             sprite_width: 64.0,
             wide: 64.0,
@@ -221,6 +227,7 @@ impl Fact {
                 "is_shooting" => (f.has_shooting, f.shooting) = (true, number(v)),
                 "_vel_y" => (f.vel_y, f.falling) = (number(v), float(v, 0.0)),
                 SPEED_SCALE => f.speed = pace_of(v),
+                FIRE_SCALE => f.fires = pace_of(v).max(LEAST_FIRE),
                 "monster_type" => kind = v.as_str().unwrap_or("?"),
                 "sprite_height" => f.sprite_height = float(v, 128.0),
                 "sprite_width" => {

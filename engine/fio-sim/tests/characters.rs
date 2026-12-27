@@ -135,26 +135,43 @@ fn a_flyer_of_settings_flies_where_the_map_says_player() {
     }
 }
 
-/// Its mouth bites whom it touches, twice as hard as its ball hits.
+/// Its mouth bites whom it touches, twice as hard as its ball hits: by itself,
+/// again and again, whatever it holds. Nobody else does.
 #[test]
 fn a_flyer_bites_whom_it_touches() {
-    for (far, health, balls) in [(70, 20, 0), (400, 100, 1)] {
+    for (who, far, health, balls) in [
+        ("Flyer", 70, 20, 0),
+        ("Flyer, #c62828", 400, 100, 1),
+        ("Marine", 70, 100, 0),
+    ] {
+        let flyer = who.starts_with("Flyer");
         let props = format!(
             r#"{{"type":"monster","pos":[-{far},48,0],"properties":{{"id":"m","name":"M","monster_type":"human","health":100}}}}"#
         );
         let doc = format!(
-            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"Flyer"}}}},{props}]}}"#
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":0,"character":"{who}"}}}},{props}]}}"#
         );
         let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
         let mut s = PlaySession::start(&mut w).unwrap();
         run(&mut w, &mut s, 2, None, 0.0);
-        assert!(s.click());
-        run(&mut w, &mut s, 1, None, 0.0);
         let m = w.things.handle(1);
+        if far > 100 {
+            assert!(s.click());
+            run(&mut w, &mut s, 1, None, 0.0);
+        }
         let left = w.things.props[w.things.row(m).unwrap()]
             .get("health")
             .and_then(Value::as_i64);
         let shot = s.monsters.combat.projectiles.len();
-        assert_eq!((left, shot), (Some(health), balls), "{far} away");
+        assert_eq!((left, shot), (Some(health), balls), "{who}, {far} away");
+        // With something in its hands, too: this one dies of the next.
+        if flyer && far < 100 {
+            s.players[0].arms.weapons[1] = true;
+            s.players[0].arms.select_slot(2);
+            run(&mut w, &mut s, 120, None, 0.0);
+            assert!(!s.players[0].arms.uses_mouth());
+            let row = w.things.row(m).unwrap();
+            assert!(w.things.props[row].get("dead").is_some_and(Value::truthy));
+        }
     }
 }

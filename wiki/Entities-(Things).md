@@ -109,3 +109,23 @@ These belong to 3.6's shipped plugins. In 4.0 Big World and Tidy are built in an
 ## Common inputs
 
 Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switchable ones `Enable`, `Disable` and `Toggle`. The console lists the real set for any type: `inputs <entity>` and `outputs <entity>`. A Light Volume and a Reflection Probe have no I/O of their own.
+
+## Barrels that come back
+
+*New in 4.0.* A Prop that explodes is gone for good, unless **Comes back after** says otherwise: the seconds until it stands where it was again, whole. Example: 20 for a barrel in a multiplayer map. It waits while somebody stands in its place. The `Respawn` input brings one back at once, and `OnRespawn` fires whenever one is back.
+
+## A pickup of your own
+
+*New in 4.0.* Make a Prop collectible and set **Collect as** to **Event only**. It gives nothing by itself: what happens is what you wire to its `OnCollected`, whose activator is whoever took it. Monsters that carry weapons take it too when they walk over it, unless **Who can collect?** says players only.
+
+```text
+Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 2")
+Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 1", delay 10)
+```
+
+Two properties change how it looks. Set them in the console with `setprop`, for example `setprop Haste coin [245, 232, 197]`:
+
+| Property | Example | Effect |
+| --- | --- | --- |
+| `coin` | `[245, 232, 197]` | Its picture turns as a coin, whose edge has this colour. When it is taken it shrinks into whoever took it; when it is back it grows from a dot, a little too large and then as it should be |
+| `respawn_counts` | `assets/sprites/multiplayer/count` | While it is away its place shows the seconds left, as pictures from this folder: `60.png`, `59.png` and so on |

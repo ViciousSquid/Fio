@@ -396,8 +396,9 @@ rows! {
         label: "Heat haze",
         key: "heat_haze",
         auto: [1.0, 0.0, 1.0],
-        shaders: &["heat_haze_fs", "explosion_haze_fs"],
-        tip: "The shimmer over fires and explosions. Costs a copy of the picture while one is lit.",
+        shaders: &["heat_haze_fs", "explosion_haze_fs", "trail_fs"],
+        tip: "The shimmer over fires and explosions, and the warp behind whatever flies: a red flyer's has a touch of red.\n\
+              Costs a copy of the picture while there is some.",
     }
     Clouds {
         label: "Clouds",
