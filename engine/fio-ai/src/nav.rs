@@ -80,6 +80,9 @@ const NEAR: f64 = 256.0;
 /// It is stuck when it has not got this far in so many seconds.
 const STUCK_REACH: f64 = 24.0;
 const STUCK_SECONDS: f64 = 3.0;
+/// Farther from where it last was than anybody gets in a tick: it was put
+/// there (it died, and started anew).
+const PUT_ELSEWHERE: f64 = 192.0;
 /// Two places nearer than this are one [`StuckSpot`].
 const ONE_SPOT: f64 = 64.0;
 const MOST_STUCK: usize = 256;
@@ -1252,6 +1255,14 @@ impl MonsterAi {
                 f.look = f.look.min(f.looked + LOOK_SOON);
             }
         }
+        // Not by the lift any more that it was about to take, or on.
+        if distance(feet, f.anchor) > PUT_ELSEWHERE {
+            let rides = |l: &Leg| l.phase == Phase::Ride;
+            if matches!(&f.going, Going::Route { leg: Some(l), .. } if !rides(l)) {
+                f.going = Going::AsEver;
+                f.look = tick;
+            }
+        }
         // ---- which way ----
         let busy = matches!(&f.going, Going::Route { leg: Some(l), .. } if l.phase != Phase::Wait);
         let stale = f.version != version;
@@ -1346,8 +1357,11 @@ impl MonsterAi {
             f.going = Going::Straight;
             return true;
         }
-        if !stale && matches!(&f.going, Going::Route { leg: Some(_), .. }) {
-            return true; // it goes on waiting
+        if let Going::Route { leg: Some(leg), .. } = &f.going {
+            let from = nav.doc.meshes[f.mesh].nodes[leg.from as usize].pos;
+            if !stale && (leg.phase != Phase::Wait || distance(from, feet) <= NEAR) {
+                return true; // it goes on waiting
+            }
         }
         let on = match f.going {
             Going::Route { to, by, .. } if to != NONE && by != NONE => Some((to, by)),
@@ -1689,6 +1703,13 @@ impl MonsterAi {
             } else if !at_stop(from_stop) {
                 leg.phase = Phase::Wait; // too late: the next time
             }
+        }
+        let beside = |k: usize| (feet[k] - view.pos[k]).abs() > view.half[k] + body.wide;
+        if leg.phase == Phase::Ride && (beside(0) || beside(2)) {
+            // It is not on it any more.
+            f.look = nav.tick;
+            f.going = Going::AsEver;
+            return Some(Went::Waiting);
         }
         if leg.phase == Phase::Ride && at_stop(to_stop) {
             leg.phase = Phase::GetOff;

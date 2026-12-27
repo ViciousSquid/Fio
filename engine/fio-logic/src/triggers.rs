@@ -705,6 +705,15 @@ impl TriggerRuntime {
         self.player_in_triggers = players;
     }
 
+    /// Whether a monster or a Prop is in this trigger, one that it is for.
+    pub fn touched_by_thing(&self, e: EntityRef) -> bool {
+        let Some(key) = self.table.key_of(e) else {
+            return false;
+        };
+        let theirs = self.contacts.iter().filter(|(slot, _)| self.key(*slot) == key);
+        theirs.flat_map(|(_, who)| who).any(|c| c.category != ActorCategory::Player)
+    }
+
     /// The non-player contacts per trigger (`_nonplayer_trigger_contacts`).
     pub fn nonplayer_contacts(&self) -> Vec<(TriggerKey, Vec<Contact>)> {
         self.contacts

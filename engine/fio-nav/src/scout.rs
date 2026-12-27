@@ -531,6 +531,11 @@ impl<'a> Scout<'a> {
         // (By its button, where it has one.)
         let round = |s: &P3| {
             let mut all = self.round(m, *s, up);
+            // Not behind the wall of its shaft, where there is a door.
+            let boards = |f: &Foot| self.scene.boards(&self.body, m, *s, *f);
+            if all.iter().any(boards) {
+                all.retain(boards);
+            }
             all.sort_by_key(|f| !self.scene.calls(&self.body, m, *s, *f));
             all
         };

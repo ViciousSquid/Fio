@@ -42,7 +42,9 @@
 //!
 //! Flags that answer and end, with no window: `--roll "2d6+3 10"` (dice, and
 //! a target if there is one), `--odds "2d6+3 10"`, `--random "1 100"`, with
-//! `--seed N` and `--times N`.
+//! `--seed N` and `--times N`; `--autocaulk IN.json OUT.json` (Tools >
+//! Autocaulk on a map: what it did, and the map saved with it; `--clip`
+//! adds collision clip brushes).
 
 // A built Fio on Windows opens no console window (the flags' output, for
 // testing, then goes nowhere unless redirected).
@@ -53,6 +55,7 @@ mod ai_debug_ui;
 #[cfg(test)]
 mod antialias_tests;
 mod asset_pick;
+mod autocaulk_ui;
 mod autosave_ui;
 mod bench_rows;
 mod bench_suite;
@@ -296,6 +299,8 @@ pub(crate) struct App {
     pub(crate) achievements: achievements::Achievements,
     pub(crate) dice: dice_ui::DiceTable,
     pub(crate) net: net_ui::NetWin,
+    pub(crate) autocaulk: autocaulk_ui::AutocaulkWin,
+    pub(crate) autocaulk_checks: autocaulk_ui::Checks,
     pub(crate) root: PathBuf,
     /// The PlayerStart the next Play starts at (a level change's
     /// destination spawn; none: the map's primary).
@@ -2491,6 +2496,8 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
     App {
         ed,
         achievements: Default::default(),
+        autocaulk: Default::default(),
+        autocaulk_checks: Default::default(),
         net: Default::default(),
         dice: Default::default(),
         root,
@@ -2610,7 +2617,7 @@ pub(crate) fn headless_app(ed: Editor, root: PathBuf) -> App {
 
 fn main() {
     let asked: Vec<String> = std::env::args().skip(1).collect();
-    match dice_ui::headless(&asked) {
+    match dice_ui::headless(&asked).or_else(|| autocaulk_ui::headless(&asked)) {
         Some(Ok(lines)) => return lines.iter().for_each(|l| println!("{l}")),
         Some(Err(why)) => {
             eprintln!("fio-app: {why}");
@@ -3147,6 +3154,8 @@ fn main() {
     let mut app = App {
         ed,
         achievements: Default::default(),
+        autocaulk: Default::default(),
+        autocaulk_checks: Default::default(),
         net: Default::default(),
         // A script's Play is the same each time, a person's is not.
         dice: dice_ui::DiceTable::new(seeding.unwrap_or(match scripted {

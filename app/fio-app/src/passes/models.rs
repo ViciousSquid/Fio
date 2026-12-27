@@ -1204,7 +1204,7 @@ fn model_base(i: MO, m: ModelMat, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -
     }
     return vec4<f32>(m.colour.rgb, m.colour.a * i.alpha);
 }
-fn model_classic(i: MO) -> vec4<f32> {
+fn model_classic(i: MO, blended: bool) -> vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     var cell = cell_bits(i.wp);
@@ -1214,8 +1214,11 @@ fn model_classic(i: MO) -> vec4<f32> {
     let s = model_base(i, m, i.uv, dx, dy);
     if (s.a < 0.0 || beyond(i.wp)) { discard; return vec4<f32>(0.0); }
     let base = mix(s.rgb, vec3<f32>(1.0, 0.55, 0.1), i.pick.a);
+    var n = normalize(i.n);
+    // What is seen through is thin: its far side is lit as its near one.
+    if (blended && dot(n, u.cam.xyz - i.wp) < 0.0) { n = -n; }
     var r = (vec3<f32>(0.1) + u.ambient.xyz) * base;
-    r += (classic_sun(i.wp, normalize(i.n)) + model_lamps(cell, i.wp, normalize(i.n), cookie_px)) * base;
+    r += (classic_sun(i.wp, n) + model_lamps(cell, i.wp, n, cookie_px)) * base;
     r += m.emissive.rgb;
     return vec4<f32>(mix(r, u.fog_col.rgb, fog_amount(i.wp)), s.a);
 }
@@ -1226,8 +1229,8 @@ fn model_wire(i: MO) -> vec3<f32> {
 }
 @fragment fn model_wire_fs(i: MO) -> @location(0) vec4<f32> { return vec4<f32>(model_wire(i), 1.0); }
 @fragment fn model_wire_fs_hd(i: MO) -> @location(0) vec4<f32> { return vec4<f32>(display_to_scene(model_wire(i)), 1.0); }
-@fragment fn model_fs(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
-@fragment fn model_fs_blend(i: MO) -> @location(0) vec4<f32> { return model_classic(i); }
+@fragment fn model_fs(i: MO) -> @location(0) vec4<f32> { return model_classic(i, false); }
+@fragment fn model_fs_blend(i: MO) -> @location(0) vec4<f32> { return model_classic(i, true); }
 //#advanced
 // Advanced: `_TEXTURED_MAIN` / `_LIT_MAIN`, then `fioShade` as `fs_hd`
 // (no sky: the map's lamps and ambient, the environment's one colour for

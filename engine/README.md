@@ -28,6 +28,7 @@ lists its files.
 | `fio-dice/` | Random numbers from a seed, dice in words (`2d6+3`) and the odds of a roll. |
 | `fio-ai/` | What monsters perceive, decide and do. |
 | `fio-nav/` | Navigation meshes and the routes monsters take over them. |
+| `fio-inside/` | Which parts of a map are inside and which are void. |
 | `fio-audio/` | Reads sound files, mixes them and sends them to the speakers. |
 | `fio-game/` | The sandbox that a game's own code runs in. |
 

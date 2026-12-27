@@ -44,7 +44,7 @@
 use crate::cells::Cells;
 use crate::monster_looks::Look;
 pub use fio_sim::entity_rows::{is_lit_pickup, spin_phase, PickupRow};
-use fio_sim::entity_rows::{render_kind, ENT_MONSTER, KIND_SPRITE, WEAPON_ICONS};
+use fio_sim::entity_rows::{render_kind, ENT_BRIGHT, ENT_MONSTER, KIND_SPRITE, WEAPON_ICONS};
 use fio_sim::entity_table::EntityTable;
 use fio_sim::play_camera::{Body, InHand, Pose};
 
@@ -1627,7 +1627,8 @@ impl Sprites {
             edge = tint;
         }
         if pickup.is_none() && table.class_bits(slot) & ENT_MONSTER != 0 {
-            spin[3] = BODY;
+            let bright = table.class_bits(slot) & ENT_BRIGHT != 0;
+            spin[3] = if bright { BRIGHT_BODY } else { BODY };
         }
         let sprite = SpriteInstance {
             pos: pos.map(|v| v as f32),

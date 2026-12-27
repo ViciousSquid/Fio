@@ -116,6 +116,10 @@ Most visible entities accept `Hide`, `Show` and `ToggleVisibility`; most switcha
 
 *New in 4.0.* A Prop that explodes is gone for good, unless **Comes back after** says otherwise: the seconds until it stands where it was again, whole. Example: 20 for a barrel in a multiplayer map. It waits while somebody stands in its place. The `Respawn` input brings one back at once, and `OnRespawn` fires whenever one is back.
 
+## When will it be back?
+
+*New in 4.0.* While a pickup that comes back is away, its place counts down the seconds, slightly see-through. Example: somebody took the health pack, and you see that it is there again in 12. Untick **Show countdown** (`respawn_timer`) on a pickup that should come back unannounced, for example in a level where surprise is part of it. It is on for every pickup with **Respawns** ticked, in old maps as well.
+
 ## A pickup of your own
 
 *New in 4.0.* Make a Prop collectible and set **Collect as** to **Event only**. It gives nothing by itself: what happens is what you wire to its `OnCollected`, whose activator is whoever took it. Monsters that carry weapons take it too when they walk over it, unless **Who can collect?** says players only.
@@ -125,9 +129,8 @@ Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 2")
 Haste.OnCollected  → Cmd.RunCommand   (parameter: "speed !activator 1", delay 10)
 ```
 
-Two properties change how it looks. Set them in the console with `setprop`, for example `setprop Haste coin [245, 232, 197]`:
+A property changes how it looks. Set it in the console with `setprop`, for example `setprop Haste coin [245, 232, 197]`:
 
 | Property | Example | Effect |
 | --- | --- | --- |
 | `coin` | `[245, 232, 197]` | Its picture turns as a coin, whose edge has this colour. When it is taken it shrinks into whoever took it; when it is back it grows from a dot, a little too large and then as it should be |
-| `respawn_counts` | `assets/sprites/multiplayer/count` | While it is away its place shows the seconds left, slightly see-through, as pictures from this folder: `60.png`, `59.png` and so on |
