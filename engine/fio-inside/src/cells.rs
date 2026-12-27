@@ -45,6 +45,34 @@ pub struct Body {
     pub window: bool,
 }
 
+impl Body {
+    /// One that is inside where `n . p <= d` of every one of `planes`
+    /// (`[n, d]`), or the box `lo` to `hi` with none. None: nothing is.
+    pub fn of(planes: &[[f64; 4]], lo: DVec3, hi: DVec3) -> Option<Body> {
+        let mut all: Vec<Plane> = planes.iter().map(|p| Plane { n: DVec3::new(p[0], p[1], p[2]), d: p[3] }).collect();
+        if all.is_empty() {
+            for (n, d) in [(DVec3::X, [lo.x, hi.x]), (DVec3::Y, [lo.y, hi.y]), (DVec3::Z, [lo.z, hi.z])] {
+                all.extend([Plane { n: -n, d: -d[0] }, Plane { n, d: d[1] }]);
+            }
+        }
+        let (mid, size) = ((lo + hi) * 0.5, (hi - lo).length() + 1.0);
+        let side = |(i, p): (usize, &Plane)| {
+            let mut poly = sheet(p, mid, size);
+            for (_, q) in all.iter().enumerate().filter(|q| q.0 != i) {
+                match cut(&poly, q, 1e-6) {
+                    Some((_, behind)) => poly = behind,
+                    // (The same side twice: the first has it.)
+                    None if q.n.dot(p.n) < 0.0 || all[..i].contains(q) => return None,
+                    None => {}
+                }
+            }
+            (poly.len() >= 3).then_some((*p, poly))
+        };
+        let sides: Vec<_> = all.iter().enumerate().filter_map(side).collect();
+        (sides.len() >= 4).then_some(Body { sides, lo, hi, window: false })
+    }
+}
+
 /// An all-air or all-brush cell.
 #[derive(Clone, Debug, Default)]
 pub struct Leaf {

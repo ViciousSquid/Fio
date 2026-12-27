@@ -414,3 +414,63 @@ impl Inside {
         self.whose[self.space.at(p) as usize].inside()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(a: [f64; 3], b: [f64; 3]) -> Body {
+        Body::of(&[], DVec3::from_array(a), DVec3::from_array(b)).unwrap()
+    }
+
+    /// Six slabs round a room 512 wide and 256 high.
+    fn room() -> Vec<Body> {
+        let (a, b) = (-16.0, 528.0);
+        vec![
+            block([a, -16.0, a], [b, 0.0, b]),
+            block([a, 256.0, a], [b, 272.0, b]),
+            block([a, 0.0, a], [0.0, 256.0, b]),
+            block([512.0, 0.0, a], [b, 256.0, b]),
+            block([0.0, 0.0, a], [512.0, 256.0, 0.0]),
+            block([0.0, 0.0, 512.0], [512.0, 256.0, b]),
+        ]
+    }
+
+    const START: DVec3 = DVec3::new(100.0, 24.0, 100.0);
+
+    #[test]
+    fn a_room_is_inside_and_its_roof_is_not() {
+        let i = Inside::of(&room(), &[START]).expect("closed");
+        assert!(i.holds(DVec3::new(400.0, 50.0, 400.0)) && !i.is_out(START));
+        assert!(i.is_out(DVec3::new(256.0, 322.0, 256.0)) && i.is_out(DVec3::new(900.0, 50.0, 256.0)));
+        // In a wall it is neither.
+        assert!(!i.is_out(DVec3::new(-8.0, 50.0, 50.0)) && !i.holds(DVec3::new(-8.0, 50.0, 50.0)));
+    }
+
+    #[test]
+    fn a_hole_in_the_wall_makes_no_difference() {
+        let mut walls = room();
+        walls[2] = block([-16.0, 60.0, -16.0], [0.0, 256.0, 528.0]);
+        let i = Inside::of(&walls, &[START]).expect("closed enough");
+        assert!(i.holds(DVec3::new(400.0, 50.0, 400.0)) && i.is_out(DVec3::new(256.0, 322.0, 256.0)));
+    }
+
+    #[test]
+    fn without_a_roof_nothing_is_said() {
+        let mut walls = room();
+        walls.remove(1);
+        assert!(Inside::of(&walls, &[START]).is_none());
+        assert!(Inside::of(&room(), &[]).is_none());
+    }
+
+    #[test]
+    fn a_body_of_planes_has_its_corners() {
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        // A wedge: a box 10 wide cut across.
+        let planes = [[-1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [r, r, 0.0, 10.0 * r], [0.0, 0.0, 1.0, 10.0], [0.0, 0.0, -1.0, 0.0]];
+        let b = Body::of(&planes, DVec3::ZERO, DVec3::splat(10.0)).unwrap();
+        let mut many: Vec<usize> = b.sides.iter().map(|s| s.1.len()).collect();
+        many.sort_unstable();
+        assert_eq!(many, [3, 3, 4, 4, 4]);
+    }
+}

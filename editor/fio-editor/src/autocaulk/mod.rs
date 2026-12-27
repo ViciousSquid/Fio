@@ -1342,6 +1342,8 @@ fn together(holes: &[Link]) -> Vec<DVec3> {
 /// How high a player gets by a jump, and how far apart the places are that
 /// are tried.
 const JUMP: f64 = 56.0;
+/// How high the feet are in a jump at a run, each [`STRIDE`] further.
+const LEAP: [f64; 7] = [24.0, 42.0, 52.0, JUMP, 50.0, 36.0, 14.0];
 const STRIDE: f64 = 32.0;
 /// The most places tried.
 const STEPS: usize = 60_000;
@@ -1362,10 +1364,17 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
         let head = DVec3::new(0.0, ROOM[1] - 8.0, 0.0);
         solid.free(feet - half, feet + half + head)
     };
-    // The feet of who drops from there.
+    // The feet of who drops from there: on the highest floor under any of
+    // the body, for at a step up its middle is still over the lower one.
     let land = |p: DVec3| {
-        let fall = solid.far(p + DVec3::new(0.0, 1.0, 0.0), down);
-        (fall < 1e5).then(|| p + down * (fall - 1.5)).filter(|p| fits(*p))
+        let under = (-1..=1).flat_map(|x| (-1..=1).map(move |z| DVec3::new(x as f64 * half.x, 0.0, z as f64 * half.z)));
+        let from = p + DVec3::new(0.0, 1.0, 0.0);
+        let falls = under.map(|u| solid.far(from + u * 0.98, down));
+        let fall = falls.fold(f64::MAX, f64::min);
+        let mid = || solid.far(from, down);
+        let fall = [fall].into_iter().chain([mid()].into_iter().filter(|m| *m > fall));
+        let at = |fall: f64| (fall < 1e5).then(|| p + down * (fall - 1.5)).filter(|p| fits(*p));
+        fall.filter_map(at).next()
     };
     let base = space.lo;
     let key = |p: DVec3| [(p - base).x / STRIDE, (p - base).y / 24.0, (p - base).z / STRIDE].map(|v| v.round() as i64);
@@ -1393,6 +1402,18 @@ fn stand(items: &[Item], mut walls: Vec<Shape>, seeds: &[Seed], space: &Space) -
                 continue;
             };
             todo.extend(land(to).filter(|p| been.insert(key(*p))));
+            // A jump over a gap, if there is one.
+            if solid.far(to, down) < 2.0 * JUMP {
+                continue;
+            }
+            for (i, high) in LEAP.into_iter().enumerate() {
+                let far = (i + 1) as f64 * STRIDE;
+                let to = on(p + DVec3::new(x * far, 0.0, z * far)) + DVec3::new(0.0, high, 0.0);
+                if !fits(to) {
+                    break;
+                }
+                todo.extend(land(to).filter(|p| been.insert(key(*p))));
+            }
         }
     }
     out.retain(|p| !space.leaves[space.at(*p) as usize].solid);

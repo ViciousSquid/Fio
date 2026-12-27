@@ -423,6 +423,24 @@ fn an_open_map_keeps_what_anybody_could_see() {
     assert_eq!(drawn(&ed, "crate"), "south north west east top");
 }
 
+/// A step up, or a jump over a gap, and a player is out: what is seen from
+/// out there stays.
+#[test]
+fn whoever_can_step_or_jump_out_sees_the_outer_side() {
+    for (from, edge, to) in [(105.0, 512.0, 512.0), (105.0, 524.0, 524.0), (105.0, 536.0, 536.0), (120.0, 512.0, 640.0)] {
+        let mut l = Level::new();
+        l.block("ground", [-1500.0, -80.0, -1500.0], [2000.0, -16.0, 1500.0], "");
+        l.room("a", [0.0; 3], [512.0, 256.0, 512.0]);
+        l.drop("a +x");
+        l.block("deck", [256.0, 0.0, 0.0], [edge, from, 512.0], "");
+        l.block("out", [to, -16.0, 0.0], [to + 96.0, 120.0, 512.0], "");
+        l.thing("playerstart", [400.0, from + 48.0, 256.0], "");
+        let mut ed = l.open();
+        ran(&mut ed);
+        assert!(drawn(&ed, "a -x").contains("west"), "{edge} {to}: {}", drawn(&ed, "a -x"));
+    }
+}
+
 #[test]
 fn a_door_is_no_wall_and_keeps_its_faces() {
     let mut l = Level::new();
