@@ -1,0 +1,4492 @@
+{
+ "version": 5,
+ "mass_unit": "kg",
+ "created": "2026-12-25T12:00:00",
+ "brushes": [
+  {
+   "id": "bc959c53-ef43-541e-93e2-143aea6aba59",
+   "name": "Clock",
+   "pos": [
+    0.0,
+    -4200.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      560,
+      84
+     ],
+     "on_screen": true,
+     "background_colour": [
+      0,
+      0,
+      0
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "clock",
+       "rect": [
+        0,
+        2,
+        560,
+        46
+       ],
+       "text": "{match.clock}",
+       "font": "VT323",
+       "size": 54,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "leader",
+       "rect": [
+        0,
+        48,
+        560,
+        32
+       ],
+       "text": "{match.leader}",
+       "font": "VT323",
+       "size": 38,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "top",
+     "screen_size": 0.1,
+     "background_opacity": 0.55,
+     "enabled": false
+    }
+   }
+  },
+  {
+   "id": "80a7715e-45a7-5208-914b-f3d300609c91",
+   "name": "Feed",
+   "pos": [
+    0.0,
+    -4240.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      620,
+      170
+     ],
+     "on_screen": true,
+     "background_colour": [
+      0,
+      0,
+      0
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "feed",
+       "rect": [
+        8,
+        4,
+        604,
+        162
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 38,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "right"
+      }
+     ],
+     "screen_anchor": "top_right",
+     "screen_size": 0.18,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "84747e15-1248-5ed9-bf3b-a39de68424bf",
+   "name": "Status",
+   "pos": [
+    0.0,
+    -4280.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      760,
+      96
+     ],
+     "on_screen": true,
+     "background_colour": [
+      0,
+      0,
+      0
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "status",
+       "rect": [
+        8,
+        4,
+        744,
+        88
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "bottom",
+     "screen_size": 0.11,
+     "background_opacity": 0.0
+    }
+   }
+  },
+  {
+   "id": "6003ff21-8bc6-5196-adf1-70ee6a4d2fce",
+   "name": "Board",
+   "pos": [
+    0.0,
+    -4320.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      740,
+      600
+     ],
+     "on_screen": true,
+     "background_colour": [
+      0,
+      0,
+      0
+     ],
+     "elements": [
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        0,
+        12,
+        740,
+        48
+       ],
+       "text": "SCORES",
+       "font": "VT323",
+       "size": 64,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center"
+      },
+      {
+       "type": "text",
+       "name": "head_names",
+       "rect": [
+        40,
+        74,
+        330,
+        30
+       ],
+       "text": "NAME",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "head_captures",
+       "rect": [
+        370,
+        74,
+        120,
+        30
+       ],
+       "text": "CAPTURES",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_frags",
+       "rect": [
+        490,
+        74,
+        100,
+        30
+       ],
+       "text": "FRAGS",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "head_deaths",
+       "rect": [
+        590,
+        74,
+        110,
+        30
+       ],
+       "text": "DEATHS",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "names",
+       "rect": [
+        40,
+        108,
+        330,
+        430
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left"
+      },
+      {
+       "type": "text",
+       "name": "captures",
+       "rect": [
+        370,
+        108,
+        120,
+        430
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "frags",
+       "rect": [
+        490,
+        108,
+        100,
+        430
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "deaths",
+       "rect": [
+        590,
+        108,
+        110,
+        430
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "right"
+      },
+      {
+       "type": "text",
+       "name": "foot",
+       "rect": [
+        0,
+        552,
+        740,
+        36
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center"
+      }
+     ],
+     "screen_anchor": "centre",
+     "screen_size": 0.68,
+     "background_opacity": 0.88,
+     "enabled": false,
+     "screen_order": 1
+    }
+   }
+  },
+  {
+   "id": "ae987785-c249-5bdd-a8dd-1a9537b65fd4",
+   "name": "Menu",
+   "pos": [
+    0.0,
+    -4360.0,
+    0.0
+   ],
+   "size": [
+    16,
+    16,
+    16
+   ],
+   "textures": {
+    "north": "tools/gui.png",
+    "south": "tools/caulk.png",
+    "east": "tools/caulk.png",
+    "west": "tools/caulk.png",
+    "top": "tools/caulk.png",
+    "down": "tools/caulk.png"
+   },
+   "uv_scale": {
+    "north": [
+     0.125,
+     0.125
+    ],
+    "south": [
+     0.125,
+     0.125
+    ],
+    "east": [
+     0.125,
+     0.125
+    ],
+    "west": [
+     0.125,
+     0.125
+    ],
+    "top": [
+     0.125,
+     0.125
+    ],
+    "down": [
+     0.125,
+     0.125
+    ]
+   },
+   "hidden": true,
+   "gui_faces": {
+    "north": {
+     "size": [
+      1600,
+      900
+     ],
+     "on_screen": true,
+     "background_colour": [
+      0,
+      0,
+      0
+     ],
+     "elements": [
+      {
+       "type": "image",
+       "name": "FrameStart",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame.png",
+       "page": "Start"
+      },
+      {
+       "type": "image",
+       "name": "FrameMatch",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame.png",
+       "page": "Match"
+      },
+      {
+       "type": "image",
+       "name": "FrameCharacter",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame_dark.png",
+       "page": "Character"
+      },
+      {
+       "type": "image",
+       "name": "FrameSettings",
+       "rect": [
+        0,
+        0,
+        1600,
+        900
+       ],
+       "image": "multiplayer/frame_dark.png",
+       "page": "Settings"
+      },
+      {
+       "type": "image",
+       "name": "Hazmat",
+       "rect": [
+        1200,
+        320,
+        297,
+        470
+       ],
+       "image": "multiplayer/hazmat.png",
+       "page": "Start"
+      },
+      {
+       "type": "image",
+       "name": "Flyer",
+       "rect": [
+        950,
+        300,
+        277,
+        300
+       ],
+       "image": "multiplayer/flyer.png",
+       "page": "Start"
+      },
+      {
+       "type": "text",
+       "name": "title",
+       "rect": [
+        100,
+        150,
+        900,
+        150
+       ],
+       "text": "Multiplayer",
+       "font": "Rushfordclean",
+       "size": 150,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "Host",
+       "rect": [
+        104,
+        380,
+        520,
+        140
+       ],
+       "text": "START",
+       "font": "VT323",
+       "size": 104,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "goto": "Match",
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "Join",
+       "rect": [
+        104,
+        556,
+        520,
+        140
+       ],
+       "text": "JOIN",
+       "font": "VT323",
+       "size": 104,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        34,
+        92,
+        54
+       ],
+       "border": [
+        34,
+        92,
+        54
+       ],
+       "align": "center",
+       "option": "join",
+       "page": "Start"
+      },
+      {
+       "type": "button",
+       "name": "Settings",
+       "rect": [
+        104,
+        740,
+        84,
+        84
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 30,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "goto": "Settings",
+       "page": "Start"
+      },
+      {
+       "type": "image",
+       "name": "cog",
+       "rect": [
+        118,
+        754,
+        56,
+        56
+       ],
+       "image": "multiplayer/cog.png",
+       "page": "Start"
+      },
+      {
+       "type": "text",
+       "name": "MatchStep1",
+       "rect": [
+        100,
+        96,
+        130,
+        40
+       ],
+       "text": "1 GAME",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "align": "center",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MatchLine1",
+       "rect": [
+        100,
+        138,
+        130,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MatchStep2",
+       "rect": [
+        240,
+        96,
+        170,
+        40
+       ],
+       "text": "2 FIGHTER",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MatchLine2",
+       "rect": [
+        240,
+        138,
+        170,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        91,
+        52,
+        16
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MatchStep3",
+       "rect": [
+        420,
+        96,
+        130,
+        40
+       ],
+       "text": "3 PLAY",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MatchLine3",
+       "rect": [
+        420,
+        138,
+        130,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        91,
+        52,
+        16
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "GameLabel",
+       "rect": [
+        100,
+        176,
+        210,
+        44
+       ],
+       "text": "GAME",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Game1",
+       "rect": [
+        310,
+        176,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Game",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Game2",
+       "rect": [
+        480,
+        176,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Game",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Game3",
+       "rect": [
+        650,
+        176,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Game",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "HumansLabel",
+       "rect": [
+        100,
+        228,
+        210,
+        44
+       ],
+       "text": "PLAYERS HERE",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Humans1",
+       "rect": [
+        310,
+        228,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Humans",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Humans2",
+       "rect": [
+        480,
+        228,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Humans",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "ArenaLabel",
+       "rect": [
+        100,
+        280,
+        210,
+        44
+       ],
+       "text": "ARENA",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Arena1",
+       "rect": [
+        310,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Arena2",
+       "rect": [
+        480,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Arena3",
+       "rect": [
+        650,
+        280,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Arena",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "ModeLabel",
+       "rect": [
+        100,
+        332,
+        210,
+        44
+       ],
+       "text": "MODE",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Mode1",
+       "rect": [
+        310,
+        332,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Mode",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Mode2",
+       "rect": [
+        480,
+        332,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Mode",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Mode3",
+       "rect": [
+        650,
+        332,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Mode",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Mode4",
+       "rect": [
+        820,
+        332,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Mode",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Mode5",
+       "rect": [
+        990,
+        332,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Mode",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "SideLabel",
+       "rect": [
+        100,
+        384,
+        210,
+        44
+       ],
+       "text": "YOUR TEAM",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Side1",
+       "rect": [
+        310,
+        384,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Side",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Side2",
+       "rect": [
+        480,
+        384,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Side",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MapLabel",
+       "rect": [
+        100,
+        436,
+        210,
+        44
+       ],
+       "text": "ALL MAPS",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Map",
+       "rect": [
+        310,
+        441,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "{match.maps}",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MapValue",
+       "rect": [
+        850,
+        436,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "BotsLabel",
+       "rect": [
+        100,
+        436,
+        210,
+        44
+       ],
+       "text": "BOTS",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Bots",
+       "rect": [
+        310,
+        441,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "8",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "BotsValue",
+       "rect": [
+        850,
+        436,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "KindsLabel",
+       "rect": [
+        100,
+        488,
+        210,
+        44
+       ],
+       "text": "BOTS ARE",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Kinds1",
+       "rect": [
+        310,
+        488,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Kinds",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Kinds2",
+       "rect": [
+        480,
+        488,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Kinds",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "SkillLabel",
+       "rect": [
+        100,
+        540,
+        210,
+        44
+       ],
+       "text": "BOT SKILL",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Skill1",
+       "rect": [
+        310,
+        540,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Skill",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Skill2",
+       "rect": [
+        480,
+        540,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Skill",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Skill3",
+       "rect": [
+        650,
+        540,
+        164,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "fill": [
+        28,
+        20,
+        13
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "align": "center",
+       "group": "Skill",
+       "chosen_fill": [
+        176,
+        80,
+        0
+       ],
+       "chosen_colour": [
+        255,
+        255,
+        255
+       ],
+       "chosen_border": [
+        255,
+        138,
+        20
+       ],
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "LimitLabel",
+       "rect": [
+        100,
+        592,
+        210,
+        44
+       ],
+       "text": "SCORE TO WIN",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Limit",
+       "rect": [
+        310,
+        597,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "5",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "LimitValue",
+       "rect": [
+        850,
+        592,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "TimeLabel",
+       "rect": [
+        100,
+        644,
+        210,
+        44
+       ],
+       "text": "TIME LIMIT",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Time",
+       "rect": [
+        310,
+        649,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "5",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "TimeValue",
+       "rect": [
+        850,
+        644,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "ArenaName",
+       "rect": [
+        1010,
+        684,
+        500,
+        76
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 76,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "align": "right",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "ArenaAbout",
+       "rect": [
+        1010,
+        762,
+        500,
+        36
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "align": "right",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Next",
+       "rect": [
+        100,
+        752,
+        480,
+        76
+       ],
+       "text": "CHOOSE YOUR FIGHTER",
+       "font": "VT323",
+       "size": 46,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "goto": "Character",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "NextLocal",
+       "rect": [
+        100,
+        752,
+        480,
+        76
+       ],
+       "text": "CHOOSE YOUR FIGHTER",
+       "font": "VT323",
+       "size": 46,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "goto": "Character",
+       "option": "host local",
+       "visible": false,
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "NextInternet",
+       "rect": [
+        100,
+        752,
+        480,
+        76
+       ],
+       "text": "CHOOSE YOUR FIGHTER",
+       "font": "VT323",
+       "size": 46,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "goto": "Character",
+       "option": "host internet",
+       "visible": false,
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Networking",
+       "rect": [
+        594,
+        752,
+        220,
+        76
+       ],
+       "text": "NETWORKING",
+       "font": "VT323",
+       "size": 38,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "networking",
+       "visible": false,
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Watch",
+       "rect": [
+        594,
+        752,
+        220,
+        76
+       ],
+       "text": "WATCH",
+       "font": "VT323",
+       "size": 38,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "page": "Match"
+      },
+      {
+       "type": "button",
+       "name": "Back",
+       "rect": [
+        828,
+        752,
+        162,
+        76
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 38,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        90,
+        44,
+        6
+       ],
+       "border": [
+        90,
+        44,
+        6
+       ],
+       "align": "center",
+       "goto": "Start",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "help",
+       "rect": [
+        100,
+        834,
+        890,
+        26
+       ],
+       "text": "Tab scores   Esc menu   R restart   V watch",
+       "font": "VT323",
+       "size": 24,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "CharacterStep1",
+       "rect": [
+        100,
+        96,
+        130,
+        40
+       ],
+       "text": "1 GAME",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterLine1",
+       "rect": [
+        100,
+        138,
+        130,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        91,
+        52,
+        16
+       ],
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterStep2",
+       "rect": [
+        240,
+        96,
+        170,
+        40
+       ],
+       "text": "2 FIGHTER",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterLine2",
+       "rect": [
+        240,
+        138,
+        170,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        255,
+        138,
+        20
+       ],
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterStep3",
+       "rect": [
+        420,
+        96,
+        130,
+        40
+       ],
+       "text": "3 PLAY",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterLine3",
+       "rect": [
+        420,
+        138,
+        130,
+        4
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 8,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "fill": [
+        91,
+        52,
+        16
+       ],
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "CharacterTitle",
+       "rect": [
+        200,
+        150,
+        1200,
+        60
+       ],
+       "text": "CHOOSE YOUR FIGHTER",
+       "font": "VT323",
+       "size": 60,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "Whose",
+       "rect": [
+        200,
+        212,
+        1200,
+        36
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look1",
+       "rect": [
+        54,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "chosen": true,
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look2",
+       "rect": [
+        242,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look3",
+       "rect": [
+        430,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look4",
+       "rect": [
+        618,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look5",
+       "rect": [
+        806,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look6",
+       "rect": [
+        994,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look7",
+       "rect": [
+        1182,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Look8",
+       "rect": [
+        1370,
+        262,
+        176,
+        330
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 26,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        232,
+        122,
+        0
+       ],
+       "align": "center",
+       "character": "Marine",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "ColourLabel",
+       "rect": [
+        470,
+        614,
+        110,
+        44
+       ],
+       "text": "COLOUR",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "right",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour1",
+       "rect": [
+        600,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        64,
+        68,
+        75
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour2",
+       "rect": [
+        658,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        232,
+        232,
+        232
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour3",
+       "rect": [
+        716,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        215,
+        60,
+        50
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour4",
+       "rect": [
+        774,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        255,
+        117,
+        20
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour5",
+       "rect": [
+        832,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        255,
+        200,
+        40
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour6",
+       "rect": [
+        890,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        115,
+        195,
+        71
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour7",
+       "rect": [
+        948,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        60,
+        115,
+        225
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Colour8",
+       "rect": [
+        1006,
+        614,
+        44,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 44,
+       "colour": [
+        0,
+        0,
+        0
+       ],
+       "fill": [
+        128,
+        32,
+        192
+       ],
+       "border": [
+        120,
+        120,
+        124
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "Hint",
+       "rect": [
+        200,
+        676,
+        1200,
+        34
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 28,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Other",
+       "rect": [
+        100,
+        744,
+        300,
+        88
+       ],
+       "text": "PLAYER 2",
+       "font": "VT323",
+       "size": 34,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "Play",
+       "rect": [
+        416,
+        744,
+        600,
+        88
+       ],
+       "text": "PLAY",
+       "font": "VT323",
+       "size": 70,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "page": "Character"
+      },
+      {
+       "type": "button",
+       "name": "CharacterBack",
+       "rect": [
+        1032,
+        744,
+        200,
+        88
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 42,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        90,
+        44,
+        6
+       ],
+       "border": [
+        90,
+        44,
+        6
+       ],
+       "align": "center",
+       "goto": "Match",
+       "page": "Character"
+      },
+      {
+       "type": "text",
+       "name": "SettingsTitle",
+       "rect": [
+        200,
+        100,
+        1200,
+        60
+       ],
+       "text": "SETTINGS",
+       "font": "VT323",
+       "size": 60,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "VideoLabel",
+       "rect": [
+        400,
+        190,
+        400,
+        44
+       ],
+       "text": "VIDEO",
+       "font": "VT323",
+       "size": 40,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "RendererLabel",
+       "rect": [
+        400,
+        244,
+        300,
+        48
+       ],
+       "text": "RENDERER",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "RendererLess",
+       "rect": [
+        720,
+        244,
+        56,
+        48
+       ],
+       "text": "<",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "renderer more",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Renderer",
+       "rect": [
+        782,
+        244,
+        356,
+        48
+       ],
+       "text": "{options.renderer}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "RendererMore",
+       "rect": [
+        1144,
+        244,
+        56,
+        48
+       ],
+       "text": ">",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "renderer more",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "ResolutionLabel",
+       "rect": [
+        400,
+        306,
+        300,
+        48
+       ],
+       "text": "RESOLUTION",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "ResolutionLess",
+       "rect": [
+        720,
+        306,
+        56,
+        48
+       ],
+       "text": "<",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "resolution less",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Resolution",
+       "rect": [
+        782,
+        306,
+        356,
+        48
+       ],
+       "text": "{options.resolution}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "ResolutionMore",
+       "rect": [
+        1144,
+        306,
+        56,
+        48
+       ],
+       "text": ">",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "resolution more",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "FullscreenLabel",
+       "rect": [
+        400,
+        368,
+        300,
+        48
+       ],
+       "text": "FULLSCREEN",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "FullscreenLess",
+       "rect": [
+        720,
+        368,
+        56,
+        48
+       ],
+       "text": "<",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "fullscreen less",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Fullscreen",
+       "rect": [
+        782,
+        368,
+        356,
+        48
+       ],
+       "text": "{options.fullscreen}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "FullscreenMore",
+       "rect": [
+        1144,
+        368,
+        56,
+        48
+       ],
+       "text": ">",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "fullscreen more",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "ShadowsLabel",
+       "rect": [
+        400,
+        430,
+        300,
+        48
+       ],
+       "text": "DYNAMIC SHADOWS",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "ShadowsLess",
+       "rect": [
+        720,
+        430,
+        56,
+        48
+       ],
+       "text": "<",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "shadows less",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Shadows",
+       "rect": [
+        782,
+        430,
+        356,
+        48
+       ],
+       "text": "{options.shadows}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "center",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "ShadowsMore",
+       "rect": [
+        1144,
+        430,
+        56,
+        48
+       ],
+       "text": ">",
+       "font": "VT323",
+       "size": 36,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "shadows more",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "SoundTitle",
+       "rect": [
+        400,
+        510,
+        400,
+        44
+       ],
+       "text": "SOUND",
+       "font": "VT323",
+       "size": 40,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "MusicLabel",
+       "rect": [
+        400,
+        564,
+        300,
+        48
+       ],
+       "text": "MUSIC VOLUME",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "bar",
+       "name": "MusicSlider",
+       "rect": [
+        720,
+        571,
+        370,
+        34
+       ],
+       "text": "{options.music}",
+       "full": "100",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 5,
+       "option": "music",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Music",
+       "rect": [
+        1104,
+        564,
+        120,
+        48
+       ],
+       "text": "{options.music}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "SoundLabel",
+       "rect": [
+        400,
+        626,
+        300,
+        48
+       ],
+       "text": "AUDIO VOLUME",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "bar",
+       "name": "SoundSlider",
+       "rect": [
+        720,
+        633,
+        370,
+        34
+       ],
+       "text": "{options.sound}",
+       "full": "100",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 5,
+       "option": "sound",
+       "page": "Settings"
+      },
+      {
+       "type": "text",
+       "name": "Sound",
+       "rect": [
+        1104,
+        626,
+        120,
+        48
+       ],
+       "text": "{options.sound}",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        255,
+        138,
+        20
+       ],
+       "align": "left",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "Leave",
+       "rect": [
+        400,
+        744,
+        480,
+        88
+       ],
+       "text": "SAVE OR LEAVE",
+       "font": "VT323",
+       "size": 46,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        176,
+        80,
+        0
+       ],
+       "border": [
+        176,
+        80,
+        0
+       ],
+       "align": "center",
+       "option": "pause",
+       "page": "Settings"
+      },
+      {
+       "type": "button",
+       "name": "SettingsBack",
+       "rect": [
+        896,
+        744,
+        304,
+        88
+       ],
+       "text": "BACK",
+       "font": "VT323",
+       "size": 42,
+       "colour": [
+        255,
+        255,
+        255
+       ],
+       "fill": [
+        90,
+        44,
+        6
+       ],
+       "border": [
+        90,
+        44,
+        6
+       ],
+       "align": "center",
+       "goto": "Start",
+       "page": "Settings"
+      }
+     ],
+     "screen_anchor": "fill",
+     "background_opacity": 0.88,
+     "enabled": false,
+     "takes_pointer": true,
+     "escape_opens": true,
+     "screen_order": 2,
+     "pages": [
+      "Start",
+      "Match",
+      "Character",
+      "Settings"
+     ],
+     "page": "Start",
+     "background": "maps/courtyard"
+    }
+   }
+  }
+ ],
+ "things": [
+  {
+   "type": "playerstart",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "properties": {
+    "type": "playerstart",
+    "name": "What the map's own is like",
+    "id": "146efa31-1d85-5ada-9f96-2ee486dee545",
+    "io_enabled": true,
+    "primary": true,
+    "game_keys": "Tab, R, M, V",
+    "death_screen": false,
+    "friendly_fire": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Rook",
+    "id": "5d619f27-2175-567c-86fd-c6f8ffd13aa5",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Rook",
+    "skill": "easy",
+    "tint": [
+     205,
+     120,
+     60
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Viper",
+    "id": "a32c1cef-a383-5e73-b768-63b2df0786e0",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Viper",
+    "skill": "normal",
+    "tint": [
+     90,
+     170,
+     90
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Echo",
+    "id": "1c9fb155-1ff7-5fd8-8ca3-19bf8e8a1e77",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Echo",
+    "skill": "normal",
+    "tint": [
+     150,
+     110,
+     200
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Warden",
+    "id": "dc78a235-ac6d-57e4-b23a-16b4681d0c34",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Warden",
+    "skill": "hard",
+    "tint": [
+     70,
+     160,
+     190
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Bastion",
+    "id": "a2ac4dad-c9f3-51a8-8b76-9b870eca17fc",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Bastion",
+    "skill": "normal",
+    "tint": [
+     190,
+     170,
+     80
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Moat",
+    "id": "8368c9aa-57a2-5e8d-a11f-a7f9c1239d5a",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Moat",
+    "skill": "easy",
+    "tint": [
+     190,
+     90,
+     140
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Herald",
+    "id": "76e7697c-6cf1-556f-b74b-4da28430867d",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Herald",
+    "skill": "hard",
+    "tint": [
+     120,
+     130,
+     145
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "monster",
+   "pos": [
+    0.0,
+    46.0,
+    0.0
+   ],
+   "properties": {
+    "type": "monster",
+    "name": "Keeper",
+    "id": "c3d7b31a-d874-5773-8a55-960e44225f24",
+    "io_enabled": true,
+    "monster_type": "human",
+    "sprite_width": 128,
+    "sprite_height": 192,
+    "angle": 0.0,
+    "health": 100,
+    "damage": 15,
+    "team": "Keeper",
+    "skill": "normal",
+    "tint": [
+     230,
+     230,
+     225
+    ],
+    "awake": true,
+    "wake_on_sight": false,
+    "can_hear": true,
+    "limited_ammo": true,
+    "ammo": 20,
+    "takes_health": true,
+    "takes_ammo": true,
+    "inventory_enabled": true,
+    "inventory": {
+     "gun1": 1
+    },
+    "uses_weapons": true,
+    "disabled": true,
+    "hidden": true,
+    "seeks_pickups": true,
+    "bot": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    0.0,
+    -4160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Match",
+    "id": "1aa42983-aad1-57b3-889e-4db32815a3b9",
+    "io_enabled": true,
+    "arena": "$map",
+    "store_name": "match",
+    "initial_data": {
+     "clock": "0:00",
+     "leader": ""
+    }
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    64.0,
+    -4160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Red knows",
+    "id": "2d2c3c12-3c84-5d65-bf16-8ae13198170c",
+    "io_enabled": true,
+    "store_name": "red_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
+  },
+  {
+   "type": "logic_state",
+   "pos": [
+    128.0,
+    -4160.0,
+    64.0
+   ],
+   "properties": {
+    "type": "logic_state",
+    "name": "Blue knows",
+    "id": "90f19f78-b624-54ad-a21d-2438642df47b",
+    "io_enabled": true,
+    "store_name": "blue_knows",
+    "initial_data": {}
+   },
+   "io_connections": []
+  }
+ ]
+}

@@ -87,6 +87,19 @@ fn no_data_folder_is_no_files() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Only a game that has the file is told what Fio says in it.
+#[test]
+fn fio_fills_a_file_that_the_game_has_for_it() {
+    let dir = project("said", &[("game/data/maps.txt", b"")]);
+    let mut files = GameData::of_project(&dir).unwrap();
+    files.say("maps.txt", || "hall\n".into());
+    files.say("other.txt", || panic!("nobody asked"));
+    assert_eq!(files.names(), ["maps.txt"]);
+    assert_eq!((files.size("maps.txt"), files.read("maps.txt").as_deref()), (Some(5), Some(&b"hall\n"[..])));
+    assert!(files.read("other.txt").is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_file_that_goes_or_changes_reads_as_missing() {
     let dir = project("gone", &[("game/data/a.txt", b"a"), ("game/data/b.txt", b"b"), ("game/data/c.txt", b"c")]);

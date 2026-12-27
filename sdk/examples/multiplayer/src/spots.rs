@@ -1,6 +1,8 @@
 //! Where a fighter comes back: anywhere their team may, by chance, but
 //! seldom where enemies are about and never on top of somebody.
 
+use std::collections::BTreeSet;
+
 pub type P3 = [f64; 3];
 
 /// Somebody stands on it.
@@ -54,6 +56,122 @@ pub fn choose(spots: &[Spot], team: Option<usize>, others: &[(P3, bool)], chance
     from.last().copied().unwrap_or(0)
 }
 
+/// How far it is from one place to the next that is looked at, how high a
+/// step between them may be, and how high over the floor one looks: over
+/// what lies about and what is walked up.
+const STRIDE: f64 = 48.0;
+const STEP: f64 = 40.0;
+const EYES: f64 = 48.0;
+/// The room a body needs: to each side, and over its head.
+const ROOM: f64 = 44.0;
+const TALL: f64 = 112.0;
+/// A bot's middle, as high as `BOT_UP`: a wall may lean.
+const MIDDLE: f64 = 96.0;
+/// Nor does it stand on a slope, or on an edge.
+const LEVEL: f64 = 24.0;
+/// The floor is no farther below somebody than this.
+const DROP: f64 = 1024.0;
+/// So many places are looked at.
+const MOST_SEEN: usize = 3000;
+/// And so many are tried for their room.
+const MOST_TRIED: usize = 400;
+/// Maps are made on a grid: a ray that ends on a wall, and one that begins
+/// there, do not meet it. So one looks from a little beside the grid.
+const BESIDE: [f64; 2] = [0.37, 0.61];
+/// Two to come back at are at least this far apart: as wide as a bot looks.
+const APART: f64 = 128.0;
+
+/// The floor under `at`. `ray`: what a line from one place to another meets.
+pub fn floor(at: P3, ray: &dyn Fn(P3, P3) -> Option<P3>) -> Option<P3> {
+    ray(at, [at[0], at[1] - DROP, at[2]])
+}
+
+/// More places on the floor to come back at, for a map with few: up to
+/// `most`, each as far from all others as can be. Only where one can walk to
+/// from `starts`, stride by stride with no wall between, and back: never in a
+/// wall or outside the map. Where that finds few, the strides are shorter (a
+/// room full of chairs), and at last one may drop (from the top of a pillar).
+pub fn more(starts: &[P3], most: usize, ray: &dyn Fn(P3, P3) -> Option<P3>) -> Vec<P3> {
+    let mut best = Vec::new();
+    for (stride, drop) in [(STRIDE, STEP), (STRIDE / 2.0, STEP), (STRIDE, DROP)] {
+        let found = reached(starts, most, stride, drop, ray);
+        if found.len() > best.len() {
+            best = found;
+        }
+        if 2 * best.len() >= most {
+            break;
+        }
+    }
+    best
+}
+
+/// The same, by strides of `stride` and with no drop deeper than `drop`.
+fn reached(
+    starts: &[P3],
+    most: usize,
+    stride: f64,
+    drop: f64,
+    ray: &dyn Fn(P3, P3) -> Option<P3>,
+) -> Vec<P3> {
+    let up = |p: P3, by: f64| [p[0], p[1] + by, p[2]];
+    let starts = starts
+        .iter()
+        .map(|s| [s[0] + BESIDE[0], s[1], s[2] + BESIDE[1]]);
+    let starts: Vec<P3> = starts.filter_map(|s| floor(s, ray)).collect();
+    let mut seen = starts.clone();
+    let cell = |p: P3| [(p[0] / stride), (p[1] / TALL), (p[2] / stride)].map(|v| v.round() as i64);
+    let mut known: BTreeSet<[i64; 3]> = seen.iter().map(|p| cell(*p)).collect();
+    let mut next = 0;
+    while next < seen.len() && seen.len() < MOST_SEEN {
+        let here = seen[next];
+        next += 1;
+        for [x, z] in [[stride, 0.0], [-stride, 0.0], [0.0, stride], [0.0, -stride]] {
+            let there = [here[0] + x, here[1] + EYES, here[2] + z];
+            if known.contains(&cell(up(there, -EYES))) || ray(up(here, EYES), there).is_some() {
+                continue;
+            }
+            let near = |f: &P3| (-drop..=STEP).contains(&(f[1] - here[1]));
+            let on = floor(there, ray).filter(near);
+            if let Some(on) = on.filter(|f| known.insert(cell(*f))) {
+                seen.push(on);
+            }
+        }
+    }
+    let fits = |p: P3| {
+        let side = |[x, z]: [f64; 2], high: f64| [p[0] + x, p[1] + high, p[2] + z];
+        let free = |to: [f64; 2]| {
+            let level = |f: P3| (f[1] - p[1]).abs() <= LEVEL;
+            let clear = |high: f64| ray(up(p, high), side(to, high)).is_none();
+            clear(EYES) && clear(MIDDLE) && floor(side(to, EYES), ray).is_some_and(level)
+        };
+        let sides = [[ROOM, 0.0], [-ROOM, 0.0], [0.0, ROOM], [0.0, -ROOM]];
+        ray(up(p, EYES), up(p, TALL)).is_none() && sides.into_iter().all(free)
+    };
+    // How far each is from the nearest that is taken.
+    let nearest = |p: &P3, taken: &[P3]| {
+        let all = taken.iter().map(|t| distance(*t, *p));
+        all.fold(f64::INFINITY, f64::min)
+    };
+    let mut far: Vec<f64> = seen.iter().map(|p| nearest(p, &starts)).collect();
+    let mut found = Vec::new();
+    for _ in 0..MOST_TRIED {
+        // (Of two as far, the first.)
+        let best = (0..seen.len()).reduce(|a, b| if far[b] > far[a] { b } else { a });
+        let Some(i) = best.filter(|&i| found.len() < most && far[i] >= APART) else {
+            break;
+        };
+        let place = seen[i];
+        far[i] = 0.0;
+        if fits(place) {
+            found.push(place);
+            for (far, p) in far.iter_mut().zip(&seen) {
+                *far = far.min(distance(place, *p));
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +217,78 @@ mod tests {
         let all: Vec<(P3, bool)> = spots().iter().map(|s| (s.at, true)).collect();
         assert_eq!(often(Some(0), &all)[2..], [0, 0]);
         assert_eq!(choose(&[], None, &[], 0.5), 0);
+    }
+
+    /// A room of 1000 by 1000 with its floor at 0, a wall across it with a
+    /// door, a pit and a low ceiling in a corner: places in all of it but
+    /// those, and none outside.
+    #[test]
+    fn more_places_are_where_one_can_walk_to() {
+        // (Boxes, by their least and most.)
+        let solid: [[P3; 2]; 7] = [
+            [[-600.0, -200.0, -600.0], [600.0, -100.0, 600.0]],
+            [[-600.0, -100.0, -600.0], [300.0, 0.0, 600.0]],
+            [[-600.0, 0.0, -600.0], [-500.0, 300.0, 600.0]],
+            [[500.0, -100.0, -600.0], [600.0, 300.0, 600.0]],
+            [[-600.0, 0.0, -600.0], [600.0, 300.0, -500.0]],
+            [[-600.0, 0.0, 500.0], [600.0, 300.0, 600.0]],
+            // (As far from the start as so many strides.)
+            [[-108.0, 0.0, -500.0], [-60.0, 300.0, 300.0]],
+        ];
+        let ray = |a: P3, b: P3| {
+            let near = |[lo, hi]: &[P3; 2]| {
+                let (mut from, mut to) = (0.0f64, 1.0f64);
+                for k in 0..3 {
+                    let d = b[k] - a[k];
+                    if d.abs() < 1e-9 {
+                        if a[k] <= lo[k] || a[k] >= hi[k] {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let (s, t) = ((lo[k] - a[k]) / d, (hi[k] - a[k]) / d);
+                    (from, to) = (from.max(s.min(t)), to.min(s.max(t)));
+                }
+                // (Fio's ray is blind to a wall it begins in, too.)
+                (from < to && from > 0.0).then_some(from)
+            };
+            let first = solid.iter().filter_map(near).reduce(f64::min)?;
+            Some([0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * first))
+        };
+        let start = [-300.0, 60.0, -300.0];
+        let places = more(&[start], 5, &ray);
+        assert_eq!(places.len(), 5, "{places:?}");
+        for (i, p) in places.iter().enumerate() {
+            assert!(
+                p[1].abs() < 1e-6 && p[0].abs() <= 456.0 && p[2].abs() <= 456.0,
+                "{p:?}"
+            );
+            assert!(p[0] < 300.0, "in the pit: {p:?}");
+            assert!(
+                (p[0] + 84.0).abs() > 60.0 || p[2] > 300.0,
+                "in the wall: {p:?}"
+            );
+            let others = places[..i].iter().chain([&[-299.63, 0.0, -299.39]]);
+            assert!(others.into_iter().all(|o| distance(*o, *p) >= APART));
+        }
+        assert!(places.iter().any(|p| p[0] > 0.0), "round the wall");
+        assert_eq!(places, more(&[start], 5, &ray));
+        // From a pillar there is no way but down.
+        let pillar = |a: P3, b: P3| {
+            let up = |p: P3| p[0].abs().max(p[2].abs()) <= 30.0;
+            let [x, _, z] = b;
+            if x.abs().max(z.abs()) > 400.0 {
+                return None;
+            }
+            let top = if up(b) { 300.0 } else { 0.0 };
+            ((a[0], a[2]) == (x, z) && a[1] >= top && b[1] < top).then_some([x, top, z])
+        };
+        let below = more(&[[0.0, 350.0, 0.0]], 3, &pillar);
+        assert!(
+            below.len() == 3 && below.iter().all(|p| p[1] == 0.0),
+            "{below:?}"
+        );
+        // Nothing to stand on, and nobody to begin from.
+        assert!(more(&[start], 5, &|_, _| None).is_empty() && more(&[], 5, &ray).is_empty());
     }
 }

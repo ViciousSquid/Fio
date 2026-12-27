@@ -111,6 +111,9 @@ mod game_input;
 mod game_input_tests;
 mod game_memory;
 mod game_saves;
+mod guest_map;
+#[cfg(test)]
+mod guest_map_tests;
 #[cfg(test)]
 mod game_saves_tests;
 mod gfx;

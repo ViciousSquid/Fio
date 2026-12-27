@@ -120,6 +120,10 @@ impl App {
                 let open = self.package.as_ref().is_some_and(|open| Arc::ptr_eq(open, p));
                 open && self.ed.path.is_none() && self.saves.world.as_ref() == Some(member)
             }
+            Source::Guest(p, g) => {
+                let open = self.package.as_ref().is_some_and(|open| Arc::ptr_eq(open, p));
+                open && self.ed.path.is_none() && self.saves.guest.as_ref() == Some(g)
+            }
         }
     }
 

@@ -2230,6 +2230,84 @@
       },
       {
        "type": "text",
+       "name": "MapLabel",
+       "rect": [
+        100,
+        436,
+        210,
+        44
+       ],
+       "text": "ALL MAPS",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "bar",
+       "name": "Map",
+       "rect": [
+        310,
+        441,
+        520,
+        34
+       ],
+       "text": "0",
+       "full": "{match.maps}",
+       "way": "right",
+       "parts": 0,
+       "colour": [
+        176,
+        80,
+        0
+       ],
+       "fill": [
+        43,
+        28,
+        15
+       ],
+       "border": [
+        91,
+        52,
+        16
+       ],
+       "low": 0,
+       "low_colour": [
+        176,
+        80,
+        0
+       ],
+       "dragged": true,
+       "step": 1,
+       "page": "Match"
+      },
+      {
+       "type": "text",
+       "name": "MapValue",
+       "rect": [
+        850,
+        436,
+        170,
+        44
+       ],
+       "text": "",
+       "font": "VT323",
+       "size": 32,
+       "colour": [
+        205,
+        110,
+        20
+       ],
+       "align": "left",
+       "page": "Match"
+      },
+      {
+       "type": "text",
        "name": "BotsLabel",
        "rect": [
         100,
@@ -5323,6 +5401,23 @@
     "id": "ea0958cc-9073-56be-965b-d89ce48a10f7",
     "io_enabled": true,
     "command": "map DM_Retro"
+   },
+   "io_connections": []
+  },
+
+  {
+   "type": "logic_command",
+   "pos": [
+    320.0,
+    -160.0,
+    128.0
+   ],
+   "properties": {
+    "type": "logic_command",
+    "name": "Kit",
+    "id": "3c0a4f0e-6b7d-5c39-9a51-0f6f2f7b8c14",
+    "io_enabled": true,
+    "command": "map courtyard with kit"
    },
    "io_connections": []
   },

@@ -41,7 +41,7 @@ pub mod suggest;
 pub mod turn;
 
 pub use doc::{Link, LinkKind, Mesh, Navigation, Node, Users};
-pub use file::{load, load_file, path_for, save, FOLDER};
+pub use file::{load, load_file, load_of_project, path_for, save, FOLDER};
 pub use heat::Heat;
 pub use kinds::Kinds;
 pub use missed::{missed, Missed};

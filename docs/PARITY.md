@@ -1536,6 +1536,8 @@ plays as before.
   LogicCommand may run. A save keeps its state (up to 16 MB).
 * The interpreter does not exist until an installed game asks for it.
 * Unsaved work is kept (`autosave_ui.rs`) before such a game is played.
+* A package may be played in a person's own map: `map <file> with <kit>` (`guest_map.rs`) puts what a map of the package has into it as
+  it is read, and an empty data file `maps.txt` is read with the names of the maps there are.
 
 ## What files and maps may do (Rust only)
 
