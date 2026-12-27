@@ -761,6 +761,13 @@ impl App {
             return;
         }
         let nav = &self.ui.nav;
+        // A scout that is watched: enough of it.
+        if nav.watch.on() && nav.hold.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if let Some(next) = &mut self.ui.nav.scout {
+                next.unseen = true;
+            }
+            return self.nav_watch_stop();
+        }
         let busy = nav.hold.is_some() || !nav.picked.is_empty() || nav.tool != Tool::Select || nav.join.is_some() || !nav.ends.is_empty();
         if busy && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             let nav = &mut self.ui.nav;

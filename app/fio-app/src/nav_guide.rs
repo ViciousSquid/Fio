@@ -238,7 +238,7 @@ impl App {
                 ui.add_space(3.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
                 let end = ui.painter().text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, "Or:", f.clone(), DIM).right();
-                let busy = self.ui.nav.scout.is_some();
+                let busy = self.ui.nav.scout.is_some() || self.ui.nav.watch.on();
                 let b = Button { icon: Some(crate::nav_bar::Icon::Feet), text: if busy { "Stop scout" } else { "Scout" }, high: 22.0, ..Default::default() };
                 let at = Rect::from_min_size(pos2(end + 8.0, r.min.y), vec2(b.wide(ui), 22.0));
                 let resp = b.show(ui, at, ui.scope_id().with("nav-guide-scout"));

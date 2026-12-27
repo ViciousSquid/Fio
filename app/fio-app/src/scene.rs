@@ -834,6 +834,8 @@ pub struct Scene {
     /// position, and their shadows); `lights_version` moves when one changes,
     /// so the renderer packs them only then.
     pub lights: crate::light_table::LightTable,
+    /// Lights on what the editor draws elsewhere, by slot, and how far.
+    pub carried_lights: Vec<(u32, [f64; 3])>,
     /// Those drawn on their way, by slot: the light as drawn and as it is
     /// ([`Scene::place_lights`]).
     lights_placed: BTreeMap<u32, (LightRow, crate::light_table::Light)>,
@@ -1112,6 +1114,7 @@ impl Scene {
             placed_seen: 0,
             textures: None,
             lights: Default::default(),
+            carried_lights: Vec::new(),
             lights_placed: BTreeMap::new(),
             lights_version: 0,
             caster_changes: ChangeLog::default(),
@@ -2876,14 +2879,18 @@ impl Scene {
     fn place_lights(&mut self, world: &World, session: Option<&fio_sim::session::PlaySession>) {
         let mut was = std::mem::take(&mut self.lights_placed);
         let mut changed = false;
-        for (h, d) in session.into_iter().flat_map(|s| s.motion.things()) {
-            changed |= self.draw_light(&mut was, h.slot, |row| {
+        let moved = session.into_iter().flat_map(|s| s.motion.things());
+        let moved = moved.map(|(h, d)| (h.slot, d.shift));
+        let carried = std::mem::take(&mut self.carried_lights);
+        for (slot, shift) in moved.chain(carried.iter().copied()) {
+            changed |= self.draw_light(&mut was, slot, |row| {
                 for k in 0..3 {
-                    row[k] += d.shift[k] as f32;
-                    row[8 + k] += d.shift[k] as f32;
+                    row[k] += shift[k] as f32;
+                    row[8 + k] += shift[k] as f32;
                 }
             });
         }
+        self.carried_lights = carried;
         for (h, from, part) in session.into_iter().flat_map(|s| s.colour_fades()) {
             if world.things.row(h).is_none() {
                 continue;

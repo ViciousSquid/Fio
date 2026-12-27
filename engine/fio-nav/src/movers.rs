@@ -192,7 +192,7 @@ pub struct Service {
     pub stops: Vec<P3>,
     pub names: Vec<String>,
     pub calls: Vec<Call>,
-    speed: f64,
+    pub(crate) speed: f64,
 }
 
 /// A trip that has to be asked for.

@@ -174,6 +174,9 @@ mod nav_play;
 mod nav_scout;
 mod nav_show;
 mod nav_ui;
+mod nav_watch;
+#[cfg(test)]
+mod nav_watch_tests;
 #[cfg(test)]
 mod nav_ui_tests;
 mod net_ui;
@@ -962,6 +965,7 @@ impl App {
     pub(crate) fn toggle_play(&mut self) {
         self.clear_console_pick();
         self.ui.previews.stop();
+        self.nav_watch_stop();
         self.end_look_through();
         self.ui.aim = None;
         self.sim_home();
@@ -1237,6 +1241,9 @@ impl App {
         self.preview_frame();
         self.scene.sync(&mut self.ed.world, &selection);
         self.scene.entities.set_preview(self.ui.previews.turn());
+        // (A lift with a scout on it, while its way is shown.)
+        let lifts = self.ui.nav.watch.lifts();
+        self.scene.carried_lights = lifts.map_or_else(Vec::new, |l| l.lights());
         // Play's movers, doors and brush bodies drawn where they are now.
         let runtime = self.session.as_ref().map(|s| s.drawn_runtime());
         self.scene.sync_brush_poses(
@@ -1244,11 +1251,7 @@ impl App {
             runtime
                 .as_ref()
                 .map(|r| r as &dyn fio_physics::MoverRuntime)
-                .or(self
-                    .ui
-                    .previews
-                    .brush()
-                    .map(|r| r as &dyn fio_physics::MoverRuntime)),
+                .or(self.ui.drawn_elsewhere()),
         );
         // The terrains: their chunks built in the background as the camera
         // nears them; with nothing to do, a few compares.
@@ -1365,9 +1368,10 @@ impl App {
         };
         let _stage = fio_prof::tally::within("gui screens: pose");
         self.gui_screens.pose(&self.ed.world, &self.scene.entities);
-        self.gui_screens.sync(
+        self.gui_screens.sync_with(
             &mut self.ed.world,
             self.session.as_mut(),
+            self.ui.drawn_elsewhere(),
             gui_eye,
             near,
             now,
@@ -1384,7 +1388,8 @@ impl App {
             &mut self.ed.world,
             runtime
                 .as_ref()
-                .map(|r| r as &dyn fio_physics::MoverRuntime),
+                .map(|r| r as &dyn fio_physics::MoverRuntime)
+                .or(self.ui.drawn_elsewhere()),
             &self.gui_screens.emitters,
             self.gui_screens.emitters_version,
             clock,
