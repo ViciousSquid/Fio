@@ -430,19 +430,18 @@ fn it_plays_from_the_packages_folder() {
         panic!()
     };
     assert_eq!(d.begins_in(), packages);
-    // A double click in the list, as the mouse does it.
+    // The button above the list shows the packages, and a double click in
+    // the list plays one, as the mouse does it.
     a.ui.dialog = crate::ui::Dialog::None;
-    a.ui.assets.maps_packages = true;
-    a.ui.assets.maps_changed();
+    assert!(!a.ui.assets.maps_packages, "it begins with the maps");
     let ctx = egui::Context::default();
     let rest = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(300.0, 200.0));
-    // (Its button is above the list.)
-    let pos = egui::pos2(40.0, 42.0);
-    for (n, pressed) in [None, None, Some(true), Some(false), Some(true), Some(false)]
-        .into_iter()
-        .enumerate()
-    {
+    let (switch, row) = (egui::pos2(40.0, 10.0), egui::pos2(40.0, 42.0));
+    let presses = [None, None, Some(true), Some(false)].map(|p| (switch, p));
+    let twice = [None, Some(true), Some(false), Some(true), Some(false)].map(|p| (row, p));
+    for (n, (pos, pressed)) in presses.into_iter().chain(twice).enumerate() {
         assert!(a.package.is_none(), "only by the second click");
+        assert_eq!(a.ui.assets.maps_packages, n >= presses.len());
         let button = |pressed| egui::Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -451,7 +450,8 @@ fn it_plays_from_the_packages_folder() {
         };
         let input = egui::RawInput {
             screen_rect: Some(rest),
-            time: Some(n as f64 * 0.05),
+            // (The first click is not one of the two.)
+            time: Some(n as f64 * 0.05 + if n < presses.len() { 0.0 } else { 2.0 }),
             events: std::iter::once(egui::Event::PointerMoved(pos))
                 .chain(pressed.map(button))
                 .collect(),

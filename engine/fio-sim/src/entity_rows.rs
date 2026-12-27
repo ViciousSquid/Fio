@@ -35,6 +35,9 @@ pub const ENT_PORTAL: u16 = 1 << 11;
 pub const ENT_PATH_NODE: u16 = 1 << 12;
 pub const ENT_EFFECT: u16 = 1 << 13;
 pub const ENT_PROBE: u16 = 1 << 14;
+/// A monster that is drawn bright, whatever light it stands in
+/// (`lit_by_world` off; Rust only).
+pub const ENT_BRIGHT: u16 = 1 << 15;
 
 /// The bits the render classification reads (`_CLASSIFY_BITS`).
 pub const CLASSIFY_BITS: u16 = ENT_SKIP
@@ -363,6 +366,9 @@ pub fn class_bits(class: &ClassFacts, props: &Map) -> u16 {
     if class.is(isa::MONSTER | isa::LEVEL_CHANGER) {
         bits |= ENT_ENTITY_SPRITE;
     }
+    if class.is(isa::MONSTER) && !lit_flag(props.get("lit_by_world")) {
+        bits |= ENT_BRIGHT;
+    }
     if class.is(isa::PROP) {
         bits |= ENT_PROP;
     }
@@ -683,7 +689,7 @@ pub fn icon_of(props: &Map) -> Option<usize> {
     (WEAPON_ICONS[index].1 == sprite).then_some(index)
 }
 
-/// `_flag(properties.get('collect_lit'), True)`.
+/// `_flag(properties.get('collect_lit'), True)`; a monster's `lit_by_world`.
 fn lit_flag(v: Option<&Value>) -> bool {
     match v {
         None => true,
@@ -1221,6 +1227,20 @@ mod tests {
         );
         assert_eq!(split_asset_path("x.png"), ("x.png".into(), String::new()));
         assert_eq!(split_path("/x.png"), ("x.png", "/"));
+    }
+
+    /// Rust only: a monster is lit by the world unless it says otherwise, and
+    /// nothing else asks for that.
+    #[test]
+    fn a_monster_may_be_bright() {
+        let bright = |name: &str, is: u16, v: Option<Value>| {
+            let own: Vec<_> = v.into_iter().map(|v| ("lit_by_world", v)).collect();
+            class_bits(&class(name, is), &obj(&own)) & ENT_BRIGHT != 0
+        };
+        assert!(!bright("Monster", isa::MONSTER, None));
+        assert!(!bright("Monster", isa::MONSTER, Some(Value::Bool(true))));
+        assert!(bright("Monster", isa::MONSTER, Some(Value::Bool(false))));
+        assert!(!bright("Prop", isa::PROP, Some(Value::Bool(false))));
     }
 
     /// Rust only: `helmet` and `tint` add to a human's recipe, and change

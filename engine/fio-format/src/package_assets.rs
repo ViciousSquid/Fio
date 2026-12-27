@@ -377,4 +377,17 @@ mod tests {
         assert_eq!(of(r#"{"link":"cable","cable_look":"bunting","cable_bunting":"vintage"}"#), ["bunting_vintage.png"]);
         assert!(of(r#"{"link":"path","cable_look":"bunting"}"#).is_empty() && of(r#"{"link":"cable"}"#).is_empty());
     }
+
+    /// A pickup that comes back counts down until then, unless told not to.
+    #[test]
+    fn a_countdowns_numbers_are_named() {
+        let of = |more: &str| {
+            let t = format!(r#"{{"collect_enabled":true{more}}}"#);
+            map_assets(&fio_json::parse(&t).unwrap(), &|_| String::new()).len()
+        };
+        assert_eq!(of(r#","collect_respawns":true"#), 10);
+        assert_eq!(of(r#","collect_respawns":true,"respawn_timer":true"#), 10);
+        assert_eq!(of(r#","collect_respawns":true,"respawn_timer":false"#), 0);
+        assert_eq!(of(""), 0, "it does not come back");
+    }
 }

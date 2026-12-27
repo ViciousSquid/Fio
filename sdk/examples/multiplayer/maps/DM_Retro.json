@@ -111021,12 +111021,12 @@
    "name": "Elevator step in 1",
    "pos": [
     -16.0,
-    44.0,
+    64.0,
     -74.0
    ],
    "size": [
     348.0,
-    72.0,
+    112.0,
     136.0
    ],
    "geometry": {
@@ -111066,7 +111066,7 @@
        -1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111153,7 +111153,7 @@
        1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111212,7 +111212,8 @@
    "trigger_activation": "touch",
    "trigger_action": "target",
    "trigger_filters": [
-    "player"
+    "player",
+    "monsters"
    ],
    "trigger_poll_interval": 0.25,
    "io_connections": [
@@ -111232,12 +111233,12 @@
    "name": "Elevator step up to 1",
    "pos": [
     -16.0,
-    44.0,
+    64.0,
     -210.0
    ],
    "size": [
     192.0,
-    72.0,
+    112.0,
     44.0
    ],
    "geometry": {
@@ -111277,7 +111278,7 @@
        -1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111364,7 +111365,7 @@
        1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111423,7 +111424,8 @@
    "trigger_activation": "touch",
    "trigger_action": "target",
    "trigger_filters": [
-    "player"
+    "player",
+    "monsters"
    ],
    "trigger_poll_interval": 0.25,
    "io_connections": [
@@ -111443,12 +111445,12 @@
    "name": "Elevator step in 2",
    "pos": [
     -16.0,
-    364.0,
+    384.0,
     -74.0
    ],
    "size": [
     348.0,
-    72.0,
+    112.0,
     136.0
    ],
    "geometry": {
@@ -111488,7 +111490,7 @@
        -1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111575,7 +111577,7 @@
        1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111634,7 +111636,8 @@
    "trigger_activation": "touch",
    "trigger_action": "target",
    "trigger_filters": [
-    "player"
+    "player",
+    "monsters"
    ],
    "trigger_poll_interval": 0.25,
    "io_connections": [
@@ -111654,12 +111657,12 @@
    "name": "Elevator step up to 2",
    "pos": [
     -16.0,
-    364.0,
+    384.0,
     -210.0
    ],
    "size": [
     192.0,
-    72.0,
+    112.0,
     44.0
    ],
    "geometry": {
@@ -111699,7 +111702,7 @@
        -1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111786,7 +111789,7 @@
        1.0,
        0.0
       ],
-      "d": 36.0,
+      "d": 56.0,
       "texture": "tools/trigger.jpg",
       "uv_u": [
        1.0,
@@ -111845,7 +111848,8 @@
    "trigger_activation": "touch",
    "trigger_action": "target",
    "trigger_filters": [
-    "player"
+    "player",
+    "monsters"
    ],
    "trigger_poll_interval": 0.25,
    "io_connections": [
@@ -155772,12 +155776,12 @@
    "id": "f4662131-7e08-54e0-9b74-ba4b24281909",
    "name": "Desk 1 clip",
    "pos": [
-    -309.0,
+    -322.5,
     43.5,
     910.0
    ],
    "size": [
-    160.0,
+    187.0,
     87.0,
     52.0
    ],
@@ -155847,7 +155851,7 @@
        0.0,
        0.0
       ],
-      "d": 80.0,
+      "d": 93.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -155876,7 +155880,7 @@
        0.0,
        0.0
       ],
-      "d": 80.0,
+      "d": 93.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -156156,12 +156160,12 @@
    "id": "7b420e0d-274b-59c7-9387-4726bb40db28",
    "name": "Desk 2 clip",
    "pos": [
-    291.0,
+    304.5,
     43.5,
     614.0
    ],
    "size": [
-    132.0,
+    159.0,
     87.0,
     52.0
    ],
@@ -156231,7 +156235,7 @@
        0.0,
        0.0
       ],
-      "d": 66.0,
+      "d": 79.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -156260,7 +156264,7 @@
        0.0,
        0.0
       ],
-      "d": 66.0,
+      "d": 79.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -156732,12 +156736,12 @@
    "id": "5f393a9a-e290-5b28-8d03-2ce250f96078",
    "name": "Desk 4 clip",
    "pos": [
-    -475.0,
+    -488.5,
     43.5,
     306.0
    ],
    "size": [
-    100.0,
+    127.0,
     87.0,
     52.0
    ],
@@ -156807,7 +156811,7 @@
        0.0,
        0.0
       ],
-      "d": 50.0,
+      "d": 63.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -156836,7 +156840,7 @@
        0.0,
        0.0
       ],
-      "d": 50.0,
+      "d": 63.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -157116,12 +157120,12 @@
    "id": "bf824e09-71f6-5e60-85d3-1f78d8f342d4",
    "name": "Desk 5 clip",
    "pos": [
-    819.0,
+    805.5,
     43.5,
     854.0
    ],
    "size": [
-    112.0,
+    139.0,
     87.0,
     52.0
    ],
@@ -157191,7 +157195,7 @@
        0.0,
        0.0
       ],
-      "d": 56.0,
+      "d": 69.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -157220,7 +157224,7 @@
        0.0,
        0.0
       ],
-      "d": 56.0,
+      "d": 69.5,
       "texture": "tools/clip.jpg",
       "uv_u": [
        -0.0,
@@ -173701,7 +173705,7 @@
     "carry_enabled": false,
     "collect_type": "event",
     "collect_respawn_time": 60,
-    "sprite_path": "assets/sprites/multiplayer/haste.png",
+    "sprite_path": "assets/sprites/multiplayer/haste.webp",
     "coin": [
      245,
      232,
@@ -173749,7 +173753,7 @@
     "collect_key_name": "blue_key",
     "collect_item": "gun1",
     "collect_custom_sprite": "",
-    "collect_lit": true,
+    "collect_lit": false,
     "mass": 20.0,
     "friction": 0.55,
     "linear_damping": 0.08,
@@ -173762,8 +173766,8 @@
    "type": "prop_physics",
    "pos": [
     0.0,
-    50.0,
-    800.0
+    370.0,
+    -260.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -173919,9 +173923,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    1096.0,
-    370.0,
-    -160.0
+    -920.0,
+    50.0,
+    160.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -173998,9 +174002,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    -920.0,
+    848.0,
     50.0,
-    160.0
+    648.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -174156,9 +174160,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    848.0,
+    -128.0,
     50.0,
-    648.0
+    860.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -174314,93 +174318,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    552.0,
-    370.0,
-    -800.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Health 2",
-    "id": "7c07514b-be33-503c-b84a-18a1783f594d",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "health",
-    "collect_value": 50,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/health.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
     408.0,
     50.0,
     -60.0
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Health 3",
-    "id": "52824f6b-c289-50ea-9b38-8166cb7087cf",
+    "name": "Health 2",
+    "id": "7c07514b-be33-503c-b84a-18a1783f594d",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -174478,6 +174403,85 @@
    ],
    "properties": {
     "type": "prop_physics",
+    "name": "Health 3",
+    "id": "52824f6b-c289-50ea-9b38-8166cb7087cf",
+    "io_enabled": true,
+    "collect_enabled": true,
+    "collect_activation": "walk_over",
+    "collect_respawns": true,
+    "model_path": "",
+    "render_mode": "billboard",
+    "sprite_size": [
+     40.0,
+     40.0
+    ],
+    "physics_enabled": true,
+    "no_collision": true,
+    "gravity": false,
+    "carry_enabled": false,
+    "collect_type": "health",
+    "collect_value": 50,
+    "collect_respawn_time": 20,
+    "sprite_path": "assets/sprites/health.png",
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "disabled": false,
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "rotation": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_reach": 110.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_collected": false,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 20.0,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": false
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -470.0,
+    50.0,
+    790.0
+   ],
+   "properties": {
+    "type": "prop_physics",
     "name": "Health 4",
     "id": "708cb987-5033-5776-a9ba-7abbabda334a",
     "io_enabled": true,
@@ -174551,9 +174555,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    -560.0,
-    50.0,
-    868.0
+    552.0,
+    370.0,
+    -810.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -174788,93 +174792,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    -320.0,
-    50.0,
-    -560.0
-   ],
-   "properties": {
-    "type": "prop_physics",
-    "name": "Ammo 2",
-    "id": "066af709-c538-5bb8-b730-4bc1a0a34e7a",
-    "io_enabled": true,
-    "collect_enabled": true,
-    "collect_activation": "walk_over",
-    "collect_respawns": true,
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     40.0,
-     40.0
-    ],
-    "physics_enabled": true,
-    "no_collision": true,
-    "gravity": false,
-    "carry_enabled": false,
-    "collect_type": "ammo",
-    "collect_value": 8,
-    "collect_respawn_time": 20,
-    "sprite_path": "assets/sprites/ammo.png",
-    "collision_shape": "simple",
-    "collision_size": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "disabled": false,
-    "rotate_enabled": false,
-    "rotate_mode": "continuous",
-    "rotate_axis": "auto",
-    "rotate_speed": 90.0,
-    "rotate_angle": 90.0,
-    "rotate_ease": 0.6,
-    "rotate_autostart": false,
-    "rotation": [
-     0,
-     0,
-     0
-    ],
-    "scale": [
-     1,
-     1,
-     1
-    ],
-    "carry_reach": 110.0,
-    "carry_distance": 55.0,
-    "carry_offset": [
-     0.0,
-     -6.0,
-     0.0
-    ],
-    "drop_velocity": 0.0,
-    "drop_angular_velocity": [
-     0.0,
-     0.0,
-     0.0
-    ],
-    "collect_collected": false,
-    "collect_key_name": "blue_key",
-    "collect_item": "gun1",
-    "collect_custom_sprite": "",
-    "collect_lit": true,
-    "mass": 20.0,
-    "friction": 0.55,
-    "linear_damping": 0.08,
-    "angular_damping": 0.12,
-    "topples": false
-   },
-   "io_connections": []
-  },
-  {
-   "type": "prop_physics",
-   "pos": [
     496.0,
     370.0,
     568.0
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Ammo 3",
-    "id": "a150f2b6-39dc-5d62-bc82-1422d0436b10",
+    "name": "Ammo 2",
+    "id": "066af709-c538-5bb8-b730-4bc1a0a34e7a",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -174952,8 +174877,8 @@
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Ammo 4",
-    "id": "1ab4dd0d-f0e4-5d8c-9856-e25ee2b131b1",
+    "name": "Ammo 3",
+    "id": "a150f2b6-39dc-5d62-bc82-1422d0436b10",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -175025,14 +174950,14 @@
   {
    "type": "prop_physics",
    "pos": [
-    640.0,
+    1096.0,
     370.0,
-    -1060.0
+    -160.0
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Ammo 5",
-    "id": "fdf978ff-2400-52c1-a0c1-cb0d4e758391",
+    "name": "Ammo 4",
+    "id": "1ab4dd0d-f0e4-5d8c-9856-e25ee2b131b1",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -175110,8 +175035,8 @@
    ],
    "properties": {
     "type": "prop_physics",
-    "name": "Ammo 6",
-    "id": "3bf4d1cc-c97f-5654-9484-b58a1b600ee0",
+    "name": "Ammo 5",
+    "id": "fdf978ff-2400-52c1-a0c1-cb0d4e758391",
     "io_enabled": true,
     "collect_enabled": true,
     "collect_activation": "walk_over",
@@ -175183,9 +175108,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    -540.0,
-    370.0,
-    -480.0
+    -240.0,
+    50.0,
+    -420.0
    ],
    "properties": {
     "type": "prop_physics",
@@ -175262,9 +175187,9 @@
   {
    "type": "prop_physics",
    "pos": [
-    300.0,
-    370.0,
-    60.0
+    80.0,
+    50.0,
+    -560.0
    ],
    "properties": {
     "type": "prop_physics",

@@ -11,6 +11,7 @@ A **Player Start** (`type: "playerstart"`) is where the player spawns when Play 
 | `name` | string | generated | Identifier. A [WorldChanger](https://github.com/ViciousSquid/Fio/wiki/LevelChanger)'s `destination_spawn` refers to it. |
 | `angle` | float (degrees) | `0.0` | Direction the player faces on spawning. |
 | `primary` | bool | `false` | The start Play begins at. Exactly one start per world is primary. |
+| `team` | string | absent | *New in 4.0.* **Team**: whose start it is in a game with sides, `red` or `blue` (see [below](#teams)). Absent: anybody's. |
 | `creation_index` | int | assigned | Order the start was created in its world; used to break ties. |
 | `io_enabled` | bool | `true` | Whether its outputs fire. |
 | `sky_image` | string | absent | On the primary start only: the world's background panorama, shown in the editor and Play. **Sky image** offers None, Clouds (`assets/backgrounds/cloudy-sky-panorama.webp`), Space (`assets/backgrounds/void-panorama-q80.webp`), or **Browse...** for any 360-degree image already in `assets/backgrounds/`. |
@@ -30,6 +31,10 @@ The rules are the same in the editor and in Play:
 - With a name (a world change that gives `destination_spawn`): the start of that name. If none has that name the change fails; another start is never substituted.
 - Without a name: the primary start. If no start is marked primary (an older map), the earliest-created one.
 - After every edit, every start has a unique `creation_index`, and exactly one is primary -- the earliest-created claimant, or the earliest-created start when none claims it (the primary was deleted).
+
+## Teams
+
+*New in 4.0.* In a game with two sides, such as Team Deathmatch or Capture the Flag in Multiplayer, **Team** says who begins here: **Red**, **Blue** or anybody. Its stand in the editor has a red, a blue or a black figure on it, so you see at a glance which is whose. Example: in a map for Capture the Flag, give the four starts round the red flag to Red and those round the blue one to Blue. A side without a start of its own uses those that are anybody's, and in a match without sides everybody uses them all.
 
 ## Sky and HD Sky
 

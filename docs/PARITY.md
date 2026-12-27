@@ -1297,9 +1297,14 @@ follows its entity by UUID through Stop.
   its eye. Python's `flying/variant1` is gone: a map that has it opens as the
   plain flyer in blue. **Rust only** as well: a walking player or monster can
   have a flyer's trail (`trail`), a picture above its head (`above`) and shoot
-  faster (`fire_scale`; `firing`), and a pickup can be of the type `event`,
+  faster (`fire_scale`; `firing`). Monsters and players are lit where they
+  stand, each pixel by itself, unless a monster's `lit_by_world` is false
+  (owner; 3.6 draws them bright). What dies sinks into its remains, and an
+  Angel goes in on itself and leaves none (`Sinking`, `Imploding`: looks
+  only, the body is there at once). A pickup can be of the type `event`,
   which gives nothing, turn as a coin (`coin`, its edge's colour) and count
-  down with pictures until it is back (`respawn_counts`, their folder). A Prop
+  down until it is back: every pickup that comes back does, unless its
+  `respawn_timer` is false (owner; 3.6 shows nothing). A Prop
   that blew up can come back (`explosive_respawn`, seconds; the input
   `Respawn`), and a saved game keeps how long it has to wait. A thing that is
   hidden in Play is not drawn, whatever it is: Python hid models only.
@@ -1498,6 +1503,8 @@ plays as before.
 * **Straying** (`fio-ai/src/nav/stray.rs`; a monster's `strays`, 0 to 100, 0 by default): now and then it goes a stretch of its own over
   floor it can walk, and then looks for its way again. Drawn with `fio-dice` from its UUID and the tick: the same with any number of threads.
   A monster without it goes bit for bit as before.
+* A lift is waited for where the way on to it is free on that floor (`Scene::boards`), so not behind its shaft's wall. Who is put
+  elsewhere while waiting for one or riding it (a bot that died) looks anew from there (`PUT_ELSEWHERE` in `fio-ai/src/nav.rs`).
 * The Scene Hierarchy's section **NavMesh** has every mesh of the open map (`Item::Mesh`); a double click opens the Navigation tab with it.
 * Two kinds of mesh, walkers and flyers (`fio-nav/src/kinds.rs`); a map gets those it has monsters for or that were asked for. "Humans" in
   a file is read as walkers; "small creatures" with nodes still works and is not offered.

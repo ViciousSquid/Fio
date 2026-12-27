@@ -765,6 +765,33 @@ impl Scene {
         })
     }
 
+    /// Whether somebody of `mesh` gets straight from `foot` on to the mover
+    /// while it is at that stop. Its doors are open then, and what is part of
+    /// it now goes with it; the wall of a shaft stays where it is.
+    pub fn boards(&self, mesh: &Mesh, mover: &Solid, stop: P3, foot: Foot) -> bool {
+        const THIN: f64 = 8.0;
+        if foot.up != 0 {
+            return true;
+        }
+        let half = [0, 1, 2].map(|k| (mover.hi[k] - mover.lo[k]) * 0.5);
+        let here = (0..3).all(|k| (mover.lo[k] + half[k] - stop[k]).abs() < 1.0);
+        let to = |k: usize| {
+            let room = (half[k] - mesh.wide * 0.5).max(0.0);
+            foot.at[k].clamp(stop[k] - room, stop[k] + room)
+        };
+        let (by, deck) = ([to(0) - foot.at[0], to(2) - foot.at[2]], stop[1] + half[1]);
+        let steps = (by[0].hypot(by[1]) / THIN).ceil().max(1.0);
+        let part = |s: &Solid| [0, 2].iter().all(|&k| s.lo[k] >= mover.lo[k] - THIN && s.hi[k] <= mover.hi[k] + THIN);
+        (0..=steps as usize).all(|n| {
+            let t = n as f64 / steps;
+            let (x, z) = (foot.at[0] + by[0] * t, foot.at[2] + by[1] * t);
+            let lo = [x - THIN, deck + mesh.step_up, z - THIN];
+            let hi = [x + THIN, deck + mesh.tall, z + THIN];
+            let mut all = self.near(lo, hi).filter(|s| !s.is_door && !s.is_mover && (here || !part(s)));
+            !all.any(|s| s.block().meets(lo, hi))
+        })
+    }
+
     /// Whether somebody at `foot` can have the mover come to that stop: there
     /// is something to press that they get to.
     pub fn calls(&self, mesh: &Mesh, mover: &Solid, stop: P3, foot: Foot) -> bool {

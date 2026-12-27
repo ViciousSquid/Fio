@@ -2357,8 +2357,8 @@ impl Game for Multiplayer {
                 let which = self.supplies.iter().position(|s| s.who == source);
                 if let (Some(which), Some(by)) = (which, self.place_of(activator)) {
                     self.taken(fio, which, by);
+                    self.supplies[which].due = self.ticks + self.supplies[which].wait;
                     if self.supplies[which].kind == Kind::Haste {
-                        self.supplies[which].due = self.ticks + self.supplies[which].wait;
                         self.hasten(fio, by);
                     }
                 }

@@ -2096,6 +2096,13 @@ pub const MONSTER: &[Field] = &[
             tip: "The picture this monster's projectiles are drawn with",
         }],
     },
+    Field::Check {
+        key: "lit_by_world",
+        label: "Lit by world",
+        default: true,
+        invert: false,
+        tip: "On: it is as bright as the place it stands in. For example, it\ngrows dark in a shadow and red beside a red lamp.\nOff: always bright, as if it glowed.",
+    },
     Field::CustomiseSprites,
 ];
 

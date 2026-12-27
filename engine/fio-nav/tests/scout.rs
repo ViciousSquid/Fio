@@ -104,6 +104,10 @@ const START_FEET: P3 = [-500.0, 0.0, -500.0];
 /// buttons set where it goes and trigger a relay; that closes the door and
 /// has another relay, off until then, send the lift.
 fn tower(calls: bool, sends: bool) -> World {
+    tower_and(calls, sends, &[])
+}
+
+fn tower_and(calls: bool, sends: bool, more: &[String]) -> World {
     let floor = |i: usize| 256.0 * i as f64;
     let wire = |output: &str, target: &str, input: &str, with: &str| format!(r#"{{"output":"{output}","target":"{target}","input":"{input}","parameter":"{with}"}}"#);
     let screen = |face: &str, names: &[&str]| {
@@ -133,6 +137,7 @@ fn tower(calls: bool, sends: bool) -> World {
         brushes.push(brush("Tablet", [296.0, 40.0, -20.0], [300.0, 80.0, 20.0], &(r#","brush_group":"Car""#.to_string() + &screen("west", &["F0", "F1", "F2"]) + &io(&sent))));
     }
     brushes.push(brush("Door", [96.0, 0.0, -100.0], [100.0, 120.0, 100.0], r#","is_door":true,"door_locked":true"#));
+    brushes.extend_from_slice(more);
     yard([-300.0, 40.0, 0.0], &brushes, &things)
 }
 
@@ -158,6 +163,24 @@ fn up_a_lift_that_has_to_be_called() {
             assert!(!scene.in_door(f.at, m.wide, m.tall), "{f:?}");
             let stop = lift.stops.iter().position(|s| (s[1] + 8.0 - f.at[1]).abs() < 20.0).unwrap();
             assert!(lift.bring(stop).any(|c| !c.press.rides && scene.stand(m, &c.press, f.at).is_some()), "{f:?}");
+        }
+    }
+}
+
+/// The lift in a shaft with its button round the corner: they wait for it at
+/// its door, not behind the wall.
+#[test]
+fn a_lift_is_waited_for_at_its_door() {
+    let wall = |n: &str, z0: f64, z1: f64| brush(n, [90.0, 0.0, z0], [320.0, 900.0, z1], "");
+    let shaft = [wall("South", 102.0, 112.0), wall("North", -112.0, -102.0), brush("East", [302.0, 0.0, -100.0], [312.0, 900.0, 100.0], "")];
+    let (nav, _, _) = people(&tower_and(true, true, &shaft));
+    let m = &nav.meshes[0];
+    let mut rides = m.links.iter().filter(|l| l.kind == LinkKind::Mover).peekable();
+    assert!(rides.peek().is_some());
+    for l in rides {
+        let (a, b) = m.feet(l).unwrap();
+        for f in [a, b] {
+            assert!(f.at[0] < 96.0 && f.at[2].abs() < 100.0, "{f:?}");
         }
     }
 }

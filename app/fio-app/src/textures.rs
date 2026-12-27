@@ -372,8 +372,8 @@ impl Textures {
 
     /// A model row's own `texture` (`_manual_model_texture_id`): one that is
     /// in no folder of the assets but is a project path
-    /// (`plugins/mine/assets/cover.png`) is that file; any other
-    /// is a face's texture of that name.
+    /// (`assets/sprites/red_flag.png`) is that file; any other is a face's
+    /// texture of that name.
     pub fn resolve_manual(&mut self, name: &str) -> u32 {
         let name = name.trim().trim_matches('"');
         let in_assets = ["textures", "models"]
@@ -381,8 +381,7 @@ impl Textures {
             .filter_map(|folder| crate::model_obj::join_confined(&["assets", folder, name]))
             .any(|p| self.has(&p));
         if !in_assets {
-            let path = crate::model_obj::project_path(name)
-                .filter(|p| !p.starts_with("assets") && self.has(p));
+            let path = crate::model_obj::project_path(name).filter(|p| self.has(p));
             if let Some((id, p)) = path.and_then(|p| Some((self.resolve_path(&p)?, p))) {
                 self.note_model(id, &p, None);
                 return id;
@@ -1196,6 +1195,28 @@ mod tests {
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
         .unwrap();
         png
+    }
+
+    /// A model's own picture may lie anywhere in the project, not only with
+    /// the textures (the flags on their stands, whom a Player Start is for).
+    #[test]
+    fn a_models_own_picture_is_found_by_its_path() {
+        let root = std::env::temp_dir().join(format!("fio-own-picture-{}", std::process::id()));
+        for (folder, seed) in [("sprites", 1), ("models", 2), ("textures", 3)] {
+            let dir = root.join("assets").join(folder);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{folder}.png")), png(8, seed)).unwrap();
+        }
+        let mut t = Textures::new(&root);
+        let paths = ["assets/sprites/sprites.png", "assets/models/models.png"];
+        for name in paths
+            .into_iter()
+            .chain(["textures.png", "assets/textures/textures.png"])
+        {
+            assert_ne!(t.resolve_manual(name), MISSING, "{name}");
+        }
+        assert_eq!(t.resolve_manual("assets/sprites/none.png"), MISSING);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A map of many large pictures does not take all the memory: those past
