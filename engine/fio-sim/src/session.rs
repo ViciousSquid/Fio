@@ -398,6 +398,8 @@ pub struct PlaySession {
     /// The cinematic camera (`logic.cutscene_runtime`): while one plays,
     /// the tick returns before the player and gameplay.
     pub cutscene: crate::cutscene::CutsceneRuntime,
+    /// The still LogicCamera's field of view, as last placed.
+    pub(crate) still_fov: Option<f64>,
     /// The physics world and its things (`session_runtime.physics_world`).
     pub props: crate::props::PropPhysics,
     /// Where bodies and monsters meet after each Soma step
@@ -752,6 +754,7 @@ impl PlaySession {
             pickups,
             gunfire: Default::default(),
             cutscene: Default::default(),
+            still_fov: None,
             props: Default::default(),
             meet: Default::default(),
             crossed_bodies: Vec::new(),
@@ -1882,7 +1885,36 @@ impl PlaySession {
         self.players.iter_mut().for_each(|p| p.keep_in_world());
     }
 
+    /// A still LogicCamera's view goes on; whether the world waits for it
+    /// (before play starts): then nothing happens in this tick, and what is
+    /// pressed is not the player's.
+    fn waits_for_a_view(&mut self, world: &World) -> bool {
+        use crate::input::Action;
+        let me = self.players.input.pending().actions;
+        let key = (Action::ALL.iter()).any(|&a| a != Action::Sprint && me.has(a));
+        let alone = self.players.len() == 1;
+        let over = self.gameplay.state.level_complete_ui.is_some();
+        let rng = &self.monsters.combat.rng;
+        // (A copy is asked: what is thrown in play stays the same.)
+        let number = || rng.clone().getrandbits(32);
+        let views = &mut self.cutscene.views;
+        let waits = views.tick(world, TICK_DT, alone, key, over, number);
+        views.at = views.seen(world).map(|(eye, _)| eye.pos);
+        if !waits {
+            return false;
+        }
+        for p in self.players.iter_mut() {
+            p.input.consume_tick();
+        }
+        self.ticks += 1;
+        self.clock += TICK_DT;
+        true
+    }
+
     fn play_tick(&mut self, world: &mut World) {
+        if self.waits_for_a_view(world) {
+            return;
+        }
         // The tick's `time.perf_counter()` (the clock this tick ends on).
         let now = self.clock + TICK_DT;
         self.motion.flew = false;
@@ -2029,6 +2061,11 @@ impl PlaySession {
                 // (A GUI on the screen that has their pointer goes on: a
                 // game's own death screen, `DeathScreen::of`.)
                 let own = self.death_screen(world).is_none();
+                // Whoever dies while reading a screen lets go of it, or they
+                // would come back still held at it.
+                if self.players.gui.zoom.is_some() {
+                    self.gui.drop_zoom(&mut gui_cx!(self, world));
+                }
                 let me = self.players.me();
                 let did = me.input.consume_tick();
                 me.last = Default::default();
@@ -2300,8 +2337,8 @@ impl PlaySession {
             self.gunfire
                 .bleed_blasted(&mut combat_cx!(self, world, now));
         }
-        if !self.monsters.combat.bitten.is_empty() || !self.gunfire.spurts.is_empty() {
-            self.gunfire.bleed_bitten(&mut combat_cx!(self, world, now));
+        if !self.monsters.combat.hurt.is_empty() || !self.gunfire.spurts.is_empty() {
+            self.gunfire.bleed_hurt(&mut combat_cx!(self, world, now));
         }
         tally::stage("effects");
         // The frame's projection: Effects that came this tick get their rows

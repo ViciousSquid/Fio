@@ -424,9 +424,9 @@ pub struct EntityTable {
     /// The monsters that leave a trail, or have a picture above them
     /// (`fio_ai::props`), by row.
     worn: BTreeMap<u32, (bool, String)>,
-    /// The pickups that show how long they are away (`respawn_counts`): the
-    /// folder their numbers are in, by row.
-    counts: BTreeMap<u32, String>,
+    /// The pickups that do not show how long they are away (`respawn_timer`
+    /// off), by row.
+    uncounted: BTreeMap<u32, ()>,
     /// The rows written, for readers that patch what they built rather than
     /// rebuild it: see [`EntityTable::changes_since`]. Its version moves with
     /// every change to a row or to which are visible.
@@ -650,9 +650,9 @@ impl EntityTable {
         let all = self.worn.iter();
         all.map(|(&row, (trail, above))| (row as usize, *trail, &**above))
     }
-    /// Where the numbers are that `row` shows for as long as it is away.
-    pub fn counts(&self, row: usize) -> Option<&str> {
-        self.counts.get(&(row as u32)).map(|f| &**f)
+    /// Whether the pickup in `row` shows how long it is still away.
+    pub fn counts(&self, row: usize) -> bool {
+        !self.uncounted.contains_key(&(row as u32))
     }
     /// What the pickup in `slot` is drawn with (None: not one).
     #[inline]
@@ -715,10 +715,10 @@ impl EntityTable {
             _ => self.alerts.insert(row as u32, alert),
         };
         if self.class_bits[row] & ENT_PROP != 0 {
-            match props.get("respawn_counts").and_then(Value::as_str) {
-                Some(folder) => drop(self.counts.insert(row as u32, folder.into())),
-                None if self.counts.is_empty() => {}
-                None => drop(self.counts.remove(&(row as u32))),
+            match fio_entities::prop::shows_respawn_timer(props) {
+                false => drop(self.uncounted.insert(row as u32, ())),
+                true if self.uncounted.is_empty() => {}
+                true => drop(self.uncounted.remove(&(row as u32))),
             }
         }
         let trail = props.get(fio_ai::props::TRAIL).is_some_and(Value::truthy);
@@ -979,9 +979,9 @@ impl EntityTable {
         let worn = std::mem::take(&mut self.worn);
         let renumbered = |(row, w)| Some((self.renumbered(row)?, w));
         self.worn = worn.into_iter().filter_map(renumbered).collect();
-        let counts = std::mem::take(&mut self.counts);
+        let counts = std::mem::take(&mut self.uncounted);
         let renumbered = |(row, c)| Some((self.renumbered(row)?, c));
-        self.counts = counts.into_iter().filter_map(renumbered).collect();
+        self.uncounted = counts.into_iter().filter_map(renumbered).collect();
         carry(&mut self.state, &from, RowState::default());
         carry(&mut self.sources, &from, NO_SOURCE);
         self.place.clear();
@@ -1043,7 +1043,7 @@ impl EntityTable {
         };
         self.alerts.remove(&(row as u32));
         self.worn.remove(&(row as u32));
-        self.counts.remove(&(row as u32));
+        self.uncounted.remove(&(row as u32));
         self.state[row] = RowState {
             gone: true,
             ..RowState::default()

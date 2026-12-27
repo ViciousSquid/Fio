@@ -850,7 +850,7 @@ impl ScenePass for Effects {
         if self.hazes.count > 0 || (self.explosions.count > 0 && self.explosion_haze) {
             r.before(Stage::Haze, Read::COLOUR);
         }
-        if self.trails.count > 0 {
+        if self.trails.count > 0 || self.drops.count > 0 {
             r.before(Stage::Translucent, Read::COLOUR);
         }
     }
@@ -1680,7 +1680,7 @@ struct DropO { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32>, @l
     let along = select(u.up.xyz, flat / max(fast, 1e-3), fast > 1.0);
     let side = normalize(cross(along, to_eye));
     var o: DropO;
-    o.pos = clip_of(p.xyz + side * (at.x * p.w * (0.65 + 0.7 * at.y)) + along * (at.y * (p.w + fast * 0.035)));
+    o.pos = clip_of(p.xyz + side * (at.x * p.w * 0.62 * (0.7 + 0.6 * at.y)) + along * (at.y * (p.w * 0.8 + fast * 0.03)));
     o.at = at * 2.0;
     o.lit = fract(p.w * 7.31);
     return o;
@@ -1688,14 +1688,61 @@ struct DropO { @builtin(position) pos: vec4<f32>, @location(0) at: vec2<f32>, @l
 fn drop_colour(i: DropO) -> vec4<f32> {
     let r = dot(i.at, i.at);
     if (r > 1.0) { discard; }
-    // Wet: a lighter core.
-    let c = mix(vec3<f32>(0.20, 0.0, 0.005), vec3<f32>(0.52, 0.02, 0.02), (1.0 - r) * (0.4 + 0.6 * i.lit));
-    return vec4<f32>(c, smoothstep(1.0, 0.6, r));
+    // Dark where one looks through most of it, redder at its thin edge, and
+    // as bright as what is behind it; a wet glint on the side of the light.
+    let lit = clamp(dot(textureLoad(frame_colour, vec2<i32>(i.pos.xy), 0).rgb, vec3<f32>(0.3, 0.55, 0.15)) * 1.5, 0.05, 1.0);
+    let c = mix(vec3<f32>(0.46, 0.035, 0.03), vec3<f32>(0.20, 0.008, 0.01), (1.0 - r) * (0.55 + 0.45 * i.lit));
+    let g = i.at - vec2<f32>(-0.3, 0.35);
+    let glint = smoothstep(0.10, 0.0, dot(g, g)) * 0.45;
+    return vec4<f32>((c + glint * vec3<f32>(1.0, 0.9, 0.86)) * lit, smoothstep(1.0, 0.45, r) * 0.94);
 }
 @fragment fn drop_fs(i: DropO) -> @location(0) vec4<f32> { return drop_colour(i); }
 @fragment fn drop_fs_hd(i: DropO) -> @location(0) vec4<f32> {
     let c = drop_colour(i);
     return vec4<f32>(pow(c.rgb, vec3<f32>(2.2)) * 0.8, c.a);
+}
+// ---- Blood as a film of liquid. A mark's picture says where it lies and what
+// colour it is; how thick it lies there, and what is finer than a picture,
+// is made here.
+fn blood_hash(p: vec2<f32>) -> f32 {
+    var q = fract(p * vec2<f32>(0.1031, 0.1030));
+    q += dot(q, q.yx + 33.33);
+    return fract((q.x + q.y) * q.x * 7.13);
+}
+fn blood_noise(p: vec2<f32>) -> f32 {
+    let c = floor(p);
+    let f = p - c;
+    let w = f * f * (3.0 - 2.0 * f);
+    return mix(mix(blood_hash(c), blood_hash(c + vec2<f32>(1.0, 0.0)), w.x),
+               mix(blood_hash(c + vec2<f32>(0.0, 1.0)), blood_hash(c + vec2<f32>(1.0, 1.0)), w.x), w.y);
+}
+// Where to look on the picture for the point `m` (in world units on the
+// surface): its outline runs into what is rough there.
+fn blood_astray(m: vec2<f32>, seed: f32) -> vec2<f32> {
+    let a = vec2<f32>(blood_noise(m * 0.15 + seed), blood_noise(m * 0.15 + seed + 41.7)) - 0.5;
+    let b = vec2<f32>(blood_noise(m * 0.55 + seed), blood_noise(m * 0.55 + seed + 23.1)) - 0.5;
+    return a * 5.0 + b * 2.0;
+}
+// How much of the point is covered (x), and how thick it lies there (y,
+// about 0.3 to 2).
+fn blood_film(st: vec2<f32>, layer: i32, m: vec2<f32>, seed: f32, alpha: f32) -> vec2<f32> {
+    // The picture blurred says how far in from the edge this is.
+    let r = 0.017;
+    let wide = 0.25 * (textureSampleLevel(blood_albedo, fxsamp, st + vec2<f32>(r, r), layer, 3.0).a
+                     + textureSampleLevel(blood_albedo, fxsamp, st + vec2<f32>(-r, r), layer, 3.0).a
+                     + textureSampleLevel(blood_albedo, fxsamp, st + vec2<f32>(r, -r), layer, 3.0).a
+                     + textureSampleLevel(blood_albedo, fxsamp, st + vec2<f32>(-r, -r), layer, 3.0).a);
+    let coarse = blood_noise(m * 0.075 + seed * 3.0);
+    let fine = blood_noise(m * 0.33 + seed);
+    let grain = blood_noise(m * 1.3 + seed);
+    let cover = smoothstep(0.30, 0.62, alpha + (grain - 0.5) * 0.22);
+    // Thick in the middle, thinner where it ran off, with clots in it.
+    var thick = 0.38 + 1.25 * wide * wide * (0.45 + 0.9 * coarse);
+    thick += 0.55 * smoothstep(0.62, 0.86, fine) * smoothstep(0.25, 0.7, wide);
+    thick *= 0.82 + 0.36 * grain;
+    // The rim, where it dries first and gathers.
+    let rim = smoothstep(0.35, 0.6, alpha) * (1.0 - smoothstep(0.75, 1.0, alpha));
+    return vec2<f32>(cover, thick + 0.5 * rim);
 }
 // What the decal multiplies the surface by (`dst * (rgb + 1 - a)`).
 fn decal_colour(i: DecO) -> vec4<f32> {
@@ -1719,21 +1766,31 @@ fn decal_colour(i: DecO) -> vec4<f32> {
     let variant_count = select(6.0, 8.0, wall);
     let variant = i.params.x - floor(i.params.x / variant_count) * variant_count;
     let layer = i32(variant + select(8.0, 0.0, wall));
-    var texel = textureSampleGrad(scorch, fxsamp, st, dpdx(st), dpdy(st));
+    // (The box round a mark is far larger than the mark: most of its pixels
+    // end here, before any picture is read.)
+    let st_x = dpdx(st);
+    let st_y = dpdy(st);
+    if (depth >= 0.99999 || place.z < 0.0 || any(abs(at) > vec2<f32>(0.5))) { discard; }
+    var texel: vec4<f32>;
     if (is_blood) {
-        texel = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
+        let per = vec2<f32>(length(vec3<f32>(i.i0.x, i.i1.x, i.i2.x)), length(vec3<f32>(i.i0.y, i.i1.y, i.i2.y)));
+        let m = st / per;
+        let seed = i.params.x * 1.37;
+        let on = st + blood_astray(m, seed) * per;
+        texel = textureSampleGrad(blood_albedo, fxsamp, on, layer, st_x, st_y);
+        if (texel.a <= 0.1) { discard; }
+        let film = blood_film(on, layer, m, seed, texel.a);
+        let amount = film.x * i.params.y * place.z;
+        // What light is left after a way through so much of it.
+        let through = pow(max(texel.rgb, vec3<f32>(0.012)), vec3<f32>(film.y * 1.15));
+        return vec4<f32>(through * amount, amount);
+    } else {
+        texel = textureSampleGrad(scorch, fxsamp, st, st_x, st_y);
     }
-    if (depth >= 0.99999) { discard; }
-    if (place.z < 0.0) { discard; }
-    if (any(abs(at) > vec2<f32>(0.5))) { discard; }
     let ends = place.z;
     let amount = texel.a * i.params.y * ends;
     if (amount <= 0.004) { discard; }
-    // Pigment is darker than the original scorch stamp; the wet response
-    // is added independently using normal and roughness maps.
-    let vivid = i.params.w > 1.5;
-    let strength = select(2.0, select(0.95, 1.9, vivid), is_blood);
-    return vec4<f32>(texel.rgb * (amount * strength), amount);
+    return vec4<f32>(texel.rgb * (amount * 2.0), amount);
 }
 fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec2<i32>(p.xy), 0).rgb; }
 @fragment fn decal_fs(i: DecO) -> @location(0) vec4<f32> {
@@ -1745,8 +1802,7 @@ fn decal_under(p: vec4<f32>) -> vec3<f32> { return textureLoad(frame_colour, vec
 // the factor is raised to 2.2 (the same picture).
 @fragment fn decal_fs_hd(i: DecO) -> @location(0) vec4<f32> {
     let c = decal_colour(i);
-    // (The brighter blood is bright enough here at a little over half.)
-    let g = pow(display_to_scene(c.rgb * select(1.0, 0.6, i.params.w > 1.5)), vec3<f32>(1.0 / 2.2));
+    let g = pow(display_to_scene(c.rgb), vec3<f32>(1.0 / 2.2));
     let m = pow(max(g + vec3<f32>(1.0 - c.a), vec3<f32>(0.0)), vec3<f32>(2.2));
     return vec4<f32>((m - vec3<f32>(1.0 - c.a)) * decal_under(i.pos), c.a);
 }
@@ -1784,6 +1840,9 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let mirrored = (i.params.w - 2.0 * floor(i.params.w / 2.0)) > 0.5;
     let across = select(-at.x, at.x, mirrored);
     let st = vec2<f32>(across + 0.5, 0.5 - at.y);
+    // (Before anything ends here for some pixels only.)
+    let dx_uv = dpdx(st);
+    let dy_uv = dpdy(st);
     if (place.z < 0.0 || any(abs(at) > vec2<f32>(0.5))) {
         return vec3<f32>(0.0);
     }
@@ -1792,32 +1851,55 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let variant_count = select(6.0, 8.0, wall);
     let variant = i.params.x - floor(i.params.x / variant_count) * variant_count;
     let layer = i32(variant + select(8.0, 0.0, wall));
-    let albedo = textureSampleGrad(blood_albedo, fxsamp, st, layer, dpdx(st), dpdy(st));
-    let normal_tex = textureSampleGrad(blood_normal, fxsamp, st, layer, dpdx(st), dpdy(st));
-    let material = textureSampleGrad(blood_material, fxsamp, st, layer, dpdx(st), dpdy(st));
-    let coverage = albedo.a * i.params.y * ends;
+    let per = vec2<f32>(length(vec3<f32>(i.i0.x, i.i1.x, i.i2.x)), length(vec3<f32>(i.i0.y, i.i1.y, i.i2.y)));
+    let m = st / per;
+    let seed = i.params.x * 1.37;
+    let on = st + blood_astray(m, seed) * per;
+    let albedo = textureSampleGrad(blood_albedo, fxsamp, on, layer, dx_uv, dy_uv);
+    if (albedo.a <= 0.1) { return vec3<f32>(0.0); }
+    let film = blood_film(on, layer, m, seed, albedo.a);
+    let normal_tex = textureSampleGrad(blood_normal, fxsamp, st, layer, dx_uv, dy_uv);
+    let material = textureSampleGrad(blood_material, fxsamp, st, layer, dx_uv, dy_uv);
+    let coverage = film.x * i.params.y * ends;
     if (coverage <= 0.008) { return vec3<f32>(0.0); }
 
     // Screen-space derivatives provide a tangent frame for the decal normal.
     let dx_world = dpdx(world);
     let dy_world = dpdy(world);
-    let dx_uv = dpdx(st);
-    let dy_uv = dpdy(st);
     let det = dx_uv.x * dy_uv.y - dy_uv.x * dx_uv.y;
     let inv_det = select(-1.0, 1.0, det >= 0.0) / max(abs(det), 1e-6);
     let tangent = normalize((dx_world * dy_uv.y - dy_world * dx_uv.y) * inv_det + normal * 1e-6);
     var bitangent = normalize((dy_world * dx_uv.x - dx_world * dy_uv.x) * inv_det + normal * 1e-6);
     if (dot(cross(tangent, bitangent), normal) < 0.0) { bitangent = -bitangent; }
+    // It bulges at its edge, and its skin is not even: what is thin follows
+    // the roughness under it, what is thick lies smooth with slow waves.
+    let e = 1.0 / 128.0;
+    let bulge = vec2<f32>(
+        textureSampleLevel(blood_albedo, fxsamp, on + vec2<f32>(e, 0.0), layer, 1.5).a
+            - textureSampleLevel(blood_albedo, fxsamp, on - vec2<f32>(e, 0.0), layer, 1.5).a,
+        textureSampleLevel(blood_albedo, fxsamp, on + vec2<f32>(0.0, e), layer, 1.5).a
+            - textureSampleLevel(blood_albedo, fxsamp, on - vec2<f32>(0.0, e), layer, 1.5).a);
+    let far_off = length(u.cam.xyz - world);
+    let near = 1.0 - smoothstep(250.0, 900.0, far_off);
+    let w = 0.35;
+    let n0 = blood_noise(m * 0.9 + seed);
+    let grainy = vec2<f32>(blood_noise(m * 0.9 + seed + vec2<f32>(w, 0.0)) - n0,
+                           blood_noise(m * 0.9 + seed + vec2<f32>(0.0, w)) - n0);
+    let s0 = blood_noise(m * 0.16 + seed);
+    let slow = vec2<f32>(blood_noise(m * 0.16 + seed + vec2<f32>(w, 0.0)) - s0,
+                         blood_noise(m * 0.16 + seed + vec2<f32>(0.0, w)) - s0);
+    let thin = 1.0 - smoothstep(0.5, 1.2, film.y);
+    let slope = -bulge * 0.9 - grainy * (0.35 + 0.9 * thin) * near - slow * 0.45;
     let mapped = normalize(
-        tangent * (normal_tex.r * 2.0 - 1.0) * 0.52 +
-        bitangent * (normal_tex.g * 2.0 - 1.0) * 0.52 +
+        tangent * ((normal_tex.r * 2.0 - 1.0) * 0.52 + slope.x) +
+        bitangent * ((normal_tex.g * 2.0 - 1.0) * 0.52 + slope.y) +
         normal * max(normal_tex.b, 0.35)
     );
     let view_dir = normalize(u.cam.xyz - world);
     let reflected = reflect(-view_dir, mapped);
-    let roughness = clamp(material.g, 0.075, 0.78);
+    let roughness = clamp(material.g + 0.45 * thin, 0.075, 0.78);
     let ndv = max(dot(mapped, view_dir), 0.0);
-    let fresnel = 0.18 + 0.82 * pow(1.0 - ndv, 5.0);
+    let fresnel = 0.10 + 0.90 * pow(1.0 - ndv, 5.0);
 
     // Trace increasing steps against opaque scene depth until the ray is
     // behind it, then halve the last step, so that what is mirrored follows
@@ -1870,8 +1952,10 @@ fn blood_specular(i: DecO) -> vec3<f32> {
     let key_dir = normalize(vec3<f32>(-0.42, 0.78, 0.46));
     let exponent = mix(150.0, 10.0, roughness * roughness);
     let key = pow(max(dot(reflected, key_dir), 0.0), exponent) * (1.0 - roughness) * 0.42;
-    let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.34, found);
-    return (reflection_term + vec3<f32>(1.0, 0.72, 0.66) * key) * coverage * 0.85;
+    let reflection_term = select(vec3<f32>(0.0), reflected_colour * fresnel * 0.5, found);
+    // Only as bright as the light that falls here: no shine in the dark.
+    let lit = clamp(dot(decal_under(i.pos), vec3<f32>(0.3, 0.55, 0.15)) * 1.7, 0.0, 1.0);
+    return (reflection_term + vec3<f32>(1.0, 0.93, 0.88) * (key * lit)) * coverage * 0.85;
 }
 @fragment fn blood_spec_fs(i: DecO) -> @location(0) vec4<f32> {
     return vec4<f32>(blood_specular(i), 0.0);

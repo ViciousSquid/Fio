@@ -121,11 +121,24 @@ pub struct ClassFacts {
     pub editor_sprite_path: Option<Box<str>>,
 }
 
-/// The key `editor_model_path` interns under. Python's is the absolute path
-/// of `assets/editor/playerstart.obj` in the checkout; only its identity
-/// reaches the published columns, and [`ModelRecipe::editor`] keeps it
-/// distinct from any authored `model_path`.
-pub const EDITOR_MODEL_PATH: &str = "assets/editor/playerstart.obj";
+/// A clear menu stand with room for one picture (the material `picture`),
+/// and the person it shows for a Player Start. Any Prop may stand on it with
+/// a picture of its own (`texture`); [`ModelRecipe::editor`] keeps the
+/// Player Start's apart from those.
+pub const EDITOR_MODEL_PATH: &str = fio_entities::prop::STAND_MODEL_PATH;
+pub const EDITOR_MODEL_PICTURE: &str = "assets/models/menu_stand_person.png";
+
+/// Whose a Player Start is (`team`): a side's name, or absent: anyone's.
+pub const START_TEAM: &str = "team";
+
+/// The person on a Player Start's stand, in its side's colour.
+pub fn start_picture(props: &Map) -> &'static str {
+    match props.get(START_TEAM).and_then(Value::as_str) {
+        Some("red") => "assets/models/menu_stand_person_red.png",
+        Some("blue") => "assets/models/menu_stand_person_blue.png",
+        _ => EDITOR_MODEL_PICTURE,
+    }
+}
 
 impl ClassFacts {
     /// The facts of a registered class.
@@ -789,10 +802,26 @@ pub struct ModelRecipe {
     pub texture: Option<String>,
     pub colour: Option<[u64; 3]>,
     pub tint: Option<[u64; 3]>,
+    /// Its back faces are not drawn (`hide_back_faces`).
+    pub one_sided: bool,
 }
 
 fn key_bits(v: [f64; 3]) -> [u64; 3] {
     v.map(|c| if c == 0.0 { 0 } else { c.to_bits() })
+}
+
+/// Whether a model's back faces are left out: where it asks for it, unless
+/// its scale turns it inside out (its back faces are the outside then).
+fn one_sided(props: &Map) -> bool {
+    let turned = |v: &Value| match v {
+        Value::Array(a) => a
+            .iter()
+            .filter(|s| s.as_f64().is_some_and(|s| s < 0.0))
+            .count(),
+        v => 3 * usize::from(v.as_f64().is_some_and(|s| s < 0.0)),
+    };
+    props.get("hide_back_faces").is_some_and(Value::truthy)
+        && props.get("scale").map_or(0, turned) % 2 == 0
 }
 
 /// `_model_tint(props)`.
@@ -811,13 +840,15 @@ pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
         return Some(ModelRecipe {
             path: EDITOR_MODEL_PATH.into(),
             editor: true,
-            texture: None,
+            texture: Some(start_picture(props).into()),
             colour: None,
             tint: None,
+            one_sided: false,
         });
     }
     let path = py_str(props.get("model_path").filter(|v| v.truthy())?);
     let tint = model_tint(props).map(key_bits);
+    let one_sided = one_sided(props);
     let Some(texture) = props.get("texture").filter(|v| v.truthy()) else {
         return Some(ModelRecipe {
             path,
@@ -825,6 +856,7 @@ pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
             texture: None,
             colour: None,
             tint,
+            one_sided,
         });
     };
     let colour = match props.get("color") {
@@ -837,6 +869,7 @@ pub fn model_recipe(class: &ClassFacts, props: &Map) -> Option<ModelRecipe> {
         texture: Some(py_str(texture)),
         colour: Some(key_bits(colour)),
         tint,
+        one_sided,
     })
 }
 
@@ -1103,6 +1136,16 @@ pub fn light_offset(class: &ClassFacts, bits: u16, props: &Map) -> Option<[f64; 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The person on a Player Start has the colour of the side it is for.
+    #[test]
+    fn a_start_shows_its_team() {
+        let of = |team: &str| start_picture(&obj(&[(START_TEAM, Value::Str(team.into()))]));
+        assert_eq!(start_picture(&Map::new()), EDITOR_MODEL_PICTURE);
+        assert_eq!(of("any"), EDITOR_MODEL_PICTURE);
+        assert!(of("red").ends_with("_red.png"));
+        assert!(of("blue").ends_with("_blue.png"));
+    }
 
     fn obj(pairs: &[(&str, Value)]) -> Map {
         let mut m = Map::new();

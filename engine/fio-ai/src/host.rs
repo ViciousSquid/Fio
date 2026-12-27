@@ -232,9 +232,17 @@ pub trait MonsterHost {
     /// `player_runtime.damage_source = blow.from;
     /// trigger_runtime._apply_player_damage(damage)`.
     fn damage_player(&mut self, _world: &mut World, _damage: f64, _blow: &Blow) {}
-    /// A bite from `_from` has hurt the monster `_victim`: it bleeds. (One
-    /// that hurts a player is a `melee` blow of [`Self::damage_player`].)
-    fn bitten(&mut self, _world: &World, _victim: Handle, _from: [f64; 3]) {}
+    /// The monster `_victim` was hurt from `_from`, by a bite (None) or a shot
+    /// of the weapon `_arm`: it bleeds. (For a player the blow of
+    /// [`Self::damage_player`] says it.)
+    fn bleeds(
+        &mut self,
+        _world: &World,
+        _victim: Handle,
+        _from: [f64; 3],
+        _arm: Option<&'static str>,
+    ) {
+    }
     /// `game_state.queue_sound({'file', 'volume', 'entity_id'})`.
     fn queue_sound(&mut self, _file: &str, _volume: f64, _monster: Handle) {}
     /// A flying monster's ranged attack.

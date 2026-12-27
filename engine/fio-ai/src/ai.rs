@@ -2348,7 +2348,8 @@ impl MonsterAi {
                     Some(foe) => {
                         if self.apply_monster_damage(cx, foe, bite as i64, Some(thing), None, blow)
                         {
-                            cx.host.bitten(cx.world, foe, pos64(cx.world, thing));
+                            let from = pos64(cx.world, thing);
+                            cx.host.bleeds(cx.world, foe, from, None);
                         }
                     }
                     None => cx.host.damage_player(cx.world, bite, &blow),
@@ -2411,7 +2412,10 @@ impl MonsterAi {
                     None => self.find_monster_in_crossfire(cx, thing, from, to),
                 };
                 if let Some(v) = victim {
-                    self.apply_monster_damage(cx, v, damage, Some(thing), None, blow);
+                    if self.apply_monster_damage(cx, v, damage, Some(thing), None, blow) {
+                        cx.host
+                            .bleeds(cx.world, v, pos64(cx.world, thing), Some(arm));
+                    }
                     self.note(|| {
                         let [a, v] = [thing, v].map(|m| name_of(cx.world, m));
                         format!("CROSSFIRE: {a} hit {v} — infighting!")
@@ -2424,7 +2428,10 @@ impl MonsterAi {
                 match aggro_monster {
                     // ---- Infighting: damage the aggro target monster ----
                     Some(aggro) => {
-                        self.apply_monster_damage(cx, aggro, damage, Some(thing), None, blow);
+                        if self.apply_monster_damage(cx, aggro, damage, Some(thing), None, blow) {
+                            let from = pos64(cx.world, thing);
+                            cx.host.bleeds(cx.world, aggro, from, Some(arm));
+                        }
                     }
                     None => cx.host.damage_player(cx.world, damage as f64, &blow),
                 }

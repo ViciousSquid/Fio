@@ -57,9 +57,9 @@ pub fn map_assets(node: &Value, font_file: &dyn Fn(Option<&Value>) -> String) ->
                     out.insert(format!("bunting_{of}.png"));
                 }
                 // The numbers a pickup counts down with until it is back.
-                if let Some(folder) = m.get("respawn_counts").and_then(Value::as_str).filter(|f| !f.is_empty()) {
-                    let most = m.get("collect_respawn_time").and_then(Value::as_f64).unwrap_or(20.0);
-                    out.extend((1..=most.ceil().clamp(0.0, 999.0) as u32).map(|n| format!("{folder}/{n}.png")));
+                let is = |k: &str| m.get(k).is_some_and(Value::truthy);
+                if is("collect_enabled") && is("collect_respawns") && m.get("respawn_timer").is_none_or(Value::truthy) {
+                    out.extend((0..10).map(|n| format!("assets/sprites/count/{n}.png")));
                 }
                 for (k, v) in m {
                     if &**k == "textures" {

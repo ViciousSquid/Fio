@@ -272,7 +272,8 @@ fn portal_across(k: i32, p: vec3<f32>) -> vec2<f32> {
 // the aperture nearest, a little before it.
 fn portal_from(k: i32, wp: vec3<f32>) -> vec3<f32> {
     let at = lights.l[6 * k].xyz;
-    if (lights.l[6 * k + 2].w > -12.0) { return at - wp; }
+    let kind = lights.l[6 * k + 2].w;
+    if (kind > -12.0 || kind <= -14.0) { return at - wp; }
     let half = lights.l[6 * k + 3];
     let wide = length(half.xyz);
     let most = vec2<f32>(wide, -half.w) * 0.6;
@@ -286,7 +287,7 @@ fn portal_lit(k: i32, wp: vec3<f32>) -> f32 {
     let c = lights.l[6 * k + 2];
     let n = lights.l[6 * k + 4].xyz;
     let before = dot(wp - c.xyz, n);
-    if (c.w <= -12.0) { return smoothstep(-20.0, -4.0, before); }
+    if (c.w <= -12.0 && c.w > -14.0) { return smoothstep(-20.0, -4.0, before); }
     if (before <= 0.0) { return 0.0; }
     let at = lights.l[6 * k].xyz;
     let deep = dot(c.xyz - at, n);
@@ -294,6 +295,19 @@ fn portal_lit(k: i32, wp: vec3<f32>) -> f32 {
     let half = lights.l[6 * k + 3];
     let edge = min(length(half.xyz) - q.x, -half.w - q.y);
     return smoothstep(0.0, 3.0, edge);
+}
+// How dark door of light `k` leaves what stands at `wp` for `eye`: 1 where
+// its light comes from straight behind (only the side turned away is lit), 0
+// where it falls on the side seen, or does not reach.
+fn before_door(k: i32, wp: vec3<f32>, eye: vec3<f32>) -> f32 {
+    let c = lights.l[6 * k + 2];
+    if (c.w > -14.0) { return 0.0; }
+    let ray = wp - c.xyz;
+    let far = length(ray);
+    let reach = lights.l[6 * k + 1].w;
+    if (far >= reach || dot(ray, lights.l[6 * k + 4].xyz) <= 0.0) { return 0.0; }
+    let along = dot(ray.xz, normalize(eye.xz - wp.xz)) / max(length(ray.xz), 1e-3);
+    return smoothstep(0.1, 0.75, along) * (1.0 - smoothstep(0.55, 1.0, far / reach));
 }
 // fioToLight: from `wp` to where it sees light `k`.
 fn light_from(k: i32, wp: vec3<f32>) -> vec3<f32> {

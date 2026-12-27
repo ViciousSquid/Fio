@@ -415,14 +415,16 @@ struct O {
     var h = abs(axes(b.xyz)) * v.cz.z + b.w * s;
     if (shape == 5u || shape == 6u) { h = vec2<f32>(b.x * v.cz.z + b.w * s); }
     if (shape == 8u && k.y != 0u) { h.y = abs(axes(b.xyz)).y * v.cz.z + f32(k.y) / 16.0 * s; }
-    if (shape == 9u) { h = vec2<f32>(a.w, b.w) * s; o.tex = tex_map[k.y]; }
-    let w = select(a.w * s, 0.0, shape == 9u);
+    let image = shape == 9u || shape == 13u;
+    if (shape == 9u) { h = vec2<f32>(a.w, b.w) * s; }
+    if (image) { o.tex = tex_map[k.y]; }
+    let w = select(a.w * s, 0.0, image);
     o.half = vec4<f32>(h, max(w, 1.0), 0.0);
     // Room for the pen and a softened edge.
-    let room = h + select(max(w, 1.0) * 0.5 + 1.0, 0.0, shape == 9u);
+    let room = h + select(max(w, 1.0) * 0.5 + 1.0, 0.0, image);
     o.at = corner * room;
     o.pos = clip(pa + o.at);
-    if (shape == 9u) { o.at = corner; }
+    if (image) { o.at = corner; }
     return o;
 }
 // The arrows along an animated link, a quarter of it apart.
@@ -496,7 +498,7 @@ fn gap(kind: u32, x: f32, w: f32) -> bool {
             let along = select(i.at.y + i.half.y, i.at.x + i.half.x, on.y);
             if (gap(i.kind, along, w)) { discard; }
         }
-        case 9u: {
+        case 9u, 13u: {
             let t = texel(uv, i.tex, dx, dy);
             return vec4<f32>(t.rgb * i.c.rgb, t.a * i.c.a);
         }

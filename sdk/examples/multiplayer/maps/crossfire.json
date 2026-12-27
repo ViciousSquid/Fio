@@ -4495,6 +4495,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Red 1",
+    "team": "red",
     "id": "82230049-5f49-5d75-ae46-9b6890d5de64",
     "io_enabled": true,
     "angle": 90,
@@ -4518,6 +4519,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Red 2",
+    "team": "red",
     "id": "38a8cec7-f0b9-5628-bcb3-652d0ab7e562",
     "io_enabled": true,
     "angle": 90,
@@ -4536,6 +4538,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Red 3",
+    "team": "red",
     "id": "1dd70259-aef9-5f07-9bcd-a1d7c63c075a",
     "io_enabled": true,
     "angle": 90,
@@ -4554,6 +4557,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Blue 1",
+    "team": "blue",
     "id": "b4075c21-c6fe-5070-97d2-d0d74842cac5",
     "io_enabled": true,
     "angle": 270,
@@ -4572,6 +4576,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Blue 2",
+    "team": "blue",
     "id": "20849c54-10a1-58a6-acd1-c5a0fe93cdb5",
     "io_enabled": true,
     "angle": 270,
@@ -4590,6 +4595,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Blue 3",
+    "team": "blue",
     "id": "36d8048b-f031-5b39-a9f2-dc6cf43fa632",
     "io_enabled": true,
     "angle": 270,
@@ -5024,7 +5030,7 @@
     "collect_value": 8,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 20,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun2.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -5089,7 +5095,7 @@
     "collect_value": 5,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 30,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun3.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -5136,8 +5142,7 @@
      245,
      232,
      197
-    ],
-    "respawn_counts": "assets/sprites/multiplayer/count"
+    ]
    },
    "io_connections": []
   },
@@ -5145,7 +5150,7 @@
    "type": "prop_physics",
    "pos": [
     -900.0,
-    64.0,
+    50.0,
     0.0
    ],
    "properties": {
@@ -5155,17 +5160,29 @@
     "io_enabled": true,
     "collect_enabled": false,
     "sprite_path": "assets/sprites/multiplayer/red_flag.png",
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     128.0,
-     128.0
-    ],
+    "model_path": "assets/models/menu_stand.obj",
+    "render_mode": "model",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
-    "hidden": true
+    "hidden": true,
+    "texture": "assets/sprites/multiplayer/red_flag_stand.png",
+    "color": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rotation": [
+     0.0,
+     90.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
    },
    "io_connections": []
   },
@@ -5197,7 +5214,7 @@
    "type": "prop_physics",
    "pos": [
     900.0,
-    64.0,
+    50.0,
     0.0
    ],
    "properties": {
@@ -5207,17 +5224,29 @@
     "io_enabled": true,
     "collect_enabled": false,
     "sprite_path": "assets/sprites/multiplayer/blue_flag.png",
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     128.0,
-     128.0
-    ],
+    "model_path": "assets/models/menu_stand.obj",
+    "render_mode": "model",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
-    "hidden": true
+    "hidden": true,
+    "texture": "assets/sprites/multiplayer/blue_flag_stand.png",
+    "color": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rotation": [
+     0.0,
+     -90.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
    },
    "io_connections": []
   },

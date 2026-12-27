@@ -124,6 +124,8 @@ pub struct Textures {
     pub pictures: Vec<(u32, std::sync::Arc<[u8]>)>,
     /// The textures of models listed in either.
     of_models: BTreeSet<u32>,
+    /// The textures painted while they are shown ([`Textures::canvas`]).
+    canvases: Vec<u32>,
     /// Texture names whose file is not there, noted as each was looked for
     /// (with the path looked at): the console's Missing list drains it.
     pub missed: Vec<(String, String)>,
@@ -283,6 +285,7 @@ impl Textures {
             named: Vec::new(),
             pictures: Vec::new(),
             of_models: BTreeSet::new(),
+            canvases: Vec::new(),
             missed: Vec::new(),
             gifs: Default::default(),
             absent: Default::default(),
@@ -571,6 +574,44 @@ impl Textures {
         let ids = self.start_raw(raw, LOADING, |_| true);
         for (key, id) in keys.into_iter().zip(ids) {
             self.by_path.insert(key, id);
+        }
+    }
+
+    /// The picture at `path`, to be read and decoded wherever what this
+    /// gives is called (a thread).
+    pub fn picture(
+        &mut self,
+        path: &str,
+    ) -> Option<impl FnOnce() -> Option<image::RgbaImage> + Send + 'static> {
+        let raw = self.deferred(path)?;
+        Some(move || raw.finish()?.image())
+    }
+
+    /// The `n`th texture that is painted while it is shown (`melting`), its
+    /// pixels to come ([`Textures::paint`]). None: no room for it.
+    pub fn canvas(&mut self, n: usize) -> Option<u32> {
+        let side = crate::melting::SIDE;
+        while self.canvases.len() <= n {
+            let bucket = bucket_of(side, side);
+            if self.places.full(bucket) {
+                return None;
+            }
+            let (_, id) = self.allocate(bucket, (side, side), LOADING);
+            self.settle();
+            self.canvases.push(id);
+        }
+        Some(self.canvases[n])
+    }
+
+    /// `px` (RGBA, `melting::SIDE` square) is what canvas `id` shows now.
+    pub fn paint(&mut self, id: u32, px: Vec<u8>) {
+        // (A layer is made with each id, and only then.)
+        let layer = id as usize;
+        let mut mips = mip_chain(px, crate::melting::SIDE);
+        trim(&mut mips, self.places.at(layer).bucket);
+        self.layers[layer].mips = mips;
+        if !self.ready.contains(&(layer, id)) {
+            self.ready.push((layer, id));
         }
     }
 

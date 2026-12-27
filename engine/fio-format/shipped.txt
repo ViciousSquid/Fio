@@ -38,8 +38,6 @@ d4f81f33 assets/comp_vertex.png
 ef59084b assets/curves.png
 d732c5be assets/decal_button.png
 8f39eb1b assets/editor/keys/key.png
-3c498e44 assets/editor/playerstart.mtl
-796b64bc assets/editor/playerstart.obj
 559a3fb9 assets/eye.png
 00000000 assets/fonts/.gitkeep
 1185d442 assets/fonts/HornetDisplay-Regular.ttf
@@ -155,6 +153,11 @@ e5b046a1 assets/models/catwalk_straight_160.obj
 a2d2e9d1 assets/models/catwalk_straight_stairs_320.obj
 f5a1508d assets/models/catwalks.mtl
 37671da0 assets/models/conference.mtl
+5dc055b3 assets/models/menu_stand.mtl
+153e41ec assets/models/menu_stand.obj
+ecfdcabd assets/models/menu_stand_person.png
+ede96b40 assets/models/menu_stand_person_blue.png
+950ce943 assets/models/menu_stand_person_red.png
 b9f0e0e1 assets/models/plants/Aspidistra.obj
 f4e34026 assets/models/plants/Boston_Fern.obj
 d7301465 assets/models/plants/Cactus_Desk.obj
@@ -244,6 +247,16 @@ b37931f2 assets/sprites/alert_investigating.png
 6e2199af assets/sprites/ammo.png
 5d491d0d assets/sprites/bigworldsettings.png
 ccf4c8cf assets/sprites/bluekey.png
+fc560b7f assets/sprites/count/0.png
+9f559eae assets/sprites/count/1.png
+ea0e0985 assets/sprites/count/2.png
+348b2c5c assets/sprites/count/3.png
+b7bba5c7 assets/sprites/count/4.png
+fffe12d4 assets/sprites/count/5.png
+676b8d1e assets/sprites/count/6.png
+63d91bd2 assets/sprites/count/7.png
+f301a9db assets/sprites/count/8.png
+6914a048 assets/sprites/count/9.png
 80744ee7 assets/sprites/custom1.png
 95a19e76 assets/sprites/custom1HUD.png
 4fd9843d assets/sprites/custom1_neon.png

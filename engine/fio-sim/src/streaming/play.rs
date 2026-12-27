@@ -139,7 +139,7 @@ impl PlaySession {
         let (at, mut n) = self.players.positions();
         let mut places = [[0.0; 3]; MOST_PLACES];
         places[..n].copy_from_slice(&at[..n]);
-        let camera = self.cutscene.state.as_ref().and_then(|s| s.cam_pos);
+        let camera = self.cutscene.camera_at();
         if let Some(camera) = camera.filter(|c| fio_world::reach::in_world(*c)) {
             places[n] = camera;
             n += 1;
@@ -169,7 +169,7 @@ impl PlaySession {
     /// How far the player at `place` can see: as far as the world round
     /// them, or round the cutscene's camera, is live. `None`: no streaming.
     pub fn view_limit(&self, place: usize) -> Option<f64> {
-        let place = match self.cutscene.active() {
+        let place = match self.cutscene.takes_view() {
             // (No player's: the map's own radius, fitted to no screen.)
             true => MAX_PLAYERS,
             false => place,
@@ -245,7 +245,7 @@ impl PlaySession {
             (&mut state.movers, &self.props.brush_poses),
             at,
         );
-        let elsewhere = self.cutscene.active() || streaming.cells.put_elsewhere(at);
+        let elsewhere = self.cutscene.takes_view() || streaming.cells.put_elsewhere(at);
         self.streamed(world, switched);
         if elsewhere {
             self.stream(world);

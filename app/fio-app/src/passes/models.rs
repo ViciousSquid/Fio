@@ -201,6 +201,9 @@ struct By {
     pipes: [crate::later::RenderPipeline; 2],
     /// The same at the view's samples a pixel, made when first drawn.
     many: [OnceLock<crate::later::RenderPipeline>; 2],
+    /// The same of the Models whose back faces are hidden: at one sample a
+    /// pixel, then at the frame's.
+    one_sided: [[OnceLock<crate::later::RenderPipeline>; 2]; 2],
     /// The Wireframe display's, made when first drawn; at one sample a
     /// pixel, at the view's.
     wire: [OnceLock<crate::later::RenderPipeline>; 2],
@@ -228,6 +231,7 @@ impl Maker {
         &self,
         device: &crate::later::Device,
         blended: bool,
+        one_sided: bool,
         samples: u32,
     ) -> crate::later::RenderPipeline {
         let entry = match (self.hd, blended) {
@@ -236,10 +240,11 @@ impl Maker {
             (true, false) => "model_fs_hd",
             (true, true) => "model_fs_hd_blend",
         };
-        self.pipe(device, entry, blended, self.hd && !blended, false, samples)
+        self.pipe(device, entry, blended, self.hd && !blended, false, one_sided, samples)
     }
 
     /// `lines`: the triangles as lines, where the adapter has them.
+    #[allow(clippy::too_many_arguments)]
     fn pipe(
         &self,
         device: &crate::later::Device,
@@ -247,6 +252,7 @@ impl Maker {
         blended: bool,
         surface: bool,
         lines: bool,
+        one_sided: bool,
         samples: u32,
     ) -> crate::later::RenderPipeline {
         let lines = lines
@@ -287,9 +293,10 @@ impl Maker {
                     surface.then(|| crate::hd_post::DATA_FORMAT.into()),
                 ][..1 + usize::from(surface)],
             }),
-            // Double-sided: an OBJ's winding is the asset's own.
+            // Double-sided, as an OBJ's winding is the asset's own, unless
+            // the Model says to hide its back faces.
             primitive: wgpu::PrimitiveState {
-                cull_mode: None,
+                cull_mode: one_sided.then_some(wgpu::Face::Back),
                 polygon_mode: if lines {
                     wgpu::PolygonMode::Line
                 } else {
@@ -347,8 +354,9 @@ impl By {
             depth: [b.depth(true), b.depth(false)],
         };
         By {
-            pipes: [false, true].map(|blended| maker.surface(b.device, blended, 1)),
+            pipes: [false, true].map(|blended| maker.surface(b.device, blended, false, 1)),
             many: Default::default(),
+            one_sided: Default::default(),
             wire: Default::default(),
             maker,
             layout: own,
@@ -452,18 +460,22 @@ impl Models {
         };
         // (The fading rows are drawn after the sky.)
         let samples = if fading { 1 } else { view.samples };
-        let pipe = |blended: usize| match samples {
-            1 => &by.pipes[blended],
-            _ => by.many[blended].get_or_init(|| {
+        let pipe = |blended: usize, one_sided: bool| {
+            let make = || {
                 let device = crate::later::Device::new(view.device);
-                by.maker.surface(&device, blended == 1, samples)
-            }),
+                by.maker.surface(&device, blended == 1, one_sided, samples)
+            };
+            match (one_sided, samples) {
+                (true, n) => by.one_sided[usize::from(n > 1)][blended].get_or_init(make),
+                (false, 1) => &by.pipes[blended],
+                (false, _) => by.many[blended].get_or_init(make),
+            }
         };
         let of = self.near_key(view);
         let Some(near) = self.near.views.iter().find(|n| n.of == of) else {
             return;
         };
-        let mut bound: Option<usize> = None;
+        let mut bound: Option<(usize, bool)> = None;
         // Wireframe: one pipeline for every group, writing depth.
         let wire = (view.display == Display::Wireframe).then(|| {
             let entry = if view.hd {
@@ -473,7 +485,8 @@ impl Models {
             };
             by.wire[usize::from(samples > 1)].get_or_init(|| {
                 let device = crate::later::Device::new(view.device);
-                by.maker.pipe(&device, entry, false, false, true, samples)
+                by.maker
+                    .pipe(&device, entry, false, false, true, false, samples)
             })
         });
         pass.set_bind_group(3, rows, &[]);
@@ -507,9 +520,9 @@ impl Models {
                     if !wanted || range.is_empty() {
                         continue;
                     }
-                    let p = usize::from(blended);
+                    let p = (usize::from(blended), run.one_sided);
                     if bound != Some(p) {
-                        pass.set_pipeline(wire.unwrap_or_else(|| pipe(p)));
+                        pass.set_pipeline(wire.unwrap_or_else(|| pipe(p.0, p.1)));
                         bound = Some(p);
                     }
                     for n in &near.ranges[level][ranges.clone()] {
@@ -1035,6 +1048,7 @@ impl ScenePass for Models {
     fn free_samples(&mut self) {
         for by in self.by.all_mut() {
             by.many = Default::default();
+            by.one_sided[1] = Default::default();
             by.wire[1] = Default::default();
         }
     }

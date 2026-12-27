@@ -144,7 +144,11 @@ fn played(
 fn practice(dir: &Path, seconds: usize, rounds: usize, seed: usize) -> String {
     let mut knows = None;
     for round in 0..rounds {
-        for (n, (map, mode)) in PRACTICE.into_iter().enumerate() {
+        for (n, (map, mode)) in elsewhere()
+            .unwrap_or_else(|| PRACTICE.to_vec())
+            .into_iter()
+            .enumerate()
+        {
             let seed = (seed + 100 * round + n).to_string();
             let (score, said) = played(dir, [map, mode, "mixed", &seed], seconds);
             println!("{round} {map} {mode} {score:?}");
@@ -252,11 +256,22 @@ const WHERE_FLYING: [(&str, &str); 5] = [
     ("crossfire", "flying"),
 ];
 
-fn places() -> [(&'static str, &'static str); 5] {
-    match std::env::var("FIO_TRAIN_FLYING") {
-        Ok(_) => WHERE_FLYING,
-        Err(_) => WHERE,
-    }
+/// Where they play instead, if `FIO_TRAIN_WHERE` says: `courtyard free,
+/// fortress flags`.
+fn elsewhere() -> Option<Vec<(&'static str, &'static str)>> {
+    let said: &'static str = std::env::var("FIO_TRAIN_WHERE").ok()?.leak();
+    let one = |w: &'static str| w.trim().split_once(' ').expect("a map and a mode");
+    Some(said.split(',').map(one).collect())
+}
+
+fn places() -> Vec<(&'static str, &'static str)> {
+    elsewhere().unwrap_or_else(|| {
+        match std::env::var("FIO_TRAIN_FLYING") {
+            Ok(_) => WHERE_FLYING,
+            Err(_) => WHERE,
+        }
+        .to_vec()
+    })
 }
 
 /// Each arena as long as the next, in the mode it is best with and another.
@@ -377,8 +392,10 @@ fn trains_the_bots() {
     if var("FIO_TRAIN", "") == "practice" {
         let dir = folder("practice");
         copy(&example("multiplayer"), &dir.join("multiplayer"));
-        // (From nothing.)
-        let _ = std::fs::remove_file(dir.join("multiplayer/game/data/practice.json"));
+        // From nothing, or from what they know already.
+        if std::env::var("FIO_TRAIN_MORE").is_err() {
+            let _ = std::fs::remove_file(dir.join("multiplayer/game/data/practice.json"));
+        }
         let knows = practice(
             &dir,
             number("FIO_TRAIN_SECONDS", "300"),

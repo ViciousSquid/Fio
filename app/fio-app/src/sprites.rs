@@ -99,8 +99,12 @@ impl SpriteInstance {
 pub const SPIN_SQUARE: u8 = 1;
 /// Not a pickup: a suit in the colour of `edge` ([`crate::monster_looks`]).
 const TINTED: f32 = -1.0;
-/// A monster or a player: drawn bright, but water's caustics fall on it.
+/// A monster or a player: lit where it stands, each pixel by itself, so that
+/// a shadow runs over whoever walks through it.
 const BODY: f32 = 2.0;
+/// ... one that shines of itself (`lit_by_world` off): drawn bright, but
+/// water's caustics fall on it.
+const BRIGHT_BODY: f32 = 3.0;
 /// `SPIN_ROUND`: a Flat badge, a coin.
 pub const SPIN_ROUND: u8 = 2;
 /// `SPIN_RATE`: one turn in 2.4 seconds.
@@ -656,6 +660,40 @@ fn body_yaw(b: &Body) -> f32 {
     -20001.0 - k as f32
 }
 
+/// Somebody alive in Play as they were last drawn.
+#[derive(Clone, Debug)]
+struct Living {
+    path: std::sync::Arc<str>,
+    tex: u32,
+    size: [f32; 2],
+}
+
+/// Somebody who has died and sinks into their remains (`melting`).
+struct Sinking {
+    of: Living,
+    dead: std::sync::Arc<str>,
+    dead_size: [f32; 2],
+    how: Sinks,
+}
+
+enum Sinks {
+    /// Just died.
+    Asked,
+    /// The two pictures are being read and matched. (In a Mutex only so the
+    /// sprites stay `Sync`; never locked.)
+    Read(std::sync::Mutex<std::sync::mpsc::Receiver<Option<crate::melting::Body>>>),
+    /// On its way since `born`, painted on the `slot`th canvas, of the
+    /// texture `tex`, last as it was at `at`.
+    Flows {
+        body: crate::melting::Body,
+        slot: usize,
+        tex: u32,
+        born: f64,
+        at: f64,
+        shown: bool,
+    },
+}
+
 #[derive(Default)]
 pub struct Sprites {
     /// The player, where the play camera shows them (`play_camera`): drawn
@@ -710,6 +748,12 @@ pub struct Sprites {
     /// How each Angel in Play was last drawn alive, by row (a player's as
     /// `gaits`' are), and those that have died since and go in on themselves.
     winged: std::collections::BTreeMap<u32, SpriteInstance>,
+    /// The pictures of each recipe of a monster, and whether it is dead.
+    monster_by_recipe: Vec<Option<(std::sync::Arc<str>, bool)>>,
+    /// How everybody else in Play looks alive, by row as `winged`, and those
+    /// who have died and sink into their remains.
+    living: std::collections::BTreeMap<u32, Living>,
+    sinking: std::collections::BTreeMap<u32, Sinking>,
     imploding: Vec<Imploding>,
     beat: u64,
     pictures_version: u64,
@@ -909,12 +953,23 @@ impl Sprites {
             } else {
                 b.size
             };
+            let mut size = size.map(|v| v as f32);
+            let mut tex = tex;
+            let row = PLAYER_SLOT - f.player;
+            if dead {
+                if let Some(is) = self.sinks(row, &path.as_str().into(), size) {
+                    (tex, size) = is;
+                }
+            } else if !ground && !look.beats() {
+                let path = still.as_str().into();
+                self.lives(row, Living { path, tex, size });
+            }
             let sprite = SpriteInstance {
                 fixed_yaw: body_yaw(b),
                 alpha: b.alpha as f32,
                 spin: [if tint.is_some() { TINTED } else { 0.0 }, 0.0, 0.0, BODY],
                 edge: tint.unwrap_or_default(),
-                ..SpriteInstance::billboard(b.pos.map(|v| v as f32), size.map(|v| v as f32), tex)
+                ..SpriteInstance::billboard(b.pos.map(|v| v as f32), size, tex)
             };
             if look.beats() {
                 self.winged.insert(PLAYER_SLOT - f.player, sprite);
@@ -1143,13 +1198,18 @@ impl Sprites {
             .collect();
         self.stepping = self.stepping.iter().filter_map(|&row| now(row)).collect();
         self.beating = self.beating.iter().filter_map(|&row| now(row)).collect();
-        self.winged = std::mem::take(&mut self.winged)
-            .into_iter()
-            .filter_map(|(row, i)| match row >= FIRST_PLAYER {
-                true => Some((row, i)),
-                false => Some((now(row)?, i)),
-            })
-            .collect();
+        fn anew<T>(was: &mut std::collections::BTreeMap<u32, T>, now: impl Fn(u32) -> Option<u32>) {
+            *was = std::mem::take(was)
+                .into_iter()
+                .filter_map(|(row, i)| match row >= FIRST_PLAYER {
+                    true => Some((row, i)),
+                    false => Some((now(row)?, i)),
+                })
+                .collect();
+        }
+        anew(&mut self.winged, now);
+        anew(&mut self.living, now);
+        anew(&mut self.sinking, now);
         for rows in [&mut self.sprite_rows, &mut self.arrived, &mut self.touched] {
             *rows = rows.iter().filter_map(|&row| now(row)).collect();
         }
@@ -1245,6 +1305,12 @@ impl Sprites {
             self.leaves_nothing.push(
                 path.as_deref()
                     .is_some_and(crate::monster_looks::leaves_nothing),
+            );
+            let key = recipe.first().map_or("", |r| &*r.0);
+            self.monster_by_recipe.push(
+                path.as_deref()
+                    .filter(|_| key.starts_with("msprite_"))
+                    .map(|p| (p.into(), key.contains("_dead_"))),
             );
             self.tint_by_recipe.push(own.map(|own| {
                 let tint = recipe
@@ -1490,6 +1556,19 @@ impl Sprites {
             let turn = table.monster_angle(slot).to_radians();
             yaw = (-40000.0 - 1000.0 * turn.rem_euclid(std::f64::consts::TAU)) as f32;
         }
+        let who = kind.filter(|_| play && !above);
+        let who = who.and_then(|k| self.monster_by_recipe.get(k)?.clone());
+        if let Some((path, dead)) = who {
+            match (dead, tex) {
+                (true, _) => {
+                    if let Some(is) = self.sinks(row, &path, size) {
+                        (tex, size) = (Some(is.0), is.1);
+                    }
+                }
+                (false, Some(tex)) => self.lives(row, Living { path, tex, size }),
+                _ => {}
+            }
+        }
         let (mut spin, mut edge, mut light) = ([0.0f32; 4], [0.0f32; 3], [0.0f32; 3]);
         let mut alpha = table.render_alpha(slot);
         if let Some(p) = pickup {
@@ -1579,6 +1658,67 @@ impl Sprites {
                 .remove(&row)
                 .map(|of| Imploding { of, born: None }),
         );
+    }
+
+    /// Whoever is drawn as `row` is alive, and looks so.
+    fn lives(&mut self, row: u32, is: Living) {
+        self.sinking.remove(&row);
+        self.living.insert(row, is);
+    }
+
+    /// Whoever is drawn as `row` is dead, in the picture `dead` and `size`:
+    /// the texture and size to draw while they sink into it. None: they lie
+    /// there, or were never seen alive.
+    fn sinks(
+        &mut self,
+        row: u32,
+        dead: &std::sync::Arc<str>,
+        size: [f32; 2],
+    ) -> Option<(u32, [f32; 2])> {
+        if let Some(of) = self.living.remove(&row) {
+            let new = Sinking {
+                of,
+                dead: dead.clone(),
+                dead_size: size,
+                how: Sinks::Asked,
+            };
+            self.sinking.insert(row, new);
+        }
+        let s = self.sinking.get(&row)?;
+        Some(match s.how {
+            Sinks::Flows {
+                tex, shown: true, ..
+            } => (tex, s.dead_size),
+            _ => (s.of.tex, s.of.size),
+        })
+    }
+
+    /// Paint those who sink into their remains as they are at `now`, seconds
+    /// of Play (None: not playing). Before the rows are drawn.
+    pub fn sink(&mut self, t: &mut crate::textures::Textures, now: Option<f64>) {
+        let Some(now) = now else {
+            self.living.clear();
+            self.sinking.clear();
+            return;
+        };
+        if self.sinking.is_empty() {
+            return;
+        }
+        let mut free: Vec<usize> = (0..crate::melting::MOST).collect();
+        for s in self.sinking.values() {
+            if let Sinks::Flows { slot, .. } = s.how {
+                free.retain(|f| *f != slot);
+            }
+        }
+        let touched = &mut self.touched;
+        self.sinking.retain(|&row, s| {
+            let mut news = false;
+            let stays = s.step(t, now, &mut free, &mut news);
+            if (news || !stays) && row < FIRST_PLAYER {
+                touched.push(row);
+            }
+            stays
+        });
     }
 
     /// The pictures Play will want at any moment, to load before it can
@@ -1783,6 +1923,8 @@ impl Sprites {
         let Some(s) = session else {
             self.winged.clear();
             self.imploding.clear();
+            self.living.clear();
+            self.sinking.clear();
             if !self.play.is_empty() || self.rockets != 0 {
                 self.play.clear();
                 self.rockets = 0;
@@ -1962,19 +2104,24 @@ impl Sprites {
         // Where a pickup that says so was: the seconds until it is back.
         for &(h, left) in s.pickups.coming_back() {
             let Some(row) = table.row(h) else { continue };
-            let Some(folder) = table.counts(row) else {
+            if !table.counts(row) || left <= 0.0 {
                 continue;
+            }
+            // (All ten are loaded at once, before the next is due.)
+            let digits: [_; 10] = std::array::from_fn(|n| tex(&count_picture(n)));
+            let at = table.pos(row).map(|v| v as f32);
+            let high = match table.sprite_size(row)[1] as f32 {
+                h if h > 0.0 => h,
+                _ => COUNT_HIGH,
             };
-            let number = left.ceil() as u32;
-            let picture = format!("{folder}/{number}.png");
-            tex(&counts_down(&picture).unwrap_or_default());
-            if let Some(t) = tex(&picture).filter(|_| number > 0) {
-                let at = table.pos(row).map(|v| v as f32);
-                let size = table.sprite_size(row).map(|s| s as f32);
-                play.push(SpriteInstance {
-                    alpha: AWAY_ALPHA,
-                    ..SpriteInstance::billboard(at, size, t)
-                });
+            for (n, size, across) in count_of(left, high) {
+                if let Some(t) = digits[n] {
+                    play.push(SpriteInstance {
+                        alpha: AWAY_ALPHA,
+                        offset: [across, 0.0],
+                        ..SpriteInstance::billboard(at, size, t)
+                    });
+                }
             }
         }
         // Angels that have died.
@@ -2078,6 +2225,8 @@ impl Sprites {
                 self.walking.remove(&row);
                 self.stepping.remove(&row);
                 self.beating.remove(&row);
+                self.living.remove(&row);
+                self.sinking.remove(&row);
                 self.pickup_light.remove(&row);
             }
             match (self.sprite_rows.binary_search(&row), is) {
@@ -2192,6 +2341,82 @@ struct Imploding {
     born: Option<f64>,
 }
 
+impl Sinking {
+    /// On to `now`. False: they lie there, or it can not be done. `news`:
+    /// they are drawn in another texture from here.
+    fn step(
+        &mut self,
+        t: &mut crate::textures::Textures,
+        now: f64,
+        free: &mut Vec<usize>,
+        news: &mut bool,
+    ) -> bool {
+        use crate::melting::{Body, TAKES};
+        match &mut self.how {
+            Sinks::Asked => {
+                let (Some(alive), Some(dead)) = (t.picture(&self.of.path), t.picture(&self.dead))
+                else {
+                    return false;
+                };
+                let part = std::array::from_fn(|k| self.of.size[k] / self.dead_size[k].max(1.0));
+                let (give, take) = std::sync::mpsc::channel();
+                let made = std::thread::Builder::new()
+                    .name("fio-sinks".into())
+                    .spawn(move || {
+                        let both = alive().zip(dead());
+                        // (Whoever asked may have gone.)
+                        let _ = give.send(both.and_then(|(a, d)| Body::of(&a, &d, part)));
+                    });
+                self.how = Sinks::Read(std::sync::Mutex::new(take));
+                made.is_ok()
+            }
+            Sinks::Read(take) => {
+                let take = take.get_mut().unwrap_or_else(|e| e.into_inner());
+                let body = match take.try_recv() {
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return true,
+                    Ok(Some(body)) => body,
+                    _ => return false,
+                };
+                let Some((slot, tex)) = free.pop().and_then(|n| Some((n, t.canvas(n)?))) else {
+                    return false;
+                };
+                t.paint(tex, body.at(0.0));
+                self.how = Sinks::Flows {
+                    body,
+                    slot,
+                    tex,
+                    born: now,
+                    at: now,
+                    shown: false,
+                };
+                true
+            }
+            Sinks::Flows {
+                body,
+                tex,
+                born,
+                at,
+                shown,
+                ..
+            } => {
+                if !*shown {
+                    // (Its first picture is on its way to the screen.)
+                    *shown = t.is_shown(*tex);
+                    *news = *shown;
+                    *born = now;
+                    return true;
+                }
+                let gone = (now - *born) / TAKES;
+                if now != *at {
+                    *at = now;
+                    t.paint(*tex, body.at(gone as f32));
+                }
+                (0.0..1.0).contains(&gone)
+            }
+        }
+    }
+}
+
 /// How solid the seconds are where a pickup was: a little see-through, unlike
 /// those over a player's head (owner).
 const AWAY_ALPHA: f32 = 0.8;
@@ -2210,6 +2435,29 @@ fn coin_pulse(t: f64) -> f64 {
         t if t < GROWS + SETTLES => 1.1 - 0.1 * ease((t - GROWS) / SETTLES),
         _ => 1.0,
     }
+}
+
+/// How high the numbers are over a pickup with no size of its own, a model.
+const COUNT_HIGH: f32 = 48.0;
+
+/// The picture of the digit `n` of the seconds a pickup is still away.
+pub fn count_picture(n: usize) -> String {
+    format!("assets/sprites/count/{n}.png")
+}
+
+/// The digits of `left` seconds where a pickup `high` was: each one, its size
+/// and how far to the right of the middle it stands.
+fn count_of(left: f64, high: f32) -> Vec<(usize, [f32; 2], f32)> {
+    let digits = (left.ceil().clamp(0.0, 9999.0) as u32).to_string();
+    let many = digits.len() as f32;
+    // As large as the pickup: a digit is 48 by 80 of its 128, and what does
+    // not fit beside another makes all of them smaller.
+    let unit = high / 128.0 * (2.75 / many).min(1.0);
+    let each = |(k, d): (usize, u8)| {
+        let across = (k as f32 - (many - 1.0) * 0.5) * 47.0 * unit;
+        (usize::from(d - b'0'), [48.0 * unit, 80.0 * unit], across)
+    };
+    digits.bytes().enumerate().map(each).collect()
 }
 
 /// The picture after `path` in a row that counts down: `.../9.png` after

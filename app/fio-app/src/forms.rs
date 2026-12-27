@@ -320,6 +320,7 @@ pub enum Field {
         label: &'static str,
         dir: &'static str,
         exts: &'static [&'static str],
+        tip: &'static str,
     },
     /// A plain Prop's Collision: Off, AABB, Mesh or Simplified, each a set
     /// of keys (`PROP_COLLISION_CHOICES`).
@@ -2569,7 +2570,7 @@ pub fn keys_of(fields: &[Field], out: &mut Vec<&'static str>) {
                 Collect::Key => &["collect_key_name"],
                 Collect::Activation => &["collect_activation"],
                 Collect::Sprite => &["collect_custom_sprite"],
-                Collect::Respawn => &["collect_respawns", "collect_respawn_time"],
+                Collect::Respawn => &["collect_respawns", "collect_respawn_time", "respawn_timer"],
                 Collect::Lit => &["collect_lit"],
             }),
             Field::Explodes => out.push("explosive"),
@@ -2961,6 +2962,16 @@ pub fn unused_state_key(existing: &[String]) -> String {
 pub const PLAYER_START: &[Field] = &[
     Field::StartPrimary,
     Field::Choice {
+        key: fio_sim::entity_rows::START_TEAM,
+        label: "Team",
+        items: &[("any", "Anyone"), ("red", "Red"), ("blue", "Blue")],
+        default: "any",
+        tip: "Whose place this is in a game with teams: the red team comes back only at Red ones, the blue team only at \
+              Blue ones. The person on the stand has the team's colour.\n\
+              Without teams everybody uses all of them.\n\
+              Example: four Red ones round the red flag, four Blue ones round the blue flag.",
+    },
+    Field::Choice {
         key: "starting_weapon",
         label: "Starting Weapon",
         items: &[("none", "None"), ("gun1", "Pistol"), ("gun2", "Shotgun"), ("gun3", "Rocket Launcher")],
@@ -3178,6 +3189,43 @@ pub const SHIMMERS_SHOWN: [&str; 3] = ["Off", "Feather", "Rim"];
 pub const PORTAL_LOOK: &[Field] = &[
     Field::Shimmer,
     Field::Check {
+        key: "glare",
+        label: "Door of light",
+        default: false,
+        invert: false,
+        tip: "From afar the portal is nothing but light in its Colour, and shines\ninto the room: what stands before it casts a shadow. Whoever comes\nnear gets used to it and sees through.\nExample: an orange door at the end of a dark tunnel.\nOnly in Play, and only while the portal is open.",
+    },
+    Field::When {
+        cond: Cond::On("glare", false),
+        fields: &[
+            strength("glare_strength", "Door Strength"),
+            reach_of(
+                "glare_blind",
+                "Only light from",
+                crate::portal_views::GLARE_BLIND,
+                "From this far on one sees nothing but light.",
+            ),
+            reach_of(
+                "glare_clear",
+                "Clear from",
+                crate::portal_views::GLARE_CLEAR,
+                "From this near on one sees through it.",
+            ),
+            Field::Spin {
+                key: "glare_left",
+                label: "Light left",
+                min: 0.0,
+                max: 1.0,
+                step: 0.05,
+                decimals: 2,
+                suffix: "",
+                default: 0.0,
+                store: Store::Float,
+                tip: "How much of the light stays before the eyes from near.\n0: none. 0.3: a coloured veil.",
+            },
+        ],
+    },
+    Field::Check {
         key: "rim_light",
         label: "Rim gives light",
         default: false,
@@ -3231,6 +3279,15 @@ const fn strength(key: &'static str, label: &'static str) -> Field {
 }
 
 const fn reach(key: &'static str, label: &'static str, tip: &'static str) -> Field {
+    reach_of(key, label, 0.0, tip)
+}
+
+const fn reach_of(
+    key: &'static str,
+    label: &'static str,
+    default: f64,
+    tip: &'static str,
+) -> Field {
     Field::Spin {
         key,
         label,
@@ -3239,7 +3296,7 @@ const fn reach(key: &'static str, label: &'static str, tip: &'static str) -> Fie
         step: 32.0,
         decimals: 0,
         suffix: "",
-        default: 0.0,
+        default,
         store: Store::Float,
         tip,
     }
@@ -3851,6 +3908,18 @@ pub const PROP: &[Field] = &[
                 cond: Cond::OilBarrel,
                 fields: &[Field::BarrelVariant],
             },
+            Field::When {
+                cond: Cond::Is("model_path", fio_entities::prop::STAND_MODEL_PATH, ""),
+                fields: &[Field::File {
+                    key: "texture",
+                    label: "Picture",
+                    dir: "assets/sprites",
+                    exts: &["png", "jpg", "jpeg", "webp", "bmp"],
+                    tip: "What the menu stand shows; its see-through parts stay clear plastic.\n\
+                          Best twice as high as wide, such as 512 x 1024.\n\
+                          Example: red_flag_stand.png for the red team's flag.",
+                }],
+            },
             Field::Vector {
                 key: "scale",
                 label: "Scale",
@@ -3862,6 +3931,15 @@ pub const PROP: &[Field] = &[
             Field::Tint {
                 key: "tint",
                 tip: "Multiplies the model's colour. White leaves it as it is.",
+            },
+            Field::Check {
+                key: "hide_back_faces",
+                label: "Hide back faces",
+                default: false,
+                invert: false,
+                tip: "Draws only the sides of the model that face you: about half the work for a big one.\n\
+                      For closed shapes (a machine, a rock, a car). Leave it off for thin sheets seen from\n\
+                      both sides, such as leaves, flags or fences: from behind they would vanish.",
             },
         ],
     },
@@ -3877,6 +3955,7 @@ pub const PROP: &[Field] = &[
                 label: "Sprite Path",
                 dir: "assets/sprites",
                 exts: &["png", "jpg", "jpeg", "bmp"],
+                tip: "",
             }],
         }],
     },
@@ -4114,7 +4193,7 @@ pub const EFFECT: &[Field] = &[
     Field::When {
         cond: kind("custom"),
         fields: &[
-            Field::File { key: "custom_gif", label: "GIF", dir: "assets/textures", exts: &["gif"] },
+            Field::File { key: "custom_gif", label: "GIF", dir: "assets/textures", exts: &["gif"], tip: "" },
             Field::Check {
                 key: "custom_loop",
                 label: "Loop",
@@ -5074,12 +5153,14 @@ mod tests {
     fn a_portals_lights_are_off_and_show_their_rows_when_on() {
         let mut p = Map::new();
         let rows = |p: &Map| shown(row_fields("portal", "shimmer").unwrap(), p);
-        let own = ["rim_light", "light_through"];
+        let own = ["glare", "rim_light", "light_through"];
         assert!(own.iter().all(|k| rows(&p).contains(k)));
         assert!(!rows(&p).iter().any(|k| k.ends_with("_reach")));
         p.insert("rim_light", Value::Bool(true));
         assert!(rows(&p).contains(&"rim_light_strength") && rows(&p).contains(&"rim_light_reach"));
         assert!(!rows(&p).contains(&"light_through_strength"));
+        p.insert("glare", Value::Bool(true));
+        assert!(rows(&p).contains(&"glare_blind") && rows(&p).contains(&"glare_left"));
         p.insert("light_through", Value::Bool(true));
         assert!(rows(&p).contains(&"light_through_reach"));
         // Each has its place in the form, and no second row of its own.
@@ -5258,9 +5339,14 @@ mod tests {
         assert!(p.get("physics_enabled").is_none() && p.get("carry_enabled").is_none());
         assert_eq!(
             model_presets("assets/models/ball.obj"),
-            (vec!["Oil Barrel".to_string(), "Ball".to_string()], 1)
+            (["Oil Barrel", "Ball", "Menu Stand"].map(String::from).to_vec(), 1)
         );
-        assert_eq!(model_presets("assets/models/crate.obj").0[2], "crate.obj");
+        assert_eq!(model_presets("assets/models/crate.obj").0[3], "crate.obj");
+        // Only the menu stand holds a picture.
+        assert!(!shown(PROP, &p).contains(&"texture"));
+        let mut stand = p.clone();
+        choose_model(&mut stand, fio_entities::prop::STAND_MODEL_PATH);
+        assert!(shown(PROP, &stand).contains(&"texture"));
         // Sprite: its sprite again at 32 x 32.
         set_representation(&mut p, false);
         assert_eq!(p.get("sprite_path"), Some(&s("assets/sprites/pickup.png")));

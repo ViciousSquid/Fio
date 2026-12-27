@@ -185,7 +185,7 @@ const DEEP: f64 = 4096.0;
 const BOT_UP: f64 = 96.0;
 const PLAYER_UP: f64 = 50.0;
 const SUPPLY_UP: f64 = 50.0;
-const FLAG_UP: f64 = 64.0;
+const FLAG_UP: f64 = 50.0;
 /// Whoever has a flag is this colour.
 const GOLD: &str = "[255, 200, 40]";
 /// Fio's word for the players' own side; the other team is just another.
@@ -406,8 +406,10 @@ impl Multiplayer {
         self.flag_props =
             TEAMS.map(|(team, _)| named(fio, "prop_physics", &format!("{team} flag")));
         let team_of = |who: Object| {
-            let name = fio.property(who, "name").unwrap_or_default();
-            TEAMS.iter().position(|(team, _)| name.starts_with(team))
+            let whose = fio.property(who, "team").unwrap_or_default();
+            TEAMS
+                .iter()
+                .position(|(team, _)| whose.eq_ignore_ascii_case(team))
         };
         let spot = |who: Object| {
             Some((
@@ -1672,8 +1674,8 @@ impl Multiplayer {
             let (name, wait, due) = (lies.name.clone(), lies.wait, lies.due);
             let counts = gone
                 && fio
-                    .property(lies.who, "respawn_counts")
-                    .is_some_and(|c| !c.is_empty());
+                    .property(lies.who, "respawn_timer")
+                    .is_none_or(|on| on != "false");
             let mind = &mut self.fighters[i].mind;
             if mind.sees_supply(which, &name, gone, wait, now) {
                 self.learns(fio, i, &format!("{}{name}", lessons::KNOWS), 1);

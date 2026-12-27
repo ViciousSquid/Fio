@@ -4495,6 +4495,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 1",
+    "team": "red",
     "id": "5d13d02d-e9f4-5ec3-ace6-2635842b8c16",
     "io_enabled": true,
     "angle": 45,
@@ -4518,6 +4519,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 2",
+    "team": "red",
     "id": "07de2530-df4f-5a7b-88e3-7d3fbd66d229",
     "io_enabled": true,
     "angle": 315,
@@ -4536,6 +4538,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 3",
+    "team": "blue",
     "id": "8b88336f-5420-570e-845f-0bbe74d6f726",
     "io_enabled": true,
     "angle": 135,
@@ -4554,6 +4557,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 4",
+    "team": "blue",
     "id": "5bcd9d60-01b7-54fa-b303-13bf19459603",
     "io_enabled": true,
     "angle": 225,
@@ -4572,6 +4576,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 5",
+    "team": "blue",
     "id": "753e3d68-1fa3-5596-86b9-1364a4a9b7ef",
     "io_enabled": true,
     "angle": 180,
@@ -4590,6 +4595,7 @@
    "properties": {
     "type": "playerstart",
     "name": "Start 6",
+    "team": "red",
     "id": "dde435cd-c501-5ed9-8149-413ac4f144a0",
     "io_enabled": true,
     "angle": 0,
@@ -5024,7 +5030,7 @@
     "collect_value": 8,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 20,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun2.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -5089,7 +5095,7 @@
     "collect_value": 5,
     "collect_activation": "walk_over",
     "collect_respawns": true,
-    "collect_respawn_time": 30,
+    "collect_respawn_time": 8,
     "sprite_path": "assets/sprites/gun3.png",
     "model_path": "",
     "render_mode": "billboard",
@@ -5136,8 +5142,7 @@
      245,
      232,
      197
-    ],
-    "respawn_counts": "assets/sprites/multiplayer/count"
+    ]
    },
    "io_connections": []
   },

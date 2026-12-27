@@ -30,8 +30,15 @@ jobs:
           echo "CARGO_TARGET_DIR=$RUNNER_WORKSPACE/rust/draw-target" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - name: Build
+        if: ${{ hashFiles('.github/draw/run.sh') == '' }}
         run: CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --release -p fio-app
+      - name: Another job
+        if: ${{ hashFiles('.github/draw/run.sh') != '' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/home"
+          bash .github/draw/run.sh "$RUNNER_TEMP/out"
       - name: Draw
+        if: ${{ hashFiles('.github/draw/run.sh') == '' }}
         run: |
           mkdir -p maps "$RUNNER_TEMP/out" "$RUNNER_TEMP/home"
           cp -R .github/draw/files/. .
@@ -44,6 +51,7 @@ jobs:
           done < jobs.tsv
           ls -la "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
         with:
           name: pictures
           path: ${{ runner.temp }}/out

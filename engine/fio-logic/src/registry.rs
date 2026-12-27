@@ -614,6 +614,8 @@ const DEFAULT_IO: &[(&str, Defs, Defs)] = &[
         ("Resume", "Continue a paused sequence", ""),
         ("SetSpeed", "Override travel speed", "float"),
         ("LookAt", "Smoothly face an entity by name or UUID", "string"),
+        ("ShowView", "Show what this camera sees while the game goes on (value: for how many seconds, e.g. 5; blank: until EndView)", "float"),
+        ("EndView", "Give the view back to the player", ""),
      ],
      &[
         ("OnStart", "Fired when sequence begins", ""),

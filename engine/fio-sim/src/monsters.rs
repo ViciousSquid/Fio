@@ -80,9 +80,9 @@ pub struct Combat {
     /// The rockets monsters fired since the last projectile pass, by row
     /// (`Gunfire` keeps them from there).
     pub armed: Vec<(usize, crate::combat::Armed)>,
-    /// Who has been bitten this tick, for the blood
-    /// ([`crate::combat::Gunfire::bleed_bitten`]).
-    pub bitten: Vec<crate::combat::Bite>,
+    /// Who has been hurt this tick, for the blood
+    /// ([`crate::combat::Gunfire::bleed_hurt`]).
+    pub hurt: Vec<crate::combat::Hurt>,
 }
 
 impl Combat {
@@ -94,7 +94,7 @@ impl Combat {
             projectile_sprites: Vec::new(),
             projectile_owner: None,
             armed: Vec::new(),
-            bitten: Vec::new(),
+            hurt: Vec::new(),
         }
     }
 }
@@ -331,8 +331,14 @@ impl MonsterHost for Host<'_> {
             &mut self.combat.rng,
         );
         let left = self.players[place].vitals.health;
-        if let (Some(from), "melee", true) = (blow.from, blow.kind, left < had) {
-            self.combat.bitten.push(crate::combat::Bite {
+        let by = match blow.kind {
+            "melee" => Some(None),
+            "bullet" => Some(Some(blow.weapon)),
+            _ => None,
+        };
+        if let (Some(from), Some(by), true) = (blow.from, by, left < had) {
+            self.combat.hurt.push(crate::combat::Hurt {
+                by,
                 at: self.players[place].pos(),
                 from,
                 monster: None,
@@ -340,12 +346,13 @@ impl MonsterHost for Host<'_> {
             });
         }
     }
-    fn bitten(&mut self, world: &World, victim: Handle, from: [f64; 3]) {
+    fn bleeds(&mut self, world: &World, victim: Handle, from: [f64; 3], arm: Option<&'static str>) {
         let Some(row) = world.things.row(victim) else {
             return;
         };
         let dead = world.things.props[row].get("dead");
-        self.combat.bitten.push(crate::combat::Bite {
+        self.combat.hurt.push(crate::combat::Hurt {
+            by: arm,
             at: world.things.pos[row].to_array(),
             from,
             monster: Some(victim),

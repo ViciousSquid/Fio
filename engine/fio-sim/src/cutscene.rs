@@ -503,6 +503,8 @@ pub struct CutsceneRuntime {
     pub nodes: Option<u64>,
     pub state: Option<CutsceneState>,
     serial: u64,
+    /// The still LogicCamera whose view is shown (Rust only).
+    pub views: crate::views::Views,
     /// Queued HUD messages `(line, text)` for the presentation layer.
     messages: Vec<(String, String)>,
     /// The actors an actor track moved this update, for the physics world
@@ -674,12 +676,26 @@ impl CutsceneRuntime {
     /// Whether the players are seen in the cutscene playing: its LogicCamera's
     /// [`SHOW_PLAYER`], on unless it is turned off.
     pub fn shows_players(&self, world: &World) -> bool {
-        let camera = self.state.as_ref().and_then(|s| world.things.row(s.entity));
+        let camera = self.state.as_ref().map(|s| s.entity).or(self.views.camera());
+        let camera = camera.and_then(|c| world.things.row(c));
         camera.is_none_or(|r| crate::hud::switched_on(&world.things.props[r], SHOW_PLAYER))
     }
 
     pub fn active(&self) -> bool {
         self.state.is_some()
+    }
+
+    /// The players see through a LogicCamera, playing or still.
+    pub fn takes_view(&self) -> bool {
+        self.active() || self.views.camera().is_some()
+    }
+
+    /// Where that LogicCamera is.
+    pub fn camera_at(&self) -> Option<[f64; 3]> {
+        match &self.state {
+            Some(s) => s.cam_pos,
+            None => self.views.at,
+        }
     }
 
     /// `consume_cinematic_messages()`.
@@ -755,6 +771,13 @@ impl CutsceneRuntime {
                 }
             }
             "lookat" => self.camera_look_at(cx, io, entity, param),
+            "showview" => {
+                let seconds = fio_logic::pystr::py_float_parse(param);
+                self.views.show(entity, seconds);
+            }
+            // (Another camera's view stays.)
+            "endview" if self.views.camera() == Some(entity) => self.views.hide(),
+            "endview" => {}
             _ => return false,
         }
         true

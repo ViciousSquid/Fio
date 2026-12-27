@@ -255,6 +255,7 @@ pub fn build_mesh(g: &Gltf, textures: &[Option<TexRef>]) -> Mesh {
                     emissive: e,
                     hd_emissive: e,
                     surface: Some([m.roughness as f32, m.metallic as f32]),
+                    picture: name == crate::model_obj::PICTURE,
                 }
             }
             None => DrawGroup {
@@ -266,6 +267,7 @@ pub fn build_mesh(g: &Gltf, textures: &[Option<TexRef>]) -> Mesh {
                 emissive: [0.0; 3],
                 hd_emissive: [0.0; 3],
                 surface: None,
+                picture: name == crate::model_obj::PICTURE,
             },
         };
         groups.push((group, corners));

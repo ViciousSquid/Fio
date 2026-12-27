@@ -72,7 +72,53 @@ pub struct PortalRow {
     /// How far each goes; 0: by the portal's size.
     pub rim_reach: f64,
     pub through_reach: f64,
+    /// A door of light, if it is one.
+    pub glare: Option<Glare>,
 }
+
+/// A door of light: a portal that is its Rim Colour and nothing else from
+/// afar, and shines so into the room (`portal_lights`). Whoever comes near
+/// gets used to it and sees through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glare {
+    /// How bright it is; 1: by itself.
+    pub level: f64,
+    /// From this near on one sees through, from this far on nothing but
+    /// light.
+    pub clear: f64,
+    pub blind: f64,
+    /// How much of the light stays before the eyes from near, 0..1.
+    pub left: f64,
+}
+
+impl Glare {
+    fn read(p: &fio_json::Map) -> Option<Glare> {
+        if !bool_property(p.get("glare"), false) {
+            return None;
+        }
+        let number =
+            |key, otherwise, most| at_most(float_property(p.get(key), otherwise), most, otherwise);
+        let clear = number("glare_clear", GLARE_CLEAR, 8192.0);
+        Some(Glare {
+            level: number("glare_strength", 1.0, 8.0),
+            clear,
+            blind: number("glare_blind", GLARE_BLIND, 8192.0).max(clear + 1.0),
+            left: number("glare_left", 0.0, 1.0),
+        })
+    }
+
+    /// How much of the light an eye has before it that is `d` off: 0..1.
+    pub fn at(&self, d: f64) -> f64 {
+        let t = ((d - self.clear) / (self.blind - self.clear)).clamp(0.0, 1.0);
+        // (Going through it, it goes: the other side has none of it.)
+        let left = self.left * (d / 96.0).clamp(0.0, 1.0);
+        left + (1.0 - left) * t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// `glare_clear` and `glare_blind` unless set.
+pub const GLARE_CLEAR: f64 = 130.0;
+pub const GLARE_BLIND: f64 = 520.0;
 
 /// What a portal's row has of its thing's properties, and the thing (with its
 /// revision) it was read of.
@@ -90,6 +136,7 @@ pub struct Look {
     light_through: f64,
     rim_reach: f64,
     through_reach: f64,
+    glare: Option<Glare>,
 }
 
 impl Look {
@@ -111,6 +158,7 @@ impl Look {
                 8192.0,
                 0.0,
             ),
+            glare: Glare::read(p),
         }
     }
 }
@@ -297,6 +345,7 @@ pub fn rows_of(
             light_through: look.light_through,
             rim_reach: look.rim_reach,
             through_reach: look.through_reach,
+            glare: look.glare,
         });
     }
 }
@@ -530,6 +579,9 @@ pub struct View {
     pub fade: f64,
     /// The eye stands on the aperture: the view covers the screen.
     pub straddle: bool,
+    /// How much of a door's light is before the eye (`Glare::at`): at 1 what
+    /// is behind it need not be drawn.
+    pub glare: f64,
     /// The virtual eye, its forward and up, and the plane it is clipped to.
     pub eye: P3,
     pub forward: P3,
@@ -569,6 +621,10 @@ pub fn plan(
             target: b,
             fade,
             straddle,
+            glare: match rows[a].glare {
+                Some(g) => g.at(dist2(rows[a].pos, eye).sqrt()),
+                None => 0.0,
+            },
             eye: veye,
             forward: f,
             up: u,
@@ -603,6 +659,7 @@ mod tests {
             light_through: 0.0,
             rim_reach: 0.0,
             through_reach: 0.0,
+            glare: None,
         }
     }
 

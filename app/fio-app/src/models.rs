@@ -103,6 +103,8 @@ pub struct Run {
     /// Vertices drawn opaque, then those drawn blended (clear groups).
     pub opaque: Range<u32>,
     pub clear: Range<u32>,
+    /// Its back faces are not drawn.
+    pub one_sided: bool,
 }
 
 /// What an instance is of: its model ([`ModelCache`] id), and whether it is
@@ -930,6 +932,7 @@ impl Models {
             instances: start..start + n,
             opaque: draw.opaque,
             clear: draw.clear,
+            one_sided: table.model_recipes()[recipe as usize].one_sided,
         };
         match found {
             Ok(i) if n == 0 => {
@@ -1030,10 +1033,13 @@ impl Models {
             let tint = recipe.tint.map(|t| t.map(|b| f64::from_bits(b) as f32));
             let base = self.materials.len() as u32;
             let white = [1.0f32; 3];
-            if let Some(manual) = &recipe.texture {
-                let tex = textures
+            let manual = recipe.texture.as_ref().map(|manual| {
+                textures
                     .as_deref_mut()
-                    .map_or(crate::textures::MISSING, |t| t.resolve_manual(manual));
+                    .map_or(crate::textures::MISSING, |t| t.resolve_manual(manual))
+            });
+            let framed = mesh.groups.iter().any(|g| g.picture);
+            if let Some(tex) = manual.filter(|_| !framed) {
                 self.materials.push(GpuMaterial {
                     colour: [
                         tint.unwrap_or(white)[0],
@@ -1061,7 +1067,12 @@ impl Models {
                 continue;
             }
             for g in &mesh.groups {
+                let own = manual.filter(|_| g.picture);
                 let (colour, tex, textured) = match &g.texture {
+                    // The stand's picture; its plastic stays as it is.
+                    _ if own.is_some() => {
+                        (tint.unwrap_or(white), own.unwrap_or_default(), 1)
+                    }
                     Some(TexRef {
                         embedded: Some(e), ..
                     }) => {
@@ -1102,7 +1113,12 @@ impl Models {
                 let h = g.hd_emissive;
                 let s = g.surface;
                 self.materials.push(GpuMaterial {
-                    colour: [colour[0], colour[1], colour[2], g.alpha],
+                    colour: [
+                        colour[0],
+                        colour[1],
+                        colour[2],
+                        if own.is_some() { 1.0 } else { g.alpha },
+                    ],
                     emissive: [e[0], e[1], e[2], 0.0],
                     hd_emissive: [h[0], h[1], h[2], if s.is_some() { 1.0 } else { 0.0 }],
                     surface: s.map_or([0.0; 4], |s| [s[0], s[1], 0.0, 0.0]),
@@ -1189,6 +1205,7 @@ impl Models {
                         instances: first..self.instances.len() as u32,
                         opaque: draw.opaque.clone(),
                         clear: draw.clear.clone(),
+                        one_sided: table.model_recipes()[recipe as usize].one_sided,
                     });
                 }
                 i = j;
