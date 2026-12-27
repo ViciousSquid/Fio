@@ -16,6 +16,8 @@
 mod brain;
 mod flags;
 mod lessons;
+#[cfg(test)]
+mod map_tests;
 mod mind;
 mod rules;
 mod settings;
