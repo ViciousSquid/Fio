@@ -226,12 +226,18 @@ impl App {
     }
 
     /// What the variations of a map are thrown from (`fio_sim::variations`):
-    /// the same for all who are together, else another each time.
-    pub(crate) fn play_roll(&self) -> u64 {
+    /// the same for all who are together, else another each time. The map as
+    /// it was made where each Play is to be as the last.
+    pub(crate) fn play_roll(&self) -> Option<u64> {
+        match self.dice.seeding {
+            fio_dice::Seeding::Same => return None,
+            fio_dice::Seeding::Fixed(seed) => return Some(seed),
+            fio_dice::Seeding::Fresh => {}
+        }
         let with = self.net.net.as_ref().map(|n| n.shown());
         match with.filter(|s| matches!(s.stage, Stage::Host | Stage::Joined)) {
-            Some(s) => s.roll.into(),
-            None => fio_dice::fresh_seed(),
+            Some(s) => Some(s.roll.into()),
+            None => Some(fio_dice::fresh_seed()),
         }
     }
 

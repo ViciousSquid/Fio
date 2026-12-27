@@ -1,0 +1,36 @@
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl label_card
+Kd 0.9178 0.9015 0.8446
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl recess_dark
+Kd 0.0500 0.0500 0.0500
+Ks 0.0500 0.0500 0.0500
+Ns 10.0
+Pr 0.800
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl steel_cabinet
+Kd 0.600 0.270 0.110
+Ks 0.5000 0.5000 0.5000
+Ns 140.0
+Pr 0.360
+Pm 0.300
+d 1.0
+illum 2
+

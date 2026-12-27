@@ -108,3 +108,35 @@ fn the_sides_signs_are_there_in_the_flag_modes_alone() {
         assert_eq!(hidden(&w), all, "{relay}");
     }
 }
+
+#[test]
+fn dm_retro_hangs_one_of_its_three_buntings() {
+    let root = fio_sim::assets::default_project_root();
+    let text = std::fs::read_to_string(root.join("maps/DM_Retro.json")).unwrap();
+    let mut w = World::from_level(&fio_json::parse(&text).unwrap()).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for roll in 0..12 {
+        w.play_roll = Some(roll);
+        let s = PlaySession::start(&mut w).unwrap();
+        let of = |p: &fio_json::Map| {
+            p.get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let all = w
+            .things
+            .props
+            .iter()
+            .filter(|p| of(p).starts_with("Bunting/"));
+        let there = all.filter(|p| !p.get("hidden").is_some_and(|v| v.truthy()));
+        let kinds: std::collections::BTreeSet<String> = there
+            .map(|p| of(p).split(' ').next().unwrap().to_string())
+            .collect();
+        assert_eq!(kinds.len(), 1, "{roll}: {kinds:?}");
+        println!("{roll} {kinds:?}");
+        seen.extend(kinds);
+        s.stop(&mut w);
+    }
+    assert_eq!(seen.len(), 3, "{seen:?}");
+}

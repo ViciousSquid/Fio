@@ -1,0 +1,36 @@
+newmtl chrome
+Kd 0.7799 0.7881 0.7963
+Ks 1.0000 1.0000 1.0000
+Ns 800.0
+Pr 0.070
+Pm 1.000
+d 1.0
+illum 2
+
+newmtl label_card
+Kd 0.9178 0.9015 0.8446
+Ks 0.0500 0.0500 0.0500
+Ns 8.0
+Pr 0.900
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_avocado
+Kd 0.440 0.470 0.200
+Ks 0.5000 0.5000 0.5000
+Ns 160.0
+Pr 0.260
+Pm 0.000
+d 1.0
+illum 2
+
+newmtl plastic_black
+Kd 0.0450 0.0450 0.0475
+Ks 0.3000 0.3000 0.3000
+Ns 60.0
+Pr 0.420
+Pm 0.000
+d 1.0
+illum 2
+

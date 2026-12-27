@@ -1,0 +1,18 @@
+newmtl glass
+Kd .52 .24 .06
+Ks .4 .4 .4
+Pr 0.12
+Pm 0
+illum 2
+newmtl ash
+Kd .30 .28 .26
+Ks .4 .4 .4
+Pr 0.9
+Pm 0
+illum 2
+newmtl paper
+Kd .86 .82 .74
+Ks .4 .4 .4
+Pr 0.8
+Pm 0
+illum 2
