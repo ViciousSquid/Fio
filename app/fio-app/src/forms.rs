@@ -2109,6 +2109,7 @@ pub const MONSTER_AI: &[Field] = &[
     Field::Navigation,
     Field::Spin { key: "strays", label: "Strays from its route", min: 0.0, max: 100.0, step: 5.0, decimals: 0, suffix: " %", default: 0.0, store: Store::Int, tip: "In a map with navigation: how much it wanders off its route.\n0: it follows it exactly. 50: about half the time it goes a way\nof its own, and comes back to the route when it is lost or stuck." },
     Field::Pairs(&[
+        Field::Check { key: "calls_lifts", label: "Calls lifts", default: false, invert: false, tip: "In a map with navigation: it presses the buttons of a lift as a\nplayer does. For example, it calls the lift to its floor, steps in,\npresses 3, and gets off there. Off: it only rides lifts that come\nby themselves." },
         Field::Check { key: "portal_aware", label: "Portal awareness", default: false, invert: false, tip: "Follows path nodes it sees through portals" },
     ]),
     Field::Heading("At Start"),

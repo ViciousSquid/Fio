@@ -585,6 +585,8 @@ impl Multiplayer {
             };
             fio.set_property(f.who, "team", of);
             fio.set_property(f.who, "careful_fire", "true");
+            // They use a map's lifts as players do.
+            fio.set_property(f.who, "calls_lifts", "true");
             // Mixed, every other one of a side flies.
             let mixed = self.settings.mixed && guards[f.team] % 2 == 1;
             f.flies = self.settings.mode.flies() || mixed;

@@ -6,7 +6,7 @@
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 use fio_editor::paths::PathKind;
 use fio_nav::suggest::Kind;
-use fio_nav::Suggestion;
+use fio_nav::{Suggestion, Tone};
 
 use crate::nav_bar::{Button, BUTTON, DIM, ON};
 use crate::nav_ui::{count, On, Record, Tool};
@@ -34,6 +34,8 @@ pub(crate) struct Has {
     pub unturned: usize,
     /// Places where monsters got stuck in the last Play.
     pub stuck: usize,
+    /// Floors the last scout did not get to.
+    pub missed: usize,
     /// A route is being shown.
     pub tried: bool,
 }
@@ -54,6 +56,7 @@ impl Has {
                 Kind::Link | Kind::Portal | Kind::Mover => self.gaps += 1,
                 Kind::Broken => self.broken += s.links.len().max(1),
                 Kind::Stuck => self.stuck += 1,
+                Kind::Missed if s.tone == Tone::Trouble => self.missed += 1,
                 Kind::Turned => self.turned += s.nodes.len(),
                 Kind::Unturned => self.unturned += 1,
                 _ => {}
@@ -102,6 +105,8 @@ impl Has {
             format!("{} could be linked, so that monsters can go that way.", count(self.gaps, "place"))
         } else if self.broken > 0 {
             format!("{} {} through something: Repair leads the way round.", count(self.broken, "link"), if self.broken == 1 { "goes" } else { "go" })
+        } else if self.missed > 0 {
+            format!("{} not reached by the last scout: press one to see where, and why.", if self.missed == 1 { "1 floor was".into() } else { format!("{} floors were", self.missed) })
         } else if self.turned > 0 {
             let (is, it) = if self.turned == 1 { ("is", "it") } else { ("are", "them") };
             format!("{} {is} not on the floor any more, as gravity pulls now: Turn over puts {it} there.", count(self.turned, "node"))
@@ -110,7 +115,7 @@ impl Has {
         } else if self.stuck > 0 {
             format!("Monsters got stuck in {} in the last Play: see what is in the way.", count(self.stuck, "place"))
         } else {
-            "Nothing to mend. Test a route to try it.".into()
+            "Nothing to mend in what there is. Test a route to try it.".into()
         }
     }
 }
@@ -345,7 +350,8 @@ mod tests {
         // Finished: try it; and tried.
         let whole = Has { gaps: 0, ..part };
         assert_eq!(whole.next(), Step::Try);
-        assert_eq!(whole.advice(), "Nothing to mend. Test a route to try it.");
+        assert_eq!(whole.advice(), "Nothing to mend in what there is. Test a route to try it.");
+        assert_eq!(Has { missed: 2, ..whole }.advice(), "2 floors were not reached by the last scout: press one to see where, and why.");
         assert_eq!(Has { tried: true, ..whole }.next(), Step::Done);
     }
 

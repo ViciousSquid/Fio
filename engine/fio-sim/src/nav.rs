@@ -9,7 +9,7 @@ use fio_ai::nav::Switch;
 use fio_format::ids::{OsUuids, UuidSource};
 use fio_json::Value;
 use fio_nav::turn;
-use fio_nav::{Foot, Heat, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
+use fio_nav::{Foot, Heat, Kinds, LinkKind, Mesh, Navigation, Recorder, Scene, Step, StuckSpot, Users, P3};
 use fio_physics::player::Ground;
 use fio_world::{Handle, World};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -68,6 +68,10 @@ impl Wires {
 pub(crate) struct NavPlay {
     /// As the map has it.
     doc: Option<Arc<Navigation>>,
+    /// Who there is to record for, when it has none.
+    kinds: Kinds,
+    /// What its movers do, as Play began.
+    services: Arc<BTreeMap<String, Arc<fio_nav::movers::Service>>>,
     recorder: Option<Recorder>,
     /// How many nodes and links there were when recording began.
     began: (usize, usize),
@@ -109,10 +113,13 @@ pub(crate) fn foot_of(body: &fio_physics::player::Player) -> Foot {
 impl PlaySession {
     /// Give this session the map's navigation, before its first tick (and
     /// before a save is restored over it). It need not be saved.
-    pub fn set_navigation(&mut self, _world: &World, nav: Option<Arc<Navigation>>) {
+    pub fn set_navigation(&mut self, world: &World, nav: Option<Arc<Navigation>>) {
         self.gameplay.state.nav = nav.as_deref().filter(|n| !n.is_empty()).map(|n| Box::new(Wires::of(n)));
-        self.monsters.ai.set_navigation(nav.clone());
+        let lifts = nav.iter().flat_map(|n| &n.meshes).any(|m| m.links.iter().any(|l| l.kind == LinkKind::Mover));
+        self.nav.services = Arc::new(if lifts { fio_nav::movers::services(world) } else { Default::default() });
+        self.monsters.ai.set_navigation(nav.clone(), self.nav.services.clone());
         self.nav.doc = nav;
+        self.nav.kinds = Kinds::of(world);
         self.nav.last_at.clear();
         self.nav.turn = 0;
     }
@@ -121,13 +128,17 @@ impl PlaySession {
     /// `None`: the first one for monsters that walk. Going on into another
     /// mesh keeps what was recorded.
     pub fn nav_record(&mut self, mesh: Option<&str>) -> Result<(), String> {
-        let nav = match (&self.nav.recorder, &self.nav.recorded, &self.nav.doc) {
+        let mut nav = match (&self.nav.recorder, &self.nav.recorded, &self.nav.doc) {
             (Some(r), ..) if !r.patrol => r.nav.clone(),
             (_, Some(n), _) | (_, None, Some(n)) => n.clone(),
-            _ => Arc::new(Navigation::default()),
+            _ => Arc::new(Navigation::of(self.nav.kinds)),
         };
+        // (A player walks.)
+        if nav.meshes.iter().all(Mesh::flies) {
+            Arc::make_mut(&mut nav).meshes.push(Mesh::for_kind(false));
+        }
         let found = match mesh.map(str::trim).filter(|m| !m.is_empty()) {
-            None => nav.meshes.iter().find(|m| m.used_by == Users::Human).or(nav.meshes.first()).ok_or("There is no mesh to record into")?,
+            None => nav.meshes.iter().find(|m| m.used_by == Users::Walking).or(nav.meshes.first()).ok_or("There is no mesh to record into")?,
             Some(name) => {
                 let named = || nav.meshes.iter().find(|m| m.name.to_lowercase() == name.to_lowercase());
                 nav.mesh(name).or_else(named).ok_or_else(|| {
@@ -153,7 +164,7 @@ impl PlaySession {
                 &default
             }
         };
-        let like = nav.meshes.iter().find(|m| m.used_by == Users::Human).unwrap_or(&nav.meshes[0]);
+        let like = nav.meshes.iter().find(|m| m.used_by == Users::Walking).unwrap_or(&nav.meshes[0]);
         let recorder = Recorder::of_patrol(like);
         self.finish_recording();
         self.nav.began = (0, 0);
@@ -366,7 +377,12 @@ impl PlaySession {
             mover: mover.unwrap_or_default(),
         };
         let terrain = self.terrain.clone().map(|t| t as Arc<dyn fio_physics::inputs::Terrain>);
-        let scene = self.nav.scene.get_or_insert_with(|| Box::new(Scene::of(world, terrain)));
+        let root = &self.root;
+        let scene = self.nav.scene.get_or_insert_with(|| {
+            let mut scene = Scene::of(world, terrain);
+            scene.furnish(crate::model_collision::furniture(world, &mut crate::assets::Assets::new(root)));
+            Box::new(scene)
+        });
         recorder.step(&step, Some(scene), ids);
     }
 
@@ -410,7 +426,7 @@ impl PlaySession {
     /// Put a save's back. (One made before there was any has none.)
     pub(crate) fn restore_navigation(&mut self, world: &World, saved: Option<&fio_json::Map>) {
         let none = fio_json::Map::new();
-        self.monsters.ai.set_navigation(self.nav.doc.clone());
+        self.monsters.ai.set_navigation(self.nav.doc.clone(), self.nav.services.clone());
         if let Some(w) = self.gameplay.state.nav.as_mut() {
             w.asked.clear();
         }

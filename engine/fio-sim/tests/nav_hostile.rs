@@ -190,7 +190,7 @@ fn a_flood_of_switches_ends_and_the_last_word_counts() {
     for n in nav.meshes[0].nodes.iter_mut().take(3) {
         n.name = "bridge".into();
     }
-    let mut nav = fio_ai::nav::Nav::new(Arc::new(nav)).unwrap();
+    let mut nav = fio_ai::nav::Nav::new(Arc::new(nav), Default::default()).unwrap();
     let on = |nav: &fio_ai::nav::Nav| [0, 1, 2, 3].map(|i| nav.doc.meshes[0].nodes[i].on);
     let ask = |rows: &[(&str, fio_ai::nav::Switch)]| rows.iter().map(|(n, h)| (n.to_string(), *h)).collect::<Vec<_>>();
     nav.switch(&ask(&[("bridge", Off), (&id(1), Toggle), (&id(2), On), ("bridge", Toggle)]));

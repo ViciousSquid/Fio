@@ -751,6 +751,11 @@ impl App {
                 }
             }
         }
+        if m.flies() {
+            value(ui, "Open air", |ui| {
+                plain(ui, if n.air > 0.0 { format!("{:.0} units round it", n.air) } else { "none to spare".into() });
+            });
+        }
         value(ui, "Open", |ui| {
             let mut on = n.on;
             let word = if on {
@@ -790,6 +795,9 @@ impl App {
                 plain(ui, o);
             }
         });
+        if l.kind == LinkKind::Mover {
+            self.nav_lift_rows(ui, &l.object);
+        }
         value(ui, "Direction", |ui| {
             let way = if l.one_way { "One way" } else { "Both ways" };
             drop_button(ui, way, |ui| one_way_rows(ui, &mut to));
@@ -820,6 +828,42 @@ impl App {
                 self.nav_delete();
             }
             None => {}
+        }
+    }
+
+    /// Where a lift goes, and what has it come.
+    fn nav_lift_rows(&mut self, ui: &mut Ui, id: &str) {
+        let scene = self.nav_scene();
+        let Some(lift) = scene.solid(id).and_then(|s| s.service.clone()) else {
+            return;
+        };
+        value(ui, "Floors", |ui| plain(ui, lift.floors()));
+        value(ui, "Called by", |ui| {
+            let mut all = lift.callers();
+            if lift.runs {
+                all.insert(0, "nobody: it goes by itself".into());
+            }
+            if all.is_empty() {
+                ui.colored_label(crate::nav_ui::TROUBLE, "Nothing calls this lift")
+                    .on_hover_text("Nobody can ride it.\nFor example, wire a button beside it to its input\nMoveToPathNode, with the name of a PathNode where it stops.");
+                return;
+            }
+            ui.vertical(|ui| {
+                let more = all.len().saturating_sub(6);
+                for words in all.iter().take(6) {
+                    plain(ui, words.clone());
+                }
+                if more > 0 {
+                    dim(ui, format!("and {more} more"));
+                }
+            });
+        });
+        if !lift.runs && !lift.calls.is_empty() {
+            value(ui, "Ridden by", |ui| {
+                let words = RichText::new("monsters with Calls lifts on").color(DIM);
+                ui.add(egui::Label::new(words).truncate())
+                    .on_hover_text("Calls lifts is on a monster's AI page.");
+            });
         }
     }
 

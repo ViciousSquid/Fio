@@ -6,6 +6,10 @@ Fio 4.0 is Fio rewritten in Rust. It opens and saves the same maps as 3.6 and pl
 ## NEW
 
 - **Navigation.** Monsters find their way round walls, through doors and portals, and up in lifts. Walk the map and Fio draws the mesh behind you. `N`, `[` and `]` show it in Play. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation)
+- **Scouts read the whole map.** A scout goes round furniture, finds every floor a lift goes to, and shows in red which floors it did not reach and why. Example: *Floor 2: no way up found*. [Send a scout](https://github.com/ViciousSquid/Fio/wiki/Navigation#send-a-scout)
+- **Calls lifts**, a new Monster setting: it presses the buttons of a lift as a player does. Example: a guard that follows you from floor to floor. Off by default. [Lifts](https://github.com/ViciousSquid/Fio/wiki/Navigation#lifts-and-other-movers)
+- **Walkers and Flyers.** Navigation has these two kinds, and a map gets only those it has monsters for. Flyers have a mesh of open air, so they use the height of a hall. [Navigation](https://github.com/ViciousSquid/Fio/wiki/Navigation#flyers)
+- **Gravity in the Navigation bar** shows the nodes for one way at a time. Example: choose **Up** for those on the ceiling. [Gravity volumes](https://github.com/ViciousSquid/Fio/wiki/Navigation#gravity-volumes)
 - **A game's own menu on Escape.** Tick **Escape opens it** on a GUI that is on the player's screen. Shift+Escape always opens Fio's pause menu. [GUI Editor](https://github.com/ViciousSquid/Fio/wiki/GUI-Editor#a-gui-on-the-players-screen)
 - **Fio's pause menu names the game.** While a game with a menu of its own is played, the pause menu has a button with its name that opens that menu. Example: **Multiplayer**.
 - **Bot Brains.** **Debug > Bot Brains** shows what a game's bots have learned, as charts, as a map of the arena and as JSON. [Bots](https://github.com/ViciousSquid/Fio/wiki/Bots#look-inside-bot-brains)

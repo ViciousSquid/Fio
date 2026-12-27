@@ -240,7 +240,7 @@ fn in_play_n_and_the_brackets_show_navigation_and_leave_the_grid_alone() {
     a.toggle_play();
     assert_eq!(shown(a), first);
     // A word is as good as a key; one that is not there changes nothing.
-    a.cmd_nav_show("small creatures");
+    a.cmd_nav_show("flyers");
     assert!(shown(a).0 && shown(a).1 != first.1);
     let was = shown(a);
     a.cmd_nav_show("patrols");
@@ -423,7 +423,7 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
     let at = names.iter().position(|n| *n == "NavMesh").unwrap_or_else(|| panic!("{names:?}"));
     // (A heading's number is drawn before its name.)
-    assert_eq!(names[at - 1..], ["3", "NavMesh", "Humans", "Rats", "Flyers"]);
+    assert_eq!(names[at - 1..], ["2", "NavMesh", "Walkers", "Rats"]);
     let pos = rows[at + 2].1.center();
     let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     // A click chooses it, and nothing else then is.
@@ -445,7 +445,7 @@ fn the_scene_hierarchy_has_the_meshes_and_opens_them() {
     // A search is for them too.
     w.app.ui.filter = "RAT".into();
     let rows = frame(&mut w, vec![]);
-    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "Humans"), "{rows:?}");
+    assert!(rows.iter().any(|r| r.0 == "Rats") && !rows.iter().any(|r| r.0 == "Walkers"), "{rows:?}");
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -504,11 +504,63 @@ fn a_scout_makes_a_mesh_that_one_undo_takes_away() {
     w.app.nav_scout(true);
     w.app.nav_scout_stop();
     scouted(&mut w);
-    assert!(w.app.nav_doc().meshes[0].nodes.is_empty(), "nothing for people");
+    assert!(w.app.nav_doc().meshes[0].nodes.is_empty(), "nothing for the walkers");
     // Navigation shut meanwhile: it is given up.
     w.app.nav_scout(false);
     w.app.nav_map_changed();
     assert!(w.app.ui.nav.scout.is_none());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// A floor that the scout does not get to is told of, until it is.
+#[test]
+fn a_scout_tells_what_it_did_not_reach() {
+    let brush = |name: &str, pos: [f64; 3], size: [f64; 3]| format!(r#"{{"id": "{name}", "name": "{name}", "pos": {pos:?}, "size": {size:?}}}"#);
+    let brushes = [
+        brush("floor", [0.0, -16.0, 0.0], [1600.0, 32.0, 800.0]),
+        brush("upper", [400.0, 240.0, 0.0], [800.0, 32.0, 800.0]),
+        brush("roof", [400.0, 528.0, 0.0], [800.0, 32.0, 800.0]),
+    ];
+    let start = r#"{"type": "playerstart", "pos": [-500, 40, 0], "properties": {"type": "playerstart", "name": "start", "id": "t-start", "primary": true}}"#;
+    let mut w = Window::new("missed");
+    std::fs::write(w.dir.join("maps/way.json"), format!(r#"{{"version": 5, "brushes": [{}], "things": [{start}]}}"#, brushes.join(","))).unwrap();
+    w = w.restart();
+    w.app.open_navigation(true);
+    w.settle();
+    w.app.nav_scout(false);
+    scouted(&mut w);
+    assert!(w.app.ui.status.ends_with("1 floor was not reached: see Suggestions"), "{}", w.app.ui.status);
+    let told = |w: &mut Window| {
+        let begun = std::time::Instant::now();
+        while w.app.ui.nav.advice.is_empty() && begun.elapsed().as_secs() < 20 {
+            w.time += 1.0;
+            w.settle();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        w.app.ui.nav.advice.iter().filter(|a| a.kind == fio_nav::Kind::Missed && a.tone == fio_nav::Tone::Trouble).cloned().collect::<Vec<_>>()
+    };
+    let all = told(&mut w);
+    assert_eq!(all.len(), 1, "{:?}", w.app.ui.nav.advice);
+    assert_eq!(all[0].title, "Floor 2: no way up found (it is 256 higher).");
+    let has = w.app.nav_has();
+    assert!(has.missed == 1 && !has.advice().starts_with("Nothing to mend"), "{}", has.advice());
+    // It is of this map alone.
+    w.app.nav_map_changed();
+    assert!(w.app.ui.nav.missed.is_empty());
+    let _ = std::fs::remove_dir_all(&w.dir);
+}
+
+/// Where monsters got stuck is told of when that map is open again.
+#[test]
+fn where_they_got_stuck_is_kept_for_each_map() {
+    let mut w = hall("stuck");
+    let spot = fio_nav::StuckSpot { mesh: String::new(), pos: [0.0; 3], times: 3 };
+    w.app.nav_from_play(fio_sim::nav::NavResult { stuck: vec![spot.clone()], ..Default::default() });
+    w.app.nav_map_changed();
+    assert_eq!(w.app.ui.nav.stuck, [spot]);
+    w.app.nav_from_play(Default::default());
+    w.app.nav_map_changed();
+    assert!(w.app.ui.nav.stuck.is_empty());
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -532,6 +584,18 @@ fn the_views_show_gravity_as_it_is_once_turned() {
     assert!(matches!(w.app.ui.nav.route, Some(Some(_))), "{}", w.app.ui.status);
     w.app.nav_gravity(VOLUME, 0);
     assert!(w.app.ui.nav.gravity.is_empty());
+    // One gravity in front at a time: that shown, or a chosen node's.
+    use crate::nav_ui::{Facing, Pick};
+    assert_eq!(w.app.ui.nav.facing, Facing::One(0));
+    let over = w.app.nav_doc().meshes[0].nodes[0].id.clone();
+    w.app.ui.nav.picked = vec![Pick::Dot(over)];
+    w.settle();
+    assert_eq!(w.app.ui.nav.facing, Facing::One(1));
+    assert!(!w.app.ui.nav.facing.has(0) && Facing::All.has(0));
+    // (Chosen by hand it stays, though the node is chosen still.)
+    w.app.ui.nav.facing = Facing::All;
+    w.settle();
+    assert_eq!(w.app.ui.nav.facing, Facing::All);
     // It is no longer wired: it cannot be shown turned.
     w.app.nav_gravity(VOLUME, 1);
     let has = w.app.nav_has();

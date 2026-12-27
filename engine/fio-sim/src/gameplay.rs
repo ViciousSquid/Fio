@@ -23,7 +23,8 @@
 
 use fio_geometry::GeoCache;
 use fio_json::Value;
-use fio_logic::manager::IoManager;
+use fio_logic::manager::{IoHost, IoManager};
+use fio_logic::triggers::parse_actor_filters;
 use fio_logic::{EntityRef, TriggerKey};
 use fio_world::journal::{ALL, VISIBILITY};
 use fio_world::store::brush_flags;
@@ -318,6 +319,35 @@ impl Gameplay {
         io.execute_input(
             &mut host, target, input, parameter, "console", target_id, None, "", "",
         );
+        host.flush();
+    }
+
+    /// `monster` presses a button on a screen, or uses a trigger (walks into
+    /// one that only players set off), as a player would.
+    pub fn pressed_by(&mut self, parts: Parts<'_>, monster: Handle, press: &fio_nav::movers::Press) {
+        use fio_nav::movers::How;
+        let Gameplay { io, state, .. } = self;
+        let mut host = Host::new(parts, state);
+        let by = host.thing_ref(monster);
+        if let How::Screen(button) = &press.how {
+            io.execute_input(&mut host, &press.name, "PressElement", button, "monster", &press.object, Some(by), "", "");
+            host.flush();
+            return;
+        }
+        let Some(ObjectRef::Brush(h)) = host.world.lookup_id(&press.object) else {
+            return;
+        };
+        let e = host.brush_ref(h);
+        let Some(props) = host.props(e).cloned() else {
+            return;
+        };
+        // (One that monsters set off has gone off as it walked in.)
+        let by_itself = press.how == How::Touch && parse_actor_filters(props.get("trigger_filters")) & 4 != 0;
+        if !by_itself && !props.get("disabled").is_some_and(Value::truthy) && io.triggers.claim_once(e, &props) {
+            for output in ["OnStartTouch", "OnTrigger"] {
+                io.fire_output(&mut host, e, output, None, Some(by));
+            }
+        }
         host.flush();
     }
 

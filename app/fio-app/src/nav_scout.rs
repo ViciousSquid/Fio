@@ -1,4 +1,4 @@
-//! Navigation's Scout: a person or a flyer goes over the map by itself, and
+//! Navigation's Scout: one who walks or one who flies goes over the map by itself, and
 //! what it finds becomes nodes and links of a mesh, to be edited like any
 //! others (`fio_nav::scout`). It thinks on a thread of its own; the views
 //! show it going, faster the longer it takes.
@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use egui::Color32;
 use fio_nav::scout::{starts_of, Left};
-use fio_nav::{Foot, Mesh, Scout};
+use fio_nav::missed::{missed, things_of, Missed};
+use fio_nav::{Foot, Kinds, Mesh, Scout};
 
 use crate::nav_ui::{count, rgb, On, Tool};
 use crate::{qt, App};
@@ -27,13 +28,13 @@ const REST: f64 = 1.0;
 
 enum Heard {
     Been(Vec<Foot>),
-    Made(Box<Mesh>, Left),
+    Made(Box<Mesh>, Left, Vec<Missed>),
 }
 
 /// A scout on its way.
 pub(crate) struct Walk {
-    /// The mesh it is for, by its UUID.
-    mesh: String,
+    /// The name of the mesh it is for.
+    name: String,
     pub colour: Color32,
     hear: Receiver<Heard>,
     stop: Arc<AtomicBool>,
@@ -42,7 +43,9 @@ pub(crate) struct Walk {
     shown: f64,
     began: Option<f64>,
     last: f64,
-    made: Option<(Box<Mesh>, Left, f64)>,
+    made: Option<(Box<Mesh>, Left, Vec<Missed>, f64)>,
+    /// One for the flyers goes after it.
+    then: bool,
 }
 
 impl Drop for Walk {
@@ -73,32 +76,47 @@ impl App {
             }
             return;
         }
-        let mut flies = None;
+        let has = Kinds::of(&self.ed.world);
+        let mut who = None;
         egui::Popup::menu(&resp).show(|ui| {
             qt::menu(ui);
-            ui.set_width(130.0);
-            for (text, kind, say) in [
-                ("Human", false, "It walks: round walls, through doors, up steps and lifts, down ledges, by portals, and on walls and ceilings where a gravity volume makes them the floor"),
-                ("Flying", true, "It flies, over and round what is in the way"),
+            ui.set_width(170.0);
+            if has == Kinds::BOTH {
+                let row = ui.button("Walkers and Flyers").on_hover_text("One of each, one after the other: this map has monsters of both kinds");
+                #[cfg(test)]
+                self.ui.nav.places.insert("scout both".into(), row.rect);
+                if row.clicked() {
+                    who = Some(has);
+                }
+            }
+            for (text, flies, say) in [
+                ("Walkers", false, "It walks: round walls and furniture, through doors, up steps, on lifts, down ledges, by portals, and on walls and ceilings where a gravity volume makes them the floor"),
+                ("Flyers", true, "It flies, over and round what is in the way"),
             ] {
-                let row = ui.button(text).on_hover_text(say);
+                let none = !has.has(flies);
+                let name = if none { format!("{text} (none here)") } else { text.into() };
+                let say = if none { format!("{say}\nThis map has no monsters of this kind: a mesh is made for them all the same, for example for those that you add later") } else { say.into() };
+                let row = ui.button(name).on_hover_text(say);
                 #[cfg(test)]
                 self.ui.nav.places.insert(format!("scout {text}"), row.rect);
                 if row.clicked() {
-                    flies = Some(kind);
+                    who = Some(Kinds { walkers: !flies, flyers: flies });
                 }
             }
             qt::menu_strip(ui, qt::MENU_STRIP);
         });
         let say = "Send somebody over the map by themselves: they start where the player does, go everywhere they can get to, and leave nodes and links for you to edit\nFor example: a map of rooms and doors gets a node in each room and a link through each door";
         resp.on_hover_text(say);
-        if let Some(flies) = flies {
-            self.nav_scout(flies);
+        if let Some(who) = who {
+            self.nav_scout(!who.walkers);
+            if let (Kinds::BOTH, Some(w)) = (who, &mut self.ui.nav.scout) {
+                w.then = true;
+            }
         }
     }
 
     /// Send one over the map, for the mesh edited if that is for its kind,
-    /// else for the first that is.
+    /// else for the first that is, else for a new one.
     pub(crate) fn nav_scout(&mut self, flies: bool) {
         if let Some(why) = &self.ui.nav.broken {
             self.ui.status = format!("Navigation is not changed: {why}");
@@ -109,11 +127,8 @@ impl App {
             Some(On::Mesh(id)) => doc.mesh(id).filter(|m| m.flies() == flies),
             _ => None,
         };
-        let Some(mesh) = edited.or_else(|| doc.meshes.iter().find(|m| m.flies() == flies)).cloned() else {
-            let kind = if flies { "flying monsters" } else { "humans" };
-            self.ui.status = format!("Scout: make a mesh for {kind} first (New mesh)");
-            return;
-        };
+        let first = || doc.meshes.iter().find(|m| m.flies() == flies);
+        let mesh = edited.or_else(first).cloned().unwrap_or_else(|| Mesh::for_kind(flies));
         let scene = self.nav_scene();
         let mut starts = starts_of(&self.ed.world, &scene, flies);
         if starts.is_empty() {
@@ -123,11 +138,13 @@ impl App {
             let foot = Foot { at, up };
             starts.extend(if flies { Some(foot) } else { scene.floor_of(foot, 0.0) });
         }
-        self.nav_edit_on(On::Mesh(mesh.id.clone()));
+        if doc.mesh(&mesh.id).is_some() {
+            self.nav_edit_on(On::Mesh(mesh.id.clone()));
+        }
         let (say, hear) = std::sync::mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         self.ui.nav.scout = Some(Walk {
-            mesh: mesh.id.clone(),
+            name: mesh.name.clone(),
             colour: rgb(mesh.colour),
             hear,
             stop: stop.clone(),
@@ -136,18 +153,22 @@ impl App {
             began: None,
             last: 0.0,
             made: None,
+            then: false,
         });
         let nav = &mut self.ui.nav;
         (nav.tool, nav.route, nav.guide, nav.quiet) = (Tool::Select, None, false, true);
         nav.ends.clear();
         nav.picked.clear();
         self.ui.status = format!("Scouting the map for {}", mesh.name);
+        let things = things_of(&self.ed.world);
         std::thread::spawn(move || {
+            let mut all = Vec::new();
             let mut scout = Scout::new(&scene, &mesh, starts);
             let mut been = Vec::with_capacity(AT_ONCE);
             while !stop.load(Ordering::Relaxed) {
                 let next = scout.step();
                 been.extend(next.map(|s| s.foot));
+                all.extend(next.map(|s| s.foot));
                 if (next.is_none() || been.len() >= AT_ONCE) && say.send(Heard::Been(std::mem::take(&mut been))).is_err() {
                     return; // nobody listens any more
                 }
@@ -157,7 +178,10 @@ impl App {
             }
             let mut mesh = Box::new(mesh);
             let left = scout.leave(&mut mesh, &mut fio_format::ids::OsUuids);
-            let _ = say.send(Heard::Made(mesh, left));
+            // (One that was called back says nothing of what it missed.)
+            let whole = !stop.load(Ordering::Relaxed) && !left.full;
+            let not = if whole { missed(&things, &scene, &mesh, &all) } else { Vec::new() };
+            let _ = say.send(Heard::Made(mesh, left, not));
         });
     }
 
@@ -166,6 +190,7 @@ impl App {
         if let Some(w) = &mut self.ui.nav.scout {
             w.stop.store(true, Ordering::Relaxed);
             w.shown = f64::INFINITY;
+            w.then = false;
         }
     }
 
@@ -177,9 +202,9 @@ impl App {
         while w.made.is_none() && !lost {
             match w.hear.try_recv() {
                 Ok(Heard::Been(all)) => w.been.extend(all),
-                Ok(Heard::Made(mesh, left)) => {
+                Ok(Heard::Made(mesh, left, not)) => {
                     let to_see = (w.been.len() as f64 - w.shown).max(0.0);
-                    w.made = Some((mesh, left, to_see / REST));
+                    w.made = Some((mesh, left, not, to_see / REST));
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => lost = true,
@@ -192,28 +217,49 @@ impl App {
         let began = *w.began.get_or_insert(now);
         let since = if w.last > 0.0 { (now - w.last).clamp(0.0, 0.25) } else { 0.0 };
         let pace = PACE * FASTER.powf((now - began).min(30.0));
-        let least = w.made.as_ref().map_or(0.0, |m| m.2);
+        let least = w.made.as_ref().map_or(0.0, |m| m.3);
         w.shown += pace.max(least) * since;
         w.last = now;
         if w.shown < w.been.len() as f64 || w.made.is_none() {
             if w.shown.is_finite() {
                 w.shown = w.shown.min(w.been.len() as f64);
             }
-            let name = self.nav_doc().mesh(&w.mesh).map_or(String::new(), |m| m.name.clone());
-            self.ui.status = format!("Scouting the map for {name}: {}", count(w.seen().len(), "place"));
+            self.ui.status = format!("Scouting the map for {}: {}", w.name, count(w.seen().len(), "place"));
             self.ui.nav.scout = Some(w);
             ctx.request_repaint();
             return;
         }
-        if let Some((mesh, left, _)) = w.made.take() {
+        if let Some((mesh, left, not, _)) = w.made.take() {
             self.nav_scout_made(&mesh, left);
+            let matter = not.iter().filter(|m| m.matters).count();
+            if matter > 0 && !mesh.nodes.is_empty() {
+                self.ui.status += &format!(". {} not reached: see Suggestions", if matter == 1 { "1 floor was".into() } else { format!("{matter} floors were") });
+            }
+            self.nav_missed(&mesh.id, not);
+            if w.then {
+                let said = std::mem::take(&mut self.ui.status);
+                self.nav_scout(true);
+                self.ui.console.log("Navigation", said);
+            }
         }
+    }
+
+    /// What a scout for that mesh did not get to, until the next one is out.
+    fn nav_missed(&mut self, mesh: &str, not: Vec<Missed>) {
+        let nav = &mut self.ui.nav;
+        nav.missed.retain(|m| m.0 != mesh);
+        nav.missed.push((mesh.into(), Arc::new(not)));
+        nav.advise_anew();
     }
 
     fn nav_scout_made(&mut self, found: &Mesh, left: Left) {
         // (It may have been edited while the scout was out.)
         let mut added = false;
         self.nav_edit("Scout the map", 0, |nav| {
+            // (One for a kind that had none is new with what it found.)
+            if nav.mesh(&found.id).is_none() && left.nodes > 0 {
+                nav.meshes.push(Mesh { nodes: Vec::new(), links: Vec::new(), ..found.clone() });
+            }
             let Some(m) = nav.mesh_mut(&found.id) else { return false };
             let had = m.nodes.len() + m.links.len();
             let new = found.nodes.iter().skip(found.nodes.len() - left.nodes);
@@ -229,6 +275,9 @@ impl App {
             added
         });
         self.read_nets();
+        if added {
+            self.nav_edit_on(On::Mesh(found.id.clone()));
+        }
         let end = if left.full { ". The map is bigger than a scout can keep in mind: the rest is for Record, or for you" } else { "" };
         self.ui.status = if added {
             let (nodes, links) = (count(left.nodes, "node"), count(left.links, "link"));

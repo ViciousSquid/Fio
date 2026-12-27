@@ -498,6 +498,8 @@ Agreed 2026-12-22; nothing of it is built except where said.
   "Navigation"; for users: the [wiki](https://github.com/ViciousSquid/Fio/wiki/Navigation). The owner's wishes that shaped it: patrols and mover paths in the same
   tab, each kind its own colour; "Start here" on opening, with "Don't show this again"; expanded by default, and it
   always remembers its size; N, [ and ] show it in Play.
+  Revised (owner, 2026-12-27): walkers and flyers only; lifts understood by all alike; the scout goes round furniture and tells what it missed;
+  flyers have a mesh of open air; one gravity at a time in the views. Ideas only, NOT approved: scouts drawn as monsters, lifts moving in the editor.
 - **The Curves panel is a tab of the Properties dock** (owner, 2026-12-23): never over the 2D views, where curves are
   worked on.
 - **LogicState holds 100 keys** by default (owner, 2026-12-23; Python 25). **Awake** heads a monster's General tab, and

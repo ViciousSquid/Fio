@@ -93,6 +93,8 @@ pub(crate) struct Fact {
     pub seeks: bool,
     /// How much it strays from its route, 0 to 100 ([`crate::nav`]).
     pub strays: u8,
+    /// It has lifts come and go.
+    pub calls: bool,
     /// It minds who a blast of its own would reach.
     pub careful: bool,
     pub uses_weapons: bool,
@@ -162,6 +164,7 @@ impl Fact {
             limited: false,
             seeks: false,
             strays: 0,
+            calls: false,
             careful: false,
             uses_weapons: false,
             takes_health: false,
@@ -202,6 +205,7 @@ impl Fact {
                 "portal_aware" => f.portal_aware = v.truthy(),
                 "limited_ammo" => f.limited = v.truthy(),
                 "seeks_pickups" => f.seeks = v.truthy(),
+                "calls_lifts" => f.calls = v.truthy(),
                 "strays" => f.strays = whole(v, 0).clamp(0, 100) as u8,
                 "careful_fire" => f.careful = v.truthy(),
                 "uses_weapons" => f.uses_weapons = v.truthy(),

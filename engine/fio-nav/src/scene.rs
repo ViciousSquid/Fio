@@ -1,10 +1,12 @@
 //! The map as navigation sees it: walls, doors, movers and portals, and
 //! whether a body gets from one place to another. Read from the World in one
-//! go, so that it can be used on another thread. Furniture (models, props)
-//! and curves are not looked at.
+//! go, so that it can be used on another thread. Furniture is the boxes that
+//! whoever reads the models gives it ([`Scene::furnish`]). Curves are not
+//! looked at.
 
 use crate::body::{self, pull_of, Block, Walls, Way};
 use crate::doc::{Link, LinkKind, Mesh};
+use crate::movers::{Press, Service};
 use crate::ride::{reach, Line};
 use crate::turn::{self, Foot, Pull, Turned, UPS};
 use crate::{mix, Node, P3};
@@ -21,6 +23,9 @@ use std::sync::Arc;
 const CELL: f64 = 256.0;
 /// How far a portal's node stands in front of it.
 pub const PORTAL_FRONT: f64 = 48.0;
+/// The most open air a node of those that fly has round it.
+pub const MOST_AIR: f64 = 640.0;
+
 /// A brush.
 #[derive(Clone, Debug)]
 pub struct Solid {
@@ -38,6 +43,18 @@ pub struct Solid {
     pub locked: bool,
     /// Where a mover goes; of a wall or door, nothing.
     pub line: Line,
+    /// What calls it and sends it where.
+    pub service: Option<Arc<Service>>,
+}
+
+/// A solid model that stays where it is: a desk, a machine. Its box is its
+/// own ([`Scene::furnish`]), or that of each piece it is made of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Furniture {
+    pub id: String,
+    pub name: String,
+    pub lo: P3,
+    pub hi: P3,
 }
 
 impl Solid {
@@ -62,11 +79,34 @@ impl Solid {
         [stop[0], stop[1] + (self.hi[1] - self.lo[1]) * 0.5, stop[2]]
     }
 
-    /// Whether someone with their feet at `at` is beside it, or on it, when
+    /// Its sides are not those of a box: its top may lie lower than that.
+    pub fn slopes(&self) -> bool {
+        !self.planes.is_empty()
+    }
+
+    /// Every place it stops at, or can be sent to: the one it starts at first.
+    pub fn stops(&self) -> Vec<P3> {
+        let mut all = self.line.stops.clone();
+        for s in self.service.iter().flat_map(|s| &s.stops) {
+            if all.iter().all(|a| crate::distance(*a, *s) > 1.0) {
+                all.push(*s);
+            }
+        }
+        all
+    }
+
+    /// Its box touches that one.
+    fn touches(&self, lo: P3, hi: P3) -> bool {
+        (0..3).all(|k| self.lo[k] <= hi[k] && self.hi[k] >= lo[k])
+    }
+
+    /// Whether someone with their feet there is beside it, or on it, when
     /// it is at `stop`: within `reach` of its edge, and level with its top.
-    pub fn beside(&self, stop: P3, at: P3, reach: f64, step_up: f64) -> bool {
-        let half = [0, 1, 2].map(|k| (self.hi[k] - self.lo[k]) * 0.5);
-        crate::ride::beside(half, stop, at, reach, step_up)
+    pub fn beside(&self, stop: P3, foot: impl Into<Foot>, reach: f64, step_up: f64) -> bool {
+        let Foot { at, up } = foot.into();
+        let own = |p: P3| turn::local(up, p);
+        let half = own([0, 1, 2].map(|k| (self.hi[k] - self.lo[k]) * 0.5)).map(f64::abs);
+        crate::ride::beside(half, own(stop), own(at), reach, step_up)
     }
 }
 
@@ -178,7 +218,7 @@ pub struct Scene {
     volumes: Vec<Volume>,
     /// Each one's UUID and name, and how it may pull in Play.
     turning: Vec<Turning>,
-    cells: HashMap<(i64, i64), Vec<u32>>,
+    cells: HashMap<(i64, i64), Vec<u32>, Quick>,
     /// Those over more than [`MOST_CELLS`] squares, looked at everywhere.
     vast: Vec<u32>,
     by_id: HashMap<String, usize>,
@@ -202,6 +242,44 @@ fn number(m: &Map, key: &str, or: f64) -> f64 {
 
 /// The most squares one solid is filed in: a brush 65536 across.
 const MOST_CELLS: i64 = 1 << 16;
+
+/// A quick hash for squares of a map: they come from the map alone and are
+/// looked up by the million.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Quick;
+
+#[derive(Default)]
+pub(crate) struct Mixed(u64);
+
+impl std::hash::BuildHasher for Quick {
+    type Hasher = Mixed;
+
+    fn build_hasher(&self) -> Mixed {
+        Mixed(0)
+    }
+}
+
+impl std::hash::Hasher for Mixed {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u64(u64::from(*b)));
+    }
+
+    fn write_u8(&mut self, v: u8) {
+        self.write_u64(u64::from(v));
+    }
+
+    fn write_i64(&mut self, v: i64) {
+        self.write_u64(v as u64);
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
 
 fn cell(v: f64) -> i64 {
     (v / CELL).floor() as i64
@@ -302,6 +380,7 @@ impl Scene {
             ..Default::default()
         };
         let mut wires = None;
+        let mut services = None;
         for r in 0..b.len() {
             let rec = &b.records[r];
             if on(rec, "is_gravity_volume") && !on(rec, "disabled") {
@@ -329,6 +408,7 @@ impl Scene {
             };
             let is_door = on(rec, "is_door");
             let is_mover = !is_door && on(rec, "is_mover");
+            let service = is_mover.then(|| services.get_or_insert_with(|| crate::movers::services(world)).get(&*b.ids[r]).cloned()).flatten();
             let (lo, hi) = (
                 [c.bounds[0], c.bounds[1], c.bounds[2]],
                 [c.bounds[3], c.bounds[4], c.bounds[5]],
@@ -350,14 +430,32 @@ impl Scene {
                     String::new()
                 },
                 locked: is_door && on(rec, "door_locked"),
-                line: if is_mover {
-                    Line::of(world, rec, mix(lo, hi, 0.5))
-                } else {
-                    Line::default()
-                },
+                line: service.as_ref().map_or_else(Line::default, |s| s.line.clone()),
+                service,
             });
         }
         scene
+    }
+
+    /// Go round these, too.
+    pub fn furnish(&mut self, all: Vec<Furniture>) {
+        for f in all {
+            if f.lo.iter().chain(&f.hi).all(|v| v.is_finite()) {
+                self.add(Solid {
+                    id: f.id,
+                    name: f.name,
+                    lo: f.lo,
+                    hi: f.hi,
+                    planes: Vec::new(),
+                    is_door: false,
+                    is_mover: false,
+                    key: String::new(),
+                    locked: false,
+                    line: Line::default(),
+                    service: None,
+                });
+            }
+        }
     }
 
     fn add(&mut self, solid: Solid) {
@@ -487,13 +585,53 @@ impl Scene {
 
     /// Have each new or moved node say which gravity volume it is in.
     pub fn note_volumes(&self, was: &crate::Navigation, nav: &mut crate::Navigation) {
-        for m in nav.meshes.iter_mut().filter(|m| !m.flies()) {
+        for m in &mut nav.meshes {
             let had: HashMap<&str, &Node> = was.mesh(&m.id).into_iter().flat_map(|o| &o.nodes).map(|n| (n.id.as_str(), n)).collect();
+            if m.flies() {
+                self.note_air(m, |n| had.get(n.id.as_str()).is_none_or(|h| h.pos != n.pos));
+                continue;
+            }
             for n in &mut m.nodes {
                 if had.get(n.id.as_str()).is_none_or(|h| h.foot() != n.foot()) {
                     n.volume = self.turning(n.foot().middle(m.tall)).map_or(String::new(), |t| t.id.clone());
                 }
             }
+        }
+    }
+
+    /// How far a body of `mesh` with its underside at `feet` may go any way
+    /// and touch nothing, up to [`MOST_AIR`].
+    pub fn air(&self, feet: P3, mesh: &Mesh) -> f64 {
+        self.air_within(feet, mesh, MOST_AIR)
+    }
+
+    /// The same, looked for up to `most` only.
+    pub(crate) fn air_within(&self, feet: P3, mesh: &Mesh, most: f64) -> f64 {
+        let half = [mesh.wide * 0.5, mesh.tall * 0.5, mesh.wide * 0.5];
+        let at = [feet[0], feet[1] + half[1], feet[2]];
+        let mut air = most;
+        // (A small box first: mostly there is something near.)
+        for reach in [most.min(128.0), most] {
+            let round = |s: f64| [0, 1, 2].map(|k| at[k] + s * (half[k] + reach));
+            for s in self.near(round(-1.0), round(1.0)) {
+                let off = [0, 1, 2].map(|k| (s.lo[k] - half[k] - at[k]).max(at[k] - s.hi[k] - half[k]).max(0.0));
+                air = air.min(crate::length(off));
+            }
+            if air <= reach {
+                break;
+            }
+        }
+        air.floor()
+    }
+
+    /// Have those nodes of a mesh for flyers say how much air is round them.
+    pub fn note_air(&self, mesh: &mut Mesh, which: impl Fn(&Node) -> bool) {
+        if !mesh.flies() {
+            return;
+        }
+        let body = Mesh { nodes: Vec::new(), links: Vec::new(), ..mesh.clone() };
+        for n in mesh.nodes.iter_mut().filter(|n| which(n)) {
+            n.air = self.air(n.pos, &body);
         }
     }
 
@@ -504,6 +642,11 @@ impl Scene {
         let there = self.floor_of(Foot { at, up }, 0.0)?;
         let same = self.volume_at(at) == self.volume_at(there.middle(mesh.tall));
         (same && self.stands(there, mesh.wide, mesh.tall, mesh.step_up)).then_some(there)
+    }
+
+    /// Every way up gravity may have somebody at a place.
+    pub fn ups_at(&self, at: P3) -> Vec<u8> {
+        self.turning(at).map_or(vec![0], |t| t.ups.clone())
     }
 
     /// Which way up gravity has it at a place, as the map starts.
@@ -527,6 +670,12 @@ impl Scene {
         }
     }
 
+    /// Whether one who stands at `feet` stands in a doorway.
+    pub fn in_door(&self, feet: P3, wide: f64, tall: f64) -> bool {
+        let (lo, hi) = body::box_of(feet, wide, tall, 0.0);
+        self.near(lo, hi).any(|s| s.is_door && s.block().meets(lo, hi))
+    }
+
     /// Whether a body stands at `feet` without touching a wall. The lowest
     /// `step_up` of it steps over things.
     pub fn stands(&self, feet: impl Into<Foot>, wide: f64, tall: f64, step_up: f64) -> bool {
@@ -546,7 +695,30 @@ impl Scene {
 
     /// Whether a body of `mesh`'s size gets straight from `a` to `b`.
     pub fn fits(&self, mesh: &Mesh, a: impl Into<Foot>, b: impl Into<Foot>) -> bool {
-        body::way(self, mesh, a, b, false).clear
+        self.passes(mesh, a.into(), b.into()).is_some()
+    }
+
+    /// The same, and how far it falls on its way. Nothing is measured, and
+    /// of the map only what lies along the way is looked at.
+    pub fn passes(&self, mesh: &Mesh, a: Foot, b: Foot) -> Option<f64> {
+        let way = match self.along(mesh, a, b.at, b.up) {
+            Some(part) => body::way(&part, mesh, a, b, false),
+            None => body::way(self, mesh, a, b, false),
+        };
+        way.clear.then_some(way.drop)
+    }
+
+    /// What of the map a body can meet from `a` to `b`. `None`: gravity is
+    /// not the same all the way, and it may fall anywhere.
+    fn along(&self, mesh: &Mesh, a: Foot, b: P3, up: u8) -> Option<Along<'_>> {
+        if !mesh.flies() && (a.up != 0 || up != 0 || !self.volumes.is_empty()) {
+            return None;
+        }
+        // (It keeps up to half its width to one side, and may climb.)
+        let by = mesh.wide + 2.0 * body::STRIDE;
+        let lo = [a.at[0].min(b[0]) - by, f64::NEG_INFINITY, a.at[2].min(b[2]) - by];
+        let hi = [a.at[0].max(b[0]) + by, f64::INFINITY, a.at[2].max(b[2]) + by];
+        Some(Along { scene: self, solids: self.near(lo, hi).filter(|s| s.touches(lo, hi)).collect() })
     }
 
     /// Where somebody of `mesh` is who went from `a` until they were over
@@ -554,18 +726,58 @@ impl Scene {
     /// `turned`: a volume, by its place in the scene's list, and which way
     /// up it has everybody by then.
     pub fn go(&self, mesh: &Mesh, a: Foot, to: P3, turned: Option<(usize, u8)>) -> (Way, Option<Foot>) {
-        body::go(self, mesh, a, to, turned)
+        match self.along(mesh, a, to, a.up).filter(|_| turned.is_none()) {
+            Some(part) => body::go(&part, mesh, a, to, turned),
+            None => body::go(self, mesh, a, to, turned),
+        }
     }
 
     /// What riding `mover` from beside `a` to beside `b` counts for in a
     /// route, its wait included. `None`: it does not go that way.
-    pub fn ride(&self, mesh: &Mesh, mover: &Solid, a: P3, b: P3) -> Option<f64> {
-        let near = |p: P3| move |stop: P3| mover.beside(stop, p, reach(mesh.wide), mesh.step_up);
-        mover.line.between(near(a), near(b)).map(|t| t.2)
+    pub fn ride(&self, mesh: &Mesh, mover: &Solid, a: impl Into<Foot>, b: impl Into<Foot>) -> Option<f64> {
+        let (a, b): (Foot, Foot) = (a.into(), b.into());
+        if a.up != b.up {
+            return None;
+        }
+        let near = |p: Foot| move |stop: P3| mover.beside(stop, p, reach(mesh.wide), mesh.step_up);
+        let by_itself = mover.line.between(near(a), near(b)).map(|t| t.2);
+        by_itself.or_else(|| {
+            let lift = mover.service.as_ref().filter(|s| !s.calls.is_empty())?;
+            let up = a.up;
+            let trip = match up {
+                0 => lift.trip(self, mesh, a.at, b.at),
+                _ => {
+                    let own = |p: P3| turn::local(up, p);
+                    lift.turned(up).trip(&crate::turn::Turned { walls: self, up }, mesh, own(a.at), own(b.at))
+                }
+            };
+            Some(trip?.cost)
+        })
+    }
+
+    /// Whether somebody at `foot` can have the mover come to that stop: there
+    /// is something to press that they get to.
+    pub fn calls(&self, mesh: &Mesh, mover: &Solid, stop: P3, foot: Foot) -> bool {
+        let Some(lift) = mover.service.as_ref().filter(|s| !s.calls.is_empty()) else { return false };
+        let up = foot.up;
+        let lift = lift.turned(up);
+        let Some(i) = lift.stop_at(turn::local(up, stop), 1.0) else { return false };
+        let walls = crate::turn::Turned { walls: self, up };
+        let from = turn::local(up, foot.at);
+        let mut outside = lift.bring(i).filter(|c| !c.press.rides);
+        outside.any(|c| match up {
+            0 => c.press.stand(self, mesh, from).is_some(),
+            _ => c.press.stand(&walls, mesh, from).is_some(),
+        })
+    }
+
+    /// Where somebody of `mesh` with their feet at `from` goes to press it.
+    pub fn stand(&self, mesh: &Mesh, press: &Press, from: P3) -> Option<P3> {
+        press.stand(self, mesh, from)
     }
 
     /// The mover that takes someone from beside `a` to beside `b`.
-    pub fn carrier(&self, mesh: &Mesh, a: P3, b: P3) -> Option<&Solid> {
+    pub fn carrier(&self, mesh: &Mesh, a: Foot, b: Foot) -> Option<&Solid> {
         self.solids
             .iter()
             .find(|s| s.is_mover && self.ride(mesh, s, a, b).is_some())
@@ -605,12 +817,10 @@ impl Scene {
         let Some((from, to)) = mesh.feet(link) else {
             return false;
         };
-        let (a, b) = (from.at, to.at);
         match link.kind {
             LinkKind::Portal => self.portal_link(link).is_some_and(|p| p.fits(mesh)),
             LinkKind::Mover => self.solid(&link.object).is_some_and(|s| {
-                (s.is_mover && from.up == 0 && to.up == 0)
-                    && (self.ride(mesh, s, a, b).is_some() || self.ride(mesh, s, b, a).is_some())
+                s.is_mover && (self.ride(mesh, s, from, to).is_some() || self.ride(mesh, s, to, from).is_some())
             }),
             _ => {
                 let way = self.way(mesh, from, to);
@@ -635,8 +845,7 @@ impl Scene {
         if !way.clear {
             way = self.way(mesh, b, a);
             if !way.clear {
-                let upright = a.up == 0 && b.up == 0;
-                if let Some(s) = self.carrier(mesh, a.at, b.at).filter(|_| upright) {
+                if let Some(s) = self.carrier(mesh, a, b) {
                     (out.kind, out.object) = (LinkKind::Mover, s.id.clone());
                 }
                 return out;
@@ -662,9 +871,25 @@ impl Scene {
     }
 }
 
+/// Those solids of a map that are along one way, and its terrain.
+struct Along<'a> {
+    scene: &'a Scene,
+    solids: Vec<&'a Solid>,
+}
+
+impl Walls for Along<'_> {
+    fn each(&self, lo: P3, hi: P3, f: &mut dyn FnMut(&Block) -> bool) -> bool {
+        self.solids.iter().any(|s| s.touches(lo, hi) && f(&s.block()))
+    }
+
+    fn ground(&self, x: f64, z: f64) -> Option<f64> {
+        self.scene.ground(x, z)
+    }
+}
+
 impl Walls for Scene {
     fn each(&self, lo: P3, hi: P3, f: &mut dyn FnMut(&Block) -> bool) -> bool {
-        self.near(lo, hi).any(|s| f(&s.block()))
+        self.near(lo, hi).any(|s| s.touches(lo, hi) && f(&s.block()))
     }
 
     fn ground(&self, x: f64, z: f64) -> Option<f64> {

@@ -132,6 +132,18 @@ fn leader_of(world: &World, chosen: &[usize]) -> Option<usize> {
         .or(leaders.first().copied())
 }
 
+/// The names of the groups that a mover or a door leads: what is in them
+/// goes where it goes.
+pub fn led(world: &World) -> std::collections::HashSet<String> {
+    let all = world.brushes.records.iter().filter(|r| is_leader(r)).map(group_name);
+    all.filter(|n| !n.is_empty()).collect()
+}
+
+/// Whether a thing is carried by one of the groups `led`, or turns.
+pub fn stays(led: &std::collections::HashSet<String>, props: &Map) -> bool {
+    !(turns(props) || (!led.is_empty() && led.contains(&group_name(props))))
+}
+
 /// One leader and what it carries (`LogicGroups._links` entry).
 #[derive(Clone, Debug)]
 struct Link {

@@ -442,13 +442,7 @@ pub fn scenery_near(
     near: &dyn Fn(Handle) -> bool,
     carried: &(dyn Fn(Handle, &Map) -> bool + Sync),
 ) -> Scenery {
-    let records = &world.brushes.records;
-    let edited: HashSet<String> = fio_par::map(records, SCENERY_PARALLEL_MIN, |b| {
-        b.get(cf::PIECE_KEY).filter(|v| v.truthy()).map(py_str)
-    })
-    .into_iter()
-    .flatten()
-    .collect();
+    let edited = edited_props(world);
     let t = &world.things;
     let all = fio_par::map_range(t.len(), SCENERY_PARALLEL_MIN, |r| {
         found(world, r, &edited, solver, carried).map(|f| (t.handle(r), f))
@@ -491,6 +485,59 @@ pub fn scenery_near(
     out.boxes.sort_by_key(|c| c.handle.slot);
     out.meshes = built.meshes;
     out
+}
+
+/// The solid models that stay where they are, as navigation goes round them:
+/// the box of each, as Play has it round an `aabb` one, or that of each piece
+/// a Simplified one is made of (an arch has a way through). Not among them:
+/// what physics moves, what a brush group carries and what turns.
+pub fn furniture(world: &World, assets: &mut Assets) -> Vec<fio_nav::Furniture> {
+    let solver = fio_geometry::GeoCache::new();
+    let edited = edited_props(world);
+    let led = crate::groups::led(world);
+    let (mut bounds, mut collision) = (ModelBounds::default(), ModelCollision::default());
+    let t = &world.things;
+    let mut out = Vec::new();
+    for r in 0..t.len() {
+        let moves = |_: Handle, p: &Map| !crate::groups::stays(&led, p);
+        let Some((found, false)) = found(world, r, &edited, &solver, &moves) else { continue };
+        let mut put = |lo: [f64; 3], hi: [f64; 3]| {
+            let (id, name) = (t.ids[r].to_string(), t.names[r].to_string());
+            out.push(fio_nav::Furniture { id, name, lo, hi });
+        };
+        let m = match found {
+            Found::Box(c, _) => {
+                let b = c.bounds;
+                put([b[0], b[1], b[2]], [b[3], b[4], b[5]]);
+                continue;
+            }
+            Found::Model(m) => m,
+        };
+        let pieces = m.basis.filter(|_| m.shape == Shape::Simple).and_then(|basis| {
+            let mesh = collision.simple(assets, &m.model_path).mesh?;
+            (!mesh.pieces.is_empty()).then_some((mesh, basis))
+        });
+        if let Some((mesh, basis)) = pieces {
+            for piece in &mesh.pieces {
+                let at = cf::place(piece, &basis, m.pos);
+                let edge = |k: usize, f: fn(f64, f64) -> f64, from: f64| at.iter().map(|p| p[k]).fold(from, f);
+                let lo = [0, 1, 2].map(|k| edge(k, f64::min, f64::INFINITY));
+                put(lo, [0, 1, 2].map(|k| edge(k, f64::max, f64::NEG_INFINITY)));
+            }
+            continue;
+        }
+        let of = bounds.get(assets, &m.model_path);
+        let (centre, size) = model_world_box(of.as_ref(), m.pos, m.rotation, m.scale);
+        let side = |sign: f64| [0, 1, 2].map(|k| centre[k] + sign * size[k] * 0.5);
+        put(side(-1.0), side(1.0));
+    }
+    out
+}
+
+/// The props whose collision is being edited: their pieces' brushes collide.
+fn edited_props(world: &World) -> HashSet<String> {
+    let of = |b: &Map| b.get(cf::PIECE_KEY).filter(|v| v.truthy()).map(py_str);
+    fio_par::map(&world.brushes.records, SCENERY_PARALLEL_MIN, of).into_iter().flatten().collect()
 }
 
 /// What [`build`] made.

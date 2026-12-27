@@ -1498,7 +1498,18 @@ plays as before.
   floor it can walk, and then looks for its way again. Drawn with `fio-dice` from its UUID and the tick: the same with any number of threads.
   A monster without it goes bit for bit as before.
 * The Scene Hierarchy's section **NavMesh** has every mesh of the open map (`Item::Mesh`); a double click opens the Navigation tab with it.
-* Under a gravity volume monsters go as before. The recorder does not link jumps: monsters cannot.
+* Two kinds of mesh, walkers and flyers (`fio-nav/src/kinds.rs`); a map gets those it has monsters for or that were asked for. "Humans" in
+  a file is read as walkers; "small creatures" with nodes still works and is not offered.
+* **Movers** have one description, `fio-nav/src/movers.rs` (`Service`): stops, what sends it where (wires followed through relays, timers, gates and
+  doors), and where one stands to press that. Scout, suggestions, the tab, routes and monsters all read it. Riding what runs by itself is for all;
+  pressing is a monster's `calls_lifts`, off by default, on for Multiplayer's bots. Left alone after 25 s; not called away from a rider.
+* **The scout** (`scout.rs`) keeps clear of the box of each solid model that stays put (`Scene::furnish`, given by
+  `fio-sim/src/model_collision.rs`); what can be pushed is left out. What it did not reach, and why: `missed.rs`. That looks at brushes under
+  ordinary gravity only, not at terrain.
+* **Flyers' nodes** have `air`, the radius of open air round them (640 at most): a flyer cuts corners in it, and strays in it.
+* **Gravity volumes**: a node keeps the way up it is for; routes, bots and lifts work in that frame (`turn.rs`).
+* Not done: scouts drawn as monsters, lifts that move in the editor, platforms that never stop, turntables. The recorder does not link jumps:
+  monsters cannot.
 * No tests: paged worlds (nor their heat), investigating by mesh, routes over terrain, portals that move.
 
 ## A game's own code (Rust only)

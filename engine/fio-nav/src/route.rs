@@ -367,10 +367,9 @@ fn mover_gate(scene: &Scene, mesh: &Mesh, link: &crate::Link) -> Gate {
     if link.kind != LinkKind::Mover {
         return Gate::Open;
     }
-    let upright = |e: &(Foot, Foot)| e.0.up == 0 && e.1.up == 0;
-    let ends = mesh.feet(link).filter(upright);
+    let ends = mesh.feet(link);
     let (Some(s), Some((a, b))) = (scene.solid(&link.object).filter(|s| s.is_mover), ends) else { return Gate::Shut };
-    let cost = |a: Foot, b: Foot| scene.ride(mesh, s, a.at, b.at).unwrap_or(f64::INFINITY);
+    let cost = |a: Foot, b: Foot| scene.ride(mesh, s, a, b).unwrap_or(f64::INFINITY);
     Gate::Ride { there: cost(a, b), back: cost(b, a) }
 }
 
@@ -463,7 +462,7 @@ mod tests {
         };
         for round in 0..200 {
             let n = 2 + any(60);
-            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new(), up: 0, volume: String::new() }).collect();
+            let nodes = (0..n).map(|i| Node { id: format!("n{i}"), pos: [any(500) as f64, 0.0, any(500) as f64], on: any(20) > 0, name: String::new(), up: 0, volume: String::new(), air: 0.0 }).collect();
             let links = (0..any(n * 3)).map(|i| {
                 let needs = if any(6) == 0 { "k".to_string() } else { String::new() };
                 Link { id: format!("l{i}"), kind: LinkKind::Walk, object: String::new(), a: format!("n{}", any(n)), b: format!("n{}", any(n)), one_way: any(4) == 0, on: true, needs, heat: 0 }

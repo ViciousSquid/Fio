@@ -104,7 +104,7 @@ mod tests {
         let link = mesh.add_link(&a, &b, &mut ids).unwrap();
         *mesh.link_mut(&link).unwrap() =
             Link { id: link.clone(), a: b.clone(), b: a, one_way: true, kind: LinkKind::Door, on: false, needs: "red_key".into(), object: "00000000-0000-4000-8000-0000000000aa".into(), heat: 3 };
-        *mesh.node_mut(&b).unwrap() = Node { id: b.clone(), name: "bridge".into(), pos: [0.1, 0.0, 9.0], on: false, up: 1, volume: "0a1b2c3d-0000-4000-8000-00000000000a".into() };
+        *mesh.node_mut(&b).unwrap() = Node { id: b.clone(), name: "bridge".into(), pos: [0.1, 0.0, 9.0], on: false, up: 1, volume: "0a1b2c3d-0000-4000-8000-00000000000a".into(), air: 96.0 };
         let file = save(&root, "maps/a.json", &nav).unwrap();
         assert_eq!(file, root.join("navigation/a.json"));
         assert_eq!(load(&root, "maps/a.json"), Ok(Some(nav)));
@@ -128,15 +128,31 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The first mesh of a new file was once called People.
+    /// The first mesh of a new file was once called People, then Humans; and
+    /// there was one for small creatures, which works on where it is used.
     #[test]
-    fn the_first_mesh_is_the_humans() {
-        let root = std::env::temp_dir().join("fio_nav_humans");
+    fn a_file_of_old_opens_with_walkers() {
+        let root = folder("old");
         let file = save(&root, "a", &Navigation::default()).unwrap();
-        let old = std::fs::read_to_string(&file).unwrap().replace("Humans", "People");
-        assert!(old.contains("People"));
-        std::fs::write(&file, old).unwrap();
-        assert_eq!(load(&root, "a").unwrap().unwrap().meshes[0].name, "Humans");
+        let new = std::fs::read_to_string(&file).unwrap();
+        for once in ["People", "Humans"] {
+            std::fs::write(&file, new.replace("Walkers", once)).unwrap();
+            assert_eq!(load(&root, "a").unwrap().unwrap().meshes[0].name, "Walkers");
+        }
+        let small = crate::Mesh::new("2f9b6d14-0c7a-4e85-9b3e-6a1d7f0c2e48".into(), "Small creatures", [255, 92, 214], 32.0, 40.0, 18.0);
+        let mut old = Navigation::default();
+        old.meshes.insert(1, small);
+        save(&root, "a", &old).unwrap();
+        let read = load(&root, "a").unwrap().unwrap();
+        assert_eq!(read, old);
+        let names = |n: Navigation| n.meshes.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let only = |walkers, flyers| crate::Kinds { walkers, flyers };
+        assert_eq!(names(read.clone().without_unused(only(true, false))), ["Walkers"]);
+        assert_eq!(names(read.without_unused(only(false, true))), ["Flyers"]);
+        old.meshes[1].add_node([0.0; 3], &mut SeqUuids::default());
+        assert_eq!(names(old.clone().without_unused(only(true, false))), ["Walkers", "Small creatures"]);
+        assert_eq!(old.mesh_for(false, 30.0, 30.0).unwrap().name, "Small creatures");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

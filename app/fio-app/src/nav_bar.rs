@@ -6,7 +6,7 @@ use fio_editor::paths::PathKind;
 use fio_nav::Tone;
 
 use crate::nav_draw::{tip, tone, Space};
-use crate::nav_ui::{rgb, GRAVITY, On, Record, Shape as Mark, Tool, OFFER, PORTAL};
+use crate::nav_ui::{rgb, Facing, GRAVITY, On, Record, Shape as Mark, Tool, OFFER, PORTAL};
 use crate::{qt, App};
 
 const GROUND: Color32 = Color32::from_rgb(0x1B, 0x21, 0x2B);
@@ -378,16 +378,37 @@ impl App {
     fn nav_gravity_button(&mut self, ui: &mut Ui, row: &mut Along, room: f32) {
         let scene = self.nav_scene();
         let turned = self.ui.nav.gravity.clone();
-        let text = if turned.is_empty() { "Gravity" } else { "Gravity: turned" };
-        let b = Button { icon: Some(Icon::Gravity), text, ink: GRAVITY, high: 26.0, on: true, ..Default::default() };
+        let facing = self.ui.nav.facing;
+        let text = match facing {
+            Facing::All => "Gravity: all".to_string(),
+            Facing::One(up) => format!("Gravity: {}", crate::nav_edit::pull_word(up)),
+        };
+        // (Those there are nodes for, and down.)
+        let mut ups: Vec<u8> = self.nav_doc().meshes.iter().flat_map(|m| m.nodes.iter().map(|n| n.up)).collect();
+        ups.extend(scene.turnings().iter().flat_map(|t| t.ups.iter().copied()));
+        ups.push(0);
+        ups.sort_unstable();
+        ups.dedup();
+        let b = Button { icon: Some(Icon::Gravity), text: &text, ink: GRAVITY, high: 26.0, on: true, ..Default::default() };
         let b = if row.x + b.wide(ui) > room { Button { text: "", on: false, ..b } } else { b };
         let resp = row.put(ui, b, nid("gravity"));
         #[cfg(test)]
         self.ui.nav.places.insert("gravity".into(), resp.rect);
-        let mut pick = None;
+        let (mut pick, mut face) = (None, None);
         egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             qt::menu(ui);
             ui.set_width(230.0);
+            ui.label("Nodes in front");
+            let all = ups.iter().map(|up| (Facing::One(*up), crate::nav_edit::pull_word(*up)));
+            for (f, word) in all.chain([(Facing::All, "All".to_string())]) {
+                let resp = ui.selectable_label(facing == f, &word).on_hover_text("The nodes for the other ways are faint");
+                #[cfg(test)]
+                self.ui.nav.places.insert(format!("facing {word}"), resp.rect);
+                if resp.clicked() {
+                    face = Some(f);
+                }
+            }
+            ui.separator();
             for t in scene.turnings() {
                 let now = turned.iter().find(|g| g.0 == t.id).map_or(t.up(), |g| g.1);
                 ui.label(egui::RichText::new(&t.name).color(GRAVITY));
@@ -408,7 +429,10 @@ impl App {
             }
             qt::menu_strip(ui, qt::MENU_STRIP);
         });
-        resp.on_hover_text("Show the map with a gravity volume turned: nodes that hold nobody then are drawn dashed, and Test route goes by it\nFor example: choose Up for a hall that a button turns over, and add the nodes on its ceiling");
+        if let Some(f) = face {
+            self.ui.nav.facing = f;
+        }
+        resp.on_hover_text("One gravity at a time: the nodes for the others are faint. A volume that can turn is shown turned: nodes that hold nobody then are drawn dashed, and Test route goes by it\nFor example: choose Up for a hall that a button turns over, and add the nodes on its ceiling");
         if let Some((volume, up)) = pick {
             self.nav_gravity(&volume, up);
         }

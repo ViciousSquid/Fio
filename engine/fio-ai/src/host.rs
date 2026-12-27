@@ -276,6 +276,8 @@ pub trait MonsterHost {
     fn mover(&self, _world: &World, _brush: Handle) -> Option<MoverView> {
         None
     }
+    /// `monster` presses a button or uses a trigger, as a player would.
+    fn press(&mut self, _world: &mut World, _monster: Handle, _press: &fio_nav::movers::Press) {}
     /// `mover_runtime.request_monster_open(index, brush, from, hold)`.
     fn request_monster_open(&mut self, _door: Handle, _index: usize, _from: [f64; 3], _hold: f64) {}
     /// Player projectiles in flight.

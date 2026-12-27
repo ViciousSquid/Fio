@@ -220,6 +220,7 @@ impl App {
         self.ui.nav.play = None;
         let moved = !had.stuck.is_empty();
         if moved || !self.ui.nav.stuck.is_empty() {
+            self.nav_stuck_in(had.stuck.clone());
             self.ui.nav.stuck = had.stuck;
             self.ui.nav.advise_anew();
         }
@@ -251,6 +252,17 @@ impl App {
             if let Some(first) = self.path_edit(PathEdit::New { stops, back, users }).first() {
                 self.nav_edit_on(On::Path(PathKind::Patrol, first.clone()));
                 self.ui.status = format!("Recorded a patrol of {}", count(n, "stop"));
+            }
+        }
+    }
+
+    /// Where monsters got stuck in the open map, for when it is edited.
+    pub(crate) fn nav_stuck_in(&mut self, stuck: Vec<fio_nav::StuckSpot>) {
+        if let Some(place) = self.nav_map_key() {
+            let all = &mut self.ui.nav.stuck_in;
+            match stuck.is_empty() {
+                true => drop(all.remove(&place)),
+                false => drop(all.insert(place, stuck)),
             }
         }
     }
