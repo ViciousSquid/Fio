@@ -115748,7 +115748,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 912
   },
   {
@@ -116330,7 +116329,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 1492
   },
   {
@@ -116912,7 +116910,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 842
   },
   {
@@ -117494,7 +117491,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 2086
   },
   {
@@ -120403,7 +120399,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 1291
   },
   {
@@ -120792,7 +120787,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 1296
   },
   {
@@ -122729,7 +122723,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 1748
   },
   {
@@ -123311,7 +123304,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 412
   },
   {
@@ -123893,7 +123885,6 @@
      }
     ]
    },
-   "no_collision": true,
    "_geo_epoch": 1016
   },
   {
@@ -153242,7 +153233,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "3542bd98-522b-594a-8a7b-272469983d4b",
@@ -153626,7 +153618,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "3d3e638f-d33f-516a-ac78-df20ca55d595",
@@ -154202,7 +154195,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "92d1a201-c375-5668-b4ef-33ca6419dbf5",
@@ -154586,7 +154580,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "db857a77-c2cd-5d89-8c75-dda825dacf30",
@@ -156314,7 +156309,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "4fad8659-ea1b-529f-9949-8e32424af932",
@@ -157466,7 +157462,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "1a6a8321-e1c6-5fec-89e0-4406c4985de5",
@@ -157658,7 +157655,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "ad049da8-3a8a-5289-a57c-3d9859e344cd",
@@ -157850,7 +157848,8 @@
       "face": "north"
      }
     ]
-   }
+   },
+   "clip_filters": "player monsters"
   },
   {
    "id": "9d6fde4a-7c3f-51ac-8804-ec1cb1f0bfcf",
@@ -216789,7 +216788,7 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "mass": 20.0,
+    "mass": 190.0,
     "friction": 0.55,
     "linear_damping": 0.08,
     "angular_damping": 0.12,
@@ -216879,7 +216878,7 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "mass": 20.0,
+    "mass": 190.0,
     "friction": 0.55,
     "linear_damping": 0.08,
     "angular_damping": 0.12,
@@ -216969,7 +216968,7 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "mass": 20.0,
+    "mass": 190.0,
     "friction": 0.55,
     "linear_damping": 0.08,
     "angular_damping": 0.12,
@@ -217059,7 +217058,7 @@
     "collect_item": "gun1",
     "collect_custom_sprite": "",
     "collect_lit": true,
-    "mass": 20.0,
+    "mass": 190.0,
     "friction": 0.55,
     "linear_damping": 0.08,
     "angular_damping": 0.12,
@@ -220264,14 +220263,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -251.4,
     41.0,
     922.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 068 Books_Stack_Flat",
     "id": "653f14c0-7f92-5d1b-b64c-b2bd221d4864",
     "io_enabled": true,
@@ -220287,8 +220286,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220306,19 +220305,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 4.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -368.2,
     41.0,
     912.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 069 Magazine_Pile",
     "id": "21b40ced-0402-50a4-9215-b135d8e00bed",
     "io_enabled": true,
@@ -220334,8 +220365,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220353,19 +220384,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -273.0,
     0.0,
     902.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 070 Waste_Bin_70s",
     "id": "4722766e-361b-5231-a94c-ebfac731ef0e",
     "io_enabled": true,
@@ -220381,8 +220444,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220423,7 +220486,39 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
@@ -220481,14 +220576,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     338.52,
     41.0,
     628.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 072 Lever_Arch_Files_Row",
     "id": "3ca00151-7ea9-5e99-9212-ead518d81d1d",
     "io_enabled": true,
@@ -220504,8 +220599,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220523,19 +220618,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 6.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     244.8,
     41.0,
     614.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 073 Magazine_Pile",
     "id": "19698003-5d24-5115-9fe3-ba901b1931bb",
     "io_enabled": true,
@@ -220551,8 +220678,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220570,19 +220697,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     256.68,
     41.0,
     628.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 074 Photo_Frame_70s",
     "id": "83c907af-ff4b-54da-84cc-d6c7c0c50995",
     "io_enabled": true,
@@ -220598,8 +220757,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220617,19 +220776,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.3,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     269.0,
     0.0,
     606.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 075 Waste_Bin_70s",
     "id": "28ccd3db-59a1-549f-b3ce-27b8a6b84ab2",
     "io_enabled": true,
@@ -220645,8 +220836,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220687,7 +220878,39 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
@@ -220798,14 +221021,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -512.0,
     41.0,
     296.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 078 Books_Stack_Flat",
     "id": "76328a24-cac7-5449-bbb8-d119df4e2765",
     "io_enabled": true,
@@ -220821,8 +221044,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220840,19 +221063,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 4.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -439.0,
     41.0,
     292.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 079 Box_Files_Row",
     "id": "99d4aa16-a73b-5faa-8c38-f59a2397ea52",
     "io_enabled": true,
@@ -220868,8 +221123,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220887,19 +221142,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 5.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -469.0,
     0.0,
     314.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 080 Waste_Bin_70s",
     "id": "30946082-63dd-5f7d-943c-ce28ba0f3c4d",
     "io_enabled": true,
@@ -220915,8 +221202,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -220934,7 +221221,39 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
@@ -220992,14 +221311,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     775.32,
     41.0,
     864.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 082 Desk_Lamp_70s_On",
     "id": "962a762d-9a8d-57ee-a8f0-2e942d40c13a",
     "io_enabled": true,
@@ -221015,8 +221334,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -221034,19 +221353,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 3.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     859.32,
     41.0,
     868.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 083 Box_Files_Row",
     "id": "6b73acc5-84db-50c5-b3ab-04d9443b7ed7",
     "io_enabled": true,
@@ -221062,8 +221413,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -221081,19 +221432,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 5.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     831.0,
     0.0,
     846.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 084 Waste_Bin_70s",
     "id": "b0b63450-334b-5800-a013-12667a61f31c",
     "io_enabled": true,
@@ -221109,8 +221492,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -221151,7 +221534,39 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
@@ -222037,14 +222452,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     52.0,
     41.5,
     -926.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 102 Rotary_Phone_70s",
     "id": "b6371cca-caf8-5965-b7d8-47de936b5b74",
     "io_enabled": true,
@@ -222060,8 +222475,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222102,19 +222517,51 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.2,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     166.0,
     41.5,
     -924.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 103 Magazine_Pile",
     "id": "ba3bde29-adf3-5e55-95a2-31478bb6187e",
     "io_enabled": true,
@@ -222130,8 +222577,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222149,7 +222596,39 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.0,
+    "topples": true
    },
    "io_connections": []
   },
@@ -222695,14 +223174,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     502.4,
     361.0,
     -1266.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 115 Books_Stack_Flat",
     "id": "e1ecdd7e-c340-5dbf-8d92-d7b12f59d2b5",
     "io_enabled": true,
@@ -222718,8 +223197,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222737,19 +223216,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 4.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     619.2,
     361.0,
     -1256.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 116 Magazine_Pile",
     "id": "c3d21116-7096-5d14-aa41-d5535e7525be",
     "io_enabled": true,
@@ -222765,8 +223276,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222784,19 +223295,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     596.0,
     320.0,
     -1246.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 117 Waste_Bin_70s",
     "id": "49d6cef2-397f-5cea-9609-7c238954eab9",
     "io_enabled": true,
@@ -222812,8 +223355,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222831,19 +223374,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -792.8,
     361.0,
     784.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 118 Books_Stack_Flat",
     "id": "6246be72-25c1-5e6a-af36-3bd6c9fe101c",
     "io_enabled": true,
@@ -222859,8 +223434,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222878,19 +223453,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 4.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -909.6,
     361.0,
     788.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 119 Box_Files_Row",
     "id": "cce8fbad-1049-5fe8-ae87-0a0ac52facdc",
     "io_enabled": true,
@@ -222906,8 +223513,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222925,19 +223532,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 5.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -816.0,
     320.0,
     766.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 120 Waste_Bin_70s",
     "id": "e342c8ef-e7f0-50e8-adc9-dc37b99acbe1",
     "io_enabled": true,
@@ -222953,8 +223592,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -222995,19 +223634,51 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -257.84,
     361.0,
     -1268.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 121 Lever_Arch_Files_Row",
     "id": "0bc65972-5685-5eb3-8099-5ca5b9c31e00",
     "io_enabled": true,
@@ -223023,8 +223694,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -223042,19 +223713,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 6.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -155.6,
     361.0,
     -1254.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 122 Magazine_Pile",
     "id": "1a88c5d5-55b1-57dc-923a-0d9dc38b6b3d",
     "io_enabled": true,
@@ -223070,8 +223773,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -223089,19 +223792,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 2.0,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -168.56,
     361.0,
     -1268.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 123 Photo_Frame_70s",
     "id": "08269fea-8444-591a-a7bf-6e7d0836c6a2",
     "io_enabled": true,
@@ -223117,8 +223852,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -223136,19 +223871,51 @@
     "rotate_speed": 90.0,
     "rotate_angle": 90.0,
     "rotate_ease": 0.6,
-    "rotate_autostart": false
+    "rotate_autostart": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.3,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -234.0,
     320.0,
     -1246.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 124 Waste_Bin_70s",
     "id": "ea8000a3-84f1-5fe8-89de-c88274c54a17",
     "io_enabled": true,
@@ -223164,8 +223931,8 @@
      1,
      1
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -223206,7 +223973,39 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 1.5,
+    "topples": true
    },
    "io_connections": []
   },
@@ -224521,14 +225320,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -48.5,
     393.0,
     -1263.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Dress 151 Pot_Snake",
     "id": "f41bb0bc-0b0d-58d8-85cf-781801dcf051",
     "io_enabled": true,
@@ -224544,8 +225343,8 @@
      0.9,
      0.9
     ],
-    "no_collision": true,
-    "collision_shape": "mesh",
+    "no_collision": false,
+    "collision_shape": "simple",
     "sprite_path": "assets/sprites/pickup.png",
     "sprite_size": [
      32.0,
@@ -224569,7 +225368,39 @@
      "deal": [
       "model_path"
      ]
-    }
+    },
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 6.0,
+    "topples": true
    },
    "io_connections": []
   },
@@ -249574,11 +250405,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.687,
-    "radius": 480.0,
+    "intensity": 4.2,
+    "radius": 430.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249613,12 +250444,12 @@
     "id": "aae670db-4e8e-5d7f-b87d-3ef172d14871",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 1.467,
-    "radius": 450.0,
+    "intensity": 0.85,
+    "radius": 360.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249654,11 +250485,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.467,
-    "radius": 540.0,
+    "intensity": 4.4,
+    "radius": 450.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249694,11 +250525,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.76,
-    "radius": 470.0,
+    "intensity": 4.4,
+    "radius": 430.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249733,12 +250564,12 @@
     "id": "4f687700-c1c0-507d-bbb2-78a6c7b5edb6",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 1.467,
-    "radius": 520.0,
+    "intensity": 0.8,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249774,11 +250605,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.467,
-    "radius": 520.0,
+    "intensity": 4.2,
+    "radius": 450.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249814,11 +250645,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     230,
+     194
     ],
-    "intensity": 1.497,
-    "radius": 460.0,
+    "intensity": 1.2,
+    "radius": 380.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249854,11 +250685,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.913,
-    "radius": 480.0,
+    "intensity": 4.0,
+    "radius": 400.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249894,11 +250725,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 2.495,
-    "radius": 400.0,
+    "intensity": 2.2,
+    "radius": 340.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249933,12 +250764,12 @@
     "id": "0a38eb3a-3997-5771-a61b-5c90ecfffa99",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 0.9856000000000003,
-    "radius": 520.0,
+    "intensity": 0.95,
+    "radius": 450.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -249974,11 +250805,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.913,
-    "radius": 450.0,
+    "intensity": 4.8,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250014,11 +250845,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.663,
-    "radius": 520.0,
+    "intensity": 1.6,
+    "radius": 430.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250054,11 +250885,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 2.079,
-    "radius": 540.0,
+    "intensity": 4.4,
+    "radius": 480.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250094,11 +250925,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.467,
-    "radius": 480.0,
+    "intensity": 3.9,
+    "radius": 430.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250133,12 +250964,12 @@
     "id": "cea6e59b-5972-5640-8ae0-cb85313bab53",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 1.467,
-    "radius": 530.0,
+    "intensity": 1.0,
+    "radius": 460.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250173,12 +251004,12 @@
     "id": "47e14948-4016-523e-8434-d4a19ec94764",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 1.32,
-    "radius": 500.0,
+    "intensity": 0.9,
+    "radius": 450.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250214,11 +251045,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 1.32,
-    "radius": 500.0,
+    "intensity": 3.8,
+    "radius": 450.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250254,11 +251085,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.663,
-    "radius": 400.0,
+    "intensity": 3.4,
+    "radius": 350.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250293,12 +251124,12 @@
     "id": "97b9dd29-a293-5c93-a749-54a6b8ecafe1",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 1.2320000000000002,
-    "radius": 465.0,
+    "intensity": 1.2,
+    "radius": 410.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250334,11 +251165,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.1704,
-    "radius": 420.0,
+    "intensity": 3.2,
+    "radius": 380.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250454,11 +251285,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     206,
-     146
+     196,
+     130
     ],
-    "intensity": 1.3552000000000004,
-    "radius": 440.0,
+    "intensity": 2.6,
+    "radius": 390.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250493,12 +251324,12 @@
     "id": "a05b0db7-5185-5437-8135-fe55aa018760",
     "io_enabled": true,
     "colour": [
-     255,
-     238,
-     214
+     224,
+     226,
+     224
     ],
-    "intensity": 2.053,
-    "radius": 460.0,
+    "intensity": 1.9,
+    "radius": 420.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -250534,11 +251365,11 @@
     "io_enabled": true,
     "colour": [
      255,
-     238,
-     214
+     230,
+     194
     ],
-    "intensity": 2.2,
-    "radius": 700.0,
+    "intensity": 3.4,
+    "radius": 620.0,
     "state": "on",
     "casts_shadows": false,
     "show_radius": false,
@@ -253354,14 +254185,14 @@
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -269.0,
     41.0,
     902.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 1",
     "id": "ef89dfea-a3c4-5444-81aa-537722180cab",
     "io_enabled": true,
@@ -253377,8 +254208,8 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true,
+    "collision_shape": "simple",
+    "no_collision": false,
     "variations": [
      {
       "dice": "Theme",
@@ -253401,19 +254232,69 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     335.0,
     41.0,
     603.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 2",
     "id": "8af3853c-784e-523e-8538-664d8db12325",
     "io_enabled": true,
@@ -253429,20 +254310,70 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -523.0,
     41.0,
     320.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 3",
     "id": "1184643f-d0a7-5622-a577-3ff5a88bbf49",
     "io_enabled": true,
@@ -253458,8 +254389,8 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true,
+    "collision_shape": "simple",
+    "no_collision": false,
     "variations": [
      {
       "dice": "Theme",
@@ -253482,19 +254413,69 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     859.0,
     41.0,
     846.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 4",
     "id": "d2cd4a64-5af5-596a-9f6b-ea5cbdeee0c0",
     "io_enabled": true,
@@ -253510,8 +254491,8 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true,
+    "collision_shape": "simple",
+    "no_collision": false,
     "variations": [
      {
       "dice": "Theme",
@@ -253534,19 +254515,69 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     516.0,
     361.0,
     -1243.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 5",
     "id": "cde01d6b-7c19-5857-8839-9c44e031be77",
     "io_enabled": true,
@@ -253562,20 +254593,70 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -804.0,
     361.0,
     760.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 6",
     "id": "311646b6-759e-59dc-b0ed-3d563ca203f7",
     "io_enabled": true,
@@ -253591,8 +254672,8 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true,
+    "collision_shape": "simple",
+    "no_collision": false,
     "variations": [
      {
       "dice": "Theme",
@@ -253615,19 +254696,69 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
     -246.0,
     361.0,
     -1246.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks mug 7",
     "id": "cacbeb45-9e0c-518a-9d55-a7413b1354e1",
     "io_enabled": true,
@@ -253643,8 +254774,8 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true,
+    "collision_shape": "simple",
+    "no_collision": false,
     "variations": [
      {
       "dice": "Theme",
@@ -253667,19 +254798,69 @@
        }
       ]
      }
-    ]
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.35,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
-    -255.0,
+    -257.5,
     41.0,
-    914.0
+    895.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks ashtray 1",
     "id": "1b96e760-48e9-5d5a-b6ce-1189b33661df",
     "io_enabled": true,
@@ -253695,20 +254876,70 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.6,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
-    345.0,
+    348.0,
     41.0,
-    618.0
+    611.5
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks ashtray 2",
     "id": "8cc31193-cd4b-5f12-89b1-2ada9687c116",
     "io_enabled": true,
@@ -253724,20 +254955,70 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.6,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
-    873.0,
+    870.0,
     41.0,
-    858.0
+    852.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks ashtray 3",
     "id": "b919b017-70e7-5464-9bf2-02df457a8d26",
     "io_enabled": true,
@@ -253753,20 +255034,70 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.6,
+    "topples": true
    },
    "io_connections": []
   },
   {
-   "type": "prop",
+   "type": "prop_physics",
    "pos": [
-    -798.0,
+    -789.0,
     361.0,
-    778.0
+    768.0
    ],
    "properties": {
-    "type": "prop",
+    "type": "prop_physics",
     "name": "Detail/Desks ashtray 4",
     "id": "df7a5e46-bcde-5232-9a59-e5cd20790bda",
     "io_enabled": true,
@@ -253782,8 +255113,58 @@
      1.0,
      1.0
     ],
-    "collision_shape": "auto",
-    "no_collision": true
+    "collision_shape": "simple",
+    "no_collision": false,
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "mass": 0.6,
+    "topples": true
    },
    "io_connections": []
   },
@@ -255037,6 +256418,1536 @@
      }
     ],
     "hidden": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -347.5,
+    41.0,
+    897.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop clipboard_1",
+    "id": "16e97a6e-d69f-5b86-824b-2a7ba37d446f",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Clipboard_A.obj",
+    "rotation": [
+     0.0,
+     194.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.4,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    779.0,
+    41.0,
+    836.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop clipboard_2",
+    "id": "0e83f33c-5d35-5f2f-9495-b464bb07780b",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Clipboard_B.obj",
+    "rotation": [
+     0.0,
+     -82.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.4,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -890.0,
+    361.0,
+    759.5
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop clipboard_3",
+    "id": "d4cc3304-d3a7-572e-af73-6c4fed3ae959",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Clipboard_A.obj",
+    "rotation": [
+     0.0,
+     171.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.4,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    70.5,
+    41.5,
+    -910.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop clipboard_4",
+    "id": "5df858e0-1e28-5434-a551-7d3f93eefc05",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Clipboard_B.obj",
+    "rotation": [
+     0.0,
+     184.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.4,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    259.0,
+    41.0,
+    598.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop stapler_1",
+    "id": "237056be-7618-5a6c-a293-52494cbe4ae7",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Stapler.obj",
+    "rotation": [
+     0.0,
+     78.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.5,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    594.0,
+    361.0,
+    -1234.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop stapler_2",
+    "id": "1a37e9a7-3f10-5c21-aff4-59c8f10ceed9",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Stapler.obj",
+    "rotation": [
+     0.0,
+     -31.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.5,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -437.5,
+    41.0,
+    318.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop pad_1",
+    "id": "495396aa-6130-5ea6-950a-a6a28fef4882",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Legal_Pad.obj",
+    "rotation": [
+     0.0,
+     7.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.25,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    615.0,
+    361.0,
+    -1237.5
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop pad_2",
+    "id": "f3b04dc4-bc8a-558d-bbe4-1e4b20bff9a8",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Legal_Pad.obj",
+    "rotation": [
+     0.0,
+     81.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.25,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -171.0,
+    361.0,
+    -1237.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop binder_1",
+    "id": "e87ade95-b918-5bb4-842e-1db644b519c4",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Binder.obj",
+    "rotation": [
+     0.0,
+     96.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.7,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -632.0,
+    73.0,
+    268.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop binder_2",
+    "id": "f81e2464-aefd-57df-8cf7-5b908c2ccf89",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Binder.obj",
+    "rotation": [
+     0.0,
+     78.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.7,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1016.0,
+    73.0,
+    852.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop binder_3",
+    "id": "e8560e44-71b2-5d71-96be-84f21fa681f9",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Binder.obj",
+    "rotation": [
+     0.0,
+     -63.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.7,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    143.0,
+    41.5,
+    -905.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop mug_1",
+    "id": "e18dbadd-2e63-5daa-9259-022ccbff2e06",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Mug_Squid.obj",
+    "rotation": [
+     0.0,
+     35.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.35,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -628.0,
+    73.0,
+    254.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop mug_2",
+    "id": "4880bc9c-d70d-5a18-a031-55f5278096a0",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Mug_Orange.obj",
+    "rotation": [
+     0.0,
+     130.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.35,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/office/Office_Mug_Orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/office/Office_Mug_Avocado.obj"
+       }
+      ]
+     }
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1024.0,
+    73.0,
+    865.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop mug_3",
+    "id": "2438728a-47ba-50d1-9fef-8dd06e8b21d8",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Mug_Squid.obj",
+    "rotation": [
+     0.0,
+     -50.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.35,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    1046.0,
+    378.0,
+    297.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop mug_4",
+    "id": "a4db61df-82e6-5ca0-b19a-e6298e1f257c",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Mug_Orange.obj",
+    "rotation": [
+     0.0,
+     205.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.35,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true,
+    "variations": [
+     {
+      "dice": "Theme",
+      "sides": [
+       {
+        "model_path": "assets/models/map2/office/Office_Mug_Orange.obj"
+       },
+       {
+        "model_path": "assets/models/map2/office/Office_Mug_Avocado.obj"
+       }
+      ]
+     }
+    ]
+   },
+   "io_connections": []
+  },
+  {
+   "type": "prop_physics",
+   "pos": [
+    -921.0,
+    361.0,
+    762.0
+   ],
+   "properties": {
+    "type": "prop_physics",
+    "name": "Office prop mug_5",
+    "id": "44951962-57b0-59ac-875d-9469a054a3b4",
+    "io_enabled": true,
+    "render_mode": "model",
+    "model_path": "assets/models/map2/office/Office_Mug_Squid.obj",
+    "rotation": [
+     0.0,
+     80.0,
+     0.0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "carry_enabled": true,
+    "carry_reach": 130.0,
+    "carry_distance": 55.0,
+    "carry_offset": [
+     0.0,
+     -6.0,
+     0.0
+    ],
+    "drop_velocity": 0.0,
+    "drop_angular_velocity": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "collect_enabled": false,
+    "physics_enabled": true,
+    "no_collision": false,
+    "collision_shape": "simple",
+    "collision_size": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "gravity": true,
+    "mass": 0.35,
+    "friction": 0.55,
+    "linear_damping": 0.08,
+    "angular_damping": 0.12,
+    "topples": true,
+    "disabled": false,
+    "sprite_path": "assets/sprites/pickup.png",
+    "sprite_size": [
+     32.0,
+     32.0
+    ],
+    "rotate_enabled": false,
+    "rotate_mode": "continuous",
+    "rotate_axis": "auto",
+    "rotate_speed": 90.0,
+    "rotate_angle": 90.0,
+    "rotate_ease": 0.6,
+    "rotate_autostart": false,
+    "collect_type": "item",
+    "collect_value": 25,
+    "collect_activation": "walk_over",
+    "collect_collected": false,
+    "collect_respawns": false,
+    "collect_respawn_time": 20.0,
+    "collect_key_name": "blue_key",
+    "collect_item": "gun1",
+    "collect_custom_sprite": "",
+    "collect_lit": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    110.0,
+    168.0,
+    -926.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp reception",
+    "id": "93e1f038-9580-5b36-9cf3-92890fb3c563",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 3.6,
+    "radius": 220.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    462.0,
+    168.0,
+    -934.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp coffee",
+    "id": "ce067b2c-0a21-57c2-a13e-7e3cd745ef58",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 3.2,
+    "radius": 180.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    773.0,
+    64.0,
+    842.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp desk",
+    "id": "dc6d02ee-0eab-5ad5-a690-42cb84a1b226",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 3.0,
+    "radius": 140.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -318.0,
+    128.0,
+    893.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp office desk",
+    "id": "c0b77470-de57-5516-a80a-f563171ff073",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 3.0,
+    "radius": 190.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    575.0,
+    446.0,
+    -1226.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp gallery desk",
+    "id": "97952e12-1e0a-5a15-972f-45c7d9e105b2",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 3.0,
+    "radius": 200.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
+   },
+   "io_connections": []
+  },
+  {
+   "type": "light",
+   "pos": [
+    -600.0,
+    150.0,
+    268.0
+   ],
+   "properties": {
+    "type": "light",
+    "name": "Light/Lamp files",
+    "id": "1182b1ad-264a-521c-ab94-edd7890fec4b",
+    "io_enabled": true,
+    "colour": [
+     255,
+     190,
+     116
+    ],
+    "intensity": 2.6,
+    "radius": 190.0,
+    "state": "on",
+    "casts_shadows": false,
+    "show_radius": false,
+    "shadow_map_size": 0,
+    "shadow_softness": 1.25,
+    "shadow_bias": 1.0,
+    "cookie_enabled": false,
+    "cookie_texture": "",
+    "cookie_shadow_floor": 0.15,
+    "parent_mover": "",
+    "parent_offset": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "path_target": "",
+    "path_speed": 64.0,
+    "path_start_on": true
    },
    "io_connections": []
   }
