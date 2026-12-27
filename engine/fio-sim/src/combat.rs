@@ -110,6 +110,8 @@ pub const VERHOEVEN: usize = 3;
 pub const MAX_VERHOEVEN_DECALS: usize = 384;
 pub const BLOOD_LIFETIME: f64 = 90.0;
 pub const BLOOD_FADE_TIME: f64 = 20.0;
+/// The weapon of monsters whose shot bleeds as a heavy one: the shotgun.
+const HEAVY_ARM: &str = "gun2";
 /// How far before the middle of whom it bites a flyer's teeth are.
 const BITE_DEPTH: f64 = 24.0;
 pub const BLOOD_WALL_VARIANTS: usize = 8;
@@ -191,11 +193,13 @@ impl BloodSpurt {
     }
 }
 
-/// Who has been bitten (or hit with something held in the hand): where they
-/// are, where it came from, which monster (`None`: a player), and whether that
-/// killed them.
+/// Who has been bitten (or hit with something held in the hand) or shot: where
+/// they are, where it came from, which monster (`None`: a player), and whether
+/// that killed them.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bite {
+pub struct Hurt {
+    /// The weapon that shot them. None: teeth, or something in the hand.
+    pub by: Option<&'static str>,
     pub at: [f64; 3],
     pub from: [f64; 3],
     pub monster: Option<Handle>,
@@ -1200,8 +1204,10 @@ impl Gunfire {
                 &mut cx.monsters.combat.rng,
             );
             let left = cx.parts.players[place].vitals.health;
-            if weapon.mode == Mode::Melee && left < had {
-                cx.monsters.combat.bitten.push(Bite {
+            if (weapon.mode == Mode::Melee || hitscan) && left < had {
+                let heavy = weapon.pellets > 1 || weapon.damage >= BLOOD_HEAVY_DAMAGE;
+                cx.monsters.combat.hurt.push(Hurt {
+                    by: hitscan.then_some(if heavy { HEAVY_ARM } else { "" }),
                     at: cx.parts.players[place].pos(),
                     from: origin64,
                     monster: None,
@@ -1210,7 +1216,8 @@ impl Gunfire {
             }
         }
         for (target, at) in bitten {
-            cx.monsters.combat.bitten.push(Bite {
+            cx.monsters.combat.hurt.push(Hurt {
+                by: None,
                 at,
                 from: origin64,
                 monster: Some(target),
@@ -1271,21 +1278,31 @@ impl Gunfire {
         );
     }
 
-    /// Whoever was bitten bleeds, on what is behind them and in the air
-    /// between (owner); at gore level [`VERHOEVEN`] as if shot.
-    pub fn bleed_bitten(&mut self, cx: &mut Cx<'_>) {
+    /// Whoever was hurt bleeds, whoever did it: on what is behind them, and of
+    /// a bite in the air between too (owner). (Monsters a player shoots bleed
+    /// as they are hit.)
+    pub fn bleed_hurt(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         self.spurts
             .retain(|s| now - s.born < s.lasts + BloodSpurt::AIR);
-        let bites = std::mem::take(&mut cx.monsters.combat.bitten);
-        if bites.is_empty() || self.gore_level == 0 {
+        let hurt = std::mem::take(&mut cx.monsters.combat.hurt);
+        if hurt.is_empty() || self.gore_level == 0 {
             return;
         }
         let teeth = items::bite();
-        let (mut bleeding, mut burst) = (Vec::new(), Vec::new());
-        for bite in bites {
+        // (Of a shot only how heavy it is counts.)
+        let shot = |heavy: bool| WeaponSpec {
+            mode: Mode::Hitscan,
+            damage: if heavy { BLOOD_HEAVY_DAMAGE } else { 1 },
+            pellets: 1,
+            ..teeth.clone()
+        };
+        let weapons = [teeth.clone(), shot(false), shot(true)];
+        let (mut bleeding, mut burst) = ([Vec::new(), Vec::new(), Vec::new()], Vec::new());
+        for bite in hurt {
+            let by = bite.by.map_or(0, |arm| 1 + usize::from(arm == HEAVY_ARM));
             if let Some(monster) = bite.monster {
-                wound(cx.parts.world, &teeth, monster, self.gore_level);
+                wound(cx.parts.world, &weapons[by], monster, self.gore_level);
             }
             let away: [f32; 3] = std::array::from_fn(|k| (bite.at[k] - bite.from[k]) as f32);
             let away = Vec3::new(away[0], away[1], away[2]);
@@ -1294,11 +1311,11 @@ impl Gunfire {
             } else {
                 Vec3::new(1.0, 0.0, 0.0)
             };
-            bleeding.push((bite.at, away));
+            bleeding[by].push((bite.at, away));
             if bite.dead {
                 burst.push((bite.at, away));
             }
-            if self.gore_level < VERHOEVEN {
+            if by == 0 && self.gore_level < VERHOEVEN {
                 // From where the teeth are, up and to all sides.
                 let d = [away.x, away.y, away.z].map(f64::from);
                 self.blood_serial = self.blood_serial.wrapping_add(1);
@@ -1314,16 +1331,19 @@ impl Gunfire {
                 });
             }
         }
-        spawn_blood(
-            &mut self.blood,
-            &mut self.blood_version,
-            &mut self.blood_serial,
-            &teeth,
-            &bleeding,
-            &walls!(cx),
-            now,
-            self.gore_level,
-        );
+        for (weapon, bleeding) in weapons.iter().zip(&bleeding) {
+            spawn_blood(
+                &mut self.blood,
+                &mut self.blood_version,
+                &mut self.blood_serial,
+                weapon,
+                bleeding,
+                &walls!(cx),
+                now,
+                self.gore_level,
+            );
+        }
+        let bleeding = bleeding.concat();
         if self.gore_level >= VERHOEVEN {
             verhoeven(
                 &mut self.blood,

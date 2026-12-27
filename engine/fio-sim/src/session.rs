@@ -2300,8 +2300,8 @@ impl PlaySession {
             self.gunfire
                 .bleed_blasted(&mut combat_cx!(self, world, now));
         }
-        if !self.monsters.combat.bitten.is_empty() || !self.gunfire.spurts.is_empty() {
-            self.gunfire.bleed_bitten(&mut combat_cx!(self, world, now));
+        if !self.monsters.combat.hurt.is_empty() || !self.gunfire.spurts.is_empty() {
+            self.gunfire.bleed_hurt(&mut combat_cx!(self, world, now));
         }
         tally::stage("effects");
         // The frame's projection: Effects that came this tick get their rows

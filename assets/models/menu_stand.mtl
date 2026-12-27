@@ -1,0 +1,13 @@
+# Edges draw first, then the clear acrylic, then the picture on it.
+newmtl edge
+Kd 0.62 0.66 0.66
+d 1.0
+
+newmtl acrylic
+Kd 0.82 0.88 0.88
+d 0.10
+
+# Empty by itself: an object's Texture is what shows here.
+newmtl picture
+Kd 1 1 1
+d 0

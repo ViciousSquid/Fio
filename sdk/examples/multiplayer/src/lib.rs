@@ -185,7 +185,7 @@ const DEEP: f64 = 4096.0;
 const BOT_UP: f64 = 96.0;
 const PLAYER_UP: f64 = 50.0;
 const SUPPLY_UP: f64 = 50.0;
-const FLAG_UP: f64 = 64.0;
+const FLAG_UP: f64 = 50.0;
 /// Whoever has a flag is this colour.
 const GOLD: &str = "[255, 200, 40]";
 /// Fio's word for the players' own side; the other team is just another.

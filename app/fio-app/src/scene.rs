@@ -2551,6 +2551,7 @@ impl Scene {
         };
         if let Some(t) = textures.as_mut() {
             self.sprites.load_walks(t);
+            self.sprites.sink(t, session.map(|s| s.render_clock()));
         }
         self.sprites
             .step_walkers(&self.entities, session.map(|s| s.render_clock()));

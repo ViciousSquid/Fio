@@ -14,7 +14,7 @@ both. Everything in it is a map, its navigation, a table or code: nothing of it 
 | `game/data/arenas.txt` | The arenas of the menu, with what each is made for |
 | `game/data/brain.txt` | The numbers a bot weighs with, one to a line, with what each means |
 | `game/data/practice.json` | What the bots learned from playing each other before the game was shipped (`practised` in `match.txt`: `no` leaves it out) |
-| `assets/sprites/multiplayer` | The flags, Haste and its numbers |
+| `assets/sprites/multiplayer` | The flags, their pictures for the stands, Haste and its numbers |
 | `assets/textures/multiplayer` | The menu's frame, its two figures and the cog |
 | `src/lib.rs` | The match: who is in it, the scores, the screens, orders for the bots, saved games |
 | `src/flags.rs` | The flags' rules |
@@ -69,7 +69,9 @@ has all three arenas, whichever it is made from.
 A map with a primary Player Start, as many Player Starts as you like (called `Red ...` or `Blue ...` they are one side's),
 Monsters for the bots, Props that are collected as supplies, the screens (copy the brushes `Clock`, `Feed`, `Status`,
 `Board` and `Menu`, and the LogicStates `Match`, `Red knows` and `Blue knows`), navigation, a line in `game/data/arenas.txt`, and if you like a picture for the menu beside it (`maps/<name>.png`, 1600 by 900). With props called
-`Red flag` and `Blue flag` it can be played for the flags. For the package to have it, one arena needs a LogicCommand
+`Red flag` and `Blue flag` it can be played for the flags: a Prop with the preset **Menu Stand** and the Picture
+`assets/sprites/multiplayer/red_flag_stand.png` (or `blue_flag_stand.png`), the stand a Player Start has, its middle 50
+above the floor. For the package to have it, one arena needs a LogicCommand
 that says `map <name>`.
 
 **For some matches only**: a LogicRelay called `Flags on` is triggered when a match for the flags begins, and one called
@@ -115,6 +117,8 @@ FIO_TRAIN=train FIO_TRAIN_OUT=/tmp/brain.txt cargo test --release -p fio-app --b
 | `FIO_TRAIN_ROUNDS` | How often each arena is played (1). For `compare`, 12 or more |
 | `FIO_TRAIN_SEED` | Other luck. Compare with a seed that was not trained with |
 | `FIO_TRAIN_FLYING` | Set to anything: the flying modes instead of those on foot |
+| `FIO_TRAIN_WHERE` | Other places to play in, a map and a mode each: `courtyard free, fortress flags` |
+| `FIO_TRAIN_MORE` | Set to anything: `practice` goes on from what they know already, not from nothing |
 | `FIO_TRAIN_PLAYERS` | Matches at once (4) |
 | `FIO_TRAIN_SECONDS` | How long a match is |
 

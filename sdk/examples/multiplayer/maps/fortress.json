@@ -11873,7 +11873,7 @@
    "type": "prop_physics",
    "pos": [
     -2700.0,
-    320.0,
+    306.0,
     0.0
    ],
    "properties": {
@@ -11883,17 +11883,29 @@
     "io_enabled": true,
     "collect_enabled": false,
     "sprite_path": "assets/sprites/multiplayer/red_flag.png",
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     128.0,
-     128.0
-    ],
+    "model_path": "assets/models/menu_stand.obj",
+    "render_mode": "model",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
-    "hidden": true
+    "hidden": true,
+    "texture": "assets/sprites/multiplayer/red_flag_stand.png",
+    "color": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rotation": [
+     0.0,
+     90.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
    },
    "io_connections": []
   },
@@ -11925,7 +11937,7 @@
    "type": "prop_physics",
    "pos": [
     2700.0,
-    320.0,
+    306.0,
     0.0
    ],
    "properties": {
@@ -11935,17 +11947,29 @@
     "io_enabled": true,
     "collect_enabled": false,
     "sprite_path": "assets/sprites/multiplayer/blue_flag.png",
-    "model_path": "",
-    "render_mode": "billboard",
-    "sprite_size": [
-     128.0,
-     128.0
-    ],
+    "model_path": "assets/models/menu_stand.obj",
+    "render_mode": "model",
     "physics_enabled": false,
     "no_collision": true,
     "gravity": false,
     "carry_enabled": false,
-    "hidden": true
+    "hidden": true,
+    "texture": "assets/sprites/multiplayer/blue_flag_stand.png",
+    "color": [
+     1.0,
+     1.0,
+     1.0
+    ],
+    "rotation": [
+     0.0,
+     -90.0,
+     0.0
+    ],
+    "scale": [
+     1.0,
+     1.0,
+     1.0
+    ]
    },
    "io_connections": []
   },

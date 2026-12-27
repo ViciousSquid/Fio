@@ -169,7 +169,53 @@ fn a_bite_draws_blood() {
             "{who} {gore}"
         );
         assert!(flew < 8 && s.gunfire.blood.len() <= fio_sim::combat::MAX_BLOOD_DECALS);
-        assert!(s.monsters.combat.bitten.is_empty());
+        assert!(s.monsters.combat.hurt.is_empty());
+    }
+}
+
+/// Whoever is shot bleeds, whoever shot them: a player by a monster, a monster
+/// by a monster, as a monster by a player. Not with gore off; and nothing flies
+/// through the air as of a bite.
+#[test]
+fn a_shot_draws_blood_whoever_fires() {
+    for (foe, gore) in [("player", 1), ("monster", 1), ("monster", 0)] {
+        let monster = |name: &str, x: f64, more: &str| {
+            format!(
+                r#"{{"type":"monster","pos":[{x},48,0],"properties":{{"id":"{name}","name":"{name}","monster_type":"human","health":900{more}}}}}"#
+            )
+        };
+        let mut things = vec![monster("A", -300.0, r#","team":"A","awake":true"#)];
+        if foe == "monster" {
+            things.push(monster("B", -600.0, r#","team":"B","awake":true"#));
+        }
+        // (With two of them the player is out of sight, on the other side of a wall.)
+        let wall = match foe {
+            "player" => "",
+            _ => r#",{"pos":[-100,256,0],"size":[16,512,8192],"id":"wall"}"#,
+        };
+        let doc = format!(
+            r#"{{"version":5,"brushes":[{{"pos":[0,-8,0],"size":[8192,16,8192],"id":"floor"}}{wall}],"things":[{{"type":"playerstart","pos":[0,48,0],"properties":{{"id":"start","name":"Start","primary":true,"angle":180,"character":"Marine"}}}},{}]}}"#,
+            things.join(",")
+        );
+        let mut w = World::from_level(&fio_json::parse(&doc).unwrap()).unwrap();
+        let mut s = PlaySession::start(&mut w).unwrap();
+        s.gunfire.set_gore_level(gore);
+        let mut flew = 0;
+        for _ in 0..600 {
+            run(&mut w, &mut s, 1, None, 0.0);
+            flew = flew.max(s.gunfire.spurts.len());
+        }
+        let hurt = match foe {
+            "player" => s.players[0].vitals.health < 100.0,
+            _ => (1..=2).any(|n| {
+                let row = w.things.row(w.things.handle(n)).unwrap();
+                let left = w.things.props[row].get("health").and_then(Value::as_i64);
+                left < Some(900)
+            }),
+        };
+        assert!(hurt, "{foe}");
+        assert_eq!(!s.gunfire.blood.is_empty(), gore > 0, "{foe} {gore}");
+        assert_eq!(flew, 0, "{foe}");
     }
 }
 

@@ -75,6 +75,7 @@ pub mod missing;
 pub mod missing_scan;
 pub mod model_collision;
 pub mod model_glb;
+pub mod melting;
 pub mod model_obj;
 pub mod model_wire;
 pub mod models;
