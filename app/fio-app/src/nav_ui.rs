@@ -274,6 +274,8 @@ pub(crate) struct NavUi {
     /// What was chosen when that was looked at last.
     faced: Option<Pick>,
     turned: Option<(Arc<Scene>, Vec<(String, u8)>, Arc<Scene>)>,
+    /// That scene's stamp (`fio_nav::scouted`).
+    stamp: Option<(Arc<Scene>, String)>,
     /// What could be better, and the one pointed at.
     pub advice: Vec<Suggestion>,
     pub at: usize,
@@ -306,6 +308,8 @@ pub(crate) struct NavUi {
     pub broken: Option<String>,
     /// The navigation as the map's file has it.
     pub filed: Option<Arc<Navigation>>,
+    /// Of maps that are played without navigation.
+    pub itself: crate::nav_itself::Itself,
     /// Record as soon as Play starts.
     pub record_next: Option<Record>,
     /// What Play is recording, as it is shown there.
@@ -472,10 +476,22 @@ impl App {
 
     /// Change it as `f` says, as one undo step (edits of one `run` are one).
     /// Whether anything changed.
+    /// (A scouted mesh that is changed so is somebody's own.)
     pub(crate) fn nav_edit(
         &mut self,
         label: &str,
         run: u64,
+        f: impl FnOnce(&mut Navigation) -> bool,
+    ) -> bool {
+        self.nav_edit_by(label, run, true, f)
+    }
+
+    /// The same, `by_hand` or by a scout.
+    pub(crate) fn nav_edit_by(
+        &mut self,
+        label: &str,
+        run: u64,
+        by_hand: bool,
         f: impl FnOnce(&mut Navigation) -> bool,
     ) -> bool {
         if let Some(why) = &self.ui.nav.broken {
@@ -487,6 +503,12 @@ impl App {
         let mut doc = (*was).clone();
         if !f(&mut doc) {
             return false;
+        }
+        let own = if by_hand { fio_nav::scouted::own(&was, &mut doc) } else { Vec::new() };
+        if !own.is_empty() {
+            let line = format!("{} is an ordinary mesh from now on: it was changed by hand, and is not scouted anew any more", own.join(" and "));
+            self.ui.console.log("Navigation", line.as_str());
+            self.ui.status = line;
         }
         // (While Play has the map it is not there to be asked.)
         if !self.owner.away() && (self.ui.nav.volumes || doc.meshes.iter().any(|m| m.flies())) {
@@ -599,6 +621,7 @@ impl App {
             runs: old.runs,
             show: old.show.kept(),
             heat: old.heat,
+            itself: old.itself.elsewhere(),
             stuck_in: old.stuck_in,
             ..Default::default()
         };
@@ -625,9 +648,12 @@ impl App {
 
     /// Its file does not hold it as it is: edited, or the file could not be
     /// written when the map was saved.
+    /// (Not a mesh that was only scouted: it can be made again.)
     pub(crate) fn nav_unsaved(&self) -> bool {
+        let own = |n: &Navigation| -> Vec<fio_nav::Mesh> { n.meshes.iter().filter(|m| !m.scouted && !m.nodes.is_empty()).cloned().collect() };
         let same = match (&self.ed.navigation, &self.ui.nav.filed) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b || a.meshes.iter().any(|m| m.scouted) && own(a) == own(b),
+            (Some(a), None) => a.meshes.iter().any(|m| m.scouted) && own(a).is_empty(),
             (a, b) => a.is_none() && b.is_none(),
         };
         !same && self.ui.nav.broken.is_none()
@@ -854,6 +880,20 @@ impl App {
     }
 
     /// [`App::nav_scene`] with gravity as the views show it.
+    /// The map is not what it was when that mesh was scouted.
+    pub(crate) fn nav_map_since(&mut self, m: &fio_nav::Mesh) -> bool {
+        if m.stamp.is_empty() || self.owner.away() || self.playing() {
+            return false;
+        }
+        let scene = self.nav_scene();
+        let nav = &mut self.ui.nav;
+        if !matches!(&nav.stamp, Some((of, _)) if Arc::ptr_eq(of, &scene)) {
+            let stamp = fio_nav::scouted::stamp(&scene);
+            nav.stamp = Some((scene, stamp));
+        }
+        nav.stamp.as_ref().is_some_and(|(_, now)| *now != m.stamp)
+    }
+
     pub(crate) fn nav_scene_shown(&mut self) -> Arc<Scene> {
         let scene = self.nav_scene();
         let nav = &mut self.ui.nav;

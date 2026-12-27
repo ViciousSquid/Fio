@@ -75,7 +75,7 @@ impl App {
     pub(crate) fn nav_to_play(&mut self) {
         self.ui.nav.play = None;
         self.ui.nav.show.begin();
-        let mut nav = self.ed.navigation.clone();
+        let mut nav = self.nav_scouted_before(self.ed.navigation.clone());
         // (Been here before since Fio started: it goes on with that heat.)
         if let Some((nav, had)) = nav.as_mut().zip(self.nav_map_key().and_then(|p| self.ui.nav.heat.get(&p))) {
             Arc::make_mut(nav).take_heat(had);
@@ -84,6 +84,7 @@ impl App {
             s.set_navigation(&self.ed.world, nav);
         }
         self.nav_begin();
+        self.nav_itself_see();
     }
 
     fn nav_begin(&mut self) {

@@ -74,6 +74,40 @@ fn round(s: Square) -> impl Iterator<Item = Square> {
     (-1..=1).flat_map(move |x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| (s.0 + x, s.1 + y, s.2 + z))))
 }
 
+/// Every place a body of `mesh` could be at on the floors of a map, one for
+/// each square: what a scout is held against. (Whoever knows better which
+/// places are inside the map, and which of them can be got to, gives those.)
+pub fn places(scene: &Scene, mesh: &Mesh) -> Vec<P3> {
+    let flies = mesh.flies();
+    let (step, over) = if flies { (0.0, 1.0) } else { (mesh.step_up, 0.0) };
+    let mut all: BTreeMap<Square, P3> = BTreeMap::new();
+    for s in scene.solids().iter().filter(|s| !s.is_door && !s.is_mover) {
+        if (s.hi[0] - s.lo[0]).max(s.hi[2] - s.lo[2]) > VAST {
+            continue;
+        }
+        let top = s.hi[1];
+        let mut x = (s.lo[0] / SQUARE).ceil() * SQUARE;
+        while x <= s.hi[0] {
+            let mut z = (s.lo[2] / SQUARE).ceil() * SQUARE;
+            while z <= s.hi[2] {
+                let at = [x, top, z];
+                z += SQUARE;
+                let Some(y) = scene.floor(at, 1.0).filter(|y| top - y < 2.0 || s.slopes()) else { continue };
+                let at = [x, y, at[2]];
+                let q = square(at);
+                if all.contains_key(&q) || scene.pull_at([x, y + mesh.tall * 0.5, at[2]]) != 0 {
+                    continue;
+                }
+                if scene.stands(Foot::from([x, y + over, at[2]]), mesh.wide, mesh.tall, step) {
+                    all.insert(q, at);
+                }
+            }
+            x += SQUARE;
+        }
+    }
+    all.into_values().collect()
+}
+
 /// The floors that a body of `mesh` could stand on and that are none of those
 /// it was at (`been`): the largest that matters first. `things`:
 /// [`things_of`] the map.
@@ -101,33 +135,11 @@ pub fn missed(things: &[P3], scene: &Scene, mesh: &Mesh, been: &[Foot]) -> Vec<M
     // ---- every floor there is ----
     let mut free: BTreeMap<Square, P3> = BTreeMap::new();
     let mut heights: BTreeMap<i64, usize> = BTreeMap::new();
-    let step = if flies { 0.0 } else { body.step_up };
-    for s in scene.solids().iter().filter(|s| !s.is_door && !s.is_mover) {
-        if (s.hi[0] - s.lo[0]).max(s.hi[2] - s.lo[2]) > VAST {
-            continue;
-        }
-        let top = s.hi[1];
-        let mut x = (s.lo[0] / SQUARE).ceil() * SQUARE;
-        while x <= s.hi[0] {
-            let mut z = (s.lo[2] / SQUARE).ceil() * SQUARE;
-            while z <= s.hi[2] {
-                let at = [x, top, z];
-                z += SQUARE;
-                let Some(y) = scene.floor(at, 1.0).filter(|y| top - y < 2.0 || s.slopes()) else { continue };
-                let at = [x, y, at[2]];
-                let q = square(at);
-                if free.contains_key(&q) || scene.pull_at([x, y + body.tall * 0.5, at[2]]) != 0 {
-                    continue;
-                }
-                let stands = scene.stands(Foot::from([x, y + if flies { 1.0 } else { 0.0 }, at[2]]), body.wide, body.tall, step);
-                if stands {
-                    *heights.entry((y / 8.0).round() as i64).or_default() += 1;
-                    if !near(q) {
-                        free.insert(q, at);
-                    }
-                }
-            }
-            x += SQUARE;
+    for at in places(scene, &body) {
+        *heights.entry((at[1] / 8.0).round() as i64).or_default() += 1;
+        let q = square(at);
+        if !near(q) {
+            free.insert(q, at);
         }
     }
     let storeys = storeys(&heights);
@@ -258,10 +270,10 @@ fn why(scene: &Scene, mesh: &Mesh, squares: &[P3], ground: &[P3]) -> (String, St
         let here = |p: &P3| squares.iter().any(|q| m.beside(*p, *q, reach(mesh.wide), mesh.step_up));
         Some((m, stops.iter().position(here).filter(|_| stops.len() > 1)?))
     });
-    if let Some((m, stop)).filter(|_| !mesh.flies()) {
+    if let Some((m, stop)) = lift.filter(|_| !mesh.flies()) {
         let name = if m.name.is_empty() { "a lift".to_string() } else { format!("the lift {}", m.name) };
         let service = m.service.as_ref();
-        let sent = service.is_some_and(|s| s.runs || (0..s.stops.len()).any(|from| s.stops.len() > stop && s.inside(mesh, from, stop).is_some()));
+        let sent = service.is_some_and(|s| s.runs || (0..s.stops.len()).any(|from| from != stop && s.stops.len() > stop && s.inside(mesh, from, stop).is_some()));
         let why = match (service.is_some_and(|s| s.is_called()), sent) {
             (false, _) => format!("nothing calls {name}"),
             (_, false) => format!("nothing in {name} sends it there"),

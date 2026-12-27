@@ -78,6 +78,26 @@ Fio shades the floors the scout did not get to in red, and lists them in **Sugge
 
 Roofs and the tops of walls are in one line at the end: mostly nobody is to get there.
 
+### Maps without a mesh
+
+You can press Play on any map. If it has monsters and no mesh for them, Fio sends a scout by itself while you play. When it is done, the monsters use what it found, and the console says so. Example: open an old map, press Play, and a few seconds later its zombies come round the walls.
+
+- Play never waits for it. Until the mesh is there, monsters go straight for where they want to be.
+- A map with no monsters gets nothing.
+- A saved game has the mesh in it.
+- Of a very large map only the part round the players is scouted, or nothing. The console says which.
+- To switch it off: **Scout > Scout maps in Play**.
+
+Such a mesh is not as good as one you make, but you can edit it later.
+
+### Scouted meshes
+
+A mesh made only by a scout is marked **Scouted**. When walls, doors or lifts of the map have changed, the next Play makes it anew.
+
+**Promote** makes it an ordinary mesh, which no scout replaces. It is in the tab when the mesh is chosen, and in the right-click menu of the mesh in the Scene Hierarchy. Changing the mesh by hand promotes it too. Example: the scouted mesh is good but for one door. Promote it, and put the door right yourself.
+
+If the map changes after that, the tab says so. **Scout again** then makes a second mesh beside yours, to compare. Yours stays as it is, and monsters go on using it.
+
 ## Lifts and other movers
 
 Fio reads each mover from the map: where it stops, what calls it, and where to stand to press that. It follows wires through relays, timers and gates.

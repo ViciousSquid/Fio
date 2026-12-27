@@ -162,6 +162,7 @@ mod nav_draw;
 mod nav_edit;
 mod nav_guide;
 mod nav_panel;
+mod nav_itself;
 mod nav_play;
 mod nav_scout;
 mod nav_show;
@@ -549,6 +550,12 @@ impl App {
 
     /// What the system asked since the last frame (`fio_app::platform`).
     fn answer_asked(&mut self) {
+        // (In Play it is looked after with the session at home.)
+        if self.ui.nav.itself.is_out() && !self.playing() && !self.owner.away() {
+            self.nav_itself_see();
+            let beat = std::time::Duration::from_millis(200);
+            self.egui_ctx.request_repaint_after(beat);
+        }
         fio_app::platform::may_quit(
             !self.playing() && !self.ed.is_modified() && !self.nav_unsaved(),
         );
@@ -859,6 +866,7 @@ impl App {
         drop(stage);
         self.audio_frame(if first || !player { cam } else { ears }, second, true);
         let stage = fio_prof::tally::within("navigation shown");
+        self.nav_itself_see();
         self.nav_see();
         self.nav_show_see();
         drop(stage);
@@ -3011,6 +3019,12 @@ fn main() {
             &ed.world,
             fio_nav::load(&root, &map).ok().flatten().map(Arc::new),
         );
+        // (Before its first tick, for the play to be the same each time.)
+        if let Some(order) = s.nav_order(&ed.world) {
+            let mut meshes = Vec::new();
+            order.run(&Default::default(), |made| meshes.push(made.mesh));
+            s.give_meshes(&ed.world, &meshes);
+        }
         report(&s, "spawn");
         let held = Held {
             forward: walk,
@@ -3247,6 +3261,11 @@ fn main() {
     }
     app.load_view_filters();
     app.nav_map_changed();
+    app.ui.nav.itself.when = match () {
+        _ if app.opts.bench.is_some() || app.suite.is_some() || app.audit.is_some() => nav_itself::When::Never,
+        _ if app.opts.max_frames.is_some() => nav_itself::When::First,
+        _ => nav_itself::When::Beside,
+    };
     app.read_autosave_settings();
     // What the map names and the project lacks, told in the console.
     if scripted && app.opts.bench.is_none() && app.suite.is_none() {

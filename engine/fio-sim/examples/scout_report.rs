@@ -1,7 +1,8 @@
 //! What a scout makes of maps: `cargo run --release -p fio-sim --example
 //! scout_report -- maps/a.json ...`. A line for each map and kind of body,
 //! and where the largest floors are that it did not get to. `--draw=FOLDER`:
-//! what there is to draw of it, as JSON.
+//! what there is to draw of it, as JSON. `--play`: as Play has a map scouted
+//! by itself, and how long that takes on the simulation's thread and off it.
 use fio_format::ids::SeqUuids;
 use fio_nav::scout::starts_of;
 use fio_nav::suggest::suggest;
@@ -9,10 +10,31 @@ use fio_nav::{Foot, LinkKind, Navigation, Scene, Scout};
 use fio_world::World;
 use std::collections::{HashMap, HashSet, VecDeque};
 
+fn played(file: &str) {
+    let text = std::fs::read_to_string(file).expect("a map");
+    let mut world = World::from_level(&fio_json::parse(&text).expect("JSON")).expect("a map");
+    let Some(mut s) = fio_sim::PlaySession::start(&mut world) else { return println!("{file}: no Player Start") };
+    let began = std::time::Instant::now();
+    let Some(order) = s.nav_order(&world) else { return println!("{file}: nobody needs a mesh ({:.1} ms)", began.elapsed().as_secs_f64() * 1e3) };
+    println!("{file}: the map read in {:.1} ms", began.elapsed().as_secs_f64() * 1e3);
+    let began = std::time::Instant::now();
+    order.run(&Default::default(), |made| {
+        let at = began.elapsed().as_secs_f64();
+        let give = std::time::Instant::now();
+        s.give_meshes(&world, std::slice::from_ref(&made.mesh));
+        let give = give.elapsed().as_secs_f64() * 1e3;
+        let more = if made.left.full { ", not all of it" } else { "" };
+        println!("  {} after {at:.2} s: {} nodes, {} links from {} places{more}; given in {give:.1} ms; {} floors not reached", made.mesh.name, made.mesh.nodes.len(), made.mesh.links.len(), made.places, made.missed.iter().filter(|m| m.matters).count());
+    });
+}
+
 fn main() {
     let (told, files): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
     let draw = told.iter().find_map(|a| a.strip_prefix("--draw="));
     let bare = told.iter().any(|a| a == "--bare");
+    if told.iter().any(|a| a == "--play") {
+        return files.iter().for_each(|f| played(f));
+    }
     let mut assets = fio_sim::assets::Assets::new(&fio_sim::assets::default_project_root());
     for file in files {
         let name = file.rsplit('/').next().unwrap_or_default().trim_end_matches(".json").to_string();

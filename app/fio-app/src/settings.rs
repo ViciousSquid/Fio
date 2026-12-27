@@ -528,6 +528,13 @@ impl Settings {
         self.write_text(&set_ini(&text, "Editor", "navigation_guide", py_bool(on)))
     }
 
+    /// `[Editor] scout_in_play`, saved at once.
+    pub fn save_scout_in_play(&mut self, on: bool) -> std::io::Result<()> {
+        self.prefs.scout_in_play = on;
+        let text = read_file(&self.path)?;
+        self.write_text(&set_ini(&text, "Editor", "scout_in_play", py_bool(on)))
+    }
+
     /// Write the native editor's keys back, keeping the rest of the file.
     pub fn save(&self) -> std::io::Result<()> {
         let text = read_file(&self.path)?;

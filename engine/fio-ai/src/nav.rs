@@ -1677,6 +1677,7 @@ impl MonsterAi {
         let at_stop = |stop: P3| rests && at_stop(stop);
         if leg.phase == Phase::Wait && (aboard || at_stop(from_stop)) {
             leg.phase = Phase::Board;
+            leg.press = None;
         }
         if leg.phase == Phase::Board {
             if aboard {
@@ -1710,7 +1711,8 @@ impl MonsterAi {
                 f.going = Going::AsEver;
                 return Some(Went::Waiting);
             }
-            let shut = phase == Phase::Board && f.held >= HELD_AT_DOOR;
+            // (Once on its way to the button it goes there.)
+            let shut = phase == Phase::Board && (f.held >= HELD_AT_DOOR || leg.press.is_some());
             let asks = match phase {
                 Phase::Wait => !Self::nav_ridden(cx, nav, (monster, up), object, &view),
                 Phase::Board => shut,

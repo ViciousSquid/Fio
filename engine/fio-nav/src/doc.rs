@@ -160,6 +160,11 @@ pub struct Mesh {
     pub step_up: f64,
     /// Play keeps count of the ways gone over it ([`crate::heat`]).
     pub learns: bool,
+    /// A scout made it, and nobody has touched it: it is made anew when the
+    /// map has changed ([`crate::scouted`]).
+    pub scouted: bool,
+    /// The map's [`crate::scouted::stamp`] when a scout made it, or empty.
+    pub stamp: String,
     pub nodes: Vec<Node>,
     pub links: Vec<Link>,
 }
@@ -251,7 +256,7 @@ impl Mesh {
     }
 
     pub fn new(id: String, name: &str, colour: [u8; 3], wide: f64, tall: f64, step_up: f64) -> Mesh {
-        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Walking, wide, tall, step_up, learns: false, nodes: Vec::new(), links: Vec::new() }
+        Mesh { id, name: name.into(), colour, visible: true, used_by: Users::Walking, wide, tall, step_up, learns: false, scouted: false, stamp: String::new(), nodes: Vec::new(), links: Vec::new() }
     }
 
     /// Its body flies: its links are straight lines in the air.
@@ -408,6 +413,8 @@ impl Navigation {
             put(&mut m, "tall", mesh.tall);
             put(&mut m, "step_up", mesh.step_up);
             put_flag(&mut m, "learns", mesh.learns);
+            put_flag(&mut m, "scouted", mesh.scouted);
+            put_text(&mut m, "stamp", &mesh.stamp);
             let nodes = mesh.nodes.iter().map(|n| {
                 let mut o = Map::new();
                 put(&mut o, "id", n.id.as_str());
@@ -487,6 +494,8 @@ impl Navigation {
             mesh.visible = row.get("visible").is_none_or(Value::truthy);
             mesh.used_by = Users::from_key(&text(row, "used_by")).unwrap_or_default();
             mesh.learns = flag(row, "learns");
+            mesh.scouted = flag(row, "scouted");
+            mesh.stamp = text(row, "stamp").chars().filter(char::is_ascii_hexdigit).take(16).collect();
             for n in list(row, "nodes") {
                 let pos = n.get("pos").and_then(Value::as_vec3).filter(|p| p.iter().all(|v| v.abs() <= FURTHEST));
                 match pos.and_then(|pos| Some((pos, id_of(&n)?))) {

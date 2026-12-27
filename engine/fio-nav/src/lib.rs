@@ -14,6 +14,7 @@
 //! * [`body`]: what a body meets among them, and so what fits;
 //! * [`scout`]: a body that walks a map by itself, and leaves a mesh;
 //! * [`turn`]: which way is up, under gravity volumes;
+//! * [`scouted`]: the meshes a map gets by itself;
 //! * [`missed`]: the floors a scout did not get to, and why;
 //! * [`movers`]: what calls a lift and where it goes;
 //! * [`paths`]: patrols and mover paths, read from the map, where they stay;
@@ -28,6 +29,7 @@ pub mod file;
 pub mod heat;
 pub mod kinds;
 pub mod missed;
+pub mod scouted;
 pub mod movers;
 pub mod paths;
 pub mod record;

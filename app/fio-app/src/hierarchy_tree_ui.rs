@@ -354,6 +354,7 @@ impl App {
         let mut hit: Option<(usize, bool, bool, bool, bool)> = None;
         let mut act = None;
         let mut terrain_menu = None;
+        let mut mesh_menu = None;
         self.ui.outline.find_chosen();
         let rows = std::mem::take(&mut self.ui.outline.rows);
         let nodes = std::mem::take(&mut self.ui.outline.nodes);
@@ -495,8 +496,9 @@ impl App {
                         .mesh(id)
                         .map_or((0, 0), |m| (m.nodes.len(), m.links.len()));
                     resp.on_hover_text(format!(
-                        "{}: {}, {}. Double-click to edit it in Tools > Navigation",
+                        "{}{}: {}, {}. Double-click to edit it in Tools > Navigation",
                         n.label,
+                        if nav.mesh(id).is_some_and(|m| m.scouted) { " (scouted)" } else { "" },
                         count(size.0, "node"),
                         count(size.1, "link")
                     ))
@@ -524,6 +526,20 @@ impl App {
                             self.terrain_menu(ui, t, locked);
                         });
                     }
+                    Item::Mesh(ref id) => {
+                        let scouted = nav.mesh(id).is_some_and(|m| m.scouted);
+                        resp.context_menu(|ui| {
+                            qt::menu(ui);
+                            if ui.button("Edit in Navigation").clicked() {
+                                mesh_menu = Some((id.clone(), false));
+                            }
+                            let button = ui.add_enabled(scouted, egui::Button::new("Promote"));
+                            let button = button.on_hover_text(crate::nav_panel::PROMOTE_TIP).on_disabled_hover_text("Only for a mesh that a scout made: this one is an ordinary mesh already");
+                            if button.clicked() {
+                                mesh_menu = Some((id.clone(), true));
+                            }
+                        });
+                    }
                     Item::Object(_) | Item::Group(_) => {
                         resp.context_menu(|ui| {
                             let entries = fio_app::hierarchy_menu::build(
@@ -542,6 +558,11 @@ impl App {
         });
         self.ui.outline.rows = rows;
         self.ui.outline.nodes = nodes;
+        match mesh_menu {
+            Some((id, true)) => self.nav_promote(&id),
+            Some((id, false)) => self.nav_open_mesh(&id),
+            None => {}
+        }
         if let Some(t) = terrain_menu {
             self.ui.terrain.active = t;
         }

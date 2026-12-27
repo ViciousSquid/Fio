@@ -484,6 +484,11 @@ impl Scene {
     }
 
     /// Everything in the way, in the map's order.
+    /// The terrain, if there is one to stand on.
+    pub fn terrain(&self) -> Option<&dyn Terrain> {
+        self.terrain.as_deref()
+    }
+
     pub fn solids(&self) -> &[Solid] {
         &self.solids
     }
@@ -545,6 +550,11 @@ impl Scene {
     /// Whether somebody of `mesh` stands at the node as the map starts.
     pub fn holds(&self, mesh: &Mesh, node: &Node) -> bool {
         mesh.flies() || self.pull(node.foot().middle(mesh.tall)).holds(node.up)
+    }
+
+    /// The boxes of those, in the same order.
+    pub(crate) fn volume_boxes(&self) -> impl Iterator<Item = (P3, P3)> + '_ {
+        self.volumes.iter().map(|v| (v.lo, v.hi))
     }
 
     /// Every gravity volume that pulls monsters.

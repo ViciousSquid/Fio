@@ -10,7 +10,8 @@ use std::sync::Arc;
 use egui::Color32;
 use fio_nav::scout::{starts_of, Left};
 use fio_nav::missed::{missed, things_of, Missed};
-use fio_nav::{Foot, Kinds, Mesh, Scout};
+use fio_format::ids::{OsUuids, UuidSource};
+use fio_nav::{scouted, Foot, Kinds, Mesh, Scout};
 
 use crate::nav_ui::{count, rgb, On, Tool};
 use crate::{qt, App};
@@ -103,6 +104,16 @@ impl App {
                     who = Some(Kinds { walkers: !flies, flyers: flies });
                 }
             }
+            ui.separator();
+            let mut itself = self.ui.settings.prefs.scout_in_play;
+            let row = ui.checkbox(&mut itself, "Scout maps in Play").on_hover_text("Play on a map that has monsters but no mesh for them: a scout goes over it while you play, and the monsters use what it finds as soon as it is done. The mesh stays with the map as a scouted one, to edit later\nFor example: open any old map and press Play. A few seconds later its monsters find their way round the walls");
+            #[cfg(test)]
+            self.ui.nav.places.insert("scout in play".into(), row.rect);
+            if row.changed() {
+                if let Err(e) = self.ui.settings.save_scout_in_play(itself) {
+                    self.ui.status = format!("The setting is not saved: {e}");
+                }
+            }
             qt::menu_strip(ui, qt::MENU_STRIP);
         });
         let say = "Send somebody over the map by themselves: they start where the player does, go everywhere they can get to, and leave nodes and links for you to edit\nFor example: a map of rooms and doors gets a node in each room and a link through each door";
@@ -118,10 +129,6 @@ impl App {
     /// Send one over the map, for the mesh edited if that is for its kind,
     /// else for the first that is, else for a new one.
     pub(crate) fn nav_scout(&mut self, flies: bool) {
-        if let Some(why) = &self.ui.nav.broken {
-            self.ui.status = format!("Navigation is not changed: {why}");
-            return;
-        }
         let doc = self.nav_doc();
         let edited = match &self.ui.nav.on {
             Some(On::Mesh(id)) => doc.mesh(id).filter(|m| m.flies() == flies),
@@ -129,6 +136,29 @@ impl App {
         };
         let first = || doc.meshes.iter().find(|m| m.flies() == flies);
         let mesh = edited.or_else(first).cloned().unwrap_or_else(|| Mesh::for_kind(flies));
+        self.nav_scout_for(mesh);
+    }
+
+    /// Send one for a mesh beside those that are somebody's own.
+    pub(crate) fn nav_scout_beside(&mut self, flies: bool) {
+        let doc = self.nav_doc();
+        self.nav_scout_for(scouted::meant(Some(&doc), flies));
+    }
+
+    fn nav_scout_for(&mut self, mut mesh: Mesh) {
+        if let Some(why) = &self.ui.nav.broken {
+            self.ui.status = format!("Navigation is not changed: {why}");
+            return;
+        }
+        let doc = self.nav_doc();
+        let flies = mesh.flies();
+        // Only a scout has made what is in it: it is made anew.
+        let anew = mesh.scouted || mesh.nodes.is_empty();
+        if anew {
+            mesh.nodes.clear();
+            mesh.links.clear();
+            mesh.scouted = true;
+        }
         let scene = self.nav_scene();
         let mut starts = starts_of(&self.ed.world, &scene, flies);
         if starts.is_empty() {
@@ -177,7 +207,12 @@ impl App {
                 }
             }
             let mut mesh = Box::new(mesh);
-            let left = scout.leave(&mut mesh, &mut fio_format::ids::OsUuids);
+            let mut ids: Box<dyn UuidSource> = Box::new(OsUuids);
+            if anew {
+                mesh.stamp = scouted::stamp(&scene);
+                ids = Box::new(scouted::Named::of(&mesh.id, &mesh.stamp));
+            }
+            let left = scout.leave(&mut mesh, &mut *ids);
             // (One that was called back says nothing of what it missed.)
             let whole = !stop.load(Ordering::Relaxed) && !left.full;
             let not = if whole { missed(&things, &scene, &mesh, &all) } else { Vec::new() };
@@ -245,7 +280,7 @@ impl App {
     }
 
     /// What a scout for that mesh did not get to, until the next one is out.
-    fn nav_missed(&mut self, mesh: &str, not: Vec<Missed>) {
+    pub(crate) fn nav_missed(&mut self, mesh: &str, not: Vec<Missed>) {
         let nav = &mut self.ui.nav;
         nav.missed.retain(|m| m.0 != mesh);
         nav.missed.push((mesh.into(), Arc::new(not)));
@@ -255,7 +290,17 @@ impl App {
     fn nav_scout_made(&mut self, found: &Mesh, left: Left) {
         // (It may have been edited while the scout was out.)
         let mut added = false;
-        self.nav_edit("Scout the map", 0, |nav| {
+        self.nav_edit_by("Scout the map", 0, false, |nav| {
+            if found.scouted && left.nodes > 0 {
+                let same = nav.mesh(&found.id).is_some_and(|m| m.nodes == found.nodes && m.links.len() == found.links.len());
+                if same || scouted::put(nav, found.clone()) {
+                    added = !same;
+                    if let Some(m) = nav.mesh_mut(&found.id) {
+                        m.visible |= added;
+                    }
+                    return added;
+                }
+            }
             // (One for a kind that had none is new with what it found.)
             if nav.mesh(&found.id).is_none() && left.nodes > 0 {
                 nav.meshes.push(Mesh { nodes: Vec::new(), links: Vec::new(), ..found.clone() });

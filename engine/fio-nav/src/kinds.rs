@@ -21,9 +21,18 @@ impl Default for Kinds {
 impl Kinds {
     pub const BOTH: Kinds = Kinds { walkers: true, flyers: true };
 
+    pub const NONE: Kinds = Kinds { walkers: false, flyers: false };
+
     /// By its monsters, and what its spawners make; a map without any is the
     /// player's, who walks.
     pub fn of(world: &World) -> Kinds {
+        let mut found = Kinds::of_monsters(world);
+        found.walkers |= !found.flyers;
+        found
+    }
+
+    /// The same of its monsters alone: a map without any has none.
+    pub fn of_monsters(world: &World) -> Kinds {
         let t = &world.things;
         let flies = |p: &fio_json::Map| p.get("monster_type").and_then(Value::as_str) == Some("flying");
         let mut found = Kinds { walkers: false, flyers: false };
@@ -39,8 +48,11 @@ impl Kinds {
             found.walkers |= !flying;
             found.flyers |= flying;
         }
-        found.walkers |= !found.flyers;
         found
+    }
+
+    pub fn any(self) -> bool {
+        self.walkers || self.flyers
     }
 
     pub fn has(self, flying: bool) -> bool {
